@@ -1,0 +1,84 @@
+# Dev environment and checking your work
+
+Setup is in the README. This is what trips agents up on the user's Mac.
+
+## Running the app
+
+- Work in a worktree off `origin/main` and run `npm ci` there: the main checkout's `node_modules`
+  can be older than `package.json` (on 2026-12-11 it had no `mediabunny`, and Vite failed on
+  `src/live/shareRender.ts`).
+- `npm run dev` reads assets through the signer when `.env.local` sets `VITE_ASSET_BASE_URL`
+  (copy `.env.local` from the main checkout; `localhost` and `127.0.0.1` are allowed origins). Unset
+  it to serve `public/assets/` locally (`docs/asset-server.md`, "How the app uses it").
+- uv's managed Python 3.12 gets SIGKILLed on this Mac (seen running `withmeets_subs.py`); if a
+  `uv run` dies that way, prefix it with
+  `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.
+- In zsh, don't use `path` as a loop variable; it's tied to `$PATH`.
+
+## Looking at it in a browser
+
+Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with CPU renderers.
+
+- The VS Code browser is the default: it stays visible, but has no Opus decoder, so voices, SEs and
+  BGM are silent there (`BGM decode failed` warnings are expected).
+- A visible Chrome can't be launched from Claude Code on this machine (sandbox). For one, the user starts it
+  with `--remote-debugging-port`; attach with `agent-browser --cdp <port>`. Headless Chrome does run from the
+  session with the sandbox off and `--no-sandbox` (Chrome's own sandbox fails inside the session's), as
+  `scripts/live_capture.mjs` starts it. Chrome reports the tab
+  `hidden` when its window is behind VS Code, which stops requestAnimationFrame and smooth
+  scrolling (stale screenshots).
+- `?debug=1` on either viewer opens the diagnostics panel (device, frame timings, texture memory);
+  in the story reader also G, or Performance & diagnostics in the settings.
+- Headless Chromium / Playwright works for scripted checks of the real page.
+
+## The choreo viewer next to the archive video
+
+`scripts/compare_archive.py` puts the archive video (the bucket's `archive/hls/`) and the viewer side by side
+at the same moments, in `<out>/grid.png` (archive left, viewer right; each pair also as PNGs). It's the
+quickest way to find what's off in a live: pick a few times, look at the grid.
+
+```
+uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_archive.py fes-20260330 \
+    --times 2900,4100,4104 [--picture-lead 0.31] [--view onair] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR]
+```
+
+- Sandbox off (Chrome and gcloud). The viewer frames come from `scripts/live_capture.mjs`: headless Chrome
+  (`--no-sandbox`, the GPU through ANGLE/Metal, the session's `HTTPS_PROXY`) loads the page once per time with
+  `&t=`, waits for the motion, costumes and venue at that time (what the viewer's own loading waits for), then
+  up to 30 s more for the lip and helper-bone chunks and the stream's camera data (it says what it captured
+  without), settles 3 s and reads the canvas back through `window.__liveStage` (its TypeScript-private
+  members: a rename there breaks the script at run time, not at type-check). `--site` points it at a dev server to
+  check a branch; the default is the deployed site.
+- The viewer's clock is its `audio.m4a`, remuxed from the archive's HLS audio, so viewer time is video time.
+  `--check-sync` measures it by cross-correlating 30 s of both (`audio.m4a` is downloaded once to
+  `.inspect-tmp/archive-compare/`, 35–90 MB): 0.000 s at correlation 1.00 for Bloom Garden Party and
+  wm-20250911 (2026-12-13). Below correlation 0.8 (silence, an MC pause) it keeps no offset.
+- But the archive's picture runs ahead of its own audio, so the video shows each moment earlier than the viewer:
+  `--picture-lead <s>` takes the video frame that much earlier. `scripts/live_picture_lead.py <live>` measures it
+  from the song cameras' cuts: about 0.23 s for cuts and lighting, 0.3–0.4 s for the members' poses (they follow the
+  voices; live-viewer.md, "The timelines follow the music"). Without it, song-camera shots change a beat before the
+  viewer's and fast moves look off.
+- The default view is the stream's own camera (`view=onair`). Each time is loaded cold, like opening a
+  shared link there: a damped shot that eases in from its clip start can differ from the broadcast for its
+  first seconds.
+- Only the canvas is captured: the stream's cover stills and the subtitles are HTML over it, so a time
+  where the archive shows a cover has the 3D view on the viewer's side.
+
+## Phones
+
+- **iPhone**: the local Xcode simulators. `xcrun simctl list devices available` has the iPhone 18
+  Pro (the regular size) on iOS 27. Open a page with `xcrun simctl openurl <udid> <url>` (it
+  reaches the Mac's dev server at 127.0.0.1, or use the Pages site), screenshot with `xcrun simctl io
+  <udid> screenshot <png>`. Taps go through the device-control tools in points (402×874), not
+  pixels; there's no pinch. iPhone Safari has no element full screen or orientation lock, so the
+  viewers use their own CSS full screen there.
+- **Android** (the low-end device): the SDK's emulator (`~/Library/Android/sdk/emulator/emulator -avd
+  LLLL_alfa -gpu host -feature -Vulkan`; the default Vulkan path draws WebGL blank while still
+  reporting 60 fps) and adb (`~/Library/Android/sdk/platform-tools/adb`, not on PATH). Processes
+  started from Claude Code get no internet (the emulator neither, even with `-http-proxy`), so for the
+  story reader cache the part's assets (`npm run cache-assets -- <scriptId>`; re-run until only real
+  misses are left, gcloud times out through the session proxy), serve them locally
+  (`VITE_ASSET_BASE_URL= npx vite --port 5264 --host 127.0.0.1`), `adb reverse tcp:5264 tcp:5264`,
+  and open `http://localhost:5264/?story=<slug>&debug=1` with `adb shell am start -a
+  android.intent.action.VIEW -d '<url>' com.android.chrome`; `adb exec-out screencap -p` and `adb
+  shell input tap x y` (device pixels) drive it.

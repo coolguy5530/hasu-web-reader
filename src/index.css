@@ -1,0 +1,257 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0e14;
+}
+::-webkit-scrollbar-thumb {
+  background: #263042;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3b4963;
+}
+
+/* Cleista-style heavy dark text outline + drop shadow for frameless stage subtitles */
+.cleista-stroke {
+  text-shadow:
+    -1.5px -1.5px 0 rgba(10, 14, 22, 0.96),
+     1.5px -1.5px 0 rgba(10, 14, 22, 0.96),
+    -1.5px  1.5px 0 rgba(10, 14, 22, 0.96),
+     1.5px  1.5px 0 rgba(10, 14, 22, 0.96),
+     0px   -1.8px 0 rgba(10, 14, 22, 0.96),
+     0px    1.8px 0 rgba(10, 14, 22, 0.96),
+    -1.8px  0px   0 rgba(10, 14, 22, 0.96),
+     1.8px  0px   0 rgba(10, 14, 22, 0.96),
+     0px    3px   8px rgba(0, 0, 0, 0.85);
+}
+
+.cleista-speaker-stroke {
+  text-shadow:
+    -1.5px -1.5px 0 rgba(10, 14, 22, 0.98),
+     1.5px -1.5px 0 rgba(10, 14, 22, 0.98),
+    -1.5px  1.5px 0 rgba(10, 14, 22, 0.98),
+     1.5px  1.5px 0 rgba(10, 14, 22, 0.98),
+     0px    2px   6px rgba(0, 0, 0, 0.9);
+}
+
+ruby {
+  ruby-align: center;
+}
+
+ruby > rt {
+  font-size: 0.58em;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #f1f5f9;
+  user-select: none;
+}
+
+@keyframes cleistaTapRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.25);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+
+.cleista-tap-ripple {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 2px solid rgba(186, 230, 253, 0.85);
+  box-shadow: 0 0 14px rgba(125, 211, 252, 0.55);
+  animation: cleistaTapRipple 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 25;
+}
+
+/* Cleista container-query stage & subtitle layout (reader.css) */
+.cleista-stage {
+  container-type: size;
+  container-name: reader-stage;
+}
+
+.cleista-dialogue-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2.5rem 7% 5%;
+}
+
+.cleista-dialogue-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+}
+
+@media (min-width: 540px) {
+  .cleista-dialogue-grid.is-dual {
+    grid-template-columns: 1fr 1fr;
+    gap: 4.2cqmin;
+  }
+}
+
+.cleista-speaker-text {
+  font-size: clamp(14px, 3cqmin, 42px);
+  line-height: 1.25;
+}
+
+.cleista-speaker-underline {
+  height: clamp(2.5px, 1cqmin, 10px);
+  width: clamp(4.5rem, 15cqw, 11rem);
+  border-radius: 9999px;
+  margin-top: 0.35cqmin;
+}
+
+.cleista-line-text {
+  font-size: clamp(15px, 3cqmin, 42px);
+  line-height: 1.55;
+  min-height: calc(1.55em * 3);
+  margin-top: 1.2cqmin;
+}
+
+/* A phone's stage (about 370 × 208): Cleista's compact subtitles there, small, both languages at the
+   bottom left and only as tall as the line. The 15 px floor and three lines kept per language made them
+   taller than the stage, over the top buttons (which they also took the taps from; the buttons are above
+   the subtitles now, App.tsx). */
+@container reader-stage (max-height: 320px) {
+  .cleista-dialogue-overlay {
+    padding: 1.25rem 4% 3%;
+  }
+  .cleista-dialogue-grid {
+    gap: 0.35rem;
+  }
+  /* --sub-scale: a long line is drawn smaller to stay under the top buttons (App.tsx subScale) */
+  .cleista-speaker-text {
+    font-size: calc(12px * var(--sub-scale, 1));
+  }
+  .cleista-speaker-underline {
+    width: 4rem;
+    height: 2px;
+    margin-top: 1px;
+  }
+  .cleista-line-text {
+    font-size: calc(12.5px * var(--sub-scale, 1));
+    line-height: 1.4;
+    min-height: 0;
+    margin-top: 2px;
+  }
+}
+
+/* a line still too tall for a phone's stage at 85% (App.tsx subFit): without furigana, then without the
+   Japanese line (the script under the stage has both) */
+.subs-no-ruby rt {
+  display: none;
+}
+.subs-no-jp .font-jp {
+  display: none;
+}
+
+/* The 3D picture: the whole stage, except in full screen on an upright screen (a phone), where it's the
+   16:9 picture between black bars as Cleista shows it, on whole pixels (a WebGL canvas at a half-pixel
+   offset is resampled, blurred). A 16:10 desktop's full screen still fills the screen. */
+.cleista-stage-picture {
+  position: absolute;
+  inset: 0;
+}
+
+@container reader-stage (max-aspect-ratio: 1 / 1) {
+  .cleista-stage-picture.is-fullscreen {
+    bottom: auto;
+    height: calc(100cqw * 9 / 16);
+    top: calc((100cqh - 100cqw * 9 / 16) / 2);
+    height: round(100cqw * 9 / 16, 1px);
+    top: round(down, (100cqh - 100cqw * 9 / 16) / 2, 1px);
+  }
+
+  /* and the subtitles take the band under the picture, larger, as Cleista's do there, only as tall as the
+     line (three lines kept per language at this size ran up into the picture) */
+  .cleista-speaker-text {
+    font-size: clamp(15px, 4cqw, 20px);
+  }
+  .cleista-line-text {
+    font-size: clamp(16px, 4.4cqw, 21px);
+    min-height: 0;
+  }
+}
+
+/* With×MEETS bilingual subtitles (src/live/LiveSubtitles.tsx). The container is the picture (16:9 or
+   9:16), not the window: a wide one gets the story reader's side-by-side layout, a row per cue on
+   screen; a narrow one (an upright stream, a phone) English over smaller Japanese per cue, since two
+   columns there wrap into a stack covering half the picture. */
+.live-subs-wide {
+  display: none;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 4.2cqmin;
+  row-gap: 1.6cqmin;
+}
+
+.live-subs-narrow {
+  display: flex;
+  flex-direction: column;
+  gap: 2.2cqmin;
+}
+
+@container (min-width: 540px) {
+  .live-subs-wide {
+    display: grid;
+  }
+
+  .live-subs-narrow {
+    display: none;
+  }
+}
+
+/* Cleista fullscreen side Prev/Next buttons (.stage-nav-btn) */
+.cleista-stage-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 22;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.28);
+  color: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.38;
+  transition: opacity 0.15s, background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.cleista-stage-nav-btn:hover:not(:disabled),
+.cleista-stage-nav-btn:focus-visible:not(:disabled) {
+  opacity: 0.95;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.cleista-stage-nav-btn:disabled {
+  opacity: 0.12;
+  cursor: default;
+}
+
+.cleista-stage-nav-prev {
+  left: clamp(6px, 2.5cqw, 22px);
+}
+
+.cleista-stage-nav-next {
+  right: clamp(6px, 2.5cqw, 22px);
+}
+

@@ -1,0 +1,2904 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import {
+  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
+  RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, Users, Video, Volume2, VolumeX, X,
+} from "lucide-react";
+import { ChunkStore, type LiveIndex } from "./motion";
+import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
+import { PlaybackClock } from "./clock";
+import ShareButton from "./ShareButton";
+import ScreenshotPopover from "./ScreenshotPopover";
+import PhotoStudio from "./PhotoStudio";
+import VideoExportDialog from "./VideoExportDialog";
+import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./ShortcutsDialog";
+import { fmt, fmtClock } from "./format";
+import { assetUrl } from "../remoteAssets";
+import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
+import { HomeLink } from "../components/HomeLink";
+import { LiveSubtitles } from "./LiveSubtitles";
+import {
+  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, loadSubtitles,
+  type SubMode, type SubStyle, type Subtitles,
+} from "./subtitles";
+import { StageTaps } from "./stageTaps";
+import { stageCameras, type FixedView } from "./fixedCamera";
+import { CameraDial, ViewButton } from "./CameraDial";
+import LiveBrowser from "./LiveBrowser";
+import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
+import type { StageDiagnostics } from "./LiveStage";
+import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "../engine/perfInfo";
+import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
+import { Spark } from "../components/Spark";
+import { copyText } from "../components/copyText";
+import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
+import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
+import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
+
+/**
+ * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
+ * with the live's audio as the clock. Slow-mo, frame stepping, A/B loops, mirroring, solo/hide,
+ * follow-cam, tiled PNG screenshots / Photo Studio, and offline MP4 export (videoExport.ts).
+ *
+ * Data (see scripts/alst_export.py, export_live_avatar.py, export_live_costume.py):
+ *   /assets/live/<live>/index.json, motion/chunk_NNNN.bin, audio.m4a
+ *   /assets/live/costume/<id>/<id>.glb, <id>_avatar.json
+ * URL: live.html?live=fes-20260330&song=aishii_2603  (or &t=<seconds>); live.html alone is the
+ * Fes×LIVE browser (LiveBrowser.tsx), which the header's Archive button also opens over a live.
+ */
+
+const ASSET_BASE = assetUrl("/assets/live");
+
+/** English for the archive's chapter names (the Japanese stays as the subtitle). */
+function chapterLabel(name: string): string {
+  if (name === "本編開始") return "Main stream";
+  const after = /^(?:With×MEETS|Fes×LIVE) AFTER\s*(開場|開演)?$/.exec(name);
+  if (after) return after[1] === "開場" ? "AFTER: doors open" : "AFTER";
+  return name;
+}
+const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+/** The "swipe to look around" tip comes up this long after the first load has faded into the live, and stays this long. */
+const LOOK_TIP_DELAY_MS = 800;
+const LOOK_TIP_MS = 5000;
+/** OrbitControls' gesture states (its _STATE) in which a pointer's moves turn the view. */
+const ORBIT_ROTATE = 0;
+const ORBIT_TOUCH_ROTATE = 3;
+/** Show "Loading audio" only once the clock has waited this long (the hold after a seek usually ends sooner). */
+const AUDIO_WAIT_GRACE_MS = 250;
+/** tailwind.config's `wide`: the side-by-side layout. */
+const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
+const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
+const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
+const FRAME = 1 / 30;
+/** The skip buttons' and arrow keys' step in seconds: 5, or 1 with Shift. */
+const skipFor = (shift: boolean) => (shift ? 1 : 5);
+/**
+ * The first load's gate gives up on what's still missing after this and shows the live anyway (the spinners take
+ * over); Cleista's reader waits 15 s for its first line, a live's costumes and venue are larger.
+ */
+const GATE_TIMEOUT_MS = 20000;
+/** The gate's cover fades out over this (Cleista fades its black cover in about a second). */
+const GATE_FADE_MS = 700;
+/** A second tap within this of the first is a double tap (Android's ViewConfiguration.DOUBLE_TAP_TIMEOUT). */
+const DOUBLE_TAP_MS = 300;
+/**
+ * Full screen's overlays sit at least 12 px (1 rem at the bottom) in from each edge, and clear of an iPhone's
+ * status bar, notch, rounded corners and home indicator (env(safe-area-inset-*), with viewport-fit=cover):
+ * on phones the camera row's Front button ran off the left edge, and the transport sat on the home indicator.
+ */
+const SAFE_TOP_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))]";
+const SAFE_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))]";
+/** Below the full-screen camera bar (its buttons are about 2.5 rem tall on touch screens). */
+const SAFE_BELOW_BAR = "top-[calc(max(0.75rem,env(safe-area-inset-top))+3rem)]";
+const SAFE_TOP_RIGHT =
+  "left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))]";
+const SAFE_BOTTOM =
+  "pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] wide:pl-[max(1rem,env(safe-area-inset-left))] wide:pr-[max(1rem,env(safe-area-inset-right))]";
+
+/** Costumes still being set up: the render loop's "busy" (phones load them as needed). */
+function modelsLoading(stage: LiveStage): boolean {
+  if (stage.lowMemory) return stage.rigsLoading() > 0;
+  const m = stage.loadedModels();
+  return m.loaded + m.missing < m.total;
+}
+
+/** Time within a song (or the live), e.g. "1:02" for a segment or clip name. */
+const songTime = (t: number, song: { start: number } | undefined) => fmt(t - (song?.start ?? 0)).replace(/\.\d$/, "");
+
+/** What a live remembers for the next visit. */
+type Settings = {
+  rate: number; mirror: boolean; hidden: number[]; volume: number; muted: boolean;
+};
+const DEFAULTS: Settings = { rate: 1, mirror: false, hidden: [], volume: 1, muted: false };
+
+/** What the viewer draws, by quality step (lights/bloom only matter with the 3D stage on). */
+type Detail = {
+  /** The venue's moving lights: everything, cones and string lights only (no floor pools), or off. */
+  lights: "full" | "beams" | "off";
+  bloom: boolean;
+  /** Face animation for everyone, only for faces big enough on screen to read, or nobody. */
+  faces: "all" | "near" | "off";
+  /** Skirt, hair and accessory helper bones from the stream. */
+  secondary: boolean;
+  /** Fraction of the screen's resolution to render at. */
+  resolution: number;
+  /** Frames per second at most (0 = every display frame). */
+  fpsCap: number;
+  plain: boolean;
+  /** Skip members outside the view, and the outline pass of members too small on screen to show it. */
+  cull: boolean;
+};
+type Step = "game" | "balanced" | "light";
+type Preset = Step | "practice";
+const QUALITY: Record<Preset, { label: string; title: string; detail: Detail }> = {
+  game: {
+    label: "Game",
+    title: "Everything the game draws",
+    detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
+  },
+  balanced: {
+    label: "Balanced",
+    title: "Moving lights without their floor pools; faces too small to read stay still",
+    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
+  },
+  light: {
+    label: "Light",
+    title: "No moving lights or bloom, 75% resolution, 60 fps at most",
+    detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false, cull: true },
+  },
+  // the formation and the moves: plain-coloured members, no faces, skirt/hair motion or stage effects
+  practice: {
+    label: "Practice",
+    title: "Plain-coloured members, no faces or stage effects: just the formation and the moves",
+    detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true },
+  },
+};
+const DETAIL_KEYS = Object.keys(QUALITY.game.detail) as (keyof Detail)[];
+const STEPS: Step[] = ["game", "balanced", "light"];
+/** The step whose values a chosen detail matches, or null (custom; Practice is its own switch, not a match). */
+const stepOf = (d: Detail): Step | null => STEPS.find((q) => DETAIL_KEYS.every((k) => QUALITY[q].detail[k] === d[k])) ?? null;
+/** Draws more than Light in some way: what a crash backs off from. */
+function heavierThanLight(d: Detail): boolean {
+  const l = QUALITY.light.detail;
+  return d.lights !== "off" || d.bloom || d.faces === "all" || !d.cull || d.resolution > l.resolution || !d.fpsCap || d.fpsCap > l.fpsCap;
+}
+/** The Advanced menus' choices (also what a saved detail may hold). */
+const LIGHTS_OPTIONS: { value: Detail["lights"]; label: string }[] = [{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }];
+const FACES_OPTIONS: { value: Detail["faces"]; label: string }[] = [{ value: "all", label: "Everyone" }, { value: "near", label: "Readable size" }, { value: "off", label: "Off" }];
+const RESOLUTION_OPTIONS = [{ value: 1, label: "100%" }, { value: 0.75, label: "75%" }, { value: 0.5, label: "50%" }];
+const FPS_OPTIONS = [{ value: 0, label: "Max" }, { value: 60, label: "60 fps" }, { value: 30, label: "30 fps" }];
+const DETAIL_CHOICES: Partial<Record<keyof Detail, unknown[]>> = {
+  lights: LIGHTS_OPTIONS.map((o) => o.value),
+  faces: FACES_OPTIONS.map((o) => o.value),
+  resolution: RESOLUTION_OPTIONS.map((o) => o.value),
+  fpsCap: FPS_OPTIONS.map((o) => o.value),
+};
+
+/**
+ * Quality is automatic unless chosen: Game on a computer, Light on a phone or tablet, stepping down when playback
+ * stays under SLOW_FPS for SLOW_WINDOW_MS (loading excluded), with a notice; it never steps up, and Undo stops it for
+ * the visit. After a crash (CrashGuard) it drops to Light. Practice mode (concerts only) and a quality chosen in the
+ * View panel (a preset or the Advanced values) are remembered on the device, With×MEETS apart from concerts.
+ */
+const AUTO_STEPS: Partial<Record<Step, Step>> = { game: "balanced", balanced: "light" };
+const SLOW_FPS = 25;
+const SLOW_WINDOW_MS = 3000;
+const PRACTICE_KEY = "live-viewer:practice";
+function loadPractice(): boolean {
+  try {
+    const saved = localStorage.getItem(PRACTICE_KEY);
+    if (saved !== null) return saved === "1";
+    // builds before quality was automatic kept a detail object: its plain colours were practice
+    return !!JSON.parse(localStorage.getItem("live-viewer:quality") ?? "null")?.plain;
+  } catch {
+    return false; // storage unreadable or blocked
+  }
+}
+/** The quality chosen by hand (null: automatic), per kind of live. */
+const detailKey = (choreo: boolean) => (choreo ? "live-viewer:detail" : "live-viewer:detail-wm");
+function loadDetail(choreo: boolean): Detail | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(detailKey(choreo)) ?? "null");
+    if (!saved || typeof saved !== "object") return null;
+    // keys added later (or values no menu offers) take Game's
+    const d = QUALITY.game.detail;
+    const ok = (k: keyof Detail) => typeof saved[k] === typeof d[k] && (DETAIL_CHOICES[k]?.includes(saved[k]) ?? true);
+    return Object.fromEntries(DETAIL_KEYS.map((k) => [k, ok(k) ? saved[k] : d[k]])) as Detail;
+  } catch {
+    return null; // storage unreadable or blocked
+  }
+}
+/** localStorage.setItem where storage may be blocked or full: the viewer runs on without saving. */
+function save(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // not saved
+  }
+}
+
+/** The "add to Home Screen for real full screen" tip, once dismissed. */
+const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
+const fullscreenElement = () =>
+  document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
+
+export default function LiveViewer({ liveId }: { liveId: string }) {
+  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const browserOpenRef = useRef(false);
+  browserOpenRef.current = browserOpen;
+  const storageKey = `live-viewer:${liveId}`;
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  /**
+   * The stage is too narrow for the status pills beside the camera buttons (a phone; a portrait tablet's stage beside
+   * the side panel), so they go to its bottom-left corner, which nothing else uses there.
+   */
+  const [narrowStage, setNarrowStage] = useState(false);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const clockRef = useRef<PlaybackClock | null>(null);
+  const [silent, setSilent] = useState<string | null>(null);
+  const stageRef = useRef<LiveStage | null>(null);
+  const storeRef = useRef<ChunkStore | null>(null);
+
+  const [index, setIndex] = useState<LiveIndex | null>(null);
+  /** The stream's own camera can be shown: its switcher's track (camera.json) or the songs' timeline cameras. */
+  const hasOnAir = !!(index?.camera || index?.timelineCameras?.length);
+  const [fixedView, setFixedViewState] = useState<FixedView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [buffering, setBuffering] = useState(false);
+  /**
+   * The first load, as Cleista's story reader opens a part: the stage stays black under a progress bar until what the
+   * opening moment needs has loaded (the members on stage, their motion, the venue and its lighting), then fades in;
+   * play and seeks wait for it (the audio isn't waited for: Play waits for it, clock.ts). models / venue: what the
+   * gate has seen pending, so the total doesn't shrink as they load; done never goes back.
+   */
+  const gateRef = useRef({ open: true, startedAt: 0, models: 0, venue: false, done: 0, fadeTimer: 0 });
+  const [gate, setGate] = useState<{ done: number; total: number; label: string }>({ done: 0, total: 0, label: "Loading the live…" });
+  const [gatePhase, setGatePhase] = useState<"open" | "fading" | "done">("open");
+  useEffect(() => () => clearTimeout(gateRef.current.fadeTimer), []);
+  /** The "swipe to look around" tip (LookTip.tsx): due this visit, on screen, fading out, or not (any more). */
+  const [lookTip, setLookTip] = useState<"due" | "shown" | "leaving" | "off">(() => (params.get("looktip") === "1" || lookTipDue() ? "due" : "off"));
+  /** The transport and the panel can't be reached while the gate is up (no focus, no clicks). */
+  const gateInert = (gatePhase === "open" ? { inert: "" } : {}) as object;
+  /** Play was pressed and the clock waits for the audio to start (clock.waiting), "slow" past its SLOW_START_MS. */
+  const [audioWait, setAudioWait] = useState<"wait" | "slow" | null>(null);
+  /** Both play buttons' label (the phone's in the middle of the picture, the desktop's in the transport). */
+  const playLabel = audioWait ? "Pause (loading audio)" : playing ? "Pause" : "Play";
+  const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
+  const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
+  const [loadingVenue, setLoadingVenue] = useState(false);
+  const [onStage, setOnStage] = useState<Set<number>>(new Set());
+  const [loopA, setLoopA] = useState<number | null>(null);
+  const [loopB, setLoopB] = useState<number | null>(null);
+  const [loopOn, setLoopOn] = useState(false);
+  const [follow, setFollow] = useState<number | null>(null);
+  // who each slot is drawn as and whose motion drives it (wardrobe.ts), kept in the URL for sharing
+  const [cast, setCast] = useState<Cast>(() => new Map());
+  const castRef = useRef(cast);
+  castRef.current = cast;
+  /** The URL's cast has been read (it needs the live's member order, so it waits for index.json). */
+  const castParsed = useRef(false);
+  /** The URL's hidden members (`hide`), read with the cast, until the settings carry them. */
+  const urlHidden = useRef<number[] | null>(null);
+  /**
+   * While the hidden members shown are a link's (`hide`), the visitor's own saved choice, which is what gets
+   * stored: a shared link doesn't change their settings. Their own Show/hide clears it.
+   */
+  const savedHidden = useRef<number[] | null>(null);
+  /** The link's `stage` and `view` are in the state: from the next render on the address bar follows the state. */
+  const [linkApplied, setLinkApplied] = useState(false);
+  const [wantCatalog, setWantCatalog] = useState(false);
+  const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
+  const [fanCam, setFanCam] = useState(false);
+  const [camera, setCameraState] = useState<CameraPreset>("front");
+  /** The view was dragged, panned or zoomed away from the preset: its button isn't lit (a click snaps back to it). */
+  const [cameraMoved, setCameraMoved] = useState(false);
+  /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
+  const [onAir, setOnAirState] = useState(false);
+  /**
+   * The choreography tools (mirror, practice mode, the Arena / Stand views) are for Fes×LIVE dances. A With×MEETS
+   * is mostly talk in a room: they're hidden there and treated as off, whatever a live's saved settings say.
+   */
+  const choreo = !liveId.startsWith("wm-");
+  // the game's Arena / Stand views (fixedCamera.ts) for the venue, on concert stages (a With×MEETS room's
+  // walls stand where the Stand camera would be, and the game offered only its own camera there)
+  const fixedViews: FixedView[] = useMemo(() => (choreo && stageCameras(index?.stage) ? ["arena", "stand"] : []), [choreo, index]);
+  const [settings, setSettings] = useState<Settings>(() => {
+    try {
+      // only the keys still in use: older builds saved many more
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}") ?? {};
+      const ok = (v: unknown, d: unknown) => (Array.isArray(d) ? Array.isArray(v) : typeof v === typeof d);
+      return Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, ok(saved[k], d) ? saved[k] : d])) as Settings;
+    } catch {
+      return DEFAULTS; // storage unreadable or blocked: like a first visit
+    }
+  });
+  const { rate, hidden, volume, muted } = settings;
+  const mirror = choreo && settings.mirror;
+  const [autoStep, setAutoStep] = useState<Step>(() => (isTouch() ? "light" : "game"));
+  const [autoOn, setAutoOn] = useState(true);
+  const [practiceOn, setPracticeOn] = useState(loadPractice);
+  const practice = choreo && practiceOn;
+  /** A quality chosen in the View panel (a preset or the Advanced values); null: Auto's step. */
+  const [manual, setManual] = useState<Detail | null>(() => loadDetail(choreo));
+  const detail = practice ? QUALITY.practice.detail : manual ?? QUALITY[autoStep].detail;
+  /** The quality drawn, by name: practice, a chosen preset or "custom", or the step Auto has reached. */
+  const quality: Preset | "custom" = practice ? "practice" : manual ? stepOf(manual) ?? "custom" : autoStep;
+  const { lights, bloom, faces, secondary, resolution, fpsCap, cull, plain } = detail;
+  useEffect(() => save(PRACTICE_KEY, practiceOn ? "1" : "0"), [practiceOn]);
+  useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
+  /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
+  const updateDetail = (p: Partial<Detail>) => {
+    setManual({ ...detail, ...p });
+    if (choreo) setPracticeOn(false); // (Practice is the concerts' switch: a With×MEETS leaves it be)
+  };
+  /** The Quality menu: Auto, a step, or Practice (concerts). */
+  const chooseQuality = (q: Preset | "auto" | "custom") => {
+    if (q === "custom") return;
+    if (choreo) setPracticeOn(q === "practice");
+    if (q === "practice") return;
+    setManual(q === "auto" ? null : QUALITY[q].detail);
+    setAutoOn(true);
+  };
+  const menuPresets = (Object.keys(QUALITY) as Preset[]).filter((q) => choreo || q !== "practice");
+  // a stream nobody was on screen in (an ASMR, a radio show) showed its stills the whole time: they're
+  // all there is to see, over black between them; its room (livelocation 3 in the archive record) was
+  // loaded by the game but never on air, so it isn't downloaded or drawn
+  const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
+  /** The 3D stage switched on or off for this visit (T); null: it follows the quality. */
+  const [stageChoice, setStageChoice] = useState<boolean | null>(null);
+  // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a Fes×LIVE on
+  // its venue (~33 MB) while its lights are on: not on Light or in practice
+  const stageOn = stageChoice ?? (!choreo || lights !== "off");
+  const showStage = stageOn && !audioOnly;
+  // an upright stream (a 1080×1920 video): its cameras kept their vertical fov on that screen, so the
+  // stage is a 9:16 frame and the On air view matches the broadcast's framing
+  const portrait = !!index?.portrait;
+  /** True while offline MP4 export owns the stage: the render loop stands aside. */
+  const clipRenderRef = useRef(false);
+  /** Hide UI ("photo mode") or Photo Studio overlay. */
+  const [photoMode, setPhotoMode] = useState(false);
+  const [photoStudio, setPhotoStudio] = useState<{ scale: number; ss: number } | null>(null);
+  const [videoExportOpen, setVideoExportOpen] = useState(false);
+  const [captureNote, setCaptureNote] = useState<{ text: string; error?: boolean; id: number } | null>(null);
+  const showCaptureStatus = useCallback((text: string, error = false) => setCaptureNote({ text, error, id: Date.now() }), []);
+  useEffect(() => {
+    if (!captureNote || captureNote.error) return;
+    const t = window.setTimeout(() => setCaptureNote(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [captureNote]);
+  const cleanView = photoMode || photoStudio !== null;
+  const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
+  const autoQualityRef = useRef(autoOn && !practice && !manual);
+  autoQualityRef.current = autoOn && !practice && !manual;
+  const togglePractice = () => setPracticeOn((v) => !v);
+  const [autoNote, setAutoNote] = useState<{ from: Step; to: Step } | null>(null);
+
+  // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
+  // memory), say so and drop to Light. The diagnostics panel (?debug=1, the sidebar's Performance &
+  // diagnostics button, G, or the notices' Details / Why?) shows the live counters.
+  const crashGuardRef = useRef<CrashGuard | null>(null);
+  const [crashNote, setCrashNote] = useState<{ report: CrashReport; lightened: boolean } | null>(null);
+  const [showDiag, setShowDiag] = useState(() => params.get("debug") === "1");
+  const showDiagRef = useRef(showDiag);
+  showDiagRef.current = showDiag;
+  const [diag, setDiag] = useState<StageDiagnostics | null>(null);
+  /** The diagnostics timeline (DiagnosticsPanel's graphs): a sample every 500 ms, the last 2 minutes. */
+  const historyRef = useRef<DiagSample[]>([]);
+  const [history, setHistory] = useState<DiagSample[]>([]);
+  // why it's slow (perfInfo.ts): the GPU, frame timings split into the viewer's work and the rest, hints
+  const deviceRef = useRef<DeviceInfo | null>(null);
+  const framesRef = useRef(new FrameStats());
+  const [perf, setPerf] = useState<PerfSnapshot | null>(null);
+  const perfSnapshot = (d: StageDiagnostics): PerfSnapshot => {
+    // the window can be rotated or resized after load: its size and DPR as they are now
+    const device = deviceRef.current && { ...deviceRef.current, screen: `${innerWidth}×${innerHeight}`, devicePixelRatio: Math.round(devicePixelRatio * 1000) / 1000 };
+    const frames = framesRef.current.summary();
+    const [w, h] = d.canvas.split("×").map(Number);
+    const pixelRatio = Math.round((stageRef.current?.renderer.getPixelRatio() ?? 1) * 100) / 100;
+    return { device, frames, hints: device ? perfHints(device, frames, { width: w, height: h, pixelRatio }, d, fpsCapRef.current) : [] };
+  };
+  const fpsCapRef = useRef(0);
+  /** The last Auto quality step and the frames behind it, kept for the panel ("Why?" after the window moved on). */
+  const autoStepRef = useRef<AutoStep | null>(null);
+  /** Opening the panel: fill it now rather than at the next 500 ms sample, which could be minutes old. */
+  const openDiag = (open: boolean) => {
+    const stage = stageRef.current;
+    if (open && stage) {
+      const d = stage.diagnostics();
+      setDiag(d);
+      setPerf(perfSnapshot(d));
+      setHistory(historyRef.current.slice());
+    }
+    setShowDiag(open);
+  };
+  /** Everything about this visit's performance, for "Copy report" and window.__liveReport(). */
+  const reportRef = useRef(() => ({}) as object);
+  const qualityRef = useRef(quality);
+  reportRef.current = () => {
+    const d = stageRef.current?.diagnostics() ?? null;
+    return {
+      at: new Date().toISOString(),
+      url: location.href,
+      quality,
+      autoQuality: autoQualityRef.current,
+      lastAutoStep: autoStepRef.current,
+      settings,
+      ...(d ? perfSnapshot(d) : { device: deviceRef.current, frames: framesRef.current.summary(), hints: [] }),
+      stats: d,
+    };
+  };
+  qualityRef.current = quality;
+  useEffect(() => {
+    const guard = new CrashGuard(liveId, qualityRef.current, (report) => {
+      // the dead visit drew what its kind of live has chosen (or Auto's step): anything heavier than Light backs
+      // off to Auto on Light, this visit's own state when it's the same kind, else just that kind's saved choice
+      const kind = !report.live.startsWith("wm-");
+      const chosen = loadDetail(kind);
+      const heavy = report.quality !== "practice" && (chosen ? heavierThanLight(chosen) : report.quality === "game" || report.quality === "balanced");
+      if (heavy && kind === choreo) {
+        setManual(null);
+        setAutoStep("light");
+      } else if (heavy && chosen) save(detailKey(kind), null);
+      setCrashNote({ report, lightened: heavy && kind === choreo });
+    });
+    crashGuardRef.current = guard;
+    return () => {
+      guard.stop();
+      crashGuardRef.current = null;
+    };
+  }, [liveId, choreo]);
+  const stepDownRef = useRef(() => {});
+  stepDownRef.current = () => {
+    if (practice || manual) return;
+    const from = autoStep;
+    const to = AUTO_STEPS[from];
+    if (!to) return;
+    const f = framesRef.current.summary();
+    const why = f ? `${f.fps} fps; frame ${f.intervalP50} ms, viewer work ${f.workP50} ms` : "slow frames";
+    console.info(`[live] auto quality: ${from} → ${to} (${why})`);
+    autoStepRef.current = { at: Date.now(), from, to, why };
+    crashGuardRef.current?.note(`auto quality ${from} → ${to} (${why})`);
+    setAutoStep(to);
+    // a second step while the notice is up: Undo still goes back to where Auto started
+    setAutoNote((n) => ({ from: n?.from ?? from, to }));
+  };
+  useEffect(() => {
+    if (!autoNote) return;
+    const id = window.setTimeout(() => setAutoNote(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [autoNote]);
+  /** Loading (motion, models, the venue) slows frames for reasons quality can't fix; Auto skips it. */
+  const busyRef = useRef(true);
+
+  // full screen: the element's own when the browser allows it, else (iPhone Safari) the page's whole
+  // window ("fake"); either way just the stage, with the transport over it fading out while it plays
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [fs, setFs] = useState<"native" | "fake" | null>(null);
+  const [homeTip, setHomeTip] = useState(false);
+  // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
+  const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
+  /** A phone (touch and not the wide layout): the play bar is one row, like YouTube's mobile player. */
+  const [phone, setPhone] = useState(isPhone);
+  useEffect(() => {
+    // the window crossing the wide breakpoint, or the pointer changing (a tablet's keyboard and trackpad)
+    const mqs = [matchMedia(WIDE_QUERY), matchMedia("(pointer: coarse)")];
+    const on = () => setPhone(isPhone());
+    for (const mq of mqs) mq.addEventListener("change", on);
+    return () => mqs.forEach((mq) => mq.removeEventListener("change", on));
+  }, []);
+  useEffect(() => {
+    const mq = matchMedia("(max-width: 429px)");
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  /**
+   * The controls sit over the picture and fade while it plays, as in the YouTube app: in full screen, and on
+   * phones on the page too (play and the skips in the middle, the time, settings and full screen along the bottom).
+   */
+  const overlay = fs !== null || phone;
+  const [chromeShown, setChromeShown] = useState(true);
+  /** The keyboard shortcuts dialog (? or the keyboard button) is open. */
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
+  const openShortcuts = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur(); // Space next is play/pause, not this button
+    setShortcutsOpen(true);
+  };
+  /** The transport's gear panel is open (phones: speed, loop, mute, mirror, record; With×MEETS on wide screens: speed and loop). */
+  const [gearOpen, setGearOpen] = useState(false);
+  const gearRef = useRef<HTMLDivElement>(null);
+  /** The camera menu (the game's camera-type sidebar: Dynamic / Arena / Stand view, idol camera) is open. */
+  const [camMenuOpen, setCamMenuOpen] = useState(false);
+  const camMenuRef = useRef<HTMLDivElement>(null);
+  /** The stage's box (the camera dial is laid out in its pixels). */
+  const stageBoxRef = useRef<HTMLDivElement>(null);
+  const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = stageBoxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setStageBox({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const chromeTimerRef = useRef(0);
+  const pokeChrome = useCallback(() => {
+    setChromeShown(true);
+    window.clearTimeout(chromeTimerRef.current);
+    chromeTimerRef.current = window.setTimeout(() => setChromeShown(false), 3000);
+  }, []);
+  const hideChrome = useCallback(() => {
+    window.clearTimeout(chromeTimerRef.current);
+    setChromeShown(false);
+  }, []);
+  /** A finger's tap on the stage (stageTaps.ts), at client x, y, lifted at t; set below, once seekBy exists. */
+  const tapRef = useRef<(x: number, y: number, t: number) => void>(() => {});
+  /** The last tap: when, which third of the stage (-1 left, 0 middle, 1 right), whether the controls were
+   * hidden before it, and whether it skipped. */
+  const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; skipped: boolean } | null>(null);
+  useEffect(() => {
+    const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("webkitfullscreenchange", sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (fs !== "fake") return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFs(null);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [fs]);
+  useEffect(() => {
+    if (overlay) pokeChrome();
+  }, [fs, overlay, playing, pokeChrome]);
+  const toggleFullscreen = () => {
+    if (fs === "native") {
+      const d = document as unknown as { exitFullscreen?: () => Promise<void>; webkitExitFullscreen?: () => void };
+      void (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
+      return;
+    }
+    if (fs === "fake") return setFs(null);
+    const el = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | undefined }) | null;
+    if (!el) return;
+    const fake = () => {
+      setFs("fake");
+      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
+      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
+      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
+    };
+    const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
+    if (!req) return fake();
+    const done = req.call(el);
+    // phones turn to the stream's shape like a video app: sideways, or upright for an upright stream
+    // (Android; browsers that can't lock refuse quietly)
+    const lock = () => {
+      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.(portrait ? "portrait" : "landscape").catch(() => {});
+    };
+    if (done) done.then(lock, fake);
+    else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
+  };
+  // the controls stay up while the gear panel is open
+  const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen;
+  // the gear panel closes on a tap or click anywhere outside it (a tap on the stage closes it through
+  // tapRef, without also toggling the controls) and on Escape
+  useEffect(() => {
+    if (!gearOpen && !camMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (t === stageRef.current?.renderer.domElement) return;
+      if (!gearRef.current?.contains(t)) setGearOpen(false);
+      if (!camMenuRef.current?.contains(t)) setCamMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setGearOpen(false);
+      setCamMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [gearOpen, camMenuOpen]);
+  // the "swipe to look around" tip: a moment after the first load has faded into the live, on the free camera with
+  // nothing else open over the stage (a link that opens On air gets it when the visitor first switches to orbiting)
+  const lookTipClear =
+    gatePhase === "done" && !onAir && !fixedView && !fanCam && !audioOnly &&
+    !camMenuOpen && !gearOpen && !browserOpen && !shortcutsOpen && !showDiag && !crashNote && !cleanView && !videoExportOpen;
+  /** A finger went down on the stage to dismiss the tip: its tap mustn't also show or hide the controls (tapRef). */
+  const lookTipTapRef = useRef(false);
+  // it comes up only once motion and audio are there (it takes the phone's spinner's place), but a later wait for
+  // them doesn't take it down
+  const lookTipCanShow = lookTipClear && !buffering && !audioWait;
+  useEffect(() => {
+    if (lookTip !== "due" || !lookTipCanShow) return;
+    let id = 0;
+    // not while the tab is in the background: it would time out unseen and still count as a showing
+    const arm = () => {
+      window.clearTimeout(id);
+      if (!document.hidden) id = window.setTimeout(show, LOOK_TIP_DELAY_MS);
+    };
+    const show = () => {
+      if (document.hidden) return;
+      noteLookTipShown();
+      setLookTip("shown");
+    };
+    arm();
+    document.addEventListener("visibilitychange", arm);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", arm);
+    };
+  }, [lookTip, lookTipCanShow]);
+  useEffect(() => {
+    if (lookTip === "leaving") {
+      const id = window.setTimeout(() => setLookTip("off"), 300);
+      return () => window.clearTimeout(id);
+    }
+    if (lookTip !== "shown") return;
+    const hide = () => setLookTip("leaving");
+    if (!lookTipClear) return hide();
+    // gone after a few seconds on screen (the clock stops while the tab is in the background), or as soon as a
+    // finger or the mouse goes down on the stage (the drag it teaches goes through to the controls) or a key is pressed
+    let id = 0;
+    const arm = () => {
+      window.clearTimeout(id);
+      if (!document.hidden) id = window.setTimeout(hide, LOOK_TIP_MS);
+    };
+    const onDown = () => {
+      lookTipTapRef.current = true;
+      // StageTaps reports a tap from its pointerup listener, before this clears the flag; a drag never reports one
+      const clear = () => window.setTimeout(() => (lookTipTapRef.current = false));
+      window.addEventListener("pointerup", clear, { once: true });
+      window.addEventListener("pointercancel", clear, { once: true });
+      hide();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && !["Shift", "Control", "Alt", "Meta"].includes(e.key)) hide();
+    };
+    arm();
+    const box = stageBoxRef.current;
+    box?.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("visibilitychange", arm);
+    return () => {
+      window.clearTimeout(id);
+      box?.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("visibilitychange", arm);
+    };
+  }, [lookTip, lookTipClear]);
+  // controls over the picture and up: lift the subtitles just clear of them (the scrub bar, or on phones the row
+  // above it)
+  const pictureRef = useRef<HTMLDivElement>(null);
+  const scrubRef = useRef<HTMLDivElement>(null);
+  const playRowRef = useRef<HTMLDivElement>(null);
+  const [subLift, setSubLift] = useState(0);
+  useEffect(() => {
+    if (!overlay || chromeHidden) {
+      setSubLift(0);
+      return;
+    }
+    const measure = () => {
+      const pic = pictureRef.current?.getBoundingClientRect();
+      const bar = scrubRef.current?.getBoundingClientRect();
+      const row = playRowRef.current?.getBoundingClientRect();
+      const top = Math.min(bar?.top ?? Infinity, row?.top ?? Infinity);
+      if (pic && top < Infinity) setSubLift(Math.max(0, Math.round(pic.bottom - top + 6)));
+    };
+    measure();
+    const t = setTimeout(measure, 350); // after the controls' fade-in and any layout change
+    window.addEventListener("resize", measure);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("resize", measure);
+    };
+  }, [fs, overlay, chromeHidden, portrait]);
+  useEffect(() => {
+    const own = savedHidden.current ? { ...settings, hidden: savedHidden.current } : settings;
+    save(storageKey, JSON.stringify(own));
+  }, [storageKey, settings]);
+
+  const base = `${ASSET_BASE}/${liveId}`;
+  const duration = index?.duration ?? 0;
+
+  const songs = useMemo(() => {
+    if (!index) return [];
+    const tl = index.timelines as (LiveIndex["timelines"][number] & {
+      label?: string; kind?: string; titleEn?: string; titleJa?: string;
+    })[];
+    const pretty = (s: string) => s.replace(/_\d{4}$/, "").replace(/^\w/, (c) => c.toUpperCase());
+    const list = tl
+      .map((t, i) => ({ ...t, end: tl[i + 1]?.start ?? index.duration }))
+      .filter((t) => t.kind === "song")
+      .map((t) => ({
+        label: t.titleEn ?? pretty(t.label ?? t.timeline),
+        sub: t.titleJa && t.titleJa !== t.titleEn ? t.titleJa : "",
+        start: Math.max(0, t.start),
+        end: t.end,
+      }));
+    if (list.length || !index.chapters?.length) return list;
+    // no songs (a With×MEETS): the archive's chapters instead
+    const ch = index.chapters;
+    return ch.map((c, i) => ({ label: chapterLabel(c.name), sub: c.name, start: c.start, end: ch[i + 1]?.start ?? index.duration }));
+  }, [index]);
+  const byChapter = !!index?.chapters?.length && !(index.timelines as { kind?: string }[]).some((t) => t.kind === "song");
+
+  // load the live index
+  useEffect(() => {
+    fetch(`${base}/index.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`index.json: HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((ix: LiveIndex) => setIndex(ix))
+      .catch((e) => setError(String(e)));
+  }, [base]);
+
+  // With×MEETS subtitles (subs.json), when the stream has them; the language is chosen device-wide
+  const [subs, setSubs] = useState<Subtitles | null>(null);
+  const [subMode, setSubModeState] = useState<SubMode>(
+    () => (localStorage.getItem(SUB_MODE_STORAGE_KEY) as SubMode | null) ?? "en",
+  );
+  const setSubMode = (m: SubMode) => {
+    setSubModeState(m);
+    localStorage.setItem(SUB_MODE_STORAGE_KEY, m);
+    if (m !== "off") localStorage.setItem(SUB_LAST_STORAGE_KEY, m);
+  };
+  const toggleSubs = () =>
+    setSubMode(subMode === "off" ? ((localStorage.getItem(SUB_LAST_STORAGE_KEY) as SubMode | null) ?? "en") : "off");
+  const [subStyle, setSubStyleState] = useState<SubStyle>(
+    () => (localStorage.getItem(SUB_STYLE_STORAGE_KEY) as SubStyle | null) ?? "box",
+  );
+  const setSubStyle = (st: SubStyle) => {
+    setSubStyleState(st);
+    localStorage.setItem(SUB_STYLE_STORAGE_KEY, st);
+  };
+  useEffect(() => {
+    setSubs(null);
+    if (!index?.subs) return;
+    let live = true;
+    loadSubtitles(`${base}/${index.subs}`)
+      .then((s) => live && setSubs(s))
+      .catch((e) => console.warn("subtitles:", e));
+    return () => {
+      live = false;
+    };
+  }, [base, index]);
+
+  // build the stage
+  useEffect(() => {
+    if (!index || !containerRef.current) return;
+    const store = new ChunkStore(base, index);
+    storeRef.current = store;
+    const stage = new LiveStage(containerRef.current, store, index, ASSET_BASE, base);
+    if (params.get("astc") === "0") stage.useAstc = false;
+    // the first load's cover hides the stage: no frame to keep, so upload without spreading it over frames
+    if (gateRef.current.open) stage.uploadBudgetMs = Infinity;
+    stageRef.current = stage;
+    (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
+    deviceRef.current = deviceInfo(stage.renderer);
+    framesRef.current = new FrameStats();
+    console.info(`[live] device: ${deviceLine(deviceRef.current)}`);
+    // the same report as the panel's Copy button, from devtools
+    (window as unknown as { __liveReport?: () => object }).__liveReport = () => reportRef.current();
+    const onResize = () => {
+      stage.resize();
+      setNarrowStage((containerRef.current?.clientWidth ?? 1000) < (isTouch() ? 560 : 440)); // the camera bar's width, roughly
+    };
+    onResize();
+    window.addEventListener("resize", onResize);
+    const ro = new ResizeObserver(onResize);
+    ro.observe(containerRef.current);
+    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t));
+    // the user grabbed the view (orbit, pan or zoom; a tap never reaches the controls)
+    let turn: { x: number; y: number; angle: number } | null = null;
+    const onGrab = () => {
+      setCameraMoved(true);
+      turn = null;
+    };
+    stage.controls.addEventListener("start", onGrab);
+    // a drag that turned the view: they know how to look around, so the tip goes and won't come back (LookTip.tsx).
+    // Measured from the pointer's travel while the controls are turning (they turn 2π per stage height), not from
+    // the camera, which damping turns mostly after the finger lifts (on a slow phone, nearly all of it). Zooms and
+    // pans don't count.
+    const onTurn = (e: PointerEvent) => {
+      const state = (stage.controls as unknown as { state: number }).state;
+      if (state !== ORBIT_ROTATE && state !== ORBIT_TOUCH_ROTATE) return void (turn = null);
+      if (turn) turn.angle += (2 * Math.PI * stage.controls.rotateSpeed * Math.hypot(e.clientX - turn.x, e.clientY - turn.y)) / stage.renderer.domElement.clientHeight;
+      turn = { x: e.clientX, y: e.clientY, angle: turn?.angle ?? 0 };
+      if (turn.angle < LOOKED_AROUND_RAD) return;
+      stage.renderer.domElement.removeEventListener("pointermove", onTurn);
+      noteLookedAround();
+      setLookTip((s) => (s === "due" ? "off" : s));
+    };
+    if (!lookedAround()) stage.renderer.domElement.addEventListener("pointermove", onTurn);
+
+    const song = params.get("song");
+    const startT = Number(params.get("t") ?? NaN);
+    const tl = (index.timelines as { start: number; label?: string }[]).find((x) => x.label?.startsWith(song ?? "aishii"));
+    const t0 = Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0);
+    if (audioRef.current && !clockRef.current) clockRef.current = new PlaybackClock(audioRef.current);
+    if (clockRef.current) clockRef.current.time = t0;
+    setTime(t0);
+    setBuffering(!store.isReady(t0));
+    store.prefetch(t0);
+    if (!castParsed.current) {
+      castParsed.current = true;
+      castRef.current = parseCast(params, index.members.map((m) => m.characterId));
+      setCast(castRef.current);
+      urlHidden.current = parseHidden(params, index.members.map((m) => m.characterId));
+      const fromLink = urlHidden.current;
+      if (fromLink) {
+        setSettings((s) => {
+          savedHidden.current = s.hidden;
+          return { ...s, hidden: fromLink };
+        });
+      }
+      // `stage`: the 3D venue on (1) or off (0), where the live has one (a link opens it the way it was filmed)
+      const stageParam = params.get("stage");
+      if ((stageParam === "1" || stageParam === "0") && index.stage) setStageChoice(stageParam === "1");
+      // `view`: a camera preset, the broadcast's cameras (`onair`) or the game's Arena / Stand view, where offered
+      const view = params.get("view");
+      if (view === "onair" && hasOnAir) setOnAir(true);
+      else if (view === "arena" || view === "stand") {
+        if (fixedViews.includes(view)) selectFixedView(view);
+      } else if (CAMERAS.some((c) => c === view)) setCamera(view as CameraPreset);
+      setLinkApplied(true);
+    }
+    stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
+    stage.preload(t0);
+
+    return () => {
+      window.removeEventListener("resize", onResize);
+      ro.disconnect();
+      taps.dispose();
+      stage.controls.removeEventListener("start", onGrab);
+      stage.renderer.domElement.removeEventListener("pointermove", onTurn);
+      stage.dispose();
+      stageRef.current = null;
+    };
+  }, [index, base, params]);
+
+  // render loop: the playback clock (audio when it plays, else silent) drives everything
+  useEffect(() => {
+    let raf = 0;
+    let lastUi = 0;
+    let lastDraw = 0;
+    let lastDiag = 0;
+    let drawsSinceDiag = 0;
+    let lastTick = 0;
+    let slowStart = 0;
+    let slowFrames = 0;
+    const tick = (now: number) => {
+      const tickStart = performance.now();
+      let drewPlayback = false;
+      const clock = clockRef.current;
+      const stage = stageRef.current;
+      // nothing to draw under the Fes×LIVE browser (it covers the stage); the clock is paused
+      if (clock && stage && !browserOpenRef.current) {
+        clock.sync();
+        if (loopOn && loopA !== null && loopB !== null && loopB > loopA && clock.time >= loopB) {
+          clock.time = loopA;
+        }
+        const t = clock.time;
+        // the frame cap skips drawing, not the clock or the loop logic above; the schedule advances by
+        // whole intervals so a 60 fps cap on a 75 or 144 Hz display averages 60, not every other frame
+        const interval = fpsCap ? 1000 / fpsCap : 0;
+        // render on demand: while paused with nothing changed (time, camera, settings, a load
+        // finishing) the update and render are skipped; the cap only paces frames that change
+        // offline MP4 export (videoExport.ts) owns the stage until it finishes
+        if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
+          lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
+          stage.update(t);
+          // playback frames only: a paused view draws on demand, and loading frames (costume setup, a
+          // chunk not there yet) aren't what playback costs; recorded at the end of the tick
+          drewPlayback = !clock.paused && !busyRef.current && !!storeRef.current?.isReady(t);
+          if (!drewPlayback) framesRef.current.gap();
+          drawsSinceDiag++;
+        }
+        // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
+        // a gap of over a second (a hidden or throttled tab, not a slow frame) starts the window over;
+        // never while exporting offline
+        if (!autoQualityRef.current || clock.paused || busyRef.current || clipRenderRef.current || now - lastTick > 1000 || document.hidden) {
+          slowStart = now;
+          slowFrames = 0;
+        } else if (++slowFrames && now - slowStart >= SLOW_WINDOW_MS) {
+          if ((slowFrames * 1000) / (now - slowStart) < SLOW_FPS) stepDownRef.current();
+          slowStart = now;
+          slowFrames = 0;
+        }
+        lastTick = now;
+        if (!clipRenderRef.current && now - lastUi > 50) {
+          lastUi = now;
+          setTime(clock.time);
+          setPlaying(!clock.paused);
+          setSilent(clock.silentReason);
+          setBuffering(!storeRef.current?.isReady(t));
+          // a short grace, as video players have: the hold after every seek usually ends within a few frames
+          setAudioWait(clock.slowStart ? "slow" : clock.waitedMs > AUDIO_WAIT_GRACE_MS ? "wait" : null);
+          const loaded = stage.loadedModels();
+          setModels(loaded);
+          const pending = stage.pendingStageModels(t);
+          setLoadingStageModels((prev) =>
+            prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
+          );
+          setLoadingVenue(stage.stageLoading);
+          const g = gateRef.current;
+          if (g.open) {
+            g.startedAt ||= now;
+            g.models = Math.max(g.models, pending.length);
+            g.venue ||= !stage.stageReady;
+            const motionOk = !!storeRef.current?.isReady(t);
+            const venueOk = stage.stageReady;
+            const total = 1 + g.models + (g.venue ? 1 : 0);
+            g.done = Math.min(total, Math.max(g.done, Number(motionOk) + (g.models - pending.length) + (g.venue && venueOk ? 1 : 0)));
+            const done = motionOk && venueOk && !pending.length ? total : Math.min(g.done, total - 1);
+            const label = pending.length
+              ? `Loading 3D models · ${pending.slice(0, 3).join(", ")}${pending.length > 3 ? "…" : ""}`
+              : !venueOk ? "Loading the stage" : !motionOk ? "Loading motion" : "Ready";
+            setGate((p) => (p.done === done && p.total === total && p.label === label ? p : { done, total, label }));
+            if (done >= total || now - g.startedAt > GATE_TIMEOUT_MS) {
+              g.open = false;
+              stage.uploadBudgetMs = UPLOAD_BUDGET_MS;
+              setGatePhase("fading");
+              g.fadeTimer = window.setTimeout(() => setGatePhase("done"), GATE_FADE_MS);
+            }
+          }
+          busyRef.current =
+            !storeRef.current?.isReady(t) || clock.waiting || pending.length > 0 || stage.stageLoading ||
+            // phones load costumes as needed: any being set up still hitches frames
+            (stage.lowMemory ? stage.rigsLoading() > 0 : loaded.loaded + loaded.missing < loaded.total);
+          const staged = stage.onStageMembers();
+          setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
+          if (now - lastDiag > 500) {
+            const d = stage.diagnostics();
+            const perf = perfSnapshot(d);
+            crashGuardRef.current?.beat(d, qualityRef.current, perf);
+            const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+            const h = historyRef.current;
+            h.push({
+              at: now,
+              heapMB: heap ? heap.usedJSHeapSize / 1e6 : null,
+              dataMB: (d.motion.bytes + d.lip.bytes + d.sub.bytes) / 1e6,
+              downloads: d.motion.inflight + d.lip.inflight + d.sub.inflight,
+              costumes: d.rigs,
+              textureMB: d.textureMB,
+              textures: d.textures,
+              fps: lastDiag ? (drawsSinceDiag * 1000) / (now - lastDiag) : 0,
+            });
+            if (h.length > 240) h.shift();
+            drawsSinceDiag = 0;
+            lastDiag = now;
+            if (showDiagRef.current) {
+              setDiag(d);
+              setPerf(perf);
+              setHistory(h.slice());
+            }
+          }
+        }
+      }
+      // the viewer's main-thread work for the frame: the whole tick (update, UI state, diagnostics). React
+      // renders the state set here later, outside it, so slow re-renders show in the interval instead
+      if (drewPlayback) framesRef.current.record(now, performance.now() - tickStart);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [loopOn, loopA, loopB, fpsCap]);
+
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a) return;
+    a.volume = volume;
+    a.muted = muted;
+  }, [volume, muted]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !index) return;
+    for (const m of index.members) stage.setVisible(m.characterId, !hidden.includes(m.characterId));
+    stage.plain = plain;
+  }, [hidden, plain, index]);
+
+  useEffect(() => {
+    // not before the URL's cast has been read, nor with the stale state of the render that read it
+    if (!index || !castParsed.current || cast !== castRef.current) return;
+    stageRef.current?.setCast(cast);
+    writeCast(cast, index.members.map((m) => m.characterId));
+  }, [cast, index]);
+
+  useEffect(() => {
+    // likewise the hidden members, once the URL's are in the settings (not the saved ones they replace)
+    if (!index || !castParsed.current || (urlHidden.current && hidden !== urlHidden.current)) return;
+    urlHidden.current = null;
+    writeHidden(hidden, index.members.map((m) => m.characterId));
+  }, [hidden, index]);
+
+  // and the 3D stage and the camera view, so a shared link opens the way it looks here (the stage only when
+  // switched by hand: otherwise it follows the visitor's own quality, as it does here)
+  const linkStage = index?.stage && !audioOnly && stageChoice !== null ? stageChoice : undefined;
+  // following a member or the fan cam is no preset: the link then names no view rather than a wrong one
+  const linkView = follow !== null || fanCam ? undefined : onAir ? "onair" : fixedView ?? (camera === "front" ? undefined : camera);
+  useEffect(() => {
+    if (!linkApplied) return;
+    setParam("stage", linkStage === undefined ? "" : linkStage ? "1" : "0");
+    setParam("view", linkView ?? "");
+  }, [linkApplied, linkStage, linkView]);
+
+  // A new stage takes the view the state says: the link's (or the visitor's) view went to the stage current
+  // then, and StrictMode's second run of the build effect replaces it before the render that has the view.
+  // The preset first (what on air and the Arena / Stand view hand back to); the setters skip what's shown.
+  // Following a member and the fan cam aren't carried over.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || follow !== null || fanCam) return;
+    if (stage.preset !== camera) stage.setCamera(camera);
+    if (fixedView) {
+      if (stage.fixedView !== fixedView) stage.setFixedView(fixedView);
+    } else if (onAir) stage.setOnAir(true);
+  }, [camera, fixedView, onAir, follow, fanCam, index]);
+
+  useEffect(() => {
+    if (stageRef.current) stageRef.current.mirror = mirror;
+  }, [mirror, index]);
+
+  useEffect(() => {
+    stageRef.current?.setStage(showStage);
+  }, [showStage, index]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.movingLights = lights;
+    stage.bloom = bloom;
+    stage.faces = faces;
+    stage.subBones = secondary;
+    stage.cloth = secondary;
+    stage.cullMembers = cull;
+    stage.setResolution(resolution);
+    // frame timings and hints describe the settings they were measured with
+    framesRef.current = new FrameStats();
+  }, [lights, bloom, faces, secondary, resolution, cull, index]);
+  fpsCapRef.current = fpsCap;
+
+  const seek = useCallback(
+    (t: number) => {
+      const clock = clockRef.current;
+      if (!clock || gateRef.current.open) return; // the first load's gate: nothing moves until the live is shown
+      clock.time = Math.min(Math.max(0, t), duration || t);
+      setTime(clock.time);
+      crashGuardRef.current?.note(`seek ${fmt(clock.time)}`);
+    },
+    [duration],
+  );
+
+  /** Shift held: the skip buttons and arrow keys step 1 s instead of 5, and hold-to-slow goes slower. */
+  const [shiftHeld, setShiftHeld] = useState(false);
+  const skipStep = skipFor(shiftHeld);
+  useEffect(() => {
+    // every key and click carries the real Shift state, which fixes a release the page missed (an OS
+    // shortcut swallowing the keyup); typing in a field or the archive browser doesn't switch it on
+    const sync = (e: KeyboardEvent | PointerEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
+      setShiftHeld(e.shiftKey && !typing && !browserOpenRef.current);
+    };
+    const release = () => setShiftHeld(false); // Shift let go in another window
+    window.addEventListener("keydown", sync);
+    window.addEventListener("keyup", sync);
+    window.addEventListener("pointerdown", sync);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", sync);
+      window.removeEventListener("keyup", sync);
+      window.removeEventListener("pointerdown", sync);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
+
+  /**
+   * Skip by delta seconds with a YouTube-style "‹ −5" flash on that side of the stage; skips the same
+   * way while it's still showing add up (−5, −10, …).
+   */
+  const [seekFlash, setSeekFlash] = useState<{ amount: number; n: number; fading: boolean } | null>(null);
+  /** repeat: a held key's auto-repeat, which adds to the total without popping the flash in again */
+  const seekBy = (delta: number, repeat = false) => {
+    const clock = clockRef.current;
+    if (!clock) return;
+    const from = clock.time;
+    seek(from + delta);
+    const moved = clock.time - from; // less than delta at either end of the live
+    if (Math.abs(moved) < 0.05) return;
+    setSeekFlash((f) => ({
+      amount: f && Math.sign(f.amount) === Math.sign(moved) ? f.amount + moved : moved,
+      n: (f?.n ?? 0) + (repeat && f ? 0 : 1),
+      fading: false,
+    }));
+  };
+  // shown 0.6 s after the last skip, then faded out
+  useEffect(() => {
+    if (!seekFlash) return;
+    const fade = window.setTimeout(() => setSeekFlash((f) => f && { ...f, fading: true }), 600);
+    const clear = window.setTimeout(() => setSeekFlash(null), 850);
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(clear);
+    };
+  }, [seekFlash?.n, seekFlash?.amount]);
+
+  // a finger's tap on the stage, as in the YouTube app: with the controls over the picture (full screen,
+  // phones) it shows them, or hides them if they're up; a double tap on the left or right third skips back
+  // or forward by the skip buttons' 5 s (and puts the controls back the way they were before its first
+  // tap), each further tap there adding 5 more
+  tapRef.current = (x, y, now) => {
+    // a tap on the look-around tip only dismisses it (the controls it covered come back as they were)
+    if (lookTipTapRef.current) {
+      lookTipTapRef.current = false;
+      return;
+    }
+    // a tap outside the open gear panel or camera menu only closes it
+    if (gearOpen || camMenuOpen) {
+      setGearOpen(false);
+      setCamMenuOpen(false);
+      return;
+    }
+    const r = containerRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const f = (x - r.left) / r.width;
+    const side = f < 1 / 3 ? -1 : f > 2 / 3 ? 1 : 0;
+    const last = lastTapRef.current;
+    if (side && last && last.side === side && now - last.t < DOUBLE_TAP_MS) {
+      lastTapRef.current = { ...last, t: now, skipped: true };
+      if (!last.skipped && overlay) (last.wasHidden ? hideChrome : pokeChrome)();
+      seekBy(side * skipFor(false));
+      return;
+    }
+    lastTapRef.current = { t: now, side, wasHidden: chromeHidden, skipped: false };
+    if (overlay) (chromeHidden ? pokeChrome : hideChrome)();
+  };
+
+  const togglePlay = useCallback(() => {
+    const clock = clockRef.current;
+    if (!clock || gateRef.current.open) return; // the first load's gate: play waits for it
+    crashGuardRef.current?.note(clock.paused ? "play" : "pause");
+    if (clock.paused) {
+      if (loopOn && loopA !== null && loopB !== null && (clock.time >= loopB || clock.time < loopA)) clock.time = loopA;
+      clock.play();
+    } else clock.pause();
+    setPlaying(!clock.paused);
+  }, [loopOn, loopA, loopB]);
+
+  /**
+   * Hold-to-slow: Z plays at 0.5× (Shift+Z 0.25×) while held, starting playback if it was paused; letting
+   * go goes back to the chosen speed and play state. It's not a saved setting.
+   */
+  const slowRef = useRef<{ wasPlaying: boolean } | null>(null);
+  const [slowHeld, setSlowHeld] = useState(false);
+  const startSlow = () => {
+    const clock = clockRef.current;
+    if (!clock || slowRef.current || gateRef.current.open) return;
+    slowRef.current = { wasPlaying: !clock.paused };
+    setSlowHeld(true);
+    if (clock.paused) togglePlay();
+  };
+  const stopSlowRef = useRef(() => {});
+  stopSlowRef.current = () => {
+    const s = slowRef.current;
+    if (!s) return;
+    slowRef.current = null;
+    setSlowHeld(false);
+    const clock = clockRef.current;
+    // paused before: pause again, unless a recording started meanwhile
+    if (clock && !s.wasPlaying && !clock.paused) togglePlay();
+  };
+  useEffect(() => {
+    // Z's keyup, or Meta/Control going down: on macOS a key held with Cmd never gets its keyup
+    const onUp = (e: KeyboardEvent) => e.key.toLowerCase() === "z" && stopSlowRef.current();
+    const onDown = (e: KeyboardEvent) => (e.key === "Meta" || e.key === "Control") && stopSlowRef.current();
+    const release = () => stopSlowRef.current(); // Z let go in another window
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
+  /** The speed the clock actually plays at: the chosen one, or hold-to-slow's (never faster than chosen). */
+  const playRate = slowHeld ? Math.min(rate, shiftHeld ? 0.25 : 0.5) : rate;
+  useEffect(() => {
+    if (clockRef.current) clockRef.current.rate = playRate;
+  }, [playRate, index]);
+
+  const step = useCallback(
+    (dir: 1 | -1) => {
+      clockRef.current?.pause();
+      seek((clockRef.current?.time ?? 0) + dir * FRAME);
+    },
+    [seek],
+  );
+
+  const setCamera = useCallback((p: CameraPreset) => {
+    setCameraState(p);
+    setCameraMoved(false);
+    setOnAirState(false);
+    setFixedViewState(null);
+    const stage = stageRef.current;
+    if (stage?.fanCamActive) {
+      // a preset hands the view back from the fan cam; she stays followed
+      const cid = stage.follow;
+      stage.fanCam(null);
+      stage.follow = cid;
+      setFanCam(false);
+    }
+    stage?.setCamera(p);
+  }, []);
+
+  const setOnAir = useCallback((on: boolean) => {
+    setOnAirState(on);
+    const stage = stageRef.current;
+    if (on) {
+      // the stream's camera replaces following a member, the fan cam and the Arena / Stand view
+      setFixedViewState(null);
+      setFollow(null);
+      setFanCam(false);
+      stage?.fanCam(null);
+    }
+    stage?.setOnAir(on);
+  }, []);
+
+  const setFollowMember = useCallback((cid: number | null) => {
+    setFollow(cid);
+    setFanCam(false);
+    const stage = stageRef.current;
+    if (cid !== null) {
+      setFixedViewState(null); // stage.setCamera below takes the view back from a fixed view
+      setOnAirState(false); // following her is the viewer's camera, not the stream's
+      stage?.setOnAir(false);
+    }
+    if (stage) {
+      if (stage.fanCamActive) stage.fanCam(null); // hands the view back (orbiting, the viewer's fov)
+      stage.follow = cid;
+      stage.setCamera(camera);
+      setCameraMoved(false); // the view is back on the preset (around her, or the stage)
+    }
+  }, [camera]);
+
+  /** Fan cam: the game's idol camera on one member (LiveStage.fanCam, idolCamera.ts). */
+  const startFanCam = useCallback((cid: number | null) => {
+    setFollow(cid);
+    setFanCam(cid !== null);
+    if (cid !== null) {
+      setFixedViewState(null);
+      setOnAirState(false);
+      stageRef.current?.setOnAir(false);
+    }
+    stageRef.current?.fanCam(cid);
+  }, []);
+
+  /** The game's Arena / Stand view (LiveStage.setFixedView, fixedCamera.ts); null hands the view back to the preset. */
+  const selectFixedView = useCallback((v: FixedView | null) => {
+    setFixedViewState(v);
+    if (v) {
+      setOnAirState(false);
+      setFanCam(false);
+      setFollow(null);
+    }
+    stageRef.current?.setFixedView(v);
+  }, []);
+
+  const toggleHidden = (cid: number) => {
+    savedHidden.current = null; // her own choice from here on
+    update({ hidden: hidden.includes(cid) ? hidden.filter((h) => h !== cid) : [...hidden, cid] });
+  };
+  const solo = (cid: number) => {
+    const all = index?.members.map((m) => m.characterId) ?? [];
+    const isSolo = hidden.length === all.length - 1 && !hidden.includes(cid);
+    savedHidden.current = null;
+    update({ hidden: isSolo ? [] : all.filter((c) => c !== cid) });
+  };
+
+  const setPoint = (which: "A" | "B") => {
+    const t = clockRef.current?.time ?? 0;
+    if (which === "A") {
+      setLoopA(t);
+      if (loopB !== null && loopB <= t) setLoopB(null);
+    } else {
+      setLoopB(t);
+      if (loopA !== null && loopA >= t) setLoopA(null);
+    }
+  };
+  useEffect(() => {
+    if (loopA !== null && loopB !== null && loopB > loopA) setLoopOn(true);
+  }, [loopA, loopB]);
+
+  const loopSong = (s: { start: number; end: number }) => {
+    setLoopA(s.start);
+    setLoopB(s.end);
+    setLoopOn(true);
+    seek(s.start);
+  };
+
+  const songAt = useCallback((t: number) => songs.find((s) => t >= s.start && t < s.end), [songs]);
+
+  /** File name stem for screenshots and exported videos at time `from` (or range `from..to`). */
+  const captureFileName = useCallback(
+    (from: number, to?: number) => {
+      const song = songAt(from);
+      const at = (t: number) => songTime(t, song).replace(":", "m");
+      return [liveId, song?.label ?? "", to !== undefined ? `${at(from)}-${at(to)}` : at(from)]
+        .filter(Boolean)
+        .join("-")
+        .replace(/[\\/:*?"<>|\s]+/g, "_");
+    },
+    [liveId, songAt],
+  );
+
+  // Esc exits Hide UI (photo mode)
+  useEffect(() => {
+    if (!photoMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPhotoMode(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [photoMode]);
+
+  const openPhotoStudio = useCallback((scale: number, ss: number) => {
+    clockRef.current?.pause();
+    setPlaying(false);
+    setPhotoMode(false);
+    setPhotoStudio({ scale, ss });
+  }, []);
+
+  const exportReady = useCallback((t: number) => {
+    const stage = stageRef.current;
+    if (!stage) return false;
+    stage.needsUpdate(t);
+    return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (browserOpenRef.current) return; // the Fes×LIVE browser has the keyboard
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "?") {
+        e.preventDefault();
+        // not over another modal (the costume picker): a click in this one would dismiss it
+        if (!e.repeat && (shortcutsOpen || !document.querySelector('[aria-modal="true"]'))) setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (shortcutsOpen) return; // the dialog is in front (it closes on Escape)
+      let handled = true;
+      if (k === " ") togglePlay();
+      else if (k === ",") step(-1);
+      else if (k === ".") step(1);
+      // ±5 s like a video player (and the skip buttons); Shift for 1 s
+      else if (k === "arrowleft") seekBy(-skipFor(e.shiftKey), e.repeat);
+      else if (k === "arrowright") seekBy(skipFor(e.shiftKey), e.repeat);
+      else if (k === "[" || k === "]") {
+        const i = RATES.findIndex((r) => r >= rate - 1e-6);
+        const j = Math.min(Math.max((i < 0 ? RATES.length - 1 : i) + (k === "]" ? 1 : -1), 0), RATES.length - 1);
+        update({ rate: RATES[j] });
+      } else if (k === "a") setPoint("A");
+      else if (k === "b") setPoint("B");
+      else if (k === "l") setLoopOn((v) => !v);
+      // C is captions where there are some (as on YouTube and in the story reader), else clear the loop
+      else if (k === "c" && subs) toggleSubs();
+      else if (k === "c") {
+        setLoopA(null);
+        setLoopB(null);
+        setLoopOn(false);
+      } else if (k === "p" && choreo) togglePractice();
+      else if (k === "t" && index?.stage && !audioOnly) setStageChoice(!stageOn);
+      else if (k === "m" && choreo) update({ mirror: !mirror });
+      else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
+      else if (k === "6" && hasOnAir) setOnAir(!onAir);
+      else if (k === "7" && fixedViews.length) selectFixedView(fixedView === "arena" ? null : "arena");
+      else if (k === "8" && fixedViews.length) selectFixedView(fixedView === "stand" ? null : "stand");
+      else if (k === "f") setFollowMember(null);
+      else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
+      else if (k === "r") {
+        clockRef.current?.pause();
+        setPlaying(false);
+        setVideoExportOpen(true);
+      }
+      else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
+      else if (k === "z") {
+        if (!e.repeat) startSlow();
+      }
+      else handled = false;
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const pct = (t: number) => `${duration ? (Math.max(0, t) / duration) * 100 : 0}%`;
+  const scrubTo = (x: number) => {
+    const el = scrubRef.current;
+    if (!el || !duration) return;
+    const r = el.getBoundingClientRect();
+    seek(((x - r.left) / r.width) * duration);
+  };
+  const currentSong = songs.find((s) => time >= s.start && time < s.end);
+  const currentCover = useMemo(() => {
+    let name = "";
+    if (!audioOnly) return name; // only a stream with nobody in 3D shows its stills
+    for (const [at, n] of index?.covers ?? []) {
+      if (at > time) break;
+      name = n;
+    }
+    return name;
+  }, [index, time, audioOnly]);
+  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, 2, subs.maxDur) : []), [subs, subMode, time]);
+
+  if (error) {
+    return (
+      <div className="p-6 text-red-300">
+        Couldn't load the live: {error}{" "}
+        <a href="?" className="text-amber-300 underline hover:text-amber-200">Browse the Fes×LIVE archive</a>
+      </div>
+    );
+  }
+
+  // Speed, loop and the choreo toggles: in the transport row on wide screens, behind the gear on phones
+  // (and speed and loop behind it on wide screens too for With×MEETS)
+  // (inPanel: with their labels, which the row shows only on wide screens)
+  // The shortcuts dialog's rows: the keyboard handler's keys, with the same conditions (no mirror on a talk
+  // stream, no on-air key without a broadcast camera, …)
+  const shortcutGroups = (): ShortcutGroup[] => [
+    {
+      title: "Playback",
+      rows: [
+        { what: "Play / pause", keys: [["Space"]] },
+        { what: "Back / forward 5 s", keys: [["←"], ["→"]] },
+        { what: "Back / forward 1 s", keys: [["Shift", "←"], ["Shift", "→"]] },
+        { what: "Previous / next frame", keys: [[","], ["."]] },
+        { what: "Slower / faster", keys: [["["], ["]"]] },
+        { what: "Half speed while held", keys: [["Z"]] },
+        { what: "Quarter speed while held", keys: [["Shift", "Z"]] },
+      ],
+    },
+    {
+      title: "Loop",
+      rows: [
+        { what: "Set loop start", keys: [["A"]] },
+        { what: "Set loop end", keys: [["B"]] },
+        { what: "Loop on / off", keys: [["L"]] },
+        // C is the subtitles where the stream has them (the keyboard handler's order)
+        ...(subs ? [] : [{ what: "Clear the loop", keys: [["C"]] }]),
+      ],
+    },
+    {
+      title: "Camera",
+      rows: [
+        { what: "Front, back, left, right, top", keys: [["1"], ["5"]], range: true },
+        ...(hasOnAir ? [{ what: "Dynamic (the stream's own cameras)", keys: [["6"]] }] : []),
+        ...(fixedViews.length ? [{ what: "Arena view", keys: [["7"]] }, { what: "Stand view", keys: [["8"]] }] : []),
+        { what: "Stop following", keys: [["F"]] },
+        { what: "Fan cam on the member you follow", keys: [["V"]] },
+      ],
+    },
+    {
+      title: "View",
+      rows: [
+        ...(subs ? [{ what: "Subtitles on / off", keys: [["C"]] }] : []),
+        ...(choreo ? [{ what: "Mirror", keys: [["M"]] }, { what: "Practice mode", keys: [["P"]] }] : []),
+        ...(index?.stage && !audioOnly ? [{ what: "3D stage", keys: [["T"]] }] : []),
+      ],
+    },
+    {
+      title: "General",
+      rows: [
+        { what: "Export video (MP4)", keys: [["R"]] },
+        { what: "Performance & diagnostics", keys: [["G"]] },
+        { what: "Keyboard shortcuts", keys: [["?"]] },
+      ],
+    },
+  ];
+  const mouseHints = (): MouseHint[] => [
+    { view: "Camera presets", gestures: "Drag to orbit, right-drag to pan, wheel to zoom" },
+    { view: fixedViews.length ? "Fan cam, Arena and Stand views" : "Fan cam", gestures: "Drag to turn, right-drag to slide, wheel to zoom" },
+  ];
+
+  const label = (text: string, inPanel: boolean) => <span className={inPanel ? "" : "hidden wide:inline"}>{text}</span>;
+  const speedButtons = RATES.map((r) => (
+    <button
+      key={r}
+      onClick={() => update({ rate: r })}
+      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+    >
+      {r}×
+    </button>
+  ));
+  const loopControls = (inPanel: boolean) => (
+    <>
+      <button onClick={() => setPoint("A")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop start A (${fmt(loopA)})`}>
+        A<span className={inPanel ? "" : "hidden wide:inline"}> {fmt(loopA)}</span>
+      </button>
+      <button onClick={() => setPoint("B")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop end B (${fmt(loopB)})`}>
+        B<span className={inPanel ? "" : "hidden wide:inline"}> {fmt(loopB)}</span>
+      </button>
+      <button
+        onClick={() => setLoopOn((v) => !v)}
+        disabled={loopA === null || loopB === null}
+        aria-label="Loop"
+        className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 disabled:opacity-40 ${loopOn ? "bg-emerald-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+      >
+        <Repeat size={12} />{label("Loop", inPanel)}
+      </button>
+      {(loopA !== null || loopB !== null) && (
+        <button
+          onClick={() => {
+            setLoopA(null);
+            setLoopB(null);
+            setLoopOn(false);
+          }}
+          className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700"
+          title={subs ? "Clear A, B and the loop" : "Clear A, B and the loop (C)"}
+          aria-label="Clear loop"
+        >
+          <X size={12} />{label("Clear", inPanel)}
+        </button>
+      )}
+    </>
+  );
+  const toolButtons = (inPanel: boolean) => (
+    <>
+      {/* phones set the volume with their buttons; mute lives in the gear panel there (the row has a volume slider on wide screens) */}
+      {inPanel && (
+        <button
+          onClick={() => update({ muted: !muted })}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${muted ? "bg-slate-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+        >
+          {muted || volume === 0 ? <VolumeX size={12} /> : <Volume2 size={12} />}{muted ? "Unmute" : "Mute"}
+        </button>
+      )}
+      {choreo && (
+        <button
+          onClick={() => update({ mirror: !mirror })}
+          aria-label="Mirror"
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+        >
+          <FlipHorizontal2 size={12} />{label("Mirror", inPanel)}
+        </button>
+      )}
+      <button
+        onClick={() => {
+          if (inPanel) setGearOpen(false);
+          clockRef.current?.pause();
+          setPlaying(false);
+          setVideoExportOpen(true);
+        }}
+        aria-label="Export MP4"
+        disabled={!index}
+        className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 disabled:opacity-40 touch:min-h-9 touch:px-3 touch:py-2"
+        title="Render and export an MP4 video offline with audio (R)"
+      >
+        <Download size={11} className="text-amber-400" />
+        {label("Export", inPanel)}
+      </button>
+    </>
+  );
+
+  return (
+    // Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
+    // either way up: the stage full width at the top with the transport under it, then the settings,
+    // and the page scrolls; in portrait the stage and transport stay pinned while it does.
+    <div
+      ref={rootRef}
+      // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
+      // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
+      className={fs || cleanView ? `fixed inset-0 z-50 bg-black ${chromeHidden && !cleanView ? "cursor-none" : ""}` : "min-h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
+    >
+      <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
+        <HomeLink
+          className="-ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2"
+          onClick={(e) => {
+            if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
+          }}
+        />
+        <span className="hidden shrink-0 font-semibold text-amber-300 wide:inline">Fes×LIVE Choreo Viewer</span>
+        <button
+          onClick={() => {
+            clockRef.current?.pause();
+            setPlaying(false);
+            setBrowserOpen(true);
+          }}
+          className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2"
+          title="Choose another live (the game's archive list)"
+        >
+          <LayoutGrid size={12} /> Archive
+        </button>
+        <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
+        {currentSong && (
+          <span className="hidden max-w-[240px] truncate rounded bg-amber-500/15 px-2 py-0.5 text-amber-200 wide:inline">
+            {byChapter ? "" : "♪ "}{currentSong.label}
+            {currentSong.sub && <span className="ml-1.5 font-jp text-amber-200/70">{currentSong.sub}</span>}
+          </span>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPhotoMode(true)}
+            disabled={!index}
+            className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
+            title="Hide UI for a clean view (Esc restores)"
+            aria-label="Hide UI"
+          >
+            <EyeOff size={12} />
+            <span className="hidden md:inline">Hide UI</span>
+          </button>
+          <ScreenshotPopover
+            stage={stageRef.current}
+            fileName={() => captureFileName(clockRef.current?.time ?? time)}
+            onOpenPhotoStudio={openPhotoStudio}
+            onStatus={showCaptureStatus}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              clockRef.current?.pause();
+              setPlaying(false);
+              setVideoExportOpen(true);
+            }}
+            disabled={!index}
+            className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
+            title="Export offline MP4 video with audio (R)"
+          >
+            <Film size={12} />
+            <span className="hidden sm:inline">Export MP4</span>
+          </button>
+          <ShareButton
+            liveId={liveId}
+            title={index?.title}
+            getTime={() => clockRef.current?.time ?? time}
+          />
+        </div>
+        <span className="hidden shrink-0 text-xs text-slate-500 wide:inline">
+          models {models.loaded}/{models.total}
+          {models.missing > 0 && ` (${models.missing} shown as skeletons)`}
+        </span>
+      </header>
+
+      <div
+        // a finger on the stage shows or hides the controls when it lifts as a tap (tapRef), not here
+        onPointerDown={overlay ? (e) => (e.pointerType !== "touch" || (e.target !== stageRef.current?.renderer.domElement && e.target !== stageBoxRef.current)) && pokeChrome() : undefined}
+        onPointerMove={overlay ? (e) => e.pointerType === "mouse" && pokeChrome() : undefined}
+        // phones: the controls are drawn over the stage, positioned in this box (landscape phones don't pin it)
+        className={fs || cleanView ? "absolute inset-0" : `sticky top-0 z-20 bg-[#0b0e14] ${phone ? "short:relative" : "short:static wide:contents"}`}
+      >
+        <div
+          ref={stageBoxRef}
+          // a finger on the black bars round a letterboxed picture shows or hides the controls like one on it
+          onClick={(e) => {
+            if (!overlay || e.target !== e.currentTarget) return;
+            if (gearOpen || camMenuOpen) return;
+            (chromeHidden ? pokeChrome : hideChrome)();
+          }}
+          className={
+            fs || cleanView
+              ? "absolute inset-0 bg-black [container-type:size]"
+              // a landscape phone keeps the header above the stage in view (its controls are drawn over the stage;
+              // elsewhere the transport under it too)
+              : portrait
+                ? `relative h-[60dvh] w-full bg-black [container-type:size] ${phone ? "short:h-[calc(100dvh-3.5rem)]" : "short:h-[calc(100dvh-9.5rem)]"} wide:h-auto wide:min-w-0 wide:[grid-area:stage]`
+                : `relative aspect-video max-h-[75dvh] w-full bg-black ${phone ? "short:max-h-[calc(100dvh-3.5rem)]" : "short:max-h-[calc(100dvh-9.5rem)]"} wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]`
+          }
+        >
+          {/* the picture: the whole stage, or for an upright stream the largest 9:16 frame that fits, centred; full
+              screen on an upright screen keeps a sideways stream's 16:9 between black bars, as a video app does */}
+          <div
+            ref={pictureRef}
+            className={
+              portrait
+                ? "absolute left-1/2 top-1/2 h-[min(100cqh,calc(100cqw*16/9))] w-[min(100cqw,calc(100cqh*9/16))] -translate-x-1/2 -translate-y-1/2"
+                : fs && stageBox.h > stageBox.w
+                  ? "absolute inset-x-0 top-1/2 h-[calc(100cqw*9/16)] -translate-y-1/2"
+                  : "absolute inset-0"
+            }
+          >
+            <div ref={containerRef} className="absolute inset-0" />
+            {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
+            {audioOnly && currentCover && (
+              // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
+              // archive video by withmeets_tv_images.py --covers)
+              <img
+                src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
+                alt=""
+                className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
+                onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
+                onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+              />
+            )}
+            {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
+          </div>
+          {/* phones: a spinner in the play button's place instead (the controls in the middle) */}
+          {(!index || buffering || audioWait) && !phone && gatePhase === "done" && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span>{!index ? "Loading live…" : buffering ? "Loading motion…" : "Loading audio…"}</span>
+              </div>
+            </div>
+          )}
+          {/* phones: with the status pills, clear of the controls in the middle */}
+          {index && !buffering && !phone && (loadingStageModels.length > 0 || loadingVenue) && (
+            <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
+              <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span>
+                  {[loadingVenue && "Loading stage", loadingStageModels.length > 0 && `Loading 3D models · ${loadingStageModels.join(", ")}`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  …
+                </span>
+              </div>
+            </div>
+          )}
+          {/* full screen: clear of the safe area, and on a narrow stage below the camera bar (the bottom-left corner
+              the page uses is under the transport there, and on phones under the controls drawn over the stage) */}
+          <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${cleanView ? "hidden" : ""} ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} max-w-[70%]` : SAFE_TOP_LEFT) : narrowStage ? (phone ? "left-3 top-12 max-w-[55%]" : "bottom-3 left-3 max-w-[55%]") : "left-3 top-3"}`}>
+            {/* keyboard shortcuts (?), ahead of the status pills; in full screen it hides with the other controls */}
+            <button
+              onClick={openShortcuts}
+              className={`rounded bg-black/60 px-1.5 py-0.5 text-slate-200 transition-opacity duration-300 hover:bg-black/80 touch:hidden ${chromeHidden ? "opacity-0" : "pointer-events-auto"}`}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+            >
+              <Keyboard size={14} />
+            </button>
+            {playRate !== 1 && (
+              <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
+                {playRate}×{slowHeld && " (holding Z)"}
+              </span>
+            )}
+            {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-sky-300">Mirrored</span>}
+            {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
+            {follow !== null && (
+              <span className="rounded bg-black/70 px-1.5 py-0.5" style={{ color: MEMBER_COLORS[follow] }}>
+                {fanCam ? "Fan cam" : "Following"} {index?.members.find((m) => m.characterId === follow)?.name}
+              </span>
+            )}
+            {buffering && !phone && <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">Loading motion…</span>}
+            {phone && !buffering && (loadingVenue || loadingStageModels.length > 0) && (
+              <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">{loadingVenue ? "Loading stage…" : "Loading 3D models…"}</span>
+            )}
+            {silent && playing && (
+              <span className="rounded bg-black/70 px-1.5 py-0.5 text-rose-300" title={silent}>
+                No audio (playing silently)
+              </span>
+            )}
+          </div>
+          {seekFlash && (
+            <div
+              className={`pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 ${seekFlash.amount < 0 ? "left-[4%]" : "right-[4%]"}`}
+            >
+              <div
+                key={seekFlash.n} // pops in again on every tap
+                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
+              >
+                {seekFlash.amount < 0 && <ChevronLeft size={16} strokeWidth={2.5} />}
+                {seekFlash.amount < 0 ? `−${Math.round(-seekFlash.amount)}` : `+${Math.round(seekFlash.amount)}`}
+                {seekFlash.amount > 0 && <ChevronRight size={16} strokeWidth={2.5} />}
+              </div>
+            </div>
+          )}
+          {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
+              left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
+          {/* the row spans the stage so it can wrap, but only its buttons take taps: the rest of it is still stage */}
+          <div className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}>
+            {CAMERAS.map((c, i) => (
+              <button
+                key={c}
+                onClick={() => setCamera(c)}
+                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                title={`Camera: ${c} (${i + 1})`}
+              >
+                {c}
+              </button>
+            ))}
+            {/* the stream's own camera is the View menu's Dynamic, as in the game (and the 6 key) */}
+            {/* phones have it at the play bar's right end, as YouTube does (here while the camera dial hides that) */}
+            {(!phone || camMenuOpen) && (
+              <button
+                onClick={toggleFullscreen}
+                className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
+                title={fs ? "Exit full screen" : "Full screen"}
+                aria-label={fs ? "Exit full screen" : "Full screen"}
+              >
+                {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            )}
+          </div>
+          {/* the look-around tip takes the middle of the picture while it's up (a phone's stage has no room beside the
+              buttons there; the loading spinner still shows); a tap dismisses it and they're back */}
+          {(lookTip === "shown" || lookTip === "leaving") && <LookTip touch={isTouch()} leaving={lookTip === "leaving"} />}
+          {phone && !camMenuOpen && gatePhase === "done" && ((lookTip !== "shown" && lookTip !== "leaving") || buffering) && (
+            // phones: back, play / pause and forward in the middle of the picture, as in the YouTube app; while
+            // motion loads, a spinner in the play button's place, which stays when the controls fade (playback
+            // goes on while motion loads, and it's the only sign of it on a phone)
+            <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-8 ${chromeHidden ? "[&>button]:opacity-0" : "[&>*]:pointer-events-auto"} [&>button]:transition-opacity [&>button]:duration-300`}>
+              <SkipButton large seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
+              {!index || buffering ? (
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35" role="status" aria-label={!index ? "Loading live" : "Loading motion"}>
+                  <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-amber-400 border-t-transparent" />
+                </span>
+              ) : (
+                // while the audio loads it stays a pause button, ringed by the spinner (the only pause on a phone)
+                <button
+                  onClick={togglePlay}
+                  className="relative flex h-14 w-14 items-center justify-center rounded-full bg-black/35 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+                  aria-label={playLabel}
+                >
+                  {audioWait && <span className="pointer-events-none absolute inset-0 animate-spin rounded-full border-[3px] border-amber-400 border-t-transparent" />}
+                  {playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="translate-x-0.5" />}
+                </button>
+              )}
+              <SkipButton large seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
+            </div>
+          )}
+          {index && !camMenuOpen && !phone && (
+            // the game's View button (CameraSelectMenuButton, in its footer's right group; phones have it in the
+            // controls along the bottom)
+            <div
+              className={`absolute z-20 transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+6.5rem)] right-[max(0.75rem,env(safe-area-inset-right))]" : "bottom-2 right-2"} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}
+            >
+              <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam} />
+            </div>
+          )}
+          {index && camMenuOpen && stageBox.w > 0 && (
+            <div ref={camMenuRef}>
+              <CameraDial
+                width={stageBox.w}
+                height={stageBox.h}
+                uiBase={`${ASSET_BASE}/ui`}
+                iconUrl={(cid) => assetUrl(`${ASSET_BASE}/ui/face/icon_face_${cid}_01.webp`)}
+                iconSrcSet={(cid) =>
+                  [64, 96, 128, 192].map((w) => `${assetUrl(`${ASSET_BASE}/ui/face/icon_face_${cid}_01_${w}.webp`)} ${w}w`).join(", ") +
+                  `, ${assetUrl(`${ASSET_BASE}/ui/face/icon_face_${cid}_01.webp`)} 256w`
+                }
+                allowed={{ dynamic: hasOnAir, arena: fixedViews.includes("arena"), stand: fixedViews.includes("stand"), focus: index.members.length > 0 }}
+                current={onAir ? "dynamic" : fixedView ?? (fanCam ? "focus" : null)}
+                members={index.members}
+                onStage={onStage}
+                focused={fanCam ? follow : null}
+                onSelect={(v) => {
+                  if (v === "dynamic") setOnAir(true);
+                  else selectFixedView(v);
+                  setCamMenuOpen(false);
+                }}
+                onFocus={(cid) => {
+                  startFanCam(cid);
+                  setCamMenuOpen(false);
+                }}
+                onClose={() => setCamMenuOpen(false)}
+              />
+            </div>
+          )}
+          {showDiag && (
+            // keyed so it re-reads the stored reports when CrashGuard finds one (after the panel opened)
+            <DiagnosticsPanel
+              key={crashNote?.report.at ?? 0}
+              diag={diag}
+              perf={perf}
+              autoStep={autoStepRef.current}
+              history={history}
+              report={() => reportRef.current()}
+              onClose={() => setShowDiag(false)}
+            />
+          )}
+          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake")) && (
+            <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
+              {crashNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>
+                    The viewer closed unexpectedly last time (probably out of memory)
+                    {crashNote.lightened ? ", so quality is now Light" : ""}.
+                  </span>
+                  <button
+                    onClick={() => setShowDiag(true)}
+                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                  >
+                    Details
+                  </button>
+                  <button onClick={() => setCrashNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+              {audioWait === "slow" && (
+                // the picture waits for the sound, as a video player does; going on without it is the viewer's choice
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>The audio is taking a while to load</span>
+                  <button
+                    onClick={() => clockRef.current?.playSilently()}
+                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                  >
+                    Play without sound
+                  </button>
+                </div>
+              )}
+              {autoNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>Switched to {QUALITY[autoNote.to].label} quality for smoother playback</span>
+                  <button
+                    onClick={() => openDiag(true)}
+                    className="rounded px-2 py-1 font-medium text-slate-300 hover:bg-slate-800 touch:py-2"
+                    title="What made playback slow (the diagnostics panel)"
+                  >
+                    Why?
+                  </button>
+                  <button
+                    onClick={() => {
+                      // back where Auto started, and it stops stepping down
+                      setAutoStep(autoNote.from);
+                      setAutoOn(false);
+                      setAutoNote(null);
+                    }}
+                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                  >
+                    Undo
+                  </button>
+                  <button onClick={() => setAutoNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+              {homeTip && fs === "fake" && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>For true full screen, add this page to your Home Screen (Share → Add to Home Screen).</span>
+                  <button
+                    onClick={() => {
+                      setHomeTip(false);
+                      localStorage.setItem(HOME_TIP_STORAGE_KEY, "1");
+                    }}
+                    className="p-1.5 text-slate-500 hover:text-slate-200"
+                    aria-label="Dismiss"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {gatePhase !== "done" && (
+            // the first load (Cleista's reader opens a part the same way): black until the opening moment has loaded,
+            // a bar of what's done and what it's waiting for, then a fade into the live
+            <div
+              className={`absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black transition-opacity ${gatePhase === "fading" ? "pointer-events-none opacity-0" : ""}`}
+              style={{ transitionDuration: `${GATE_FADE_MS}ms` }}
+              role="progressbar"
+              aria-label="Loading the live"
+              aria-valuemin={0}
+              aria-valuemax={gate.total || 1}
+              aria-valuenow={gate.done}
+              aria-valuetext={gate.label}
+            >
+              <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ?? ""}</div>
+              <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full rounded-full bg-amber-400 transition-[width] duration-300"
+                  style={{ width: `${gate.total ? Math.round((gate.done / gate.total) * 100) : 0}%` }}
+                />
+              </div>
+              <div className="flex w-[min(18rem,70%)] justify-between gap-3 text-xs text-slate-400">
+                <span className="truncate">{gate.label}</span>
+                {gate.total > 0 && <span className="shrink-0 tabular-nums">{gate.done} / {gate.total}</span>}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <footer
+          {...gateInert}
+          className={`${cleanView ? "hidden" : ""} ${
+            overlay
+              // the camera dial rises from the screen's bottom over where the transport is: hidden meanwhile,
+              // as the game's modal layer covers its footer
+              ? `absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t to-transparent transition-opacity duration-300 ${
+                  // phones: the time and buttons, then the scrub bar along the picture's bottom edge (YouTube's order)
+                  phone ? "flex flex-col from-black/80 via-black/45 pt-5" : "from-black/90 via-black/60 pt-10"
+                } ${fs ? SAFE_BOTTOM : "px-3"} ${chromeHidden || camMenuOpen ? "pointer-events-none opacity-0" : ""}`
+              : "border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]"
+          } ${gatePhase === "open" ? (overlay ? "invisible" : "pointer-events-none opacity-40") : ""}`}
+        >
+          <div
+            ref={scrubRef}
+            className={`relative cursor-pointer touch-none ${phone ? "order-last h-7" : "h-7 touch:h-10"}`}
+            onPointerDown={(e) => {
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              scrubTo(e.clientX);
+            }}
+            onPointerMove={(e) => {
+              if (e.buttons & 1) scrubTo(e.clientX);
+            }}
+          >
+            <div className={`absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded ${phone ? "bg-white/30" : "bg-slate-800"}`} />
+            {songs.map((s) => (
+              <div
+                key={s.start}
+                title={s.label}
+                className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-amber-500/35"
+                style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
+              />
+            ))}
+            {index?.gaps?.map(([a, b]) => (
+              <div
+                key={a}
+                title={`No motion recording ${fmt(a)}–${fmt(b)} (missing from the archive)`}
+                className="absolute top-1/2 h-4 -translate-y-1/2 rounded-sm bg-red-500/60 ring-1 ring-red-400"
+                style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}
+              />
+            ))}
+            {loopA !== null && loopB !== null && (
+              <div
+                className={`absolute top-1/2 h-3 -translate-y-1/2 rounded ${loopOn ? "bg-emerald-500/50" : "bg-emerald-500/20"}`}
+                style={{ left: pct(loopA), width: `calc(${pct(loopB)} - ${pct(loopA)})` }}
+              />
+            )}
+            <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow touch:h-5 touch:w-5" style={{ left: pct(time) }} />
+          </div>
+          {/* phones: one row like YouTube's mobile player (time … gear, subtitles, View, full screen; play and the
+              skips are in the middle of the picture, the frame steps behind the gear); elsewhere the row wraps */}
+          <div ref={playRowRef} className={`relative flex items-center gap-x-1 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2 ${phone ? "flex-nowrap" : "mt-1 flex-wrap"}`}>
+            {!phone && (
+              <>
+                {/* ±5 s like a video app (the arrow keys); holding Shift makes them 1 s, and the number says so */}
+                <SkipButton seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
+                <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
+                  <StepBack size={18} />
+                </button>
+                <button onClick={togglePlay} className="text-white touch:p-2.5" aria-label={playLabel}>
+                  {playing ? <Pause size={22} /> : <Play size={22} />}
+                </button>
+                <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
+                  <StepForward size={18} />
+                </button>
+                <SkipButton seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
+              </>
+            )}
+            {phone ? (
+              // YouTube's Android player: "1:00:46 / 1:58:35" in whole seconds, in a dark pill on the page and as plain
+              // text about 20 px in at full screen (the frame-exact time with tenths is the wide transport's, for
+              // stepping through a move)
+              <span
+                className={`shrink-0 text-[13px] font-medium tabular-nums text-white ${
+                  fs ? "pl-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" : "rounded-full bg-black/50 px-2.5 py-1"
+                }`}
+              >
+                {fmtClock(time, duration)}
+                <span className="text-white/80"> / {fmtClock(duration, duration)}</span>
+              </span>
+            ) : (
+              <span className="shrink-0 font-mono text-xs text-slate-400">
+                {fmt(time)}
+                <span className="hidden wide:inline"> / {fmt(duration).replace(/\.\d$/, "")}</span>
+              </span>
+            )}
+            {/* phones: speed, loop, mute and the tools behind a gear, so the row is just playback; its panel
+                opens down over the settings on the page and up in full screen. With×MEETS (talk, not dance
+                practice) keep speed and loop behind it on wide screens too, at the row's right end after the
+                volume, with the panel opening up; the tools and the volume stay in the row there. */}
+            <div ref={gearRef} className={`ml-auto ${choreo ? "wide:hidden" : "wide:order-last wide:ml-0"}`}>
+              <button
+                onClick={() => setGearOpen((v) => !v)}
+                aria-label="Speed, loop and tools"
+                title={choreo ? undefined : "Speed and loop"}
+                aria-expanded={gearOpen}
+                className={`flex items-center gap-1 rounded wide:p-1.5 ${phone ? "p-2" : "p-2.5"} ${gearOpen ? "bg-slate-700 text-white" : `${phone ? "text-white" : "text-slate-300"} wide:hover:text-white`}`}
+              >
+                {/* what the panel has on, so it isn't hidden state: the speed when it isn't 1×, a loop */}
+                {/* (phones: the stage's top-left pills show both, and the one-row bar has no room for them) */}
+                {!phone && Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
+                {!phone && loopOn && <Repeat size={12} className="text-emerald-400" />}
+                {muted && <VolumeX size={12} className="text-slate-400 wide:hidden" />}
+                <Settings size={18} />
+              </button>
+              {gearOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Speed, loop and tools"
+                  className={`absolute right-0 z-30 w-[min(20rem,calc(100vw-1.5rem))] space-y-3 ${fs ? "bottom-full mb-2" : phone ? "top-full mt-2 short:top-auto short:bottom-full short:mt-0 short:mb-2" : "top-full mt-2 wide:top-auto wide:bottom-full wide:mt-0 wide:mb-2"} ${phone ? "max-h-[calc(100dvh-4rem)] overflow-y-auto" : ""} rounded-lg bg-slate-900/95 p-3 text-xs text-slate-300 shadow-2xl ring-1 ring-slate-700`}
+                >
+                  <div>
+                    <div className="mb-1.5 font-medium text-slate-400">Speed</div>
+                    <SpeedSlider rate={rate} onChange={(r) => update({ rate: r })} />
+                  </div>
+                  <div>
+                    <div className="mb-1.5 font-medium text-slate-400">Loop</div>
+                    <div className="flex flex-wrap items-center gap-1">{loopControls(true)}</div>
+                  </div>
+                  {phone && (
+                    // the play bar keeps to one row on phones: the frame steps are here
+                    <div>
+                      <div className="mb-1.5 font-medium text-slate-400">Frame</div>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => step(-1)} className="flex min-h-9 items-center gap-1 rounded bg-slate-800 px-3 py-2 hover:bg-slate-700" aria-label="Previous frame">
+                          <StepBack size={13} />
+                          Previous
+                        </button>
+                        <button onClick={() => step(1)} className="flex min-h-9 items-center gap-1 rounded bg-slate-800 px-3 py-2 hover:bg-slate-700" aria-label="Next frame">
+                          Next
+                          <StepForward size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1 wide:hidden">{toolButtons(true)}</div>
+                </div>
+              )}
+            </div>
+            {choreo && <div className="hidden items-center gap-1 wide:flex">{speedButtons}</div>}
+            {choreo && <div className="hidden items-center gap-1 text-xs wide:flex">{loopControls(false)}</div>}
+            <div className="hidden items-center gap-x-2 wide:flex wide:gap-x-3">{toolButtons(false)}</div>
+            {/* the right end, as on YouTube: subtitles, then the volume (phones: right after the gear, with the
+                full-screen toggle); the keyboard shortcuts are the stage's top-left button (and ?) */}
+            <div className={`flex items-center ${phone ? "gap-0" : "ml-auto gap-2"}`}>
+              {subs && (
+                // where YouTube has it: the play bar's right end, next to the volume
+                <button
+                  onClick={toggleSubs}
+                  className={`${phone ? "p-2" : "touch:p-2.5"} ${subMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
+                  title="Subtitles, auto-translated (C). Language and style in View settings"
+                  aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
+                  aria-pressed={subMode !== "off"}
+                >
+                  <CcIcon on={subMode !== "off"} />
+                </button>
+              )}
+              {/* phones: the hardware buttons set the volume, and the mute button is in the play row */}
+              <div className="hidden items-center gap-1.5 wide:flex">
+                <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
+                  {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
+                  className="w-20 accent-amber-500"
+                  aria-label="Volume"
+                />
+              </div>
+              {phone && index && (
+                // the game's View button, in its footer's right group
+                <div className="px-1">
+                  <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam} compact />
+                </div>
+              )}
+              {phone && (
+                // YouTube's Android player: in a round bubble on the page, bare at full screen
+                <button
+                  onClick={toggleFullscreen}
+                  className={`ml-0.5 p-2 text-white ${fs ? "" : "rounded-full bg-black/50"}`}
+                  title={fs ? "Exit full screen" : "Full screen"}
+                  aria-label={fs ? "Exit full screen" : "Full screen"}
+                >
+                  {fs ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                </button>
+              )}
+            </div>
+          </div>
+        </footer>
+      </div>
+
+      <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
+        <section className="border-b border-slate-800 px-3 py-2">
+          <div className="relative mb-1 flex items-center font-medium text-slate-300">
+            Members
+            <Help>
+              <MemberButtonsHelp />
+            </Help>
+            {cast.size > 0 && (
+              <button onClick={() => setCast(new Map())} className="ml-auto text-xs font-normal text-slate-400 hover:text-white" title="Every member back to her recorded costumes and motion">
+                Reset cast
+              </button>
+            )}
+          </div>
+          {index && index.members.length === 0 && (
+            <div className="text-xs text-slate-500">
+              {audioOnly
+                ? "Nobody was on screen in 3D: this stream showed slides the whole time, so here are its slides and sound."
+                : "Nobody was on screen in 3D in this stream. The room and its sound are here."}
+            </div>
+          )}
+          {index?.members.map((m) => {
+            const off = hidden.includes(m.characterId);
+            const away = !onStage.has(m.characterId);
+            const o = cast.get(m.characterId);
+            const detail = castDetail(m.characterId, o, catalog);
+            const setO = (next: CastOverride) => setCast((c) => setOverride(c, m.characterId, next));
+            return (
+              // phones: the six buttons keep their height but not their side padding, so the name has room (it ran
+              // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
+              // menu and the costume picker render inside it
+              <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
+                <span className="mr-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
+                <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
+                  <span className="block truncate">
+                    {castLabel(m.characterId, m.name, o)}
+                    {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
+                  </span>
+                  {detail && <span className="block truncate text-[11px] text-amber-200/70" title={detail}>{detail}</span>}
+                </span>
+                <MemberMenu slot={m.characterId} override={o} catalog={catalog} liveId={liveId} onOpen={() => setWantCatalog(true)} onChange={setO} />
+                <CostumePicker
+                  slot={m.characterId}
+                  name={m.name}
+                  override={o}
+                  members={index.members}
+                  recorded={[...new Set(m.costumes.map((c) => c.costume))]}
+                  liveId={liveId}
+                  catalog={catalog}
+                  stage={stageRef.current}
+                  onOpen={() => setWantCatalog(true)}
+                  onChange={setO}
+                />
+                <button onClick={() => toggleHidden(m.characterId)} className="text-slate-400 hover:text-white touch:p-2.5" title="Show/hide">
+                  {off ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+                <button onClick={() => solo(m.characterId)} className="rounded px-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white touch:px-3 touch:py-2.5" title="Solo">
+                  S
+                </button>
+                <button
+                  onClick={() => setFollowMember(follow === m.characterId ? null : m.characterId)}
+                  className={`touch:p-2.5 ${follow === m.characterId ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+                  title="Follow with the camera"
+                >
+                  <Crosshair size={14} />
+                </button>
+                <button
+                  onClick={() => startFanCam(fanCam && follow === m.characterId ? null : m.characterId)}
+                  className={`touch:p-2.5 ${fanCam && follow === m.characterId ? "text-rose-300" : "text-slate-400 hover:text-white"}`}
+                  title="Fan cam: the game's idol camera on her (V). Drag to turn, right-drag to slide, wheel to zoom"
+                >
+                  <Video size={14} />
+                </button>
+              </div>
+            );
+          })}
+        </section>
+        <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
+          <div className="text-sm font-medium text-slate-300">View</div>
+          {subs && (
+            <>
+              <LabeledSelect
+                label="Subtitles (C)"
+                title="What the members say, transcribed and translated automatically (C toggles them)"
+                value={subMode}
+                options={SUB_MODES}
+                onChange={setSubMode}
+              />
+              <LabeledSelect
+                label="Subtitle style"
+                title="How the lines are drawn; the colour is who is speaking"
+                value={subStyle}
+                options={SUB_STYLES}
+                onChange={setSubStyle}
+              />
+              <div className="text-[11px] text-slate-500">
+                Auto-translated, not checked by a person{subs.source.asr || subs.source.mt ? ` (${[subs.source.asr, subs.source.mt].filter(Boolean).join(", ")})` : ""}: expect mistakes, especially names and who is speaking.
+              </div>
+            </>
+          )}
+          {choreo && (
+            <LabeledCheckbox
+              label="Practice mode (P)"
+              title="Plain-coloured members, no faces or stage effects: just the formation and the moves (P)"
+              checked={practice}
+              onChange={togglePractice}
+            />
+          )}
+          {index?.stage && !audioOnly && (
+            <LabeledCheckbox
+              label="3D stage (T)"
+              title="The venue from the game, lit like each song and MC. A ~33 MB download the first time (T)"
+              checked={showStage}
+              onChange={setStageChoice}
+            />
+          )}
+          <LabeledSelect
+            label="Quality"
+            title="How much of the game's detail to draw"
+            value={manual || practice ? quality : "auto"}
+            options={[
+              { value: "auto", label: `Auto (${QUALITY[autoStep].label})`, title: "Starts on Game (Light on phones) and steps down if playback stays slow" },
+              ...menuPresets.map((q) => ({ value: q, label: QUALITY[q].label, title: QUALITY[q].title })),
+              ...(quality === "custom" ? [{ value: "custom" as const, label: "Custom" }] : []),
+            ]}
+            help={[
+              "How much of the game's detail to draw. Auto starts on Game (Light on phones) and steps down if playback stays slow.",
+              ...menuPresets.map((q) => `${QUALITY[q].label}: ${QUALITY[q].title}.`),
+            ].join(" ")}
+            onChange={chooseQuality}
+          />
+          <details className="rounded bg-slate-900/50 px-2 py-1">
+            <summary className="cursor-pointer select-none text-slate-400 touch:py-2">Advanced</summary>
+            <div className="mt-1.5 space-y-1.5 touch:space-y-3">
+              <LabeledSelect
+                label="Moving lights"
+                title="The venue's moving lights: beam cones, their pools on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part"
+                value={lights}
+                options={LIGHTS_OPTIONS}
+                onChange={(v) => updateDetail({ lights: v })}
+              />
+              <LabeledCheckbox
+                label="Bloom"
+                title="The game's glow around bright lights (3D stage)"
+                checked={bloom}
+                onChange={(v) => updateDetail({ bloom: v })}
+              />
+              <LabeledSelect
+                label="Faces"
+                title="Expressions, blinking and lip-sync. 'Readable size' animates only faces big enough on screen to read"
+                value={faces}
+                options={FACES_OPTIONS}
+                onChange={(v) => updateDetail({ faces: v })}
+              />
+              <LabeledCheckbox
+                label="Skirt & hair motion"
+                title="Skirt, hair and accessory sway recorded in the stream"
+                checked={secondary}
+                onChange={(v) => updateDetail({ secondary: v })}
+              />
+              <LabeledCheckbox
+                label="Plain colours"
+                title="Each member in one flat colour, without costume detail"
+                checked={plain}
+                onChange={(v) => updateDetail({ plain: v })}
+              />
+              <LabeledCheckbox
+                label="Skip unseen members"
+                title="Don't draw members outside the view, and drop the outline of members too small on screen to show it"
+                checked={cull}
+                onChange={(v) => updateDetail({ cull: v })}
+              />
+              <LabeledSelect
+                label="Resolution"
+                title="Render at a fraction of the screen's resolution"
+                value={resolution}
+                options={RESOLUTION_OPTIONS}
+                onChange={(v) => updateDetail({ resolution: v })}
+              />
+              <LabeledSelect
+                label="Frame rate"
+                title="Draw at most this many frames per second (saves battery)"
+                value={fpsCap}
+                options={FPS_OPTIONS}
+                onChange={(v) => updateDetail({ fpsCap: v })}
+              />
+            </div>
+          </details>
+        </section>
+        <section className="border-b border-slate-800 px-3 py-2">
+          <div className="mb-1 font-medium text-slate-300">{byChapter ? "Chapters" : "Setlist"}</div>
+          {songs.map((s) => (
+            <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-amber-200" : "text-slate-300"}`}>
+              <button onClick={() => seek(s.start)} className="w-12 shrink-0 text-left font-mono text-xs text-slate-500 hover:text-white touch:py-2">
+                {fmt(s.start).replace(/\.\d$/, "")}
+              </button>
+              <button onClick={() => seek(s.start)} className="min-w-0 flex-1 text-left leading-tight hover:text-white touch:py-2" title={s.sub || s.label}>
+                <span className="block truncate">{s.label}</span>
+                {s.sub && <span className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
+              </button>
+              <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title={byChapter ? "Loop this chapter" : "Loop this song"}>
+                <Repeat size={13} />
+              </button>
+            </div>
+          ))}
+        </section>
+        <section className="px-3 py-2 text-xs leading-5 text-slate-500">
+          <button
+            onClick={openShortcuts}
+            className="flex items-center gap-1.5 text-slate-400 hover:text-white touch:hidden"
+          >
+            <Keyboard size={13} />
+            Keyboard shortcuts <kbd>?</kbd>
+          </button>
+          <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <ReloadLatestFilesButton
+              className="flex items-center gap-1.5 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white touch:py-2"
+              iconSize={12}
+            />
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur(); // Space next is play/pause, not this button
+                openDiag(!showDiag);
+                // phones: the sidebar sits below the stage, where the panel opens; bring the stage into view
+                if (!showDiag) containerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
+              aria-pressed={showDiag}
+              title="Frame rate, GPU, memory and why playback is slow, with a report you can copy (G)"
+              className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-amber-500/20 text-amber-200" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
+            >
+              <Gauge size={12} />
+              Performance &amp; diagnostics
+            </button>
+          </div>
+        </section>
+      </aside>
+
+      {photoMode && !photoStudio && (
+        <button
+          type="button"
+          onClick={() => setPhotoMode(false)}
+          className="fixed left-3 top-3 z-50 flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
+          title="Show controls (Esc)"
+        >
+          <Eye size={13} /> Show controls
+        </button>
+      )}
+
+      {photoStudio && stageRef.current && (
+        <PhotoStudio
+          stage={stageRef.current}
+          scale={photoStudio.scale}
+          ss={photoStudio.ss}
+          fileName={() => captureFileName(clockRef.current?.time ?? time)}
+          onClose={() => setPhotoStudio(null)}
+          onStatus={showCaptureStatus}
+        />
+      )}
+
+      {captureNote && (
+        <div
+          role="status"
+          className={`fixed left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs shadow-xl backdrop-blur-md ${
+            cleanView ? "bottom-4" : "bottom-16"
+          } ${captureNote.error ? "border-rose-700 bg-rose-950/95 text-rose-200" : "border-slate-700 bg-slate-950/90 text-slate-200"}`}
+        >
+          <span className="truncate">{captureNote.text}</span>
+          <button type="button" onClick={() => setCaptureNote(null)} className="shrink-0 text-slate-400 hover:text-white" aria-label="Dismiss">
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      <VideoExportDialog
+        open={videoExportOpen}
+        onClose={() => setVideoExportOpen(false)}
+        stage={stageRef.current}
+        portrait={portrait}
+        phone={phone}
+        duration={duration}
+        currentTime={clockRef.current?.time ?? time}
+        loopA={loopA}
+        loopB={loopB}
+        currentSong={!byChapter ? (currentSong ?? null) : null}
+        audioUrl={assetUrl(`${base}/audio.m4a`)}
+        subs={subs}
+        subMode={subMode}
+        fileName={(a, b) => captureFileName(a, b)}
+        ready={exportReady}
+        onBeginExport={() => {
+          clockRef.current?.pause();
+          clipRenderRef.current = true;
+        }}
+        onEndExport={(restoreT) => {
+          clipRenderRef.current = false;
+          seek(restoreT);
+          stageRef.current?.invalidate();
+        }}
+        onStatus={showCaptureStatus}
+      />
+
+      <LiveBrowser open={browserOpen} currentLiveId={liveId} onClose={() => setBrowserOpen(false)} />
+      {shortcutsOpen && <ShortcutsDialog groups={shortcutGroups()} mouse={mouseHints()} onClose={closeShortcuts} />}
+
+      <audio
+        ref={audioRef}
+        src={assetUrl(`${base}/audio.m4a`)} // versioned: <audio> skips the fetch wrapper
+        preload="metadata" // clock.play() switches it to "auto" on the first Play
+        crossOrigin="anonymous" // allows WebAudio / offline MP4 export to fetch & decode audio
+      />
+    </div>
+  );
+}
+
+/** A ±seconds skip button: the circular arrow with the step inside it, popping when the step changes. */
+function SkipButton({ seconds, onClick, large = false }: { seconds: number; onClick: (e: React.MouseEvent) => void; large?: boolean }) {
+  const back = seconds < 0;
+  const n = Math.abs(seconds);
+  const Icon = back ? RotateCcw : RotateCw;
+  // pop only once the step has changed, not when the page first draws the buttons
+  const first = useRef(n);
+  const changed = useRef(false);
+  changed.current ||= n !== first.current;
+  return (
+    <button
+      onClick={onClick}
+      className={large ? "rounded-full bg-black/35 p-2 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" : "text-slate-300 hover:text-white touch:p-2.5"}
+      aria-label={`${back ? "Back" : "Forward"} ${n} second${n === 1 ? "" : "s"}`}
+      title={`${back ? "Back" : "Forward"} ${n} s (${back ? "←" : "→"}); hold Shift for 1 s`}
+    >
+      <span key={n} className={`relative flex items-center justify-center ${changed.current ? "animate-skip-pop" : ""}`}>
+        <Icon size={large ? 30 : 24} strokeWidth={1.75} />
+        <span className={`absolute pt-px font-bold leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The diagnostics panel (?debug=1, the sidebar's Performance & diagnostics button, G, the notices' Details /
+ * Why?): why playback is slow (perfInfo.ts), the memory and load counters (refreshed twice a second) and
+ * the crash reports kept on this device (diagnostics.ts). Safari has no memory API, so these are the
+ * app's own counts. While open it re-renders the viewer every 500 ms, a small part of what it measures.
+ */
+function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
+  diag: StageDiagnostics | null;
+  perf: PerfSnapshot | null;
+  autoStep: AutoStep | null;
+  history: DiagSample[];
+  report: () => object;
+  onClose: () => void;
+}) {
+  const [reports, setReports] = useState(crashReports);
+  const [copied, setCopied] = useState(false);
+  /** The report as text, shown for manual copying when the browser won't copy (plain http, no permission). */
+  const [shown, setShown] = useState<string | null>(null);
+  const copy = async () => {
+    const text = JSON.stringify(report(), null, 1);
+    if (await copyText(text)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      setShown(text);
+    }
+  };
+  const f = perf?.frames;
+  const hasHeap = history.some((s) => s.heapMB !== null);
+  const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
+  const store = (name: string, s: StageDiagnostics["motion"]) =>
+    `${name}: ${s.ready} ready (${mb(s.bytes)}), ${s.inflight} loading, ${s.aborted} cancelled`;
+  const heap = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+  return (
+    <div className="absolute bottom-2 left-2 z-20 max-h-[70%] w-[min(22rem,calc(100%-1rem))] overflow-y-auto rounded-lg bg-black/85 p-2.5 font-mono text-[11px] leading-snug text-slate-200 ring-1 ring-slate-700">
+      <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium text-slate-300">
+        Diagnostics
+        <button onClick={onClose} className="p-1 text-slate-500 hover:text-slate-200" aria-label="Close diagnostics">
+          <X size={13} />
+        </button>
+      </div>
+      {perf?.hints.length ? (
+        <div className="mb-1.5 space-y-1 rounded bg-amber-500/10 p-1.5 font-sans text-amber-200">
+          {perf.hints.map((h) => (
+            <div key={h}>{h}</div>
+          ))}
+        </div>
+      ) : null}
+      {autoStep && (
+        <div className="mb-1.5 text-slate-300">
+          auto quality: {autoStep.from} → {autoStep.to} {Math.max(0, Math.round((Date.now() - autoStep.at) / 1000))} s ago ({autoStep.why})
+        </div>
+      )}
+      {perf?.device && (
+        <div className="mb-1 break-words text-slate-300">
+          device: {deviceLine(perf.device)}
+        </div>
+      )}
+      <div className="mb-1.5 text-slate-300">
+        frames:{" "}
+        {f
+          ? `${f.fps} fps · frame ${f.intervalP50} ms (95%: ${f.intervalP95}, worst ${f.intervalMax}) · viewer JS ${f.workP50} ms (95%: ${f.workP95}) · ${f.long} over 50 ms`
+          : "play for a few seconds to measure"}
+      </div>
+      <div className="mb-1.5 grid gap-y-1.5 font-sans">
+        <Spark label="Texture memory (est.)" history={history} pick={(s) => s.textureMB} format={(v) => `${v.toFixed(0)} MB`} />
+        {hasHeap && <Spark label="JS heap" history={history} pick={(s) => s.heapMB ?? 0} format={(v) => `${v.toFixed(0)} MB`} />}
+        <Spark label="Motion data held" history={history} pick={(s) => s.dataMB} format={(v) => `${v.toFixed(1)} MB`} />
+        <Spark label="Downloads in flight" history={history} pick={(s) => s.downloads} format={(v) => v.toFixed(0)} />
+        <Spark label="Costumes loaded" history={history} pick={(s) => s.costumes} format={(v) => v.toFixed(0)} />
+        <Spark label="GPU textures" history={history} pick={(s) => s.textures} format={(v) => v.toFixed(0)} />
+        <Spark label="Frames drawn / s" history={history} pick={(s) => s.fps} format={(v) => v.toFixed(0)} />
+      </div>
+      {diag ? (
+        <>
+          <div>{store("motion", diag.motion)}</div>
+          <div>{store("lip", diag.lip)}</div>
+          <div>{store("sub-bone", diag.sub)}</div>
+          <div>
+            costumes: {diag.rigs} loaded{diag.astcRigs ? ` (${diag.astcRigs} ASTC)` : ""} ({diag.textureMB.toFixed(0)} MB of textures, est.
+            {diag.textureCap ? `, capped at ${diag.textureCap} px` : ""}), {diag.rigsFreed} freed
+            {diag.lowMemory ? " (load as needed)" : ""}
+          </div>
+          <div>
+            GPU: {diag.geometries} geometries, {diag.textures} textures, {diag.drawCalls} draws, canvas {diag.canvas}
+            {diag.venueBatched.batches ? ` · venue: ${diag.venueBatched.batched} renderers in ${diag.venueBatched.batches} batches` : ""}
+            {diag.culled ? ` · members skipped: ${diag.culled.members} out of view, ${diag.culled.outlines} without outlines` : ""}
+          </div>
+          {Object.keys(diag.venueHidden).length ? (
+            <div>
+              venue parts not drawn (shader not ported):{" "}
+              {Object.entries(diag.venueHidden).map(([shader, n]) => `${shader.replace(/^Shader Graphs\//, "")} ×${n}`).join(", ")}
+            </div>
+          ) : null}
+          <div>
+            JS heap: {heap ? `${mb(heap.usedJSHeapSize)} of ${mb(heap.jsHeapSizeLimit)}` : "not exposed by this browser"}
+          </div>
+        </>
+      ) : (
+        <div className="text-slate-500">Waiting for the stage…</div>
+      )}
+      <div className="mt-2 font-sans text-xs font-medium text-slate-300">Crashes on this device ({reports.length})</div>
+      {reports.length === 0 && <div className="text-slate-500">None recorded.</div>}
+      {[...reports].reverse().map((r) => (
+        <div key={r.at} className="mt-1 border-t border-slate-800 pt-1">
+          <div>
+            {new Date(r.at).toLocaleString()} · {r.live} · up {r.uptime} s · {r.quality}
+          </div>
+          {r.stats && (
+            <div className="text-slate-400">
+              costumes {r.stats.rigs} ({Math.round(r.stats.textureMB ?? 0)} MB textures), motion {mb(r.stats.motion.bytes)} + {r.stats.motion.inflight} loading
+            </div>
+          )}
+          {r.perf?.device && (
+            <div className="break-words text-slate-400">
+              {deviceLine(r.perf.device)}
+              {r.perf.frames ? ` · ${r.perf.frames.fps} fps` : ""}
+            </div>
+          )}
+          {r.actions.length > 0 && <div className="text-slate-400">last: {r.actions.slice(-4).join(", ")}</div>}
+        </div>
+      ))}
+      <div className="mt-1.5 flex gap-1.5 font-sans">
+        {/* the report stays on this device until the user pastes it somewhere */}
+        <button onClick={copy} className="rounded bg-slate-800 px-2 py-0.5 text-slate-300 hover:bg-slate-700">
+          {copied ? "Copied" : "Copy report"}
+        </button>
+        {reports.length > 0 && (
+          <button
+            onClick={() => {
+              clearCrashReports();
+              setReports([]);
+            }}
+            className="rounded bg-slate-800 px-2 py-0.5 text-slate-300 hover:bg-slate-700"
+          >
+            Clear crashes
+          </button>
+        )}
+      </div>
+      {shown && (
+        <textarea
+          readOnly
+          value={shown}
+          onFocus={(e) => e.currentTarget.select()}
+          className="mt-1.5 h-32 w-full rounded bg-slate-900 p-1 text-[10px] text-slate-300"
+          aria-label="Report (select and copy)"
+        />
+      )}
+    </div>
+  );
+}
+
+interface AutoStep {
+  /** Date.now() */
+  at: number;
+  from: string;
+  to: string;
+  /** The frame numbers that made it step ("18 fps; frame 55 ms, viewer work 3 ms"). */
+  why: string;
+}
+
+interface DiagSample {
+  /** performance.now() */
+  at: number;
+  /** JS heap in MB, where the browser exposes it (Chrome); null on Safari. */
+  heapMB: number | null;
+  /** Motion, lip and sub-bone chunks held (MB). */
+  dataMB: number;
+  downloads: number;
+  costumes: number;
+  /** Estimated GPU texture memory of the loaded costumes (MB): the number that matters on phones. */
+  textureMB: number;
+  textures: number;
+  /** Frames actually drawn per second (render on demand: 0 while nothing changes). */
+  fps: number;
+}
+
+/** A checkbox row in the View panel, with its title as touch-screen help. */
+/**
+ * Phones' speed control (the gear panel), like YouTube's and Netflix's: the speed in large type, a slider
+ * that snaps to RATES with a notch and label at each, and − / + a notch at a time. The notches are evenly
+ * spaced by index, not value, so 0.1× and 0.25× aren't crammed together.
+ */
+function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
+  const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
+  const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
+  // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
+  const notch = (k: number) => `calc(12px + (100% - 24px) * ${k / (RATES.length - 1)})`;
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <button onClick={() => at(i - 1)} disabled={i === 0} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Slower">
+          <Minus size={14} />
+        </button>
+        <span className="font-mono text-lg font-semibold text-slate-100">{RATES[i]}×</span>
+        <button onClick={() => at(i + 1)} disabled={i === RATES.length - 1} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Faster">
+          <Plus size={14} />
+        </button>
+      </div>
+      <div className="relative">
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-0">
+          {RATES.map((r, k) => (
+            <span
+              key={r}
+              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-amber-400" : "bg-slate-500"}`}
+              style={{ left: notch(k) }}
+            />
+          ))}
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={RATES.length - 1}
+          step={1}
+          value={i}
+          onChange={(e) => at(Number(e.target.value))}
+          className="relative h-6 w-full accent-amber-500"
+          aria-label="Speed"
+          aria-valuetext={`${RATES[i]}×`}
+        />
+      </div>
+      <div className="relative h-4 text-[10px] text-slate-400">
+        {RATES.map((r, k) => (
+          <button
+            key={r}
+            onClick={() => at(k)}
+            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-amber-300" : ""}`}
+            style={{ left: notch(k) }}
+            tabIndex={-1}
+          >
+            {r}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** YouTube's CC button: "CC" in an outlined box, a red bar under it while subtitles are on. */
+function CcIcon({ on }: { on: boolean }) {
+  return (
+    <svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true">
+      <rect x="2" y="4" width="22" height="14" rx="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <text x="13" y="14.8" textAnchor="middle" fontFamily="system-ui, sans-serif" fontWeight="700" fontSize="8.5" fill="currentColor">
+        CC
+      </text>
+      {on && <rect x="6" y="21" width="14" height="2.5" rx="1" fill="#ef4444" />}
+    </svg>
+  );
+}
+
+function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
+  label: string;
+  title: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="relative flex items-center gap-2" title={title}>
+      <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-6 touch:w-6" />
+        {label}
+      </label>
+      <Help />
+    </div>
+  );
+}
+
+/** A labelled select in the View panel; the value keeps its type (option values are matched by index). */
+function LabeledSelect<T extends string | number>({ label, title, help, value, options, onChange }: {
+  label: string;
+  title: string;
+  /** What the (i) button shows on touch screens, if not the title. */
+  help?: string;
+  value: T;
+  options: { value: T; label: string; title?: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="relative flex items-center gap-2" title={title}>
+      <label className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="w-24 shrink-0">{label}</span>
+        <select
+          value={options.findIndex((o) => o.value === value)}
+          onChange={(e) => onChange(options[Number(e.target.value)].value)}
+          className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
+        >
+          {options.map((o, i) => (
+            <option key={i} value={i} title={o.title}>{o.label}</option>
+          ))}
+        </select>
+      </label>
+      <Help text={help} />
+    </div>
+  );
+}
+
+/**
+ * Touch screens can't hover for a title: an (i) button that shows its children, else the text, else the
+ * enclosing element's title, in a box under its row, until tapped again or anywhere else. Put it in a
+ * `relative` row, outside the row's label (or the label's control would be named after it).
+ */
+function Help({ text, children }: { text?: string; children?: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  /** What the open box shows; null while closed. */
+  const [shown, setShown] = useState<ReactNode>(null);
+  useEffect(() => {
+    if (shown === null) return;
+    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setShown(null);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [shown]);
+  return (
+    <span ref={ref} className="hidden touch:contents">
+      <button
+        type="button"
+        onClick={() => {
+          const title = () => (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
+          setShown((s: ReactNode) => (s === null ? children ?? text ?? title() : null));
+        }}
+        className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-amber-300" : "text-slate-500"}`}
+        aria-label="What's this?"
+        aria-expanded={shown !== null}
+      >
+        <Info size={15} />
+      </button>
+      {shown !== null && (
+        <span
+          role="tooltip"
+          className="absolute inset-x-0 top-full z-30 mt-1 rounded bg-slate-800 px-2.5 py-2 text-xs font-normal leading-snug text-slate-200 shadow-lg ring-1 ring-slate-700"
+        >
+          {shown}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The Members panel's help: each row button's icon beside what it does (touch gestures: Help shows on touch only). */
+function MemberButtonsHelp() {
+  const rows: [ReactNode, string][] = [
+    [<Users size={14} />, "Replace her with another member (her motion on their body)"],
+    [<Shirt size={14} />, "Her costume or head & hair, and whose motion she dances"],
+    [<Eye size={14} />, "Show or hide her"],
+    [<span className="text-xs font-medium">S</span>, "Solo: hide everyone else"],
+    [<Crosshair size={14} />, "Follow her with the camera"],
+    [<Video size={14} />, "Fan cam: the game's idol camera on her. Drag to turn it, pinch to zoom, drag with two fingers to slide it"],
+  ];
+  return (
+    <span className="grid grid-cols-[1.25rem_1fr] items-start gap-x-2 gap-y-1.5">
+      {rows.map(([icon, what]) => (
+        <Fragment key={what}>
+          <span className="flex h-[1.1rem] items-center justify-center text-slate-300">{icon}</span>
+          <span>{what}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}

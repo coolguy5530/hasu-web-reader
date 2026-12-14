@@ -1,0 +1,308 @@
+{
+  "bgm_adv_10310191@dream_believers_inst": {
+    "sampleRate": 48000,
+    "samples": 11732096,
+    "loopStart": 4762507,
+    "loopEnd": 11731722
+  },
+  "bgm_adv_10310491@reflection_in_the_mirror_inst": {
+    "sampleRate": 48000,
+    "samples": 11654138,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10311301@identity_inst": {
+    "sampleRate": 48000,
+    "samples": 9307237,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10311801@link_to_the_future": {
+    "sampleRate": 48000,
+    "samples": 14134300,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10410201@sparkly_spot_104ver": {
+    "sampleRate": 48000,
+    "samples": 11220449,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10410901@fanfare_inst": {
+    "sampleRate": 48000,
+    "samples": 8451840,
+    "loopStart": 1029606,
+    "loopEnd": 8451480
+  },
+  "bgm_adv_20311301@special_thanks_inst": {
+    "sampleRate": 48000,
+    "samples": 9854863,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_20311501@colorfulness_inst": {
+    "sampleRate": 48000,
+    "samples": 10176094,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_20311601@bangyou_gravity_inst": {
+    "sampleRate": 48000,
+    "samples": 10139392,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_20410401@mirakuri_ation": {
+    "sampleRate": 48000,
+    "samples": 10004196,
+    "loopStart": 727584,
+    "loopEnd": 10004196
+  },
+  "bgm_adv_20411601@key_of_like_inst": {
+    "sampleRate": 48000,
+    "samples": 8910208,
+    "loopStart": 643776,
+    "loopEnd": 8909888
+  },
+  "bgm_adv_30310101@on_your_mark_inst": {
+    "sampleRate": 48000,
+    "samples": 11334025,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_30310291@suisaisekai_inst": {
+    "sampleRate": 48000,
+    "samples": 10202653,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_30310491@sparkly_spot_inst": {
+    "sampleRate": 48000,
+    "samples": 8639998,
+    "loopStart": 0,
+    "loopEnd": 8639998
+  },
+  "bgm_adv_30410501@ladybug": {
+    "sampleRate": 48000,
+    "samples": 10209024,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_30510701@idome_inst": {
+    "sampleRate": 48000,
+    "samples": 11639673,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_40511001@fusioncrust_bpm104_inst": {
+    "sampleRate": 48000,
+    "samples": 12929792,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_40512301@theater_ikizama_inst": {
+    "sampleRate": 48000,
+    "samples": 9511316,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_40513101@haromegusanka_inst": {
+    "sampleRate": 48000,
+    "samples": 4114560,
+    "loopStart": 1582420,
+    "loopEnd": 4114276
+  },
+  "bgm_adv_@echoes_beyond_inst": {
+    "sampleRate": 48000,
+    "samples": 10925275,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_afternoon_0001": {
+    "sampleRate": 48000,
+    "samples": 4377984,
+    "loopStart": 0,
+    "loopEnd": 4377633
+  },
+  "bgm_adv_comical_0001": {
+    "sampleRate": 48000,
+    "samples": 3216384,
+    "loopStart": 0,
+    "loopEnd": 3216013
+  },
+  "bgm_adv_dancebattle_0001": {
+    "sampleRate": 48000,
+    "samples": 14934620,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_determination_0001": {
+    "sampleRate": 48000,
+    "samples": 5313920,
+    "loopStart": 211895,
+    "loopEnd": 5313605
+  },
+  "bgm_adv_determination_0002": {
+    "sampleRate": 48000,
+    "samples": 6814080,
+    "loopStart": 38193,
+    "loopEnd": 6813794
+  },
+  "bgm_adv_edelied_30510101@edelied_inst": {
+    "sampleRate": 48000,
+    "samples": 8964864,
+    "loopStart": 3503704,
+    "loopEnd": 8964560
+  },
+  "bgm_adv_epilogue_0001": {
+    "sampleRate": 48000,
+    "samples": 5336960,
+    "loopStart": 84696,
+    "loopEnd": 5336678
+  },
+  "bgm_adv_evening_0001": {
+    "sampleRate": 48000,
+    "samples": 4483328,
+    "loopStart": 21062,
+    "loopEnd": 4483037
+  },
+  "bgm_adv_evening_0002": {
+    "sampleRate": 48000,
+    "samples": 3682176,
+    "loopStart": 599,
+    "loopEnd": 3681820
+  },
+  "bgm_adv_funny_0001": {
+    "sampleRate": 48000,
+    "samples": 3331456,
+    "loopStart": 136143,
+    "loopEnd": 3331190
+  },
+  "bgm_adv_morning_0001": {
+    "sampleRate": 48000,
+    "samples": 4037504,
+    "loopStart": 323105,
+    "loopEnd": 4037233
+  },
+  "bgm_adv_musical_0001": {
+    "sampleRate": 48000,
+    "samples": 1513934,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_night_0001": {
+    "sampleRate": 48000,
+    "samples": 4659840,
+    "loopStart": 161971,
+    "loopEnd": 4659505
+  },
+  "bgm_adv_night_0002": {
+    "sampleRate": 48000,
+    "samples": 5627776,
+    "loopStart": 779208,
+    "loopEnd": 5627488
+  },
+  "bgm_adv_nostalgic_0001": {
+    "sampleRate": 48000,
+    "samples": 4696704,
+    "loopStart": 50916,
+    "loopEnd": 4696445
+  },
+  "bgm_adv_party_0001": {
+    "sampleRate": 48000,
+    "samples": 3841920,
+    "loopStart": 342906,
+    "loopEnd": 3841605
+  },
+  "bgm_adv_positive_0001": {
+    "sampleRate": 48000,
+    "samples": 4056576,
+    "loopStart": 90454,
+    "loopEnd": 4056306
+  },
+  "bgm_adv_positive_0002": {
+    "sampleRate": 48000,
+    "samples": 5220480,
+    "loopStart": 420106,
+    "loopEnd": 5220109
+  },
+  "bgm_adv_relax0001": {
+    "sampleRate": 48000,
+    "samples": 3779328,
+    "loopStart": 540151,
+    "loopEnd": 3778953
+  },
+  "bgm_adv_sentimental_0001": {
+    "sampleRate": 48000,
+    "samples": 4362496,
+    "loopStart": 42236,
+    "loopEnd": 4362173
+  },
+  "bgm_adv_serious_0001": {
+    "sampleRate": 48000,
+    "samples": 3592832,
+    "loopStart": 0,
+    "loopEnd": 3592498
+  },
+  "bgm_adv_serious_0002": {
+    "sampleRate": 48000,
+    "samples": 8016896,
+    "loopStart": 419967,
+    "loopEnd": 8016527
+  },
+  "bgm_adv_title_0002": {
+    "sampleRate": 48000,
+    "samples": 4558464,
+    "loopStart": 200830,
+    "loopEnd": 4558094
+  },
+  "bgm_adv_urban_0001": {
+    "sampleRate": 48000,
+    "samples": 5184384,
+    "loopStart": 230555,
+    "loopEnd": 5184127
+  },
+  "bgm_fes_interlude_0001": {
+    "sampleRate": 48000,
+    "samples": 4517120,
+    "loopStart": 290140,
+    "loopEnd": 4516815
+  },
+  "bgm_fes_interlude_0002": {
+    "sampleRate": 48000,
+    "samples": 3332480,
+    "loopStart": 246387,
+    "loopEnd": 3332102
+  },
+  "bgm_quest_raid_0002": {
+    "sampleRate": 48000,
+    "samples": 5191040,
+    "loopStart": 376498,
+    "loopEnd": 5190750
+  },
+  "bgm_with_fun_0001": {
+    "sampleRate": 48000,
+    "samples": 3892224,
+    "loopStart": 579956,
+    "loopEnd": 3891955
+  },
+  "bgm_with_gentle_0001": {
+    "sampleRate": 48000,
+    "samples": 3702656,
+    "loopStart": 64341,
+    "loopEnd": 3702338
+  },
+  "bgm_with_relax_0001": {
+    "sampleRate": 48000,
+    "samples": 4054016,
+    "loopStart": 368386,
+    "loopEnd": 4053701
+  },
+  "bgm_with_winter_0001": {
+    "sampleRate": 48000,
+    "samples": 6171392,
+    "loopStart": 548237,
+    "loopEnd": 6171094
+  }
+}

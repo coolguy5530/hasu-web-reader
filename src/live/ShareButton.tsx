@@ -1,0 +1,167 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Share2, X } from "lucide-react";
+import { fmtSec } from "./format";
+
+/**
+ * YouTube-style link sharing for the choreo viewer: copies a link to this live, optionally
+ * starting at the time on screen when the popover opened ("Start at m:ss", on by default).
+ * Keeps the page's other parameters (`cast`, `hide`, `stage`, `view`).
+ */
+
+function shareUrl(liveId: string, t: number | null): string {
+  const url = new URL(window.location.href);
+  url.hash = "";
+  url.searchParams.delete("devKey");
+  url.searchParams.delete("clip");
+  url.searchParams.set("live", liveId);
+  if (t !== null) url.searchParams.set("t", String(Math.round(Math.max(0, t))));
+  else url.searchParams.delete("t");
+  return url.toString();
+}
+
+export default function ShareButton({
+  liveId,
+  title,
+  getTime,
+}: {
+  liveId: string;
+  title?: string;
+  getTime: () => number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const [withTime, setWithTime] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const url = useMemo(() => (open ? shareUrl(liveId, withTime ? at : null) : ""), [open, liveId, withTime, at]);
+  const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(id);
+  }, [copied]);
+
+  const toggle = () => {
+    if (!open) {
+      setAt(getTime());
+      setCopied(false);
+      setCopyFailed(false);
+    }
+    setOpen((v) => !v);
+  };
+
+  const copy = async () => {
+    setCopyFailed(false);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      return;
+    } catch {}
+    const input = inputRef.current;
+    if (input) {
+      input.focus();
+      input.select();
+      try {
+        if (document.execCommand("copy")) {
+          setCopied(true);
+          return;
+        }
+      } catch {}
+    }
+    setCopyFailed(true);
+  };
+
+  const nativeShare = () => {
+    navigator.share?.({ title: title ?? liveId, url }).catch(() => {});
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        onClick={toggle}
+        className={`flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 ${
+          open ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+        }`}
+        title="Copy a link to this live and timestamp"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+      >
+        <Share2 size={12} />
+        <span className="hidden sm:inline">Share</span>
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Share link"
+          className="absolute right-0 top-full z-40 mt-2 w-[min(22rem,calc(100vw-1.5rem))] rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-semibold text-slate-100">Share link</span>
+            <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-white" aria-label="Close">
+              <X size={13} />
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={inputRef}
+              type="text"
+              readOnly
+              value={url}
+              onFocus={(e) => e.currentTarget.select()}
+              className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-[11px] text-slate-300"
+            />
+            <button
+              type="button"
+              onClick={() => void copy()}
+              className="flex shrink-0 items-center gap-1 rounded bg-amber-500 px-2.5 py-1.5 font-semibold text-black hover:bg-amber-400"
+            >
+              {copied ? <Check size={12} /> : <Copy size={12} />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <label className="mt-2 flex cursor-pointer items-center gap-1.5 text-slate-300">
+            <input
+              type="checkbox"
+              checked={withTime}
+              onChange={(e) => setWithTime(e.target.checked)}
+              className="accent-amber-500"
+            />
+            Start at <span className="font-mono text-amber-200">{fmtSec(at)}</span>
+          </label>
+          {copyFailed && <div className="mt-1 text-amber-300">Couldn't copy: the link is selected, press Ctrl/⌘+C.</div>}
+          {canNativeShare && (
+            <button
+              type="button"
+              onClick={nativeShare}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800"
+            >
+              <Share2 size={12} /> Share via…
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

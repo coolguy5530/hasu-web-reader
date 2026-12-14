@@ -1,0 +1,40 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+
+# Cached game assets (3D models, voice, BGM, SE). Re-download with
+#   npm run cache-assets -- <scriptId> [<scriptId> ...]
+public/assets/
+
+# Raw game asset dumps and local inspection scratch space (tens of GB)
+data-inspect/
+.inspect-tmp/
+*.7z
+
+# JMdict download + parsed index (~165 MB). scripts/build_scenarios.py re-downloads
+# and rebuilds it automatically. The rest of data_cache/ stays tracked: those files are
+# build inputs that can't be re-fetched (e.g. model_viewer_context.json, wordfreq_ja.json).
+data_cache/jmdict/
+# Hasu-KO episode pages fetched by scripts/hasuko_series_en.py (their text is in story_index.json)
+data_cache/hasuko_en_series_*.html
+# Game texture extracted only for inspection (not a build input)
+data_cache/*.png
+
+# Local env overrides (e.g. VITE_ASSET_BASE_URL for GCS-hosted assets)
+*.local
+
+# OS / editor
+.DS_Store
+
+# Claude Code worktrees (separate checkouts)
+.claude/worktrees/
+
+# uv-managed Python environment (pyproject.toml / uv.lock)
+.venv/
+
+# Doc renders of game models. They live in gs://hasu-web-reader-assets/docs/media/
+# (scripts/upload_docs_media.sh) and the docs link the bucket copies.
+docs/media/

@@ -1,0 +1,99 @@
+# Project Sekai cast swap (`src/engine/castSwap/`)
+
+A reader setting ("Project Sekai cast", `src/components/CastPanel.tsx`, stored in localStorage by
+`src/castSwapStore.ts`) puts a PJSK 3D model in place of a Hasu character. A `?cast=<charId>:<model>,…` link
+sets a cast for that visit only (not saved): the front page's Project SEKAI stamp opens 103 Episode 1 Part 1
+that way (`PJSK_CAST` in `src/Home.tsx`). The models are in the bucket's public `pjsk/` folder
+(`pjsk/models.json`, docs/asset-server.md).
+
+Until 2026-12-13 this lived on the `pjsk-cast-swap` branch, built separately into `/hasu-web-reader/pjsk/` and
+reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk/` links to the reader.
+
+- **Data**: `scripts/pjsk_fetch.py` (uv group `pjsk`) pulls raw bundles from PJSK's **EN official
+  CDN** (handshake + app/asset version from Sekai-World's `sekai-master-db-en-diff/versions.json`;
+  no account). The CDN's bundle index needs a logged-in session, so bundle names come from the
+  storage.sekai.best mirror listing (`ls`, JP bucket) and dependencies from each bundle's
+  `AssetBundle`. Bundles are stored de-obfuscated in `data-inspect/pjsk/bundles/` and need
+  `UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.52f1"`. Layout: body
+  `live_pv/model/characterv2/body/<cc>/<nnnn>/<figure>` (prefab `body`, figure =
+  `gameCharacters.figure` + `breastSize`, e.g. `ladies_m`), head `…/face/<cc>/<nnnn>` (prefab
+  `face`), expression presets `virtual_live/performer/facial/<cc>_<name>_NN` (one blendshape clip
+  each; bindings are the Mesh channels' `nameHash`).
+- **Export**: `scripts/export_pjsk_model.py` (reuses `export_costume.py`'s exporter) merges body and
+  head into `pjsk/3d/model/<id>/<id>.glb` and lists it in `pjsk/models.json`. The head rig repeats
+  the body's spine with zero offsets, so head meshes are bound to the body's bones by name and
+  rebound with the gap between the two Head bones. Models keep PJSK's native size (~0.98 m).
+- **PJSK Avatars are Generic** (no humanoid muscle data), so Hasu's muscle clips can't be solved on
+  them. Instead, following Cleista's uma.cleista.cc (`js/mv/uma-retarget.js`), the Hasu character
+  stays loaded with its meshes hidden and keeps running motion, look-at and expressions; each frame
+  `pjskRetarget.ts` copies its bone rotations onto the PJSK rig through a per-bone rest correction,
+  and `pjskFace.ts` maps its blendshape weights onto PJSK's `BS_*` shapes. **This hand-rolled
+  transfer is allowed for this feature only**; don't reuse it elsewhere (CLAUDE.md's ground rules
+  still apply).
+- Size: the stand-in's own height (`gameCharacters.height`, models.json `heightM`). The replaced
+  character's rest hip height (an option until 2026-12-13) made them far too short: PJSK torsos are
+  shorter, so heads sat well below the Hasu cast's.
+- Eyes: PJSK has no eye bones; `pjskFace.ts` reads the Hasu eye bones' angle as Unity eye muscle
+  values (the Hasu Avatar's limits, In-Out ±20°, Down-Up −10°…+15°) onto `BS_look.*`.
+- **Shaders**: the Android `shader/live` bundle keeps every variant as GLSL ES 3.0 (HLSLcc), so
+  `scripts/pjsk_shader_to_glsl.py` only adapts inputs (uniform blocks off, three's skinning/morph
+  for `in_*`, Unity matrices from three's) and writes `src/engine/shaders/pjskToonGame.ts`.
+  The shader blob is LZ4 per platform (index 0 = GLES3, `platforms` 9) and starts with a count and
+  12-byte (offset, length, segment) entries; each pass's `m_PlayerSubPrograms` maps keyword sets to
+  blob indices. `pjskMaterial.ts` feeds material values from `extras.unity` and neutral `_Sekai*`
+  stage globals (the story light is shared with the Hasu toon shader).
+- Each pass's `m_PlayerSubPrograms` mixes GLES3 (`m_GpuProgramType` 4) and SPIR-V (25)
+  subprograms; a SPIR-V one's blob index points into the Vulkan blob (platform 18). Toon-v3's
+  **Outline pass is Vulkan-only**: `scripts/pjsk_spirv.py` decodes Unity's SMOL-V streams (a port
+  of aras-p/smol-v's decoder; locally built binaries can't run on this machine) and disassembles
+  them with Khronos's grammar JSON; uniform names come from the pass's parameter blob
+  (`m_ParameterBlobIndices`, name + byte offset). The outline is ported onto the GLES3 Base program
+  by the converter (normal or `_OUTLINE_SECOND_NORMAL` tangent-space direction from uv1/uv2,
+  camera-distance width from `_SekaiOutlineWidth/_SekaiOutlineFactor`, colour
+  `mix(outlineColor, lit, blending)`).
+- CPU-side values, all from the game's code (JP RVAs in `pjskMaterial.ts`): face SDF
+  (`CharacterModel.SetupFaceShadowAction`; PJSK's light transform points *at* the light, see
+  `SekaiDirectionalLight.Update`), `_FaceFront`, hair `_HeadPosition` (`SekaiCharacterHair`), outline
+  globals (`SekaiCharacterOutlinePass.UpdateOutline` + the renderer's `SekaiCharacterOutlineFeature`
+  settings in the APK's `globalgamemanagers.assets`), ambient/outline colour defaults
+  (`SekaiCharacterAmbientLight` .ctor/Reset).
+- **Spring bones**: PJSK's hair/skirt physics is UTJ SpringBone (UnityChanSpringBone release 1.1,
+  MIT): a `SpringManager` on Neck (hair, head prefab) and on Hip (skirt, bust, accessories, body
+  prefab), `SpringBone` / `Sekai.SekaiSpringBone` on each `EX_*` bone (pivot = its `*_offset`
+  parent), `SpringSphereCollider` / `SpringCapsuleCollider` on `CL_*` nodes. PJSK's build is
+  upstream's code (checked: UpdateDynamics, UpdateSpring, ApplyAngleLimits); the extra
+  `isSumOfForcesOnBone` gate defaults to true. `ModelUtility.SpringBoneSetup` (0x4EC5CFC) appends
+  body colliders to head bones by `colliderFlag` bits 0–5 = names starting `CL_Hip`, `CL_Chest`,
+  `CL_Left_Arm`, `CL_Right_Arm`, `CL_Left_Elbow`, `CL_Right_Elbow` (the order of its 12 lambdas;
+  e.g. flag 6 = Chest + Left_Arm, even on right-side strands). The exporter writes them as node
+  extras (`utjSpringManager` / `utjSpringBone` / `utjSpringCollider`, references by `utjNode`
+  index, flags already resolved); `utjSpringBone.ts` is a port of upstream, **the second
+  hand-rolled exception the user approved, again for this feature only**. It simulates in world
+  space with lengths and forces times the model's scale (exact similarity: a 1.64× model moves like
+  the native one), uses fixed 1/60 s steps from real frame time, and resets when a character
+  jumps (a manager node moving > 0.15 model units or turning > 30° in one frame). Every model has
+  one manager on Neck (hair, plus ribbons on airi/emu/mizuki/rin) and one on Hip; all have length
+  limits and ground collision off and no panel colliders. `dynamicRatio` (0.5) never applies:
+  `SetupSpringBone` marks no bone as animated, so UpdateDynamics passes 1.
+  **Reader-only hair collision** (`readerCollision`, on in the cast swap, user-approved; off =
+  exactly the game): the game's colliders suit PJSK's standing dances, but Hasu's tilted/seated
+  poses pushed strands into the chest and arms (UTJ only tests tips, and e.g. Ichika's right
+  strands only get the *left* arm). So every bone of the Neck manager also gets the torso
+  (`CL_Chest`, `Spine`, `Waist`, `Hip`) and arm/forearm capsules, and the bone's whole length is
+  kept out (closest point of the bone to each collider axis, turned about its head; run again
+  after the angle limits so the body wins). Torso colliders a strand already overlaps in its
+  modelled rest shape are skipped (otherwise Shiho's back hair flares 28°).
+  Headless check, `scripts/pjsk_spring_check.ts` (bundle with esbuild, usage at the top):
+  `all <model dir> [scale] [fix]` (every model: rest + hip sway, NaN, scale invariance) and
+  `pose <glb> rest|seated|tilt25|tilt-40 [fix]` (tips / bones inside colliders).
+- Not done yet: the stage `SekaiDirectionalLight` shadow colour/threshold (still Cleista's
+  0.40625), the Eyelash pass, helper bones (`*ArmRoll`, `*EllbowSupport`).
+- Export gotcha (fixed in `export_costume.py`): lossless WebP drops RGB under alpha 0 unless saved
+  with `exact=True`; PJSK's `_ValueTex` (and possibly Hasu control maps) store data there.
+
+## Known gaps
+
+- Hand props (`キャラ小物直接表示` / `表示`) stay on the hidden Hasu character's hand bones, so with a stand-in they
+  float near the Hasu hand, or are hidden if they were attached before the swap.
+- The same model cast for two characters shares one face-shadow / hair state (`PjskShaderState` is per loaded GLB),
+  so one of them gets the other's face lighting.

@@ -1,0 +1,24 @@
+import React, { Suspense, lazy } from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App";
+import "./index.css";
+import { installRemoteAssets } from "./remoteAssets";
+
+installRemoteAssets();
+
+// The site's address without a reader link (?story=, ?script=, ?line=, ?menu=, ?resume=, ?cast=) is the front page; a reader link,
+// the common case (shared links), opens the reader, whose code is in this bundle. The front page loads its own.
+const Home = lazy(() => import("./Home"));
+const CreditsPage = lazy(() => import("./CreditsPage"));
+const params = new URLSearchParams(window.location.search);
+const reader = ["story", "script", "line", "menu", "resume", "cast"].some((k) => params.has(k));
+
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    {reader ? (
+      <App />
+    ) : (
+      <Suspense fallback={null}>{params.get("credits") === "1" ? <CreditsPage /> : <Home />}</Suspense>
+    )}
+  </React.StrictMode>
+);

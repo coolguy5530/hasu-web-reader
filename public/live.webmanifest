@@ -1,0 +1,11 @@
+{
+  "name": "Fes×LIVE and With×MEETS in 3D — Hasunosora Archive",
+  "short_name": "Hasu Lives",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#0b0e14",
+  "icons": [
+    { "src": "favicon.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

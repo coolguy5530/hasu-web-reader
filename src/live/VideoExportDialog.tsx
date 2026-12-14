@@ -1,0 +1,491 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Film, X } from "lucide-react";
+import type { LiveStage } from "./LiveStage";
+import { fmtSec } from "./format";
+import { downloadBlob } from "./screenshot";
+import type { SubMode, Subtitles } from "./subtitles";
+import {
+  defaultBitrate,
+  exportLiveVideo,
+  supportedVideoCodecs,
+  videoExportSupport,
+  type CodecOption,
+  type ExportQuality,
+  type VideoCodecId,
+  type VideoExportProgress,
+} from "./videoExport";
+
+const LANDSCAPE_SIZES: [number, number, string][] = [
+  [1280, 720, "720p"],
+  [1920, 1080, "1080p"],
+  [2560, 1440, "1440p"],
+  [3840, 2160, "4K"],
+];
+
+const STREAM_ABOVE_BYTES = 400e6;
+const IN_MEMORY_LIMIT_BYTES = 1.5e9;
+
+function parseTimeInput(text: string): number {
+  const parts = text.trim().split(":").map(Number);
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return NaN;
+}
+
+function formatTimeInput(sec: number): string {
+  const s = Math.max(0, Math.round(sec * 10) / 10);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  const remStr = Number.isInteger(rem) ? String(rem).padStart(2, "0") : rem.toFixed(1).padStart(4, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${remStr}` : `${m}:${remStr}`;
+}
+
+export default function VideoExportDialog({
+  open,
+  onClose,
+  stage,
+  portrait,
+  phone,
+  duration,
+  currentTime,
+  loopA,
+  loopB,
+  currentSong,
+  audioUrl,
+  subs,
+  subMode,
+  fileName,
+  ready,
+  onBeginExport,
+  onEndExport,
+  onStatus,
+}: {
+  open: boolean;
+  onClose: () => void;
+  stage: LiveStage | null;
+  portrait: boolean;
+  phone: boolean;
+  duration: number;
+  currentTime: number;
+  loopA: number | null;
+  loopB: number | null;
+  currentSong: { start: number; end: number; label: string } | null;
+  audioUrl: string | null;
+  subs: Subtitles | null;
+  subMode: SubMode;
+  fileName: (from: number, to: number) => string;
+  ready: (t: number) => boolean;
+  onBeginExport: () => void;
+  onEndExport: (restoreTime: number) => void;
+  onStatus: (msg: string, isError?: boolean) => void;
+}) {
+  const sizes = useMemo(() => {
+    const base = phone ? LANDSCAPE_SIZES.slice(0, 2) : LANDSCAPE_SIZES;
+    return portrait ? base.map(([w, h, label]): [number, number, string] => [h, w, label]) : base;
+  }, [portrait, phone]);
+
+  const [sizeIdx, setSizeIdx] = useState(1);
+  const [fps, setFps] = useState(60);
+  const [quality, setQuality] = useState<ExportQuality>("high");
+  const [codecs, setCodecs] = useState<CodecOption[]>([]);
+  const [codec, setCodec] = useState<VideoCodecId>("avc");
+  const [probeState, setProbeState] = useState<"loading" | "ready" | "error">("loading");
+  const [probeRetry, setProbeRetry] = useState(0);
+  const [startText, setStartText] = useState("0:00");
+  const [endText, setEndText] = useState("0:15");
+  const [includeAudio, setIncludeAudio] = useState(true);
+  const [burnSubs, setBurnSubs] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<VideoExportProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const previewRef = useRef<HTMLCanvasElement>(null);
+  const support = useMemo(() => videoExportSupport(), []);
+
+  // Initialize sensible default range when dialog opens
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setProgress(null);
+    setBurnSubs(!!subs && subMode !== "off");
+    const maxEnd = duration > 0 ? duration : currentTime + 15;
+    if (loopA !== null && loopB !== null && loopB > loopA) {
+      setStartText(formatTimeInput(loopA));
+      setEndText(formatTimeInput(loopB));
+    } else if (currentSong && currentSong.end > currentSong.start) {
+      setStartText(formatTimeInput(currentSong.start));
+      setEndText(formatTimeInput(currentSong.end));
+    } else {
+      const s = Math.max(0, currentTime);
+      setStartText(formatTimeInput(s));
+      setEndText(formatTimeInput(Math.min(maxEnd, s + 15)));
+    }
+  }, [open, loopA, loopB, currentSong, currentTime, duration, subs, subMode]);
+
+  const [width, height] = sizes[Math.min(sizeIdx, sizes.length - 1)];
+
+  // Probe WebCodecs support whenever dimensions/fps/quality change
+  useEffect(() => {
+    if (!open || !support.ok) return;
+    let cancelled = false;
+    setProbeState("loading");
+    supportedVideoCodecs(width, height, fps, quality)
+      .then((list) => {
+        if (cancelled) return;
+        setCodecs(list);
+        setProbeState("ready");
+        if (list.length > 0 && !list.some((c) => c.id === codec)) setCodec(list[0].id);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCodecs([]);
+        setProbeState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, support.ok, width, height, fps, quality, codec, probeRetry]);
+
+  // Esc closes dialog (or aborts if not running)
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (running) abortRef.current?.abort();
+        else onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, running, onClose]);
+
+  if (!open) return null;
+
+  const startSec = parseTimeInput(startText);
+  const endSec = parseTimeInput(endText);
+  const seconds = Number.isFinite(startSec) && Number.isFinite(endSec) ? endSec - startSec : 0;
+  const estBytes = seconds > 0 ? (defaultBitrate(width, height, fps, quality) * seconds) / 8 : 0;
+  const canStreamFile = typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function";
+  const tooLarge = estBytes > IN_MEMORY_LIMIT_BYTES && !canStreamFile;
+  const canStart = support.ok && !!stage && codecs.length > 0 && seconds > 0 && !tooLarge && !running;
+
+  const startExport = async () => {
+    if (!canStart || !stage) return;
+    setError(null);
+    const outName = `${fileName(startSec, endSec)}-${width}x${height}-${fps}fps.mp4`;
+    let fileHandle: FileSystemFileHandle | null = null;
+    if (estBytes > STREAM_ABOVE_BYTES && canStreamFile) {
+      try {
+        const picker = (window as unknown as {
+          showSaveFilePicker: (opts: unknown) => Promise<FileSystemFileHandle>;
+        }).showSaveFilePicker;
+        fileHandle = await picker({
+          suggestedName: outName,
+          types: [{ description: "MP4 video", accept: { "video/mp4": [".mp4"] } }],
+        });
+      } catch (e) {
+        if ((e as { name?: string })?.name === "AbortError") return;
+      }
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunning(true);
+    onBeginExport();
+    try {
+      const res = await exportLiveVideo(stage, {
+        start: startSec,
+        end: endSec,
+        width,
+        height,
+        fps,
+        codec,
+        quality,
+        audioUrl,
+        includeAudio,
+        subs,
+        subMode: burnSubs ? (subMode === "off" ? "en" : subMode) : "off",
+        ready,
+        previewCanvas: () => previewRef.current,
+        fileHandle,
+        onProgress: setProgress,
+        signal: controller.signal,
+      });
+      if (res.blob) downloadBlob(res.blob, outName);
+      const mb = res.blob ? ` (${(res.blob.size / 1e6).toFixed(1)} MB)` : "";
+      const note = res.audioError ? ` — ${res.audioError}` : "";
+      onStatus(`Exported ${res.width}×${res.height} ${res.fps} fps MP4${mb}${note}`);
+      onClose();
+    } catch (e) {
+      if ((e as { name?: string })?.name === "AbortError") {
+        setError("Export canceled.");
+      } else {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      abortRef.current = null;
+      setRunning(false);
+      onEndExport(currentTime);
+    }
+  };
+
+  const progressRatio = progress && progress.total > 0 ? Math.min(1, progress.done / progress.total) : 0;
+  const statusLine = !progress
+    ? ""
+    : progress.phase === "audio"
+      ? "Decoding audio…"
+      : progress.phase === "warmup"
+        ? "Warming up camera and cloth…"
+        : progress.phase === "flush"
+          ? "Finalizing MP4…"
+          : `Frame ${progress.done} / ${progress.total}${progress.fps ? ` · ${progress.fps.toFixed(1)} fps` : ""}`;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Export video"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !running) onClose();
+      }}
+    >
+      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
+        <div className="mb-3 flex items-center gap-2">
+          <Film size={15} className="text-amber-400" />
+          <h3 className="mr-auto text-sm font-semibold text-white">Export video (MP4)</h3>
+          <button
+            type="button"
+            onClick={() => (running ? abortRef.current?.abort() : onClose())}
+            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="Close"
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        {!support.ok ? (
+          <p className="rounded bg-rose-950/60 p-3 text-rose-200">
+            Offline MP4 export requires WebCodecs (Chrome, Edge, or Safari 16.4+). Missing: {support.missing.join(", ")}.
+          </p>
+        ) : !running ? (
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="block text-slate-400">Size</span>
+                <select
+                  value={Math.min(sizeIdx, sizes.length - 1)}
+                  onChange={(e) => setSizeIdx(Number(e.target.value))}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-200"
+                >
+                  {sizes.map(([w, h, lbl], i) => (
+                    <option key={lbl} value={i}>
+                      {lbl} ({w}×{h})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-slate-400">Frame rate</span>
+                <select
+                  value={fps}
+                  onChange={(e) => setFps(Number(e.target.value))}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-200"
+                >
+                  <option value={30}>30 fps</option>
+                  <option value={60}>60 fps</option>
+                  <option value={120}>120 fps</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-slate-400">Quality</span>
+                <select
+                  value={quality}
+                  onChange={(e) => setQuality(e.target.value as ExportQuality)}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-200"
+                >
+                  <option value="ultra">Ultra</option>
+                  <option value="high">High</option>
+                  <option value="balanced">Balanced</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-slate-400">Codec</span>
+                <select
+                  value={codec}
+                  onChange={(e) => setCodec(e.target.value as VideoCodecId)}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-200"
+                >
+                  {codecs.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="block text-slate-400">From</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={startText}
+                  onChange={(e) => setStartText(e.target.value)}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-slate-200"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-slate-400">To</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={endText}
+                  onChange={(e) => setEndText(e.target.value)}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-slate-200"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {loopA !== null && loopB !== null && loopB > loopA && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartText(formatTimeInput(loopA));
+                    setEndText(formatTimeInput(loopB));
+                  }}
+                  className="rounded bg-emerald-900/50 px-2 py-1 text-[11px] text-emerald-200 ring-1 ring-emerald-700/60 hover:bg-emerald-800/60"
+                >
+                  A–B loop ({fmtSec(loopB - loopA)})
+                </button>
+              )}
+              {currentSong && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartText(formatTimeInput(currentSong.start));
+                    setEndText(formatTimeInput(currentSong.end));
+                  }}
+                  className="rounded bg-amber-500/15 px-2 py-1 text-[11px] text-amber-200 ring-1 ring-amber-400/40 hover:bg-amber-500/25"
+                >
+                  Current song · {currentSong.label}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const s = Math.max(0, currentTime);
+                  setStartText(formatTimeInput(s));
+                  setEndText(formatTimeInput(Math.min(duration || s + 15, s + 15)));
+                }}
+                className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+              >
+                15 s from here
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-1">
+              {audioUrl && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={includeAudio}
+                    onChange={(e) => setIncludeAudio(e.target.checked)}
+                    className="accent-amber-500"
+                  />
+                  Include audio
+                </label>
+              )}
+              {subs && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={burnSubs}
+                    onChange={(e) => setBurnSubs(e.target.checked)}
+                    className="accent-amber-500"
+                  />
+                  Burn subtitles
+                </label>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span>
+                {probeState === "loading"
+                  ? "Checking available video encoders…"
+                  : probeState === "error"
+                    ? "Could not load the video exporter. Reload the page or retry."
+                    : codecs.length === 0
+                      ? "No hardware/software encoder available for this resolution and frame rate."
+                      : tooLarge
+                        ? "Too large to buffer in memory in this browser. Pick a shorter range or smaller size."
+                        : seconds <= 0
+                          ? "End time must be after start time."
+                          : `Duration ${fmtSec(seconds)} · About ${Math.max(1, Math.round(estBytes / 1e6))} MB${estBytes > STREAM_ABOVE_BYTES && canStreamFile ? " (streams directly to disk)" : ""}`}
+              </span>
+              {probeState === "error" && (
+                <button
+                  type="button"
+                  onClick={() => setProbeRetry((n) => n + 1)}
+                  className="shrink-0 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <canvas
+              ref={previewRef}
+              width={portrait ? 180 : 320}
+              height={portrait ? 320 : 180}
+              className="mx-auto max-h-48 rounded border border-slate-700 bg-black"
+            />
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-amber-400 transition-[width] duration-150"
+                style={{ width: `${Math.round(progressRatio * 100)}%` }}
+              />
+            </div>
+            <p className="text-center font-mono text-[11px] text-slate-300" role="status">
+              {statusLine || "Starting…"}
+            </p>
+          </div>
+        )}
+
+        {error && <p className="mt-2 rounded bg-rose-950/60 px-2.5 py-1.5 text-rose-200">{error}</p>}
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => (running ? abortRef.current?.abort() : onClose())}
+            className="rounded border border-slate-700 px-3 py-2 text-slate-300 hover:bg-slate-800 sm:py-1.5"
+          >
+            {running ? "Cancel" : "Close"}
+          </button>
+          {!running && (
+            <button
+              type="button"
+              onClick={() => void startExport()}
+              disabled={!canStart}
+              className="flex items-center gap-1.5 rounded bg-amber-500 px-3.5 py-2 font-semibold text-black hover:bg-amber-400 disabled:opacity-40 sm:py-1.5"
+            >
+              <Download size={13} /> Export MP4
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
