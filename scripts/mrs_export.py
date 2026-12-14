@@ -59,6 +59,9 @@ from alst_export import (carry_timeline_notes, drop_reset_frames, write_chunk, w
                          write_sub_chunk)
 
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
+# --body-delay measured per live (scripts/live_beat_sync.py against the archive video's music, docs/live-viewer.md "The
+# 2023 SyncMotionData body"), by output folder name: the default when neither the flag nor the folder's index.json says
+BODY_DELAY = {"fes-20231228": 0.30, "fes-20240131": 0.30}
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
 SMD_SIZES = (668, 672)  # 2023 recordings' SyncMotionData, 672 with a Jaw word (mrs_smd.SMD_SIZES)
@@ -291,10 +294,21 @@ def main() -> None:
     ap.add_argument("--muscle-packing", choices=("auto", "standard", "offset"), default="auto",
                     help="ReceiveMotion muscle packing: value*1000 (standard) or (value+1)*10000 (offset, "
                     "103期2月度); auto decides per member")
+    ap.add_argument("--body-delay", type=float, default=None,
+                    help="2023 SyncMotionData recordings: seconds their body motion runs behind the archive video once the "
+                         "lips (their own CommandPackets, which keep their time) and the program audio are in sync, moved "
+                         "that much earlier. Measured per live from the songs (the movement against the music's beats; "
+                         "docs/live-viewer.md, Audio sync); default: the existing index.json's clock.bodyDelay, else the "
+                         "value BODY_DELAY records for the folder, else 0")
     ap.add_argument("--avatars", type=Path,
                     help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
     a = ap.parse_args()
 
+    if a.body_delay is None:
+        prev_ix = a.out_dir / "index.json"
+        a.body_delay = (json.loads(prev_ix.read_text()).get("clock", {}).get("bodyDelay") if prev_ix.exists() else None)
+        if a.body_delay is None:
+            a.body_delay = BODY_DELAY.get(a.out_dir.name, 0.0)
     segments = sorted(a.mrs_dir.glob("segment_*.ias"))
     if not segments:
         sys.exit(f"no segment_*.ias in {a.mrs_dir}")
@@ -343,9 +357,10 @@ def main() -> None:
                 converters[costume] = mrs_smd.Converter(a.avatars, costume)
             pos, rot, mus, sub_p, sub_r = converters[costume].convert([b for _, b in rows])
             for k, (t, _) in enumerate(rows):
+                last_t = max(last_t, t)  # the lips and audio run to the unshifted end
+                t -= a.body_delay  # the body arrived later than the lips and the program audio (--body-delay)
                 fr = (t, tuple(pos[k]), tuple(rot[k]), mus[k].tobytes(), (sub_p[k], sub_r[k]))
                 motion.setdefault(max(0, int(t // a.chunk_seconds)), {}).setdefault(cid, []).append(fr)
-                last_t = max(last_t, t)
 
     def spawn(uid: int, name: str, params: bytes, t: float, live: bool) -> None:
         vals, root = spawn_params(params)
@@ -533,12 +548,13 @@ def main() -> None:
         "title": a.title,
         "video": a.video,
         "liveStart": a.live_start,
-        "clock": {"sendMinusTimelineMs": send_offset, "sync": [list(p) for p in sync]},
+        "clock": {"sendMinusTimelineMs": send_offset, "sync": [list(p) for p in sync],
+                  **({"bodyDelay": a.body_delay} if converters and a.body_delay else {})},
         "duration": last_t,
         "chunkSeconds": a.chunk_seconds,
         "fps": fps,
         "members": [{"characterId": cid, "name": A.CHARACTERS.get(cid, str(cid)),
-                     "costumes": [costume_entry(cid, c, t)
+                     "costumes": [costume_entry(cid, c, t - (a.body_delay if converters else 0.0))
                                   for c, t in sorted(costumes.get(cid, {}).items(), key=lambda kv: kv[1])],
                      "visibility": changes(visibility.get(cid, set())),
                      "frames": frames[cid]} for cid in sorted(frames)],
@@ -546,6 +562,8 @@ def main() -> None:
         "chunks": chunks,
         "gaps": gaps,
     }
+    if a.body_delay and not converters:
+        print(f"warning: --body-delay {a.body_delay} ignored: this recording has no SyncMotionData (2023 format)")
     if converters:
         # SyncMotionData rotations already place the twist (the forearm keeps its roll, the hands show none):
         # the viewer skips Unity's twist distribution for them (humanoid.ts) and keeps the recorded helper bones

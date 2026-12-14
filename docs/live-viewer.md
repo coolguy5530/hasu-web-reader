@@ -230,6 +230,16 @@ After the re-exports every concert measures 0.00 ± 0.03 s in 5-minute windows, 
 measured with `alst_audio_sync.py`) aren't checked yet. Run it as `uv run --with av scripts/live_lip_sync.py <live>...`
 (PyAV for `mrs_audio_sync.py`'s audio helpers it reuses); `--window 60` shows where a lag changes.
 
+**The 2023 SyncMotionData body (103期 10月度 to 1月度).** In these recordings the lip-sync comes in its own
+CommandPackets, timed apart from the body, so lining up the lips says nothing about the body. Measured against the
+archive video (2026-12-14), 103期12月度's body was 0.3–0.45 s late after the re-sync above (Kozue's clap and head turn at
+330–332 s), and in the songs (`scripts/live_beat_sync.py`) the members' movement landed 0.31–0.36 s after the music's beats in 12月度 and 1月度, against
+−0.08 to +0.2 s (typically +0.05) in the ReceiveMotion and ALST concerts (cross-correlating summed muscle speed with
+the audio's onset strength per song). 10月度 第1部 / 第2部 and 11月度 sit at about +0.1 s, in that range, so it's
+per live, not the format. `mrs_export.py --body-delay 0.30` moves only the body earlier (stored as index.json
+`clock.bodyDelay`, reused by a later export of the same folder; `BODY_DELAY` in the script records the measured values for a fresh folder; costume start times move with the body, the duration keeps the lips' end): 12月度 and 1月度 now land at +0.01 to +0.06 s, and
+Kozue's clap matches the video within 0.1 s. The 2023 With×MEETS streams have no songs to measure this way.
+
 **Steps in the archive video.** Some archive videos' audio jumps against the recording a few times (dropped or
 repeated audio in the capture): the recording's own program audio (`alst_audio_sync.py` / `mrs_audio_sync.py` with
 short `--window`s and `--probes` a few seconds apart) moves by the same amount at the same moment as the lip lag, so
