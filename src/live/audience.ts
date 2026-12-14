@@ -21,8 +21,9 @@
  *   (index.json audienceReactions) interrupt the clip for 2 s with "Welcome" (REACTION_PATTERNS): in the MCs they
  *   come every 2 s, so the crowd holds its penlights up. Evaluated from the timeline time (seeded shuffles, so a seek
  *   lands where playing would); the game's own random draws aren't reproduced.
- * Not ported yet: the penlight colour transitions (a new colour list switches at once) and look-at (off in the
- * hall).
+ * - A new penlight clip changes the colours seat by seat: a seat takes the new list once rate³ passes a hash of its
+ *   index (penlightAt), from the list the crowd was heading for before.
+ * Not ported yet: look-at (off in every hall).
  */
 import * as THREE from "three";
 
@@ -79,11 +80,16 @@ interface Transition extends AnimationData {
 /** What the timeline gives a frame: the segment's audience clips at its local time (null: none). */
 export interface AudienceAt {
   body: number[] | null;
-  penlight: PenlightClip | null;
+  penlight: PenlightState | null;
   animation: { transitions: Transition[]; local: number } | null;
 }
 
 type PenlightClip = { colors: number[][]; noise: number; areaMode: boolean; areas: { area: number; colors: number[][] }[] };
+/**
+ * The penlights' colours at a moment (AudienceRenderingAreaManager): the list being left (`from`), the latest clip's
+ * (`to`; null = the venue's defaults) and how far the change has got (0..1, already cubed).
+ */
+type PenlightState = { from: PenlightClip | null; to: PenlightClip | null; rate: number };
 
 export interface AudienceTimelineJson {
   window?: [number, number | null];
@@ -113,6 +119,11 @@ const FRAME_RATE = 60; // the timelines' frame rate: transitionFrameNoiseScale c
  */
 const REACTION_PATTERNS: Record<number, AnimationData> = { 0: { triggers: [["Welcome", 1, 1]], noise: 15 } };
 const REACTION_SECONDS = 2;
+/**
+ * What a segment whose timeline bundle no dump has (the MRS-era concerts) plays under the operator's reactions: the
+ * MC timelines' clip (trigger Wait over 90 frames). Without it the reactions would have no clip to interrupt.
+ */
+const STAND_IN_CLIP: AnimationData = { triggers: [["Wait", 1, 1]], noise: 90 };
 
 const BODY_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -147,8 +158,8 @@ void main() {
 }`;
 
 // Custom/IndirectUnlit/AudiencePenlight{Left,Right}'s fragment program: the seat index hashed (0xa3c59ac3, three
-// rounds of × 0x9e3779b9 and a 16-bit xor-shift) picks the colour; a second hash of index + 0xc8a against
-// _TransitionRate chooses between the current and the next list (here one list per area, no transition)
+// rounds of × 0x9e3779b9 and a 16-bit xor-shift) against _TransitionRate chooses between the current and the next
+// list, a second hash of index + 0xc8a picks the colour in it (here two lists per area, packed into one array)
 const PENLIGHT_FRAG = /* glsl */ `
 precision highp int;
 uniform sampler2D _EmissionTexture;
@@ -156,6 +167,9 @@ uniform float _EmissionStrength;
 uniform vec4 uColors[${MAX_COLORS}];
 uniform int uOffset[${MAX_AREAS}];
 uniform int uLength[${MAX_AREAS}];
+uniform int uNextOffset[${MAX_AREAS}];
+uniform int uNextLength[${MAX_AREAS}];
+uniform float _TransitionRate;
 varying vec2 vUv;
 flat varying uint vSeat;
 flat varying int vArea;
@@ -168,10 +182,11 @@ float hash01(uint x) {
 }
 void main() {
   int a = clamp(vArea, 0, ${MAX_AREAS - 1});
-  int n = uLength[a];
+  bool next = hash01(vSeat) < _TransitionRate;
+  int n = next ? uNextLength[a] : uLength[a];
   if (n <= 0) discard;
   int i = min(int(hash01(vSeat + 3210u) * float(n)), n - 1);
-  vec4 c = uColors[uOffset[a] + i];
+  vec4 c = uColors[(next ? uNextOffset[a] : uOffset[a]) + i];
   outColor = c * texture(_EmissionTexture, vUv) * _EmissionStrength;
 }`;
 
@@ -241,7 +256,7 @@ interface Seat {
   /** where the culling box sits (the seat position) */
   pos: THREE.Vector3;
   area: number;
-  /** index within its base's seats (the game hashes the matrix index for the penlight colour) */
+  /** index among its area's seats of its base (the game hashes this matrix index for the penlight colour) */
   index: number;
 }
 
@@ -330,17 +345,21 @@ export class Audience {
       this.bases.push(base);
     }
     // seats -> their base; Unity space to the page's: x mirrored, the y rotation reversed
+    // (SetupAudienceInstances, 0x5020014: TRS(position + a random point in axisOffsetRange, Euler(rotation), 1); a
+    // seat's index is its place among the area's seats of its base, one worker each)
     for (const a of data.areas) {
       const ai = areaIndex.get(a.area) ?? 0;
+      const perBase = new Map<number, number>();
       for (const [x, y, z, ry, bi] of a.seats) {
         const base = this.bases[bi];
         seatNo++;
         if (!base) continue;
+        const index = perBase.get(bi) ?? 0;
+        perBase.set(bi, index + 1);
         const off = a.axisOffset.map(([lo, hi], k) => lo + (hi - lo) * rand(seatNo, k));
         const m = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(-ry));
-        m.setPosition(-x, y, z);
-        m.multiply(TMP_M.makeTranslation(-off[0], off[1], off[2]));
-        base.seats.push({ matrix: m, pos: new THREE.Vector3(-x, y, z), area: ai, index: base.seats.length });
+        m.setPosition(-(x + off[0]), y + off[1], z + off[2]);
+        base.seats.push({ matrix: m, pos: new THREE.Vector3(-x, y, z), area: ai, index });
       }
     }
     for (const [i, base] of this.bases.entries()) {
@@ -373,7 +392,7 @@ export class Audience {
         this.penMats.push(mat);
       }
     }
-    this.setPenlightColors(null);
+    this.setPenlightColors(null, null);
   }
 
   private instanced(geo: THREE.BufferGeometry, mat: THREE.Material, n: number, name: string): THREE.InstancedMesh {
@@ -399,42 +418,56 @@ export class Audience {
         uColors: { value: Array.from({ length: MAX_COLORS }, () => new THREE.Vector4()) },
         uOffset: { value: new Array(MAX_AREAS).fill(0) },
         uLength: { value: new Array(MAX_AREAS).fill(0) },
+        uNextOffset: { value: new Array(MAX_AREAS).fill(0) },
+        uNextLength: { value: new Array(MAX_AREAS).fill(0) },
+        _TransitionRate: { value: 0 },
       },
     });
   }
 
-  /** The areas' colour lists: a penlight clip's (one list, or one per area in area mode), else the venue's defaults. */
-  private setPenlightColors(clip: PenlightClip | null) {
-    const lists = this.data.areas.map((a, i) => {
-      if (!clip) return this.areaColors[i];
-      if (clip.areaMode) return (clip.areas.find((x) => x.area === a.area)?.colors ?? clip.colors).map((c) => c.slice(0, 4));
-      return clip.colors.map((c) => c.slice(0, 4));
+  /** The areas' colour lists for a clip: one list, or one per area in area mode (the clip's own for areas it doesn't
+   * name; SetDataToPenlightControllers), at most MAX_PENLIGHT_COLORS_LENGTH; null = the venue's defaults. */
+  private areaLists(clip: PenlightClip | null): number[][][] {
+    return this.data.areas.map((a, i) => {
+      const l = !clip ? this.areaColors[i] : clip.areaMode ? (clip.areas.find((x) => x.area === a.area)?.colors ?? clip.colors) : clip.colors;
+      return l.slice(0, 20).map((c) => c.slice(0, 4));
     });
+  }
+
+  /** Both lists of every area into the shaders' one colour array (identical lists shared). */
+  private setPenlightColors(from: PenlightClip | null, to: PenlightClip | null) {
     const flat: number[][] = [];
-    const offset = new Array(MAX_AREAS).fill(0);
-    const length = new Array(MAX_AREAS).fill(0);
     const shared = new Map<string, [number, number]>();
-    lists.slice(0, MAX_AREAS).forEach((l, i) => {
-      const key = JSON.stringify(l);
-      let at = shared.get(key);
-      if (!at) {
-        const take = l.slice(0, MAX_COLORS - flat.length);
-        at = [flat.length, take.length];
-        flat.push(...take);
-        shared.set(key, at);
-      }
-      [offset[i], length[i]] = at;
-    });
+    const pack = (lists: number[][][]) => {
+      const offset = new Array(MAX_AREAS).fill(0);
+      const length = new Array(MAX_AREAS).fill(0);
+      lists.slice(0, MAX_AREAS).forEach((l, i) => {
+        const key = JSON.stringify(l);
+        let at = shared.get(key);
+        if (!at) {
+          const take = l.slice(0, MAX_COLORS - flat.length);
+          at = [flat.length, take.length];
+          flat.push(...take);
+          shared.set(key, at);
+        }
+        [offset[i], length[i]] = at;
+      });
+      return [offset, length];
+    };
+    const [offset, length] = pack(this.areaLists(from));
+    const [nextOffset, nextLength] = pack(this.areaLists(to));
     for (const mat of this.penMats) {
       const u = mat.uniforms;
       (u.uColors.value as THREE.Vector4[]).forEach((v, k) => v.set(...((flat[k] ?? [0, 0, 0, 0]) as [number, number, number, number])));
       u.uOffset.value = offset;
       u.uLength.value = length;
+      u.uNextOffset.value = nextOffset;
+      u.uNextLength.value = nextLength;
     }
-    this.colorsKey = clip;
+    this.colorsKey = [from, to];
   }
 
-  private colorsKey: PenlightClip | null | undefined;
+  private colorsKey: [PenlightClip | null, PenlightClip | null] | null = null;
 
   /**
    * One frame: the timeline's body colour and penlight colours (segment-local clips, or null), the bases'
@@ -444,7 +477,9 @@ export class Audience {
     const bc = this.bodyMat.uniforms._BaseColor.value as THREE.Vector4;
     if (at.body) bc.set(at.body[0], at.body[1], at.body[2], at.body[3]);
     else bc.copy(this.defaultBody);
-    if (at.penlight !== this.colorsKey) this.setPenlightColors(at.penlight);
+    const pen = at.penlight ?? { from: null, to: null, rate: 1 };
+    if (!this.colorsKey || pen.from !== this.colorsKey[0] || pen.to !== this.colorsKey[1]) this.setPenlightColors(pen.from, pen.to);
+    for (const mat of this.penMats) mat.uniforms._TransitionRate.value = pen.rate;
     for (const [bi, base] of this.bases.entries()) {
       if (!base.seats.length) continue;
       this.pose(base, bi, t, at.animation);
@@ -651,6 +686,7 @@ function penlightGeometry(m: PenlightMeshJson): THREE.BufferGeometry {
 export class AudienceTimeline {
   private files = new Map<string, AudienceTimelineJson | null | "loading">();
   private transitionCache = new Map<number, Transition[]>();
+  private standIns = new Map<number, AudienceTimelineJson | null>();
 
   constructor(
     private readonly data: AudienceJson,
@@ -660,6 +696,19 @@ export class AudienceTimeline {
     /** index.json audienceReactions: [[t, pattern]] on the timelines' clock */
     private readonly reactions: [number, number][] = [],
   ) {}
+
+  /** A segment whose timeline isn't in the bundles: STAND_IN_CLIP throughout if a reaction falls in it, else null. */
+  private standIn(k: number): AudienceTimelineJson | null {
+    let tl = this.standIns.get(k);
+    if (tl === undefined) {
+      const seg = this.segments[k];
+      const end = (this.segments[k + 1]?.start ?? seg.start + 1e6) - seg.start;
+      const any = this.reactions.some(([t]) => t >= seg.start && t < seg.start + end);
+      tl = any ? { body: [], penlight: [], animation: [[0, end, STAND_IN_CLIP]] } : null;
+      this.standIns.set(k, tl);
+    }
+    return tl;
+  }
 
   /**
    * A segment's new clips: each animation clip's start, and around every operator reaction during one the
@@ -718,18 +767,47 @@ export class AudienceTimeline {
 
   /** -> the body colour, penlight clip and animation clips at video time t (null where the segment has none). */
   at(t: number): AudienceAt {
-    const none: AudienceAt = { body: null, penlight: null, animation: null };
     let k = -1;
     this.segments.forEach((s, i) => {
       if (s.start <= t) k = i;
     });
     const seg = this.segments[k];
-    const tl = seg ? this.timeline(seg.timeline) : null;
-    if (!seg || !tl) return none;
+    const tl = !seg ? null : seg.timeline in this.data.timelines ? this.timeline(seg.timeline) : this.standIn(k);
+    const penlight = k >= 0 ? this.penlightAt(k, t) : null;
+    if (!seg || !tl) return { body: null, penlight, animation: null };
     const local = t - seg.start;
-    if (tl.window && (local < tl.window[0] || (tl.window[1] !== null && local >= tl.window[1]))) return none;
+    if (tl.window && (local < tl.window[0] || (tl.window[1] !== null && local >= tl.window[1]))) return { body: null, penlight, animation: null };
     const body = tl.body.find(([s0, s1]) => s0 <= local && local < s1)?.[2] ?? null;
-    const penlight = tl.penlight.find(([s0, s1]) => s0 <= local && local < s1)?.[2] ?? null;
     return { body, penlight, animation: tl.animation.length ? { transitions: this.transitions(k, tl), local } : null };
+  }
+
+  /**
+   * The penlights' colour change at t. The area managers live as long as the venue, so their state carries across
+   * segments: AudiencePenlightMixerBehaviour.ProcessFrame (0x4FE5348) hands the current clip's colours and
+   * transitionRate = clamp01(clip time / (transitionFrameNoiseScale / 60)) to UpdatePenlightColorWithTransition
+   * (0x501EAB4), which on a new list makes the list it was heading for the one being left
+   * (SetNextPenlightColorIfNeeded, 0x501F6BC) and sets the shader's _TransitionRate to rate³. Where no clip plays the
+   * last values stay. -> null while an earlier segment's file is still loading (the defaults show meanwhile).
+   */
+  private penlightAt(k: number, t: number): PenlightState | null {
+    const found: { start: number; end: number; clip: PenlightClip }[] = [];
+    for (let j = k; j >= 0 && found.length < 2; j--) {
+      const seg = this.segments[j];
+      const tl = this.timeline(seg.timeline);
+      if (this.files.get(seg.timeline) === "loading") return null;
+      if (!tl) continue;
+      const segEnd = this.segments[j + 1]?.start ?? Infinity;
+      for (let i = tl.penlight.length - 1; i >= 0 && found.length < 2; i--) {
+        const [s0, s1, clip] = tl.penlight[i];
+        const start = seg.start + s0;
+        if (start > t || start >= segEnd) continue;
+        found.push({ start, end: Math.min(seg.start + s1, segEnd), clip });
+      }
+    }
+    const [cur, prev] = found;
+    if (!cur) return { from: null, to: null, rate: 1 };
+    const span = cur.clip.noise / FRAME_RATE;
+    const rate = span > 0 ? Math.min(Math.max((Math.min(t, cur.end) - cur.start) / span, 0), 1) : 1;
+    return { from: prev?.clip ?? null, to: cur.clip, rate: rate ** 3 };
   }
 }

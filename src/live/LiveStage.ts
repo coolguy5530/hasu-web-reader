@@ -534,8 +534,16 @@ export class LiveStage {
   /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
   private crowdModel: Audience | null = null;
   private crowdTracks: AudienceTimeline | null = null;
+  private showCrowd = true;
   /** Draw the crowd where the venue has one (the quality menu's choice). */
-  crowd = true;
+  get crowd() {
+    return this.showCrowd;
+  }
+  set crowd(on: boolean) {
+    if (on === this.showCrowd) return;
+    this.showCrowd = on;
+    this.invalidate(); // a paused frame redraws with or without it
+  }
   /** The timelines' light patterns on the members (avatarGobos.ts), with the effects. */
   private gobos: AvatarGobos | null = null;
   /** Optional Photo Studio lighting override (direction in glTF space + RGB tint). */
@@ -2296,7 +2304,12 @@ export class LiveStage {
     ]);
     if (!gltf || this.disposed) return;
     this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate());
-    if (tracks) this.crowdTracks = new AudienceTimeline(tracks, this.index.timelines, this.liveBase, () => this.invalidate(), this.index.audienceReactions);
+    // a live without audience tracks (no timeline bundles) still has the operator's reactions
+    const reactions = this.index.audienceReactions ?? [];
+    if (tracks || (reactions.length && this.index.timelines?.length)) {
+      const data: AudienceJson = tracks ?? { stage: this.index.stage ?? null, timelines: {} };
+      this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase, () => this.invalidate(), reactions);
+    }
     this.scene.add(this.crowdModel.group);
     this.invalidate();
   }
