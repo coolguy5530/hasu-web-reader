@@ -17,7 +17,7 @@ with an Avatar and the most GameObjects) and writes <out>/<id>/<id>_avatar.json 
   subBones         {"move": [16 names], "rotate": [26 names]}: helper bones (SubBoneReference) whose
                    local position/rotation the motion packet sends, in packet order
 
-unity_assets.py lives in the main checkout (uncommitted), so it is imported from there.
+The bundle index lives in the main checkout; the code (unity_assets.py) is this checkout's.
 
 Usage (main checkout's uv environment):
   uv run --project <main checkout> python -I scripts/export_live_avatar.py <out dir> 3d_costume_3033102111 ...
@@ -41,6 +41,7 @@ def _find_main() -> Path:
 
 MAIN = _find_main()
 sys.path.insert(0, str(MAIN / "scripts"))
+sys.path.insert(0, str(HERE))  # this checkout's unity_assets.py first: MAIN only supplies the bundle index
 import unity_assets as UA  # noqa: E402
 
 INDEX = MAIN / ".inspect-tmp" / "ios_index.jsonl"
