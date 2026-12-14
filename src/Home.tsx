@@ -227,6 +227,15 @@ export default function Home() {
             <a href={`${BASE}?credits=1`} className="font-medium text-slate-300 underline decoration-slate-600 underline-offset-2 hover:text-white">
               Credits and the projects behind this site
             </a>
+            {" · "}
+            <a
+              href="https://github.com/coolguy5530/hasu-web-reader"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-slate-300 underline decoration-slate-600 underline-offset-2 hover:text-white"
+            >
+              Source code on GitHub
+            </a>
           </p>
           {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens the
               story's first part with its cast swapped for Project SEKAI's for the visit (src/engine/castSwap, docs/pjsk-cast-swap.md) */}
