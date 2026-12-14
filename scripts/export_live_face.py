@@ -46,6 +46,7 @@ def _find_main() -> Path:
 
 MAIN = _find_main()
 sys.path.insert(0, str(MAIN / "scripts"))
+sys.path.insert(0, str(HERE))  # this checkout's unity_assets.py first: MAIN only supplies the bundle index
 import unity_assets as UA  # noqa: E402
 
 INDEX = MAIN / ".inspect-tmp" / "ios_index.jsonl"
