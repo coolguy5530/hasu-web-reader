@@ -4,7 +4,7 @@
  *
  * Rebuilds a costume GLB's node tree + SkinnedMeshes (positions, normals, skinIndex, skinWeight,
  * inverseBindMatrices) without WebGL, then runs `createCostumeCloth` on:
- *   - `oracle <costumeId> <oracle.json>` : replays Unity PlayMode oracle poses and reports cm error
+ *   - `oracle <costumeId> <oracle.json> [--no-sim]` : replays Unity PlayMode oracle poses, cm error per phase
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
  *
  * Run:
@@ -134,13 +134,25 @@ function evalSkinnedWorld(sm: THREE.SkinnedMesh, vIdx: number, out: THREE.Vector
   return out.set(wx, wy, wz);
 }
 
-function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePath: string): void {
+interface OraclePhaseStats { sp: number[]; sk: number[] }
+
+/** RMS in cm of the samples in a phase (frames [a, b); `per` is indexed by capture frame, gaps allowed). */
+function phaseRms(per: number[][], a: number, b: number): string {
+  let s = 0, n = 0;
+  for (let f = a; f < Math.min(b, per.length); f++) for (const d of per[f] ?? []) { s += d * d; n++; }
+  return n ? (Math.sqrt(s / n) * 100).toFixed(2) : "-";
+}
+
+/**
+ * Replay a Unity PlayMode capture (scripts/unity_cloth_export/ClothOracleProbe.cs) and report how far our
+ * SP bones and skirt vertices land from Unity's, per phase of its scripted motion. `noSim` measures the baseline with the cloth left at the animated pose.
+ */
+function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePath: string, noSim = false): OraclePhaseStats {
   const { model } = loadGlbRig(findGlb(costumesDir, cid));
   const clothJson: CostumeClothJson = JSON.parse(fs.readFileSync(path.join(clothDir, `${cid}_cloth.json`), "utf8"));
   const oracle = JSON.parse(fs.readFileSync(oraclePath, "utf8"));
   const cloth = createCostumeCloth(model, clothJson);
   if (!cloth) throw new Error(`createCostumeCloth returned null for ${cid}`);
-  console.log(`Oracle compare ${cid} (${cloth.system}, stats=${JSON.stringify(cloth.stats)})`);
 
   let hips: THREE.Object3D | null = null;
   let head: THREE.Object3D | null = null;
@@ -157,61 +169,61 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   });
   const spNodes = (oracle.spNames as string[]).map((n) => byOrig.get(n) ?? null);
   const spMask = (oracle.spNames as string[]).map((n) => /Hair|Skirt|Tie|Necktie|Collar|Drape|Ribbon|Chain/.test(n));
+  const skirtCount = skirtSm ? (skirtSm as THREE.SkinnedMesh).geometry.getAttribute("position").count : 0;
+  const unityCount = oracle.frames[0]?.skirtCount ?? 0;
 
   const wp = new THREE.Vector3();
   const sv = new THREE.Vector3();
-  let sumSq = 0, cnt = 0, maxErr = 0, worstBone = "";
-  let rigidSumSq = 0;
-  let skSumSq = 0, skCnt = 0, skMax = 0;
-
+  const spPer: number[][] = [];
+  const skPer: number[][] = [];
+  let maxErr = 0, worstBone = "";
+  const fps: number = oracle.fps ?? 60;
+  let prevF = -1;
   for (const fr of oracle.frames) {
+    // The capture skips frames where Unity ran no simulation: step by the frames that passed
+    const f: number = fr.f ?? prevF + 1;
+    const dt = prevF < 0 ? 1 / fps : (f - prevF) / fps;
+    prevF = f;
     if (hips) hips.position.fromArray(fr.hipsPos);
+    if (hips && fr.hipsRot) hips.quaternion.fromArray(fr.hipsRot);
     if (head) head.quaternion.fromArray(fr.headRot);
     if (rUpLeg) rUpLeg.quaternion.fromArray(fr.rLegRot);
-    cloth.update(1 / 60);
+    if (noSim) cloth.reset();
+    cloth.update(noSim ? 0 : dt);
     model.updateMatrixWorld(true);
-
+    const sp: number[] = [];
     for (let i = 0; i < spNodes.length; i++) {
       if (!spMask[i] || !spNodes[i]) continue;
       wp.setFromMatrixPosition(spNodes[i]!.matrixWorld);
       const op = fr.spPos[i] as [number, number, number];
       const d = Math.hypot(wp.x - op[0], wp.y - op[1], wp.z - op[2]);
-      sumSq += d * d;
-      cnt++;
-      if (d > maxErr) { maxErr = d; worstBone = oracle.spNames[i]; }
-      // Also measure difference from rest (how much oracle moved)
-      const o0 = oracle.frames[0].spPos[i] as [number, number, number];
-      const d0 = Math.hypot(
-        (op[0] - fr.hipsPos[0]) - (o0[0] - oracle.frames[0].hipsPos[0]),
-        (op[1] - fr.hipsPos[1]) - (o0[1] - oracle.frames[0].hipsPos[1]),
-        (op[2] - fr.hipsPos[2]) - (o0[2] - oracle.frames[0].hipsPos[2]),
-      );
-      rigidSumSq += d0 * d0;
+      sp.push(d);
+      if (d > maxErr) { maxErr = d; worstBone = `${oracle.spNames[i]} f${fr.f}`; }
     }
-
-    if (skirtSm && fr.skirtVerts) {
+    spPer[f] = sp;
+    const sk: number[] = [];
+    if (skirtSm && fr.skirtVerts && skirtCount === unityCount) {
       for (let k = 0; k < fr.skirtVerts.length; k++) {
-        const vi = k * 10;
-        if (vi >= (skirtSm as THREE.SkinnedMesh).geometry.getAttribute("position").count) break;
-        evalSkinnedWorld(skirtSm, vi, sv);
+        evalSkinnedWorld(skirtSm, k * 10, sv);
         const ov = fr.skirtVerts[k] as [number, number, number];
-        const d = Math.hypot(sv.x - ov[0], sv.y - ov[1], sv.z - ov[2]);
-        skSumSq += d * d;
-        skCnt++;
-        if (d > skMax) skMax = d;
+        sk.push(Math.hypot(sv.x - ov[0], sv.y - ov[1], sv.z - ov[2]));
       }
     }
+    skPer[f] = sk;
   }
-
-  console.log(
-    `  SP bones (${cnt} samples): RMS=${(Math.sqrt(sumSq / Math.max(1, cnt)) * 100).toFixed(2)} cm, ` +
-    `max=${(maxErr * 100).toFixed(2)} cm (${worstBone}); oracle RMS motion=${(Math.sqrt(rigidSumSq / Math.max(1, cnt)) * 100).toFixed(2)} cm`
-  );
-  if (skCnt > 0) {
-    console.log(
-      `  Skirt verts (${skCnt} samples): RMS=${(Math.sqrt(skSumSq / skCnt) * 100).toFixed(2)} cm, max=${(skMax * 100).toFixed(2)} cm`
-    );
+  // Version 1 captures: 20 rest, 40 motion, 30 settle frames; version 2 names its phases
+  const phases: Record<string, [number, number]> = oracle.phases ?? { rest: [0, 20], motion: [20, 60], settle: [60, 90] };
+  const fmt = (per: number[][]) =>
+    `all ${phaseRms(per, 0, per.length)} | ` +
+    Object.entries(phases).map(([k, [a, b]]) => `${k} ${phaseRms(per, a, b)}`).join(" | ") + " cm";
+  console.log(`Oracle ${cid}${noSim ? " (no simulation)" : ""}: ${JSON.stringify(cloth.stats)}`);
+  console.log(`  SP bones   ${fmt(spPer)}; worst ${(maxErr * 100).toFixed(1)} cm ${worstBone}`);
+  if (skirtSm) {
+    console.log(skirtCount === unityCount
+      ? `  Skirt vrts ${fmt(skPer)}`
+      : `  Skirt vrts not compared: ${skirtCount} vertices here, ${unityCount} in Unity`);
   }
+  return { sp: spPer.map((a) => Math.sqrt(a.reduce((s, d) => s + d * d, 0) / Math.max(1, a.length))), sk: skPer.map((a) => Math.sqrt(a.reduce((s, d) => s + d * d, 0) / Math.max(1, a.length))) };
 }
 
 function runSmoke(costumesDir: string, clothDir: string, cids: string[]): void {
@@ -296,10 +308,10 @@ function runSmoke(costumesDir: string, clothDir: string, cids: string[]): void {
 const [, , cmd, ...rest] = process.argv;
 const mainRoot = fs.existsSync("public/assets/live/costume") ? "." : path.resolve("../../..");
 const costumesDir = path.join(mainRoot, "public/assets/live/costume");
-const clothDir = path.join(mainRoot, "public/assets/live/cloth");
+const clothDir = process.env.CLOTH_DIR ?? path.join(mainRoot, "public/assets/live/cloth");
 
 if (cmd === "oracle") {
-  runOracle(costumesDir, clothDir, rest[0], rest[1]);
+  runOracle(costumesDir, clothDir, rest[0], rest[1], rest[2] === "--no-sim");
 } else if (cmd === "smoke") {
   const cids = rest.length > 0 ? rest : fs.readdirSync(costumesDir).filter((d) => d.startsWith("3d_costume_")).sort().slice(0, 20);
   runSmoke(costumesDir, clothDir, cids);

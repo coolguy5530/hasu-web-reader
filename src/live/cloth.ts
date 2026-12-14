@@ -45,7 +45,7 @@ export interface MagicaClothComponentJson {
   name: string;
   path: string;
   type: "bone" | "mesh";
-  /** 0 = Line, 1 = MeshSequential, 2 = MeshSequentialLoop, 3 = MeshAutomatic */
+  /** RenderSetupData.BoneConnectionMode: 0 Line, 1 AutomaticMesh, 2 SequentialLoopMesh, 3 SequentialNonLoopMesh */
   connectionMode: number;
   rotationalInterpolation: number;
   rootRotation: number;
@@ -74,7 +74,13 @@ export interface MagicaClothComponentJson {
     teleportMode: number;
     teleportDistance: number;
     teleportRotation: number;
+    /** movementInertiaSmoothing: the body's velocity is smoothed and only the smoothed part is felt. */
+    smoothing?: number;
   };
+  /** ClothNormalAxis: 0 Right, 1 Up, 2 Forward, 3-5 the inverses. */
+  normalAxis?: number;
+  /** stablizationTimeAfterReset (s): velocity ramps in over this after a reset. */
+  stabilizationTime?: number;
   distance: { stiffness: CurveParam };
   tether: { compression: number };
   bending: { stiffness: number };
@@ -109,6 +115,28 @@ export interface MagicaClothComponentJson {
     friction: number;
     colliders: number[];
   };
+  proxy?: MagicaProxyJson;
+}
+
+/**
+ * The proxy mesh and constraint data MagicaCloth builds for a cloth from the game's prebuilt data
+ * (scripts/unity_cloth_export/ClothTopologyProbe.cs, merged by export_live_cloth.py). Positions are in the
+ * cloth component's local glTF space; indices are proxy vertex indices.
+ */
+export interface MagicaProxyJson {
+  pos: number[];
+  /** VertexAttribute bits: 1 fixed, 2 move, 0x10 no collision, 0x80 on a triangle; 0 = unused. */
+  attr: number[];
+  parent: number[];
+  depth: number[];
+  root: number[];
+  tri: number[];
+  edges: number[];
+  baseLine: { start: number[]; count: number[]; data: number[] };
+  /** Per vertex (count << 20 | start) into data / dist; dist < 0 a horizontal link, 0 the same point. */
+  distance: { index: number[]; data: number[]; dist: number[] };
+  /** Four vertices per pair (triangles hinged on the last two); sign 100 = a volume constraint. */
+  bending: { pairs: number[]; rest: number[]; sign: number[] };
 }
 
 export interface MagicaClothJson {
@@ -241,7 +269,21 @@ const _vF = new THREE.Vector3();
 const _qA = new THREE.Quaternion();
 const _qB = new THREE.Quaternion();
 const _mA = new THREE.Matrix4();
+const _mB = new THREE.Matrix4();
 const _m3 = new THREE.Matrix3();
+const _vColA = new THREE.Vector3();
+const _bendW = [0, 0, 0, 0];
+const _bendX = [0, 0, 0, 0].map(() => new THREE.Vector3());
+const _bendG = [0, 0, 0, 0].map(() => new THREE.Vector3());
+const _vColB = new THREE.Vector3();
+
+/** A cloth's world-inertia shift for one frame: points move by rot about `about`, then by `vec`. */
+interface InertiaShift {
+  active: boolean;
+  readonly about: THREE.Vector3;
+  readonly vec: THREE.Vector3;
+  readonly rot: THREE.Quaternion;
+}
 
 /** Closest points on segments P0-P1 (param s) and Q0-Q1 (param t). Writes s,t into outST. */
 function closestSegments(
@@ -303,15 +345,20 @@ class PbdCollider {
   readonly localB = new THREE.Vector3();
   readonly rA: number;
   readonly rB: number;
-  // World-space cache updated per substep
+  // World-space segment this frame and last frame; the steps interpolate between them like the cloth's
+  // base pose (MagicaCloth's ColliderManager), `cur` this step and `prev` the step before, which tells a
+  // particle's side (see collidePoint)
   readonly worldA = new THREE.Vector3();
   readonly worldB = new THREE.Vector3();
+  readonly frameOldA = new THREE.Vector3();
+  readonly frameOldB = new THREE.Vector3();
+  readonly curA = new THREE.Vector3();
+  readonly curB = new THREE.Vector3();
+  readonly prevA = new THREE.Vector3();
+  readonly prevB = new THREE.Vector3();
   readonly worldNormal = new THREE.Vector3(0, 1, 0);
   worldRA = 0;
   worldRB = 0;
-  /** Last frame's segment, to tell which side a particle came from (see collidePoint). */
-  readonly prevA = new THREE.Vector3();
-  readonly prevB = new THREE.Vector3();
   private hasPrev = false;
 
   constructor(readonly node: THREE.Object3D, data: MagicaColliderJson) {
@@ -358,13 +405,11 @@ class PbdCollider {
     const sy = Math.hypot(m.elements[4], m.elements[5], m.elements[6]);
     const sz = Math.hypot(m.elements[8], m.elements[9], m.elements[10]);
     const s = (sx + sy + sz) / 3 || 1;
-    if (this.hasPrev) {
-      this.prevA.copy(this.worldA);
-      this.prevB.copy(this.type === "capsule" ? this.worldB : this.worldA);
-    }
+    this.frameOldA.copy(this.worldA);
+    this.frameOldB.copy(this.worldB);
     this.worldA.copy(this.localA).applyMatrix4(m);
+    this.worldB.copy(this.type === "capsule" ? this.localB : this.localA).applyMatrix4(m);
     if (this.type === "capsule") {
-      this.worldB.copy(this.localB).applyMatrix4(m);
       this.worldRA = this.rA * s;
       this.worldRB = this.rB * s;
     } else if (this.type === "sphere") {
@@ -373,18 +418,30 @@ class PbdCollider {
     } else {
       this.worldNormal.set(m.elements[4], m.elements[5], m.elements[6]).normalize();
     }
-    // No history yet, or the body jumped (a stream teleport): there is no side to come from
-    if (!this.hasPrev || this.prevA.distanceToSquared(this.worldA) > 0.25 * s * s) this.settlePrev();
+    // No history yet, or the body jumped (a stream teleport): nothing to interpolate from
+    if (!this.hasPrev || this.frameOldA.distanceToSquared(this.worldA) > 0.25 * s * s) {
+      this.frameOldA.copy(this.worldA);
+      this.frameOldB.copy(this.worldB);
+    }
     this.hasPrev = true;
+    this.setStep(1, 1);
   }
 
   /**
-   * Make the current pose the "previous" one. Colliders hold one pose per frame, so after the
-   * frame's first substep the particles' previous positions are already measured against it.
+   * Pose at step fraction `fi` of the frame (and the previous step's, at `fiPrev`). `shift` is the cloth's
+   * world-inertia shift this frame: last frame's pose moves with the particles, as MagicaCloth's
+   * ColliderManager shifts each team's collider history, so the side test compares like with like.
    */
-  settlePrev(): void {
-    this.prevA.copy(this.worldA);
-    this.prevB.copy(this.type === "capsule" ? this.worldB : this.worldA);
+  setStep(fiPrev: number, fi: number, shift?: InertiaShift): void {
+    let oa = this.frameOldA, ob = this.frameOldB;
+    if (shift?.active) {
+      oa = _vColA.copy(oa).sub(shift.about).applyQuaternion(shift.rot).add(shift.about).add(shift.vec);
+      ob = _vColB.copy(ob).sub(shift.about).applyQuaternion(shift.rot).add(shift.about).add(shift.vec);
+    }
+    this.prevA.lerpVectors(oa, this.worldA, fiPrev);
+    this.prevB.lerpVectors(ob, this.worldB, fiPrev);
+    this.curA.lerpVectors(oa, this.worldA, fi);
+    this.curB.lerpVectors(ob, this.worldB, fi);
   }
 
   /** Forget last frame's pose (after a reset). */
@@ -401,9 +458,9 @@ class PbdCollider {
   collidePoint(pos: Float32Array, idx3: number, pRadius: number, prevPos?: Float32Array): boolean {
     const px = pos[idx3], py = pos[idx3 + 1], pz = pos[idx3 + 2];
     if (this.type === "plane") {
-      const d = (px - this.worldA.x) * this.worldNormal.x +
-                (py - this.worldA.y) * this.worldNormal.y +
-                (pz - this.worldA.z) * this.worldNormal.z;
+      const d = (px - this.curA.x) * this.worldNormal.x +
+                (py - this.curA.y) * this.worldNormal.y +
+                (pz - this.curA.z) * this.worldNormal.z;
       if (d < pRadius) {
         const push = pRadius - d;
         pos[idx3] = px + this.worldNormal.x * push;
@@ -414,11 +471,11 @@ class PbdCollider {
       return false;
     }
     // Sphere or tapered capsule: the closest point q on the segment (a sphere's has zero length)
-    const b = this.type === "capsule" ? this.worldB : this.worldA;
-    let u = segmentParam(px, py, pz, this.worldA, b);
-    const qx = this.worldA.x + (b.x - this.worldA.x) * u;
-    const qy = this.worldA.y + (b.y - this.worldA.y) * u;
-    const qz = this.worldA.z + (b.z - this.worldA.z) * u;
+    const b = this.type === "capsule" ? this.curB : this.curA;
+    let u = segmentParam(px, py, pz, this.curA, b);
+    const qx = this.curA.x + (b.x - this.curA.x) * u;
+    const qy = this.curA.y + (b.y - this.curA.y) * u;
+    const qz = this.curA.z + (b.z - this.curA.z) * u;
     let dx = px - qx, dy = py - qy, dz = pz - qz;
     const minD = this.worldRA + (this.worldRB - this.worldRA) * u + pRadius;
     let d2 = dx * dx + dy * dy + dz * dz;
@@ -453,15 +510,15 @@ class PbdCollider {
     const o0 = i0 * 3, o1 = i1 * 3;
     const p0x = pos[o0], p0y = pos[o0 + 1], p0z = pos[o0 + 2];
     const p1x = pos[o1], p1y = pos[o1 + 1], p1z = pos[o1 + 2];
-    const bx = this.type === "capsule" ? this.worldB.x : this.worldA.x;
-    const by = this.type === "capsule" ? this.worldB.y : this.worldA.y;
-    const bz = this.type === "capsule" ? this.worldB.z : this.worldA.z;
-    closestSegments(p0x, p0y, p0z, p1x, p1y, p1z, this.worldA.x, this.worldA.y, this.worldA.z, bx, by, bz, _st);
+    const bx = this.type === "capsule" ? this.curB.x : this.curA.x;
+    const by = this.type === "capsule" ? this.curB.y : this.curA.y;
+    const bz = this.type === "capsule" ? this.curB.z : this.curA.z;
+    closestSegments(p0x, p0y, p0z, p1x, p1y, p1z, this.curA.x, this.curA.y, this.curA.z, bx, by, bz, _st);
     const s = _st[0], u = _st[1];
     const cx = p0x + (p1x - p0x) * s, cy = p0y + (p1y - p0y) * s, cz = p0z + (p1z - p0z) * s;
-    const qx = this.worldA.x + (bx - this.worldA.x) * u;
-    const qy = this.worldA.y + (by - this.worldA.y) * u;
-    const qz = this.worldA.z + (bz - this.worldA.z) * u;
+    const qx = this.curA.x + (bx - this.curA.x) * u;
+    const qy = this.curA.y + (by - this.curA.y) * u;
+    const qz = this.curA.z + (bz - this.curA.z) * u;
     const dx = cx - qx, dy = cy - qy, dz = cz - qz;
     const minD = (this.worldRA + (this.worldRB - this.worldRA) * u) + (r0 + (r1 - r0) * s);
     const d2 = dx * dx + dy * dy + dz * dz;
@@ -484,49 +541,153 @@ class PbdCollider {
 
 // ---- Core PBD Cloth System (shared math for BoneCloth & MeshCloth) -------------------------------
 
-const SUBSTEP_HZ = 60;
-const SUBSTEP_DT = 1 / SUBSTEP_HZ;
-const MAX_SUBSTEPS = 3;
-const PBD_ITERS = 4;
+// MagicaCloth 2 steps its cloth at a fixed 90 Hz (MagicaSettings.simulationFrequency, at most 3 steps a
+// frame) and runs each constraint once per step, in this order: tether, distance, angle, collision,
+// distance, motion. At 90 Hz all of its "simulation power" factors are 1. The solver below follows that
+// structure and the parameters' meaning; it is our own code, checked against Unity PlayMode recordings
+// of the game's cloth (scripts/unity_cloth_export/ClothOracleProbe.cs, scripts/cloth_check.ts oracle).
+const SIM_HZ = 90;
+const SIM_DT = 1 / SIM_HZ;
+const MAX_STEPS_PER_FRAME = 3;
+/** Velocity ramp after a reset (MagicaCloth's stablizationTimeAfterReset default). */
+const STABILIZATION_TIME = 0.1;
+const TETHER_STRETCH_LIMIT = 0.03;
+const TETHER_STIFFNESS_WIDTH = 0.3;
+const TETHER_VELOCITY_ATTENUATION = 0.7;
+const DISTANCE_VELOCITY_ATTENUATION = 0.3;
+const DISTANCE_HORIZONTAL_STIFFNESS = 0.5;
+/** Mass grows towards the root: 1 + DEPTH_MASS * (1 - depth)^2; fixed particles weigh FIXED_MASS. */
+const DEPTH_MASS = 5;
+const FIXED_MASS = 50;
+const FRICTION_MASS = 3;
+const FRICTION_DAMPING = 0.6;
+const ANGLE_ITERATIONS = 3;
+const ANGLE_LIMIT_PIVOT = 0.4;
+const ANGLE_LIMIT_ATTENUATION = 0.9;
+/** Display positions are extrapolated at most this far (times the animated distance) from the root. */
+const MAX_PREDICTION_RATIO = 1.3;
 
 interface EdgeConstraint {
   a: number;
   b: number;
   restLen: number;
   stiffness: number;
+  /** A chain link (parent and child): full distance stiffness; other mesh edges get half. */
   isParentChild: boolean;
+  /** Two-hop bending helper (MeshCloth): not a distance constraint. */
+  bend?: boolean;
 }
 
+const _qC = new THREE.Quaternion();
+const _qD = new THREE.Quaternion();
+const _vG = new THREE.Vector3();
+const _vH = new THREE.Vector3();
+
+/** Shortest rotation from unit vector a to unit vector b, scaled by t (0..1). */
+function fromToScaled(ax: number, ay: number, az: number, bx: number, by: number, bz: number, t: number, out: THREE.Quaternion): THREE.Quaternion {
+  _vG.set(ax, ay, az); _vH.set(bx, by, bz);
+  out.setFromUnitVectors(_vG, _vH);
+  if (t < 1) out.slerp(_qIdentity, 1 - t);
+  return out;
+}
+const _qIdentity = new THREE.Quaternion();
+
 /**
- * Shared Position-Based Dynamics particle state for one MagicaCloth component (BoneCloth or MeshCloth).
+ * Particle state for one MagicaCloth component (BoneCloth or MeshCloth), advanced a frame at a time.
+ * `pos` is the last step's result, `disp` what is shown (extrapolated to the frame time).
  */
 class PbdParticleSystem {
   readonly count: number;
   readonly pos: Float32Array;
-  readonly prevPos: Float32Array;
+  /** Shown positions (written to bones / meshes). */
+  readonly disp: Float32Array;
+  readonly vel: Float32Array;
+  /** Where each particle would be without the constraints this step (velocity = (next - velPos) / dt). */
+  readonly velPos: Float32Array;
+  readonly realVel: Float32Array;
+  /** Animated pose this frame (position, rotation as xyzw, outward normal). */
   readonly animPos: Float32Array;
+  readonly animRot: Float32Array;
   readonly animNormal: Float32Array;
-  /** Positions at the start of the current substep (collisions tell which side a particle came from). */
+  /** Animated pose last frame, interpolated with this frame's across the substeps. */
+  readonly basePrev: Float32Array;
+  readonly baseRotPrev: Float32Array;
+  readonly stepBase: Float32Array;
+  readonly stepRot: Float32Array;
+  /** Positions at the start of the current step (collisions tell which side a particle came from). */
   readonly stepStart: Float32Array;
+  readonly friction: Float32Array;
+  readonly staticFriction: Float32Array;
+  readonly collisionNormal: Float32Array;
+  /** 0 = fixed (follows the animation), 1 = simulated. */
   readonly invMass: Float32Array;
   readonly depth: Float32Array;
   readonly parentIdx: Int32Array;
   readonly rootIdx: Int32Array;
-  readonly restParentLen: Float32Array;
-  readonly restRootLen: Float32Array;
   readonly dampingPerParticle: Float32Array;
   readonly radiusPerParticle: Float32Array;
   readonly angleRestoreK: Float32Array;
-  readonly angleLimitCos: Float32Array;
+  readonly angleLimitRad: Float32Array;
+  readonly distStiffPerParticle: Float32Array;
   readonly maxDistPerParticle: Float32Array;
   readonly backstopDistPerParticle: Float32Array;
+  /** Inverse mass from depth (fixed particles 1 / FIXED_MASS). */
+  readonly depthInvMass: Float32Array;
   readonly edges: EdgeConstraint[] = [];
   readonly colliders: PbdCollider[];
-  readonly lastRootPos = new THREE.Vector3(NaN, NaN, NaN);
-  readonly lastRootRot = new THREE.Quaternion();
-  readonly rootDelta = new THREE.Vector3();
-  lastSubDt = SUBSTEP_DT;
   needsReset = true;
+
+  /** Bending pairs (four particles each), rest angle / volume and sign, from the game's proxy mesh. */
+  private bendPairs = new Int32Array(0);
+  private bendRest = new Float32Array(0);
+  private bendSign = new Int8Array(0);
+  private fromProxy = false;
+  // Distance neighbours (CSR): the game's links, or built from `edges` on first use
+  private nStart: Int32Array | null = null;
+  private nIdx = new Int32Array(0);
+  private nRest = new Float32Array(0);
+  private nVertical = new Uint8Array(0);
+  /** Particles in chain order (every parent before its children), for the angle constraint. */
+  private order = new Int32Array(0);
+  // Angle-limit scratch
+  private readonly limLen: Float32Array;
+  private readonly limLocalPos: Float32Array;
+  private readonly limLocalRot: Float32Array;
+  private readonly rotBuf: Float32Array;
+
+  // Time (MagicaCloth's team time): simulated time, frame times, and the substep clock
+  private time = 0;
+  private oldTime = 0;
+  private frameOldTime = 0;
+  private nowUpdateTime = 0;
+  private velocityWeight = 1;
+  /** How much of the simulation is shown: blendWeight, faded in with the stabilization ramp after a reset. */
+  get shownWeight(): number {
+    return Math.max(0, Math.min(1, this.cfg.blendWeight)) * this.velocityWeight;
+  }
+  // Component (world inertia) and center (local inertia) poses
+  private readonly compPos = new THREE.Vector3();
+  private readonly compRot = new THREE.Quaternion();
+  private readonly centerOldFrame = new THREE.Vector3();
+  private readonly centerFrame = new THREE.Vector3();
+  private readonly centerRotOldFrame = new THREE.Quaternion();
+  private readonly centerRotFrame = new THREE.Quaternion();
+  private readonly centerNow = new THREE.Vector3();
+  private readonly centerRotNow = new THREE.Quaternion();
+  private readonly initLocalGravity = new THREE.Vector3(0, -1, 0);
+  private gravityFrameSet = false;
+  /** This frame's world-inertia shift, applied to the colliders' previous pose. */
+  private readonly colliderShift: InertiaShift = {
+    active: false, about: new THREE.Vector3(), vec: new THREE.Vector3(), rot: new THREE.Quaternion(),
+  };
+  /** Smoothed component velocity (movementInertiaSmoothing). */
+  private readonly smoothVel = new THREE.Vector3();
+  private stabilizationTime(): number {
+    return Math.max(0, this.cfg.stabilizationTime ?? STABILIZATION_TIME);
+  }
+  /** Animated rotations on the first frame (center rotation is the fixed particles' turn since). */
+  private firstRot: Float32Array | null = null;
+  private initScale = 1;
 
   constructor(
     count: number,
@@ -535,23 +696,27 @@ class PbdParticleSystem {
     colliders: PbdCollider[],
   ) {
     this.count = count;
-    this.pos = new Float32Array(count * 3);
-    this.prevPos = new Float32Array(count * 3);
-    this.animPos = new Float32Array(count * 3);
-    this.animNormal = new Float32Array(count * 3);
-    this.stepStart = new Float32Array(count * 3);
+    const v3 = () => new Float32Array(count * 3);
+    this.pos = v3(); this.disp = v3(); this.vel = v3(); this.velPos = v3(); this.realVel = v3();
+    this.animPos = v3(); this.animNormal = v3(); this.basePrev = v3(); this.stepBase = v3();
+    this.stepStart = v3(); this.collisionNormal = v3(); this.limLocalPos = v3();
+    const q4 = () => { const a = new Float32Array(count * 4); for (let i = 3; i < a.length; i += 4) a[i] = 1; return a; };
+    this.animRot = q4(); this.baseRotPrev = q4(); this.stepRot = q4(); this.limLocalRot = q4(); this.rotBuf = q4();
+    this.friction = new Float32Array(count);
+    this.staticFriction = new Float32Array(count);
+    this.limLen = new Float32Array(count);
     this.invMass = new Float32Array(count);
     this.depth = new Float32Array(count);
     this.parentIdx = new Int32Array(count).fill(-1);
     this.rootIdx = new Int32Array(count).fill(-1);
-    this.restParentLen = new Float32Array(count);
-    this.restRootLen = new Float32Array(count);
     this.dampingPerParticle = new Float32Array(count);
     this.radiusPerParticle = new Float32Array(count);
     this.angleRestoreK = new Float32Array(count);
-    this.angleLimitCos = new Float32Array(count).fill(-2); // -2 = disabled
+    this.angleLimitRad = new Float32Array(count).fill(-1);
+    this.distStiffPerParticle = new Float32Array(count);
     this.maxDistPerParticle = new Float32Array(count).fill(-1);
     this.backstopDistPerParticle = new Float32Array(count).fill(-1);
+    this.depthInvMass = new Float32Array(count);
     this.colliders = colliders;
   }
 
@@ -559,334 +724,903 @@ class PbdParticleSystem {
     const { cfg } = this;
     for (let i = 0; i < this.count; i++) {
       const t = this.depth[i];
-      this.dampingPerParticle[i] = Math.max(0, Math.min(1, evalCurve(cfg.damping, t)));
+      // MagicaCloth applies 20% of the damping parameter per step (ClothSerializeData.GetClothParameters)
+      this.dampingPerParticle[i] = Math.max(0, Math.min(1, evalCurve(cfg.damping, t) * 0.2));
       this.radiusPerParticle[i] = Math.max(0, evalCurve(cfg.radius, t));
+      this.distStiffPerParticle[i] = Math.max(0, Math.min(1, evalCurve(cfg.distance.stiffness, t)));
+      // Restoration stiffness is the curve times 0.2 per pass (MagicaCloth's AngleConstraint)
       this.angleRestoreK[i] = cfg.angleRestoration.enabled
-        ? Math.max(0, Math.min(1, evalCurve(cfg.angleRestoration.stiffness, t)))
+        ? Math.max(0, Math.min(1, evalCurve(cfg.angleRestoration.stiffness, t) * 0.2))
         : 0;
       if (cfg.angleLimit.enabled) {
         const deg = Math.max(0, Math.min(179, evalCurve(cfg.angleLimit.limitAngle, t)));
-        this.angleLimitCos[i] = Math.cos((deg * Math.PI) / 180);
+        this.angleLimitRad[i] = (deg * Math.PI) / 180;
       }
-      if (cfg.motion.useMaxDistance) {
-        this.maxDistPerParticle[i] = Math.max(0, evalCurve(cfg.motion.maxDistance, t));
-      }
-      if (cfg.motion.useBackstop) {
-        this.backstopDistPerParticle[i] = Math.max(0, evalCurve(cfg.motion.backstopDistance, t));
-      }
+      // The motion constraint reads its curves at depth squared
+      if (cfg.motion.useMaxDistance) this.maxDistPerParticle[i] = Math.max(0, evalCurve(cfg.motion.maxDistance, t * t));
+      if (cfg.motion.useBackstop) this.backstopDistPerParticle[i] = Math.max(0, evalCurve(cfg.motion.backstopDistance, t * t));
+      const a = 1 - t;
+      this.depthInvMass[i] = this.invMass[i] === 0 ? 1 / FIXED_MASS : 1 / (1 + a * a * DEPTH_MASS);
     }
+    this.initScale = _vE.setFromMatrixScale(this.hostNode.matrixWorld).x || 1;
   }
 
-  snapToAnim(): void {
-    this.pos.set(this.animPos);
-    this.prevPos.set(this.animPos);
-    this.lastSubDt = SUBSTEP_DT;
-    this.needsReset = false;
-  }
-
+  /** Teleport check on the component transform; a jump resets the cloth. */
   checkTeleport(scale: number): boolean {
+    if (this.needsReset) return true;
     const p = _vA.setFromMatrixPosition(this.hostNode.matrixWorld);
     const q = _qA.setFromRotationMatrix(_mA.extractRotation(this.hostNode.matrixWorld));
     const maxD = (this.cfg.inertia.teleportDistance || 0.5) * scale;
     const maxA = ((this.cfg.inertia.teleportRotation || 90) * Math.PI) / 180;
-    let jumped = false;
-    if (!Number.isFinite(this.lastRootPos.x)) {
-      jumped = true;
-      this.rootDelta.set(0, 0, 0);
-    } else {
-      this.rootDelta.copy(p).sub(this.lastRootPos);
-      if (this.rootDelta.lengthSq() > maxD * maxD || q.angleTo(this.lastRootRot) > maxA) {
-        jumped = true;
-        this.rootDelta.set(0, 0, 0);
-      }
-    }
-    this.lastRootPos.copy(p);
-    this.lastRootRot.copy(q);
-    if (jumped) this.needsReset = true;
-    return jumped;
+    if (p.distanceToSquared(this.compPos) > maxD * maxD || q.angleTo(this.compRot) > maxA) this.needsReset = true;
+    return this.needsReset;
   }
 
-  stepSub(dt: number, scale: number): void {
-    const { cfg, count, pos, prevPos, animPos, invMass } = this;
-    const gx = cfg.gravityDirection[0] * cfg.gravity * scale;
-    const gy = cfg.gravityDirection[1] * cfg.gravity * scale;
-    const gz = cfg.gravityDirection[2] * cfg.gravity * scale;
-    const dt2 = dt * dt;
-    const dtScale = dt * SUBSTEP_HZ;
-    const dtRatio = Math.max(0.5, Math.min(2.0, dt / this.lastSubDt));
-    this.lastSubDt = dt;
-    const worldInertia = Math.max(0, Math.min(1, cfg.inertia.world));
-    const moveShift = 1 - worldInertia;
-    const speedLimit = (cfg.inertia.particleLimit ?? 5.0) * scale;
-    const maxDisp = speedLimit * dt;
-    const maxDisp2 = maxDisp * maxDisp;
-    const animPull = Math.max(0, Math.min(1, cfg.animationPoseRatio));
-    const springK = cfg.spring.enabled ? Math.max(0, Math.min(0.15, cfg.spring.power * 0.35)) : 0;
+  /**
+   * Take the game's topology for this cloth. `map[v]` is the particle for proxy vertex v (-1 = none).
+   * Fixed / simulated, parents, roots, depths, distance links, bending pairs and the chain order all come
+   * from MagicaCloth's own build.
+   */
+  applyTopology(px: MagicaProxyJson, map: Int32Array): void {
+    const n = this.count;
+    const m = (v: number) => (v >= 0 && v < map.length ? map[v] : -1);
+    // Several proxy vertices can land on one particle: a bone on top of its fixed parent (a skirt's
+    // RC_* root and its SP_*_01, held together by a zero-length link). A fixed one pins the particle,
+    // and links that would point a particle at itself are dropped.
+    const fixed = new Uint8Array(n);
+    for (let v = 0; v < map.length; v++) if (map[v] >= 0 && !((px.attr[v] ?? 0) & 2)) fixed[map[v]] = 1;
+    for (let v = 0; v < map.length; v++) {
+      const i = map[v];
+      if (i < 0) continue;
+      this.invMass[i] = fixed[i] ? 0 : 1;
+      const p = m(px.parent[v] ?? -1), r = m(px.root[v] ?? -1);
+      if (p !== i) this.parentIdx[i] = p;
+      if (r !== i || fixed[i]) this.rootIdx[i] = r;
+      this.depth[i] = fixed[i] ? 0 : px.depth[v] ?? 0;
+    }
+    // Distance links
+    const lists: { j: number; rest: number; vertical: boolean }[][] = Array.from({ length: n }, () => []);
+    for (let v = 0; v < map.length; v++) {
+      const i = map[v];
+      if (i < 0) continue;
+      const pack = px.distance.index[v] ?? 0;
+      const cnt = (pack >>> 20) & 0xfff, start = pack & 0xfffff;
+      for (let k = 0; k < cnt; k++) {
+        const j = m(px.distance.data[start + k]);
+        if (j < 0 || j === i) continue;
+        const d = px.distance.dist[start + k];
+        lists[i].push({ j, rest: Math.abs(d), vertical: d >= 0 });
+      }
+    }
+    const start = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) start[i + 1] = start[i] + lists[i].length;
+    this.nIdx = new Int32Array(start[n]);
+    this.nRest = new Float32Array(start[n]);
+    this.nVertical = new Uint8Array(start[n]);
+    for (let i = 0; i < n; i++) {
+      lists[i].forEach((l, k) => {
+        this.nIdx[start[i] + k] = l.j; this.nRest[start[i] + k] = l.rest; this.nVertical[start[i] + k] = l.vertical ? 1 : 0;
+      });
+    }
+    this.nStart = start;
+    // Bending pairs
+    const pairs: number[] = [], rest: number[] = [], sign: number[] = [];
+    for (let k = 0; k * 4 + 3 < px.bending.pairs.length; k++) {
+      const q = [0, 1, 2, 3].map((t) => m(px.bending.pairs[k * 4 + t]));
+      if (q.some((x) => x < 0) || new Set(q).size < 4) continue;
+      pairs.push(...q); rest.push(px.bending.rest[k]); sign.push(px.bending.sign[k]);
+    }
+    this.bendPairs = Int32Array.from(pairs);
+    this.bendRest = Float32Array.from(rest);
+    this.bendSign = Int8Array.from(sign);
+    // Chain order: the base lines, each from its root down
+    const order: number[] = [];
+    const seen = new Uint8Array(n);
+    for (let b = 0; b < px.baseLine.start.length; b++) {
+      for (let k = 0; k < px.baseLine.count[b]; k++) {
+        const i = m(px.baseLine.data[px.baseLine.start[b] + k]);
+        if (i >= 0 && !seen[i]) { seen[i] = 1; order.push(i); }
+      }
+    }
+    for (let i = 0; i < n; i++) if (!seen[i]) order.push(i);
+    this.order = Int32Array.from(order);
+    this.fromProxy = true;
+    this.bakePerParticleCurves();
+  }
 
-    // 1. Predict positions via damped Verlet integration
-    for (let i = 0; i < count; i++) {
+  private buildTopology(): void {
+    if (this.fromProxy) return;
+    const n = this.count;
+    const lists: { j: number; rest: number; vertical: boolean }[][] = Array.from({ length: n }, () => []);
+    for (const e of this.edges) {
+      if (e.bend) continue;
+      const vertical = e.isParentChild || this.parentIdx[e.b] === e.a || this.parentIdx[e.a] === e.b;
+      lists[e.a].push({ j: e.b, rest: e.restLen, vertical });
+      lists[e.b].push({ j: e.a, rest: e.restLen, vertical });
+    }
+    const start = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) start[i + 1] = start[i] + lists[i].length;
+    this.nIdx = new Int32Array(start[n]);
+    this.nRest = new Float32Array(start[n]);
+    this.nVertical = new Uint8Array(start[n]);
+    for (let i = 0; i < n; i++) {
+      lists[i].forEach((l, k) => {
+        this.nIdx[start[i] + k] = l.j; this.nRest[start[i] + k] = l.rest; this.nVertical[start[i] + k] = l.vertical ? 1 : 0;
+      });
+    }
+    this.nStart = start;
+    this.computeDepthAndRoots();
+    // Chain order: by depth along the parent links
+    const level = new Int32Array(n).fill(-1);
+    const levelOf = (i: number): number => {
+      if (level[i] >= 0) return level[i];
+      const p = this.parentIdx[i];
+      level[i] = 0;
+      return (level[i] = p < 0 || p === i ? 0 : levelOf(p) + 1);
+    };
+    const idx = Array.from({ length: n }, (_, i) => i);
+    idx.sort((a, b) => levelOf(a) - levelOf(b));
+    this.order = Int32Array.from(idx);
+  }
+
+  /**
+   * MagicaCloth's depth and roots: a simulated particle's root is its nearest fixed ancestor, and its
+   * depth the path length to it over the longest such path in the whole cloth (measured on the first
+   * frame's animated pose). Re-bakes the depth curves.
+   */
+  private computeDepthAndRoots(): void {
+    const { animPos, invMass, parentIdx } = this;
+    const len = new Float32Array(this.count);
+    let maxLen = 0;
+    for (let i = 0; i < this.count; i++) {
+      let root = -1, total = 0;
+      if (invMass[i] !== 0) {
+        let c = i, p = parentIdx[c], guard = 0;
+        while (p >= 0 && p !== c && guard++ < 4096) {
+          total += Math.hypot(animPos[c * 3] - animPos[p * 3], animPos[c * 3 + 1] - animPos[p * 3 + 1], animPos[c * 3 + 2] - animPos[p * 3 + 2]);
+          root = p;
+          if (invMass[p] === 0) break;
+          c = p;
+          p = parentIdx[c];
+        }
+      }
+      this.rootIdx[i] = root;
+      len[i] = total;
+      if (total > maxLen) maxLen = total;
+    }
+    if (maxLen > 1e-8) for (let i = 0; i < this.count; i++) this.depth[i] = Math.min(1, len[i] / maxLen);
+    this.bakePerParticleCurves();
+  }
+
+  /** Snap to the animated pose with no velocity (first frame, seek, teleport). */
+  private resetToAnim(): void {
+    this.pos.set(this.animPos); this.disp.set(this.animPos); this.basePrev.set(this.animPos);
+    this.baseRotPrev.set(this.animRot);
+    this.vel.fill(0); this.realVel.fill(0); this.friction.fill(0); this.staticFriction.fill(0); this.collisionNormal.fill(0);
+    this.hostNode.matrixWorld.decompose(this.compPos, this.compRot, _vE);
+    this.computeCenter(this.centerFrame, this.centerRotFrame);
+    this.centerOldFrame.copy(this.centerFrame); this.centerRotOldFrame.copy(this.centerRotFrame);
+    if (!this.gravityFrameSet) {
+      // Gravity's direction in the center's frame at the start (for gravityFalloff)
+      _vA.set(this.cfg.gravityDirection[0], this.cfg.gravityDirection[1], this.cfg.gravityDirection[2]);
+      if (_vA.lengthSq() < 1e-8) _vA.set(0, -1, 0);
+      this.initLocalGravity.copy(_vA.normalize()).applyQuaternion(_qA.copy(this.centerRotFrame).invert());
+      this.gravityFrameSet = true;
+    }
+    this.centerNow.copy(this.centerFrame); this.centerRotNow.copy(this.centerRotFrame);
+    this.time = this.oldTime = this.frameOldTime = this.nowUpdateTime = 0;
+    this.velocityWeight = this.stabilizationTime() > 0 ? 0 : 1;
+    this.smoothVel.set(0, 0, 0);
+    this.needsReset = false;
+  }
+
+  /**
+   * The cloth's center: the mean of its fixed particles, turned like them (their animated rotations
+   * averaged), so hair roots on the head turn the center with the head even when the cloth component
+   * hangs off the hips. Without fixed particles, the component's transform.
+   */
+  private computeCenter(outPos: THREE.Vector3, outRot: THREE.Quaternion): void {
+    let n = 0;
+    outPos.set(0, 0, 0);
+    let qx = 0, qy = 0, qz = 0, qw = 0;
+    const r = this.animRot;
+    // Each fixed particle's turn since the first frame (its own axes cancel out, like MagicaCloth's
+    // multiplying by the vertex bind pose before averaging)
+    if (!this.firstRot) this.firstRot = Float32Array.from(r);
+    const r0 = this.firstRot;
+    for (let i = 0; i < this.count; i++) {
+      if (this.invMass[i] !== 0) continue;
+      outPos.x += this.animPos[i * 3]; outPos.y += this.animPos[i * 3 + 1]; outPos.z += this.animPos[i * 3 + 2];
+      const q = i * 4;
+      _qD.set(r0[q], r0[q + 1], r0[q + 2], r0[q + 3]).invert();
+      _qD.premultiply(_qC.set(r[q], r[q + 1], r[q + 2], r[q + 3]));
+      // Same hemisphere as the running sum
+      const sgn = n === 0 || qx * _qD.x + qy * _qD.y + qz * _qD.z + qw * _qD.w >= 0 ? 1 : -1;
+      qx += _qD.x * sgn; qy += _qD.y * sgn; qz += _qD.z * sgn; qw += _qD.w * sgn;
+      n++;
+    }
+    if (n > 0) {
+      outPos.multiplyScalar(1 / n);
+      outRot.set(qx, qy, qz, qw).normalize();
+    } else {
+      outPos.setFromMatrixPosition(this.hostNode.matrixWorld);
+      this.hostNode.getWorldQuaternion(outRot);
+    }
+  }
+
+  /** Move every particle with the component by (shiftVec, shiftRot) about `about` (world inertia removed). */
+  private shiftAll(about: THREE.Vector3, shiftVec: THREE.Vector3, shiftRot: THREE.Quaternion): void {
+    const shiftP = (a: Float32Array) => {
+      for (let o = 0; o < a.length; o += 3) {
+        _vA.set(a[o] - about.x, a[o + 1] - about.y, a[o + 2] - about.z).applyQuaternion(shiftRot);
+        a[o] = about.x + _vA.x + shiftVec.x; a[o + 1] = about.y + _vA.y + shiftVec.y; a[o + 2] = about.z + _vA.z + shiftVec.z;
+      }
+    };
+    const rotV = (a: Float32Array) => {
+      for (let o = 0; o < a.length; o += 3) {
+        _vA.set(a[o], a[o + 1], a[o + 2]).applyQuaternion(shiftRot);
+        a[o] = _vA.x; a[o + 1] = _vA.y; a[o + 2] = _vA.z;
+      }
+    };
+    shiftP(this.pos); shiftP(this.basePrev); shiftP(this.disp);
+    rotV(this.vel); rotV(this.realVel);
+    for (let o = 0; o < this.baseRotPrev.length; o += 4) {
+      _qA.set(this.baseRotPrev[o], this.baseRotPrev[o + 1], this.baseRotPrev[o + 2], this.baseRotPrev[o + 3]).premultiply(shiftRot);
+      this.baseRotPrev[o] = _qA.x; this.baseRotPrev[o + 1] = _qA.y; this.baseRotPrev[o + 2] = _qA.z; this.baseRotPrev[o + 3] = _qA.w;
+    }
+    for (const [p, q] of [[this.centerOldFrame, this.centerRotOldFrame], [this.centerNow, this.centerRotNow]] as const) {
+      p.sub(about).applyQuaternion(shiftRot).add(about).add(shiftVec);
+      q.premultiply(shiftRot);
+    }
+  }
+
+  /**
+   * No time passed but the body may have moved (a small step back in the stream): carry the cloth with
+   * its center, so bones written from the particles stay on the body.
+   */
+  private followRigidly(): void {
+    this.computeCenter(this.centerFrame, this.centerRotFrame);
+    const about = _vB.copy(this.centerOldFrame);
+    const vec = _vD.copy(this.centerFrame).sub(about);
+    const rot = _qC.copy(this.centerRotOldFrame).invert().premultiply(this.centerRotFrame);
+    if (vec.lengthSq() > 1e-14 || Math.abs(rot.w) < 1 - 1e-9) this.shiftAll(about, vec, rot);
+    for (let i = 0; i < this.count; i++) {
+      if (this.invMass[i] !== 0) continue;
       const o = i * 3;
+      for (let k = 0; k < 3; k++) this.pos[o + k] = this.disp[o + k] = this.animPos[o + k];
+    }
+    this.basePrev.set(this.animPos);
+    this.baseRotPrev.set(this.animRot);
+    this.hostNode.matrixWorld.decompose(this.compPos, this.compRot, _vE);
+    this.centerOldFrame.copy(this.centerFrame); this.centerRotOldFrame.copy(this.centerRotFrame);
+    this.centerNow.copy(this.centerFrame); this.centerRotNow.copy(this.centerRotFrame);
+  }
+
+  /**
+   * Take the current animated pose (the costume as built, before any motion) as the cloth's initial
+   * pose: the reference its center turns from and gravityFalloff compares against, as MagicaCloth
+   * takes the pose the cloth was built in.
+   */
+  setInitialPose(): void {
+    this.firstRot = Float32Array.from(this.animRot);
+    this.computeCenter(_vA, _qA);
+    _vB.set(this.cfg.gravityDirection[0], this.cfg.gravityDirection[1], this.cfg.gravityDirection[2]);
+    if (_vB.lengthSq() < 1e-8) _vB.set(0, -1, 0);
+    this.initLocalGravity.copy(_vB.normalize()).applyQuaternion(_qA.invert());
+    this.gravityFrameSet = true;
+  }
+
+  /**
+   * Advance one frame of `frameDt` seconds: take out the share of the body's motion the cloth shouldn't
+   * feel (world inertia and its speed limits), then run the 90 Hz steps and extrapolate the display.
+   * Call after `animPos` / `animRot` / `animNormal` hold this frame's animated pose.
+   */
+  frame(frameDt: number, scale: number): void {
+    if (!this.nStart || (!this.fromProxy && this.order.length === 0)) this.buildTopology();
+    const wasReset = this.needsReset;
+    if (this.needsReset) this.resetToAnim();
+    const { cfg } = this;
+    this.colliderShift.active = false;
+    if (frameDt <= 0) {
+      if (!wasReset) this.followRigidly();
+      return;
+    }
+
+    // World inertia: shift the cloth with the component by (1 - world inertia), more past the limits
+    this.hostNode.matrixWorld.decompose(_vB, _qB, _vE);
+    const oldCompPos = _vC.copy(this.compPos);
+    // movementInertiaSmoothing: only the smoothed velocity is felt; the rest of the move is rigid
+    const smoothDelta = _vG.set(0, 0, 0);
+    const smoothedOld = _vH.copy(oldCompPos);
+    const smoothing = Math.max(0, Math.min(1, cfg.inertia.smoothing ?? 0));
+    if (smoothing > 1e-6) {
+      const fv = _vA.copy(_vB).sub(oldCompPos).multiplyScalar(1 / frameDt);
+      const lim = (cfg.inertia.moveLimit ?? -1) * scale;
+      if (lim >= 0 && fv.length() > lim) fv.setLength(lim);
+      const avg = Math.max(0, Math.min(1, Math.pow(1 - smoothing, 3) * 0.99 + 0.01));
+      this.smoothVel.lerp(fv, avg);
+      smoothedOld.copy(_vB).addScaledVector(this.smoothVel, -frameDt);
+      smoothDelta.copy(smoothedOld).sub(oldCompPos);
+    }
+    const shiftVec = _vD.copy(_vB).sub(smoothedOld);
+    const shiftRot = _qC.copy(this.compRot).invert().premultiply(_qB); // old -> new
+    let moveRatio = 1 - Math.max(0, Math.min(1, cfg.inertia.world));
+    let rotRatio = moveRatio;
+    const workPos = _vF.copy(smoothedOld).lerp(_vB, moveRatio);
+    const workRot = _qD.copy(this.compRot).slerp(_qB, rotRatio);
+    const moveLimit = cfg.inertia.moveLimit ?? -1;
+    const rotLimit = cfg.inertia.rotLimit ?? -1;
+    const speed = workPos.distanceTo(_vB) / frameDt;
+    if (moveLimit >= 0 && speed > moveLimit * scale) {
+      const r = (speed - moveLimit * scale) / speed;
+      moveRatio += (1 - moveRatio) * r;
+      workPos.lerp(_vB, r);
+    }
+    const rotSpeed = (workRot.angleTo(_qB) * 180) / Math.PI / frameDt;
+    if (rotLimit >= 0 && rotSpeed > rotLimit) {
+      const r = (rotSpeed - rotLimit) / rotSpeed;
+      rotRatio += (1 - rotRatio) * r;
+      workRot.slerp(_qB, r);
+    }
+    if (this.velocityWeight < 1) {
+      const r = 1 - this.velocityWeight;
+      moveRatio += (1 - moveRatio) * r;
+      rotRatio += (1 - rotRatio) * r;
+    }
+    if (moveRatio > 1e-6 || rotRatio > 1e-6 || smoothing > 1e-6) {
+      shiftVec.multiplyScalar(moveRatio).add(smoothDelta);
+      shiftRot.slerp(_qIdentity, 1 - rotRatio);
+      this.shiftAll(oldCompPos, shiftVec, shiftRot);
+      const cs = this.colliderShift;
+      cs.about.copy(oldCompPos); cs.vec.copy(shiftVec); cs.rot.copy(shiftRot); cs.active = true;
+    }
+    this.compPos.copy(_vB); this.compRot.copy(_qB);
+
+    // Center for this frame; the steps interpolate from last frame's
+    this.computeCenter(this.centerFrame, this.centerRotFrame);
+
+    // Fixed 90 Hz steps
+    this.frameOldTime = this.time;
+    this.oldTime = this.time;
+    this.time += frameDt;
+    let steps = Math.floor((this.time - this.nowUpdateTime) / SIM_DT + 1e-6);
+    if (steps > MAX_STEPS_PER_FRAME) {
+      this.nowUpdateTime = this.time - MAX_STEPS_PER_FRAME * SIM_DT;
+      steps = MAX_STEPS_PER_FRAME;
+    }
+    for (let s = 0; s < steps; s++) this.step(scale);
+
+    this.predictDisplay();
+    this.basePrev.set(this.animPos);
+    this.baseRotPrev.set(this.animRot);
+    this.centerOldFrame.copy(this.centerFrame);
+    this.centerRotOldFrame.copy(this.centerRotFrame);
+  }
+
+  private step(scale: number): void {
+    const { cfg, count, pos, vel, velPos, animPos, animRot, basePrev, baseRotPrev, stepBase, stepRot, invMass } = this;
+    const dt = SIM_DT;
+    this.nowUpdateTime += dt;
+    const span = this.time - this.frameOldTime;
+    const fi = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - this.frameOldTime) / span)) : 1;
+    const fiPrev = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - dt - this.frameOldTime) / span)) : 1;
+    for (const c of this.colliders) c.setStep(fiPrev, fi, this.colliderShift);
+
+    // Center this step, and its motion since the last step
+    const cOld = _vC.copy(this.centerNow);
+    const cOldRot = _qC.copy(this.centerRotNow);
+    this.centerNow.copy(this.centerOldFrame).lerp(this.centerFrame, fi);
+    this.centerRotNow.copy(this.centerRotOldFrame).slerp(this.centerRotFrame, fi);
+    const stepVec = _vD.copy(this.centerNow).sub(cOld);
+    const stepRotQ = _qD.copy(cOldRot).invert().premultiply(this.centerRotNow);
+    const localMove = 1 - Math.max(0, Math.min(1, cfg.inertia.local));
+    const angularVel = (2 * Math.acos(Math.min(1, Math.abs(stepRotQ.w)))) / dt;
+    const axis = _vF.set(stepRotQ.x, stepRotQ.y, stepRotQ.z);
+    if (axis.lengthSq() > 1e-12) axis.normalize(); else axis.set(0, 0, 0);
+    const depthInertia = Math.max(0, Math.min(1, cfg.inertia.depth));
+
+    // Gravity, weakened by gravityFalloff while the cloth keeps its initial orientation
+    const gravDir = _vG.set(cfg.gravityDirection[0], cfg.gravityDirection[1], cfg.gravityDirection[2]);
+    if (gravDir.lengthSq() < 1e-8) gravDir.set(0, -1, 0); else gravDir.normalize();
+    const nowGrav = _vH.copy(this.initLocalGravity).applyQuaternion(this.centerRotNow);
+    const gravityDot = Math.max(0, Math.min(1, nowGrav.dot(gravDir) * 0.5 + 0.5));
+    const falloff = Math.max(0, Math.min(1, cfg.gravityFalloff));
+    const gravityRatio = cfg.gravity > 1e-6 && falloff > 1e-6 ? (1 - falloff) + (1 - (1 - falloff)) * (1 - gravityDot) : 1;
+    const gs = cfg.gravity * gravityRatio * scale / this.initScale;
+    const gx = gravDir.x * gs, gy = gravDir.y * gs, gz = gravDir.z * gs;
+    if (this.velocityWeight < 1) {
+      const st = this.stabilizationTime();
+      this.velocityWeight = st > 1e-6 ? Math.min(1, this.velocityWeight + dt / st) : 1;
+    }
+    const vw = this.velocityWeight;
+
+    for (let i = 0; i < count; i++) {
+      const o = i * 3, q = i * 4;
+      stepBase[o] = basePrev[o] + (animPos[o] - basePrev[o]) * fi;
+      stepBase[o + 1] = basePrev[o + 1] + (animPos[o + 1] - basePrev[o + 1]) * fi;
+      stepBase[o + 2] = basePrev[o + 2] + (animPos[o + 2] - basePrev[o + 2]) * fi;
+      _qA.set(baseRotPrev[q], baseRotPrev[q + 1], baseRotPrev[q + 2], baseRotPrev[q + 3]);
+      _qB.set(animRot[q], animRot[q + 1], animRot[q + 2], animRot[q + 3]);
+      _qA.slerp(_qB, fi);
+      stepRot[q] = _qA.x; stepRot[q + 1] = _qA.y; stepRot[q + 2] = _qA.z; stepRot[q + 3] = _qA.w;
+      this.stepStart[o] = pos[o]; this.stepStart[o + 1] = pos[o + 1]; this.stepStart[o + 2] = pos[o + 2];
+      this.collisionNormal[o] = 0; this.collisionNormal[o + 1] = 0; this.collisionNormal[o + 2] = 0;
       if (invMass[i] === 0) {
-        pos[o] = animPos[o];
-        pos[o + 1] = animPos[o + 1];
-        pos[o + 2] = animPos[o + 2];
-        prevPos[o] = animPos[o];
-        prevPos[o + 1] = animPos[o + 1];
-        prevPos[o + 2] = animPos[o + 2];
+        pos[o] = velPos[o] = stepBase[o];
+        pos[o + 1] = velPos[o + 1] = stepBase[o + 1];
+        pos[o + 2] = velPos[o + 2] = stepBase[o + 2];
         continue;
       }
-      // Shift with root when worldInertia < 1 so fast stage travel doesn't blow cloth backwards
-      if (moveShift > 0) {
-        pos[o] += this.rootDelta.x * moveShift;
-        pos[o + 1] += this.rootDelta.y * moveShift;
-        pos[o + 2] += this.rootDelta.z * moveShift;
-        prevPos[o] += this.rootDelta.x * moveShift;
-        prevPos[o + 1] += this.rootDelta.y * moveShift;
-        prevPos[o + 2] += this.rootDelta.z * moveShift;
-      }
-      // Exponential velocity damping calibrated against Unity PlayMode oracle (60 Hz substeps)
-      const damp = Math.pow(Math.max(0.01, 1 - this.dampingPerParticle[i]), dt * 6.0) * dtRatio;
-      let vx = (pos[o] - prevPos[o]) * damp;
-      let vy = (pos[o + 1] - prevPos[o + 1]) * damp;
-      let vz = (pos[o + 2] - prevPos[o + 2]) * damp;
-      const v2 = vx * vx + vy * vy + vz * vz;
-      if (v2 > maxDisp2) {
-        const s = maxDisp / Math.sqrt(v2);
-        vx *= s; vy *= s; vz *= s;
-      }
-      const gScale = 1 - Math.max(0, Math.min(1, cfg.gravityFalloff)) * (1 - this.depth[i]);
-      prevPos[o] = pos[o];
-      prevPos[o + 1] = pos[o + 1];
-      prevPos[o + 2] = pos[o + 2];
-      pos[o] += vx + gx * gScale * dt2;
-      pos[o + 1] += vy + gy * gScale * dt2;
-      pos[o + 2] += vz + gz * gScale * dt2;
-
-      // Gentle pull toward animated pose (animationPoseRatio + springConstraint)
-      const pull = Math.min(0.25, (animPull * 0.02 + springK) * dtScale);
-      if (pull > 0) {
-        pos[o] += (animPos[o] - pos[o]) * pull;
-        pos[o + 1] += (animPos[o + 1] - pos[o + 1]) * pull;
-        pos[o + 2] += (animPos[o + 2] - pos[o + 2]) * pull;
-      }
+      // Local inertia: carry the particle with the center by (1 - local inertia), more near the root
+      const d = this.depth[i];
+      const di = depthInertia * (1 - d * d);
+      const mv = localMove + (1 - localMove) * di;
+      _qB.copy(_qIdentity).slerp(stepRotQ, mv);
+      _vA.set(pos[o] - cOld.x, pos[o + 1] - cOld.y, pos[o + 2] - cOld.z).applyQuaternion(_qB);
+      const wx = cOld.x + _vA.x + stepVec.x * mv, wy = cOld.y + _vA.y + stepVec.y * mv, wz = cOld.z + _vA.z + stepVec.z * mv;
+      velPos[o] = wx; velPos[o + 1] = wy; velPos[o + 2] = wz;
+      _vA.set(vel[o], vel[o + 1], vel[o + 2]).applyQuaternion(_qB).multiplyScalar(vw);
+      // Damping before gravity, so gravity isn't damped
+      const damp = Math.max(0, Math.min(1, 1 - this.dampingPerParticle[i]));
+      const vx = _vA.x * damp + gx * dt, vy = _vA.y * damp + gy * dt, vz = _vA.z * damp + gz * dt;
+      vel[o] = vx; vel[o + 1] = vy; vel[o + 2] = vz;
+      pos[o] = wx + vx * dt; pos[o + 1] = wy + vy * dt; pos[o + 2] = wz + vz * dt;
     }
-    // Root delta applied once per substep (split across substeps if multiple)
-    this.rootDelta.set(0, 0, 0);
-    // prevPos is nudged during the iterations (restoration velocity attenuation, friction)
-    this.stepStart.set(prevPos);
 
-    const colMode = cfg.collision.mode;
-    const friction = Math.max(0, Math.min(1, cfg.collision.friction));
-    const useTether = cfg.tether.compression > 0;
-    const angleLimitStiff = Math.max(0, Math.min(1, cfg.angleLimit.stiffness));
-    const motionStiff = Math.max(0, Math.min(1, cfg.motion.stiffness));
+    this.solveTether();
+    this.solveDistance(scale);
+    this.solveAngle();
+    this.solveBending(scale);
+    this.solveCollisions(scale);
+    this.solveDistance(scale);
+    this.solveMotion(scale);
 
-    // 2. PBD Constraint projection iterations
-    for (let iter = 0; iter < PBD_ITERS; iter++) {
-      // 2a. Angle restoration (pull child toward parent + animated bone direction * restLen)
-      const velAtten = Math.max(0, Math.min(1, cfg.angleRestoration.velocityAttenuation));
-      for (let i = 0; i < count; i++) {
-        const p = this.parentIdx[i];
-        if (p < 0 || invMass[i] === 0) continue;
-        const k = this.angleRestoreK[i];
-        if (k <= 0) continue;
-        const o = i * 3, po = p * 3;
-        const ax = animPos[o] - animPos[po];
-        const ay = animPos[o + 1] - animPos[po + 1];
-        const az = animPos[o + 2] - animPos[po + 2];
-        const tx = pos[po] + ax, ty = pos[po + 1] + ay, tz = pos[po + 2] + az;
-        const alpha = 1 - Math.pow(Math.max(0.01, 1 - k * 0.16 * dtScale), 1 / PBD_ITERS);
-        const dx = (tx - pos[o]) * alpha;
-        const dy = (ty - pos[o + 1]) * alpha;
-        const dz = (tz - pos[o + 2]) * alpha;
-        pos[o] += dx;
-        pos[o + 1] += dy;
-        pos[o + 2] += dz;
-        if (velAtten > 0) {
-          // Attenuate velocity introduced by restoration so chains settle cleanly without ringing
-          prevPos[o] += dx * velAtten;
-          prevPos[o + 1] += dy * velAtten;
-          prevPos[o + 2] += dz * velAtten;
-        }
-      }
-
-      // 2b. Distance constraints (structural + lateral + bending)
-      for (let e = 0; e < this.edges.length; e++) {
-        const edge = this.edges[e];
-        const wa = invMass[edge.a], wb = invMass[edge.b];
-        const wsum = wa + wb;
-        if (wsum === 0) continue;
-        const oa = edge.a * 3, ob = edge.b * 3;
-        const dx = pos[ob] - pos[oa], dy = pos[ob + 1] - pos[oa + 1], dz = pos[ob + 2] - pos[oa + 2];
-        const d = Math.hypot(dx, dy, dz);
-        if (d < 1e-9) continue;
-        const target = edge.restLen * scale;
-        const diff = ((d - target) / d) * edge.stiffness;
-        if (edge.isParentChild) {
-          // Keep bone chain inextensible from parent -> child
-          const fa = wa === 0 ? 0 : 0.15;
-          const fb = 1 - fa;
-          pos[oa] += dx * diff * fa; pos[oa + 1] += dy * diff * fa; pos[oa + 2] += dz * diff * fa;
-          pos[ob] -= dx * diff * fb; pos[ob + 1] -= dy * diff * fb; pos[ob + 2] -= dz * diff * fb;
+    // Velocity from the constrained move; friction, speed limit, centrifugal push
+    const speedLimit = (cfg.inertia.particleLimit ?? -1) * scale;
+    const dynFriction = Math.max(0, Math.min(1, cfg.collision.friction));
+    const centrifugal = Math.max(0, cfg.inertia.centrifugal);
+    const staticParam = dynFriction * scale;
+    for (let i = 0; i < count; i++) {
+      const o = i * 3;
+      if (invMass[i] !== 0) {
+        // Static friction: in contact and sliding slower than the friction (m/s), the grip builds up and
+        // the tangential move is taken back; faster, it lets go
+        const cnx = this.collisionNormal[o], cny = this.collisionNormal[o + 1], cnz = this.collisionNormal[o + 2];
+        let sf = this.staticFriction[i];
+        if (this.friction[i] > 1e-8 && cnx * cnx + cny * cny + cnz * cnz > 1e-8 && staticParam > 0) {
+          let tx = pos[o] - this.stepStart[o], ty = pos[o + 1] - this.stepStart[o + 1], tz = pos[o + 2] - this.stepStart[o + 2];
+          const dn = tx * cnx + ty * cny + tz * cnz;
+          tx -= cnx * dn; ty -= cny * dn; tz -= cnz * dn;
+          const tv = Math.hypot(tx, ty, tz) / dt;
+          sf = tv < staticParam ? Math.min(1, sf + 0.04) : Math.max(0, sf - Math.max((tv - staticParam) / 0.2, 0.05));
+          pos[o] -= tx * sf; pos[o + 1] -= ty * sf; pos[o + 2] -= tz * sf;
+          velPos[o] -= tx * sf; velPos[o + 1] -= ty * sf; velPos[o + 2] -= tz * sf;
         } else {
-          const fa = wa / wsum, fb = wb / wsum;
-          pos[oa] += dx * diff * fa; pos[oa + 1] += dy * diff * fa; pos[oa + 2] += dz * diff * fa;
-          pos[ob] -= dx * diff * fb; pos[ob + 1] -= dy * diff * fb; pos[ob + 2] -= dz * diff * fb;
+          sf = Math.max(0, sf - 0.05);
         }
-      }
-
-      // 2c. Angle limit cone clamp around animated bone direction
-      if (cfg.angleLimit.enabled) {
-        for (let i = 0; i < count; i++) {
-          const p = this.parentIdx[i];
-          const minCos = this.angleLimitCos[i];
-          if (p < 0 || invMass[i] === 0 || minCos < -1) continue;
-          const o = i * 3, po = p * 3;
-          let ax = animPos[o] - animPos[po];
-          let ay = animPos[o + 1] - animPos[po + 1];
-          let az = animPos[o + 2] - animPos[po + 2];
-          const alen = Math.hypot(ax, ay, az);
-          if (alen < 1e-6) continue;
-          ax /= alen; ay /= alen; az /= alen;
-          const cx = pos[o] - pos[po], cy = pos[o + 1] - pos[po + 1], cz = pos[o + 2] - pos[po + 2];
-          const clen = Math.hypot(cx, cy, cz);
-          if (clen < 1e-6) continue;
-          const dot = (cx * ax + cy * ay + cz * az) / clen;
-          if (dot >= minCos) continue;
-          // Project current vector onto the cone surface at angle acos(minCos)
-          const px = cx - ax * (dot * clen);
-          const py = cy - ay * (dot * clen);
-          const pz = cz - az * (dot * clen);
-          const plen = Math.hypot(px, py, pz);
-          const sinA = Math.sqrt(Math.max(0, 1 - minCos * minCos));
-          let tx: number, ty: number, tz: number;
-          if (plen > 1e-6) {
-            const k = (sinA * clen) / plen;
-            tx = pos[po] + ax * (minCos * clen) + px * k;
-            ty = pos[po + 1] + ay * (minCos * clen) + py * k;
-            tz = pos[po + 2] + az * (minCos * clen) + pz * k;
-          } else {
-            tx = pos[po] + ax * clen; ty = pos[po + 1] + ay * clen; tz = pos[po + 2] + az * clen;
-          }
-          pos[o] += (tx - pos[o]) * angleLimitStiff;
-          pos[o + 1] += (ty - pos[o + 1]) * angleLimitStiff;
-          pos[o + 2] += (tz - pos[o + 2]) * angleLimitStiff;
+        this.staticFriction[i] = sf;
+        let vx = (pos[o] - velPos[o]) / dt, vy = (pos[o + 1] - velPos[o + 1]) / dt, vz = (pos[o + 2] - velPos[o + 2]) / dt;
+        const sq = vx * vx + vy * vy + vz * vz;
+        const f = this.friction[i];
+        if (f > 1e-6 && dynFriction > 0 && sq > 1e-12) {
+          const inv = 1 / Math.sqrt(sq);
+          let dot = (this.collisionNormal[o] * vx + this.collisionNormal[o + 1] * vy + this.collisionNormal[o + 2] * vz) * inv;
+          dot = 0.5 + 0.5 * dot; dot *= dot; dot = 1 - dot;
+          const k = 1 - dot * Math.min(1, f * dynFriction);
+          vx *= k; vy *= k; vz *= k;
         }
-      }
-
-      // 2d. Tether constraint (prevent over-stretching away from fixed root)
-      if (useTether) {
-        for (let i = 0; i < count; i++) {
-          const r = this.rootIdx[i];
-          if (r < 0 || invMass[i] === 0) continue;
-          const o = i * 3, ro = r * 3;
-          const dx = pos[o] - pos[ro], dy = pos[o + 1] - pos[ro + 1], dz = pos[o + 2] - pos[ro + 2];
-          const d = Math.hypot(dx, dy, dz);
-          const maxLen = this.restRootLen[i] * scale * 1.05;
-          if (d > maxLen && d > 1e-6) {
-            const s = maxLen / d;
-            pos[o] = pos[ro] + dx * s;
-            pos[o + 1] = pos[ro + 1] + dy * s;
-            pos[o + 2] = pos[ro + 2] + dz * s;
+        this.friction[i] = f * FRICTION_DAMPING;
+        const sq2 = vx * vx + vy * vy + vz * vz;
+        if (speedLimit >= 0 && sq2 > speedLimit * speedLimit) {
+          const s = speedLimit / Math.sqrt(sq2);
+          vx *= s; vy *= s; vz *= s;
+        }
+        if (centrifugal > 1e-6 && angularVel > 1e-6 && sq2 > 1e-12) {
+          // Outward push for particles moving with the rotation
+          _vA.set(pos[o] - this.centerNow.x, pos[o + 1] - this.centerNow.y, pos[o + 2] - this.centerNow.z);
+          _vA.addScaledVector(axis, -_vA.dot(axis));
+          const r = _vA.length();
+          if (r > 1e-6) {
+            _vA.multiplyScalar(1 / r);
+            _vB.crossVectors(axis, _vA).normalize();
+            const sp = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+            const along = Math.max(0, Math.min(1, (vx * _vB.x + vy * _vB.y + vz * _vB.z) / sp));
+            const m = 1 + (1 - this.depth[i]);
+            const push = m * angularVel * angularVel * r * along * centrifugal * 0.02;
+            vx += _vA.x * push; vy += _vA.y * push; vz += _vA.z * push;
           }
         }
+        vel[o] = vx * vw; vel[o + 1] = vy * vw; vel[o + 2] = vz * vw;
       }
+      this.realVel[o] = (pos[o] - this.stepStart[o]) / dt;
+      this.realVel[o + 1] = (pos[o + 1] - this.stepStart[o + 1]) / dt;
+      this.realVel[o + 2] = (pos[o + 2] - this.stepStart[o + 2]) / dt;
+    }
+  }
 
-      // 2e. Motion constraints (maxDistance sphere + backstop plane along animated outward normal)
-      if (cfg.motion.useMaxDistance || cfg.motion.useBackstop) {
-        for (let i = 0; i < count; i++) {
-          if (invMass[i] === 0) continue;
-          const o = i * 3;
-          if (cfg.motion.useMaxDistance) {
-            const maxD = this.maxDistPerParticle[i] * scale;
-            const dx = pos[o] - animPos[o], dy = pos[o + 1] - animPos[o + 1], dz = pos[o + 2] - animPos[o + 2];
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > maxD * maxD && d2 > 1e-12) {
-              const s = (maxD / Math.sqrt(d2));
-              const tx = animPos[o] + dx * s, ty = animPos[o + 1] + dy * s, tz = animPos[o + 2] + dz * s;
-              pos[o] += (tx - pos[o]) * motionStiff;
-              pos[o + 1] += (ty - pos[o + 1]) * motionStiff;
-              pos[o + 2] += (tz - pos[o + 2]) * motionStiff;
-            }
-          }
-          if (cfg.motion.useBackstop) {
-            const nx = this.animNormal[o], ny = this.animNormal[o + 1], nz = this.animNormal[o + 2];
-            const n2 = nx * nx + ny * ny + nz * nz;
-            if (n2 > 0.25) {
-              const bDist = this.backstopDistPerParticle[i] * scale;
-              const dx = pos[o] - animPos[o], dy = pos[o + 1] - animPos[o + 1], dz = pos[o + 2] - animPos[o + 2];
-              const proj = dx * nx + dy * ny + dz * nz;
-              if (proj < -bDist) {
-                const push = (-bDist - proj) * motionStiff;
-                pos[o] += nx * push;
-                pos[o + 1] += ny * push;
-                pos[o + 2] += nz * push;
+  /** Keep each particle's distance from its root within (1 - compression .. 1.03) of the animated one. */
+  private solveTether(): void {
+    const { pos, velPos, stepBase, invMass } = this;
+    const compressionLimit = 1 - Math.max(0, Math.min(1, this.cfg.tether.compression));
+    const stretchLimit = 1 + TETHER_STRETCH_LIMIT;
+    for (let i = 0; i < this.count; i++) {
+      const r = this.rootIdx[i];
+      if (r < 0 || r === i || invMass[i] === 0) continue;
+      const o = i * 3, ro = r * 3;
+      const vx = pos[ro] - pos[o], vy = pos[ro + 1] - pos[o + 1], vz = pos[ro + 2] - pos[o + 2];
+      const dist = Math.hypot(vx, vy, vz);
+      if (dist < 1e-8) continue;
+      const calc = Math.hypot(stepBase[o] - stepBase[ro], stepBase[o + 1] - stepBase[ro + 1], stepBase[o + 2] - stepBase[ro + 2]);
+      if (calc === 0) continue;
+      const ratio = dist / calc;
+      let d: number, k: number;
+      if (ratio < compressionLimit) {
+        d = dist - compressionLimit * calc;
+        k = Math.min(1, (compressionLimit - ratio) / TETHER_STIFFNESS_WIDTH);
+      } else if (ratio > stretchLimit) {
+        d = dist - stretchLimit * calc;
+        k = Math.min(1, (ratio - stretchLimit) / TETHER_STIFFNESS_WIDTH);
+      } else continue;
+      const s = (d * k) / dist;
+      pos[o] += vx * s; pos[o + 1] += vy * s; pos[o + 2] += vz * s;
+      velPos[o] += vx * s * TETHER_VELOCITY_ATTENUATION;
+      velPos[o + 1] += vy * s * TETHER_VELOCITY_ATTENUATION;
+      velPos[o + 2] += vz * s * TETHER_VELOCITY_ATTENUATION;
+    }
+  }
+
+  /** Each particle moves by the mass-weighted average of its edges' corrections (chain links full stiffness). */
+  private solveDistance(scale: number): void {
+    const { pos, velPos, stepBase, invMass } = this;
+    const start = this.nStart!;
+    const animRatio = Math.max(0, Math.min(1, this.cfg.animationPoseRatio));
+    const inv = (j: number) => (invMass[j] === 0 ? 1 / FIXED_MASS : 1 / (1 / this.depthInvMass[j] + this.friction[j] * FRICTION_MASS));
+    for (let i = 0; i < this.count; i++) {
+      if (invMass[i] === 0) continue;
+      const s0 = start[i], s1 = start[i + 1];
+      if (s1 === s0) continue;
+      const o = i * 3;
+      const im = inv(i);
+      const k0 = this.distStiffPerParticle[i];
+      let ax = 0, ay = 0, az = 0, cnt = 0;
+      for (let c = s0; c < s1; c++) {
+        const j = this.nIdx[c], jo = j * 3;
+        const k = Math.min(1, this.nVertical[c] ? k0 : k0 * DISTANCE_HORIZONTAL_STIFFNESS);
+        const vx = pos[jo] - pos[o], vy = pos[jo + 1] - pos[o + 1], vz = pos[jo + 2] - pos[o + 2];
+        if (this.nRest[c] === 0) {
+          // Two proxy vertices at the same point: meet halfway
+          ax += vx * 0.5; ay += vy * 0.5; az += vz * 0.5;
+          cnt++;
+          continue;
+        }
+        const dist = Math.hypot(vx, vy, vz);
+        if (dist < 1e-8) continue;
+        const baseLen = Math.hypot(stepBase[o] - stepBase[jo], stepBase[o + 1] - stepBase[jo + 1], stepBase[o + 2] - stepBase[jo + 2]);
+        const rest = this.nRest[c] * scale + (baseLen - this.nRest[c] * scale) * animRatio;
+        const jm = inv(j);
+        const f = ((dist - rest) * k) / (dist * (im + jm)) * im;
+        ax += vx * f; ay += vy * f; az += vz * f;
+        cnt++;
+      }
+      if (cnt === 0) continue;
+      ax /= cnt; ay /= cnt; az /= cnt;
+      pos[o] += ax; pos[o + 1] += ay; pos[o + 2] += az;
+      velPos[o] += ax * DISTANCE_VELOCITY_ATTENUATION;
+      velPos[o + 1] += ay * DISTANCE_VELOCITY_ATTENUATION;
+      velPos[o + 2] += az * DISTANCE_VELOCITY_ATTENUATION;
+    }
+  }
+
+  /**
+   * Angle limit and restoration along the chains, parent before child, in three passes: each link is
+   * turned towards its animated direction (restoration) and back inside the limit cone around it, about a
+   * pivot between the two ends, the ends moving by their (friction) mass.
+   */
+  private solveAngle(): void {
+    const { cfg, pos, velPos, stepBase, stepRot, invMass, order, parentIdx } = this;
+    const useLimit = cfg.angleLimit.enabled;
+    const useRestore = cfg.angleRestoration.enabled;
+    if (!useLimit && !useRestore) return;
+    const limitStiff = Math.max(0, Math.min(1, cfg.angleLimit.stiffness));
+    const restoreAttn = Math.max(0, Math.min(1, cfg.angleRestoration.velocityAttenuation));
+    // Restoration weakens by angleRestoration.gravityFalloff as the cloth turns from its initial orientation
+    const nowGrav = _vH.copy(this.initLocalGravity).applyQuaternion(this.centerRotNow);
+    _vG.set(cfg.gravityDirection[0], cfg.gravityDirection[1], cfg.gravityDirection[2]);
+    if (_vG.lengthSq() < 1e-8) _vG.set(0, -1, 0); else _vG.normalize();
+    const gravityDot = Math.max(0, Math.min(1, nowGrav.dot(_vG) * 0.5 + 0.5));
+    const rgf = Math.max(0, Math.min(1, cfg.angleRestoration.gravityFalloff));
+    const restoreFall = (1 - rgf) + rgf * gravityDot;
+    const { rotBuf, limLen, limLocalPos, limLocalRot } = this;
+    const fInv = (j: number) => 1 / (1 + this.friction[j] * FRICTION_MASS);
+
+    // Base-pose data per link
+    for (let a = 0; a < order.length; a++) {
+      const i = order[a];
+      const q = i * 4, o = i * 3;
+      rotBuf[q] = stepRot[q]; rotBuf[q + 1] = stepRot[q + 1]; rotBuf[q + 2] = stepRot[q + 2]; rotBuf[q + 3] = stepRot[q + 3];
+      const p = parentIdx[i];
+      if (p < 0 || !useLimit) continue;
+      const po = p * 3, pq = p * 4;
+      const vlen = Math.hypot(pos[o] - pos[po], pos[o + 1] - pos[po + 1], pos[o + 2] - pos[po + 2]);
+      _vA.set(stepBase[o] - stepBase[po], stepBase[o + 1] - stepBase[po + 1], stepBase[o + 2] - stepBase[po + 2]);
+      const bl = _vA.length();
+      if (vlen < 1e-8 || bl < 1e-8) { limLen[i] = 0; continue; }
+      _qA.set(stepRot[pq], stepRot[pq + 1], stepRot[pq + 2], stepRot[pq + 3]).invert();
+      _vA.multiplyScalar(1 / bl).applyQuaternion(_qA);
+      limLocalPos[o] = _vA.x; limLocalPos[o + 1] = _vA.y; limLocalPos[o + 2] = _vA.z;
+      _qB.set(stepRot[q], stepRot[q + 1], stepRot[q + 2], stepRot[q + 3]).premultiply(_qA);
+      limLocalRot[q] = _qB.x; limLocalRot[q + 1] = _qB.y; limLocalRot[q + 2] = _qB.z; limLocalRot[q + 3] = _qB.w;
+      limLen[i] = vlen;
+    }
+
+    for (let it = 0; it < ANGLE_ITERATIONS; it++) {
+      const restorePivot = 0.1 + 0.4 * (it / (ANGLE_ITERATIONS - 1));
+      for (let a = 0; a < order.length; a++) {
+        const i = order[a];
+        const p = parentIdx[i];
+        if (p < 0 || invMass[i] === 0) continue;
+        const o = i * 3, po = p * 3, q = i * 4, pq = p * 4;
+        const cMove = invMass[i] !== 0, pMove = invMass[p] !== 0;
+        const ci = fInv(i), pi = fInv(p);
+        if (useLimit && limLen[i] > 0) {
+          let vx = pos[o] - pos[po], vy = pos[o + 1] - pos[po + 1], vz = pos[o + 2] - pos[po + 2];
+          let vlen = Math.hypot(vx, vy, vz);
+          if (vlen > 1e-8) {
+            _qA.set(rotBuf[pq], rotBuf[pq + 1], rotBuf[pq + 2], rotBuf[pq + 3]);
+            const tv = _vA.set(limLocalPos[o], limLocalPos[o + 1], limLocalPos[o + 2]).applyQuaternion(_qA);
+            const tlen = tv.length();
+            if (tlen > 1e-8) {
+              tv.multiplyScalar(1 / tlen);
+              vx /= vlen; vy /= vlen; vz /= vlen;
+              vlen = vlen + (limLen[i] - vlen) * 0.5;
+              const maxA = this.angleLimitRad[i] >= 0 ? this.angleLimitRad[i] : Math.PI;
+              const cosA = Math.max(-1, Math.min(1, vx * tv.x + vy * tv.y + vz * tv.z));
+              const ang = Math.acos(cosA);
+              let rx = vx, ry = vy, rz = vz;
+              if (ang > maxA) {
+                const target = ang + (maxA - ang) * limitStiff;
+                // Turn v towards tv until it makes `target` with it
+                fromToScaled(vx, vy, vz, tv.x, tv.y, tv.z, ang > 1e-6 ? (ang - target) / ang : 0, _qB);
+                _vB.set(vx, vy, vz).applyQuaternion(_qB);
+                rx = _vB.x; ry = _vB.y; rz = _vB.z;
+              }
+              vx *= vlen; vy *= vlen; vz *= vlen; rx *= vlen; ry *= vlen; rz *= vlen;
+              const P = ANGLE_LIMIT_PIVOT;
+              const px0 = pos[po] + vx * P, py0 = pos[po + 1] + vy * P, pz0 = pos[po + 2] + vz * P;
+              const pax = (px0 - rx * P - pos[po]) * pi, pay = (py0 - ry * P - pos[po + 1]) * pi, paz = (pz0 - rz * P - pos[po + 2]) * pi;
+              const cax = (px0 + rx * (1 - P) - pos[o]) * ci, cay = (py0 + ry * (1 - P) - pos[o + 1]) * ci, caz = (pz0 + rz * (1 - P) - pos[o + 2]) * ci;
+              if (cMove) {
+                pos[o] += cax; pos[o + 1] += cay; pos[o + 2] += caz;
+                velPos[o] += cax * ANGLE_LIMIT_ATTENUATION; velPos[o + 1] += cay * ANGLE_LIMIT_ATTENUATION; velPos[o + 2] += caz * ANGLE_LIMIT_ATTENUATION;
+              }
+              if (pMove) {
+                pos[po] += pax; pos[po + 1] += pay; pos[po + 2] += paz;
+                velPos[po] += pax * ANGLE_LIMIT_ATTENUATION; velPos[po + 1] += pay * ANGLE_LIMIT_ATTENUATION; velPos[po + 2] += paz * ANGLE_LIMIT_ATTENUATION;
+              }
+              // Carry the link's rotation down the chain
+              const nx = pos[o] - pos[po], ny = pos[o + 1] - pos[po + 1], nz = pos[o + 2] - pos[po + 2];
+              const nl = Math.hypot(nx, ny, nz);
+              if (nl > 1e-8) {
+                fromToScaled(tv.x, tv.y, tv.z, nx / nl, ny / nl, nz / nl, 1, _qB);
+                _qC.set(limLocalRot[q], limLocalRot[q + 1], limLocalRot[q + 2], limLocalRot[q + 3]).premultiply(_qA).premultiply(_qB);
+                rotBuf[q] = _qC.x; rotBuf[q + 1] = _qC.y; rotBuf[q + 2] = _qC.z; rotBuf[q + 3] = _qC.w;
               }
             }
           }
         }
-      }
-
-      // 2f. Body collider collision (point + optional edge)
-      if (colMode > 0 && this.colliders.length > 0) {
-        for (let c = 0; c < this.colliders.length; c++) {
-          const col = this.colliders[c];
-          if (!col.enabled) continue;
-          for (let i = 0; i < count; i++) {
-            if (invMass[i] === 0) continue;
-            const o = i * 3;
-            const hit = col.collidePoint(pos, o, this.radiusPerParticle[i] * scale, this.stepStart);
-            if (hit && friction > 0 && iter === PBD_ITERS - 1) {
-              prevPos[o] += (pos[o] - prevPos[o]) * friction * 0.5;
-              prevPos[o + 1] += (pos[o + 1] - prevPos[o + 1]) * friction * 0.5;
-              prevPos[o + 2] += (pos[o + 2] - prevPos[o + 2]) * friction * 0.5;
-            }
+        if (useRestore) {
+          const tx = stepBase[o] - stepBase[po], ty = stepBase[o + 1] - stepBase[po + 1], tz = stepBase[o + 2] - stepBase[po + 2];
+          const tl = Math.hypot(tx, ty, tz);
+          const vx = pos[o] - pos[po], vy = pos[o + 1] - pos[po + 1], vz = pos[o + 2] - pos[po + 2];
+          const vl = Math.hypot(vx, vy, vz);
+          if (tl < 1e-8 || vl < 1e-8) continue;
+          const k = Math.min(1, this.angleRestoreK[i]) * restoreFall;
+          fromToScaled(vx / vl, vy / vl, vz / vl, tx / tl, ty / tl, tz / tl, k, _qB);
+          const rv = _vB.set(vx, vy, vz).applyQuaternion(_qB);
+          const P = restorePivot;
+          const px0 = pos[po] + vx * P, py0 = pos[po + 1] + vy * P, pz0 = pos[po + 2] + vz * P;
+          const pax = (px0 - rv.x * P - pos[po]) * pi, pay = (py0 - rv.y * P - pos[po + 1]) * pi, paz = (pz0 - rv.z * P - pos[po + 2]) * pi;
+          const cax = (px0 + rv.x * (1 - P) - pos[o]) * ci, cay = (py0 + rv.y * (1 - P) - pos[o + 1]) * ci, caz = (pz0 + rv.z * (1 - P) - pos[o + 2]) * ci;
+          if (cMove) {
+            pos[o] += cax; pos[o + 1] += cay; pos[o + 2] += caz;
+            velPos[o] += cax * restoreAttn; velPos[o + 1] += cay * restoreAttn; velPos[o + 2] += caz * restoreAttn;
           }
-          if (colMode === 2) {
-            for (let e = 0; e < this.edges.length; e++) {
-              const edge = this.edges[e];
-              if (!edge.isParentChild && edge.stiffness < 0.4) continue;
-              const hit = col.collideEdge(
-                pos, invMass, edge.a, edge.b,
-                this.radiusPerParticle[edge.a] * scale,
-                this.radiusPerParticle[edge.b] * scale,
-              );
-              if (hit && friction > 0 && iter === PBD_ITERS - 1) {
-                const fr = friction * 0.5;
-                if (invMass[edge.a] > 0) {
-                  const oa = edge.a * 3;
-                  prevPos[oa] += (pos[oa] - prevPos[oa]) * fr;
-                  prevPos[oa + 1] += (pos[oa + 1] - prevPos[oa + 1]) * fr;
-                  prevPos[oa + 2] += (pos[oa + 2] - prevPos[oa + 2]) * fr;
-                }
-                if (invMass[edge.b] > 0) {
-                  const ob = edge.b * 3;
-                  prevPos[ob] += (pos[ob] - prevPos[ob]) * fr;
-                  prevPos[ob + 1] += (pos[ob + 1] - prevPos[ob + 1]) * fr;
-                  prevPos[ob + 2] += (pos[ob + 2] - prevPos[ob + 2]) * fr;
-                }
-              }
-            }
+          if (pMove) {
+            pos[po] += pax; pos[po + 1] += pay; pos[po + 2] += paz;
+            velPos[po] += pax * restoreAttn; velPos[po + 1] += pay * restoreAttn; velPos[po + 2] += paz * restoreAttn;
           }
         }
       }
     }
+  }
 
-    // Final exact parent-child length projection for BoneCloth so rigid bone segments never stretch
-    if (cfg.type === "bone") {
-      for (let i = 0; i < count; i++) {
-        const p = this.parentIdx[i];
-        if (p < 0 || invMass[i] === 0) continue;
-        const o = i * 3, po = p * 3;
-        const dx = pos[o] - pos[po], dy = pos[o + 1] - pos[po + 1], dz = pos[o + 2] - pos[po + 2];
-        const d = Math.hypot(dx, dy, dz);
-        if (d > 1e-6) {
-          const s = (this.restParentLen[i] * scale) / d;
-          pos[o] = pos[po] + dx * s;
-          pos[o + 1] = pos[po + 1] + dy * s;
-          pos[o + 2] = pos[po + 2] + dz * s;
+  /**
+   * Triangle bending: each pair of triangles keeps its rest dihedral angle (signed, so a fold can't flip
+   * through), or, for sign 100, its rest volume. Position-based dihedral bending (Mueller et al. 2007);
+   * each particle moves by the average of its pairs' corrections.
+   */
+  private solveBending(scale: number): void {
+    const stiff = Math.max(0, Math.min(1, this.cfg.bending.stiffness));
+    const np = this.bendRest.length;
+    if (stiff < 1e-6 || np === 0) return;
+    const { pos, invMass } = this;
+    const sum = (this.bendSum ??= new Float32Array(this.count * 3));
+    const cnt = (this.bendCnt ??= new Int32Array(this.count));
+    sum.fill(0); cnt.fill(0);
+    const P = this.bendPairs;
+    const w = _bendW, x = _bendX, g = _bendG;
+    for (let k = 0; k < np; k++) {
+      for (let t = 0; t < 4; t++) {
+        const i = P[k * 4 + t];
+        x[t].set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+        const a = 1 - this.depth[i];
+        w[t] = invMass[i] === 0 ? 0.01 : 1 / (1 + this.friction[i] * FRICTION_MASS + a * a * DEPTH_MASS);
+      }
+      let ok = false;
+      if (this.bendSign[k] === 100) {
+        // Volume of the tetrahedron, kept at rest (both scaled by 1000 against float error; the stored
+        // rest already is, and MagicaCloth scales it by the scale ratio linearly). Our space is Unity's
+        // with x negated, which flips every cross product: the rest is negated like MagicaCloth does for a
+        // negative scale.
+        const rest = -this.bendRest[k] * scale;
+        const e1 = _vA.subVectors(x[1], x[0]), e2 = _vB.subVectors(x[2], x[0]), e3 = _vC.subVectors(x[3], x[0]);
+        const vol = (_vD.crossVectors(e1, e2).dot(e3) / 6) * 1000;
+        g[0].crossVectors(_vA.subVectors(x[1], x[2]), _vB.subVectors(x[3], x[2]));
+        g[1].crossVectors(_vA.subVectors(x[2], x[0]), _vB.subVectors(x[3], x[0]));
+        g[2].crossVectors(_vA.subVectors(x[0], x[1]), _vB.subVectors(x[3], x[1]));
+        g[3].crossVectors(_vA.subVectors(x[1], x[0]), _vB.subVectors(x[2], x[0]));
+        let lambda = 0;
+        for (let t = 0; t < 4; t++) lambda += w[t] * g[t].lengthSq();
+        lambda *= 1000;
+        if (Math.abs(lambda) >= 1e-6) {
+          lambda = (stiff * (rest - vol)) / lambda;
+          for (let t = 0; t < 4; t++) g[t].multiplyScalar(lambda * w[t]);
+          ok = true;
+        }
+      } else {
+        const e = _vA.subVectors(x[3], x[2]);
+        const el = e.length();
+        if (el >= 1e-8) {
+          const n1 = _vB.crossVectors(_vC.subVectors(x[2], x[0]), _vD.subVectors(x[3], x[0]));
+          const n2 = _vE.crossVectors(_vC.subVectors(x[3], x[1]), _vD.subVectors(x[2], x[1]));
+          const l1 = n1.lengthSq(), l2 = n2.lengthSq();
+          if (l1 > 0 && l2 > 0) {
+            n1.multiplyScalar(1 / l1); n2.multiplyScalar(1 / l2);
+            g[0].copy(n1).multiplyScalar(el);
+            g[1].copy(n2).multiplyScalar(el);
+            const ie = 1 / el;
+            g[2].copy(n1).multiplyScalar(_vC.subVectors(x[0], x[3]).dot(e) * ie)
+              .addScaledVector(n2, _vD.subVectors(x[1], x[3]).dot(e) * ie);
+            g[3].copy(n1).multiplyScalar(_vC.subVectors(x[2], x[0]).dot(e) * ie)
+              .addScaledVector(n2, _vD.subVectors(x[2], x[1]).dot(e) * ie);
+            const u1 = _vC.copy(n1).normalize(), u2 = _vD.copy(n2).normalize();
+            let phi = Math.acos(Math.max(-1, Math.min(1, u1.dot(u2))));
+            let lambda = 0;
+            for (let t = 0; t < 4; t++) lambda += w[t] * g[t].lengthSq();
+            if (lambda !== 0) {
+              const dirSign = Math.sign(_vF.crossVectors(u1, u2).dot(e));
+              phi *= dirSign;
+              // Signed rest angle; negated for the mirrored (x-negated) space, as for a negative scale
+              const rest = -this.bendRest[k] * (this.bendSign[k] < 0 ? -1 : 1);
+              lambda = ((rest - phi) / lambda) * stiff;
+              for (let t = 0; t < 4; t++) g[t].multiplyScalar(-w[t] * lambda);
+              ok = true;
+            }
+          }
         }
       }
+      if (!ok) continue;
+      for (let t = 0; t < 4; t++) {
+        const i = P[k * 4 + t];
+        sum[i * 3] += g[t].x; sum[i * 3 + 1] += g[t].y; sum[i * 3 + 2] += g[t].z;
+        cnt[i]++;
+      }
+    }
+    for (let i = 0; i < this.count; i++) {
+      if (invMass[i] === 0 || cnt[i] === 0) continue;
+      pos[i * 3] += sum[i * 3] / cnt[i]; pos[i * 3 + 1] += sum[i * 3 + 1] / cnt[i]; pos[i * 3 + 2] += sum[i * 3 + 2] / cnt[i];
+    }
+  }
+  private bendSum: Float32Array | null = null;
+  private bendCnt: Int32Array | null = null;
+
+  /** Body colliders: particles (and, in edge mode, links) pushed out; contacts feed the friction. */
+  private solveCollisions(scale: number): void {
+    const { cfg, pos, invMass } = this;
+    if (cfg.collision.mode <= 0 || this.colliders.length === 0) return;
+    for (const col of this.colliders) {
+      if (!col.enabled) continue;
+      for (let i = 0; i < this.count; i++) {
+        if (invMass[i] === 0) continue;
+        const o = i * 3;
+        const bx = pos[o], by = pos[o + 1], bz = pos[o + 2];
+        if (col.collidePoint(pos, o, this.radiusPerParticle[i] * scale, this.stepStart)) this.contact(i, bx, by, bz);
+      }
+      if (cfg.collision.mode === 2) {
+        for (const e of this.edges) {
+          if (e.bend || (!e.isParentChild && e.stiffness < 0.4)) continue;
+          const oa = e.a * 3, ob = e.b * 3;
+          const ax = pos[oa], ay = pos[oa + 1], az = pos[oa + 2], bx = pos[ob], by = pos[ob + 1], bz = pos[ob + 2];
+          if (col.collideEdge(pos, invMass, e.a, e.b, this.radiusPerParticle[e.a] * scale, this.radiusPerParticle[e.b] * scale)) {
+            if (invMass[e.a] !== 0) this.contact(e.a, ax, ay, az);
+            if (invMass[e.b] !== 0) this.contact(e.b, bx, by, bz);
+          }
+        }
+      }
+    }
+  }
+
+  /** A collider pushed particle i from (bx, by, bz): the push adds no velocity, and it marks a contact. */
+  private contact(i: number, bx: number, by: number, bz: number): void {
+    const o = i * 3;
+    const nx = this.pos[o] - bx, ny = this.pos[o + 1] - by, nz = this.pos[o + 2] - bz;
+    this.velPos[o] += nx; this.velPos[o + 1] += ny; this.velPos[o + 2] += nz;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-9) return;
+    this.friction[i] = 1;
+    this.collisionNormal[o] = nx / l; this.collisionNormal[o + 1] = ny / l; this.collisionNormal[o + 2] = nz / l;
+  }
+
+  /** Max distance from the animated position, and the backstop sphere behind it along the normal. */
+  private solveMotion(scale: number): void {
+    const { cfg, pos, stepBase, invMass } = this;
+    if (!cfg.motion.useMaxDistance && !cfg.motion.useBackstop) return;
+    const bR = Math.max(0, cfg.motion.backstopRadius) * scale;
+    for (let i = 0; i < this.count; i++) {
+      if (invMass[i] === 0) continue;
+      const o = i * 3;
+      if (cfg.motion.useMaxDistance) {
+        const maxD = this.maxDistPerParticle[i] * scale;
+        const dx = pos[o] - stepBase[o], dy = pos[o + 1] - stepBase[o + 1], dz = pos[o + 2] - stepBase[o + 2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > maxD * maxD && d2 > 1e-12) {
+          const s = maxD / Math.sqrt(d2);
+          pos[o] = stepBase[o] + dx * s; pos[o + 1] = stepBase[o + 1] + dy * s; pos[o + 2] = stepBase[o + 2] + dz * s;
+        }
+      }
+      if (cfg.motion.useBackstop && bR > 0) {
+        const nx = this.animNormal[o], ny = this.animNormal[o + 1], nz = this.animNormal[o + 2];
+        if (nx * nx + ny * ny + nz * nz < 0.25) continue;
+        const off = this.backstopDistPerParticle[i] * scale + bR;
+        const cx = stepBase[o] - nx * off, cy = stepBase[o + 1] - ny * off, cz = stepBase[o + 2] - nz * off;
+        const vx = pos[o] - cx, vy = pos[o + 1] - cy, vz = pos[o + 2] - cz;
+        const len = Math.hypot(vx, vy, vz);
+        if (len > 1e-8 && len < bR) {
+          const s = bR / len;
+          pos[o] = cx + vx * s; pos[o + 1] = cy + vy * s; pos[o + 2] = cz + vz * s;
+        }
+      }
+    }
+  }
+
+  /**
+   * What is shown: the last step extrapolated by its velocity to the frame's time (the steps don't land
+   * on frames at 90 Hz vs 60 fps), kept within 1.3x the animated distance from the root.
+   */
+  private predictDisplay(): void {
+    const { pos, disp, realVel, animPos, invMass } = this;
+    const interval = this.nowUpdateTime + SIM_DT - this.oldTime;
+    const t = interval > 0 ? (this.time - this.oldTime) / interval : 0;
+    for (let i = 0; i < this.count; i++) {
+      const o = i * 3;
+      if (invMass[i] === 0) {
+        disp[o] = animPos[o]; disp[o + 1] = animPos[o + 1]; disp[o + 2] = animPos[o + 2];
+        continue;
+      }
+      let fx = pos[o] + realVel[o] * SIM_DT, fy = pos[o + 1] + realVel[o + 1] * SIM_DT, fz = pos[o + 2] + realVel[o + 2] * SIM_DT;
+      fx = disp[o] + (fx - disp[o]) * t; fy = disp[o + 1] + (fy - disp[o + 1]) * t; fz = disp[o + 2] + (fz - disp[o + 2]) * t;
+      const r = this.rootIdx[i];
+      if (r >= 0 && r !== i) {
+        const ro = r * 3;
+        const lim = Math.hypot(animPos[o] - animPos[ro], animPos[o + 1] - animPos[ro + 1], animPos[o + 2] - animPos[ro + 2]) * MAX_PREDICTION_RATIO;
+        const vx = fx - animPos[ro], vy = fy - animPos[ro + 1], vz = fz - animPos[ro + 2];
+        const l = Math.hypot(vx, vy, vz);
+        if (l > lim && l > 1e-9) {
+          const s = lim / l;
+          fx = animPos[ro] + vx * s; fy = animPos[ro + 1] + vy * s; fz = animPos[ro + 2] + vz * s;
+        }
+      }
+      disp[o] = fx; disp[o + 1] = fy; disp[o + 2] = fz;
     }
   }
 }
@@ -896,8 +1630,7 @@ class PbdParticleSystem {
 interface BoneNodeEntry {
   node: THREE.Object3D;
   restLocalQ: THREE.Quaternion;
-  restChildDirLocal: THREE.Vector3 | null;
-  primaryChildIdx: number;
+  restLocalPos: THREE.Vector3;
   chainId: number;
   chainDepth: number;
 }
@@ -905,6 +1638,8 @@ interface BoneNodeEntry {
 class BoneClothSim {
   readonly sys: PbdParticleSystem;
   readonly entries: BoneNodeEntry[] = [];
+  /** Each entry's parent entry in the bone hierarchy (-1 for chain roots). */
+  private boneParent = new Int32Array(0);
 
   constructor(
     cfg: MagicaClothComponentJson,
@@ -936,8 +1671,7 @@ class BoneClothSim {
       this.entries.push({
         node,
         restLocalQ: node.quaternion.clone(),
-        restChildDirLocal: null,
-        primaryChildIdx: -1,
+        restLocalPos: node.position.clone(),
         chainId,
         chainDepth: depthIdx,
       });
@@ -949,10 +1683,7 @@ class BoneClothSim {
       const boneChildren = node.children.filter(
         (c) => !isSyntheticTwin(c) && !/^Extension_/.test(origNameOf(c)),
       );
-      for (const ch of boneChildren) {
-        const chIdx = visit(ch, idx, rootIdx < 0 ? idx : rootIdx, chainId, depthIdx + 1);
-        if (this.entries[idx].primaryChildIdx < 0) this.entries[idx].primaryChildIdx = chIdx;
-      }
+      for (const ch of boneChildren) visit(ch, idx, rootIdx < 0 ? idx : rootIdx, chainId, depthIdx + 1);
       return idx;
     };
 
@@ -962,9 +1693,10 @@ class BoneClothSim {
     });
 
     const n = this.entries.length;
+    this.boneParent = Int32Array.from(rawParents);
     this.sys = new PbdParticleSystem(n, cfg, hostNode, colliders);
 
-    // Compute rest positions, lengths, depths, invMass, and rest child directions
+    // Rest positions, depths and fixed / simulated (replaced by the game's topology when exported)
     const restWorld: THREE.Vector3[] = this.entries.map((e) => new THREE.Vector3().setFromMatrixPosition(e.node.matrixWorld));
     const maxDepthByChain = chains.map((ch) => Math.max(1, ...ch.map((i) => this.entries[i].chainDepth)));
 
@@ -992,18 +1724,9 @@ class BoneClothSim {
 
       if (p >= 0) {
         const len = restWorld[i].distanceTo(restWorld[p]);
-        this.sys.restParentLen[i] = len;
-        this.sys.restRootLen[i] = restWorld[i].distanceTo(restWorld[r]);
         this.sys.edges.push({
           a: p, b: i, restLen: len, stiffness: 1.0, isParentChild: true,
         });
-      }
-      if (e.primaryChildIdx >= 0) {
-        const ch = this.entries[e.primaryChildIdx];
-        const dir = ch.node.position.clone();
-        if (dir.lengthSq() > 1e-10) {
-          e.restChildDirLocal = dir.normalize();
-        }
       }
     }
 
@@ -1077,6 +1800,36 @@ class BoneClothSim {
       }
     }
 
+    // The game's topology: proxy vertices are this cloth's bones (matched by rest position)
+    const px = cfg.proxy;
+    if (px) {
+      const nv = Math.floor(px.pos.length / 3);
+      const map = new Int32Array(nv).fill(-1);
+      let matched = 0, used = 0;
+      for (let v = 0; v < nv; v++) {
+        if (!px.attr[v]) continue;
+        used++;
+        _vA.set(px.pos[v * 3], px.pos[v * 3 + 1], px.pos[v * 3 + 2]).applyMatrix4(hostNode.matrixWorld);
+        let best = -1, bestD = 1e-4; // within 1 cm
+        for (let i = 0; i < n; i++) {
+          const d = restWorld[i].distanceToSquared(_vA);
+          if (d < bestD) { bestD = d; best = i; }
+        }
+        if (best >= 0) { map[v] = best; matched++; }
+      }
+      if (matched === used && used > 0) {
+        for (let i = 0; i < n; i++) this.sys.invMass[i] = 0;
+        this.sys.edges.length = 0;
+        for (let k = 0; k * 2 + 1 < px.edges.length; k++) {
+          const a = map[px.edges[k * 2]], b = map[px.edges[k * 2 + 1]];
+          if (a < 0 || b < 0 || a === b) continue;
+          const isParentChild = rawParents[b] === a || rawParents[a] === b;
+          this.sys.edges.push({ a, b, restLen: restWorld[a].distanceTo(restWorld[b]), stiffness: 1, isParentChild });
+        }
+        this.sys.applyTopology(px, map);
+      }
+    }
+
     this.sys.bakePerParticleCurves();
   }
 
@@ -1084,6 +1837,7 @@ class BoneClothSim {
   restoreRest(): void {
     for (let i = 0; i < this.entries.length; i++) {
       this.entries[i].node.quaternion.copy(this.entries[i].restLocalQ);
+      this.entries[i].node.position.copy(this.entries[i].restLocalPos);
     }
   }
 
@@ -1097,6 +1851,9 @@ class BoneClothSim {
       this.sys.animPos[o] = px;
       this.sys.animPos[o + 1] = py;
       this.sys.animPos[o + 2] = pz;
+      _qA.setFromRotationMatrix(_mA.extractRotation(m));
+      const q = i * 4;
+      this.sys.animRot[q] = _qA.x; this.sys.animRot[q + 1] = _qA.y; this.sys.animRot[q + 2] = _qA.z; this.sys.animRot[q + 3] = _qA.w;
       // Approximate outward normal radially away from cloth host center (horizontal plane)
       const nx = px - center.x, nz = pz - center.z;
       const nl = Math.hypot(nx, nz);
@@ -1113,43 +1870,95 @@ class BoneClothSim {
   }
 
   /** Apply solved particle positions back to SP_* bone local quaternions in topological order. */
+  /**
+   * Write the cloth back to the bones the way MagicaCloth does (VirtualMeshManager's post-simulation line
+   * update): down each chain, a simulated child takes its parent's rotation turned so its rest offset
+   * points at where it is, then each bone turns towards the mean of its children by rotationalInterpolation
+   * (rootRotation for a fixed root). Simulated bones also get their position, so they sit on their
+   * particles (bones stretch with the cloth); fixed ones keep the animation.
+   */
   applyToBones(): void {
-    const blend = Math.max(0, Math.min(1, this.sys.cfg.blendWeight));
+    const blend = this.sys.shownWeight;
     if (blend <= 0) return;
-    const pos = this.sys.pos;
-    for (let i = 0; i < this.entries.length; i++) {
-      const e = this.entries[i];
-      if (e.primaryChildIdx < 0 || !e.restChildDirLocal || !e.node.parent) continue;
-      const co = e.primaryChildIdx * 3;
-      const po = i * 3;
-      // Target world direction from solved bone position to solved child position
-      _vA.set(pos[co] - pos[po], pos[co + 1] - pos[po + 1], pos[co + 2] - pos[po + 2]);
-      if (_vA.lengthSq() < 1e-10) continue;
-      _vA.normalize();
-
-      // Current world orientation of this bone with restLocalQ under its updated parent
-      e.node.parent.updateMatrixWorld(false);
-      e.node.quaternion.copy(e.restLocalQ);
-      e.node.updateMatrixWorld(false);
-      _qA.setFromRotationMatrix(_mA.extractRotation(e.node.matrixWorld));
-      // Current rest child direction in world space
-      _vB.copy(e.restChildDirLocal).applyQuaternion(_qA).normalize();
-
-      // Shortest-arc world swing rotating rest child direction onto target direction
-      _qB.setFromUnitVectors(_vB, _vA);
-      // Convert new world rotation back to local space
-      _qA.premultiply(_qB);
-      _qB.setFromRotationMatrix(_mA.extractRotation(e.node.parent.matrixWorld)).invert();
-      _qA.premultiply(_qB);
-
-      if (blend < 1) {
-        e.node.quaternion.copy(e.restLocalQ).slerp(_qA, blend);
-      } else {
-        e.node.quaternion.copy(_qA);
+    const { disp, invMass, animRot } = this.sys;
+    const n = this.entries.length;
+    if (!this.boneChildren) {
+      this.boneChildren = Array.from({ length: n }, () => []);
+      for (let i = 0; i < n; i++) if (this.boneParent[i] >= 0) this.boneChildren[this.boneParent[i]].push(i);
+      this.rotWork = new Float32Array(n * 4);
+      this.rotSet = new Uint8Array(n);
+    }
+    const rot = this.rotWork!, set = this.rotSet!;
+    set.fill(0);
+    const avgInterp = Math.max(0, Math.min(1, this.sys.cfg.rotationalInterpolation));
+    const rootInterp = Math.max(0, Math.min(1, this.sys.cfg.rootRotation));
+    const ctv = _vC, cv = _vD, tv = _vE;
+    for (let i = 0; i < n; i++) {
+      const q = i * 4;
+      const r = _qA;
+      if (set[i]) r.set(rot[q], rot[q + 1], rot[q + 2], rot[q + 3]);
+      else r.set(animRot[q], animRot[q + 1], animRot[q + 2], animRot[q + 3]);
+      const kids: number[] = this.boneChildren![i];
+      if (kids.length > 0) {
+        const sc = _vF.setFromMatrixScale(this.entries[i].node.matrixWorld).x || 1;
+        ctv.set(0, 0, 0); cv.set(0, 0, 0);
+        for (const c of kids) {
+          tv.copy(this.entries[c].restLocalPos).multiplyScalar(sc).applyQuaternion(r);
+          ctv.add(tv);
+          if (invMass[c] !== 0) {
+            _vG.set(disp[c * 3] - disp[i * 3], disp[c * 3 + 1] - disp[i * 3 + 1], disp[c * 3 + 2] - disp[i * 3 + 2]);
+            cv.add(_vG);
+            _qB.copy(r).multiply(this.entries[c].restLocalQ);
+            if (tv.lengthSq() > 1e-12 && _vG.lengthSq() > 1e-12) {
+              _qC.setFromUnitVectors(_vH.copy(tv).normalize(), _vG.normalize());
+              _qB.premultiply(_qC);
+            }
+            const cq = c * 4;
+            rot[cq] = _qB.x; rot[cq + 1] = _qB.y; rot[cq + 2] = _qB.z; rot[cq + 3] = _qB.w;
+            set[c] = 1;
+          } else {
+            cv.add(tv);
+          }
+        }
+        if (ctv.lengthSq() > 1e-12 && cv.lengthSq() > 1e-12) {
+          fromToScaled(ctv.normalize().x, ctv.y, ctv.z, cv.normalize().x, cv.y, cv.z, invMass[i] !== 0 ? avgInterp : rootInterp, _qB);
+          r.premultiply(_qB);
+        }
       }
-      e.node.updateMatrixWorld(false);
+      if (blend < 1) {
+        _qB.set(animRot[q], animRot[q + 1], animRot[q + 2], animRot[q + 3]).slerp(r, blend);
+        r.copy(_qB);
+      }
+      rot[q] = r.x; rot[q + 1] = r.y; rot[q + 2] = r.z; rot[q + 3] = r.w;
+    }
+    // Write parents first: simulated bones get local position and rotation, fixed ones only their world
+    // rotation (turned by rootRotation), like MagicaCloth's transform write flags
+    for (let i = 0; i < n; i++) {
+      const e = this.entries[i];
+      const parent = e.node.parent;
+      if (!parent) continue;
+      const moves = invMass[i] !== 0;
+      if (!moves && this.boneChildren![i].length === 0) continue;
+      if (moves) {
+        _mA.copy(parent.matrixWorld).invert();
+        _vA.set(disp[i * 3], disp[i * 3 + 1], disp[i * 3 + 2]);
+        if (blend < 1) _vA.lerp(_vB.setFromMatrixPosition(e.node.matrixWorld), 1 - blend);
+        e.node.position.copy(_vA.applyMatrix4(_mA));
+      }
+      _qB.setFromRotationMatrix(_mB.extractRotation(parent.matrixWorld)).invert();
+      e.node.quaternion.set(rot[i * 4], rot[i * 4 + 1], rot[i * 4 + 2], rot[i * 4 + 3]).premultiply(_qB);
+      // This bone alone; the subtree is refreshed once below
+      e.node.updateMatrix();
+      e.node.matrixWorld.multiplyMatrices(parent.matrixWorld, e.node.matrix);
+    }
+    for (let i = 0; i < n; i++) {
+      const p = this.boneParent[i];
+      if (p < 0) this.entries[i].node.updateMatrixWorld(true);
     }
   }
+  private boneChildren: number[][] | null = null;
+  private rotWork: Float32Array | null = null;
+  private rotSet: Uint8Array | null = null;
 }
 
 // ---- MeshCloth (clothType: 0, boneless vertex skirts / sleeves / belts) --------------------------
@@ -1202,18 +2011,25 @@ class MeshClothSim {
     colliders: PbdCollider[],
   ) {
     this.controlSourceMesh = meshes[0];
-    const sel = cfg.selection!;
-    const sp = sel.positions;
-    const sa = sel.attributes;
+    const sel = cfg.selection;
+    const px = cfg.proxy;
 
-    // Filter valid particles (1 = Fixed, 2 = Move)
+    // Particles: the game's proxy vertices when exported, else the painted selection (1 = Fixed, 2 = Move)
     const restWorld: THREE.Vector3[] = [];
     const attrs: number[] = [];
-    for (let i = 0; i < sa.length && i * 3 + 2 < sp.length; i++) {
-      const a = sa[i];
-      if (a !== 1 && a !== 2) continue;
-      restWorld.push(new THREE.Vector3(sp[i * 3], sp[i * 3 + 1], sp[i * 3 + 2]).applyMatrix4(hostNode.matrixWorld));
-      attrs.push(a);
+    if (px) {
+      for (let v = 0; v * 3 + 2 < px.pos.length; v++) {
+        restWorld.push(new THREE.Vector3(px.pos[v * 3], px.pos[v * 3 + 1], px.pos[v * 3 + 2]).applyMatrix4(hostNode.matrixWorld));
+        attrs.push(px.attr[v] & 2 ? 2 : 1);
+      }
+    } else if (sel) {
+      const sp = sel.positions, sa = sel.attributes;
+      for (let i = 0; i < sa.length && i * 3 + 2 < sp.length; i++) {
+        const a = sa[i];
+        if (a !== 1 && a !== 2) continue;
+        restWorld.push(new THREE.Vector3(sp[i * 3], sp[i * 3 + 1], sp[i * 3 + 2]).applyMatrix4(hostNode.matrixWorld));
+        attrs.push(a);
+      }
     }
 
     const n = restWorld.length;
@@ -1222,7 +2038,6 @@ class MeshClothSim {
       this.sys.invMass[i] = attrs[i] === 1 ? 0 : 1;
     }
 
-    // Build structural edges from proximity (using maxConnectionDistance or local kNN spacing)
     const adj: number[][] = Array.from({ length: n }, () => []);
     const nnDist = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -1236,75 +2051,91 @@ class MeshClothSim {
     }
     const sortedNN = Array.from(nnDist).sort((a, b) => a - b);
     const medNN = sortedNN[Math.floor(sortedNN.length * 0.5)] || 0.05;
-    const maxEdge = Math.max(sel.maxConnectionDistance * 1.35, medNN * 1.9);
+    const maxEdge = Math.max((sel?.maxConnectionDistance ?? 0) * 1.35, medNN * 1.9);
     const distStiff = Math.max(0.4, Math.min(1, cfg.distance.stiffness.v || 0.9));
     const bendStiff = Math.max(0, Math.min(0.6, (cfg.bending.stiffness || 0.5) * 0.35));
 
     const edgeSet = new Set<number>();
-    const addEdge = (a: number, b: number, stiff: number) => {
+    const addEdge = (a: number, b: number, stiff: number, bend = false) => {
       const lo = a < b ? a : b, hi = a < b ? b : a;
       const key = lo * n + hi;
       if (edgeSet.has(key)) return;
       edgeSet.add(key);
       const len = restWorld[lo].distanceTo(restWorld[hi]);
       if (len > 1e-4) {
-        this.sys.edges.push({ a: lo, b: hi, restLen: len, stiffness: stiff, isParentChild: false });
+        this.sys.edges.push({ a: lo, b: hi, restLen: len, stiffness: stiff, isParentChild: false, bend });
       }
     };
 
-    for (let i = 0; i < n; i++) {
-      const cands: { j: number; d: number }[] = [];
-      for (let j = 0; j < n; j++) {
-        if (i === j) continue;
-        const d = restWorld[i].distanceTo(restWorld[j]);
-        if (d <= maxEdge) cands.push({ j, d });
+    if (px) {
+      // The game's links: proxy edges (for edge collisions) and distance neighbours (for local rotations)
+      for (let k = 0; k * 2 + 1 < px.edges.length; k++) {
+        const ea = px.edges[k * 2], eb = px.edges[k * 2 + 1];
+        if (ea < n && eb < n) addEdge(ea, eb, distStiff);
       }
-      cands.sort((a, b) => a.d - b.d);
-      for (const c of cands.slice(0, 6)) {
-        adj[i].push(c.j);
-        addEdge(i, c.j, distStiff);
+      for (let v = 0; v < n; v++) {
+        const pack = px.distance.index[v] ?? 0;
+        const cnt = (pack >>> 20) & 0xfff, start = pack & 0xfffff;
+        for (let k = 0; k < cnt; k++) {
+          const j = px.distance.data[start + k];
+          if (j < n && j !== v && !adj[v].includes(j)) adj[v].push(j);
+        }
       }
-    }
-
-    // 2-hop bending edges (keep cloth panels smooth without folding sharp creases)
-    if (bendStiff > 0.02) {
+      this.sys.applyTopology(px, Int32Array.from({ length: n }, (_, i) => i));
+    } else {
+      // Structural edges from proximity (maxConnectionDistance or local kNN spacing)
       for (let i = 0; i < n; i++) {
-        for (const mid of adj[i]) {
-          for (const far of adj[mid]) {
-            if (far <= i) continue;
-            addEdge(i, far, bendStiff);
+        const cands: { j: number; d: number }[] = [];
+        for (let j = 0; j < n; j++) {
+          if (i === j) continue;
+          const d = restWorld[i].distanceTo(restWorld[j]);
+          if (d <= maxEdge) cands.push({ j, d });
+        }
+        cands.sort((a, b) => a.d - b.d);
+        for (const c of cands.slice(0, 6)) {
+          adj[i].push(c.j);
+          addEdge(i, c.j, distStiff);
+        }
+      }
+
+      // 2-hop bending edges (keep cloth panels smooth without folding sharp creases)
+      if (bendStiff > 0.02) {
+        for (let i = 0; i < n; i++) {
+          for (const mid of adj[i]) {
+            for (const far of adj[mid]) {
+              if (far <= i) continue;
+              addEdge(i, far, bendStiff, true);
+            }
           }
         }
       }
-    }
 
-    // BFS from Fixed (1) particles to compute depth [0, 1], parent, and tether root
-    const distHop = new Int32Array(n).fill(-1);
-    const queue: number[] = [];
-    for (let i = 0; i < n; i++) {
-      if (attrs[i] === 1) {
-        distHop[i] = 0;
-        this.sys.rootIdx[i] = i;
-        queue.push(i);
+      // BFS from Fixed (1) particles to compute depth [0, 1], parent, and tether root
+      const distHop = new Int32Array(n).fill(-1);
+      const queue: number[] = [];
+      for (let i = 0; i < n; i++) {
+        if (attrs[i] === 1) {
+          distHop[i] = 0;
+          this.sys.rootIdx[i] = i;
+          queue.push(i);
+        }
       }
-    }
-    let head = 0;
-    let maxHop = 1;
-    while (head < queue.length) {
-      const u = queue[head++];
-      for (const v of adj[u]) {
-        if (distHop[v] >= 0) continue;
-        distHop[v] = distHop[u] + 1;
-        if (distHop[v] > maxHop) maxHop = distHop[v];
-        this.sys.parentIdx[v] = u;
-        this.sys.rootIdx[v] = this.sys.rootIdx[u];
-        this.sys.restParentLen[v] = restWorld[v].distanceTo(restWorld[u]);
-        this.sys.restRootLen[v] = restWorld[v].distanceTo(restWorld[this.sys.rootIdx[v]]);
-        queue.push(v);
+      let head = 0;
+      let maxHop = 1;
+      while (head < queue.length) {
+        const u = queue[head++];
+        for (const v of adj[u]) {
+          if (distHop[v] >= 0) continue;
+          distHop[v] = distHop[u] + 1;
+          if (distHop[v] > maxHop) maxHop = distHop[v];
+          this.sys.parentIdx[v] = u;
+          this.sys.rootIdx[v] = this.sys.rootIdx[u];
+          queue.push(v);
+        }
       }
-    }
-    for (let i = 0; i < n; i++) {
-      this.sys.depth[i] = distHop[i] >= 0 ? distHop[i] / maxHop : 1;
+      for (let i = 0; i < n; i++) {
+        this.sys.depth[i] = distHop[i] >= 0 ? distHop[i] / maxHop : 1;
+      }
     }
 
     // Bind each control particle to the nearest rest vertex on controlSourceMesh for exact LBS animation
@@ -1472,6 +2303,11 @@ class MeshClothSim {
       animPos[o + 1] = m10 * lx + m11 * ly + m12 * lz + ty;
       animPos[o + 2] = m20 * lx + m21 * ly + m22 * lz + tz;
 
+      _mA.set(m00, m01, m02, 0, m10, m11, m12, 0, m20, m21, m22, 0, 0, 0, 0, 1);
+      _qA.setFromRotationMatrix(_mA);
+      const q4 = i * 4;
+      this.sys.animRot[q4] = _qA.x; this.sys.animRot[q4 + 1] = _qA.y; this.sys.animRot[q4 + 2] = _qA.z; this.sys.animRot[q4 + 3] = _qA.w;
+
       const nx = cb.restLocalNormal.x, ny = cb.restLocalNormal.y, nz = cb.restLocalNormal.z;
       const wnx = m00 * nx + m01 * ny + m02 * nz;
       const wny = m10 * nx + m11 * ny + m12 * nz;
@@ -1497,7 +2333,7 @@ class MeshClothSim {
    * Extract the Rotational Part of Deformations"). Fixed particles keep the identity.
    */
   private updateRotations(): void {
-    const { pos, animPos, invMass, count } = this.sys;
+    const { disp: pos, animPos, invMass, count } = this.sys;
     const { adj, rot } = this;
     if (this.rotMat.length !== count * 9) this.rotMat = new Float32Array(count * 9);
     const rm = this.rotMat;
@@ -1561,8 +2397,8 @@ class MeshClothSim {
    * Requires zero shader changes and updates forward, outline, and depth passes simultaneously.
    */
   applyToMeshes(): void {
-    const blend = Math.max(0, Math.min(1, this.sys.cfg.blendWeight));
-    const { pos, animPos } = this.sys;
+    const blend = this.sys.shownWeight;
+    const { disp: pos, animPos } = this.sys;
     this.updateRotations();
     const rm = this.rotMat;
 
@@ -1715,7 +2551,7 @@ export function createCostumeCloth(
       const roots = (cl.roots ?? []).map((r) => resolve(r));
       if (!roots.some((o) => o !== null)) continue;
       boneSims.push(new BoneClothSim(cl, hostNode, roots, clColliders));
-    } else if (cl.type === "mesh" && cl.selection && cl.selection.positions.length >= 3) {
+    } else if (cl.type === "mesh" && ((cl.proxy?.pos.length ?? 0) >= 9 || (cl.selection?.positions.length ?? 0) >= 3)) {
       const meshes: THREE.SkinnedMesh[] = [];
       for (const rp of cl.renderers ?? []) {
         const node = resolve(rp);
@@ -1727,6 +2563,9 @@ export function createCostumeCloth(
   }
 
   if (boneSims.length === 0 && meshSims.length === 0) return null;
+  // The pose the costume was built in is the cloth's initial pose
+  for (const b of boneSims) { b.captureAnim(); b.sys.setInitialPose(); }
+  for (const m of meshSims) { m.captureAnim(); m.sys.setInitialPose(); }
 
   let needsReset = true;
 
@@ -1758,31 +2597,18 @@ export function createCostumeCloth(
       for (const c of activeColliders) c.updateWorld();
       for (const b of boneSims) {
         b.captureAnim();
-        if (b.sys.checkTeleport(scale) || needsReset || b.sys.needsReset) b.sys.snapToAnim();
+        if (needsReset) b.sys.needsReset = true;
+        b.sys.checkTeleport(scale);
       }
       for (const m of meshSims) {
         m.captureAnim();
-        if (m.sys.checkTeleport(scale) || needsReset || m.sys.needsReset) {
-          m.sys.snapToAnim();
-          m.resetRotations();
-        }
+        if (needsReset) m.sys.needsReset = true;
+        if (m.sys.checkTeleport(scale)) m.resetRotations();
       }
-      if (needsReset) {
-        needsReset = false;
-      }
-
-      if (dt > 0) {
-        const clampedDt = Math.min(dt, MAX_SUBSTEPS * SUBSTEP_DT);
-        const steps = Math.max(1, Math.min(MAX_SUBSTEPS, Math.ceil(clampedDt / SUBSTEP_DT - 1e-4)));
-        const subDt = clampedDt / steps;
-        for (let s = 0; s < steps; s++) {
-          for (const b of boneSims) b.sys.stepSub(subDt, scale);
-          for (const m of meshSims) m.sys.stepSub(subDt, scale);
-          if (s === 0) for (const c of activeColliders) c.settlePrev();
-        }
-      } else {
-        for (const c of activeColliders) c.settlePrev();
-      }
+      needsReset = false;
+      for (const b of boneSims) b.sys.frame(dt, scale);
+      for (const m of meshSims) m.sys.frame(dt, scale);
+      for (const c of activeColliders) c.setStep(1, 1);
 
       // 2. Write solved state back to bones and skirt meshes
       for (const b of boneSims) b.applyToBones();

@@ -1089,24 +1089,59 @@ work, and the traps:
 ## Costume cloth (`export_live_cloth.py`, `src/live/cloth.ts`)
 
 Hair, ribbons and skirts move with each costume's own secondary physics: UTJ SpringBone for 203 costumes, MagicaCloth 2
-for 264 (`live/cloth/<costume>_cloth.json`, docs/asset-server.md). The MagicaCloth side is our own position-based solver
-fed the serialized parameters; what the game data settles:
+for 264 (`live/cloth/<costume>_cloth.json`, docs/asset-server.md). The MagicaCloth side is our own solver, written to
+MagicaCloth's structure and parameter meanings (read from the MagicaCloth2 2.18.5 package in BundleProbe; none of its code
+is copied: it's a paid asset and this repo is public) and checked against Unity running the game's own cloth.
+- **Structure** (`PbdParticleSystem.frame` / `step`): per frame, the share of the body's motion the cloth shouldn't feel is
+  taken out (1 − world inertia, more past the move / rotation speed limits; `movementInertiaSmoothing`, 0.5 on every
+  costume, means only the body's smoothed velocity is felt, which delays and softens the first swing). Then fixed 90 Hz
+  steps (at most 3 a frame) interpolate the animated pose and the cloth's center (its fixed particles, turned like them),
+  carry particles with the center by local / depth inertia, damp, add gravity and solve once each, in order: tether,
+  distance, angle (restoration and limit, three passes down the chains), triangle bending, collision, distance, motion.
+  Velocity comes from the constrained move; what's shown is the last step extrapolated to the frame time. The pose the
+  costume was built in (before any motion) is the cloth's initial pose, which its center turns from and
+  `gravityFalloff` compares against, as MagicaCloth takes the pose it built the cloth in; a frame with no time
+  (`update(0)` after a small step back) carries the cloth rigidly with its center. After a reset, both the velocity
+  and the share of the simulation shown ramp in over `stabilizationTime` (0.1 s), the velocity weighted twice per step
+  as in MagicaCloth.
+- **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
+  (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
+  and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half
+  stiffness; collider pushes add no velocity. Before these, damping was 5× too strong and the cloth hung dead after a move.
+- **The game's topology** (`proxy` in each cloth's JSON): `scripts/unity_cloth_export/ClothTopologyProbe.cs` dumps what
+  MagicaCloth builds from the prebuilt data: proxy vertices, fixed / simulated, parents, depths (path length to the
+  nearest fixed ancestor over the cloth's longest), roots, base lines, distance links and triangle-bending pairs.
+  It takes many costumes per Unity process (bundles stay loaded between them; all 264 in three parallel runs), and
+  `export_live_cloth.py --topology-dir` merges the dumps in. Three cloths get no proxy (MagicaCloth never builds them:
+  a hairpin on `1001102113`, two fringe pieces on `2024102311`) and keep the `connectionMode` path below.
+  MeshCloth simulates the proxy vertices (Izumi's `3001105101` skirt: 121, not the 213 painted selection points);
+  BoneCloth matches them to bones by rest position (all within 2 mm; a skirt's `RC_*` root and the `SP_*_01` on top of
+  it land on one particle, which their fixed one pins). Bending rests are negated: our space is Unity's
+  with x negated, which flips every cross product, as MagicaCloth's negative-scale sign does.
+- **Bones are written like MagicaCloth's** post-simulation line update: a simulated child takes its parent's rotation
+  turned onto where it is, each bone turns towards its children by `rotationalInterpolation` (`rootRotation` at a fixed
+  root), and simulated bones also get their position, so they sit on their particles. Fixed bones get only their
+  rotation, as MagicaCloth writes fixed transforms' world rotation.
 - **`connectionMode` is `RenderSetupData.BoneConnectionMode`** (5.1.0 dump.cs): 0 Line, 1 AutomaticMesh, 2
-  SequentialLoopMesh, 3 SequentialNonLoopMesh. Mesh modes join neighbouring root chains depth by depth into a sheet;
-  AutomaticMesh orders the roots nearest-first and closes the ring when the last root is as close to the first as the
-  rest are to each other (Ceras's 10-chain `3024105201` skirt). Modes 1 and 3 were swapped until 2026-12-14, which left
-  that skirt open at the front and 147 mode-3 sheets (hair, drapes) linked to their nearest chains instead of in order.
+  SequentialLoopMesh, 3 SequentialNonLoopMesh (used where a cloth has no proxy block). AutomaticMesh orders the roots
+  nearest-first and closes the ring when the last root is as close to the first as the rest are to each other.
 - **No costume uses self or mutual collision**: `selfCollisionConstraint.selfMode` and `syncMode` are 0 on all 2,168
-  MagicaCloth components (dumped with BundleProbe and the real MagicaCloth2 package). Layers stay apart in the game
-  through their shape, not by colliding, so a sleeve with no colliders (Ceras's cuffs) can dip into her skirt there too.
-- **MeshCloth skirts drive 5–20 render vertices per particle** (140–180 particles for 800–2,900 vertices). Each
-  vertex follows the particles within 1.6× its 4th-nearest distance, weighted `(1 - (d/R)²)³` and carried by each
-  particle's rotation (shape matching over its neighbours). The first port took the 3 nearest particles' displacement
-  alone, and where that set changed between neighbouring vertices the skirt creased in vertical lines (竜胆祭 Dream
-  Believers, 60:05) and tore in kicks; the archive shows smooth A-line panels.
-- **A collider contact is resolved on the side the particle came from** (its previous position against the collider's
-  previous pose), so a fast kick lifts the skirt front over the thigh as in the broadcast (撫子祭 30:59) rather than
-  pushing particles that crossed the leg's axis out the back.
-- `scripts/cloth_check.ts` replays the Unity PlayMode captures in `/tmp/cloth/oracle/` (`oracle`) and runs a NaN /
-  teleport smoke test (`smoke`). Against those captures the solver is still ~3–5 cm RMS off, more than the oracle's own
-  motion, so its stiffness mapping is not yet the game's.
+  MagicaCloth components. Layers stay apart in the game through their shape, not by colliding, so a sleeve with no
+  colliders (Ceras's cuffs) can dip into her skirt there too.
+- **MeshCloth skirts drive several render vertices per particle**. Each vertex follows the particles within 1.6× its
+  4th-nearest distance, weighted `(1 - (d/R)²)³` and carried by each particle's rotation (shape matching over its
+  neighbours); a nearest-3 set creased the skirt in vertical lines where it switched (竜胆祭 Dream Believers, 60:05).
+- **A collider contact is resolved on the side the particle came from** (its step-start position against the collider's
+  previous step pose; colliders are interpolated across the steps like the base pose, and their previous pose moves with
+  each cloth's world-inertia shift, as MagicaCloth's ColliderManager does per team), so a kick lifts the skirt over
+  the thigh as in the broadcast (撫子祭 30:59) instead of pushing particles that crossed the leg's axis out the back.
+- **Oracle**: `scripts/unity_cloth_export/ClothOracleProbe.cs` records the game's cloth in Unity under a scripted motion
+  (rest, hip sway + head yaw + leg kick, hip turn, settle). MagicaCloth writes bones before its `OnPostSimulation` event
+  and restores them at the next EarlyUpdate, so a LateUpdate reader sees the plain animated pose (the first oracle did,
+  for every bone). Run one costume per Unity process: MagicaCloth doesn't come back after
+  `AssetBundle.UnloadAllAssetBundles`. `scripts/cloth_check.ts oracle <costume> <capture> [--no-sim]` reports the RMS
+  error per phase (`CLOTH_DIR` points it at unuploaded cloth JSONs). On the seven captured costumes (2026-12-14) bones are
+  1.6–2.3 cm and MeshCloth skirt vertices 1.3–2.2 cm RMS off Unity, against 3.3–5.7 / 4.6–8.5 for the first port and
+  2.5–5 for no simulation at all. Not ported yet: the normal axis (backstop uses the skinned normal, or a radial one for
+  bones; under 0.1 cm here), wind, springs, local speed limits (unused by these costumes), and MagicaCloth's proxy-to-render
+  mapping (our kernel above).
