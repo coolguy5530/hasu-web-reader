@@ -311,11 +311,27 @@ The With×MEETS streams (archive list `live_type` 2, 369 of them) were broadcast
 so their recordings decode the same way: 84 ALST (2025-05-29 to 2026-03-28, every stream from then
 on) and 61 MRS (2023-11 to 2025-05); the other 224 have only their video. ALST recordings are 50 to
 190 MB, a live folder about 100 MB (`live/wm-<yyyymmdd>[-n]/`, the recording folder's JST date).
-`scripts/withmeets_batch.py <archive names | --all>` mirrors nothing itself (fetch with
+`scripts/withmeets_batch.py <archive names | --all [--mrs]>` mirrors no recording itself (fetch with
 `.inspect-tmp/tools/fetch_alst.py`, giving it an archive list filtered to With×MEETS: a few names
-repeat across the list) and, per stream, remuxes `audio.m4a` from the bucket's HLS audio, measures
-the video offset, runs `alst_export.py` (full, `--faces`, `--subbones`) and exports the rooms, props
-and costumes they use.
+repeat across the list; MRS ones with `fetch_mrs.py`, run with `/usr/bin/python3` and without `-I`, which
+drops the tools folder from the import path) and, per stream, remuxes `audio.m4a` from the HLS audio in
+the community MEGA dump (`archive/hls/<dir>/mux-a-*.m4s`, `.inspect-tmp/tools/mega/mega_folder.py`; the
+bucket's copy came from there, and reading it from the bucket costs egress), measures the video offset,
+exports the stream and then the rooms, props and costumes it uses. Since 2026-12-14 it takes the MRS
+streams too (below).
+- **MRS With×MEETS (2023-11 to 2025-05-19, 61 streams: 8 `case` and 30 `yyflll` community captures,
+  23 under the official path).** The recordings carry the same room objects as ALST's, in MRS encoding
+  (`mrs_export.py`, tags `0x8d` string, `0x71` Vector3, `0x73` Quaternion): `Prefabs/Camera/FixedCamera`
+  spawn params `[name, position, euler, bool, fov, Index]` (index.json `cameras`),
+  `Prefabs/ScenePropManipulator` `[propId]` (props.json; no position updates, so the prefab pose),
+  `FootShadowManipulator` `[characterId]` with `ReceiveVisible` changes (`footShadow`), and two scene-level
+  RPCs whose latest value is also buffered at the start of every segment: `SyncDynamicCamera` (byte[18]:
+  u8 camera type, i32 id; the switcher, camera.json `switch`, e.g. 2024-12-14 cuts from fixed camera 9 to the
+  AFTER's camera 10) and `SyncCoverImage` (the still's name, `covers`). The `Cameraman`'s ReceivePacket
+  (position, rotation, fov at 30 Hz) isn't exported. Motion is 30 fps (the concerts' 15). The video offset
+  comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline = −539.56 s, against
+  `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks each export and
+  the batch re-exports once with the measured lag added past 0.08 s. 14 of the 61 are upright (`--portrait`).
 - **The archive video starts about 540 s into the recording.** The recording starts when the room
   opens (the archive list's `live_start_time`); the video when the stream went on air, the details'
   `unixtime_live_rec_started` (whole seconds; 535 to 540 s later for every With×MEETS, about 0 for the
