@@ -6,7 +6,10 @@ Every catalogued live costume uses one of two physics systems in its prefab bund
   - UTJ SpringBone (com.unity.animations.springbone, 203 costumes): extracted directly with UnityPy.
   - MagicaCloth 2 (MagicaClothV2, 264 costumes): extracted via Unity 2022.3.62f2 batchmode using
     scripts/unity_cloth_export/ClothExport.cs on BundleProbe (which has MagicaCloth 2 imported),
-    then converted to glTF coordinates and compact JSON here.
+    then converted to glTF coordinates and compact JSON here. Each MagicaCloth cloth also gets the
+    game's own proxy topology (`proxy`: vertices, parents, depths, distance links, bending pairs) from
+    scripts/unity_cloth_export/ClothTopologyProbe.cs, a play-mode probe run once per costume (one Unity
+    process each; MagicaCloth doesn't survive AssetBundle.UnloadAllAssetBundles), read from --topology-dir.
 
 Coordinate convention (Unity left-handed -> glTF right-handed, matching export_live_costume.py):
   - Vectors (center, gravityDirection, springForce, gravity, selection positions): (-x, y, z)
@@ -18,7 +21,8 @@ Coordinate convention (Unity left-handed -> glTF right-handed, matching export_l
 
 Usage:
   uv run python -I scripts/export_live_cloth.py [--out public/assets/live/cloth] \
-      [--ids 3d_costume_1001103101 ...] [--check] [--skip-unity] [--raw-dir /tmp/cloth/out/cloth-raw]
+      [--ids 3d_costume_1001103101 ...] [--check] [--skip-unity] [--raw-dir /tmp/cloth/out/cloth-raw] \
+      [--topology-dir /tmp/cloth/topology]
 """
 from __future__ import annotations
 
@@ -344,6 +348,9 @@ def convert_magica2_raw(raw: dict[str, Any]) -> dict[str, Any]:
             "gravity": _r(cl.get("gravity", 5.0)),
             "gravityDirection": _vec_gltf(cl.get("gravityDirection", [0, -1, 0])),
             "gravityFalloff": _r(cl.get("gravityFalloff", 0.0)),
+            # ClothNormalAxis (0 Right, 1 Up, 2 Forward, 3-5 inverse) and the velocity ramp after a reset
+            "normalAxis": int(cl.get("normalAxis", 1)),
+            "stabilizationTime": _r(cl.get("stabilizationTime", 0.1)),
             "damping": cl["damping"],
             "radius": cl["radius"],
             "inertia": cl["inertia"],
@@ -382,6 +389,85 @@ def convert_magica2_raw(raw: dict[str, Any]) -> dict[str, Any]:
         "colliders": colliders,
         "cloths": cloths,
     }
+
+
+# ---- MagicaCloth 2 topology (from ClothTopologyProbe.cs) -----------------------------------------
+
+def _mat4(cols: list[float]) -> list[list[float]]:
+    """Column-major 16 floats -> row-major 4x4."""
+    return [[cols[c * 4 + r] for c in range(4)] for r in range(4)]
+
+
+def _mat_mul(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
+    return [[sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+
+
+def _mat_inv_affine(m: list[list[float]]) -> list[list[float]]:
+    """Inverse of an affine 4x4 (rotation/scale + translation)."""
+    a = [row[:3] for row in m[:3]]
+    det = (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+           + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    inv = [[0.0] * 3 for _ in range(3)]
+    for r in range(3):
+        for c in range(3):
+            minor = [[a[i][j] for j in range(3) if j != r] for i in range(3) if i != c]
+            inv[r][c] = ((-1) ** (r + c)) * (minor[0][0] * minor[1][1] - minor[0][1] * minor[1][0]) / det
+    t = [m[0][3], m[1][3], m[2][3]]
+    out = [[inv[r][0], inv[r][1], inv[r][2], -sum(inv[r][k] * t[k] for k in range(3))] for r in range(3)]
+    return out + [[0.0, 0.0, 0.0, 1.0]]
+
+
+def proxy_block(tc: dict[str, Any]) -> dict[str, Any]:
+    """The game's proxy mesh and constraint data for one cloth, positions in the component's local glTF space."""
+    to_comp = _mat_mul(_mat_inv_affine(_mat4(tc["componentLocalToWorld"])), _mat4(tc["initLocalToWorld"]))
+    lp = tc["localPositions"]
+    pos: list[float] = []
+    for i in range(0, len(lp), 3):
+        v = [lp[i], lp[i + 1], lp[i + 2], 1.0]
+        w = [sum(to_comp[r][k] * v[k] for k in range(4)) for r in range(3)]
+        pos += [_r(-w[0], 5), _r(w[1], 5), _r(w[2], 5)]  # Unity -> glTF: negate x
+    pairs: list[int] = []
+    for pk in tc["bending"]["pairs"]:
+        pk = int(pk)
+        pairs += [(pk >> 48) & 0xFFFF, (pk >> 32) & 0xFFFF, (pk >> 16) & 0xFFFF, pk & 0xFFFF]
+    return {
+        "pos": pos,
+        "attr": [int(a) for a in tc["attributes"]],
+        "parent": [int(x) for x in tc["vertexParentIndices"]],
+        "depth": [_r(x, 4) for x in tc["vertexDepths"]],
+        "root": [int(x) for x in tc["vertexRootIndices"]],
+        "tri": [int(x) for x in tc["triangles"]],
+        "edges": [int(x) for x in tc["edges"]],
+        "baseLine": {
+            "start": [int(x) for x in tc["baseLineStartDataIndices"]],
+            "count": [int(x) for x in tc["baseLineDataCounts"]],
+            "data": [int(x) for x in tc["baseLineData"]],
+        },
+        # Per vertex (count << 20 | start) into data/dist; dist < 0 = horizontal link, 0 = same point
+        "distance": {
+            "index": [int(x) for x in tc["distance"]["index"]],
+            "data": [int(x) for x in tc["distance"]["data"]],
+            "dist": [_r(x, 5) for x in tc["distance"]["dist"]],
+        },
+        # Four vertices per pair (triangles 0-2-3 and 1-3-2 hinged on 2-3); sign 100 = volume
+        "bending": {
+            "pairs": pairs,
+            "rest": [_r(x, 5) for x in tc["bending"]["rest"]],
+            "sign": [int(x) for x in tc["bending"]["sign"]],
+        },
+    }
+
+
+def merge_topology(doc: dict[str, Any], topo: dict[str, Any]) -> int:
+    """Attach each cloth's proxy block (matched by path); returns how many were attached."""
+    by_path = {c["path"]: c for c in topo.get("cloths", [])}
+    n = 0
+    for cl in doc.get("cloths", []):
+        tc = by_path.get(cl["path"])
+        if tc and tc["localPositions"]:
+            cl["proxy"] = proxy_block(tc)
+            n += 1
+    return n
 
 
 # ---- GLB path verification (--check) -------------------------------------------------------------
@@ -456,6 +542,8 @@ def main() -> None:
     ap.add_argument("--bundle-probe", type=Path, default=Path("/tmp/cloth/BundleProbe"))
     ap.add_argument("--raw-dir", type=Path, default=Path("/tmp/cloth/out/cloth-raw"))
     ap.add_argument("--ids", nargs="*", help="Explicit costume IDs (default: all exported in catalog)")
+    ap.add_argument("--topology-dir", type=Path, default=Path("/tmp/cloth/topology"),
+                    help="ClothTopologyProbe dumps (<costume>_topology.json) merged in as each cloth's proxy block")
     ap.add_argument("--skip-unity", action="store_true", help="Reuse existing --raw-dir instead of invoking Unity")
     ap.add_argument("--force-unity", action="store_true", help="Re-dump MagicaCloth raw JSONs even if cached")
     ap.add_argument("--check", action="store_true", help="Verify every path against local costume GLBs")
@@ -535,6 +623,11 @@ def main() -> None:
             print(f"[warn] missing raw MagicaCloth export: {raw_p}")
             continue
         doc = convert_magica2_raw(json.loads(raw_p.read_text(encoding="utf-8")))
+        topo_p = args.topology_dir / f"{cid}_topology.json"
+        if topo_p.exists():
+            merge_topology(doc, json.loads(topo_p.read_text(encoding="utf-8")))
+        else:
+            print(f"  [warn] {cid}: no topology dump in {args.topology_dir}")
         (args.out / f"{cid}_cloth.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         mc_written += 1
     print(f"  magica2: {mc_written}/{len(mc_ids)} written")

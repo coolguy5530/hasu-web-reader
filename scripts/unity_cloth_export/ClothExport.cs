@@ -262,7 +262,13 @@ public static class ClothExport
         sb.Append(",\"teleportMode\":").Append(IntProp(ic, "teleportMode", 0));
         sb.Append(",\"teleportDistance\":").Append(F(FloatProp(ic, "teleportDistance", 0.5f)));
         sb.Append(",\"teleportRotation\":").Append(F(FloatProp(ic, "teleportRotation", 90f)));
+        sb.Append(",\"smoothing\":").Append(F(FloatProp(ic, "movementInertiaSmoothing", 0f)));
+        sb.Append(",\"localMoveLimit\":"); WriteCheckSlider(sb, ic?.FindPropertyRelative("localMovementSpeedLimit"));
+        sb.Append(",\"localRotLimit\":"); WriteCheckSlider(sb, ic?.FindPropertyRelative("localRotationSpeedLimit"));
+        sb.Append(",\"anchorInertia\":").Append(F(FloatProp(ic, "anchorInertia", 0f)));
         sb.Append('}');
+        sb.Append(",\"normalAxis\":").Append(IntProp(sd, "normalAxis", 1));
+        sb.Append(",\"stabilizationTime\":").Append(F(FloatProp(sd, "stablizationTimeAfterReset", 0.1f)));
 
         // Distance, tether, bending
         var dc = sd.FindPropertyRelative("distanceConstraint");
