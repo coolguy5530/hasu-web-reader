@@ -58,7 +58,7 @@ import alst_decode as A  # noqa: E402
 
 CHUNK_VERSION = 1
 # index.json keys this script writes only when they apply (a re-export without them drops them)
-CONDITIONAL_KEYS = {"gaps", "camera", "props", "cameras", "videoOffset", "timelineShift", "covers"}
+CONDITIONAL_KEYS = {"gaps", "camera", "props", "cameras", "videoOffset", "timelineShift", "covers", "audienceReactions"}
 
 
 def carry_timeline_notes(prev: list[dict], timelines: list[dict], skip: tuple[str, ...] = ("start", "timeline")) -> None:
@@ -433,6 +433,34 @@ def track_covers(items: dict, kind: int, tid, fields: dict, t: float) -> None:
                 cv["changes"].append([round(t, 3), name])
 
 
+def track_reactions(items: dict, kind: int, tid, fields: dict, t: float) -> None:
+    """Prefabs/AudienceReaction/AudienceReactionReceiver (5.1.0 dump.cs): SyncProperty 0, a 16-byte MemoryPack
+    AudienceReactionCommand (u8 PatternId, 7 bytes padding, double SentTime on the packet clock). The operator's
+    crowd reactions: each one interrupts the timeline's AudienceAnimationTrack (src/live/audience.ts). The receiver
+    is respawned with its last command every segment, so commands are told apart by SentTime.
+    items["reactions"]: {"ids": {object ids}, "sent": {SentTime: [t, pattern]}} (t: first arrival)."""
+    rc = items.setdefault("reactions", {"ids": set(), "sent": {}})
+    if kind == 128 and A.spawn_name(fields.get(10, [b""])[0]) == "Prefabs/AudienceReaction/AudienceReactionReceiver":
+        rc["ids"].add(tid)
+    elif kind == 129 and tid in rc["ids"]:
+        for method, blob in zip(fields.get(9) or [0] * len(fields.get(10, [])), fields.get(10, [])):
+            if method == 0 and len(blob) >= 16:
+                (sent,) = struct.unpack_from("<d", blob, 8)
+                rc["sent"].setdefault(sent, [round(t, 3), blob[0]])
+
+
+def reaction_list(items: dict | None, shift: float) -> list:
+    """[[t, pattern]]: the crowd reactions at their SentTime, on the timelines' clock (the client plays them with the
+    timelines). SentTime goes onto the video clock by the median arrival delay: a command first seen in a respawn
+    (one sent before the recording, or before a gap) keeps the time it was sent, which ends its interrupt at once
+    in the game (AudienceAnimationInterpreter ends one 2 s after SentTime)."""
+    sent = (items or {}).get("reactions", {}).get("sent", {})
+    if not sent:
+        return []
+    delay = statistics.median(t - s for s, (t, _p) in sent.items())
+    return [[round(s + delay - shift, 3), p] for s, (_t, p) in sorted(sent.items()) if s + delay - shift >= 0]
+
+
 def cover_changes(items: dict | None) -> list:
     rows = (items or {}).get("covers", {}).get("changes", [])
     before = [r for r in rows if r[0] <= 0]
@@ -503,6 +531,7 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
                     track_cameras(items, kind, tid, fields, vid_s)
                     track_foot_shadow(items, kind, tid, fields, vid_s)
                     track_covers(items, kind, tid, fields, vid_s)
+                    track_reactions(items, kind, tid, fields, vid_s)
                 if kind == 128:
                     name = A.spawn_name(fields.get(10, [b""])[0])
                     extra = fields.get(11, [b""])[0]
@@ -759,11 +788,12 @@ def main() -> None:
         if ix_path.exists():  # the viewer reads props.json / camera.json only when the index says they exist
             ix = json.loads(ix_path.read_text())
             n_props = len(items.get("props", {}).get("all", []))
-            for k in ("props", "camera", "cameras", "covers"):
+            for k in ("props", "camera", "cameras", "covers", "audienceReactions"):
                 ix.pop(k, None)
             ix.update({**({"props": n_props} if n_props else {}), **({"camera": True} if camera else {}),
                        **({"cameras": items["cameras"]} if items.get("cameras") else {}),
-                       **({"covers": c} if (c := cover_changes(items)) else {})})
+                       **({"covers": c} if (c := cover_changes(items)) else {}),
+                       **({"audienceReactions": r} if (r := reaction_list(items, shift)) else {})})
             shadow = items.get("shadow", {}).get("changes", {})
             for m in ix.get("members", []):
                 m.pop("footShadow", None)
@@ -917,6 +947,8 @@ def main() -> None:
         **({"cameras": items["cameras"]} if items and items.get("cameras") else {}),
         # the full-screen stills (CoverImageReceiver): [[t, image name or ""]], from the video's start
         **({"covers": covers} if (covers := cover_changes(items)) else {}),
+        # the operator's crowd reactions (AudienceReactionReceiver): [[t, pattern id]], on the timelines' clock
+        **({"audienceReactions": r} if (r := reaction_list(items, shift)) else {}),
         # camera.json is written (the broadcast's camera switching)
         **({"camera": True} if items and items.get("cam", {}).get("switch") else {}),
         # props.json is written (room props; the viewer fetches it only then)

@@ -49,6 +49,7 @@ import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
+import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
 import { AvatarGobos } from "./avatarGobos";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -530,6 +531,11 @@ export class LiveStage {
   private effects: TimelineEffects | null = null;
   /** The venue scene's own particles (live/stage-fx/<stage>.json: motes, clouds, snow), once loaded. */
   private venueFx: VenueEffects | null = null;
+  /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
+  private crowdModel: Audience | null = null;
+  private crowdTracks: AudienceTimeline | null = null;
+  /** Draw the crowd where the venue has one (the quality menu's choice). */
+  crowd = true;
   /** The timelines' light patterns on the members (avatarGobos.ts), with the effects. */
   private gobos: AvatarGobos | null = null;
   /** Optional Photo Studio lighting override (direction in glTF space + RGB tint). */
@@ -717,6 +723,7 @@ export class LiveStage {
     this.timed?.dispose();
     this.effects?.dispose();
     this.venueFx?.dispose();
+    this.crowdModel?.dispose();
     this.gobos?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1915,6 +1922,7 @@ export class LiveStage {
           void this.loadTimed(id);
           void this.loadEffects();
           void this.loadVenueEffects(id);
+          void this.loadAudience(id);
         })
         .catch((e) => {
           console.warn(`[live] stage ${id}:`, e);
@@ -2267,6 +2275,29 @@ export class LiveStage {
     this.effects = new TimelineEffects(data, this.index.timelines, this.liveBase, () => this.invalidate());
     this.scene.add(this.effects.group);
     this.gobos = new AvatarGobos();
+    this.invalidate();
+  }
+
+  /**
+   * The venue's crowd (export_live_audience.py: live/crowd/<id>_audience.json + .glb; audience.ts) and the live's
+   * audience tracks (audience.json). Absent for venues without one (the rooms) and lives exported before it.
+   */
+  private async loadAudience(id: string) {
+    const base = `${this.assetBase}/crowd`;
+    const data: AudienceStageJson | null = await fetch(`${base}/${id}_audience.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const [gltf, tracks] = await Promise.all([
+      this.loader.loadAsync(`${base}/${id}_audience.glb`).catch((e) => (console.warn(`[live] audience ${id}:`, e), null)),
+      this.index.timelines?.length
+        ? fetch(`${this.liveBase}/audience.json`).then((r) => (r.ok ? (r.json() as Promise<AudienceJson>) : null)).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    if (!gltf || this.disposed) return;
+    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate());
+    if (tracks) this.crowdTracks = new AudienceTimeline(tracks, this.index.timelines, this.liveBase, () => this.invalidate(), this.index.audienceReactions);
+    this.scene.add(this.crowdModel.group);
     this.invalidate();
   }
 
@@ -2966,6 +2997,15 @@ export class LiveStage {
     else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
     else this.controls.update();
     this.applyPhotoGazeOverride();
+    if (this.crowdModel) {
+      const show = !!this.venue?.visible && this.crowd && !this.plain;
+      this.crowdModel.group.visible = show;
+      if (show) {
+        // the crowd's pose follows the show's clock (still while paused, the same after a seek), and its LODs
+        // this frame's camera
+        this.crowdModel.update(t, this.camera, this.crowdTracks?.at(t) ?? { body: null, penlight: null, animation: null });
+      }
+    }
     this.render();
   }
 

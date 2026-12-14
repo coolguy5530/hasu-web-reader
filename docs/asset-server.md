@@ -113,6 +113,9 @@ live/
       <timeline>.json and their .png textures,
       export_live_effects.py; fes-20260330, fes-20251031, fes-20251228, fes-20250629)
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
+    audience.json + audience/<timeline>.json (the timelines' crowd tracks: body colour, penlight colours,
+      animation triggers; export_live_audience.py --live): the lives with timeline bundles (fes-20241028-2,
+      fes-20250629, fes-20251031, fes-20251228, fes-20260330)
     With×MEETS only: props.json (room props, screen pictures)
     With×MEETS only: subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named
       by index.json subs)
@@ -135,6 +138,10 @@ live/
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;
                            export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13). Their own
                            folder, so uploading them doesn't re-version stage/'s GLBs
+  crowd/3d_stage_NN_audience.glb + .json + _*.png   the venue's crowd (export_live_audience.py): the base
+                           characters' rigs, LOD meshes and clips, the seats per area, the penlight meshes and
+                           materials, the body atlas; the 8 concert venues (26, 30, 33, 35–39). Their own folder,
+                           so uploading them doesn't re-version stage/'s GLBs
   ui/<sprite>.png          the game's live-screen UI sprites the viewer reuses (the camera menu's ic_dynamic,
                            ic_arena, ic_sky, ic_focus, ic_view, ic_close, ic_not_allowed, sellect), from the APK's built-in
                            data (data.unity3d resources.assets); 8 files, ~6 KB

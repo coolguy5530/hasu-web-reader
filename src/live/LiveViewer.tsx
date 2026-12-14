@@ -1068,6 +1068,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.faces = faces;
     stage.subBones = secondary;
     stage.cloth = secondary;
+    // the crowd (audience.ts) comes with the stage show: on wherever the moving lights are (Game, Balanced)
+    stage.crowd = lights !== "off";
     stage.cullMembers = cull;
     stage.setResolution(resolution);
     // frame timings and hints describe the settings they were measured with
