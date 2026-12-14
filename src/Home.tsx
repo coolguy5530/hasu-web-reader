@@ -32,6 +32,8 @@ const PJSK_CAST = [
 ].join(",");
 /** When the entrance last played (localStorage, ms): at most once a day. */
 const INTRO_KEY = "home:intro-at";
+/** The footer's links (credits, source code). */
+const FOOTER_LINK = "font-medium text-slate-300 underline decoration-slate-600 underline-offset-2 hover:text-white";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
 
 /**
@@ -224,8 +226,13 @@ export default function Home() {
           <p className="flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
-            <a href={`${BASE}?credits=1`} className="font-medium text-slate-300 underline decoration-slate-600 underline-offset-2 hover:text-white">
+            <a href={`${BASE}?credits=1`} className={FOOTER_LINK}>
               Credits and the projects behind this site
+            </a>
+            {/* non-breaking before the dot, so a wrapped line never starts with it */}
+            {"\u00a0· "}
+            <a href="https://github.com/coolguy5530/hasu-web-reader" target="_blank" rel="noreferrer" className={FOOTER_LINK}>
+              Source code on GitHub
             </a>
           </p>
           {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens the
