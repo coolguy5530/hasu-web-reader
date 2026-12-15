@@ -1039,7 +1039,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (char.name === speaker && lip.level > VOICE_AUDIBLE_LEVEL) char.emotion.voiceActive();
         char.emotion.update(dt);
         char.flush.update(dt);
-        char.swap?.update(dt);
+        char.swap?.update(dt, now);
       }
 
       if (!skipRenderRef.current) renderer.render(scene, camera);

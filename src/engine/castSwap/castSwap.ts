@@ -34,8 +34,9 @@ export interface CastSwap {
   /** The stand-in itself (the live viewer matches its visibility to the hidden member's). */
   model: THREE.Object3D;
   /** Copy pose and face from the hidden Hasu character (after its motion, look-at and emotion),
-   * then step the spring bones by `dt` seconds. */
-  update(dt: number): void;
+   * then step the spring bones by `dt` seconds. `timeSec` is the stage clock, for the shaders' time (wall clock if
+   * not given). */
+  update(dt: number, timeSec?: number): void;
   detach(): void;
 }
 
@@ -347,7 +348,7 @@ export async function attachCastSwap(opts: {
   return {
     modelId: opts.entry.id,
     model,
-    update(dt) {
+    update(dt, timeSec) {
       retarget.update();
       if (opts.posedInWorld) {
         // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
@@ -359,7 +360,7 @@ export async function attachCastSwap(opts: {
       face?.();
       springs?.update(dt);
       if (head) updatePjskShaderState(shaderState, head, hairOffset);
-      setPjskShaderTime(performance.now() / 1000);
+      setPjskShaderTime(timeSec ?? performance.now() / 1000);
     },
     detach() {
       if (detached) return;
