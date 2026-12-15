@@ -1556,22 +1556,25 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
         // The cloth takes the pose it's built in as its initial pose, so it's built on the shared scene on its
         // first load, before any motion (and after prepareGameCostume's outline twins, which then share the
-        // skirt's deformed geometry). If the file was late or failed then, a later load builds it from the
-        // pose the scene was left in.
-        if (modelScene.userData.__toonReady && modelScene.userData.__cloth === undefined) {
+        // skirt's deformed geometry). A file that comes later is put on when it arrives (below), and one that
+        // failed by a later load; both start from the pose she's in then.
+        const needsCloth = () => Boolean(modelScene.userData.__toonReady) && modelScene.userData.__cloth === undefined;
+        const buildCloth = (json: CostumeClothJson): CostumeCloth | null => {
+          try {
+            tagGltfOrigNames(gltf);
+            modelScene.userData.__cloth = createCostumeCloth(modelScene, json);
+          } catch (e) {
+            console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
+            modelScene.userData.__cloth = null;
+          }
+          return modelScene.userData.__cloth;
+        };
+        if (needsCloth()) {
           const json = await Promise.race([
             clothJson,
             new Promise<null>((resolve) => setTimeout(() => resolve(null), CLOTH_WAIT_MS)),
           ]);
-          if (json && modelScene.userData.__cloth === undefined) {
-            try {
-              tagGltfOrigNames(gltf);
-              modelScene.userData.__cloth = createCostumeCloth(modelScene, json);
-            } catch (e) {
-              console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
-              modelScene.userData.__cloth = null;
-            }
-          }
+          if (json && needsCloth()) buildCloth(json);
         }
         const cloth: CostumeCloth | null = modelScene.userData.__cloth ?? null;
 
@@ -1614,6 +1617,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           syncSeq: 0,
         };
         charactersRef.current.set(cState.name, loaded);
+        if (!cloth && needsCloth()) {
+          const late = loaded;
+          void clothJson.then((json) => {
+            if (!json || !needsCloth() || charactersRef.current.get(cState.name) !== late) return;
+            late.cloth = buildCloth(json);
+            late.clothReset = true;
+          });
+        }
       } catch (err) {
         console.warn(`[StageCanvas] Character load failed for ${cState.name}:`, err);
         return;
