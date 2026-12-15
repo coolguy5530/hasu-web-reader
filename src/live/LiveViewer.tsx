@@ -201,10 +201,12 @@ function loadDetail(choreo: boolean): Detail | null {
   try {
     const saved = JSON.parse(localStorage.getItem(detailKey(choreo)) ?? "null");
     if (!saved || typeof saved !== "object") return null;
-    // keys added later (or values no menu offers) take Game's
-    const d = QUALITY.game.detail;
-    const ok = (k: keyof Detail) => typeof saved[k] === typeof d[k] && (DETAIL_CHOICES[k]?.includes(saved[k]) ?? true);
-    return Object.fromEntries(DETAIL_KEYS.map((k) => [k, ok(k) ? saved[k] : d[k]])) as Detail;
+    // keys added later (or values no menu offers) take the preset's whose other values the saved ones match (a Light
+    // saved before Crowd existed stays Light), else Game's
+    const ok = (k: keyof Detail) => typeof saved[k] === typeof QUALITY.game.detail[k] && (DETAIL_CHOICES[k]?.includes(saved[k]) ?? true);
+    const kept = DETAIL_KEYS.filter(ok);
+    const d = (Object.values(QUALITY).find((q) => kept.every((k) => q.detail[k] === saved[k])) ?? QUALITY.game).detail;
+    return Object.fromEntries(DETAIL_KEYS.map((k) => [k, kept.includes(k) ? saved[k] : d[k]])) as Detail;
   } catch {
     return null; // storage unreadable or blocked
   }

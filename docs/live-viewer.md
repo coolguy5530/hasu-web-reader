@@ -977,12 +977,16 @@ rest of the quality). RVAs are 5.1.0.
   `AudienceConfigData` (LOD materials and screen sizes, penlight materials). The 7 base characters share one
   AnimatorController (20 states, each a looping clip reached from AnyState by the trigger of its name). The seat
   matrix is `TRS(seat position + a random point in axisOffsetRange, Euler(seat rotation), 1)`
-  (`SetupAudienceInstances`, 0x5020014).
+  (`SetupAudienceInstances`, 0x5020014). The full euler matters in the play-off arena (3d_stage_30): all 25,683 seats
+  lean back about 2.3° (x ≈ 357.6°); 51 seats of the 1,819-seat halls (26, 33, 35, 37, 39) tilt by under 0.2°, and
+  36 and 38 are level. The JSON writes x and z after the base index only where either isn't 0 (exports before
+  2026-12-14 have y only).
 - **Drawing**: every frame each base's skinned mesh is baked (`RenderLOD0`) and drawn at every LOD0 seat; LOD1
   seats draw the card (cutout); farther seats only their penlights. `AudienceCullingAndLODComputeShader` (Metal
   source in its bundle) culls a ±0.5 × ±1.8 × ±0.5 m box per seat against both cameras' frustums and picks LOD0
   when `1.6 / (2 × _FoVScale × distance)` reaches `lodData[0]`. The viewer bakes on the CPU (about 500 vertices
-  per base) and culls when the camera moves (0.2–0.6 ms a frame, the arena included).
+  per base) and culls when the camera moves or its projection changes (a resize, a phone turning; 0.2–0.6 ms a
+  frame, the arena included), before the bake, so a base whose first seat reaches LOD0 is baked that frame.
 - **Penlights**: `Custom/IndirectUnlit/AudiencePenlight{Left,Right}` draws `seat matrix × _PenlightRelativeMatrix
   × vertex`. `CalculateRelativeMatrix` (0x501D34C) builds that matrix from the **hand bone** the skinned mesh's
   bones name `RightHand` / `LeftHand` (`FindHandBoneReference`, 0x5020A50; the string literals read from
@@ -1004,7 +1008,12 @@ rest of the quality). RVAs are 5.1.0.
   `AudienceAnimationMixerBehaviour.ProcessFrame` (0x4FE38D0): each new clip shuffles the 7 animators and the
   lottery values 0..6; the animator in slot i fires once (i + 1) / 7 of `transitionFrameNoiseScale` frames (at
   60 fps) have passed, drawing its trigger at probability lottery[i] / 7 against the cumulative weights; those
-  still waiting when the next clip starts never fire.
+  still waiting when the next clip starts never fire. Every AnyState transition has `m_CanTransitionToSelf` on and
+  a fixed duration (all 8 venues, checked 2026-12-14), so a trigger for the state a base is already in crossfades
+  the old playthrough into a fresh one (a second action of the clip in the viewer). Each segment starts from the
+  default state: when a segment's timeline stops, the mixer disables and re-enables the animators
+  (`OnBehaviourPause` 0x4FE3ECC / `OnPlayableDestroy` 0x4FE40C4, `Behaviour.set_enabled`), and their
+  `m_KeepAnimatorStateOnDisable` is off, so Unity resets them (unlike the penlight colours, which the managers keep).
 - **The operator's reactions**: `Prefabs/AudienceReaction/AudienceReactionReceiver` (RpcId 0: u8 PatternId, 7
   bytes padding, f64 SentTime on the packet clock; respawned with its last command every segment) → index.json
   `audienceReactions` [[t, pattern]] (`alst_export.py`, full export or `--items`; at SentTime, on the timelines'

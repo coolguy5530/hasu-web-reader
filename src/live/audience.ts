@@ -46,7 +46,8 @@ type PenlightMeshJson = { position: number[]; uv: number[]; index: number[] };
 
 export interface AudienceStageJson {
   stage: string;
-  areas: { area: number; seats: [number, number, number, number, number][]; axisOffset: [number, number][]; penlightColors: number[][]; lookAt: boolean }[];
+  /** seats: [x, y, z, euler y, base, euler x, euler z] (Unity space, degrees; x and z absent when both are 0, and in older exports) */
+  areas: { area: number; seats: [number, number, number, number, number, number?, number?][]; axisOffset: [number, number][]; penlightColors: number[][]; lookAt: boolean }[];
   lod: number[];
   bases: { root: string; lod0?: string; lod1?: string; handL?: string; handR?: string; penlightL?: number; penlightR?: number }[];
   body: AudienceMaterialJson;
@@ -287,7 +288,8 @@ export class Audience {
   private loader = new THREE.TextureLoader();
   private defaultBody: THREE.Vector4;
   private lastCamera = new THREE.Matrix4();
-  private lastFov = 0;
+  /** fov and aspect (a resize or a phone turning re-culls too) */
+  private lastProjection = new THREE.Matrix4();
   private dirtyLod = true;
   private areaColors: number[][][];
 
@@ -344,20 +346,23 @@ export class Audience {
       if (skinned instanceof THREE.SkinnedMesh) base.skinned = skinned;
       this.bases.push(base);
     }
-    // seats -> their base; Unity space to the page's: x mirrored, the y rotation reversed
-    // (SetupAudienceInstances, 0x5020014: TRS(position + a random point in axisOffsetRange, Euler(rotation), 1); a
-    // seat's index is its place among the area's seats of its base, one worker each)
+    // seats -> their base; Unity space to the page's: x mirrored, the y and z rotations reversed (Quaternion.Euler
+    // turns z, then x, then y: three's YXZ order) (SetupAudienceInstances, 0x5020014: TRS(position + a random point
+    // in axisOffsetRange, Euler(rotation), 1); a seat's index is its place among the area's seats of its base, one
+    // worker each)
+    const rad = THREE.MathUtils.degToRad;
+    const euler = new THREE.Euler(0, 0, 0, "YXZ");
     for (const a of data.areas) {
       const ai = areaIndex.get(a.area) ?? 0;
       const perBase = new Map<number, number>();
-      for (const [x, y, z, ry, bi] of a.seats) {
+      for (const [x, y, z, ry, bi, rx = 0, rz = 0] of a.seats) {
         const base = this.bases[bi];
         seatNo++;
         if (!base) continue;
         const index = perBase.get(bi) ?? 0;
         perBase.set(bi, index + 1);
         const off = a.axisOffset.map(([lo, hi], k) => lo + (hi - lo) * rand(seatNo, k));
-        const m = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(-ry));
+        const m = new THREE.Matrix4().makeRotationFromEuler(euler.set(rad(rx), rad(-ry), rad(-rz)));
         m.setPosition(-(x + off[0]), y + off[1], z + off[2]);
         base.seats.push({ matrix: m, pos: new THREE.Vector3(-x, y, z), area: ai, index });
       }
@@ -480,6 +485,14 @@ export class Audience {
     const pen = at.penlight ?? { from: null, to: null, rate: 1 };
     if (!this.colorsKey || pen.from !== this.colorsKey[0] || pen.to !== this.colorsKey[1]) this.setPenlightColors(pen.from, pen.to);
     for (const mat of this.penMats) mat.uniforms._TransitionRate.value = pen.rate;
+    // the LODs first: the bake below skips bases with no LOD0 seat this frame
+    camera.updateMatrixWorld();
+    if (this.dirtyLod || !camera.matrixWorld.equals(this.lastCamera) || !camera.projectionMatrix.equals(this.lastProjection)) {
+      this.lastCamera.copy(camera.matrixWorld);
+      this.lastProjection.copy(camera.projectionMatrix);
+      this.dirtyLod = false;
+      this.lod(camera);
+    }
     for (const [bi, base] of this.bases.entries()) {
       if (!base.seats.length) continue;
       this.pose(base, bi, t, at.animation);
@@ -495,24 +508,19 @@ export class Audience {
       }
       for (const p of base.penlights) relativeMatrix(base.root, p.hand, p.mat.uniforms.uRelative.value as THREE.Matrix4);
     }
-    camera.updateMatrixWorld();
-    if (this.dirtyLod || !camera.matrixWorld.equals(this.lastCamera) || camera.fov !== this.lastFov) {
-      this.lastCamera.copy(camera.matrixWorld);
-      this.lastFov = camera.fov;
-      this.dirtyLod = false;
-      this.lod(camera);
-    }
   }
 
-  private action(base: Base, clip: string): THREE.AnimationAction | null {
-    let a = base.actions.get(clip);
+  /** A clip's action; slot 1 is a second one for a state crossfading into itself. */
+  private action(base: Base, clip: string, slot: number): THREE.AnimationAction | null {
+    const key = `${clip}#${slot}`;
+    let a = base.actions.get(key);
     if (!a) {
       const c = this.data.clips[clip];
       if (!c) return null;
       a = base.mixer.clipAction(buildClip(clip, c, base.root));
       a.play();
       a.setEffectiveWeight(0);
-      base.actions.set(clip, a);
+      base.actions.set(key, a);
     }
     return a;
   }
@@ -523,7 +531,9 @@ export class Audience {
    * fires once (i + 1) / n of transitionFrameNoiseScale frames have passed (all at once for 0), its trigger drawn
    * with probability lottery[i] / n against the cumulative weights (GetTriggerNameAndSpeed, WeightedLottery.DrawLots).
    * Animators still waiting when the next clip comes never fire. -> the state, the time it was entered, its speed
-   * and the transition into it; null = the default state (no clip has fired yet).
+   * and the transition into it; null = the default state (no clip has fired yet in this segment: when a segment's
+   * timeline stops, the mixer disables and re-enables the animators (OnBehaviourPause 0x4FE3ECC, OnPlayableDestroy
+   * 0x4FE40C4) and their m_KeepAnimatorStateOnDisable is off, so each segment starts from the default state).
    */
   private stateAt(bi: number, transitions: Transition[], local: number) {
     const n = this.bases.length;
@@ -552,9 +562,9 @@ export class Audience {
     const cur = anim ? this.stateAt(bi, anim.transitions, anim.local) : null;
     const prev = anim && cur ? this.stateAt(bi, anim.transitions, cur.enter - 1e-6) : null;
     const local = anim ? anim.local : t;
-    const set = (state: string | undefined, enter: number, speed: number, offset: number, weight: number) => {
+    const set = (state: string | undefined, enter: number, speed: number, offset: number, weight: number, slot = 0) => {
       const st = state ? ctrl.states[state] : undefined;
-      const a = st?.clip ? this.action(base, st.clip) : null;
+      const a = st?.clip ? this.action(base, st.clip, slot) : null;
       if (!a) return null;
       const len = a.getClip().duration || 1;
       const x = offset * len + (local - enter) * speed * st!.speed;
@@ -568,14 +578,14 @@ export class Audience {
       if (a) used.add(a);
     } else {
       const w = cur.duration > 0 ? Math.min(Math.max((local - cur.enter) / cur.duration, 0), 1) : 1;
+      const from = prev ? prev.state : ctrl.default;
       const p = prev ? set(prev.state, prev.enter, prev.speed, prev.offset, 1 - w) : set(ctrl.default, 0, 1, 0, 1 - w);
       if (p) used.add(p);
-      const c = set(cur.state, cur.enter, cur.speed, cur.offset, p === null ? 1 : w);
-      if (c) {
-        // the same clip on both sides: one action, at the newer state's time
-        if (c === p) c.setEffectiveWeight(1);
-        used.add(c);
-      }
+      // the same clip on both sides (every AnyState transition has canTransitionToSelf): the old playthrough fades
+      // out while the new one starts over, on a second action
+      const same = ctrl.states[from]?.clip === ctrl.states[cur.state]?.clip;
+      const c = set(cur.state, cur.enter, cur.speed, cur.offset, p === null ? 1 : w, same ? 1 : 0);
+      if (c) used.add(c);
     }
     for (const a of base.actions.values()) if (!used.has(a)) a.setEffectiveWeight(0);
     base.mixer.update(0);

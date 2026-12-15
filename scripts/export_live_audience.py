@@ -20,8 +20,8 @@ effect).
 Writes, for a stage (positional argument):
   <out>/<stage>_audience.glb    the base characters (their hierarchies, the LOD0 skinned mesh, the LOD1 card), as
                                 export_costume.py writes prefabs
-  <out>/<stage>_audience.json   {"format": "live-audience-stage/1", "areas": [{"area", "seats": [[x, y, z, ry, base],
-                                ...], "axisOffset": [[xmin, xmax], [ymin, ymax], [zmin, zmax]], "penlightColors":
+  <out>/<stage>_audience.json   {"format": "live-audience-stage/1", "areas": [{"area", "seats": [[x, y, z, ry, base
+                                (, rx, rz)], ...], "axisOffset": [[xmin, xmax], [ymin, ymax], [zmin, zmax]], "penlightColors":
                                 [[r, g, b, a, weight], ...]}], "lod": [size0, size1], "bases": [{"root", "lod0",
                                 "lod1", "handL", "handR"} node names, "penlightL", "penlightR" mesh indexes], "body":
                                 {"texture", "grid", "color", "cutoff"}, "penlightL"/"penlightR": {material values},
@@ -56,6 +56,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
+import alst_decode as A  # noqa: E402
 import unity_assets as UA  # noqa: E402
 from export_costume import CostumeExporter, Glb  # noqa: E402
 from export_live_costume import load_closure  # noqa: E402
@@ -75,13 +76,14 @@ def color(c: dict) -> list[float]:
     return [r5(c[k]) for k in "rgba"]
 
 
-def euler_quat(e) -> np.ndarray:
-    """Unity's Quaternion.Euler (degrees; z, then x, then y): (x, y, z, w)."""
-    x, y, z = (math.radians(v) * 0.5 for v in e)
-    qx = np.array([math.sin(x), 0, 0, math.cos(x)])
-    qy = np.array([0, math.sin(y), 0, math.cos(y)])
-    qz = np.array([0, 0, math.sin(z), math.cos(z)])
-    return UA.qmul(UA.qmul(qy, qx), qz)
+def seat(s: dict) -> list:
+    """[x, y, z, euler y, base] + [euler x, euler z] when either isn't 0 (the play-off arena's stands lean back)."""
+    def deg(v):
+        v = r5((v + 180) % 360 - 180)
+        return 0 if abs(v) < 1e-4 else v
+    rx, rz = deg(s["rotation"]["x"]), deg(s["rotation"]["z"])
+    p = s["position"]
+    return [r5(p["x"]), r5(p["y"]), r5(p["z"]), r5(s["rotation"]["y"]), s["baseAudienceId"], *((rx, rz) if rx or rz else ())]
 
 
 class AudienceGlb(CostumeExporter):
@@ -181,7 +183,7 @@ class StageAudience:
                 if b["attribute"] == 1:
                     key, frames = "p", [[-v[0], v[1], v[2]] for v in rows]
                 elif b["attribute"] in (2, 4):
-                    q = rows if b["attribute"] == 2 else np.array([euler_quat(v) for v in rows])
+                    q = rows if b["attribute"] == 2 else np.array([A.euler_to_quat(v) for v in rows])
                     key, frames = "q", [[v[0], -v[1], -v[2], v[3]] for v in q]
                 else:
                     key, frames = "s", [list(v) for v in rows]
@@ -290,8 +292,7 @@ class StageAudience:
             ax = tt["axisOffsetRange"]
             areas.append({
                 "area": tt["areaIndex"], "name": area.get("areaName", ""),
-                "seats": [[r5(s["position"]["x"]), r5(s["position"]["y"]), r5(s["position"]["z"]), r5(s["rotation"]["y"]),
-                           s["baseAudienceId"]] for s in area["seats"]],
+                "seats": [seat(s) for s in area["seats"]],
                 "axisOffset": [[r5(ax[k]["x"]), r5(ax[k]["y"])] for k in ("XRange", "YRange", "ZRange")],
                 "penlightColors": [[*color(c["color"]), r5(c["weight"])] for c in tt["defaultPenlightColorWithWeights"]],
                 "lookAt": bool(tt["lookAt"].get("enableLookAt"))})
@@ -320,7 +321,9 @@ def timeline_audience(rd: TimelineReader) -> dict:
             kind = rd.script(o)
             if kind not in ("AudienceBodyColorTrack", "AudiencePenlightTrack", "AudienceAnimationTrack"):
                 continue
-            out.setdefault("window", [r5(rd.begins[i]), r5(end) if math.isfinite(end) else None])
+            # the window: every sub-timeline with audience tracks plays within it
+            w0, w1 = out.setdefault("window", [r5(rd.begins[i]), r5(end) if math.isfinite(end) else None])
+            out["window"] = [min(w0, r5(rd.begins[i])), max(w1, r5(end)) if w1 is not None and math.isfinite(end) else None]
             for c in tt.get("m_Clips", []):
                 a = rd.get(c["m_Asset"])
                 if a is None:
