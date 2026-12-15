@@ -73,9 +73,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **Old-history branches** in the main checkout (never push one: the local pre-push hook refuses them;
   port by cherry-picking onto `origin/main`): `live-player` (otaku mode; drop the `devControl` dev hook
-  before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above),
-  `live-export` and `pjsk-cast-swap-port`. The last two look superseded (`src/live/videoExport.ts` does
-  frame-by-frame export; the cast swap is on `main`): confirm with the user and delete them.
+  before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
+  and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
+  so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
 - **Separate GCP project (ask)**, waiting until about 2027-01-13: deleted projects count against the
   project quota until they're purged 30 days later. Then copy the served prefixes (decide on `archive/`,
   `dump/` and `tools/` at cutover), and the user creates the new OAuth client in the console. Don't create
@@ -92,7 +92,10 @@ Other sessions have these. Check before starting something that overlaps.
 - **Otaku mode** (`live-player`): port when the user asks. Its own follow-up: per-song BPM (the crowd is on
   `main` since #7).
 - **Project SEKAI story videos**: the user wants every story part rendered with the PJSK cast and
-  uploaded unlisted, in batches they start by hand.
+  uploaded unlisted, in batches they start by hand. The pipeline exists only on `pjsk-cast-swap-port`
+  (worktree `pjsk-port`, last commit 2026-12-10): `scripts/pjsk_series.ts`, `render_story.ts`,
+  `youtube_playlist.py`, `pjsk_bake_motions.py`, `tools/unity-retarget/`, and hand props in Unity's
+  normalized hand frame. Keep that branch; it isn't superseded by the cast swap on `main`.
 - **The Megumi practice clip** (2024-04-06 With×MEETS 「みらぱだって練習してるし！」, ド！ド！ド！): that stream is
   video only, so its dance has no motion. Open question from 2026-12-14: find the same choreography in a
   recorded stream or concert to drive it instead.
