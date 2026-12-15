@@ -45,7 +45,7 @@ import { VenueScreens, type ScreensJson } from "./venueScreens";
 import { VenueActivations } from "./venueActivations";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
-import { FootShadow, footShadowOn } from "./footShadow";
+import { CROSS_SHADOW_TEXTURE, CrossShadow, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
 import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
 import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
@@ -509,6 +509,8 @@ export class LiveStage {
   /** The venue's moving lights (dmx.json): cue playback and its drawing on the venue's nodes. */
   private dmx: DmxEngine | null = null;
   private dmxRender: DmxRenderer | null = null;
+  /** The Fes×LIVE foot shadows' texture (footShadow.ts CrossShadow), shared by every member. */
+  private crossShadowTexture: THREE.Texture | null = null;
   private dmxViewport = new THREE.Vector4();
   private venueSettled = false;
   /** Its lighting (renderers.json, dmx.json) has settled too and the venue is batched: it looks as it will. */
@@ -738,6 +740,13 @@ export class LiveStage {
     this.gradient.minFilter = THREE.NearestFilter;
     this.gradient.needsUpdate = true;
 
+    // FootShadowManipulator's shadow: CrossShadow in a Fes×LIVE (it has the concert's timelines), MetaballShadow
+    // in a With×MEETS (footShadow.ts)
+    const newShadow = (): FootShadow => {
+      if (!index.timelines?.length) return new MetaballShadow();
+      this.crossShadowTexture ??= new THREE.TextureLoader().load(`${assetBase}/${CROSS_SHADOW_TEXTURE}`, () => this.invalidate());
+      return new CrossShadow(this.crossShadowTexture);
+    };
     for (const m of index.members) {
       const color = new THREE.Color(MEMBER_COLORS[m.characterId] ?? "#ffffff");
       const skeleton = new THREE.LineSegments(
@@ -747,8 +756,8 @@ export class LiveStage {
       skeleton.renderOrder = 1000; // over the members
       this.scene.add(skeleton);
       // the recording's FootShadowManipulator (exports before it was decoded have none: no shadow)
-      const shadow = m.footShadow ? new FootShadow() : null;
-      if (shadow) this.scene.add(shadow.mesh);
+      const shadow = m.footShadow ? newShadow() : null;
+      if (shadow) this.scene.add(shadow.object);
       const costumes = m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] as Quat }));
       this.members.set(m.characterId, {
         cid: m.characterId, name: m.name, costumes, worn: costumes, source: m.characterId,
@@ -771,6 +780,7 @@ export class LiveStage {
     this.bloomPass?.dispose();
     this.capper?.dispose();
     this.ktx2.dispose();
+    this.crossShadowTexture?.dispose();
     for (const m of this.members.values()) {
       m.shadow?.dispose();
       for (const rig of m.ready.values()) rig.cloth?.dispose();
@@ -2936,8 +2946,8 @@ export class LiveStage {
     for (const s of skeletons) s.dispose();
   }
 
-  /** Her MetaballShadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
-  private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number], t: number) {
+  /** Her foot shadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
+  private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number]) {
     const bone = (name: string, out: THREE.Vector3) => {
       const n = rig.nodes[rig.solver.av.bones[name] ?? -1];
       if (!n) return false;
@@ -2950,9 +2960,7 @@ export class LiveStage {
     if (!bone("LeftToes", p[2])) p[2].copy(p[1]);
     if (!bone("RightToes", p[4])) p[4].copy(p[3]);
     m.shadow!.place(p[0], p[1], p[2], p[3], p[4], entry.root[1]);
-    const first = this.index.timelines?.[0]; // in start order (every index.json, 2026-12-15)
-    m.shadow!.setTimelineColor(first !== undefined && t >= first.start);
-    m.shadow!.mesh.visible = true;
+    m.shadow!.object.visible = m.shadow!.ready;
   }
 
   /** Start loading the props member m (or her slot's source) is given anywhere in the live (a few small GLBs each). */
@@ -3083,7 +3091,7 @@ export class LiveStage {
         if (r !== rig && r.model) r.model.visible = false;
         if (r !== rig && r.pjsk) r.pjsk.model.visible = false;
       }
-      if (m.shadow) m.shadow.mesh.visible = false; // shown below once she's posed
+      if (m.shadow) m.shadow.object.visible = false; // shown below once she's posed
       // a reassigned slot is danced by her source performer, while both are on stage
       const src = m.source === m.cid ? m : this.members.get(m.source)!;
       const s = m.onStage && (src === m || this.visibleAt(src, t)) ? this.store.sample(src.cid, t, this.muscles) : null;
@@ -3188,7 +3196,7 @@ export class LiveStage {
         if (rig.pjsk) rig.pjsk.model.visible = shown;
         this.placeItems(m, rig, t, shown);
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
-        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry, t);
+        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
       }
       this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;

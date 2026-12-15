@@ -144,6 +144,7 @@ live/
                                  (scripts/costume_thumbs_driver.js + costume_thumbs_receiver.py); a
                                  folder of their own so adding them doesn't re-version costume/<id>/
   face/<costumeId>_face.json     face rig data (export_live_face.py)
+  shadow/3d_texture_crossshadow.png the Fes×LIVE foot shadow's texture (export_live_shadow.py, from the client APK)
   cloth/<costumeId>_cloth.json   secondary physics parameters for all 467 costumes (export_live_cloth.py:
                                  203 UTJ SpringBone via UnityPy + 264 MagicaCloth 2 via BundleProbe batchmode,
                                  each MagicaCloth cloth with the game's proxy topology from ClothTopologyProbe,

@@ -33,13 +33,20 @@ Other sessions have these. Check before starting something that overlaps.
   lightest preset, with a one-time prompt where the connection type can't be read (iPhones), and a notice
   whenever the viewer switches by itself. The plan is in `docs/choreo-viewer-performance.md` section 3;
   the preset it calls Minimal is now Practice in the Quality menu.
+- **Light pools under the members too dim (check)** (2026-12-15): in 竜胆祭's Dream Believers (`fes-20251031`,
+  707.6–710.7 s, cue "8.0 break") spots 12–18 follow pairs of members and the archive shows bright pools there;
+  the viewer draws them at about 15%, because the ManualFixtureSequence cue sets `global_GoboIntensity` to -0.82 and
+  BeamDecal's program scales by (1 + it). Checked and matching the game's code: the shader (Metal), the intensity sum
+  (`FixtureCue.PlayCues`), the half-resolution pass and its blend-back (`LowResolution.OverrideRenderTarget`,
+  `Unlit/One_One_Stencil`: frame + pools − scene copy), the pools' uniforms in the viewer. Forcing the global to 0
+  floods the whole floor, far past the archive. Not checked: running the timeline in Unity.
 - **Game behaviour that isn't played yet** (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures; the
   hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
   walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
   `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
-  black every timeline in the dump has, `src/live/footShadow.ts`). Unported venue shaders are left out:
+  black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
 - **Performance**: the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
   batching the track-driven venue renderers, H, I and the rest of J).

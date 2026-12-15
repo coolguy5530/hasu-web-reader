@@ -404,20 +404,26 @@ streams too (below).
   practice) they were edited outside the game and aren't in the recording. Protobuf drops a field equal to
   its default, so an update to RpcId 0 has no Method field: pair payloads with `fields.get(9) or [0] * n`.
 - **Foot shadows** (`src/live/footShadow.ts`): `FootShadowManipulator` (RpcId 1 a `FootShadowActivateCommand`,
-  bool + double; `index.json` `members[].footShadow`) creates a `MetaballShadow`. Its values (colour, quadScale
-  3, scale 0.015, cutoff 0.25, clamp 1.6, darkness 0.5, height 0.001) and the `Inspix/InGame/Character/
-  MetaBallShadow` program are in the 5.1.0 APK's `resources.assets` (MonoBehaviour path id 109931, no type
-  tree: dump.cs field order; the shader's GLES3 text, the APK being Android): metaballs at the hips and each
-  foot/toes midpoint, `alpha = max(min(Σ _Scale / |Δuv|², clamp) - cutoff, 0) × darkness`, alpha-blended. The
-  5.1.0 APK is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk` (`assets/bin/Data/data.unity3d`).
-  `UpdateMaterial` passes `_Scale = scale / quadScale` (0.005), not the component's 0.015 (before 2026-12-15 the
-  viewer used 0.015: blobs 1.7× too wide). The colour is the component's bluish (0.216, 0.216, 0.353) until a
-  timeline's `FootShadowColorTrack` sets it; the track's mixer keeps the last colour after a clip ends. All 48
-  timelines with a Root director in the dump (2026-12-15) have one: a single clip from 0 over the whole timeline,
-  **black**. No exporter reads the track; the viewer draws black from a live's first timeline on and the bluish
-  colour before it and in streams without timelines (With×MEETS). Until 2026-12-15 it drew the bluish colour
-  everywhere: blue pools around the members on lit floors (竜胆祭's Dream Believers). The one
-  `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't played (`docs/followups.md`).
+  bool + double; `index.json` `members[].footShadow`) creates one of two shadows by `InGameOption.schoolLive`
+  (`CreateFootShadow`, 5.1.0 RVA 0x4FD78DC): Resources prefab `3d_prefab_crossshadow` (`CrossShadow`) in a Fes×LIVE,
+  `3d_prefab_metaballshadow` (`MetaballShadow`) in a With×MEETS. `InitShadowColor` gives it black in a Fes×LIVE and
+  the manipulator's own (0.21, 0.21, 0.35) in a With×MEETS. Both prefabs are in the 5.1.0 APK's `resources.assets`
+  (`.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk`, `assets/bin/Data/data.unity3d`; components without
+  type trees, read in dump.cs field order):
+  - `CrossShadow` (path id 123496): two flat Unity Quads scaled to quadScale 2 m, each kept at its foot/toes
+    midpoint at the root's height + 0.001, drawn with URP's `Sprite-Lit-Default` (its UniversalForward pass:
+    texture × `_Color`, alpha-blended, Cull Off, queue Transparent): `3d_texture_crossshadow`, a soft four-lobed
+    cross in alpha (at most 75/255), in black. So a concert's shadows are faint, and a bright light pool on the floor
+    shows through them. `scripts/export_live_shadow.py` writes the texture to `live/shadow/`. Until 2026-12-15 the
+    viewer drew the concerts with the metaball shadow (blue, then black, pools around the members).
+  - `MetaballShadow` (path id 109931; shader `Inspix/InGame/Character/MetaBallShadow`, its GLES3 text): metaballs at
+    the hips and each foot/toes midpoint on a 3 m quad, `alpha = max(min(Σ _Scale / |Δuv|², clamp) - cutoff, 0) ×
+    darkness` (cutoff 0.25, clamp 1.6, darkness 0.5), alpha-blended. `UpdateMaterial` passes `_Scale = scale /
+    quadScale` (0.015 / 3; before 2026-12-15 the viewer used 0.015: blobs 1.7× too wide).
+  The concerts' timelines set the colour too: each of the 48 timelines with a Root director in the dump (2026-12-15)
+  has a `FootShadowColorTrack`, a single black clip over the whole timeline, the same black as `InitShadowColor`'s
+  (no exporter reads the track). The one `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't
+  played (`docs/followups.md`).
 - **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
   object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
   full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name
