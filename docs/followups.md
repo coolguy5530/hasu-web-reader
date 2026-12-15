@@ -1,7 +1,7 @@
 # Follow-ups
 
 Work the user asked for, or put off on purpose, that isn't on `main` yet. Collected from the sessions
-of 2026-12-07 to 2026-12-14 and checked against `origin/main` (06027a4) and the bucket on 2026-12-14.
+of 2026-12-07 to 2026-12-14 and checked against `origin/main` (a368649, after #7) and the bucket on 2026-12-14.
 Remove an item when its PR merges; add new ones with a date. Items marked **(ask)** write to the bucket
 or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
@@ -9,11 +9,6 @@ or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 Other sessions have these. Check before starting something that overlaps.
 
-- **Live crowd**, PR #7 (branch `live-crowd`): the venues' audience, penlights and the operator's
-  reactions. Still to port, from the user: penlight colours fade instead of switching at once, and the
-  operator reactions in the recordings from before May 2025 haven't been checked. The same branch has
-  the check of はじまりの羽音's lasers (竜胆祭, `fes-20251031`) against the archive: the user doesn't remember
-  them being that intense.
 - **Story reader cloth audit**: 15 to 20 random story lines checked for skirts that fold, jump or clip
   since #8 (worktree `cloth-audit`).
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
@@ -23,6 +18,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **はじまりの羽音's lasers** (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
+  being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
+  crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
 - **Upload the 61 MRS With×MEETS (2023-11 to 2025-05) (ask).** #2 added the batch and all 61 are exported
   in the shared `public/assets/live/wm-*` (2026-12-14), but the bucket and `src/assetVersions.ts` have only
   the 84 ALST streams. Before uploading, the user wants them checked in the VS Code browser, starting with
@@ -91,8 +89,8 @@ Other sessions have these. Check before starting something that overlaps.
 - **VR on Quest 3** (`vr-spike`, native Unity): a first APK runs a dancing member. Waiting on the user:
   Meta XR Core refuses Gamma colour space, so either emulate Gamma in the shaders or drop Meta's SDK.
 - **SIFAS dances**, draft PR #4, never merged: next candidates are eye/gaze tracks, Smile/Laugh and a venue.
-- **Otaku mode** (`live-player`): port when the user asks. Its own follow-ups: per-song BPM; a crowd may
-  come from PR #7 instead of `YA_audience_All_LOD`.
+- **Otaku mode** (`live-player`): port when the user asks. Its own follow-up: per-song BPM (the crowd is on
+  `main` since #7).
 - **Project SEKAI story videos**: the user wants every story part rendered with the PJSK cast and
   uploaded unlisted, in batches they start by hand.
 - **The Megumi practice clip** (2024-04-06 With×MEETS 「みらぱだって練習してるし！」, ド！ド！ド！): that stream is
