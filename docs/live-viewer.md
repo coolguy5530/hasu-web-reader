@@ -531,7 +531,7 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   with timeline ActivationTracks bound by scene path (`TimelineBinder.UnityObjectTrackBinder`; other venues'
   timelines switch `ShadowWall_2512`, `MirrorBall`, `Sc_bg026_Hall_2/monita` this way); no code, scene component,
   Animator clip, masterdata row or recording command touches these two. No dump has a stage-30 timeline, so
-  which set a segment shows comes from the archive video: the show set at every checked song, MC and results
+  which set a segment shows comes from the archive video (an exception the user approved, 2026-12-14): the show set at every checked song, MC and results
   frame of both lives, the After set in the エキシビション's "Fes×LIVE AFTER 開場" (`3d_timeline_0031039304`,
   2420 s; the switch itself is behind the "まもなく開演" card). `Animation_gimmick` (the show set's lifts,
   gondolas and roof) occupies the After pieces' places and goes with the show set: the video's AFTER floor

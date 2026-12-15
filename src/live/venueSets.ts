@@ -6,10 +6,11 @@
  * 3d_stage_30 (the dome, 決勝大会プレーオフ and its エキシビション) has Sc_bg030_AkibaDome, the show's stage,
  * and Sc_bg030_AkibaDome_AfterMC, the same dome dressed for the post-show talk (bare truss, metal stairs,
  * flight cases, a plain floor). No dump has a stage-30 timeline, so which set a segment shows is taken from
- * the archive video (2026-12-14): the show set in every song, MC and the results of both lives; the After
- * set in the エキシビション's "Fes×LIVE AFTER 開場" segment (3d_timeline_0031039304, 2420 s). Animation_gimmick
- * (the show set's lifts, gondolas and roof) sits where After pieces are and goes with the show set; whether
- * the game hid it or lowered it out of sight isn't in the data, but the video shows a plain floor there.
+ * the archive video (an exception to "behaviour comes from the dump", approved by the user 2026-12-14): the
+ * show set in every song, MC and the results of both lives; the After set in the エキシビション's
+ * "Fes×LIVE AFTER 開場" segment (3d_timeline_0031039304, 2420 s). Animation_gimmick (the show set's lifts,
+ * gondolas and roof) sits where After pieces are and goes with the show set; whether the game hid it or
+ * lowered it out of sight isn't in the data, but the video shows a plain floor there.
  */
 import type * as THREE from "three";
 
@@ -31,18 +32,22 @@ const VENUE_SETS: Record<string, VenueSets> = {
 };
 
 export class VenueSetSwitch {
-  private shown: string | null = null;
+  private shown: string;
 
   private constructor(
     private spec: VenueSets,
     private members: Map<string, THREE.Object3D[]>,
     private timelines: { start: number; timeline: string }[],
-  ) {}
+  ) {
+    this.shown = spec.initial;
+    this.apply();
+  }
 
   /**
-   * The switch for `stage`, or null if its scene has one set. `venue` is the loaded GLB scene: a set's
-   * objects are its group nodes and the static-batched renderers (export_live_stage.py "(batched)" nodes)
-   * whose extras.renderer path starts inside one. Run after batchVenue, which leaves hidden renderers out.
+   * The switch for `stage`, or null if its scene has one set; it shows the initial set at once. `venue` is
+   * the loaded GLB scene: a set's objects are its group nodes and the static-batched renderers
+   * (export_live_stage.py "(batched)" nodes) whose extras.renderer path starts inside one. Objects already
+   * hidden (renderers the game starts disabled) are left alone.
    */
   static create(stage: string, venue: THREE.Object3D, timelines: { start: number; timeline: string }[]): VenueSetSwitch | null {
     const spec = VENUE_SETS[stage];
@@ -50,6 +55,7 @@ export class VenueSetSwitch {
     if (!spec || !root) return null;
     const members = new Map(Object.keys(spec.sets).map((k) => [k, [] as THREE.Object3D[]]));
     for (const o of root.children) {
+      if (!o.visible) continue;
       const name = (o.userData.name as string | undefined) ?? o.name;
       const renderer = (o.userData.renderer as string | undefined) ?? "";
       for (const [set, groups] of Object.entries(spec.sets)) {
@@ -59,13 +65,28 @@ export class VenueSetSwitch {
     return new VenueSetSwitch(spec, members, timelines);
   }
 
-  /** Show the set of the timeline playing at t (index.json timelines are in start order). */
-  update(t: number) {
+  /** Run `f` with every set shown (batchVenue leaves hidden renderers out of its batches), then hide again. */
+  withAllShown(f: () => void) {
+    for (const objects of this.members.values()) for (const o of objects) o.visible = true;
+    try {
+      f();
+    } finally {
+      this.apply();
+    }
+  }
+
+  /** Show the set of the timeline playing at t (index.json timelines are in start order). True if it changed. */
+  update(t: number): boolean {
     let current: string | undefined;
     for (const seg of this.timelines) if (seg.start <= t) current = seg.timeline;
     const set = (current && this.spec.byTimeline[current]) || this.spec.initial;
-    if (set === this.shown) return;
+    if (set === this.shown) return false;
     this.shown = set;
-    for (const [k, objects] of this.members) for (const o of objects) o.visible = k === set;
+    this.apply();
+    return true;
+  }
+
+  private apply() {
+    for (const [k, objects] of this.members) for (const o of objects) o.visible = k === this.shown;
   }
 }
