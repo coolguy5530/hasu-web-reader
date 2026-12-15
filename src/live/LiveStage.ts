@@ -52,6 +52,7 @@ import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
 import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { showOpaque } from "./opaqueScreen";
 import { AvatarGobos } from "./avatarGobos";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -665,17 +666,7 @@ export class LiveStage {
       })
       .catch(() => undefined);
     // stencil: the game's toon materials use it (brows and eyes show through the fringe)
-    // an opaque canvas, as the game's screen is: what its opaque shaders write to the frame's alpha (the crowd's
-    // atlas alpha, 0 on parts of the bodies) stays in the buffer for blending and never shows. three.js asks for
-    // an alpha context whatever `alpha` says (r170), which let the page through there, so the context is made
-    // here with three's other attributes
-    const canvas = document.createElement("canvas");
-    canvas.style.display = "block";
-    const context = canvas.getContext("webgl2", {
-      alpha: false, depth: true, stencil: true, antialias: true, premultipliedAlpha: true,
-      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
-    });
-    this.renderer = new THREE.WebGLRenderer(context ? { canvas, context, antialias: true, stencil: true } : { antialias: true, stencil: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1001,6 +992,7 @@ export class LiveStage {
       if (savedLightPos) lightPos.copy(savedLightPos);
       if (savedLightCol) lightCol.copy(savedLightCol);
       this.scene.matrixWorldAutoUpdate = true;
+      showOpaque(this.renderer); // the frame is done: shown as the game's opaque screen shows it
     }
   }
 

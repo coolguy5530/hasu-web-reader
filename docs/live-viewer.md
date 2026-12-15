@@ -1099,9 +1099,10 @@ rest of the quality). RVAs are 5.1.0.
   texture's alpha, which the game's opaque screen never shows; the body atlas's alpha is 0 on about 16% of its
   texels (the same 1024² atlas in all 8 venues). three.js (r170) asks for an alpha canvas whatever its `alpha`
   option says, so those parts of the bodies let the page show through (white in captures; 55,465 see-through
-  pixels in a 1280×720 frame of the arena). `LiveStage` makes its WebGL context itself with `alpha: false`, as
-  the screen is: the shaders write what the game's do, and the alpha stays in the buffer for any blending that
-  reads it (2026-12-15; #26 had the shaders write 1 instead). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
+  pixels in a 1280×720 frame of the arena). So the shaders write what the game's do, the frame keeps that alpha
+  while it's drawn (blending can read it, `DstAlpha`), and once it's done `showOpaque` (`src/live/opaqueScreen.ts`)
+  sets the canvas's alpha to 1 with a clear masked to alpha, as the screen ignores it (2026-12-15; #26 had the
+  shaders write 1, and an `alpha: false` canvas would have no alpha for blending to read when bloom is off). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
   divides the UVs by `_GridSize`, which every venue's material leaves at (1, 1) and no code sets, so the cell
   offsets are whole numbers and change nothing.
 

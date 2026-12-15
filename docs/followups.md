@@ -53,6 +53,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **See-through outline edges** (2026-12-15): the live viewer found the game's outline edges writing alpha below
+  1, which an alpha canvas (three.js r170 always makes one) shows as see-through specks; it now calls
+  `showOpaque` (`src/live/opaqueScreen.ts`) after each frame. The story reader (`StageCanvas`) draws the same
+  toon and outline shaders on a default three.js canvas: call it there too after checking a capture.
 - **One costume pipeline (ask).** Re-export every costume once through a single exporter and drop the
   story/live split: 467 costumes are in both `3d/costume/` (3.6 GB) and `live/costume/` (5.1 GB), and fixes
   kept landing in one exporter but not the other. About 5 GB to re-upload. The user said "let's do this
