@@ -40,6 +40,7 @@ import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
+import { VenueSetSwitch } from "./venueSets";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
@@ -469,6 +470,8 @@ export class LiveStage {
   private venueSources = new WeakMap<THREE.Material, THREE.Material>();
   /** Venue renderers drawn by batches, and how many batches. */
   private venueBatched = { batched: 0, batches: 0 };
+  /** Which of the venue's stage dressings the playing timeline shows (venueSets.ts), for venues with two. */
+  private venueSets: VenueSetSwitch | null = null;
   /** The venue shaders' time (Unity's _TimeParameters.x): the playback time, so a paused frame stays put. */
   private venueClock: THREE.IUniform<number> = { value: 0 };
   /** The venue's realtime reflection probes (stages 01, 18), rendered by the viewer. */
@@ -1917,6 +1920,8 @@ export class LiveStage {
           void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then(async (loads) => {
             for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${id}:`, l.reason);
             this.batchVenue(gltf.scene);
+            // after batching, which leaves hidden renderers out: the batches show and hide each set's
+            this.venueSets = VenueSetSwitch.create(id, gltf.scene, this.index.timelines ?? []);
             await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
             this.venueLit = true;
             this.invalidate();
@@ -2931,6 +2936,7 @@ export class LiveStage {
     this.avatarWriter.reset();
     if (this.venue?.visible) {
       this.venueClock.value = t;
+      this.venueSets?.update(t);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
