@@ -440,10 +440,13 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10.
   souvenir scene). Silero VAD drops lines whose surrounding 20 s hold under 15% speech: 10% of all lines,
   every checked block in silence with the members' lip sync at 0. Songs (karaoke streams) are skipped
   by Gemini itself; a couple of lyric lines get through. **Concerts** (`--profile hasu/feslive`, e.g.
-  Bloom Garden Party): Gemini writes misheard lyrics for every song, so lines inside the index's song
-  `timelines` are dropped (85 in BGP), and it invents whole With×MEETS-style MCs over the pre-show music
-  and the dark transitions (客電, `*todark`, `dark`: Silero 0.00 and no lip sync, as nobody is on stage),
-  which the VAD guard drops (372 lines; BGP keeps 474, all in the MCs).
+  Bloom Garden Party, transcribed 2026-12-10 with gemini-3.8-flash): Gemini wrote misheard lyrics in all
+  seven songs, so with that profile lines inside the index's song `timelines` are dropped (85 in BGP;
+  `speakers.json` `song_examples`). The index has no end times, so a song runs until the next timeline:
+  talk after a song with no talk timeline of its own (e.g. the 2025-01 play-offs) would be dropped too.
+  Gemini also invented whole With×MEETS-style MCs over the pre-show music and the dark transitions (客電,
+  `*todark`, `dark`: Silero 0.00 and no lip sync, as nobody is on stage), which the VAD guard drops
+  (372 lines; BGP keeps 474, all in the MCs).
 - **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
   the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
   classifier (sherpa-onnx CAM++ + ERes2NetV2, the models the subtitler uses) trained on the
