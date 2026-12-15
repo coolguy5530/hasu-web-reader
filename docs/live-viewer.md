@@ -439,7 +439,11 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10.
   wrote cast-flavoured talk nobody spoke (wrong honorifics, a sign-off as AFTER began, a story-like
   souvenir scene). Silero VAD drops lines whose surrounding 20 s hold under 15% speech: 10% of all lines,
   every checked block in silence with the members' lip sync at 0. Songs (karaoke streams) are skipped
-  by Gemini itself; a couple of lyric lines get through.
+  by Gemini itself; a couple of lyric lines get through. **Concerts** (`--profile hasu/feslive`, e.g.
+  Bloom Garden Party): Gemini writes misheard lyrics for every song, so lines inside the index's song
+  `timelines` are dropped (85 in BGP), and it invents whole With×MEETS-style MCs over the pre-show music
+  and the dark transitions (客電, `*todark`, `dark`: Silero 0.00 and no lip sync, as nobody is on stage),
+  which the VAD guard drops (372 lines; BGP keeps 474, all in the MCs).
 - **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
   the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
   classifier (sherpa-onnx CAM++ + ERes2NetV2, the models the subtitler uses) trained on the

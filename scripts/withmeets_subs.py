@@ -378,6 +378,15 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     stats["no_speech_dropped"] = len(dropped)
     stats["no_speech_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in dropped[:40]]
     segs = heard
+    # concerts: Gemini transcribes the songs as (misheard) lyrics; the show timelines say when each song runs
+    index = json.loads((live_dir / "index.json").read_text())
+    timelines = index.get("timelines") or []
+    songs = [(t["start"], nxt["start"] if nxt else float("inf"))
+             for t, nxt in zip(timelines, timelines[1:] + [None]) if t.get("kind") == "song"]
+    if songs:
+        sung = lambda seg: any(a <= (seg["start_time"] + seg["end_time"]) / 2 < b for a, b in songs)
+        stats["song_dropped"] = sum(map(sung, segs))
+        segs = [seg for seg in segs if not sung(seg)]
     # a line said in unison comes back once per voice: keep one (the first)
     kept = []
     for seg in sorted(segs, key=lambda s: s["start_time"]):
@@ -391,7 +400,6 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     stats["unison_dropped"] = len(segs) - len(kept)
     stats["segments"] = len(kept)
     doc["segments"] = segs = kept
-    index = json.loads((live_dir / "index.json").read_text())
     if not segs or not index.get("members") or not (live_dir / "lip").exists():
         stats["note"] = "no 3D members: Gemini's labels kept"
         names = [CHARACTERS[c][0] for c in cids]
@@ -690,6 +698,7 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
             stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work)
             (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
             say(f"{live_id}: {stats['segments']} segments ({stats.get('no_speech_dropped', 0)} dropped as no speech, "
+                f"{stats.get('song_dropped', 0)} as sung, "
                 f"{stats['unison_dropped']} unison duplicates); speakers by {stats['by']} {stats.get('note', '')}")
         elif stage == "format":
             run(subtitler + ["format", f["lip"], "--profile", a.profile, "--speaker-map", smap,
