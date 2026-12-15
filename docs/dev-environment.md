@@ -42,12 +42,14 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_arc
     --times 2900,4100,4104 [--picture-lead 0.31] [--view onair] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR]
 ```
 
-- The archive frames come from the main checkout's `public/assets/archive/hls/<stream>/` when that copy matches
-  the bucket's (size and MD5, checked once a run: a few seconds), else from the bucket's byte ranges on every run;
-  the playlists always come from the bucket. Download the videos once with
-  `uv run scripts/fetch_archive_video.py <live>... | --fes | --all`: it prints the `gcloud storage rsync`
-  commands to run in Terminal.app (or runs them there with `--run`); through the session's proxy they crawl. One
-  video rendition a stream, 0.2–3.6 GB: `--fes` (20 concerts) 49 GB, `--all` (104 streams) 146 GB (2026-12-14).
+- The archive frames come from the main checkout's `public/assets/archive/hls/<stream>/` (git-ignored), never
+  from the bucket (its `archive/hls/` costs egress): a stream not there yet is downloaded once from the community
+  MEGA dump it was copied from (`scripts/fetch_archive_video.py`, which `Video` calls; `.inspect-tmp/tools/mega/
+  mega_folder.py`). Fetch ahead with `uv run scripts/fetch_archive_video.py <live>... | --fes | --all
+  [--dry-run]`: the highest-bandwidth video rendition and its audio, as the bucket kept them, 0.2–3.6 GB a stream;
+  `--fes` (20 concerts) 49 GB; `--all` takes every live in the local store (all 104 streams the bucket's lives use come
+  to 146 GB; 2026-12-14). MEGA ran at 8.5–23 MB/s from the session (2.9 GB in 128 s); when its transfer quota runs out (HTTP 509) the tool waits 10 minutes and
+  resumes. Files arrive as `.part` and are renamed once their size matches MEGA's listing.
 - Sandbox off (Chrome and gcloud). The viewer frames come from `scripts/live_capture.mjs`: headless Chrome
   (`--no-sandbox`, the GPU through ANGLE/Metal, the session's `HTTPS_PROXY`) loads the page once per time with
   `&t=`, waits for the motion, costumes and venue at that time (what the viewer's own loading waits for), then
@@ -56,7 +58,7 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_arc
   members: a rename there breaks the script at run time, not at type-check). `--site` points it at a dev server to
   check a branch; the default is the deployed site.
 - The viewer's clock is its `audio.m4a`, remuxed from the archive's HLS audio, so viewer time is video time.
-  `--check-sync` measures it by cross-correlating 30 s of both (`audio.m4a` is downloaded once to
+  `--check-sync` measures it by cross-correlating 30 s of both (`audio.m4a` is the local store's, else downloaded once to
   `.inspect-tmp/archive-compare/`, 35–90 MB): 0.000 s at correlation 1.00 for Bloom Garden Party and
   wm-20250911 (2026-12-13). Below correlation 0.8 (silence, an MC pause) it keeps no offset.
 - But the archive's picture runs ahead of its own audio, so the video shows each moment earlier than the viewer:

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """The choreo viewer next to the archive video at the same moments: a side-by-side grid for checking a live.
 
-For each time: the archive video's frame (archive/hls/, withmeets_tv_images.Video: the local copy if any) on the left,
-the viewer's frame at the same time on the right (scripts/live_capture.mjs: headless Chrome on the deployed
+For each time: the archive video's frame (archive/hls/, withmeets_tv_images.Video: the local copy, from MEGA)
+on the left, the viewer's frame at the same time on the right (scripts/live_capture.mjs: headless Chrome on the deployed
 site or a dev server, the stream's own camera by default), written to <out>/grid.png with each pair also
 saved as <time>_video.png / <time>_viewer.png.
 
 The viewer's clock is its audio.m4a, remuxed from the archive's HLS audio, so viewer time is video time
 (With×MEETS lives were shifted onto it by alst_export.py --video-offset). --check-sync measures it instead of
-assuming it: it cross-correlates 30 s of audio.m4a (downloaded once to .inspect-tmp/archive-compare/<live>/)
-with the HLS audio at the first time (10 ms loudness envelopes, ±3 s), prints the offset and its correlation,
+assuming it: it cross-correlates 30 s of audio.m4a (the local store's, else downloaded once to
+.inspect-tmp/archive-compare/<live>/) with the HLS audio at the first time (10 ms loudness envelopes, ±3 s), prints the offset and its correlation,
 and takes the video frame at viewer time − offset (no offset under correlation 0.8: silence matches anywhere).
 
 The archive's audio runs behind its own picture (the music by about 0.23 s), and the viewer follows the audio, so
@@ -39,6 +39,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fetch_archive_video import store  # noqa: E402
 from withmeets_tv_images import BUCKET, ROOT, Video  # noqa: E402
 
 SITE = "https://coolguy5530.github.io/hasu-web-reader/"
@@ -84,7 +85,9 @@ def archive_clip(audio: Video, start: float, end: float, dest: Path) -> float:
 
 def measure_offset(live: str, hls_dir: str, t: float, tmp: Path) -> tuple[float, float]:
     """(viewer time − video time of the same sound, correlation) around t."""
-    local = CACHE / live / "audio.m4a"
+    local = store() / "live" / live / "audio.m4a"  # the local store's copy, else one from the bucket (once)
+    if not local.is_file():
+        local = CACHE / live / "audio.m4a"
     if not local.exists():
         local.parent.mkdir(parents=True, exist_ok=True)
         print(f"downloading {live}/audio.m4a (once) …", flush=True)
@@ -142,7 +145,8 @@ def main() -> None:
     out = a.out or Path(tempfile.mkdtemp(prefix=f"compare-{a.live}-"))
     out.mkdir(parents=True, exist_ok=True)
 
-    index = read_json(f"{BUCKET}/live/{a.live}/index.json")
+    local_index = store() / "live" / a.live / "index.json"
+    index = json.loads(local_index.read_text()) if local_index.is_file() else read_json(f"{BUCKET}/live/{a.live}/index.json")
     path = index.get("video") or ""
     if "archive/hls/" not in path:
         sys.exit(f"{a.live}: index.json has no archive video")
