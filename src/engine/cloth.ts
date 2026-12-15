@@ -284,6 +284,10 @@ function evalCurve(p: CurveParam | undefined, t: number): number {
 }
 
 const _vA = new THREE.Vector3();
+const _mCol = new THREE.Matrix4();
+const _qCol = new THREE.Quaternion();
+const _vColOut = new THREE.Vector3();
+const _vColN = new THREE.Vector3();
 const _vB = new THREE.Vector3();
 const _vC = new THREE.Vector3();
 const _vD = new THREE.Vector3();
@@ -380,6 +384,11 @@ class PbdCollider {
   readonly prevA = new THREE.Vector3();
   readonly prevB = new THREE.Vector3();
   readonly worldNormal = new THREE.Vector3(0, 1, 0);
+  // World rotation this frame and last, and at this step and the previous one (MagicaCloth's cwork.rot / oldRot)
+  private readonly worldQ = new THREE.Quaternion();
+  private readonly frameOldQ = new THREE.Quaternion();
+  readonly prevQ = new THREE.Quaternion();
+  readonly curQ = new THREE.Quaternion();
   worldRA = 0;
   worldRB = 0;
   private hasPrev = false;
@@ -430,6 +439,8 @@ class PbdCollider {
     const s = (sx + sy + sz) / 3 || 1;
     this.frameOldA.copy(this.worldA);
     this.frameOldB.copy(this.worldB);
+    this.frameOldQ.copy(this.worldQ);
+    this.worldQ.setFromRotationMatrix(_mCol.extractRotation(m));
     this.worldA.copy(this.localA).applyMatrix4(m);
     this.worldB.copy(this.type === "capsule" ? this.localB : this.localA).applyMatrix4(m);
     if (this.type === "capsule") {
@@ -442,9 +453,11 @@ class PbdCollider {
       this.worldNormal.set(m.elements[4], m.elements[5], m.elements[6]).normalize();
     }
     // No history yet, or the body jumped (a stream teleport): nothing to interpolate from
-    if (!this.hasPrev || this.frameOldA.distanceToSquared(this.worldA) > 0.25 * s * s) {
+    // (or turned over 90°: a capsule's contact direction is carried by its turn, which would swing it through the cloth)
+    if (!this.hasPrev || this.frameOldA.distanceToSquared(this.worldA) > 0.25 * s * s || this.frameOldQ.angleTo(this.worldQ) > Math.PI / 2) {
       this.frameOldA.copy(this.worldA);
       this.frameOldB.copy(this.worldB);
+      this.frameOldQ.copy(this.worldQ);
     }
     this.hasPrev = true;
     this.setStep(1, 1);
@@ -465,6 +478,55 @@ class PbdCollider {
     this.prevB.lerpVectors(ob, this.worldB, fiPrev);
     this.curA.lerpVectors(oa, this.worldA, fi);
     this.curB.lerpVectors(ob, this.worldB, fi);
+    const oq = shift?.active ? _qCol.copy(this.frameOldQ).premultiply(shift.rot) : this.frameOldQ;
+    this.prevQ.slerpQuaternions(oq, this.worldQ, fiPrev);
+    this.curQ.slerpQuaternions(oq, this.worldQ, fi);
+    this.stepTurn.copy(this.prevQ).invert().premultiply(this.curQ);
+    this.curNormal.copy(this.worldNormal);
+    if (shift?.active) this.curNormal.applyQuaternion(shift.rot);
+  }
+  /** The collider's turn from the previous step to this one; the plane's normal with the cloth's inertia shift. */
+  private readonly stepTurn = new THREE.Quaternion();
+  private readonly curNormal = new THREE.Vector3(0, 1, 0);
+
+  /**
+   * MagicaCloth's point detection (ColliderCollisionConstraint PointSphere / PointCapsule / PointPlaneColliderDetection):
+   * the contact direction is taken against the collider's previous step pose (for a capsule, from the closest point of
+   * its previous segment, carried by its turn since), the contact plane put at its current pose, and the point projected
+   * onto it if behind. Writes the pushed position to `out` and the normal to `outN`; returns the signed distance to the
+   * plane (<= 0: pushed).
+   */
+  detectPoint(px: number, py: number, pz: number, radius: number, out: THREE.Vector3, outN: THREE.Vector3): number {
+    let cx: number, cy: number, cz: number;
+    if (this.type === "plane") {
+      outN.copy(this.curNormal);
+      cx = this.curA.x + outN.x * radius; cy = this.curA.y + outN.y * radius; cz = this.curA.z + outN.z * radius;
+    } else if (this.type === "sphere") {
+      outN.set(px - this.prevA.x, py - this.prevA.y, pz - this.prevA.z);
+      const l = outN.length();
+      if (l < 1e-12) { out.set(px, py, pz); return Infinity; }
+      outN.multiplyScalar(1 / l);
+      const r = this.worldRA + radius;
+      cx = this.curA.x + outN.x * r; cy = this.curA.y + outN.y * r; cz = this.curA.z + outN.z * r;
+    } else {
+      const t = segmentParam(px, py, pz, this.prevA, this.prevB);
+      const r = this.worldRA + (this.worldRB - this.worldRA) * t + radius;
+      outN.set(
+        px - (this.prevA.x + (this.prevB.x - this.prevA.x) * t),
+        py - (this.prevA.y + (this.prevB.y - this.prevA.y) * t),
+        pz - (this.prevA.z + (this.prevB.z - this.prevA.z) * t),
+      ).applyQuaternion(this.stepTurn);
+      const l = outN.length();
+      if (l < 1e-12) { out.set(px, py, pz); return Infinity; }
+      outN.multiplyScalar(1 / l);
+      cx = this.curA.x + (this.curB.x - this.curA.x) * t + outN.x * r;
+      cy = this.curA.y + (this.curB.y - this.curA.y) * t + outN.y * r;
+      cz = this.curA.z + (this.curB.z - this.curA.z) * t + outN.z * r;
+    }
+    const d = (px - cx) * outN.x + (py - cy) * outN.y + (pz - cz) * outN.z;
+    if (d < 0) out.set(px - outN.x * d, py - outN.y * d, pz - outN.z * d);
+    else out.set(px, py, pz);
+    return d;
   }
 
   /** Forget last frame's pose (after a reset). */
@@ -948,13 +1010,7 @@ class PbdParticleSystem {
     this.hostNode.matrixWorld.decompose(this.compPos, this.compRot, _vE);
     this.computeCenter(this.centerFrame, this.centerRotFrame);
     this.centerOldFrame.copy(this.centerFrame); this.centerRotOldFrame.copy(this.centerRotFrame);
-    if (!this.gravityFrameSet) {
-      // Gravity's direction in the center's frame at the start (for gravityFalloff)
-      _vA.set(this.cfg.gravityDirection[0], this.cfg.gravityDirection[1], this.cfg.gravityDirection[2]);
-      if (_vA.lengthSq() < 1e-8) _vA.set(0, -1, 0);
-      this.initLocalGravity.copy(_vA.normalize()).applyQuaternion(_qA.copy(this.centerRotFrame).invert());
-      this.gravityFrameSet = true;
-    }
+    if (!this.gravityFrameSet) this.setGravityReference();
     this.centerNow.copy(this.centerFrame); this.centerRotNow.copy(this.centerRotFrame);
     this.time = this.oldTime = this.frameOldTime = this.nowUpdateTime = 0;
     this.velocityWeight = this.stabilizationTime() > 0 ? 0 : 1;
@@ -1067,10 +1123,25 @@ class PbdParticleSystem {
       _qB.set(R[q], R[q + 1], R[q + 2], R[q + 3]).premultiply(_qA);
       lr[q] = _qB.x; lr[q + 1] = _qB.y; lr[q + 2] = _qB.z; lr[q + 3] = _qB.w;
     }
-    this.computeCenter(_vA, _qA);
+    this.setGravityReference();
+  }
+
+  /**
+   * Gravity's starting direction in the center's frame, for gravityFalloff. MagicaCloth builds its starting center from
+   * the proxy's local (component-space) normals (InertiaConstraint initLocalGravityDirection) but the running one from
+   * world rotations times their local inverses (TeamManager centerWorldRot), which include the cloth component's world
+   * rotation: so its falloff starts from gravity turned by that rotation, not from gravity (the costumes' `Extension_*`
+   * nodes lay it flat: gravityDot 0.5 at rest). Our center starts at identity with fixed particles and is the host's world
+   * rotation without them.
+   */
+  private setGravityReference(): void {
     _vB.set(this.cfg.gravityDirection[0], this.cfg.gravityDirection[1], this.cfg.gravityDirection[2]);
     if (_vB.lengthSq() < 1e-8) _vB.set(0, -1, 0);
-    this.initLocalGravity.copy(_vB.normalize()).applyQuaternion(_qA.invert());
+    _vB.normalize();
+    let hasFixed = false;
+    for (let i = 0; i < this.count; i++) if (this.invMass[i] === 0) { hasFixed = true; break; }
+    if (hasFixed) _vB.applyQuaternion(this.hostNode.getWorldQuaternion(_qA));
+    this.initLocalGravity.copy(_vB);
     this.gravityFrameSet = true;
   }
 
@@ -1653,6 +1724,46 @@ class PbdParticleSystem {
   private solveCollisions(scale: number): void {
     const { cfg, pos, invMass } = this;
     if (cfg.collision.mode <= 0 || this.colliders.length === 0) return;
+    if (cfg.collision.mode === 1) {
+      // Point mode as MagicaCloth's SolverPointConstraint: every collider's push measured from the same position, their
+      // average applied (scaled by the averaged normal's length, at most 1); contacts within one radius of the surface
+      // set friction (1 - distance / radius) and the contact normal. The push isn't taken out of the velocity.
+      for (let i = 0; i < this.count; i++) {
+        if (invMass[i] === 0) continue;
+        const o = i * 3;
+        const px = pos[o], py = pos[o + 1], pz = pos[o + 2];
+        const radius = Math.max(this.radiusPerParticle[i] * scale, 0.0001);
+        let ax = 0, ay = 0, az = 0, anx = 0, any = 0, anz = 0, cnt = 0;
+        let cnx = 0, cny = 0, cnz = 0, minD = Infinity, hit = false;
+        for (const col of this.colliders) {
+          if (!col.enabled) continue;
+          const d = col.detectPoint(px, py, pz, radius, _vColOut, _vColN);
+          if (d <= 0) {
+            ax += _vColOut.x - px; ay += _vColOut.y - py; az += _vColOut.z - pz;
+            anx += _vColN.x; any += _vColN.y; anz += _vColN.z;
+            cnt++;
+          }
+          if (d <= radius) {
+            hit = true;
+            cnx += _vColN.x; cny += _vColN.y; cnz += _vColN.z;
+            minD = Math.min(minD, d);
+          }
+        }
+        if (cnt > 0) {
+          const len = Math.hypot(anx, any, anz) / cnt; // the averaged normal's length (an average of unit normals: <= 1)
+          if (len > 1e-8) {
+            const t = len / cnt;
+            pos[o] = px + ax * t; pos[o + 1] = py + ay * t; pos[o + 2] = pz + az * t;
+          }
+        }
+        const cl = Math.hypot(cnx, cny, cnz);
+        if (hit && cl > 1e-3) {
+          this.friction[i] = Math.max(this.friction[i], 1 - Math.max(0, Math.min(1, minD / radius)));
+          this.collisionNormal[o] = cnx / cl; this.collisionNormal[o + 1] = cny / cl; this.collisionNormal[o + 2] = cnz / cl;
+        }
+      }
+      return;
+    }
     for (const col of this.colliders) {
       if (!col.enabled) continue;
       for (let i = 0; i < this.count; i++) {
