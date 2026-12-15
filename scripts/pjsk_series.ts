@@ -39,7 +39,7 @@ const PRESET = CAST_PRESETS[0];
 const MAX_ATTEMPTS = 3;
 const PRIVACY = "unlisted"; // videos and the playlist (an unaudited API project may still lock uploads to private)
 // bump when the render pipeline changes: a part rendered by an older one is rendered again
-const RENDER_VERSION = "unity-retarget-1";
+const RENDER_VERSION = "unity-retarget-2"; // 2: hand props in the stand-in's hand
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def?: string) => {
@@ -259,11 +259,13 @@ function syncPlaylist() {
     save();
     log(`created playlist ${id}`);
   }
-  // in story order, anything uploaded but not yet in the playlist
+  // in story order, anything uploaded but not yet in the playlist, at its place among those that are
+  // (a re-uploaded part goes back where it was)
   for (const e of order) {
     const st = manifest.parts[e.slug];
     if (st?.status !== "uploaded" || st.inPlaylist || !st.videoId) continue;
-    if (playlist(["add", "--playlist", manifest.playlistId, "--video", st.videoId]) === null) return;
+    const position = order.slice(0, order.indexOf(e)).filter((x) => manifest.parts[x.slug]?.inPlaylist).length;
+    if (playlist(["add", "--playlist", manifest.playlistId, "--video", st.videoId, "--position", String(position)]) === null) return;
     st.inPlaylist = true;
     save();
   }

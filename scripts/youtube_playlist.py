@@ -79,6 +79,7 @@ def main() -> None:
     ap.add_argument("--playlist")
     ap.add_argument("--video", nargs="*")
     ap.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
+    ap.add_argument("--position", type=int, help="add: zero-based place in the playlist (default: the end)")
     ap.add_argument("--client-secrets", type=Path, default=DEFAULT_CLIENT_SECRETS)
     ap.add_argument("--token", type=Path, default=DEFAULT_TOKEN)
     args = ap.parse_args()
@@ -99,11 +100,11 @@ def main() -> None:
     elif args.command == "add":
         if not (args.playlist and args.video):
             sys.exit("ERROR: --playlist and --video are required")
-        for v in args.video:
-            yt.playlistItems().insert(
-                part="snippet",
-                body={"snippet": {"playlistId": args.playlist, "resourceId": {"kind": "youtube#video", "videoId": v}}},
-            ).execute()
+        for i, v in enumerate(args.video):
+            snippet = {"playlistId": args.playlist, "resourceId": {"kind": "youtube#video", "videoId": v}}
+            if args.position is not None:
+                snippet["position"] = args.position + i
+            yt.playlistItems().insert(part="snippet", body={"snippet": snippet}).execute()
             print(f"added {v} to {args.playlist}")
     elif args.command == "delete-video":
         if not args.video:
