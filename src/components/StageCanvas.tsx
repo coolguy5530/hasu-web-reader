@@ -700,31 +700,26 @@ interface PausableTimer {
   done: boolean;
 }
 
-/** The textures a model's shown meshes use (standard slots and ShaderMaterial uniforms). */
+/** The textures a model's shown meshes use. */
 function texturesOf(root: THREE.Object3D): Set<THREE.Texture> {
   const out = new Set<THREE.Texture>();
-  const add = (v: unknown) => {
-    if ((v as THREE.Texture | null)?.isTexture) out.add(v as THREE.Texture);
-  };
   root.traverseVisible((node) => {
-    const mats = (node as THREE.Mesh).material;
-    if (!mats) return;
-    for (const m of Array.isArray(mats) ? mats : [mats]) {
-      for (const v of Object.values(m)) add(v);
-      const uniforms = (m as THREE.ShaderMaterial).uniforms;
-      if (uniforms) for (const u of Object.values(uniforms)) add(u?.value);
-    }
+    for (const m of objectMaterials(node)) for (const t of materialTextures(m)) out.add(t);
   });
   return out;
 }
 
-/** Resolves once the browser has painted (or after 100 ms: requestAnimationFrame doesn't run in a hidden tab). */
-function afterNextPaint(): Promise<void> {
+/** Lets other work run, without the clamping and hidden-tab throttling that timers get. */
+function yieldTask(): Promise<void> {
   return new Promise((resolve) => {
-    window.setTimeout(resolve, 100);
-    requestAnimationFrame(() => window.setTimeout(resolve, 0));
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => resolve();
+    ch.port2.postMessage(null);
   });
 }
+
+/** prepareGpu gives up waiting after this (a lost WebGL context never finishes compiling). */
+const GPU_WARM_TIMEOUT_MS = 5000;
 
 function assetBasename(url: string | null | undefined, fallback: string): string {
   if (!url) return fallback;
@@ -779,6 +774,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // Models whose shader programs and textures are on the GPU, per renderer (prepareGpu)
   const gpuPreparedRef = useRef(new WeakMap<THREE.Object3D, Promise<void>>());
+  // syncCharacter calls per character, so a load that a newer sync overtook doesn't put its costume on stage
+  const charSyncGenRef = useRef(new Map<string, number>());
 
   const charactersRef = useRef<Map<string, LoadedCharacter>>(new Map());
   // Index of the turn shown before this one, to tell reading in order from a jump.
@@ -850,6 +847,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     rendererRef.current = renderer;
     gpuPreparedRef.current = new WeakMap();
+    // a restored context has none of the programs and textures: warm models up again
+    const onContextRestored = () => {
+      gpuPreparedRef.current = new WeakMap();
+    };
+    renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -1072,6 +1074,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (diagnosticsRef) diagnosticsRef.current = null;
       io.disconnect();
       resizeObs.disconnect();
+      renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
       renderer.dispose();
       rendererRef.current = null;
     };
@@ -1341,6 +1344,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         source: loaded.modelScene,
         entry,
         loadGltf: (url) => loadGltfCached(gltfLoaderRef.current, url),
+        prepare: prepareGpu,
       });
       // superseded while loading (cast changed again, or the character was reloaded)
       if (loaded.swapWanted !== want || charactersRef.current.get(loaded.name) !== loaded) swap?.detach();
@@ -1364,14 +1368,20 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const prepared = gpuPreparedRef.current;
     let p = prepared.get(root);
     if (!p) {
-      p = (async () => {
+      const warm = (async () => {
         await renderer.compileAsync(root, camera, scene);
+        // uploads in slices of ~8 ms (one already on the GPU only binds)
+        let slice = performance.now();
         for (const tex of texturesOf(root)) {
           if (rendererRef.current !== renderer) return;
           renderer.initTexture(tex);
-          await new Promise((r) => window.setTimeout(r, 0));
+          if (performance.now() - slice > 8) {
+            await yieldTask();
+            slice = performance.now();
+          }
         }
       })().catch((err) => console.warn("[StageCanvas] GPU warm-up failed:", err));
+      p = Promise.race([warm, new Promise<void>((r) => window.setTimeout(r, GPU_WARM_TIMEOUT_MS))]);
       prepared.set(root, p);
     }
     return p;
@@ -1380,6 +1390,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // Ensure a character costume is loaded and updated
   const syncCharacter = async (cState: CharacterState, turnIndex: number, arrivedInOrder: boolean) => {
     if (!sceneRef.current) return;
+    const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
+    charSyncGenRef.current.set(cState.name, gen);
     let loaded = charactersRef.current.get(cState.name);
 
     if (!loaded || loaded.costumeId !== cState.costumeId) {
@@ -1502,7 +1514,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const n of staleItems) n.removeFromParent();
 
         await prepareGpu(modelScene);
-        if (!sceneRef.current) return;
+        if (!sceneRef.current || charSyncGenRef.current.get(cState.name) !== gen) return;
         const rootGroup = new THREE.Group();
         rootGroup.name = `char_${cState.name}`;
         rootGroup.add(modelScene);
@@ -1631,6 +1643,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     );
     const group = new THREE.Group();
     group.name = `prop_${name}`;
+    const textureLoads: Promise<unknown>[] = [];
     for (const g of gltfs) {
       if (!g?.scene) continue;
       // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones (a plain clone
@@ -1686,11 +1699,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           const texFile =
             tmapEntry._BaseMap || tmapEntry._MainTex || Object.values(tmapEntry)[0];
           if (texFile) {
-            const tex = loadTextureCached(
-              texLoaderRef.current,
-              `${pState.textureDir}${texFile}`,
-              false
-            );
+            const texUrl = `${pState.textureDir}${texFile}`;
+            const tex = loadTextureCached(texLoaderRef.current, texUrl, false);
+            // decoded before prepareGpu uploads it
+            textureLoads.push(prewarmTextureAsync(texUrl, false).catch(() => {}));
             node.material = new THREE.MeshBasicMaterial({
               map: tex,
               transparent: true,
@@ -1714,6 +1726,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       );
       group.add(clone);
     }
+    await Promise.all(textureLoads);
     await prepareGpu(group);
     return group;
   };
@@ -2097,15 +2110,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     const gateTimeoutMs = firstGateDoneRef.current ? 5000 : 15000;
     const gateSafetyTimer = window.setTimeout(onGateReady, gateTimeoutMs);
-    // A line whose assets are all cached settles within the click that advanced to it. Let the
-    // browser paint the new line first, so whatever its first frame still sets up can't hold the
-    // previous line on screen.
-    void Promise.allSettled(trackedTasks.map((t) => t.promise))
-      .then(afterNextPaint)
-      .then(() => {
-        window.clearTimeout(gateSafetyTimer);
-        onGateReady();
-      });
+    void Promise.allSettled(trackedTasks.map((t) => t.promise)).then(() => {
+      window.clearTimeout(gateSafetyTimer);
+      onGateReady();
+    });
 
     return () => {
       cancelled = true;
