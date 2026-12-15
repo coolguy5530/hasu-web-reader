@@ -108,6 +108,8 @@ export interface AudienceJson {
   standIns?: Record<string, string>;
   /** every area's list where no clip plays, when the venue's default is another roster's (live_penlights) */
   penlights?: number[][];
+  /** where `penlights` came from (the exporter's note; not read) */
+  penlightsFrom?: string;
 }
 
 const MAX_COLORS = 96; // penlight colours over every area's list (uniform array; identical lists are shared)

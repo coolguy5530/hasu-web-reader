@@ -328,7 +328,7 @@ class StageAudience:
                 "area": tt["areaIndex"], "name": area.get("areaName", ""),
                 "seats": [seat(s) for s in area["seats"]],
                 "axisOffset": [[r5(ax[k]["x"]), r5(ax[k]["y"])] for k in ("XRange", "YRange", "ZRange")],
-                "penlightColors": [[*color(c["color"]), r5(c["weight"])] for c in tt["defaultPenlightColorWithWeights"]],
+                "penlightColors": penlight_list(tt["defaultPenlightColorWithWeights"]),
                 "lookAt": bool(tt["lookAt"].get("enableLookAt"))})
         for name, tex in self.textures.items():
             tex.read().image.save(out_dir / f"{name}.png")
@@ -421,24 +421,49 @@ def roster(masterdata: Path, when: datetime) -> frozenset[int]:
     return frozenset(out)
 
 
+def penlight_list(colors: list) -> list:
+    """ColorWithWeight[] -> [[r, g, b, a, weight], ...]"""
+    return [[*color(c["color"]), r5(c["weight"])] for c in colors]
+
+
+_venue_lists: dict[str, list | None] = {}
+
+
 def venue_list(index: UA.BundleIndex, stage: str | None) -> list | None:
     """A venue's default penlight list (its first area manager's; every area of every venue has the same), None
     without a crowd."""
     if not stage or SCENE.format(stage) not in index.by_container:
         return None
-    for o in index.load_env(SCENE.format(stage)).objects:
-        if o.type.name == "MonoBehaviour":
+    if stage not in _venue_lists:
+        _venue_lists[stage] = None
+        for o in index.load_env(SCENE.format(stage)).objects:
+            if o.type.name != "MonoBehaviour":
+                continue
             try:
                 tt = o.read_typetree()
             except Exception:  # scripts the bundle carries no type tree for
                 continue
             if "defaultPenlightColorWithWeights" in tt:
-                return [[*color(c["color"]), r5(c["weight"])] for c in tt["defaultPenlightColorWithWeights"]]
-    return None
+                _venue_lists[stage] = penlight_list(tt["defaultPenlightColorWithWeights"])
+                break
+    return _venue_lists[stage]
 
 
-def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path) -> tuple[list | None, frozenset[int], str]:
-    """-> (the list replacing the venue's default, or None to keep it; the club's members at the live; why).
+def member_colours(index: UA.BundleIndex) -> list:
+    """MEMBER_LIST's colours, in its order."""
+    tl, order = MEMBER_LIST
+    if tl not in index.by_container:
+        raise SystemExit(f"{tl} (MEMBER_LIST) isn't in the bundle index")
+    env, _ = index.load_closure(tl)
+    for _s0, _s1, c in timeline_audience(TimelineReader(env))["penlight"]:
+        if len(c["colors"]) == len(order):
+            return c["colors"]
+    raise SystemExit(f"{tl} has no penlight clip with {len(order)} colours (MEMBER_LIST)")
+
+
+def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path) -> tuple[list | None, bool, str]:
+    """-> (the list replacing the venue's default, or None to keep it; whether the venue's default is another roster's;
+    why).
 
     The game's lists are a colour per member: the venue's default holds the club as it was when the venue was made, and
     a song's clips pick its singers' colours from the same set. So a live on a venue made for a later roster (the hall,
@@ -446,31 +471,32 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path) -> tuple
     one is for it, else (the 103rd's has none in the dump) the black entry and each member's colour from MEMBER_LIST.
     The archive agrees: 103期3月度's crowd shows yellow, light blue, magenta, teal, salmon and white (MEMBER_LIST's
     103rd and 102nd), AUTUMN LINKED CARNIVAL's and 蓮華祭's the 3d_stage_30 list."""
-    when = datetime.fromisoformat(live["liveStart"].replace("Z", "+00:00"))
-    members = roster(masterdata, when)
     own = venue_list(index, live.get("stage"))
     if own is None:
-        return None, members, "no crowd"
-    lists = {s: venue_list(index, s) for s in DEFAULT_LIST_ROSTERS}
-    if next((r for s, r in DEFAULT_LIST_ROSTERS.items() if lists[s] == own), None) == members:
-        return None, members, "the venue's own"
+        return None, False, "no crowd"
+    rosters = {tuple(map(tuple, l)): r for s, r in DEFAULT_LIST_ROSTERS.items() if (l := venue_list(index, s))}
+    own_roster = rosters.get(tuple(map(tuple, own)))
+    if own_roster is None:
+        return None, False, "the venue's own (a list DEFAULT_LIST_ROSTERS doesn't know)"
+    members = roster(masterdata, datetime.fromisoformat(live["liveStart"].replace("Z", "+00:00")))
+    if own_roster == members:
+        return None, False, f"the venue's own ({len(members)} members)"
     for s, r in DEFAULT_LIST_ROSTERS.items():
-        if r == members:
-            return lists[s], members, f"{s}'s default"
+        if r == members and (l := venue_list(index, s)):
+            return l, True, f"{s}'s default ({len(members)} members)"
     tl, order = MEMBER_LIST
     if not members <= set(order) or own[0][:3] != [0.0, 0.0, 0.0]:
-        return None, members, "no list for these members: the venue's own"
-    env, _ = index.load_closure(stand_in(index, tl, []))
-    colours = next(c["colors"] for _s0, _s1, c in timeline_audience(TimelineReader(env))["penlight"] if len(c["colors"]) == len(order))
-    return [own[0], *(c for m, c in zip(order, colours) if m in members)], members, f"black + {tl}'s members"
+        return None, True, f"the venue's own: no list for these {len(members)} members"
+    colours = member_colours(index)
+    return [own[0], *(c for m, c in zip(order, colours) if m in members)], True, f"black + {tl}'s {len(members)} members"
 
 
 def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, masterdata: Path) -> None:
     live = json.loads((live_dir / "index.json").read_text())
     out_dir = live_dir / "audience"
     out_dir.mkdir(parents=True, exist_ok=True)
-    penlights, members, why = live_penlights(index, live, masterdata)
-    print(f"  penlights: {why} ({len(members)} members)")
+    penlights, other_roster, why = live_penlights(index, live, masterdata)
+    print(f"  penlights: {why}")
     timelines, stand_ins = {}, {}
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
         src = stand_in(index, tl, stand_ins_stages)
@@ -480,7 +506,7 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, m
         env, _ = index.load_closure(src)
         data = timeline_audience(TimelineReader(env))
         # a stand-in's penlight clips pick from its own live's members (stand-ins come from hall lives, the 105th)
-        if src != tl and penlights is not None and data["penlight"]:
+        if src != tl and other_roster and data["penlight"]:
             print(f"  {tl}: {len(data['penlight'])} penlight clips of {src} left out (another roster's colours)")
             data["penlight"] = []
         if not any(data[k] for k in ("body", "penlight", "animation")):
