@@ -192,7 +192,7 @@ Episode 1's SEs are re-exported from the banks; that rule may no longer be neede
 streams from an AWB bank, with the loop region in the HCA header. The player plays from the
 start and jumps from loop end back to loop start. The old MP3s carry no loop data, start with
 24–62 ms of encoder silence, and some have an intro, so `<audio loop>` paused at every wrap and
-replayed the intro. `scripts/extract_cri_banks.py` streams `llll-assets-raw.7z` (bucket `dump/`)
+replayed the intro. `scripts/extract_cri_banks.py` streams `llll-assets-raw.7z` (`dump/` in the old project's bucket, `gs://hasu-web-reader-assets`)
 and keeps only the CRI banks (`@UTF` / `AFS2` headers; the raw names are hashes, the real names
 are in an encrypted on-device catalog). `scripts/export_bgm.py` finds each BGM's ACB by cue name,
 pairs its AWB (the ACB embeds the AWB's `AFS2` header), decodes it with vgmstream's wasm build

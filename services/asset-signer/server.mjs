@@ -11,7 +11,7 @@ import http from "node:http";
  */
 
 const PORT = Number(process.env.PORT || 8080);
-const BUCKET = process.env.BUCKET_NAME || "hasu-web-reader-assets";
+const BUCKET = process.env.BUCKET_NAME || "hasu-archive-assets";
 const SIGN_EXPIRES_SEC = Number(process.env.SIGN_EXPIRES_SEC || 3600); // 60 min signature
 const CACHE_TTL_MS = Number(process.env.CACHE_TTL_MS || 2700_000); // 45 min server cache
 const BROWSER_MAX_AGE_SEC = Number(process.env.BROWSER_MAX_AGE_SEC || 900); // 15 min browser cache

@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 from archive_transfer import media_files, trim_master  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-BUCKET = "gs://hasu-web-reader-assets"
+BUCKET = "gs://hasu-archive-assets"
 MEGA_LINK = "https://mega.nz/folder/KSQ2GAjA#DKzVPQBYgMRo1NuvKyMW8A"  # the community dump (Assets/, archive/hls/)
 COMPLETE = ".complete"  # written last into a stream's folder
 

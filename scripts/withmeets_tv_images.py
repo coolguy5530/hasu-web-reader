@@ -41,7 +41,7 @@ from fetch_archive_video import COMPLETE, store  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "public" / "assets" / "live"
-BUCKET = "gs://hasu-web-reader-assets"
+BUCKET = "gs://hasu-archive-assets"
 VIDEO_W, VIDEO_H = 1920, 1080
 OUT_W = 1024
 

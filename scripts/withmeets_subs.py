@@ -64,7 +64,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-BUCKET = "gs://hasu-web-reader-assets"
+BUCKET = "gs://hasu-archive-assets"
 WORK = ROOT / ".inspect-tmp" / "withmeets-subs"
 STAGES = ["transcribe", "lip", "format", "translate", "postprocess", "report", "subs"]
 

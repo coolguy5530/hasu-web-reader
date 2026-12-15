@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Cloud Monitoring for hasu-web-reader (project future-name-201021): two log-based metrics, the
-# "hasu-web-reader" dashboard and four email alerts. Safe to re-run: everything is created or updated
+# Cloud Monitoring for hasu-web-reader (project hasu-archive): a log-based metric, the
+# "hasu-web-reader" dashboard and an email alert. Safe to re-run: everything is created or updated
 # in place by name. See docs/monitoring.md.
 #
 #   services/monitoring/setup.sh [alert-email]     (default: the gcloud account)
 set -euo pipefail
 
-PROJECT="${GCP_PROJECT:-future-name-201021}"
+PROJECT="${GCP_PROJECT:-hasu-archive}"
 EMAIL="${1:-$(gcloud config get account 2>/dev/null)}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 API="https://monitoring.googleapis.com/v3/projects/${PROJECT}"

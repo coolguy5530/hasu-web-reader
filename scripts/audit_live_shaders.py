@@ -3,7 +3,7 @@
 
 Reads exported GLBs (venues `stage/*.glb`, room props `prop/*/*.glb`, hand items `item/*/*.glb`) under a
 directory laid out like the bucket's `live/` (default public/assets/live; fetch them with
-`gcloud storage cp -r gs://hasu-web-reader-assets/live/stage ...`) and prints one row per (kind, shader):
+`gcloud storage cp -r gs://hasu-archive-assets/live/stage ...`) and prints one row per (kind, shader):
 the files that use it, materials, triangles drawn, and the viewer's treatment, mirroring
 LiveStage.prepareVenue (venues), props.ts prepareProp and items.ts (props and items):
 
