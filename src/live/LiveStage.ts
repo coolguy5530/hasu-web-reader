@@ -2328,11 +2328,15 @@ export class LiveStage {
     this.probesCapturedAt = t;
   }
 
+  /** The live has no show lighting (no renderers.json): its timelines aren't in any dump, so the venue is drawn unlit. */
+  lightingMissing = false;
+
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
     const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
+    this.lightingMissing = !data;
     if (!data || this.disposed) return;
     this.renderersData = data;
     const paths = this.venuePaths;
