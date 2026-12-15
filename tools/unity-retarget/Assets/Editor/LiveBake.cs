@@ -188,8 +188,9 @@ public static class LiveBake
         using var airi = new Rig(airiGo, airiAnim);
         var perfL = perfAnim.GetBoneTransform(HumanBodyBones.LeftHand); var perfR = perfAnim.GetBoneTransform(HumanBodyBones.RightHand);
         var airiL = airiAnim.GetBoneTransform(HumanBodyBones.LeftHand); var airiR = airiAnim.GetBoneTransform(HumanBodyBones.RightHand);
+        var airiHips = airiAnim.GetBoneTransform(HumanBodyBones.Hips);
         var p0 = stream.frames[0].p;
-        var sbQ = new StringBuilder(); var sbD = new StringBuilder();
+        var sbQ = new StringBuilder(); var sbD = new StringBuilder(); var sbA = new StringBuilder();
         double sumUnit = 0; int nUnit = 0;
         for (int f = 0; f < stream.frames.Length; f++)
         {
@@ -231,6 +232,18 @@ public static class LiveBake
             float gapIk = (airiL.position - airiR.position).magnitude;
             float errL = (airiL.position - tL).magnitude, errR = (airiR.position - tR).magnitude;
             var bodyAfter = airi.BodyPos * s;
+            // Unity's own arm after IK, for checking a port: shoulder, elbow, wrist and the goal, per hand
+            foreach (var (side, goal) in new[] { ("Left", tL), ("Right", tR) })
+            {
+                var ua = airiAnim.GetBoneTransform(side == "Left" ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                var la = airiAnim.GetBoneTransform(side == "Left" ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                var hd = side == "Left" ? airiL : airiR;
+                foreach (var v in new[] { ua.position, la.position, hd.position, goal, airiHips.position })
+                {
+                    if (sbA.Length > 0) sbA.Append(',');
+                    sbA.Append(F(v.x)).Append(',').Append(F(v.y)).Append(',').Append(F(v.z));
+                }
+            }
             foreach (var b in bones)
             {
                 if (sbQ.Length > 0) sbQ.Append(',');
@@ -246,7 +259,7 @@ public static class LiveBake
         var sb = new StringBuilder();
         sb.Append("{\"model\":\"").Append(job.model.id).Append("\",\"t0\":").Append(F(stream.t0)).Append(",\"fps\":").Append(F(stream.fps));
         sb.Append(",\"bones\":[").Append(string.Join(",", bones.Select(b => "\"" + b.name + "\""))).Append("]");
-        sb.Append(",\"q\":[").Append(sbQ).Append("],\"handGaps\":[").Append(sbD).Append("]}");
+        sb.Append(",\"q\":[").Append(sbQ).Append("],\"handGaps\":[").Append(sbD).Append("],\"arms\":[").Append(sbA).Append("]}");
         File.WriteAllText(job.@out, sb.ToString());
         perfAb.Unload(true);
         Debug.Log($"[LiveBake] wrote {stream.frames.Length} frames to {job.@out}");
@@ -309,5 +322,132 @@ public static class LiveBake
         ab.Unload(true);
         UnityEngine.Object.DestroyImmediate(go);
         rigAb.Unload(true);
+    }
+
+    // The PJSK models' Unity-built humanoid Avatars, for the live viewer's muscle solver (src/live/humanoid.ts): one
+    // asset bundle of them (scripts/export_pjsk_avatars.py reads it into <model>_avatar.json, export_live_avatar.py's
+    // format), plus, per model, the bone rotations HumanPoseHandler gives for a few muscle poses, to check the browser
+    // solver against.
+    //   env RB_JOB: {"models":[{"id":..,"glb":..}],"out":"<dir>","stream":"<optional stream json for the poses>"}
+    [Serializable] class AvatarJob { public RetargetBake.Model[] models; public string @out; public string stream; }
+
+    public static void ExportAvatars()
+    {
+        try { ExportAvatarsInner(); }
+        catch (Exception e) { Debug.LogError("[LiveBake] " + e); EditorApplication.Exit(1); }
+    }
+
+    static void ExportAvatarsInner()
+    {
+        var job = JsonUtility.FromJson<AvatarJob>(File.ReadAllText(Environment.GetEnvironmentVariable("RB_JOB")));
+        AssetDatabase.Refresh();
+        Directory.CreateDirectory(job.@out);
+        if (!AssetDatabase.IsValidFolder("Assets/Avatars")) AssetDatabase.CreateFolder("Assets", "Avatars");
+        var paths = new List<string>();
+        var poses = new List<(float[] m, Vector3 p, Quaternion q)>();
+        var rnd = new System.Random(1234);
+        poses.Add((new float[HumanTrait.MuscleCount], new Vector3(0, 1, 0), Quaternion.identity));
+        for (int k = 0; k < 4; k++)
+        {
+            var m = new float[HumanTrait.MuscleCount];
+            for (int i = 0; i < m.Length; i++) m[i] = (float)(rnd.NextDouble() * 2 - 1) * 0.8f;
+            poses.Add((m, new Vector3(0, 1, 0), Quaternion.Euler(0, 30 * k, 0)));
+        }
+        if (!string.IsNullOrEmpty(job.stream))
+        {
+            var st = JsonUtility.FromJson<Stream>(File.ReadAllText(job.stream));
+            foreach (var f in new[] { st.frames.Length / 4, st.frames.Length / 2, st.frames.Length * 9 / 10 })
+            {
+                var fr = st.frames[f];
+                poses.Add((fr.m, new Vector3(0, fr.p[1], 0), new Quaternion(fr.q[0], fr.q[1], fr.q[2], fr.q[3])));
+            }
+        }
+        foreach (var model in job.models)
+        {
+            var (go, anim, bones, hip) = RetargetBake.BuildModel(model);
+            var path = $"Assets/Avatars/{model.id}.asset";
+            AssetDatabase.DeleteAsset(path);
+            var avatar = UnityEngine.Object.Instantiate(anim.avatar);
+            avatar.name = model.id + "Avatar";
+            AssetDatabase.CreateAsset(avatar, path);
+            paths.Add(path);
+            // HumanPoseHandler's bones for each pose (local rotations, Unity axes; the hip's world position)
+            var handler = new HumanPoseHandler(anim.avatar, go.transform);
+            var sb = new StringBuilder();
+            sb.Append("{\"model\":\"").Append(model.id).Append("\",\"humanScale\":").Append(F(anim.humanScale));
+            sb.Append(",\"bones\":[").Append(string.Join(",", bones.Select(b => "\"" + b.name + "\""))).Append("],\"poses\":[");
+            for (int pi = 0; pi < poses.Count; pi++)
+            {
+                var (m, p, q) = poses[pi];
+                var pose = new HumanPose { bodyPosition = p, bodyRotation = q, muscles = (float[])m.Clone() };
+                handler.SetHumanPose(ref pose);
+                if (pi > 0) sb.Append(',');
+                sb.Append("{\"m\":[").Append(string.Join(",", m.Select(F))).Append("],\"p\":[").Append(F(p.x)).Append(',').Append(F(p.y)).Append(',').Append(F(p.z));
+                sb.Append("],\"q\":[").Append(F(q.x)).Append(',').Append(F(q.y)).Append(',').Append(F(q.z)).Append(',').Append(F(q.w)).Append("],\"r\":[");
+                sb.Append(string.Join(",", bones.Select(b => { var r = b.localRotation; return $"{F(r.x)},{F(r.y)},{F(r.z)},{F(r.w)}"; })));
+                var hp = hip.position;
+                sb.Append("],\"hip\":[").Append(F(hp.x)).Append(',').Append(F(hp.y)).Append(',').Append(F(hp.z)).Append("]}");
+            }
+            sb.Append("]}");
+            File.WriteAllText(Path.Combine(job.@out, model.id + "_poses.json"), sb.ToString());
+            handler.Dispose();
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+        AssetDatabase.SaveAssets();
+        var build = new AssetBundleBuild { assetBundleName = "pjsk_avatars", assetNames = paths.ToArray() };
+        var manifest = BuildPipeline.BuildAssetBundles(job.@out, new[] { build }, BuildAssetBundleOptions.UncompressedAssetBundle, BuildTarget.StandaloneOSX);
+        if (manifest == null) throw new Exception("asset bundle build failed");
+        Debug.Log($"[LiveBake] {paths.Count} avatars -> {Path.Combine(job.@out, "pjsk_avatars")}");
+    }
+
+    // The game's own Avatars under HumanPoseHandler, for checking the browser solver's body frame and centre of mass:
+    // per rig, the hips' world position and rotation for a few muscle poses (seeded random, body rotation turned).
+    //   env RB_JOB: {"rigs":[{"id":..,"bundle":"<prefix-stripped body FBX bundle>"}],"out":"<dir>"}
+    [Serializable] class RigEntry { public string id; public string bundle; }
+    [Serializable] class RigPoseJob2 { public RigEntry[] rigs; public string @out; }
+
+    public static void RigPoses()
+    {
+        try { RigPosesInner(); }
+        catch (Exception e) { Debug.LogError("[LiveBake] " + e); EditorApplication.Exit(1); }
+    }
+
+    static void RigPosesInner()
+    {
+        var job = JsonUtility.FromJson<RigPoseJob2>(File.ReadAllText(Environment.GetEnvironmentVariable("RB_JOB")));
+        Directory.CreateDirectory(job.@out);
+        var rnd = new System.Random(4321);
+        var poses = new List<(float[] m, Vector3 p, Quaternion q)> { (new float[HumanTrait.MuscleCount], new Vector3(0, 1, 0), Quaternion.identity) };
+        for (int k = 0; k < 6; k++)
+        {
+            var m = new float[HumanTrait.MuscleCount];
+            for (int i = 0; i < m.Length; i++) m[i] = (float)(rnd.NextDouble() * 2 - 1) * 0.6f;
+            poses.Add((m, new Vector3(0.1f * k, 1, -0.05f * k), Quaternion.Euler(10 * k, 40 * k, -5 * k)));
+        }
+        foreach (var rig in job.rigs)
+        {
+            var (go, anim, ab) = LoadRig(rig.bundle);
+            var handler = new HumanPoseHandler(anim.avatar, go.transform);
+            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            var sb = new StringBuilder("{\"id\":\"" + rig.id + "\",\"poses\":[");
+            for (int pi = 0; pi < poses.Count; pi++)
+            {
+                var (m, p, q) = poses[pi];
+                var pose = new HumanPose { bodyPosition = p, bodyRotation = q, muscles = (float[])m.Clone() };
+                handler.SetHumanPose(ref pose);
+                var hp = hips.position; var hr = hips.rotation;
+                if (pi > 0) sb.Append(',');
+                sb.Append("{\"m\":[").Append(string.Join(",", m.Select(F))).Append("],\"p\":[").Append(F(p.x)).Append(',').Append(F(p.y)).Append(',').Append(F(p.z));
+                sb.Append("],\"q\":[").Append(F(q.x)).Append(',').Append(F(q.y)).Append(',').Append(F(q.z)).Append(',').Append(F(q.w));
+                sb.Append("],\"hipsP\":[").Append(F(hp.x)).Append(',').Append(F(hp.y)).Append(',').Append(F(hp.z));
+                sb.Append("],\"hipsR\":[").Append(F(hr.x)).Append(',').Append(F(hr.y)).Append(',').Append(F(hr.z)).Append(',').Append(F(hr.w)).Append("]}");
+            }
+            sb.Append("]}");
+            File.WriteAllText(Path.Combine(job.@out, rig.id + ".json"), sb.ToString());
+            handler.Dispose();
+            UnityEngine.Object.DestroyImmediate(go);
+            ab.Unload(true);
+            Debug.Log($"[LiveBake] rig poses {rig.id}");
+        }
     }
 }

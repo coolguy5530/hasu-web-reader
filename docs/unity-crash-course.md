@@ -27,7 +27,7 @@ flowchart LR
   dump --> unitypy
   unitypy -->|export_motions.py| mot["3d/motions/mot_*.glb"]
   unitypy -->|export_toon_materials.py| mat["costume *_materials.json"]
-  mot --> store["public/assets ⇄ gs://hasu-web-reader-assets"]
+  mot --> store["public/assets ⇄ gs://hasu-archive-assets"]
   mat --> store
   script["data-inspect/story_main_txt/*.txt"] -->|build_scenarios.py| scen["public/data/scenarios/*.json"]
   store --> reader["Reader (three.js)<br/>StageCanvas.tsx"]
@@ -149,7 +149,7 @@ is why a high knee lift pushes the thigh through it.
 **The Avatar** says which Transform plays which role in a standard human body. That's what lets
 one animation drive any humanoid character.
 
-![Kaho's rig: humanoid bones vs. other transforms](https://storage.googleapis.com/hasu-web-reader-docs/docs/media/crash-course/skeleton.png)
+![Kaho's rig: humanoid bones vs. other transforms](https://storage.googleapis.com/hasu-archive-docs/docs/media/crash-course/skeleton.png)
 
 Kaho's rig doesn't use Unity's bone names: `KahDeA_LArm` is the left upper arm and
 `KahDeA_Spine_03` is the upper chest. The Avatar maps 24 body bones (Jaw is unused) and 30 finger
@@ -184,7 +184,7 @@ muscles. Each muscle is one rotational degree of freedom of one bone. Unity's na
 the direction, for example "Left Arm Down-Up" or "Head Nod Down-Up". `UA.MUSCLE_NAMES` lists
 them in channel order.
 
-![Four muscles swept from −1 to +1](https://storage.googleapis.com/hasu-web-reader-docs/docs/media/crash-course/muscle-sweeps.png)
+![Four muscles swept from −1 to +1](https://storage.googleapis.com/hasu-archive-docs/docs/media/crash-course/muscle-sweeps.png)
 
 Note that **0 is the middle of the range, not the T-pose and not a natural standing pose**.
 With Left Arm Down-Up at 0 the arm hangs about 45° out from the body.
@@ -230,7 +230,7 @@ clips every entry is `typeID 95` (Animator), and its `attribute` is the **channe
 `decode_clip` samples all three blocks on the clip's frame grid (30 fps here) and returns
 `(times, values[channel, frame], attributes)`.
 
-![Muscle curves of mot_00_01060](https://storage.googleapis.com/hasu-web-reader-docs/docs/media/crash-course/muscle-curves.png)
+![Muscle curves of mot_00_01060](https://storage.googleapis.com/hasu-archive-docs/docs/media/crash-course/muscle-curves.png)
 
 A motion's four clips are **consecutive slices of one take**, and the frame at each cut isn't
 repeated. `@a`'s first frame is the frame after `@i`'s last (for Left Forearm Stretch, 0.6256 is
@@ -262,7 +262,7 @@ at the sole rather than the ankle bone, so only hands are compared.) That's
 `export_motions.py --check`, and it needs nothing outside data-inspect. Across the 580 main clips
 of episode 1, the mean error per clip has a median of 0.3 cm, 90% are under 1.9 cm, and the worst is 2.8 cm. The raised-arm pose below is one of the harder ones, at 0.8 and 1.5 cm.
 
-![IK goals vs. baked wrists](https://storage.googleapis.com/hasu-web-reader-docs/docs/media/crash-course/ik-goals.png)
+![IK goals vs. baked wrists](https://storage.googleapis.com/hasu-archive-docs/docs/media/crash-course/ik-goals.png)
 
 ## 8. AnimatorControllers: how clips are strung together
 
@@ -301,7 +301,7 @@ so a player that only plays `@l` skips the gesture entirely. The game's code (se
 layer's weight (0.2 if omitted). `キャラモーション即時再生` ("play immediately", 213 uses, none in
 episode 1) jumps to normalized time `<4th arg>` within that state, with no blend.
 
-![mot_00_01060 through its four clips](https://storage.googleapis.com/hasu-web-reader-docs/docs/media/crash-course/clip-filmstrip.png)
+![mot_00_01060 through its four clips](https://storage.googleapis.com/hasu-archive-docs/docs/media/crash-course/clip-filmstrip.png)
 
 All 144 controllers episode 1 uses have exactly this base layer, and every motion is a round trip:
 `@o` ends where `@i` starts, in one of a few shared neutral poses (standing, seated, running).
@@ -340,11 +340,11 @@ character's hands, feet and head to within about 1 cm of the per-character solve
 
 **Proof.** Side by side, here's what the reader showed while these motions were missing, and the
 exported motions played in the controller's order. The video is
-[motion-proof.mp4](https://storage.googleapis.com/hasu-web-reader-docs/docs/media/motion-proof.mp4); this is one still per motion. Each pose matches
+[motion-proof.mp4](https://storage.googleapis.com/hasu-archive-docs/docs/media/motion-proof.mp4); this is one still per motion. Each pose matches
 the motion's description in `3d/metadata/motions.json`, and `mot_00_01140` 「後頭部をなでる」 is
 Tsuzuri stroking Sayaka's head in 103-ep1-part2: she turns to her left, where Sayaka stands.
 
-![Before/after stills](https://storage.googleapis.com/hasu-web-reader-docs/docs/media/motion-proof.png)
+![Before/after stills](https://storage.googleapis.com/hasu-archive-docs/docs/media/motion-proof.png)
 
 ## 10. Recipes
 

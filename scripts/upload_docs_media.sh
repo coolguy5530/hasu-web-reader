@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Upload the docs' generated images/videos to the public docs bucket. They're renders of game
 # models, so they live in a bucket rather than git (the asset bucket itself is private):
-#   docs/media/motion-proof.mp4  ->  gs://hasu-web-reader-docs/docs/media/motion-proof.mp4
-# Docs link them as https://storage.googleapis.com/hasu-web-reader-docs/docs/media/<file>.
+#   docs/media/motion-proof.mp4  ->  gs://hasu-archive-docs/docs/media/motion-proof.mp4
+# Docs link them as https://storage.googleapis.com/hasu-archive-docs/docs/media/<file>.
 # docs/media/ is only where render_motion_preview.py / crash_course_figures.py write their output;
 # delete it after uploading.
 #
@@ -10,7 +10,7 @@
 #         scripts/upload_docs_media.sh motion-proof.mp4 crash-course/skeleton.png
 set -euo pipefail
 
-BUCKET="${HASU_DOCS_BUCKET:-gs://hasu-web-reader-docs}"
+BUCKET="${HASU_DOCS_BUCKET:-gs://hasu-archive-docs}"
 CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=3600}"
 SRC="$(cd "$(dirname "$0")/.." && pwd)/docs/media"
 PUBLIC="https://storage.googleapis.com/${BUCKET#gs://}/docs/media"

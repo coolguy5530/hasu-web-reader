@@ -133,6 +133,9 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
 }`;
 
+// The crowd's shaders write the texture's alpha, as the game's do (opaque: Blend One Zero). The game's frame has no
+// alpha to keep it (B10G11R11), and neither has the viewer's (an alpha: false canvas, an R11F_G11F_B10F bloom
+// target: LiveStage, bloom.ts), so it's dropped there too
 const BODY_FRAG = /* glsl */ `
 uniform sampler2D _MainTex;
 uniform vec4 _BaseColor;

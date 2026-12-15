@@ -9,8 +9,11 @@ choreo viewer, `live.html`), the way the game showed them.
 - **Faithful to the game, built only from the game's own data.** Assets, behaviour and numbers come
   from the dump and the game's code, not from eyeballing archive videos. If the data for something
   isn't in the dump, leave it out and say so (a badge, a note); don't invent it. (Exception, approved:
-  which of stage 30's two stage dressings each segment shows, whose timelines no dump has, is read off the
-  archive video; `src/live/venueSets.ts`, `docs/live-viewer.md`.)
+  which of stage 30's two stage dressings each segment shows, and when 蓮華祭's and 撫子祭's venue clips play on the
+  hall's screen, whose timelines no dump has, are read off the archive video; `src/live/venueSets.ts`,
+  `scripts/export_live_screens.py` BROADCAST, `docs/live-viewer.md`. Likewise which hall stage's timelines stand in
+  for 103期3月度's missing ones (stage 38's, the warm house lights the video shows): the video picks between
+  versions the dump has and never supplies a value; `docs/live-viewer.md`, "Show lighting".)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
@@ -22,11 +25,11 @@ choreo viewer, `live.html`), the way the game showed them.
 ## Ground rules
 
 - **Never pull from or reference hamproductions' `llll-card` GCS bucket.** Missing assets are
-  exported from the raw game data and uploaded to `gs://hasu-web-reader-assets`.
+  exported from the raw game data and uploaded to `gs://hasu-archive-assets`.
 - **Never commit game data**: `public/assets/`, `data-inspect/`, `.inspect-tmp/`,
   `data_cache/jmdict/`, `docs/media/` are git-ignored. Images and videos for docs go to the public
   docs bucket (`scripts/upload_docs_media.sh`; link
-  `https://storage.googleapis.com/hasu-web-reader-docs/docs/media/<file>`).
+  `https://storage.googleapis.com/hasu-archive-docs/docs/media/<file>`).
 - **Never upload to Pixelcloud (`pxl.cl`)** for this project, not even for PR descriptions or
   comparisons: images go to the docs bucket above, or stay local and are shown by their file path.
 - **Read the game's code before guessing a behaviour** (blend times, what a command argument means,
@@ -41,7 +44,9 @@ choreo viewer, `live.html`), the way the game showed them.
   for spring bones and colliders and `@pixiv/three-vrm-animation` for full humanoid retargeting,
   not custom solvers. (Exception, approved: the cast swap's `utjSpringBone.ts` ports Project Sekai's own
   UTJ SpringBone, whose behaviour three-vrm doesn't reproduce, and its `sekaiRigDriver` runs the PJSK prefabs'
-  ExtraBone and Unity constraint components exported from the game's bundles; `docs/pjsk-cast-swap.md`. Likewise the
+  ExtraBone and Unity constraint components exported from the game's bundles, and the live viewer poses PJSK stand-ins
+  with its HumanoidSolver on their Unity-built Avatars (`src/live/pjskHumanoid.ts`) plus a port of Unity's hand IK
+  (`handIk.ts`), both checked against Unity frame by frame; `docs/pjsk-cast-swap.md`. Likewise the
   MagicaCloth 2 port in `src/engine/cloth.ts` (live viewer and story reader), which the user asked to match the game: vertex-cloth skirts
   and MagicaCloth's own constraints, checked against Unity running the game's cloth; `docs/live-viewer.md`.) Get C# and
   protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and

@@ -175,10 +175,23 @@ class ClipPlayer {
   }
 }
 
+/** A material property the timelines' renderer tracks can set: the track's value, or the material's own (null). */
+interface Binding {
+  property: string;
+  kind: "color" | "float" | "texture";
+  set: (v: number[] | number | string | null) => void;
+}
+
+/** The renderer tracks in force on the screens (StageLighting.rendererValue / rendererTexture at this time). */
+export interface ScreenTracks {
+  value(path: string, property: string): number[] | number | null;
+  texture(path: string, property: string): string | null;
+}
+
 /** A segment's screens: their meshes and materials. */
 interface Built {
   root: THREE.Group;
-  screens: { json: ScreenJson; mesh: THREE.Mesh }[];
+  screens: { json: ScreenJson; mesh: THREE.Mesh; bindings: Binding[] }[];
   /** the materials' video slots, set to the playing clip's texture (or black) each frame */
   movieUniforms: THREE.IUniform<THREE.Texture>[];
 }
@@ -231,7 +244,7 @@ export class VenueScreens {
   }
 
   /** The screens and video at time t of the live; `playing` at `rate` (the clock's). */
-  update(t: number, playing: boolean, rate: number) {
+  update(t: number, playing: boolean, rate: number, tracks?: ScreenTracks) {
     const now = this.at(t);
     const key = now?.key ?? null;
     if (key !== this.shown) {
@@ -249,8 +262,10 @@ export class VenueScreens {
     if (!now) return;
     const b = this.build(now.key, now.tl);
     b.root.visible = true;
-    for (const { json, mesh } of b.screens) {
+    for (const { json, mesh, bindings } of b.screens) {
       mesh.visible = json.windows.some(([s, e]) => now.local >= s && (e === null || now.local < e));
+      // the timelines' renderer tracks fade them in and out (The Buds' _BaseColor) and dim them (BGP's overlay)
+      if (mesh.visible) for (const bd of bindings) bd.set(bd.kind === "texture" ? (tracks?.texture(json.path, bd.property) ?? null) : (tracks?.value(json.path, bd.property) ?? null));
     }
     let tex: THREE.Texture = this.black; // cleared when the clip is set, until its first frame
     if (now.clip) {
@@ -303,6 +318,23 @@ export class VenueScreens {
     return p;
   }
 
+  /**
+   * A texture a renderer track puts on a screen (renderers.json's, a file under the live folder), wrapped like the
+   * slot's own texture (renderers.json doesn't say; a tiled slot keeps tiling).
+   */
+  private trackTexture(file: string, like: THREE.Texture): THREE.Texture {
+    const key = `track:${file}|${like.wrapS}|${like.wrapT}`;
+    let t = this.textures.get(key);
+    if (!t) {
+      t = this.loader.load(`${this.liveBase}/${file}`, () => this.invalidate());
+      t.colorSpace = THREE.NoColorSpace; // flipY as loaded: the screens use Unity's uv, not the venue GLB's flipped one
+      t.wrapS = like.wrapS;
+      t.wrapT = like.wrapT;
+      this.textures.set(key, t);
+    }
+    return t;
+  }
+
   private texture(name: string | undefined): THREE.Texture {
     if (!name) return this.white;
     let t = this.textures.get(name);
@@ -336,14 +368,15 @@ export class VenueScreens {
         geo.addGroup(start, sub.length, slot);
       });
       geo.setIndex(index);
-      const mats = json.materials.map((m) => this.material(m, movieUniforms));
+      const bindings: Binding[] = [];
+      const mats = json.materials.map((m) => this.material(m, movieUniforms, bindings));
       const mesh = new THREE.Mesh(geo, mats);
       mesh.name = json.path;
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(FLIP).multiply(new THREE.Matrix4().fromArray(json.matrix)).multiply(FLIP);
       mesh.frustumCulled = false;
       root.add(mesh);
-      return { json, mesh };
+      return { json, mesh, bindings };
     });
     root.visible = false;
     this.group.add(root);
@@ -352,11 +385,29 @@ export class VenueScreens {
     return b;
   }
 
-  private material(m: MaterialJson | null, movieUniforms: THREE.IUniform<THREE.Texture>[]): THREE.Material {
+  private material(m: MaterialJson | null, movieUniforms: THREE.IUniform<THREE.Texture>[], bindings: Binding[]): THREE.Material {
     if (!m) return new THREE.MeshBasicMaterial({ visible: false }); // a slot without the video: not a screen
     const slot = (name: string): THREE.IUniform<THREE.Texture> => {
       const u = { value: m.movie.includes(name) ? this.black : this.texture(m.tex[name]?.[0]) };
       if (m.movie.includes(name)) movieUniforms.push(u);
+      else {
+        const own = u.value;
+        bindings.push({ property: name, kind: "texture", set: (v) => (u.value = typeof v === "string" ? this.trackTexture(v, own) : own) });
+      }
+      return u;
+    };
+    /** a colour uniform: sRGB-converted like Shader Graph does a colour property, or as stored */
+    const color = (name: string, fallback: number[], convert: boolean) => {
+      const own = m.colors[name] ?? fallback;
+      const toVec = (c: number[]) => (convert ? srgb(c) : new THREE.Vector3(c[0], c[1], c[2]));
+      const u = { value: toVec(own) };
+      bindings.push({ property: name, kind: "color", set: (v) => u.value.copy(toVec(Array.isArray(v) ? v : own)) });
+      return u;
+    };
+    const float = (name: string, fallback: number) => {
+      const own = m.floats[name] ?? fallback;
+      const u = { value: own };
+      bindings.push({ property: name, kind: "float", set: (v) => (u.value = typeof v === "number" ? v : own) });
       return u;
     };
     const cull = m.floats._Cull ?? 2;
@@ -372,11 +423,11 @@ export class VenueScreens {
           uDot: slot("_ScreenDotAlphaTexture"),
           uAO: slot("_ScreenAOTex"),
           uStop: slot("_StopMovieTex"),
-          uOverlay: { value: srgb(m.colors._DisplayOverlayColor ?? [1, 1, 1, 1]) },
-          uRef: { value: new THREE.Vector3(...(m.colors._RefColor ?? [0, 0, 0]).slice(0, 3)) },
+          uOverlay: color("_DisplayOverlayColor", [1, 1, 1, 1], true),
+          uRef: color("_RefColor", [0, 0, 0, 1], false),
           uDotRepeat: { value: new THREE.Vector2(m.floats._DotRepeatX ?? 1, m.floats._DotRepeatY ?? 1) },
-          uMovieAlpha: { value: m.floats._MovieAlpha ?? 1 },
-          uMovieSwitch: { value: m.floats._MovieSwitch ?? 0 },
+          uMovieAlpha: float("_MovieAlpha", 1),
+          uMovieSwitch: float("_MovieSwitch", 0),
         },
       });
     }
@@ -397,8 +448,8 @@ export class VenueScreens {
         uBase: slot("_Base_color"),
         uEmit: slot("_EmitionMap"),
         uAlpha: slot("_Default_LightMap"),
-        uBaseColor: { value: new THREE.Vector3(...(m.colors._BaseColor ?? [1, 1, 1]).slice(0, 3)) },
-        uEmitColor: { value: srgb(m.colors._EmitionMapColor ?? [1, 1, 1, 1]) },
+        uBaseColor: color("_BaseColor", [1, 1, 1, 1], false),
+        uEmitColor: color("_EmitionMapColor", [1, 1, 1, 1], true),
       },
     });
   }

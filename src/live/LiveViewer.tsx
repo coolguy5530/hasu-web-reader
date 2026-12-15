@@ -274,6 +274,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
   const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
   const [loadingVenue, setLoadingVenue] = useState(false);
+  /** The live has no show lighting data (LiveStage.lightingMissing): a note under the 3D stage switch. */
+  const [unlit, setUnlit] = useState(false);
   const [onStage, setOnStage] = useState<Set<number>>(new Set());
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
@@ -997,6 +999,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
           );
           setLoadingVenue(stage.stageLoading);
+          setUnlit(stage.lightingMissing);
           const g = gateRef.current;
           if (g.open) {
             g.startedAt ||= now;
@@ -2388,6 +2391,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               checked={showStage}
               onChange={setStageChoice}
             />
+          )}
+          {index?.stage && !audioOnly && showStage && unlit && (
+            <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
           )}
           <LabeledSelect
             label="Quality"

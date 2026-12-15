@@ -58,7 +58,10 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_arc
   up to 30 s more for the lip and helper-bone chunks and the stream's camera data (it says what it captured
   without), settles 3 s and reads the canvas back through `window.__liveStage` (its TypeScript-private
   members: a rename there breaks the script at run time, not at type-check). `--site` points it at a dev server to
-  check a branch; the default is the deployed site.
+  check a branch; the default is the deployed site. A live without the broadcast's camera data (the MRS era, e.g.
+  the play-off arena `fes-20250126`: no `camera` or `timelineCameras` in its index.json) has no On air view and
+  falls back to the default camera at stage level, so its frames can't match the broadcast's framing; look at its
+  crowd with `--view stand` or `top` instead (2026-12-15).
 - The viewer's clock is its `audio.m4a`, remuxed from the archive's HLS audio, so viewer time is video time.
   `--check-sync` measures it by cross-correlating 30 s of both (`audio.m4a` is the local store's when its MD5 matches the bucket's, else downloaded once to
   `.inspect-tmp/archive-compare/`, 35–90 MB): 0.000 s at correlation 1.00 for Bloom Garden Party and

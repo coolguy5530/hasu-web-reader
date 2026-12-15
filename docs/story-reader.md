@@ -192,7 +192,7 @@ Episode 1's SEs are re-exported from the banks; that rule may no longer be neede
 streams from an AWB bank, with the loop region in the HCA header. The player plays from the
 start and jumps from loop end back to loop start. The old MP3s carry no loop data, start with
 24–62 ms of encoder silence, and some have an intro, so `<audio loop>` paused at every wrap and
-replayed the intro. `scripts/extract_cri_banks.py` streams `llll-assets-raw.7z` (bucket `dump/`)
+replayed the intro. `scripts/extract_cri_banks.py` streams `llll-assets-raw.7z` (`dump/` in the old project's bucket, `gs://hasu-web-reader-assets`)
 and keeps only the CRI banks (`@UTF` / `AFS2` headers; the raw names are hashes, the real names
 are in an encrypted on-device catalog). `scripts/export_bgm.py` finds each BGM's ACB by cue name,
 pairs its AWB (the ACB embeds the AWB's `AFS2` header), decodes it with vgmstream's wasm build
@@ -252,7 +252,7 @@ none) plus, for the 103rd term only, Idol Story's English (`en_idolst`, `scripts
 idol.st's wiki is the public GitHub wiki `MagiCircles/IdolStoryWiki.wiki`, cached as
 `data_cache/idolst_en_<id>.md`. Its rows are aligned by speaker sequence, and same-speaker runs
 that idol.st merges or splits are re-cut using Hasu-KO's English as the reference. Every
-contributor on the page's credit line goes into the source's `credits` (shown in the Credits panel). From 103 Episode 9 to the end of the 105th term, and for the bonus chapters 200001/200002, there is also Riimuda's English (`en_riimuda`, `scripts/riimuda_en.py`): one Pastebin transcript per episode (`pastebin.com/u/kahokozusaikou`). **Pastebin is blocked on this Mac**, so the pastes are cached verbatim in `data_cache/riimuda/` (fetched elsewhere; `NOTES.md` there) and that cache is the source of truth. `uv run scripts/riimuda_en.py index` cuts each episode into our parts against the compiled scenarios (speaker alignment over the whole episode, cuts snapped to its `PART n` markers) into `data_cache/riimuda_index.json`; the build aligns each part's rows like Idol Story's. Both share `idolst_en._norm_speaker`, which maps the scripts' Japanese-only NPC names and variants (`(慈)`, `慈・配信`, `広実` → Hiromi) to the translations' English ones. Afterwards set the index's `available` flags to the compiled files (rerunning
+contributor on the page's credit line goes into the source's `credits` (shown in the Credits panel). From 103 Episode 9 to the end of the 105th term, and for the bonus chapters 200001/200002, there is also Riimuda's English (`en_riimuda`, `scripts/riimuda_en.py`): one Pastebin transcript per episode (`pastebin.com/u/kahokozusaikou`). **Pastebin is blocked on this Mac**, so the pastes are cached verbatim in `data_cache/riimuda/` (fetched elsewhere; `NOTES.md` there) and that cache is the source of truth. `uv run scripts/riimuda_en.py index` cuts each episode into our parts against the compiled scenarios (speaker alignment over the whole episode, cuts snapped to its part markers: `PART n`, or a stand-alone all-caps title such as `ABYSS`, `ED 1`, `S.R.K 2`, `CODA 3`, which until 2026-12-15 was read as a line of the last speaker and put 195 lines of 34 parts one row off, all of 105 Ep5 ABYSS included; a speaker doesn't carry over a marker, so ABYSS's unnamed narration has no name, like the game's) into `data_cache/riimuda_index.json`; the build aligns each part's rows like Idol Story's. Both share `idolst_en._norm_speaker`, which maps the scripts' Japanese-only NPC names and variants (`(慈)`, `慈・配信`, `広実` → Hiromi) to the translations' English ones. Afterwards set the index's `available` flags to the compiled files (rerunning
 `build_story_index.py` also refreshes its Hasu-KO titles, a separate change). Assets must be in
 the store manifest first (export, upload, `scripts/update_store_manifest.sh`); props whose
 hamproductions index entry isn't complete in the store use our self-contained export. The files
@@ -270,12 +270,17 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   the muscle → angle from its limits. The hips come from RootT/RootQ, which describe the
   centre of mass and a body frame built from the legs and arms. The centre of mass is a mass-weighted mix of
   joints (`MASS_POINT`), read off Unity's own solve by least squares (bodyPosition is linear in the posed
-  joints): the hips a third of the way to the spine, the upper chest at the mean of itself, the neck and both
+  joints): the hips a third of the way from the upper legs' midpoint to the spine (the hips joint on most game
+  Avatars, whose upper legs sit level with it; 2026-12-15, the midpoint fixed Tsuzuri's `3d_costume_1001102201`, 3 mm
+  off before, and the PJSK Avatars, 4.3 mm), the upper chest at the mean of itself, the neck and both
   shoulders, head, hands, feet and toes at their joint, other bones halfway to their child, and the **left**
   forearm halfway between the left upper arm and the wrist (Unity's quirk; the right one is elbow to wrist).
   Exact to 0.0004 mm on three Avatars; the midpoint rule it replaced put the hips up to 3 mm off. The body
   frame (up = upper arms' midpoint − upper legs' midpoint, right = both left-to-right vectors summed) matches
-  bodyRotation to 0.014° rms but up to 0.11° of yaw (correlated with spine twist, unexplained), which leaves
+  bodyRotation to 0.014° rms but up to 0.11° of yaw (correlated with spine twist). The browser solver
+  (`src/live/humanoid.ts`) measures it against the frame at zero muscles taken back to the hips' rest rotation
+  (`bodyRef`): identity within 0.001° on most game Avatars, 0.1° on a few (`3d_costume_3002102301`: residuals
+  0.10° -> 0.05°), 3.17° on the PJSK Avatars (-> 0.32° worst); `unity_assets.py` doesn't apply it yet. That leaves
   joints within 0.003 mm median, 0.8 mm worst over 200 frames. The story motions in the store were baked with
   the midpoint rule (hips up to 3 mm off; not re-baked for that alone); `mrs_smd.py`'s five 2023 lives too.
 - **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll

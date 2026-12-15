@@ -59,8 +59,8 @@ export interface CastSwap {
   update(dt: number, timeSec?: number, lookAt?: LookBonesSource): void;
   /**
    * Poses the stand-in's body after the bone-by-bone copy (no baked story motion playing), before its helper bones,
-   * face and springs: a live recording's pose solved for the stand-in itself by Unity's humanoid retargeting with
-   * hand IK (tools/unity-retarget LiveBake) replaces the copy.
+   * face and springs: the live viewer solves the stream's muscles on the stand-in's own Avatar instead
+   * (src/live/pjskHumanoid.ts).
    */
   bodyPose: ((model: THREE.Object3D) => void) | null;
   /** Where a hand prop attached to this Hasu bone goes on the stand-in: a holder under the matching

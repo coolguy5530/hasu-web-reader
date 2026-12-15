@@ -15,7 +15,7 @@ screenings aren't). Members' motion was live mocap, so choreography exists only 
 recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no humanoid clips.
 - **Motion.** ALST (2025-05-29 on) and the older Monobit MRS (`.iarc` index + `.ias` segments, 2023-10
   to 2025-05, mostly community captures credited to `yyflll` / `case`); `assets.chocoie.com/archive`
-  (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the bucket has
+  (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the old project's bucket (`gs://hasu-web-reader-assets`) has
   the five ALST concerts: Bloom Garden Party (from the MEGA copy) and 撫子祭, A Day in Summer Light,
   竜胆祭 and The Buds after Snowmelt (mirrored from chocoie with `.inspect-tmp/tools/fetch_alst.py`,
   every playlist segment checked). 20 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,
@@ -41,9 +41,13 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   (`3d_stage_02`). The 2023 to 2024-04 concerts have location id 0; their venues were matched by eye
   (archive video frames against the exported scenes; names from masterdata `livelocations`) and set
   with `mrs_export.py --stage`: 10月度 第1部 19 (Halloween), 第2部 18 (autumn decoration), 11月度 21
-  (金沢城公園), 12月度 01, 1月度 23 (石川県立図書館, the "Special Thanks LIVE!" banner), 2月度 25
-  (winter decoration), 3月度 22 (projection mapping), 104期OPENING 04 (卯辰山公園). 第2部 and 12月度
-  are the least certain (dark frames). Stages
+  (金沢城公園), 12月度 22 (projection mapping), 1月度 23 (石川県立図書館, the "Special Thanks LIVE!" banner),
+  2月度 25 (winter decoration), 3月度 26 (八重咲ステージ), 104期OPENING 04 (卯辰山公園). **The stage timelines'
+  ids name the venue too** (`<program><stage><variant>`, below): they agree with every venue from the data and
+  every eye match but three. On 2026-12-15 12月度 moved from 01 to 22 and 3月度 from 22 to 26, the stages their
+  timeline ids name; the archive agrees (12月度: the blue projection-mapping stage with the organ pipes; 3月度:
+  the wooden organ hall), and the eye matches had been the least certain (dark frames). 第2部's ids name stage
+  20, which isn't in `livelocations` or the dump, so it stays 18. Stages
   35, 37, 38 and 39 have identical character lighting and bloom (ChLight white ×1 at euler
   (45, 180, 0), the same `m_AmbientProbe` (unused, see Member shading), InspixBloomVolume 4 / 1 / 1.5 / 0.75, the values
   `memberToon.ts` `LIVE_LIGHTING` and `bloom.ts` `VENUE_BLOOM` use; `.inspect-tmp/tools/venue_lighting.py`
@@ -51,9 +55,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
 - **Show lighting.** Each concert's record lists its timelines (`timeline_ids` / gam0454's
   `archive_fes_live_timelines`: one per song, MC and other segment, e.g. BGP 21 for 7 songs). The
   final catalog kept them only for the last three concerts, so only 竜胆祭 (14/14), The Buds (13/13)
-  and BGP (21/21) have `renderers.json` / `dmx.json` (`export_live_lighting.py` / `export_live_dmx.py`);
-  every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Unlit, the
-  hall's stage floor (`RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set) draws black.
+  and BGP (21/21) have all their timelines (`export_live_lighting.py` / `export_live_dmx.py`); every earlier 3D
+  concert has 0 of them. Stand-ins (below) give 撫子祭, AUTUMN LINKED CARNIVAL 第2部 and 103期3月度
+  `renderers.json` / `dmx.json` too (6 concerts as of 2026-12-15); the other 14 play with the venue unlit per song.
+  Unlit, the hall's stage floor (26/35–39: `RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set)
+  draws black; other venues' floors use their materials' own values (stage 18's is white, below).
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
@@ -64,6 +70,16 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   stage 38's Overture, hence 39 first; the DMX exporter prints the share), renderer tracks for the source
   stage's own props are dead and stage 35's own props get none, and a talk is matched by variant number,
   not length. AUTUMN LINKED CARNIVAL 第2部 (stage 26; 14% of its cue entries miss) gets its three MCs.
+  103期3月度 (stage 26 since 2026-12-15) gets its two talk programs with `--stand-in-stages 38,39,37
+  --fallback 3d_timeline_0031049381`: of the three hall versions only The Buds' (38) gives the warm house
+  lights on the wood the archive shows (37's and 39's light it blue), though 29% of its cue entries land on
+  fixtures stage 26 lacks (37 first: 14%). The archive picked between stand-ins here; the values are still the
+  dump's (an approved exception, CLAUDE.md). The 14 concerts without lighting files (on 音楽堂 stages 18, 19, 22,
+  25; 金沢城公園 21; 図書館 23; 卯辰山 04; 金沢駅東 02; the ドーム 30; the hall stages 26 (第1部, 蓮華祭) and 33; the
+  beach 36) draw their venue with the materials' own values: stage 18's floor (`RS_LightBake_Ref`, `_BaseColor`
+  white, no texture) comes out white where the archive shows it dark under the songs' lights. The viewer says so
+  under the 3D stage switch ("Song lighting for this live isn't in the game data": `LiveStage.lightingMissing`,
+  set when a live lists timelines and its renderers.json is a 404, so not for With×MEETS rooms).
   A Day in Summer Light (beach, 36) has no stand-in. Segments still without data use `--fallback
   3d_timeline_0031049371` (both exporters): the hall's pre-show house lights, venue only (the members keep
   their default lighting), named as `fallback` in renderers.json / dmx.json; the stage floor's look comes
@@ -387,8 +403,16 @@ streams too (below).
   3, scale 0.015, cutoff 0.25, clamp 1.6, darkness 0.5, height 0.001) and the `Inspix/InGame/Character/
   MetaBallShadow` program are in the 5.1.0 APK's `resources.assets` (MonoBehaviour path id 109931, no type
   tree: dump.cs field order; the shader's GLES3 text, the APK being Android): metaballs at the hips and each
-  foot/toes midpoint, `alpha = max(min(Σ scale / |Δuv|², clamp) - cutoff, 0) × darkness`, alpha-blended. The
+  foot/toes midpoint, `alpha = max(min(Σ _Scale / |Δuv|², clamp) - cutoff, 0) × darkness`, alpha-blended. The
   5.1.0 APK is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk` (`assets/bin/Data/data.unity3d`).
+  `UpdateMaterial` passes `_Scale = scale / quadScale` (0.005), not the component's 0.015 (before 2026-12-15 the
+  viewer used 0.015: blobs 1.7× too wide). The colour is the component's bluish (0.216, 0.216, 0.353) until a
+  timeline's `FootShadowColorTrack` sets it; the track's mixer keeps the last colour after a clip ends. All 48
+  timelines with a Root director in the dump (2026-12-15) have one: a single clip from 0 over the whole timeline,
+  **black**. No exporter reads the track; the viewer draws black from a live's first timeline on and the bluish
+  colour before it and in streams without timelines (With×MEETS). Until 2026-12-15 it drew the bluish colour
+  everywhere: blue pools around the members on lit floors (竜胆祭's Dream Believers). The one
+  `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't played (`docs/followups.md`).
 - **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
   object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
   full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name
@@ -439,7 +463,14 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10.
   wrote cast-flavoured talk nobody spoke (wrong honorifics, a sign-off as AFTER began, a story-like
   souvenir scene). Silero VAD drops lines whose surrounding 20 s hold under 15% speech: 10% of all lines,
   every checked block in silence with the members' lip sync at 0. Songs (karaoke streams) are skipped
-  by Gemini itself; a couple of lyric lines get through.
+  by Gemini itself; a couple of lyric lines get through. **Concerts** (`--profile hasu/feslive`, e.g.
+  Bloom Garden Party, transcribed 2026-12-10 with gemini-3.8-flash): Gemini wrote misheard lyrics in all
+  seven songs, so with that profile lines inside the index's song `timelines` are dropped (85 in BGP;
+  `speakers.json` `song_examples`). The index has no end times, so a song runs until the next timeline:
+  talk after a song with no talk timeline of its own (e.g. the 2025-01 play-offs) would be dropped too.
+  Gemini also invented whole With×MEETS-style MCs over the pre-show music and the dark transitions (客電,
+  `*todark`, `dark`: Silero 0.00 and no lip sync, as nobody is on stage), which the VAD guard drops
+  (372 lines; BGP keeps 474, all in the MCs).
 - **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
   the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
   classifier (sherpa-onnx CAM++ + ERes2NetV2, the models the subtitler uses) trained on the
@@ -572,8 +603,47 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   `__2501rendertexture_screen`, which none of its 709 materials samples, and its screen meshes show
   `Main_display_test_02_2` / `TX_LoveLive!_logo_test` (what the viewer draws). Stage 30 (2501) has no screen
   playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only), and
-  masterdata `livemovies` has only seven `RC2410_*` rows, none of them in a bundle. Stages 26 and 35 reference
-  overture clips from the scene (`__rc2503_overture.mp4`, `__rc2506_gardenparty.mp4`), not ported.
+  masterdata `livemovies` has only seven `RC2410_*` rows (AUTUMN LINKED CARNIVAL's per-song movies, FFR/LTF/PRF/
+  TKK/MKM/MC/OVT), none of them in a bundle. The timelines' renderer tracks also drive the screen materials (The
+  Buds' `_BaseColor` / `_EmitionMapColor` fades, BGP's `_DisplayOverlayColor`, `_RefColor`, `_MovieSwitch`,
+  `_StopMovieTex`): the viewer applies them through `StageLighting.rendererValue` / `rendererTexture`.
+  **Broadcast-timed screens** (an exception the user approved, 2026-12-15; `BROADCAST` in export_live_screens.py,
+  `"source": "broadcast"` in screens.json): stages 26 and 35 keep a default clip on their VideoPlayer
+  (`RC2503_Overture` 150 s, `RC2506_Gardenparty` 40 s; playOnAwake off) and no dump has the timelines that played
+  them (蓮華祭 17, AUTUMN LINKED CARNIVAL 9 + 7, 撫子祭 28; none in the iOS or Android index). The hall's movie screen
+  is `Sc_bg026_Hall_2/monita/Screen_Base/Screen` (10.9 × 6.1 m at z −7.0), inactive in the scenes and stored flown up
+  at y 15–21 m; BGP's Overture timeline has the same screen lowered (`Screen_Center`, y 1.0–7.1 m), the only lowered
+  one in the dump, so that mesh and material are used. Timing from the archive video, each clip starting with its
+  segment (within the archive's ~0.3 s picture lead): 蓮華祭's Overture `3d_timeline_0041019261` (604.69 s) shows
+  RC2503_Overture until it has faded to black at 118.2 s (the broadcast's screen is gone by 730 s, the organ showing
+  where it hung); 撫子祭's MC3 `3d_timeline_0031036356` (3525.68 s) shows the Bloom Garden Party announcement
+  (clip 5.5 s white→sky = broadcast 3531 s, 20 s flowers + title = 3546 s), holding its last frame to the segment's end
+  (3778.57 s; gone at 3780 s).
+- **Venue activations** (`src/live/venueActivations.ts`; renderers.json `activations`, export_live_lighting.py;
+  2026-12-15). The timelines' ActivationTracks on venue objects, bound by name (the track name is the scene path).
+  Timeline 1.7.7 (`ActivationTrack.cs`, `ActivationMixerPlayable.cs`): while its sub-timeline plays the object is
+  active only inside the clips (`SetActive(hasInput)`); a track without clips still gets a mixer
+  (`CanCompileClips: !hasClips || ...`), so its object is off throughout (export_live_dmx.py dropped those as
+  "no effect" until 2026-12-15; no fixture in the five lives had one); when the timeline stops, `m_PostPlaybackState`
+  0 Active, 1 Inactive, 2 Revert, 3 LeaveAsIs. Venue-bound activations (2026-12-15): BGP
+  `Curtain_Yaezaki/Sc_bg038_ShadowWall` (21 timelines), `Sc_bg026_Hall_2/monita` (3), `Sc_bg039_props/Densyoku_Flower`
+  (3, clipless: the venue's neon flowers are off while the timeline's own `Root/UniqueRoot/Densyoku_2603_merge` plays;
+  they drew as dark-blue outlines over the Overture screen before); 竜胆祭 `MirrorBall` (1, clipless) and 11 lasers
+  (dmx.json's too); The Buds `SkyEffectSet2512/FX_Cloud/cloud_top` (13, 8 clipless), `FireWorks_2508` (6, clipless,
+  LeaveAsIs), `ShadowWall_2512` (5), 20 `pt_Snow/...` systems; 撫子祭 4 (stand-ins). Static-batched renderers are
+  switched by their renderer path, and the venue particle systems (stage-fx, matched below the scene root, whose
+  name their paths leave out) stop and restart from the moment they're switched on. Not shown, because the venue
+  exports skip objects inactive in the scene: `monita`, the per-song `pt_Snow` systems and `FireWorks_2508`.
+- **Timeline props** (`src/live/timelineProps.ts`; `timeline-props.json` + `.glb`, export_live_timeline_props.py;
+  2026-12-15). Plain meshes the timeline prefabs carry under `Root/UniqueRoot` besides screens and effects. In the
+  5.1.0 dump only BGP's neon flowers, `Densyoku_2603_merge` (URP Unlit, opaque, `_BaseMap` × `_BaseColor`; 13,893
+  vertices), in 3d_timeline_0031049391, _0031049392 and _0031098391, where they stand in for the venue's. Their colour
+  is the RendererTrack "Wire_Densyoku (1)" (dark blue, 0.198/0.204/0.435, the whole segment) and their height an
+  AnimationTrack on their Animator (generic binding path 0, attribute 1 = `m_LocalPosition`): 3.5 m up through the two
+  pre-show segments; in the Overture eased from 5 m to 3.5 m over 104.8 s, then down to their place by 111 s, as the
+  screen goes (BGP 704/707/715 s match the archive: high and faint behind the screen, then in place over the organ).
+  Drawn with the venue's material conversion (prepareVenue). The mirror ball of 3d_timeline_0050092371 (rotation and
+  scale curves, RS_LightBake_Ref, MirrorBallDecal) is left out.
 - **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).
@@ -1079,7 +1149,18 @@ rest of the quality). RVAs are 5.1.0.
 - **Checked** against the archive with `compare_archive.py`: 竜胆祭 (songs) and Bloom Garden Party's MCs match
   (crowd placement, raised penlights), and 蓮華祭's MC (MRS reactions). Not ported: look-at (off in every hall),
   and what the missing timelines did with the crowd in lives without audience tracks (they keep the controller's
-  default `Wait` between reactions). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
+  default `Wait` between reactions). The crowd's three shaders (`AudienceBody`, `_Cutout`, `AudiencePenlight*`) are
+  opaque in the game (Blend One Zero, ZWrite On, read from the bundles' pass state 2026-12-15) and write the
+  texture's alpha, which the game's opaque screen never shows; the body atlas's alpha is 0 on about 16% of its
+  texels (the same 1024² atlas in all 8 venues). three.js (r170) asks for an alpha canvas whatever its `alpha`
+  option says, so those parts of the bodies let the page show through (white in captures; 55,465 see-through
+  pixels in a 1280×720 frame of the arena). The game never sees it, though: its Fes view renders into
+  `B10G11R11_UFloatPack32` (the bloom notes above), a format with no alpha, so the alpha is dropped and blending that reads
+  the destination alpha gets 1. The viewer's frame has none either: `LiveStage` makes its WebGL context with
+  `alpha: false`, and the bloom renders the scene into `R11F_G11F_B10F` (the same format) where the driver can
+  with the same MSAA. Elsewhere it stays RGBA16F, which keeps the alpha: still opaque on the canvas, but blending
+  that reads the destination alpha sees the shaders' values there (2026-12-15; #26 had the shaders write 1, #30
+  replaced it). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
   divides the UVs by `_GridSize`, which every venue's material leaves at (1, 1) and no code sets, so the cell
   offsets are whole numbers and change nothing.
 

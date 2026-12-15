@@ -75,14 +75,14 @@ assert.equal(
   "story/voice/vo_adv_10300101_0001_m1031_01%40kaho.webm"
 );
 const v4 = prepareV4SignInput({
-  bucket: "hasu-web-reader-assets",
+  bucket: "hasu-archive-assets",
   objectKey: "3d/emotions/emotion_kaho.json",
   method: "GET",
-  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
   now: new Date("2026-11-27T04:00:00Z"),
   expiresSec: 3600,
 });
-assert.equal(v4.resourcePath, "/hasu-web-reader-assets/3d/emotions/emotion_kaho.json");
+assert.equal(v4.resourcePath, "/hasu-archive-assets/3d/emotions/emotion_kaho.json");
 
 // 4. Handler coalescing, dev-key enforcement on a protected prefix, and security rejections
 let signCalls = 0;
@@ -117,14 +117,14 @@ const pjskPublic = await invoke(handler, {
 assert.equal(pjskPublic.status, 302);
 assert.equal(
   pjskPublic.headers["location"],
-  "https://storage.googleapis.com/hasu-web-reader-assets/pjsk/models.json?method=GET&call=2"
+  "https://storage.googleapis.com/hasu-archive-assets/pjsk/models.json?method=GET&call=2"
 );
 
 // a key on a public path (a client that still sends one) is ignored: served as the plain path, any key
 for (const k of ["super-secret-dev-key", "stale-key"]) {
   const keyed = await invoke(handler, { url: `/_k/${k}/pjsk/models.json`, headers: { origin: "https://coolguy5530.github.io" } });
   assert.equal(keyed.status, 302);
-  assert.match(keyed.headers["location"], /\/hasu-web-reader-assets\/pjsk\/models\.json\?method=GET/);
+  assert.match(keyed.headers["location"], /\/hasu-archive-assets\/pjsk\/models\.json\?method=GET/);
 }
 
 // A protected prefix is blocked without key or with wrong key
@@ -146,7 +146,7 @@ const pjskValidKey = await invoke(keyedHandler, {
   headers: { origin: "https://coolguy5530.github.io" },
 });
 assert.equal(pjskValidKey.status, 302);
-assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.com\/hasu-web-reader-assets\/pjsk\/models\.json\?method=GET&call=\d+$/);
+assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.com\/hasu-archive-assets\/pjsk\/models\.json\?method=GET&call=\d+$/);
 
 // Disallowed prefix still blocked even with valid dev key
 const dumpWithKey = await invoke(handler, {
@@ -175,10 +175,10 @@ assert.notEqual(v1.headers.location, v2.headers.location);
 // Versioned links: v is signed in (sorted after the X-Goog-* names), dated at the 6-day window's start
 // with the 7-day maximum expiry, identical for the whole window, and the 302 never outlives the link
 const withV = prepareV4SignInput({
-  bucket: "hasu-web-reader-assets",
+  bucket: "hasu-archive-assets",
   objectKey: "3d/a.glb",
   method: "GET",
-  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
   now: new Date("2026-11-27T04:00:00Z"),
   expiresSec: 604800,
   extraQuery: [["v", "ab12cd34"]],
@@ -240,10 +240,10 @@ assert.equal(seen.at(-1).now, undefined);
 // 5. Share uploads: extra signed headers join host in SignedHeaders (sorted, lowercase), and the
 // default (no extra headers) canonical request is exactly what it was
 const getInput = prepareV4SignInput({
-  bucket: "hasu-web-reader-assets",
+  bucket: "hasu-archive-assets",
   objectKey: "3d/a.glb",
   method: "GET",
-  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
   now: new Date("2026-11-27T04:00:00Z"),
   expiresSec: 3600,
 });
@@ -253,7 +253,7 @@ const putInput = prepareV4SignInput({
   bucket: "hasu-web-reader-share",
   objectKey: "s/abc.mp4",
   method: "PUT",
-  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
   now: new Date("2026-11-27T04:00:00Z"),
   expiresSec: 600,
   extraHeaders: [["x-goog-content-length-range", "0,15000000"], ["Content-Type", "video/mp4"]],

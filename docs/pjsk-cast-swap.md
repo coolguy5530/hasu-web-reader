@@ -182,6 +182,24 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   with a `<prefix>Spine_01` child). The face SDF reads the head's Unity yaw through
   `unityWorldMirror()`: the live world is x-mirrored, the story's z-mirrored, and assuming the
   story's mirror lit the face from the wrong side.
+- **Live: the stream on the stand-in's own Avatar, with Unity's hand IK** (2026-12-15, `src/live/pjskHumanoid.ts`,
+  `handIk.ts`; the hand IK is a CLAUDE.md exception the user approved, checked against Unity). The bone-by-bone copy
+  gave a narrower PJSK body the performer's arm angles, so clasped hands merged (Airi's shoulders 17.6 cm apart,
+  Megumi's 23.6; at the end of the 「ド！ド！ド！」 practice clip her wrists were 6.5 cm apart against Megumi's 9.2).
+  Now, when `pjsk/3d/model/<id>/<id>_avatar.json` exists, `CastSwap.bodyPose` solves the stream's muscles on the
+  stand-in's Unity-built humanoid Avatar with the viewer's HumanoidSolver (Unity's HumanPoseHandler: every bone
+  within 0.045°, hips 0.32°), then moves the arms so the hands reach the goals the performer's own pose gives
+  (Unity's `GetGoalPositionFromPose` / `GetGoalRotationFromPose`, which equal what a story clip records): the hand
+  relative to the body position in the body frame per unit of humanScale, and its normalized rotation. The IK
+  (measured on Unity's output: only the upper arm, lower arm and hand move) bends the elbow in the arm's plane, swings
+  the upper arm onto the goal and sets the hand's rotation; near full extension the hand stops short as Unity's
+  `armStretch` soft reach does (bones never lengthen). Against Unity on the clip's 733 frames
+  (`scripts/check_hand_ik.mjs`, from LiveBake's output): every arm bone within 0.31°, median 0.00°; the wrists now
+  9.4 cm apart. The avatars come from `scripts/export_pjsk_avatars.py`, which writes skeleton-only GLBs into
+  `tools/unity-retarget/`, runs `LiveBake.ExportAvatars` (AvatarBuilder with the game Avatars' twist settings and
+  armStretch 0.05) and reads the asset bundle with `export_live_avatar.py`'s code. Getting the solver to agree on PJSK
+  bodies took two fixes that also apply to the game's Avatars (docs/story-reader.md, `MASS_POINT` and the body
+  frame). A model without the file keeps the copy. Placement is unchanged (`posedInWorld`).
 - Not done yet: the stage `SekaiDirectionalLight` shadow colour/threshold (still Cleista's
   0.40625), the Eyelash pass, the heel offset (`Position/OffsetValue`).
 - Export gotcha (fixed in `export_costume.py`): lossless WebP drops RGB under alpha 0 unless saved
@@ -208,5 +226,8 @@ unlisted for this project's uploads on 2026-12-10).
   so one of them gets the other's face lighting.
 - In the live viewer: hand props stay on the hidden rig's hands; the concert's avatar lighting tracks and DMX don't
   reach PJSK materials; there is no cast picker (URL only); only the default `0001` outfits are exported.
-- The rotation copy (motions not baked yet, and the live viewer) copies root-space rotations; PJSK skeletons have shorter torsos, so poses that touch the body (hands on
-  hips, arms crossed) can clip or float. The Hasu → PJSK expression table (`pjskFace.ts`) is hand-made.
+- The story reader's swap copies root-space rotations for motions not baked yet (the live viewer solves muscles on the
+  stand-in's Avatar with hand IK); PJSK skeletons have shorter torsos, so those poses that touch the body (hands on hips,
+  arms crossed) can clip or float. Hand IK in the live viewer covers the hands only: hands on the body (hips, chest)
+  aren't goals Unity's IK keeps relative to the body surface either. The Hasu → PJSK expression table (`pjskFace.ts`) is
+  hand-made.

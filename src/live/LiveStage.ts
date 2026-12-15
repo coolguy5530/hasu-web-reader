@@ -42,6 +42,7 @@ import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
 import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
+import { VenueActivations } from "./venueActivations";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
@@ -50,6 +51,7 @@ import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } 
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
+import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
 import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
 import { AvatarGobos } from "./avatarGobos";
@@ -60,6 +62,7 @@ import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS, warmUp } from "../engine/gpuWarmup";
 import { characterOf, expressionRemap, faceOf, outfitOf, rigKey, type Cast } from "./wardrobe";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
+import { PjskHumanoid, loadPjskAvatar } from "./pjskHumanoid";
 import { loadPjskCatalog } from "../castSwapStore";
 export { MEMBER_COLORS };
 
@@ -221,6 +224,9 @@ interface Rig {
   pjsk?: CastSwap | null;
   pjskWanted?: string | null;
   pjskT?: number;
+  /** The stand-in posed on its own Avatar (when its avatar file exists), and this frame's stream sample for it. */
+  pjskHumanoid?: PjskHumanoid | null;
+  pjskFrame?: { muscles: Float32Array; bodyPos: Vec3; rootQ: Quat; performer: { solver: HumanoidSolver; pose: Pose; rootT: Vec3 } } | null;
 }
 
 interface LookMesh {
@@ -532,6 +538,8 @@ export class LiveStage {
   /** Does the venue scene have a bloom volume (stage GLB scenes[0].extras.bloom, false if not)? The With×MEETS rooms don't. */
   private venueBloom = true;
   private readonly bloomSupported: boolean;
+  /** The bloom scene target's format and MSAA samples (InspixBloom.target). */
+  private readonly bloomTarget: { samples: number; noAlpha: boolean };
   private bloomPass: InspixBloom | null = null;
   /** The props each member is given in the recording (items.json), and the props' records. */
   private items: ItemsJson["members"] = {};
@@ -546,6 +554,14 @@ export class LiveStage {
   playback = { playing: false, rate: 1 };
   /** The venue scene's own particles (live/stage-fx/<stage>.json: motes, clouds, snow), once loaded. */
   private venueFx: VenueEffects | null = null;
+  /** The timelines' ActivationTracks on venue objects (venueActivations.ts), once the venue and its lighting are in. */
+  private venueActs: VenueActivations | null = null;
+  /** The DMX fixtures' scene paths (dmx.json): their parts' activations are dmx.ts's. */
+  private dmxFixturePaths: string[] = [];
+  /** The timeline prefabs' own meshes (timelineProps.ts: BGP's neon flowers), once loaded. */
+  private timelineProps: TimelineProps | null = null;
+  /** renderers.json, kept for the activations (built after batching). */
+  private renderersData: RenderersJson | null = null;
   /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
   private crowdModel: Audience | null = null;
   private crowdTracks: AudienceTimeline | null = null;
@@ -660,8 +676,21 @@ export class LiveStage {
         this.invalidate();
       })
       .catch(() => undefined);
-    // stencil: the game's toon materials use it (brows and eyes show through the fringe)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    // No alpha in the frame, as in the game: the Fes view renders into B10G11R11_UFloatPack32 targets
+    // (docs/live-viewer.md, Bloom), so the alpha its opaque shaders write (the crowd's atlas alpha, outline edges)
+    // is dropped and blending that reads the destination alpha gets 1. three.js asks for an alpha canvas whatever
+    // its `alpha` option says (r170), which showed the page through those pixels, so the context is made here
+    // with alpha: false and otherwise three r170's attributes; the bloom's scene target has no alpha either where
+    // the driver allows (bloom.ts)
+    const canvas = document.createElement("canvas");
+    canvas.addEventListener("webglcontextcreationerror", (e) => console.warn("[live] WebGL:", (e as WebGLContextEvent).statusMessage), { once: true });
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, antialias: true,
+      stencil: true, // the game's toon materials use it (brows and eyes show through the fringe)
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    if (!context) throw new Error("Error creating WebGL context."); // what three throws when it can't make one
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -669,6 +698,7 @@ export class LiveStage {
     this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
     this.useAstc = this.renderer.extensions.has("WEBGL_compressed_texture_astc");
     this.bloomSupported = InspixBloom.supported(this.renderer);
+    this.bloomTarget = this.bloomSupported ? InspixBloom.target(this.renderer) : { samples: 0, noAlpha: false }; // once, while the context is new
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
     container.appendChild(this.renderer.domElement);
@@ -744,6 +774,7 @@ export class LiveStage {
       for (const rig of m.ready.values()) rig.cloth?.dispose();
     }
     this.timed?.dispose();
+    this.timelineProps?.dispose();
     this.effects?.dispose();
     this.screens?.dispose();
     this.venueFx?.dispose();
@@ -922,7 +953,7 @@ export class LiveStage {
     }
     const draw = (cam: THREE.Camera) => {
       if (!bloom) return this.renderer.render(this.scene, cam);
-      this.bloomPass ??= new InspixBloom(InspixBloom.samples(this.renderer));
+      this.bloomPass ??= new InspixBloom(this.bloomTarget);
       this.bloomPass.render(this.renderer, this.scene, cam, w, h);
     };
     this.culled = { members: 0, outlines: 0 };
@@ -1287,6 +1318,7 @@ export class LiveStage {
     rig.pjskWanted = want;
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
+    rig.pjskHumanoid = null;
     if (!want) return;
     const entry = (await loadPjskCatalog()).find((e) => e.id === want);
     if (rig.pjskWanted !== want || !rig.model) return;
@@ -1295,6 +1327,7 @@ export class LiveStage {
       return;
     }
     try {
+      const avatar = loadPjskAvatar(entry.glbUrl);
       const swap = await attachCastSwap({
         rootGroup: this.scene,
         source: rig.model,
@@ -1303,9 +1336,20 @@ export class LiveStage {
         prepare: (root) => this.warm(root),
         posedInWorld: true, // her model stays at the origin, the hips carry her stage position
       });
+      const av = await avatar;
       if (rig.pjskWanted !== want) this.dropPjsk(swap);
       else if (swap) {
         markOccluder(swap.model); // she hides the lens flares behind her, like the rig she stands in for
+        // the stream's muscles on the stand-in's own Avatar with Unity's hand IK (no avatar file: the bone copy)
+        const humanoid = av ? new PjskHumanoid(av, swap.model, this.index.twistDistribution !== false) : null;
+        rig.pjskHumanoid = humanoid;
+        rig.pjskFrame = null;
+        if (humanoid) {
+          swap.bodyPose = () => {
+            const f = rig.pjskFrame;
+            if (f) humanoid.apply(f.muscles, f.bodyPos, f.rootQ, f.performer);
+          };
+        }
         rig.pjsk = swap;
         rig.pjskT = NaN;
         this.invalidate();
@@ -1314,6 +1358,19 @@ export class LiveStage {
       console.warn(`[live] PJSK model ${want} for ${m.name}:`, err);
       if (rig.pjskWanted === want) rig.pjskWanted = null;
     }
+  }
+
+  /** Humanoid solvers of recorded costumes a cast-edited slot doesn't draw, for its PJSK stand-in's hand goals. */
+  private goalSolvers = new Map<string, HumanoidSolver | null>();
+
+  private goalSolver(costume: string): HumanoidSolver | null {
+    if (!this.goalSolvers.has(costume)) {
+      this.goalSolvers.set(costume, null); // loading
+      this.avatar(costume)
+        .then((av) => this.goalSolvers.set(costume, new HumanoidSolver(av, this.index.twistDistribution !== false)))
+        .catch(() => this.goalSolvers.delete(costume));
+    }
+    return this.goalSolvers.get(costume) ?? null;
   }
 
   /** The avatar JSON of a costume (fetched once for the whole stage). */
@@ -2004,6 +2061,7 @@ export class LiveStage {
             // every set goes into the batches (they leave hidden renderers out), which then follow the switch
             if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(gltf.scene));
             else this.batchVenue(gltf.scene);
+            this.setupActivations(gltf.scene);
             await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
             this.venueLit = true;
             this.invalidate();
@@ -2012,6 +2070,7 @@ export class LiveStage {
           void this.loadTimed(id);
           void this.loadEffects();
           void this.loadScreens();
+          void this.loadTimelineProps();
           void this.loadVenueEffects(id);
           void this.loadAudience(id);
         })
@@ -2285,12 +2344,22 @@ export class LiveStage {
     this.probesCapturedAt = t;
   }
 
+  /**
+   * A concert whose song and MC timelines aren't in any dump (it lists timelines, but no renderers.json exists): the
+   * venue keeps its materials' own values. Not set for rooms (With×MEETS lists no timelines: the game lit them with
+   * their lightmaps alone) or when the download failed for another reason.
+   */
+  lightingMissing = false;
+
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
+    let status = 0;
     const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => ((status = r.status), r.ok ? r.json() : null))
       .catch(() => null);
+    this.lightingMissing = !data && status === 404 && !!this.index.timelines?.length;
     if (!data || this.disposed) return;
+    this.renderersData = data;
     const paths = this.venuePaths;
     this.lighting = new StageLighting(
       data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase,
@@ -2337,6 +2406,7 @@ export class LiveStage {
       fetch(`${this.liveBase}/${path}`)
         .then((r) => (r.ok ? r.json() : null))
         .finally(() => this.invalidate());
+    this.dmxFixturePaths = data.fixtures.map((f) => f.path);
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
     this.invalidate();
@@ -2363,6 +2433,26 @@ export class LiveStage {
     screens.hide();
     if (this.disposed) return screens.dispose();
     this.screens = screens;
+    this.invalidate();
+  }
+
+  /**
+   * The timeline prefabs' own meshes (timeline-props.json + .glb, scripts/export_live_timeline_props.py), drawn
+   * with the venue's materials; part of the venue, shown with it.
+   */
+  private async loadTimelineProps() {
+    if (!this.index.timelines?.length) return;
+    const json: TimelinePropsJson | null = await fetch(`${this.liveBase}/timeline-props.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!json || this.disposed) return;
+    const glb = await this.loader.loadAsync(`${this.liveBase}/timeline-props.glb`).catch(() => null);
+    if (!glb || this.disposed) return;
+    await this.prepareVenue(glb, true);
+    const props = new TimelineProps(json, glb, this.index.timelines);
+    if (this.disposed) return props.dispose();
+    this.scene.add(props.group);
+    this.timelineProps = props;
     this.invalidate();
   }
 
@@ -2428,7 +2518,30 @@ export class LiveStage {
     if (!data || this.disposed) return;
     this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
     this.scene.add(this.venueFx.group);
+    this.wireActivations();
     this.invalidate();
+  }
+
+  /**
+   * The venue objects the timelines switch (renderers.json activations; venueActivations.ts). Built after batchVenue,
+   * whose batches leave hidden renderers out and then follow their visibility.
+   */
+  private setupActivations(venue: THREE.Object3D) {
+    const tls = this.renderersData?.timelines ?? {};
+    // the fixtures' own parts (竜胆祭's laser BeamRoots) are switched by DmxEngine.inactiveParts, from dmx.json
+    const fixture = (p: string) => this.dmxFixturePaths.some((f) => p === f || p.startsWith(`${f}/`));
+    const acts = Object.fromEntries(Object.entries(tls).map(([k, v]) => [k, v.activations?.filter((a) => !fixture(a.path))]));
+    if (!Object.values(acts).some((a) => a?.length)) return;
+    this.venueActs = new VenueActivations(venue, this.index.timelines ?? [], acts);
+    const missing = this.venueActs.missing;
+    if (missing.length) console.info(`[live] activations on objects the venue export doesn't have: ${missing.join(", ")}`);
+    this.wireActivations();
+  }
+
+  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  private wireActivations() {
+    const acts = this.venueActs;
+    if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t) => acts.stateAt(p, t));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
@@ -2730,6 +2843,8 @@ export class LiveStage {
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;
+    rig.pjskHumanoid = null;
+    rig.pjskFrame = null;
     const holders = new Set(this.itemHolders.values());
     for (const child of [...model.children]) {
       if (holders.has(child)) {
@@ -2812,7 +2927,7 @@ export class LiveStage {
   }
 
   /** Her MetaballShadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
-  private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number]) {
+  private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number], t: number) {
     const bone = (name: string, out: THREE.Vector3) => {
       const n = rig.nodes[rig.solver.av.bones[name] ?? -1];
       if (!n) return false;
@@ -2825,6 +2940,8 @@ export class LiveStage {
     if (!bone("LeftToes", p[2])) p[2].copy(p[1]);
     if (!bone("RightToes", p[4])) p[4].copy(p[3]);
     m.shadow!.place(p[0], p[1], p[2], p[3], p[4], entry.root[1]);
+    const first = this.index.timelines?.[0]; // in start order (every index.json, 2026-12-15)
+    m.shadow!.setTimelineColor(first !== undefined && t >= first.start);
     m.shadow!.mesh.visible = true;
   }
 
@@ -3040,6 +3157,18 @@ export class LiveStage {
           }
           if (rig.pjsk) {
             // her hidden rig is posed and her face set: copy both onto the stand-in, springs stepped on stream time
+            if (rig.pjskHumanoid) {
+              // the hand goals come from the body that recorded the stream: her recorded costume's Avatar (the one
+              // drawn unless the cast editor changed it)
+              const recorded = this.entryAt(src.costumes, t)?.costume;
+              const own = recorded && recorded !== outfitOf(costume) ? this.goalSolver(recorded) : null;
+              const performer = own ? { solver: own, pose: own.solve(s.muscles, rootT, rootQ), rootT } : { solver: rig.solver, pose, rootT };
+              const f = (rig.pjskFrame ??= { muscles: new Float32Array(s.muscles.length), bodyPos: [0, 0, 0], rootQ, performer });
+              f.muscles.set(s.muscles);
+              f.bodyPos[0] = s.pos[0]; f.bodyPos[1] = s.pos[1]; f.bodyPos[2] = s.pos[2];
+              f.rootQ = rootQ;
+              f.performer = performer;
+            }
             const last = rig.pjskT ?? NaN;
             const dt = Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
             rig.pjsk.update(dt);
@@ -3049,7 +3178,7 @@ export class LiveStage {
         if (rig.pjsk) rig.pjsk.model.visible = shown;
         this.placeItems(m, rig, t, shown);
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
-        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
+        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry, t);
       }
       this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;
@@ -3058,12 +3187,17 @@ export class LiveStage {
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
+    if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
     if (this.venue?.visible) {
       this.venueClock.value = t;
-      if (this.venueSets?.update(t)) {
+      // switched objects change what the DMX pools land on and what the realtime probes see, like the sets
+      const switched = this.venueActs?.update(t) ?? false;
+      if ((this.venueSets?.update(t) ?? false) || switched) {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }
+      const lighting = this.lighting;
+      this.timelineProps?.update(t, (path, prop) => lighting?.rendererValue(path, prop, t) ?? null);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
@@ -3087,7 +3221,13 @@ export class LiveStage {
     }
     if (this.screens) {
       // offline export steps frame by frame (stepDt): the video seeks, it doesn't play
-      if (this.effectsShown) this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate);
+      if (this.effectsShown) {
+        const lighting = this.lighting;
+        this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate, lighting ? {
+          value: (path, prop) => lighting.rendererValue(path, prop, t),
+          texture: (path, prop) => lighting.rendererTexture(path, prop, t),
+        } : undefined);
+      }
       else this.screens.hide();
     }
     if (this.effects) {

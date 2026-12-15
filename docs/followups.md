@@ -9,8 +9,6 @@ or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 Other sessions have these. Check before starting something that overlaps.
 
-- **Story reader cloth audit**: 15 to 20 random story lines checked for skirts that fold, jump or clip
-  since #8 (worktree `cloth-audit`).
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -39,7 +37,9 @@ Other sessions have these. Check before starting something that overlaps.
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures; the
   hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
-  walls); VLB clips blending where they overlap (157 pairs). Unported venue shaders are left out:
+  walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
+  `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
+  black every timeline in the dump has, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
 - **Performance**: the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
   batching the track-driven venue renderers, H, I and the rest of J).
@@ -53,6 +53,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **See-through outline edges** (2026-12-15): the game's outline edges write alpha below 1, which a three.js
+  canvas (r170 always asks for alpha) shows as see-through specks. The live viewer's frame has no alpha now, like
+  the game's B10G11R11 target (#30). The story reader (`StageCanvas`) draws the same toon and outline shaders on a
+  default three.js canvas: check the story camera's target format in the game's code, then do the same.
 - **One costume pipeline (ask).** Re-export every costume once through a single exporter and drop the
   story/live split: 467 costumes are in both `3d/costume/` (3.6 GB) and `live/costume/` (5.1 GB), and fixes
   kept landing in one exporter but not the other. About 5 GB to re-upload. The user said "let's do this
@@ -67,7 +71,18 @@ Other sessions have these. Check before starting something that overlaps.
 - **Project SEKAI cast** (`docs/pjsk-cast-swap.md`): the stage light's shadow colour/threshold, the
   Eyelash pass, helper bones; hand props stay on the hidden Hasu character's hands; two characters cast as
   the same model share one face-shadow state.
-- **pjsk-hasu's vendored `cloth.ts`** needs a resync with `src/live/cloth.ts` since #3 and #8.
+- **pjsk-hasu's vendored `cloth.ts`** needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
+  since #3; it has changed again in #19, #20 and #24.
+- **Costume cloth, what's left after #24 (2026-12-15)** ("Costume cloth" in `docs/live-viewer.md`; the Unity
+  oracle captures are in `.inspect-tmp/cloth-seated/`):
+  - Seated thigh contact: bone-skirt chains still 1–1.5 cm off Unity seated (Ceras `3024105201` 0.62 cm
+    RMS overall, Kaho `3027103108` 0.95). Port MagicaCloth's edge-mode collision (`SolverEdgeConstraint`:
+    per-edge pushes averaged per particle, no point test); ours is still our own.
+  - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
+    captures), before it settles.
+  - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.
+  - The PJSK cast swap's RotationConstraint in `castSwap.ts` (#21) could reuse the oracle-checked
+    `RotationConstraints` in `cloth.ts`, which also handles unaffected axes and weights from the rest pose.
 
 ## Repo and infrastructure
 
@@ -76,13 +91,14 @@ Other sessions have these. Check before starting something that overlaps.
   before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **Separate GCP project (ask)**, waiting until about 2027-01-13: deleted projects count against the
-  project quota until they're purged 30 days later. Then copy the served prefixes (decide on `archive/`,
-  `dump/` and `tools/` at cutover), and the user creates the new OAuth client in the console. Don't create
-  or delete GCP projects before then.
-- **Leftovers of the removed clip sharing (ask)**: the signer's `share-test` tag still points at an old
-  revision that serves the share routes, and the share alert policies and the `hasu_share_events` metric
-  still exist (seen 2026-12-14).
+- **The old project after the move (ask)**: the site moved to project `hasu-archive` on 2026-12-15
+  (`docs/asset-server.md`). Still in `future-name-201021`: `archive/` and `dump/` (557 GB, not moved:
+  move, keep or drop), the old signer (keep it until its traffic is about zero, then delete), the old admin site,
+  the budget alert (scoped to the old project; `hasu-archive` has none yet), and the `hasu-archive-mover`
+  binding.
+- **Leftovers of the removed clip sharing (ask)**, old project only: the signer's `share-test` tag still
+  points at an old revision that serves the share routes, and the share alert policies and the
+  `hasu_share_events` metric still exist (seen 2026-12-15).
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

@@ -1,4 +1,4 @@
-# Unity-generated (scripts/pjsk_bake_motions.py regenerates the rest)
+# Unity-generated (scripts/export_pjsk_avatars.py and pjsk_bake_motions.py regenerate the rest)
 Library/
 Temp/
 Logs/
@@ -8,6 +8,9 @@ obj/
 *.sln
 Assets/Models/
 Assets/Models.meta
+Assets/Avatars/
+Assets/Avatars.meta
 *.meta
 !Assets/Editor.meta
 !Assets/Editor/RetargetBake.cs.meta
+!Assets/Editor/LiveBake.cs.meta
