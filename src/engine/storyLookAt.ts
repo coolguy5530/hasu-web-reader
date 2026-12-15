@@ -175,6 +175,12 @@ export class StoryLookAt {
     this.lastLookAtPosition.copy(this.lookAtPositionByAngle);
   }
 
+  /** The spine and head bones look-at turns, parents first, each with its rotation before this frame's
+   * look-at (after `apply`): the PJSK cast swap carries the look-at over as the difference. */
+  lookBones(): ReadonlyArray<{ bone: THREE.Object3D; before: THREE.Quaternion }> {
+    return [...this.spineBones, ...this.headBones].map((lb) => ({ bone: lb.bone, before: lb.savedQuat }));
+  }
+
   /** `ModelHandler.EyeBoneTransform` (`<Chr>DeA_LEye`), used when another character targets this one. */
   getEyeBoneTransform(): THREE.Object3D | null {
     return this.eyeBone;

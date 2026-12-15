@@ -12,16 +12,17 @@ import * as THREE from "three";
  *   correction = sourceRest⁻¹ · align(target bone direction → source bone direction) · targetRest
  *
  * so the two rest poses don't have to match (Hasu binds in an A-pose, PJSK in a T-pose). The hips
- * take the source hips' position, scaled by the ratio of the rest hip heights. Hands near the chest
- * or each other are then put back where the source's are (relative to the chest, scaled to the
- * torso) by a two-bone arm IK, since PJSK's proportions move them under the rotation copy alone.
+ * take the source hips' position, scaled by the ratio of the rest hip heights.
+ *
+ * Only a fallback now: motions baked with Unity's humanoid retargeting (scripts/pjsk_bake_motions.py)
+ * play on the stand-in directly (castSwap.ts); this copy covers motions not baked yet.
  *
  * This is the one place the reader hand-rolls a pose transfer (agreed for this feature only);
  * everything else goes through the game's own data or canonical libraries.
  */
 
 /** Hasu body bone suffix (after `<Chr>DeA_`) -> PJSK bone name */
-const BONE_MAP: Record<string, string> = {
+export const BONE_MAP: Record<string, string> = {
   Hips: "Hip",
   Spine_01: "Waist",
   Spine_02: "Spine",
@@ -194,125 +195,6 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
   const hipPos = new THREE.Vector3();
   const sourceHips = new THREE.Vector3();
 
-  // Hands. The rotation copy puts PJSK hands somewhere else than the Hasu hands (narrower shoulders,
-  // shorter torso, longer arms), so hands that touch the chest or each other in a motion cross or
-  // float. Where the source hand is near the chest or the other hand, a two-bone IK (analytic, law
-  // of cosines) moves the PJSK hand to the same place relative to the upper chest, scaled by the
-  // torso size, with the elbow bent toward the source elbow's side; the wrist keeps its copied
-  // orientation. Hands away from the body keep the plain rotation copy.
-  interface Arm {
-    sArm: THREE.Object3D; sFore: THREE.Object3D; sHand: THREE.Object3D;
-    tArm: THREE.Object3D; tElbow: THREE.Object3D; tWrist: THREE.Object3D;
-    /** target upper/forearm lengths (target root units), source arm length (m) */
-    l1: number; l2: number; sLen: number;
-  }
-  const sChest = sourceByName.get("Spine_03");
-  const tChest = targetByName.get("Chest");
-  const tNeck = targetByName.get("Neck");
-  const arms: Arm[] = [];
-  let torsoRatio = 0;
-  if (sChest && tChest && tNeck) {
-    const sChestRest = pos(sourceRest("Spine_03")!);
-    const tChestRest = pos(rootSpace(target, tChest));
-    const ratios: number[] = [];
-    const sNeckRest = sourceRest("Neck");
-    if (sNeckRest) ratios.push(pos(rootSpace(target, tNeck)).distanceTo(tChestRest) / pos(sNeckRest).distanceTo(sChestRest));
-    for (const [h, p] of [["L", "Left"], ["R", "Right"]] as const) {
-      const sArm = sourceByName.get(`${h}Arm`), sFore = sourceByName.get(`${h}ForeArm`), sHand = sourceByName.get(`${h}Hand`);
-      const tArm = targetByName.get(`${p}_Arm`), tElbow = targetByName.get(`${p}_Elbow`), tWrist = targetByName.get(`${p}_Wrist`);
-      const sa = sourceRest(`${h}Arm`), sf = sourceRest(`${h}ForeArm`), sh = sourceRest(`${h}Hand`);
-      if (!sArm || !sFore || !sHand || !tArm || !tElbow || !tWrist || !sa || !sf || !sh) continue;
-      const ta = pos(rootSpace(target, tArm)), te = pos(rootSpace(target, tElbow)), tw = pos(rootSpace(target, tWrist));
-      ratios.push(ta.distanceTo(tChestRest) / pos(sa).distanceTo(sChestRest));
-      arms.push({
-        sArm, sFore, sHand, tArm, tElbow, tWrist,
-        l1: ta.distanceTo(te), l2: te.distanceTo(tw),
-        sLen: pos(sa).distanceTo(pos(sf)) + pos(sf).distanceTo(pos(sh)),
-      });
-    }
-    torsoRatio = ratios.reduce((a, b) => a + b, 0) / Math.max(1, ratios.length);
-  }
-  const NEAR = 0.35, FAR = 0.65; // hand distance to the chest / other hand, in source arm lengths
-  const tRootInv = new THREE.Matrix4();
-  const v = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3() };
-
-  const srcPos = (o: THREE.Object3D, out: THREE.Vector3) => out.setFromMatrixPosition(o.matrixWorld).applyMatrix4(sourceRootInv);
-  const tgtPos = (o: THREE.Object3D, out: THREE.Vector3) => out.setFromMatrixPosition(o.matrixWorld).applyMatrix4(tRootInv);
-
-  /** Turn `bone` (world space, about its own origin) so the point `from` moves to `to` (both world). */
-  const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion();
-  const pivot = new THREE.Vector3(), u1 = new THREE.Vector3(), u2 = new THREE.Vector3();
-  function aim(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3) {
-    bone.getWorldPosition(pivot);
-    u1.subVectors(from, pivot).normalize();
-    u2.subVectors(to, pivot).normalize();
-    qa.setFromUnitVectors(u1, u2);
-    bone.getWorldQuaternion(qb);
-    bone.parent!.getWorldQuaternion(qc);
-    bone.quaternion.copy(qc.invert().multiply(qa.multiply(qb))).normalize();
-    bone.updateMatrixWorld(true);
-  }
-
-  function solveHands() {
-    if (!arms.length || !sChest || !tChest) return;
-    target.updateMatrixWorld(true);
-    tRootInv.copy(target.matrixWorld).invert();
-    const chestS = srcPos(sChest, new THREE.Vector3());
-    const chestT = tgtPos(tChest, new THREE.Vector3());
-    const hands = arms.map((a) => srcPos(a.sHand, new THREE.Vector3()));
-    // desired hands (target root space): the same offset from the chest, scaled to the PJSK torso...
-    const goals = hands.map((h) => h.clone().sub(chestS).multiplyScalar(torsoRatio).add(chestT));
-    // ...but hands near each other keep their real separation around their (scaled) midpoint: PJSK
-    // hands are about as big as Hasu ones, so a scaled-down gap makes them collide
-    if (hands.length === 2) {
-      const sLen = (arms[0].sLen + arms[1].sLen) / 2;
-      const pair = 1 - THREE.MathUtils.smoothstep(hands[0].distanceTo(hands[1]) / sLen, NEAR, FAR);
-      if (pair > 0) {
-        const midS = new THREE.Vector3().addVectors(hands[0], hands[1]).multiplyScalar(0.5);
-        const midT = midS.clone().sub(chestS).multiplyScalar(torsoRatio).add(chestT);
-        const toNative = 1 / target.scale.x; // source metres -> target root units
-        hands.forEach((h, i) => goals[i].lerp(h.clone().sub(midS).multiplyScalar(toNative).add(midT), pair));
-      }
-    }
-    arms.forEach((arm, i) => {
-      const handS = hands[i];
-      const other = hands[1 - i];
-      let d = handS.distanceTo(chestS);
-      if (other) d = Math.min(d, handS.distanceTo(other));
-      const w = 1 - THREE.MathUtils.smoothstep(d / arm.sLen, NEAR, FAR);
-      if (w <= 0) return;
-      const goal = v.a.copy(goals[i]);
-      const fk = tgtPos(arm.tWrist, v.b);
-      goal.lerpVectors(fk, goal, w);
-      const shoulder = tgtPos(arm.tArm, new THREE.Vector3());
-      const toGoal = new THREE.Vector3().subVectors(goal, shoulder);
-      const reach = THREE.MathUtils.clamp(toGoal.length(), Math.abs(arm.l1 - arm.l2) + 1e-4, (arm.l1 + arm.l2) * 0.999);
-      const dir = toGoal.normalize();
-      goal.copy(shoulder).addScaledVector(dir, reach);
-      // bend plane: the source elbow's offset from its shoulder-hand line
-      const sA = srcPos(arm.sArm, new THREE.Vector3());
-      const sE = srcPos(arm.sFore, new THREE.Vector3());
-      const line = new THREE.Vector3().subVectors(handS, sA).normalize();
-      const pole = sE.sub(sA);
-      pole.addScaledVector(line, -pole.dot(line));
-      pole.addScaledVector(dir, -pole.dot(dir));
-      if (pole.lengthSq() < 1e-10) tgtPos(arm.tElbow, pole).sub(shoulder).addScaledVector(dir, -pole.dot(dir));
-      pole.normalize();
-      const along = (arm.l1 * arm.l1 - arm.l2 * arm.l2 + reach * reach) / (2 * reach);
-      const up = Math.sqrt(Math.max(0, arm.l1 * arm.l1 - along * along));
-      const elbow = new THREE.Vector3().copy(shoulder).addScaledVector(dir, along).addScaledVector(pole, up);
-      // to world, then turn the upper arm and forearm; the wrist keeps its world rotation
-      const wristQ = arm.tWrist.getWorldQuaternion(new THREE.Quaternion());
-      const W = target.matrixWorld;
-      aim(arm.tArm, arm.tElbow.getWorldPosition(v.c), elbow.applyMatrix4(W));
-      aim(arm.tElbow, arm.tWrist.getWorldPosition(v.d), goal.applyMatrix4(W));
-      arm.tElbow.getWorldQuaternion(qc);
-      arm.tWrist.quaternion.copy(qc.invert().multiply(wristQ)).normalize();
-      arm.tWrist.updateMatrixWorld(true);
-    });
-  }
-
-
   function update() {
     source.updateMatrixWorld(true);
     sourceRootInv.copy(source.matrixWorld).invert();
@@ -336,7 +218,6 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     sourceHips.setFromMatrixPosition(m);
     hipPos.copy(sourceHips).divideScalar(hipRatio).applyMatrix4(hipParentInv);
     targetHip!.position.copy(hipPos);
-    solveHands();
   }
 
   return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing };

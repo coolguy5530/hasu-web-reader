@@ -9,16 +9,25 @@ import {
   updatePjskShaderState,
   type PjskShaderState,
 } from "./pjskMaterial";
-import { createPjskRetarget } from "./pjskRetarget";
+import { BONE_MAP, createPjskRetarget } from "./pjskRetarget";
 import { createUtjSpringBones } from "./utjSpringBone";
+import { assetUrl } from "../../remoteAssets";
+import { playStoryMotion, updateStoryMotion, type MotionHost, type StoryMotionStart } from "../storyMotion";
 
 /**
  * The PJSK cast swap: a Project Sekai model stands in for a Hasu character. The Hasu character
  * stays loaded with its meshes hidden, so the story motion, breathing, look-at and expressions keep
- * running on it exactly as before; every frame its pose and face weights are copied onto the PJSK
- * model (pjskRetarget.ts, pjskFace.ts), and its hair and skirt run PJSK's spring bones
- * (utjSpringBone.ts). Models come from scripts/export_pjsk_model.py, listed in
- * `pjsk/models.json`.
+ * running on it exactly as before.
+ *
+ * Body: the stand-in plays its own copy of each story motion, baked onto it with Unity's humanoid
+ * retargeting (scripts/pjsk_bake_motions.py, `pjsk/3d/motions/<model>/<motion>.glb`): StageCanvas
+ * starts it with the same command on the same frame as the Hasu motion, and the same storyMotion.ts
+ * runs both, so switches, blends and breathing match. Look-at (computed on the Hasu rig) carries over
+ * as the turn it adds to the spine and head. A motion that isn't baked falls back to copying the Hasu
+ * pose bone by bone (pjskRetarget.ts) until the next baked one.
+ *
+ * Face weights are copied (pjskFace.ts), and hair and skirt run PJSK's spring bones
+ * (utjSpringBone.ts). Models come from scripts/export_pjsk_model.py, listed in `pjsk/models.json`.
  */
 
 export interface PjskModelEntry {
@@ -29,14 +38,25 @@ export interface PjskModelEntry {
   glbUrl: string;
 }
 
+/** The Hasu character's look-at (StoryLookAt): its bones, parents first, with their pre-look-at rotation. */
+export interface LookBonesSource {
+  lookBones(): ReadonlyArray<{ bone: THREE.Object3D; before: THREE.Quaternion }>;
+}
+
 export interface CastSwap {
   modelId: string;
   /** The stand-in itself (the live viewer matches its visibility to the hidden member's). */
   model: THREE.Object3D;
-  /** Copy pose and face from the hidden Hasu character (after its motion, look-at and emotion),
-   * then step the spring bones by `dt` seconds. `timeSec` is the stage clock, for the shaders' time (wall clock if
-   * not given). */
-  update(dt: number, timeSec?: number): void;
+  /** The stand-in's Unity-baked copy of a story motion, or null if it isn't baked. */
+  prepareMotion(motionId: string): Promise<THREE.AnimationClip[] | null>;
+  /** Start a story motion on the stand-in, with the Hasu motion's command, on the same frame; null
+   * clips (not baked): copy the Hasu pose until the next baked motion. */
+  playMotion(clips: THREE.AnimationClip[] | null, motionId: string, start: StoryMotionStart): void;
+  /** Advance the stand-in's motion by `dt` (or copy the Hasu pose), carry the Hasu look-at and face
+   * over, then step the spring bones. Call after the Hasu character's motion, look-at and emotion.
+   * `timeSec` is the stage clock, for the shaders' time (wall clock if not given). The live viewer plays
+   * no baked motions: it always copies the pose. */
+  update(dt: number, timeSec?: number, lookAt?: LookBonesSource): void;
   detach(): void;
 }
 
@@ -342,21 +362,54 @@ export async function attachCastSwap(opts: {
   // (ModelUtility.CreateCharacterModel, 0x508DCD8), so a ~0.98-unit model at 1.58 stands ~1.55 m, not 1.58 m
   model.scale.setScalar(opts.entry.heightM);
   springs?.reset();
+  // the stand-in's own story motion (Unity-baked clips), run by storyMotion.ts like the Hasu one
+  const host: MotionHost = { mixer: new THREE.AnimationMixer(model) };
+  const baked = new Map<string, Promise<THREE.AnimationClip[] | null>>();
+  let playingBaked = false;
+  const look = createLookCarry(opts.source, model);
   if (import.meta.env.DEV) {
     const w = window as unknown as { __castSwaps?: Record<string, unknown> };
-    (w.__castSwaps ??= {})[opts.entry.id] = { model, source: opts.source, retarget, springs, nativeTop, THREE };
+    (w.__castSwaps ??= {})[opts.entry.id] = { model, source: opts.source, retarget, springs, nativeTop, host, THREE };
   }
 
   return {
     modelId: opts.entry.id,
     model,
-    update(dt, timeSec) {
-      retarget.update();
-      if (opts.posedInWorld) {
-        // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
-        // source hips' offset from their rest point, so they land on the source's and k × the rest height up
-        const k = model.scale.x / retarget.hipRatio;
-        model.position.copy(retarget.sourceHips).setY(retarget.sourceHips.y - retarget.sourceRestHipY).multiplyScalar(1 - k);
+    prepareMotion(motionId) {
+      let p = baked.get(motionId);
+      if (!p) {
+        p = opts
+          .loadGltf(assetUrl(`/assets/pjsk/3d/motions/${opts.entry.id}/${motionId}.glb`))
+          .then((g) => (g.animations.length ? g.animations : null))
+          .catch(() => null);
+        baked.set(motionId, p);
+      }
+      return p;
+    },
+    playMotion(clips, motionId, start) {
+      if (!clips) {
+        if (playingBaked) host.mixer.stopAllAction();
+        playingBaked = false;
+        host.storyMotion = undefined;
+        return;
+      }
+      look.restore();
+      playStoryMotion(host, clips, motionId, start);
+      playingBaked = true;
+    },
+    update(dt, timeSec, lookAt) {
+      if (playingBaked) {
+        look.restore();
+        updateStoryMotion(host, dt);
+        if (lookAt) look.apply(lookAt);
+      } else {
+        retarget.update();
+        if (opts.posedInWorld) {
+          // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
+          // source hips' offset from their rest point, so they land on the source's and k × the rest height up
+          const k = model.scale.x / retarget.hipRatio;
+          model.position.copy(retarget.sourceHips).setY(retarget.sourceHips.y - retarget.sourceRestHipY).multiplyScalar(1 - k);
+        }
       }
       sekaiRig();
       face?.();
@@ -372,6 +425,60 @@ export async function attachCastSwap(opts: {
       if (state.castSwapCount > 0) return;
       for (const n of state.castSwapHidden ?? []) n.visible = true;
       state.castSwapHidden = undefined;
+    },
+  };
+}
+
+/**
+ * Carry the Hasu look-at over to the stand-in: per look bone (spine, neck, head), the turn the look-at
+ * added in the Hasu model's space, applied to the matching PJSK bone in the PJSK model's space (both
+ * models face the same way under the character's root). `restore` puts the animated rotations back,
+ * since the mixer won't rewrite a held pose (the same reason StoryLookAt.restore exists).
+ */
+function createLookCarry(source: THREE.Object3D, model: THREE.Object3D) {
+  const suffixes = Object.keys(BONE_MAP);
+  const targetOf = new Map<THREE.Object3D, THREE.Object3D | null>();
+  const saved: { bone: THREE.Object3D; q: THREE.Quaternion }[] = [];
+  const srcRootInv = new THREE.Quaternion();
+  const dstRootInv = new THREE.Quaternion();
+  const tmp = new THREE.Quaternion();
+  const rootQ = (node: THREE.Object3D, rootInv: THREE.Quaternion) => node.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootInv);
+
+  return {
+    restore() {
+      for (const s of saved) s.bone.quaternion.copy(s.q);
+      saved.length = 0;
+    },
+    apply(lookAt: LookBonesSource) {
+      const bones = lookAt.lookBones();
+      source.updateMatrixWorld(true);
+      model.updateMatrixWorld(true);
+      source.getWorldQuaternion(srcRootInv).invert();
+      model.getWorldQuaternion(dstRootInv).invert();
+      // the look-at's turn per bone (source model space), and the stand-in's animated rotations
+      const preByBone = new Map<THREE.Object3D, THREE.Quaternion>();
+      const work: { dst: THREE.Object3D; turn: THREE.Quaternion; animated: THREE.Quaternion }[] = [];
+      for (const { bone, before } of bones) {
+        if (!targetOf.has(bone)) {
+          const suffix = suffixes.find((k) => bone.name.endsWith(`_${k}`) || bone.name.endsWith(k));
+          targetOf.set(bone, suffix ? model.getObjectByName(BONE_MAP[suffix]) ?? null : null);
+        }
+        const parentPre = bone.parent ? preByBone.get(bone.parent) ?? rootQ(bone.parent, srcRootInv) : new THREE.Quaternion();
+        const pre = parentPre.clone().multiply(before);
+        preByBone.set(bone, pre);
+        const dst = targetOf.get(bone);
+        if (!dst) continue;
+        const turn = rootQ(bone, srcRootInv).multiply(pre.clone().invert());
+        work.push({ dst, turn, animated: rootQ(dst, dstRootInv) });
+      }
+      // parents first: each bone's new model-space rotation, made local to its (already turned) parent
+      for (const { dst, turn, animated } of work) {
+        saved.push({ bone: dst, q: dst.quaternion.clone() });
+        const target = turn.multiply(animated);
+        const parent = dst.parent ? rootQ(dst.parent, dstRootInv) : new THREE.Quaternion();
+        dst.quaternion.copy(tmp.copy(parent).invert().multiply(target)).normalize();
+        dst.updateMatrixWorld(true);
+      }
     },
   };
 }

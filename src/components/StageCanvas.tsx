@@ -861,6 +861,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const charSyncGenRef = useRef(new Map<string, number>());
 
   const charactersRef = useRef<Map<string, LoadedCharacter>>(new Map());
+  // dev only: the loaded cast, for render-time inspection (src/render/, scripts/)
+  if (import.meta.env.DEV) (window as unknown as { __stageChars?: unknown }).__stageChars = charactersRef.current;
   // Index of the turn shown before this one, to tell reading in order from a jump.
   const prevTurnIndexRef = useRef<number | null>(null);
   // キャラ移動 with a duration: characters walking to a new spot (Three.js coordinates)
@@ -1075,7 +1077,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (char.name === speaker && lip.level > VOICE_AUDIBLE_LEVEL) char.emotion.voiceActive();
         char.emotion.update(dt);
         char.flush.update(dt);
-        char.swap?.update(dt, now);
+        char.swap?.update(dt, now, char.lookAt);
       }
 
       if (!skipRenderRef.current) renderer.render(scene, camera);
@@ -1335,13 +1337,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         );
         char.motionClips.set(motionId, clipsPromise);
       }
-      const clips = await clipsPromise;
+      // the PJSK stand-in's Unity-baked copy, started on the same frame (castSwap.ts)
+      const swap = char.swap;
+      const [clips, swapClips] = await Promise.all([clipsPromise, swap ? swap.prepareMotion(motionId) : null]);
       if (char.requestedMotion !== startKey) return; // a newer motion was requested meanwhile
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
       // the first motion snaps her out of the rest pose (nothing to blend from): the cloth starts there
       if (char.appliedMotion === null) char.clothReset = true;
+      if (swap && char.swap === swap) swap.playMotion(swapClips, motionId, start);
       char.appliedMotion = startKey;
     } catch (e) {
       // Fall back to what's actually playing, so a later request retries this motion.

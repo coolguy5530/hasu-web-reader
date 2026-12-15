@@ -52,7 +52,7 @@ Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12
 | `bgm/` | 58 | 0.2 GB | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
 | `live/` | 13,916 | 18.5 GB | yes |
-| `pjsk/` | 27 | < 0.1 GB | yes |
+| `pjsk/` (models; baked motions, growing with `scripts/pjsk_series.ts`) | 27 | < 0.1 GB | yes |
 | `archive/hls/` | 2,417 | 503 GB | no |
 | `archive/alst/` | 24,257 | 17.2 GB | no |
 | `dump/` | 16 | 36.3 GB | no |
@@ -195,6 +195,13 @@ Bloom Garden Party (`fes-20260330`) has extra files from older work
 `pjsk/models.json` (the model list) and `pjsk/3d/model/<NN><name>/` (e.g. `01ichika/`), for the
 reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp opens it). Public since
 2026-12-13; it was dev-key only before.
+
+`pjsk/3d/motions/<NN><name>/<mot_id>.glb`: Hasu story motions baked onto each stand-in with Unity's
+humanoid retargeting (`scripts/pjsk_bake_motions.py`, `tools/unity-retarget/`), ~230 KB each, one
+animation per clip named like the Hasu clips. The reader plays them on the stand-in
+(`src/engine/castSwap/castSwap.ts`) and falls back to copying the Hasu pose when one is missing.
+`scripts/pjsk_series.ts` uploads new ones with `gcloud storage cp -n -Z` (gzip, never overwriting);
+re-bake with `--force` and upload by hand to replace them.
 
 ### Source material (not served)
 

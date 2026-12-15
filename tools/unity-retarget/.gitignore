@@ -1,0 +1,13 @@
+# Unity-generated (scripts/pjsk_bake_motions.py regenerates the rest)
+Library/
+Temp/
+Logs/
+UserSettings/
+obj/
+*.csproj
+*.sln
+Assets/Models/
+Assets/Models.meta
+*.meta
+!Assets/Editor.meta
+!Assets/Editor/RetargetBake.cs.meta
