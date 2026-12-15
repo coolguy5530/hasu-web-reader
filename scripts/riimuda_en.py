@@ -9,10 +9,10 @@ cache is the source of truth.
 
 A paste is a speaker-named transcript: a short preamble, a `====` rule, then `Speaker: text`
 lines whose tab-indented continuations are further lines by the same speaker (each is about one
-game line), with `PART n` markers that don't always match the game's parts (interludes and EDs
-often have none). `index` segments every episode into our parts once, against the compiled
-scenarios, and writes the row ranges to `data_cache/riimuda_index.json`; the build then aligns a
-part's rows to its lines like Idol Story's (`idolst_en.align_idolst_turns`).
+game line), with part markers (`PART n`, or a title such as `ABYSS`, `ED 1`, `INTERLUDE`) that
+don't always match the game's parts. `index` segments every episode into our parts once, against
+the compiled scenarios, and writes the row ranges to `data_cache/riimuda_index.json`; the build
+then aligns a part's rows to its lines like Idol Story's (`idolst_en.align_idolst_turns`).
 
 Usage: uv run scripts/riimuda_en.py index     (after the episode's parts are compiled)
 """
@@ -47,6 +47,9 @@ TITLE_SERIES = [
     (re.compile(r"Water the flowers"), lambda m: "200001"),
 ]
 PART_MARKER = re.compile(r"^PART\s*[\w.]+:?\s*$", re.I)
+# a part titled in the paste instead of numbered (`ABYSS`, `ED 1`, `S.R.K 2`, `INTERLUDE:`): an
+# unindented line with capitals, no lower-case letters and no `Speaker:`, between blank lines
+TITLE_MARKER = re.compile(r"^(?=.*[A-Z])[^a-z\[\]“”\"♪:]+:?$")
 SPEAKER_LINE = re.compile(r"^([^\t:][^:]{0,40}):\s?(.*)$")
 
 
@@ -63,18 +66,27 @@ def series_for_title(title: str) -> str | None:
 
 
 def parse_paste(text: str) -> tuple[list[dict[str, str]], list[int]]:
-    """Rows `{speaker, text}` (one per transcript line) and the row index of each PART marker."""
+    """Rows `{speaker, text}` (one per transcript line) and the row index of each part marker.
+
+    A speaker doesn't carry over a marker: ABYSS (105 Episode 5) is narration with no names."""
     lines = text.splitlines()
     start = next((i + 1 for i, line in enumerate(lines) if re.fullmatch(r"=+", line.strip())), 0)
     rows: list[dict[str, str]] = []
     markers: list[int] = []
     speaker = ""
-    for line in lines[start:]:
+    for i in range(start, len(lines)):
+        line = lines[i]
         s = line.strip()
         if not s:
             continue
-        if PART_MARKER.match(s):
+        if PART_MARKER.match(s) or (
+            not line[0].isspace()
+            and TITLE_MARKER.match(s)
+            and (i == start or not lines[i - 1].strip())
+            and (i + 1 == len(lines) or not lines[i + 1].strip())
+        ):
             markers.append(len(rows))
+            speaker = ""
             continue
         m = SPEAKER_LINE.match(line)
         if m and not line.startswith(("\t", " ")):
@@ -87,7 +99,7 @@ def parse_paste(text: str) -> tuple[list[dict[str, str]], list[int]]:
 def segment_episode(part_turns: list[list[dict[str, Any]]], rows: list[dict[str, str]],
                     markers: list[int]) -> list[tuple[int, int]]:
     """Row range [start, end) of each part: align the episode's rows to all its parts' lines by
-    speaker, cut where a part's first line lands, and move a cut onto a PART marker within 3 rows."""
+    speaker, cut where a part's first line lands, and move a cut onto a part marker within 3 rows."""
     ours = [_norm_speaker(t.get("speakerEn") or t.get("speakerJp") or "") for p in part_turns for t in p]
     theirs = [_norm_speaker(r["speaker"]) for r in rows]
     turn_to_row: dict[int, int] = {}
