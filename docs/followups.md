@@ -83,7 +83,7 @@ Other sessions have these. Check before starting something that overlaps.
   fallback for Sachi's missing mini icon, and the last 10 props still from hamproductions' files (replace
   them with raw-data exports, CLAUDE.md "Ground rules").
 - **Project SEKAI cast** (`docs/pjsk-cast-swap.md`): the stage light's shadow colour/threshold, the
-  Eyelash pass, helper bones; hand props stay on the hidden Hasu character's hands; two characters cast as
+  Eyelash pass, helper bones; hand props stay on the hidden rig's hands in the live viewer (the story reader moves them since #49); two characters cast as
   the same model share one face-shadow state.
 - **pjsk-hasu's vendored `cloth.ts`** needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
   since #3; it has changed again in #19, #20 and #24.

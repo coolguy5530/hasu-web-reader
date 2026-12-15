@@ -41,6 +41,14 @@ export interface CastSwap {
    * live viewer solves the stream's muscles on the stand-in's own Avatar instead (src/live/pjskHumanoid.ts).
    */
   bodyPose: ((model: THREE.Object3D) => void) | null;
+  /**
+   * Where a hand prop on the Hasu bone `bone` hangs on the stand-in: a node on the matching PJSK bone in the Hasu
+   * bone's frame (rotation back through the retarget's rest correction, the Hasu bone's scale), so the prop keeps the
+   * story command's local transform (exact while `bodyPose` is null: the retarget sets the mapped bones). An unmapped
+   * node hangs off its nearest mapped ancestor at its current offset. Props (`userData.charItem`) the character holds
+   * at attach move over; detaching moves them all back.
+   */
+  socket(bone: THREE.Object3D): THREE.Object3D | null;
   detach(): void;
 }
 
@@ -327,14 +335,18 @@ export async function attachCastSwap(opts: {
   // after the newer one), so the hidden meshes are recorded on the scene and shown again only when the
   // last stand-in on it detaches.
   const state = opts.source.userData as { castSwapHidden?: THREE.Object3D[]; castSwapCount?: number };
+  // Hand props (`userData.charItem`, StageCanvas) aren't hidden: they move to the stand-in below.
   if (!state.castSwapHidden) {
-    state.castSwapHidden = [];
-    opts.source.traverse((n) => {
+    const hidden: THREE.Object3D[] = (state.castSwapHidden = []);
+    const hide = (n: THREE.Object3D) => {
+      if (n.userData.charItem) return;
       if ((n as THREE.Mesh).isMesh && n.visible) {
         n.visible = false;
-        state.castSwapHidden!.push(n);
+        hidden.push(n);
       }
-    });
+      n.children.forEach(hide);
+    };
+    hide(opts.source);
   }
   state.castSwapCount = (state.castSwapCount ?? 0) + 1;
   opts.rootGroup.add(model);
@@ -349,10 +361,42 @@ export async function attachCastSwap(opts: {
     (w.__castSwaps ??= {})[opts.entry.id] = { model, source: opts.source, retarget, springs, nativeTop, THREE };
   }
 
+  const sockets = new Map<THREE.Object3D, THREE.Object3D>();
+  const worldScale = (o: THREE.Object3D) => new THREE.Vector3().setFromMatrixScale(o.matrixWorld).x;
+
   const swap: CastSwap = {
     modelId: opts.entry.id,
     model,
     bodyPose: null,
+    socket(bone) {
+      const known = sockets.get(bone);
+      if (known) return known;
+      const pair = retarget.pairOf(bone);
+      let socket: THREE.Object3D;
+      if (pair) {
+        // the target bone's rotation is the source's × correction, so × correction⁻¹ gives the source's back
+        socket = new THREE.Object3D();
+        socket.quaternion.copy(pair.correction).invert();
+        bone.updateWorldMatrix(true, false);
+        pair.target.updateWorldMatrix(true, false);
+        socket.scale.setScalar(worldScale(bone) / worldScale(pair.target));
+        pair.target.add(socket);
+      } else {
+        // an unmapped node (a costume socket, a helper bone): its offset from the nearest mapped ancestor, as now
+        let up = bone.parent;
+        while (up && up !== opts.source && !retarget.pairOf(up)) up = up.parent;
+        const base = up && up !== opts.source ? swap.socket(up) : null;
+        if (!base || !up) return null;
+        socket = new THREE.Object3D();
+        bone.updateWorldMatrix(true, false);
+        _m.copy(up.matrixWorld).invert().multiply(bone.matrixWorld);
+        _m.decompose(socket.position, socket.quaternion, socket.scale);
+        base.add(socket);
+      }
+      socket.name = `socket_${bone.name}`;
+      sockets.set(bone, socket);
+      return socket;
+    },
     update(dt) {
       retarget.update();
       swap.bodyPose?.(model);
@@ -372,6 +416,7 @@ export async function attachCastSwap(opts: {
     detach() {
       if (detached) return;
       detached = true;
+      for (const [bone, socket] of sockets) for (const prop of [...socket.children]) bone.add(prop);
       opts.rootGroup.remove(model);
       state.castSwapCount = (state.castSwapCount ?? 1) - 1;
       if (state.castSwapCount > 0) return;
@@ -379,5 +424,14 @@ export async function attachCastSwap(opts: {
       state.castSwapHidden = undefined;
     },
   };
+  // the props she already holds move to the stand-in (detach moves them back)
+  const held: THREE.Object3D[] = [];
+  opts.source.traverse((n) => {
+    if (n.userData.charItem) held.push(n);
+  });
+  for (const prop of held) {
+    const socket = prop.parent && swap.socket(prop.parent);
+    if (socket) socket.add(prop);
+  }
   return swap;
 }

@@ -1712,9 +1712,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   };
 
   // Hand props ([キャラ小物直接表示] / [キャラ小物表示] / [キャラ小物非表示]): parented to the
-  // character's bones, so they follow its motion and visibility
+  // character's bones, so they follow its motion and visibility (a PJSK stand-in's matching bone, when she has one)
   const syncCharacterItems = async (loaded: LoadedCharacter, items: Record<string, CharacterItemState>) => {
     const loads: Promise<void>[] = [];
+    const itemParent = (item: CharacterItemState) => {
+      const bone = findItemParent(loaded.modelScene, item);
+      return bone && (loaded.swap?.socket(bone) ?? bone);
+    };
     for (const [key, held] of loaded.items) {
       if (items[key]?.id !== held.id) {
         held.group.removeFromParent();
@@ -1725,12 +1729,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const held = loaded.items.get(key);
       if (held) {
         // same prop under the same key: a later command can still move it
-        const parent = findItemParent(loaded.modelScene, item);
+        const parent = itemParent(item);
         if (parent && held.group.parent !== parent) parent.add(held.group);
         setUnityLocalTransform(held.group, item.position, item.rotation, item.scale);
         continue;
       }
-      const parent = findItemParent(loaded.modelScene, item);
+      const parent = itemParent(item);
       if (!parent) {
         // the game logs and skips it too (Transform.Find / GetHumanBone found nothing)
         console.warn(`[StageCanvas] ${loaded.name}: no bone ${item.socketPath ?? item.bone} for ${item.id}`);

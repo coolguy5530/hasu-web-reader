@@ -114,6 +114,8 @@ export interface PjskRetarget {
   sourceRestHipY: number;
   /** Hasu bones with no PJSK counterpart found */
   missing: string[];
+  /** a mapped Hasu bone's PJSK bone and rest correction (target rotation = source rotation × correction) */
+  pairOf(source: THREE.Object3D): { target: THREE.Object3D; correction: THREE.Quaternion } | null;
 }
 
 /**
@@ -140,8 +142,10 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     if (n.name.startsWith(prefix)) sourceByName.set(n.name.slice(prefix.length), n);
   });
   const targetByName = new Map<string, THREE.Object3D>();
+  // bones first, then other non-mesh nodes: Kanade's fingertips (`*_03`) are unskinned leaves, and without them her
+  // middle finger joints got no rest alignment (segments 7-25° off the Hasu fingers', thumbs 45°)
   target.traverse((n) => {
-    if ((n as THREE.Bone).isBone || n.children.length) targetByName.set(n.name, n);
+    if ((n as THREE.Bone).isBone || (!(n as THREE.Mesh).isMesh && !targetByName.has(n.name))) targetByName.set(n.name, n);
   });
   const toSource = Object.fromEntries(Object.entries(BONE_MAP).map(([h, p]) => [p, h]));
 
@@ -217,5 +221,7 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     targetHip!.position.copy(hipPos);
   }
 
-  return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing };
+  const bySource = new Map(pairs.map((p) => [p.source, p]));
+  const pairOf = (s: THREE.Object3D) => bySource.get(s) ?? null;
+  return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing, pairOf };
 }
