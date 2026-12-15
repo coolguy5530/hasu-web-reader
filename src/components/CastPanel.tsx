@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
-import { loadPjskCatalog, setCastState, useCastState } from "../castSwapStore";
+import { CAST_PRESETS, loadPjskCatalog, setCastState, useCastState } from "../castSwapStore";
 import type { ScenarioData } from "../types/scenario";
 
 /** Settings section for the PJSK cast swap: pick a Project Sekai stand-in per character. */
@@ -51,6 +51,16 @@ export function CastPanel({ scenario }: { scenario: ScenarioData | null }) {
               ))}
             </select>
           </label>
+        ))}
+        {CAST_PRESETS.map((p) => (
+          <button
+            key={p.name}
+            type="button"
+            onClick={() => setCastState(() => ({ cast: { ...p.state.cast } }))}
+            className="rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 text-slate-100 font-medium hover:border-slate-500"
+          >
+            {p.name}
+          </button>
         ))}
       </div>
     </div>

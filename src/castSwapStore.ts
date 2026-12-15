@@ -11,6 +11,14 @@ export interface CastState {
   cast: Record<string, string>;
 }
 
+/** Fixed one-to-one casts, so every part uses the same stand-ins. Add members as parts need them. */
+export const CAST_PRESETS: { name: string; state: CastState }[] = [
+  {
+    name: "Hasu × MORE MORE JUMP!",
+    state: { cast: { "1031": "05minori", "1032": "06haruka", "1043": "07airi" } },
+  },
+];
+
 // not the old /pjsk/ build's "hasu-reader.pjskCast", which saved every ?cast= link (the front page's stamp)
 const KEY = "hasu-reader.cast";
 const listeners = new Set<() => void>();
