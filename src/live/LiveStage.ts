@@ -40,6 +40,7 @@ import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
+import { VenueSetSwitch } from "./venueSets";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
@@ -469,6 +470,8 @@ export class LiveStage {
   private venueSources = new WeakMap<THREE.Material, THREE.Material>();
   /** Venue renderers drawn by batches, and how many batches. */
   private venueBatched = { batched: 0, batches: 0 };
+  /** Which of the venue's stage dressings the playing timeline shows (venueSets.ts), for venues with two. */
+  private venueSets: VenueSetSwitch | null = null;
   /** The venue shaders' time (Unity's _TimeParameters.x): the playback time, so a paused frame stays put. */
   private venueClock: THREE.IUniform<number> = { value: 0 };
   /** The venue's realtime reflection probes (stages 01, 18), rendered by the viewer. */
@@ -1900,8 +1903,9 @@ export class LiveStage {
         .loadAsync(`${this.assetBase}/stage/${id}.glb`)
         .then(async (gltf) => {
           await this.prepareVenue(gltf);
-          await this.warm(gltf.scene);
+          await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
           if (this.disposed) return;
+          this.venueSets = VenueSetSwitch.create(id, gltf.scene, this.index.timelines ?? []);
           this.venue = gltf.scene;
           this.scene.add(gltf.scene);
           // a room (the With×MEETS venues, a few metres across) bounds the camera presets
@@ -1916,7 +1920,10 @@ export class LiveStage {
           // batch once the lighting tracks (which materials stay apart) and DMX setup (layers) are in
           void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then(async (loads) => {
             for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${id}:`, l.reason);
-            this.batchVenue(gltf.scene);
+            if (this.disposed) return;
+            // every set goes into the batches (they leave hidden renderers out), which then follow the switch
+            if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(gltf.scene));
+            else this.batchVenue(gltf.scene);
             await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
             this.venueLit = true;
             this.invalidate();
@@ -2931,6 +2938,10 @@ export class LiveStage {
     this.avatarWriter.reset();
     if (this.venue?.visible) {
       this.venueClock.value = t;
+      if (this.venueSets?.update(t)) {
+        this.dmxRender?.venueChanged();
+        this.probesDirty = true;
+      }
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));

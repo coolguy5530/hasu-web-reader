@@ -524,6 +524,18 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   LOD 1+ skipped, disabled renderers flagged, blending read from the shader's forward-pass `m_State`,
   every material property in `extras.unity`. (The first `3d_stage_39.glb` came from an uncommitted
   exporter; `--compare` checks a new export against it.)
+- **Two stage dressings in one scene** (`src/live/venueSets.ts`). `3d_stage_30` (the dome: 決勝大会プレーオフ
+  and its エキシビション) holds `Sc_bg030_AkibaDome` (the show) and `Sc_bg030_AkibaDome_AfterMC` (the post-show
+  talk: bare truss, metal stairs, flight cases, a plain floor), both active in the prefab with only a Transform.
+  Drawn together, their coplanar floors z-fought (both at y = 0, 2026-12-14). The game switches scene objects
+  with timeline ActivationTracks bound by scene path (`TimelineBinder.UnityObjectTrackBinder`; other venues'
+  timelines switch `ShadowWall_2512`, `MirrorBall`, `Sc_bg026_Hall_2/monita` this way); no code, scene component,
+  Animator clip, masterdata row or recording command touches these two. No dump has a stage-30 timeline, so
+  which set a segment shows comes from the archive video (an exception the user approved, 2026-12-14): the show set at every checked song, MC and results
+  frame of both lives, the After set in the エキシビション's "Fes×LIVE AFTER 開場" (`3d_timeline_0031039304`,
+  2420 s; the switch itself is behind the "まもなく開演" card). `Animation_gimmick` (the show set's lifts,
+  gondolas and roof) occupies the After pieces' places and goes with the show set: the video's AFTER floor
+  is plain, but whether the game hid or lowered it isn't in the data.
 - **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).

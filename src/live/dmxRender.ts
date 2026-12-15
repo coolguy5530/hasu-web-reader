@@ -1049,6 +1049,11 @@ export class DmxRenderer {
     this.depthKey = null; // redraw the depth with the batch
   }
 
+  /** The venue's geometry changed under a still camera (venueSets.ts): redraw the depth the pools test. */
+  venueChanged() {
+    this.depthKey = null;
+  }
+
   /** Meshes it draws, for the camera layer setup. */
   get layer() {
     return DMX_LAYER;
