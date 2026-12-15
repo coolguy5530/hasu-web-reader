@@ -37,7 +37,7 @@ import {
   type CostumeCloth, type CostumeClothJson,
 } from "../engine/cloth";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
-import { DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
+import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
 import { VenueSetSwitch } from "./venueSets";
@@ -2192,6 +2192,13 @@ export class LiveStage {
       // decals, Densyoku string and flower lights, blinders, penlights). At rest they're dimmed to
       // nothing, so the static stage leaves them out; the DMX fixtures' own meshes get their
       // materials back from DmxRenderer (loadDmx).
+      // 竜胆祭's mirror ball dots (timeline props): a projector the DmxRenderer gives its depth (adoptDecals)
+      if (shader === "Inspix/InGame/Light/MirrorBallDecal") {
+        const u = (src.userData.unity ?? {}) as { floats?: Record<string, number>; colors?: Record<string, number[]>; textures?: Record<string, number>; textureST?: Record<string, number[]> };
+        const i = u.textures?._MainTex;
+        const tex = i !== undefined ? await texture(i).catch(() => null) : null;
+        return createMirrorBallDecalMaterial({ name: src.name, floats: u.floats ?? {}, colors: u.colors ?? {}, st: u.textureST?._MainTex }, tex);
+      }
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
@@ -2421,6 +2428,7 @@ export class LiveStage {
     this.dmxFixturePaths = data.fixtures.map((f) => f.path);
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
+    if (this.timelineProps) this.dmxRender.adoptDecals(this.timelineProps.decals); // whichever loads last
     this.invalidate();
     for (const cam of [this.camera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
   }
@@ -2466,6 +2474,7 @@ export class LiveStage {
     if (this.disposed) return props.dispose();
     this.scene.add(props.group);
     this.timelineProps = props;
+    this.dmxRender?.adoptDecals(props.decals); // the mirror ball's dots read the moving lights' depth
     this.lighting?.rebind(); // their renderer tracks find their materials now
     this.invalidate();
   }
@@ -3222,6 +3231,7 @@ export class LiveStage {
       this.lighting?.update(t);
       this.captureProbes(t);
       if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
+      this.dmxRender?.setTime(t); // the mirror ball's dots (timeline props) run on it with the lights off too
       if (this.movingLights === "off") this.dmxRender?.hide();
       else {
         this.dmx?.update(t);
