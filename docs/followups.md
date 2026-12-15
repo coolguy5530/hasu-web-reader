@@ -24,11 +24,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Upload the 61 MRS With×MEETS (2023-11 to 2025-05) (ask).** #2 added the batch and all 61 are exported
-  in the shared `public/assets/live/wm-*` (2026-12-14), but the bucket and `src/assetVersions.ts` have only
-  the 84 ALST streams. Before uploading, the user wants them checked in the VS Code browser, starting with
-  綴理生誕祭's virtual-camera shot at 1600 s, then a broader look. Then upload, regenerate
-  `src/assetVersions.ts` and deploy.
 - **Bloom Garden Party subtitles** (`fes-20260330`). Transcribed up to `--until postprocess` with the
   concert profile; branch `fes-subs` (worktree `wm-subs`) also drops the sung lines. It's on the old
   history, so cherry-pick it onto `origin/main`. Left: the user runs the translate stage in Terminal (it

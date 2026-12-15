@@ -97,7 +97,8 @@ are in `docs/game-data.md` under "Ids".
 ```
 live/
   fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
-  wm-<yyyymmdd>/           84 With×MEETS streams (withmeets_batch.py; -2 would be a second stream that day)
+  wm-<yyyymmdd>/           145 With×MEETS streams: 84 ALST (2025-05-29 on) and 61 MRS (2023-11 to 2025-05-19)
+                           (withmeets_batch.py; -2 would be a second stream that day)
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
     audio.m4a                the stream's audio, the viewer's clock
     motion/chunk_NNNN.bin    body motion        ┐

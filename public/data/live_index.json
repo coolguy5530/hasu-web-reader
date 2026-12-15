@@ -2329,7 +2329,9 @@
     "id": "wm-20240427",
     "songs": 0,
     "members": 2
-   }
+   },
+   "stage": 27,
+   "venue": "吟子自室"
   },
   {
    "archiveId": "8e6f3c5f-7e80-4dbf-be86-1ac797423933",
@@ -2378,7 +2380,9 @@
     "id": "wm-20240502",
     "songs": 0,
     "members": 3
-   }
+   },
+   "stage": 3,
+   "venue": "部室"
   },
   {
    "archiveId": "2d6c7c1d-514a-40e1-9b1e-9eb7d0acf8ea",
