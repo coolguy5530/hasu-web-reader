@@ -361,8 +361,10 @@ def bank_labels(live_id: str, cids: list[int], segs: list[dict], audio: Path, wo
     return labels
 
 
-def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work: Path) -> dict:
-    """Speaker per transcript segment (lip sync, then voice, then Gemini); returns how each was decided."""
+def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work: Path,
+              drop_songs: bool = False) -> dict:
+    """Speaker per transcript segment (lip sync, then voice, then Gemini); returns how each was decided.
+    drop_songs (concert profiles): drop lines inside the index's song timelines."""
     doc = json.loads(transcript.read_text())
     segs = doc["segments"]
     stats: dict = {"segments": len(segs), "by": {}, "agree_gemini": 0, "examples": []}
@@ -378,6 +380,20 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     stats["no_speech_dropped"] = len(dropped)
     stats["no_speech_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in dropped[:40]]
     segs = heard
+    # concerts: Gemini transcribes the songs as (misheard) lyrics. A song runs from its timeline to the next
+    # one (the index has no end times), so talk after a song with no talk timeline of its own is lost too.
+    index = json.loads((live_dir / "index.json").read_text())
+    if drop_songs:
+        timelines = sorted(index.get("timelines") or [], key=lambda t: t["start"])
+        ends = [t["start"] for t in timelines[1:]] + [float(index.get("duration") or 0)]
+        songs = [(t["start"], end) for t, end in zip(timelines, ends) if t.get("kind") == "song"]
+        heard, sung = [], []
+        for seg in segs:
+            mid = (seg["start_time"] + seg["end_time"]) / 2
+            (sung if any(a <= mid < b for a, b in songs) else heard).append(seg)
+        stats["song_dropped"] = len(sung)
+        stats["song_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in sung[:40]]
+        segs = heard
     # a line said in unison comes back once per voice: keep one (the first)
     kept = []
     for seg in sorted(segs, key=lambda s: s["start_time"]):
@@ -391,7 +407,6 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     stats["unison_dropped"] = len(segs) - len(kept)
     stats["segments"] = len(kept)
     doc["segments"] = segs = kept
-    index = json.loads((live_dir / "index.json").read_text())
     if not segs or not index.get("members") or not (live_dir / "lip").exists():
         stats["note"] = "no 3D members: Gemini's labels kept"
         names = [CHARACTERS[c][0] for c in cids]
@@ -687,9 +702,10 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
                            "--profile", a.profile, "--speaker-map", smap, "--out", f["transcribe"]], log, cwd=subtitler_dir)
             account(live_id, f["transcribe"], live_dir, a)
         elif stage == "lip":
-            stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work)
+            stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work, drop_songs=a.profile.endswith("feslive"))
             (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
             say(f"{live_id}: {stats['segments']} segments ({stats.get('no_speech_dropped', 0)} dropped as no speech, "
+                f"{stats.get('song_dropped', 0)} as sung, "
                 f"{stats['unison_dropped']} unison duplicates); speakers by {stats['by']} {stats.get('note', '')}")
         elif stage == "format":
             run(subtitler + ["format", f["lip"], "--profile", a.profile, "--speaker-map", smap,
