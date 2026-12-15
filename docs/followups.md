@@ -47,6 +47,11 @@ Other sessions have these. Check before starting something that overlaps.
   0, and the 24 washes whose `DecalRoot` the 5.1.0 scene stores inactive (`Wash_fr_1`–`12`, `Wash_55`–`60`,
   `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
+- **Penlights more saturated than the broadcast (check)** (2026-12-15, seen in #46): the crowd's HDR colours come out
+  as their hue in the viewer but lighter in the archive: 103期3月度's Kaho (1.72, 0.65, 0) is orange in the viewer and
+  yellow in the broadcast, Sayaka (0.23, 0.53, 2.0) blue against light blue. The shader is the game's (colour ×
+  emission texture × `_EmissionStrength`); what's left is how the frame clips and blooms values above 1 (every live's
+  penlights, not one list).
 - **Game behaviour that isn't played yet** (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures; the

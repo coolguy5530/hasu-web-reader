@@ -13,7 +13,8 @@
  *   character and its rotation, no scale; the penlight objects under the hands play no part), the colour a hash of the seat index into the
  *   area's colour list (Custom/IndirectUnlit/AudiencePenlightLeft/Right, converted from its Metal program), ×
  *   the emission texture × _EmissionStrength. The list is the colours in order (initializePenlightColorIfNeeded
- *   ignores the weights).
+ *   ignores the weights): the clip's, else the venue's default, or the live's own (audience.json penlights) where the
+ *   venue's is for another roster (the hall's is the 105th's, 103期3月度 the 102nd and 103rd's).
  * - The body is Custom/IndirectUnlit/AudienceBody: texture × _BaseColor, which AudienceBodyColorTrack sets. The
  *   texture is the body material's atlas, or a base's meshes' own where they were made for another (bases[].ownTexture).
  * - AudienceAnimationTrack clips name triggers with weights and speeds: on each new clip the bases fire in a shuffled
@@ -105,6 +106,8 @@ export interface AudienceJson {
   stage: string | null;
   timelines: Record<string, string | null>;
   standIns?: Record<string, string>;
+  /** every area's list where no clip plays, when the venue's default is another roster's (live_penlights) */
+  penlights?: number[][];
 }
 
 const MAX_COLORS = 96; // penlight colours over every area's list (uniform array; identical lists are shared)
@@ -305,6 +308,8 @@ export class Audience {
     private readonly data: AudienceStageJson,
     private readonly textureBase: string,
     private readonly onLoad: () => void,
+    /** the live's own default list (audience.json penlights), in place of the venue's */
+    penlights?: number[][],
   ) {
     this.group.name = "audience";
     this.rig.visible = false; // posed for the bake only
@@ -335,7 +340,7 @@ export class Audience {
         uCutoff: { value: data.card.floats._Cutoff ?? 0.5 },
       },
     });
-    this.areaColors = data.areas.map((a) => a.penlightColors.map((c) => c.slice(0, 4)));
+    this.areaColors = data.areas.map((a) => (penlights ?? a.penlightColors).map((c) => c.slice(0, 4)));
     const penGeo = data.penlightMeshes.map(penlightGeometry);
     const areaIndex = new Map(data.areas.map((a, i) => [a.area, i]));
     let seatNo = 0;

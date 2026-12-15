@@ -37,7 +37,9 @@ Writes, for a stage (positional argument):
   <out>/<stage>_audience_*.png  the body atlas and the penlight textures
 And with --live <live dir> (the stage from its index.json):
   <live>/audience.json          {"format": "live-audience/1", "stage", "timelines": {name: "audience/<name>.json" |
-                                null}, "standIns": {name: source}}
+                                null}, "standIns": {name: source}, "penlights": [[r, g, b, a, weight], ...] (every
+                                area's list where no clip plays, when the venue's default is for another roster:
+                                live_penlights), "penlightsFrom"}
   <live>/audience/<tl>.json     {"window": [start, end], "body": [[start, end, [r, g, b, a]]], "penlight": [[start,
                                 end, {"colors", "noise", "areaMode", "areas"}]], "animation": [[start, end,
                                 {"triggers": [[name, speed, weight]], "noise"}]]} (segment seconds)
@@ -54,6 +56,7 @@ import json
 import math
 import sys
 import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -383,10 +386,91 @@ def timeline_audience(rd: TimelineReader) -> dict:
     return out
 
 
-def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list) -> None:
+# ---------------------------------------------------------------------------------------------
+# The live's penlight colours where no clip plays
+# ---------------------------------------------------------------------------------------------
+
+# The members a venue's default penlight list (AudienceRenderingAreaManager.defaultPenlightColorWithWeights) is for,
+# after its black entry. Every crowd venue has one of these two lists, the same in every version of its scene in the
+# dump (2026-12-15).
+DEFAULT_LIST_ROSTERS = {
+    # the 104th's nine (the play-off arena's): blue, red, orange, green, magenta, white, light blue, yellow, violet:
+    # DOLLCHESTRA's, スリーズブーケ's and みらくらぱーく！'s 103rd and 102nd members, then the 104th
+    "3d_stage_30": frozenset({1032, 1022, 1031, 1021, 1033, 1023, 1041, 1042, 1043}),
+    # the 105th's eight (the halls 26, 33, 35, 37-39 and the beach 36); 竜胆祭's unit songs pick from it
+    # (ダンスバトル: Sayaka and Kosuzu; Retrofuture: Ceras and Izumi; 37.5℃: Kaho and Ginko; BLAST!!: Rurino and Hime)
+    "3d_stage_37": frozenset({1032, 1031, 1033, 1041, 1042, 1043, 1052, 1051}),
+}
+# Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
+# Its unit MCs pick from it (mcmirapa_2603: Rurino, Hime, Megumi; mcdollche_2603: Sayaka, Kosuzu, Tsuzuri;
+# mcceribou_2603: Kaho, Ginko, Kozue) and its Overture lights Ceras and Izumi together.
+MEMBER_LIST = ("3d_timeline_0031016391", (1032, 1031, 1033, 1041, 1042, 1043, 1052, 1051, 1023, 1021, 1022))
+SCENE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/{}.unity"
+
+
+def roster(masterdata: Path, when: datetime) -> frozenset[int]:
+    """The club's members at a time (UTC): masterdata characters.tsv rows marked as members (column 13) whose window
+    (columns 11-12, UTC) holds it. 2024-03-28: the 102nd and 103rd (Rurino from 2023-07-26, Megumi from 2023-08-25)."""
+    out = set()
+    for row in (masterdata / "characters.tsv").read_text(encoding="utf-8").splitlines()[1:]:
+        f = row.split("\t")
+        if len(f) > 13 and f[13] == "1":
+            start, end = (datetime.fromisoformat(x).replace(tzinfo=timezone.utc) for x in (f[11], f[12]))
+            if start <= when <= end:
+                out.add(int(f[0]))
+    return frozenset(out)
+
+
+def venue_list(index: UA.BundleIndex, stage: str | None) -> list | None:
+    """A venue's default penlight list (its first area manager's; every area of every venue has the same), None
+    without a crowd."""
+    if not stage or SCENE.format(stage) not in index.by_container:
+        return None
+    for o in index.load_env(SCENE.format(stage)).objects:
+        if o.type.name == "MonoBehaviour":
+            try:
+                tt = o.read_typetree()
+            except Exception:  # scripts the bundle carries no type tree for
+                continue
+            if "defaultPenlightColorWithWeights" in tt:
+                return [[*color(c["color"]), r5(c["weight"])] for c in tt["defaultPenlightColorWithWeights"]]
+    return None
+
+
+def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path) -> tuple[list | None, frozenset[int], str]:
+    """-> (the list replacing the venue's default, or None to keep it; the club's members at the live; why).
+
+    The game's lists are a colour per member: the venue's default holds the club as it was when the venue was made, and
+    a song's clips pick its singers' colours from the same set. So a live on a venue made for a later roster (the hall,
+    26, first used for 103期3月度, has the 105th's list) gets the list for its own roster: another venue's default where
+    one is for it, else (the 103rd's has none in the dump) the black entry and each member's colour from MEMBER_LIST.
+    The archive agrees: 103期3月度's crowd shows yellow, light blue, magenta, teal, salmon and white (MEMBER_LIST's
+    103rd and 102nd), AUTUMN LINKED CARNIVAL's and 蓮華祭's the 3d_stage_30 list."""
+    when = datetime.fromisoformat(live["liveStart"].replace("Z", "+00:00"))
+    members = roster(masterdata, when)
+    own = venue_list(index, live.get("stage"))
+    if own is None:
+        return None, members, "no crowd"
+    lists = {s: venue_list(index, s) for s in DEFAULT_LIST_ROSTERS}
+    if next((r for s, r in DEFAULT_LIST_ROSTERS.items() if lists[s] == own), None) == members:
+        return None, members, "the venue's own"
+    for s, r in DEFAULT_LIST_ROSTERS.items():
+        if r == members:
+            return lists[s], members, f"{s}'s default"
+    tl, order = MEMBER_LIST
+    if not members <= set(order) or own[0][:3] != [0.0, 0.0, 0.0]:
+        return None, members, "no list for these members: the venue's own"
+    env, _ = index.load_closure(stand_in(index, tl, []))
+    colours = next(c["colors"] for _s0, _s1, c in timeline_audience(TimelineReader(env))["penlight"] if len(c["colors"]) == len(order))
+    return [own[0], *(c for m, c in zip(order, colours) if m in members)], members, f"black + {tl}'s members"
+
+
+def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, masterdata: Path) -> None:
     live = json.loads((live_dir / "index.json").read_text())
     out_dir = live_dir / "audience"
     out_dir.mkdir(parents=True, exist_ok=True)
+    penlights, members, why = live_penlights(index, live, masterdata)
+    print(f"  penlights: {why} ({len(members)} members)")
     timelines, stand_ins = {}, {}
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
         src = stand_in(index, tl, stand_ins_stages)
@@ -395,6 +479,10 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list) -
             continue
         env, _ = index.load_closure(src)
         data = timeline_audience(TimelineReader(env))
+        # a stand-in's penlight clips pick from its own live's members (stand-ins come from hall lives, the 105th)
+        if src != tl and penlights is not None and data["penlight"]:
+            print(f"  {tl}: {len(data['penlight'])} penlight clips of {src} left out (another roster's colours)")
+            data["penlight"] = []
         if not any(data[k] for k in ("body", "penlight", "animation")):
             timelines[tl] = None
             continue
@@ -407,6 +495,9 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list) -
     out = {"format": "live-audience/1", "stage": live.get("stage"), "timelines": timelines}
     if stand_ins:
         out["standIns"] = stand_ins
+    if penlights is not None:
+        out["penlights"] = penlights
+        out["penlightsFrom"] = why
     (live_dir / "audience.json").write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print(f"wrote {live_dir / 'audience.json'}: {sum(1 for v in timelines.values() if v)} timelines with audience tracks")
 
@@ -421,7 +512,7 @@ def main() -> None:
     main_dir = find_main(Path(__file__).resolve().parent)
     index = UA.BundleIndex(main_dir / ".inspect-tmp" / "ios_index.jsonl")
     if a.live:
-        export_live(index, a.live, a.stand_in_stages)
+        export_live(index, a.live, a.stand_in_stages, main_dir / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded")
         return
     if not a.stage:
         ap.error("give a stage or --live")

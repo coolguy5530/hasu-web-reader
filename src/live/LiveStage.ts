@@ -2553,7 +2553,7 @@ export class LiveStage {
         : Promise.resolve(null),
     ]);
     if (!gltf || this.disposed) return;
-    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate());
+    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), tracks?.penlights);
     // a live without audience tracks (no timeline bundles) still has the operator's reactions
     const reactions = this.index.audienceReactions ?? [];
     if (tracks || (reactions.length && this.index.timelines?.length)) {
