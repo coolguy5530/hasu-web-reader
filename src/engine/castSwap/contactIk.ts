@@ -17,8 +17,9 @@ import { hasuBodyPrefix } from "./pjskRetarget";
  * none past FAR), so gestures away from any body keep the copied pose. Unity's arm solve (src/live/handIk.ts,
  * `solveArm`) moves the upper and lower arm onto it; the hand keeps its copied world rotation.
  *
- * Hand-to-hand contacts are one-way so two hands don't chase each other: a hand anchors to a stand-in's hand only
- * once that hand is solved (in body order, right before left), or to a Hasu character's hand.
+ * Contacts with arms the IK moves are one-way so two hands don't chase each other: a hand anchors to a stand-in's
+ * arm or hand (her own other arm included) only once that arm is solved (in body order, right before left), or to a
+ * Hasu character's.
  *
  * Hand-rolled, approved by the user for the cast swap only (2026-12-15), like the bone copy itself.
  */
@@ -26,7 +27,7 @@ import { hasuBodyPrefix } from "./pjskRetarget";
 /** world metres: full contact within NEAR of a segment, none beyond FAR */
 const NEAR = 0.12;
 const FAR = 0.25;
-/** Unity Avatar armStretch (the soft reach near full extension), as the live viewer's hand IK */
+/** Unity Avatar armStretch (the soft reach near full extension): 0.05 in all 26 PJSK Avatar files (2026-12-15) */
 const ARM_STRETCH = 0.05;
 
 /** Hasu body bone suffixes: segment start -> end (null: a point) */
@@ -48,11 +49,9 @@ for (const s of ["L", "R"]) {
     [`${s}Leg`, `${s}Foot`]
   );
 }
-/** a hand's own arm: never its anchor */
-const OWN_ARM: Record<string, Set<string>> = {
-  L: new Set(["LShoulder", "LArm", "LForeArm", "LHand"]),
-  R: new Set(["RShoulder", "RArm", "RForeArm", "RHand"]),
-};
+/** the arm a segment belongs to: never its own hand's anchor, and a stand-in's only once that arm is solved */
+const ARM_SIDE: Record<string, "L" | "R"> = {};
+for (const s of ["L", "R"] as const) for (const b of ["Shoulder", "Arm", "ForeArm", "Hand"]) ARM_SIDE[`${s}${b}`] = s;
 
 export interface ContactBody {
   /** the Hasu character's scene (hidden when she has a stand-in) */
@@ -63,18 +62,17 @@ export interface ContactBody {
 interface Rig {
   bones: Map<string, THREE.Object3D>;
 }
-const rigs = new WeakMap<THREE.Object3D, Rig | null>();
+const rigs = new WeakMap<THREE.Object3D, Rig>();
 function rigOf(source: THREE.Object3D): Rig | null {
-  if (rigs.has(source)) return rigs.get(source)!;
+  const known = rigs.get(source);
+  if (known) return known;
   const prefix = hasuBodyPrefix(source);
-  let rig: Rig | null = null;
-  if (prefix) {
-    const bones = new Map<string, THREE.Object3D>();
-    source.traverse((n) => {
-      if (n.name.startsWith(prefix)) bones.set(n.name.slice(prefix.length), n);
-    });
-    rig = { bones };
-  }
+  if (!prefix) return null;
+  const bones = new Map<string, THREE.Object3D>();
+  source.traverse((n) => {
+    if (n.name.startsWith(prefix)) bones.set(n.name.slice(prefix.length), n);
+  });
+  const rig = { bones };
   rigs.set(source, rig);
   return rig;
 }
@@ -86,7 +84,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qp = new THREE.Quaternion();
 const v3 = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
 const q4 = (q: THREE.Quaternion): Quat => [q.x, q.y, q.z, q.w];
-const smooth = (t: number) => t * t * (3 - 2 * t);
+const _seg = new THREE.Line3();
 
 function setWorldRotation(node: THREE.Object3D, q: THREE.Quaternion) {
   node.parent!.getWorldQuaternion(_qp);
@@ -97,11 +95,9 @@ function setWorldRotation(node: THREE.Object3D, q: THREE.Quaternion) {
 /** Move the stand-ins' arms onto their contacts. Call after every body's pose(), before their finish(). */
 export function solveContactIk(bodies: ContactBody[]): void {
   if (!bodies.some((b) => b.swap)) return;
-  for (const b of bodies) {
-    b.source.updateMatrixWorld(true);
-    b.swap?.model.updateMatrixWorld(true);
-  }
-  /** "<body index><side>" of the stand-ins' hands solved so far */
+  // a stand-in's source was updated by its retarget; a Hasu character's is drawn as is
+  for (const b of bodies) (b.swap?.model ?? b.source).updateMatrixWorld(true);
+  /** "<body index><side>" of the stand-ins' arms solved so far */
   const solved = new Set<string>();
   bodies.forEach((body, bi) => {
     const swap = body.swap;
@@ -119,22 +115,25 @@ export function solveContactIk(bodies: ContactBody[]): void {
         const orig = rigOf(other.source);
         if (!orig) return;
         for (const [from, to] of SEGMENTS) {
-          if (oi === bi && OWN_ARM[side].has(from)) continue;
-          // another stand-in's hand only once it's solved
-          if (other.swap && from.endsWith("Hand") && !solved.has(`${oi}${from[0]}`)) continue;
+          // arms the IK moves: never her hand's own; a stand-in's (hers included) once solved; the Hasu cast's stay put
+          const arm = ARM_SIDE[from];
+          if (arm && ((oi === bi && arm === side) || (other.swap && !solved.has(`${oi}${arm}`)))) continue;
           const a = orig.bones.get(from), a2 = to ? orig.bones.get(to) : undefined;
           if (!a || (to && !a2)) continue;
-          // the hand in the segment bone's frame: how far along the segment, and its offset from it
+          // how far along the segment the hand is and how far from it, in world space first (cheap)
+          _seg.start.setFromMatrixPosition(a.matrixWorld);
+          _seg.end.copy(_seg.start);
+          if (a2) _seg.end.setFromMatrixPosition(a2.matrixWorld);
+          const t = a2 && _seg.distanceSq() > 1e-12 ? _seg.closestPointToPointParameter(_p, true) : 0;
+          const d = _seg.at(t, _w).distanceTo(_p);
+          const w = 1 - THREE.MathUtils.smoothstep(d, NEAR, FAR);
+          if (w <= 0) continue;
+          // the hand's offset from that point in the segment bone's frame
           _inv.copy(a.matrixWorld).invert();
           _pl.copy(_p).applyMatrix4(_inv);
           _cl.set(0, 0, 0);
           if (a2) _cl.setFromMatrixPosition(a2.matrixWorld).applyMatrix4(_inv);
-          const ll = _cl.lengthSq();
-          const t = ll > 1e-12 ? THREE.MathUtils.clamp(_pl.dot(_cl) / ll, 0, 1) : 0;
           _off.copy(_pl).addScaledVector(_cl, -t);
-          const d = _w.copy(_cl).multiplyScalar(t).applyMatrix4(a.matrixWorld).distanceTo(_p);
-          const w = 1 - smooth(THREE.MathUtils.clamp((d - NEAR) / (FAR - NEAR), 0, 1));
-          if (w <= 0) continue;
           // the same point on whoever stands there now
           const s = other.swap?.socket(a) ?? a;
           const s2 = a2 ? other.swap?.socket(a2) ?? a2 : null;
@@ -161,6 +160,8 @@ export function solveContactIk(bodies: ContactBody[]): void {
       _sa.setFromMatrixPosition(arm.matrixWorld).sub(_w.setFromMatrixPosition(fore.matrixWorld));
       const hinge = _sa.cross(_w.sub(_p).negate());
       if (hinge.lengthSq() < 1e-12) hinge.set(0, 1, 0).cross(_w.copy(_c).sub(_a));
+      if (hinge.lengthSq() < 1e-12) hinge.set(1, 0, 0).cross(_w);
+      if (hinge.lengthSq() < 1e-12) hinge.set(1, 0, 0);
       const r = solveArm(v3(_a), v3(_b), v3(_c), q4(_qa), q4(_qb), v3(hinge), v3(_goal), ARM_STRETCH);
       // world rotations back to local ones, parents first; the hand keeps its copied world rotation
       setWorldRotation(tArm, _qa.set(...r.upper).normalize());

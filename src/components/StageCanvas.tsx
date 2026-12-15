@@ -1043,9 +1043,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         char.swap?.pose();
       }
       // stand-ins' hands back on what the cast's hands touch (theirs, each other's, the Hasu cast's), then the rest
-      const onStage = [...charactersRef.current.values()].filter((c) => c.rootGroup.visible && c.modelScene.parent === c.rootGroup);
-      solveContactIk(onStage.map((c) => ({ source: c.modelScene, swap: c.swap })));
-      for (const char of charactersRef.current.values()) char.swap?.finish(dt);
+      let anySwap = false;
+      for (const char of charactersRef.current.values()) anySwap ||= Boolean(char.swap);
+      if (anySwap) {
+        const onStage = [...charactersRef.current.values()].filter((c) => c.rootGroup.visible && c.modelScene.parent === c.rootGroup);
+        solveContactIk(onStage.map((c) => ({ source: c.modelScene, swap: c.swap })));
+        for (const char of charactersRef.current.values()) char.swap?.finish(dt);
+      }
 
       if (!skipRenderRef.current) renderer.render(scene, camera);
     };

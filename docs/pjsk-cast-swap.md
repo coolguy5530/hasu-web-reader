@@ -130,11 +130,12 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   whoever stands there now (`CastSwap.socket`, or the Hasu bone), averaged by weight (full within 0.12 m). The goal is
   blended in by the nearest weight, so free gestures keep the copied pose. The live viewer's arm solve (`solveArm`,
   extracted from `handIk.ts` unchanged: 0 difference over 20,000 random arms) moves the arm; the hand keeps its copied
-  world rotation. Hand-to-hand contacts are one-way (right before left, body order). Its goals differ from the live
+  world rotation. Contacts with arms the IK moves are one-way (a stand-in's arm, her own other arm included, only once
+  it's solved; right before left, body order), so two hands don't chase each other. Its goals differ from the live
   viewer's on purpose: those are the performer's, scaled to the stand-in's body (Unity's), which keeps self-contact
   but not contact with someone else. Measured at the 19 cast-audit points (`.inspect-tmp/tools/cast-audit/
   contact_audit.mjs`, the stand-in hand's distance to the segment the Hasu hand is nearest vs the Hasu hand's, for
-  hands within 15 cm of one): mean error 0.1–2.4 cm with the IK against 1.1–7.2 cm without, at every point with a
+  hands within 15 cm of one): mean error 0.1–1.4 cm with the IK against 1.6–7.2 cm without, at every point with a
   contact (Nene's phone 5.1 → 0.1 cm; seated Ginko as Mafuyu 7.2 → 0.7). Clasped hands keep 1–4 cm.
 - **Live: the stream on the stand-in's own Avatar, with Unity's hand IK** (2026-12-15, `src/live/pjskHumanoid.ts`,
   `handIk.ts`; the hand IK is a CLAUDE.md exception the user approved, checked against Unity). The bone-by-bone copy

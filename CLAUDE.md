@@ -48,7 +48,8 @@ choreo viewer, `live.html`), the way the game showed them.
   UTJ SpringBone, whose behaviour three-vrm doesn't reproduce, and its `sekaiRigDriver` runs the PJSK prefabs'
   ExtraBone and Unity constraint components exported from the game's bundles, and the live viewer poses PJSK stand-ins
   with its HumanoidSolver on their Unity-built Avatars (`src/live/pjskHumanoid.ts`) plus a port of Unity's hand IK
-  (`handIk.ts`), both checked against Unity frame by frame; `docs/pjsk-cast-swap.md`. Likewise the
+  (`handIk.ts`), both checked against Unity frame by frame, and the story reader's stand-ins keep their hands' contacts
+  with that arm solve (`contactIk.ts`, 2026-12-15); `docs/pjsk-cast-swap.md`. Likewise the
   MagicaCloth 2 port in `src/engine/cloth.ts` (live viewer and story reader), which the user asked to match the game: vertex-cloth skirts
   and MagicaCloth's own constraints, checked against Unity running the game's cloth; `docs/live-viewer.md`.) Get C# and
   protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and

@@ -401,6 +401,7 @@ export async function attachCastSwap(opts: {
         base.add(socket);
       }
       socket.name = `socket_${bone.name}`;
+      socket.updateWorldMatrix(false, false); // read at once by contactIk.ts
       sockets.set(bone, socket);
       return socket;
     },
