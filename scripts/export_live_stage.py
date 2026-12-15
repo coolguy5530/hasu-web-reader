@@ -111,6 +111,8 @@ def cube_decode(cube_r) -> list[float]:
     "reflectionHDR" probes, ASTC: alpha ~0.07 holds the scale), 7 DoubleLDR -> 2 (the generated skybox reflections,
     RGB24), else as stored."""
     mode = cube_r.read_typetree().get("m_LightmapFormat", 0)
+    if mode not in (0, 5, 7):
+        raise ValueError(f"cubemap {cube_r.read().m_Name}: usage mode {mode} has no decode here (add its x, w)")
     return {5: [5.0, 1.0], 7: [2.0, 0.0]}.get(mode, [1.0, 0.0])
 
 

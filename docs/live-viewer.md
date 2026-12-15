@@ -724,11 +724,13 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   `_REFLECTION_PROBE_BLENDING` variant), decoded with `DecodeHDREnvironment` and `unity_SpecCube0_HDR`:
   rgb × x × lerp(1, a, w), by the cubemap's `m_LightmapFormat` in this gamma-space project (2026-12-15; before,
   the viewer read the texels as stored): 5 RGBMEncoded → (5, 1), the baked "reflectionHDR" probes (ASTC; their
-  alpha, ~0.07–0.12, holds the scale, so they read 3× or so too bright before: 3d_stage_30's floor glared white-blue
-  and 竜胆祭's mirror ball was a white disc); 7 DoubleLDR → (2, 0), the generated skybox reflections (RGB24); 0 →
-  as stored (3d_stage_39's probes). The export writes it as `decode` (export_live_stage.py `cube_decode`); for
-  GLBs exported before, the viewer takes RGBM where a face has alpha, and can't tell the skybox's double-LDR
-  (those skies read at half until their stage is re-exported). Per renderer: of the probes whose boxes its bounds touch, the
+  alpha, ~0.07–0.12, holds the scale, so they read about 3× too bright: 3d_stage_30's floor glared white-blue and
+  竜胆祭's mirror ball was a white disc); 7 DoubleLDR → (2, 0), the generated skybox reflections (RGB24, read at half
+  before); 0 → as stored (3d_stage_39's probes). The viewer decodes each cube once at load into a half-float cube
+  (`decodeProbeCube`, three's axes, mips filtered from the decoded values; 8-bit and clamped at 1 without half-float
+  targets). The export writes the values on each probe and the skybox reflection (`decode`, export_live_stage.py
+  `cube_decode`); for the GLBs from before, `live/stage/probe-decode.json` (scripts/export_probe_decode.py: stage →
+  cubemap → decode, 36 stages). Unity's own mips are GGX-convolved; the viewer's are a box filter. Per renderer: of the probes whose boxes its bounds touch, the
   highest `m_Importance`, then the most overlap; where none touch, the scene's **generated skybox
   reflection** (`RenderSettings.m_GeneratedSkyboxReflection`, a 128 px cubemap Unity bakes from its
   `Default-Skybox`: RGB24 on 01 and 39, ASTC on 18; × `m_ReflectionIntensity`). 02 and 04 have no skybox
