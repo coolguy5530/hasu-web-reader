@@ -443,6 +443,46 @@ also opens a part left mid-way at its saved line. Lines are stored by
 the stored Japanese text nearest the stored number. Cleista has no equivalent; its only "bookmark"
 is the URL (`?line=N`), and its favorites are per-story and need an account (`/api/favorites`).
 
+## Offline story render (`render.html`, `src/render/`, `scripts/render_story.ts`)
+
+A part rendered to MP4 as the reader plays it on auto mode, frame by frame on a clock the render
+loop owns (no real-time capture, so no stutter):
+`NO_HMR=1 npx vite --port 5287 --host 127.0.0.1`, then
+`node --experimental-strip-types scripts/render_story.ts 103-ep1-part1 --cast 1031:05minori,1032:06haruka`
+(`--from/--to` for an excerpt, `--still 12.5,40` for PNGs, `--cast ""` for the original cast).
+Output goes to `.inspect-tmp/renders/`. 13:45 of story takes ~12 min on an M5 Max: the stage in
+~4 min (49,515 frames), ~2,800 subtitle states in ~8 min, the x264 mux ~4 min; `--reuse` keeps the
+stage `.h264` / `.wav` and redoes only subtitles and mux.
+- The real `<StageCanvas />` with an `offline` prop: no requestAnimationFrame loop, `step(dt)`
+  advances the stage clock, fires the line's timed events due by then (on the stage clock instead of
+  setTimeout), and draws; a line's gate waits for every load (no 5 s / 15 s timeout); fades are a
+  fullscreen quad in the canvas instead of the DOM overlay. The reader is unchanged without the prop.
+- Line timing is auto mode's rules (`src/storySchedule.ts`, which App.tsx uses too): voice end +
+  0.8 s or the script's duration, shared recordings chain with no gap, unvoiced lines get the
+  reading time.
+- Audio: `src/render/offlineAudio.ts` has the StageAudio methods StageCanvas calls on AudioMixer,
+  plus the voice/BGM/ambience calls App.tsx makes per line, and schedules them on an
+  OfflineAudioContext at the stage clock (default volumes from `DEFAULT_VOLUMES`). Lip-sync reads
+  the scheduled voice's samples (RMS of the analyser's 1024-sample window). Decoding ~140 files in
+  parallel fails intermittently in headless Chromium (EncodingError), so it decodes two at a time
+  and the driver stops if any audio file didn't decode (a missing voice changes the timing).
+- Video: WebCodecs H.264 in the page (Annex B, sent to Node through `exposeFunction`), then ffmpeg
+  overlays the subtitles and muxes. Subtitles are the reader's own (`DialogueOverlay`, whose
+  `DialogueGrid` App.tsx shows): `render.html?mode=subs` shows only it on a transparent page with the
+  reader's Google fonts, the driver screenshots every typewriter state (`revealedCharsAt`: 3 chars per
+  26 ms from the line start), and an ffconcat image sequence timed to the same frames goes over the
+  video. So the fonts, furigana, stroke and typing are the reader's. An earlier ASS/libass version
+  looked wrong (libass sizes fonts by line height, ~25% smaller; variable Inter at weight 400; no
+  furigana). The reader's default translation is credited top right for 8 s.
+- Headless Chromium launched from Claude Code on macOS needs `--single-process` (the sandbox denies
+  the helper processes' MachPortRendezvousServer check-in) and the Bash sandbox lifted for the
+  launch. GPU WebGL2 works (ANGLE Metal).
+- `--single-process` holds one page at a time: the driver relaunches the browser between the stage
+  and subtitle passes. Vite's client websocket is stubbed out in the render pages, so an edit to
+  `src/` or a dev-server restart can't reload a page mid-render (`NO_HMR=1` alone didn't stop the
+  client connecting). A background dev server started from Claude Code dies at its timeout; give
+  it the maximum.
+
 ## Inspecting the reference reader (Cleista, `pjsk.cleista.cc`)
 
 Cleista (`https://pjsk.cleista.cc`) is the reference web story reader for UI/UX behaviour (stage

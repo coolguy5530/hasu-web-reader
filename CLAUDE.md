@@ -93,7 +93,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/game-data.md`: the raw dumps, opening bundles, ids, decoding raw assets, the game's code
   (5.1.0 Il2Cpp dump) and how to disassemble a method.
 - `docs/story-reader.md`: costumes, motions, expressions, materials and shaders, audio, story
-  script commands, the scenario build, translations, bookmarks, Cleista, known gaps.
+  script commands, the scenario build, translations, bookmarks, the offline story render (MP4), Cleista,
+  known gaps.
 - `docs/live-viewer.md`: which lives exist, ALST and MRS recordings, With×MEETS and subtitles,
   cameras, venues, lighting and moving lights, the crowd, the archive list, the cast editor.
 - `docs/asset-server.md`: the bucket, the `hasu-asset-signer` service, uploading, asset versions

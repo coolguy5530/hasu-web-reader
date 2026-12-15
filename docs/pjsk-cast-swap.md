@@ -32,7 +32,24 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   still apply).
 - Size: the stand-in's own height (`gameCharacters.height`, models.json `heightM`). The replaced
   character's rest hip height (an option until 2026-12-13) made them far too short: PJSK torsos are
-  shorter, so heads sat well below the Hasu cast's.
+  shorter, so heads sat well below the Hasu cast's. Measured in 10300101: at hip height Minori's/Haruka's
+  heads sit ~19 cm below Kaho's/Sayaka's (hips-to-neck 0.28 m vs 0.45 m), so the story cameras' close-ups
+  crop the face; at PJSK height the heads land near the Hasu heads and every sampled shot frames like the
+  original. The height scale is the game's: `CharacterModel.Setup` (JP 7.1.1 RVA 0x5443744) sets the
+  model's `Position` node to `localScale = height * 0.01` (`ModelUtility.CreateCharacterModel` 0x508DCD8),
+  i.e. the native ~0.98-unit model times 1.58, not scaled to 1.58 m tall (so ~1.55 m).
+- Hands: the rotation copy moves PJSK hands (narrower shoulders, shorter torso, longer arms), so
+  hands on the chest or together crossed. `pjskRetarget.ts` adds a two-bone arm IK (analytic,
+  user-approved for this feature) while a source hand is within 0.35–0.65 arm lengths of the chest
+  or the other hand: the hand goes to the source's chest offset scaled by the torso ratio, and two
+  close hands keep their real separation around their scaled midpoint (PJSK hands are Hasu-sized).
+  Neither game has code for this (Hasu applies no IK; PJSK never retargets), so it's not lifted.
+- Outline: checked against the JP 7.1.1 client (`SekaiCharacterOutlinePass.UpdateOutline`
+  0xABD49F8, `SekaiCharacterAmbientLight` .ctor 0x543749C and its one `Core/Common/Light/` prefab):
+  width min/max, distance range, FOV curve, black outline colour and blending 0.5 all match; the
+  distance is world metres and the width object space (scaled with the model), as the reader does.
+- `CAST_PRESETS` (`castSwapStore.ts`) pins the one-to-one cast, "Hasu × MORE MORE JUMP!"
+  (Kaho → Minori, Sayaka → Haruka, Megumi → Airi).
 - Eyes: PJSK has no eye bones; `pjskFace.ts` reads the Hasu eye bones' angle as Unity eye muscle
   values (the Hasu Avatar's limits, In-Out ±20°, Down-Up −10°…+15°) onto `BS_look.*`.
 - **Shaders**: the Android `shader/live` bundle keeps every variant as GLSL ES 3.0 (HLSLcc), so
