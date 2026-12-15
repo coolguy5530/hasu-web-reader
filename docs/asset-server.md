@@ -27,8 +27,10 @@ GCS serves the bytes directly (CORS GET/HEAD from *, gzip Content-Encoding for G
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
 (`gs://hasu-web-reader-assets`, `gs://hasu-web-reader-docs`, `https://hasu-asset-signer-278890546984.us-central1.run.app`).
 Everything was copied to `hasu-archive` with matching object counts and sizes (the served folders, `docs/` and `tools/`
-on 2026-12-15, `archive/` and `dump/` the same evening), and agents stopped writing to the old buckets that day. The old
-buckets are frozen and nothing in the repo reads them. The old signer stays up so pages cached from before the move keep
+on 2026-12-15, `archive/` and `dump/` the same evening, checked by size and hash), and agents stopped writing to the
+old buckets that day. The old buckets are frozen and nothing in the repo reads them. `archive/` and `dump/` were deleted
+from the old bucket that evening (restorable until 2026-12-22 from soft delete), leaving its 36 GB of served folders,
+`docs/` and `tools/`. The old signer stays up so pages cached from before the move keep
 loading; it can go once its traffic is about zero, and the old buckets and service accounts 7 days after that (signed
 URLs stay valid that long). Don't upload to the old buckets.
 

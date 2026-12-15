@@ -94,7 +94,8 @@ Other sessions have these. Check before starting something that overlaps.
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
 - **Retire the old project's hasu stack**: the site moved to project `hasu-archive` on 2026-12-15 and every
-  folder was copied (`docs/asset-server.md`). The share leftovers and `hasu-archive-mover` were deleted that day.
+  folder was copied (`docs/asset-server.md`). The share leftovers, `hasu-archive-mover`, and the old bucket's
+  `archive/` and `dump/` (557 GB) were deleted that day.
   Still in `future-name-201021`: the old signer and admin (delete once the old signer's traffic is about zero;
   10k requests per 30 min right after the switch, from pages cached before it), then 7 days later
   (signed URLs stay valid that long) the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
