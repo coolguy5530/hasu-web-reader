@@ -478,7 +478,8 @@ the picture (`src/live/LiveSubtitles.tsx`: the CC button in the play bar, C key;
 side by side in a wide frame; at most 2 cues at once, a backchannel hidden while another member's line is
 up). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
 box), and in the outlined one (the subtitler's: white text outlined in her colour); a third style, "Names",
-puts her name before the line. All 84 ALST streams were done 2026-12-10.
+puts her name before the line. All 84 ALST streams were done 2026-12-10, and Bloom Garden Party
+(`fes-20260330`, concert profile, 476 cues) on 2026-12-15.
 - **Transcription**: Gemini 3.8 Flash (`--gemini-model`), $0.32 per audio hour on the Gemini API's paid
   tier (December 2026 promo; 44 h for $14). The free tier allows 20 requests a day per model (a stream is
   about 30), so it can't do a batch. A cost guard prices each stream from the tokens Gemini reports
@@ -495,7 +496,7 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10.
   talk after a song with no talk timeline of its own (e.g. the 2025-01 play-offs) would be dropped too.
   Gemini also invented whole With×MEETS-style MCs over the pre-show music and the dark transitions (客電,
   `*todark`, `dark`: Silero 0.00 and no lip sync, as nobody is on stage), which the VAD guard drops
-  (372 lines; BGP keeps 474, all in the MCs).
+  (372 lines; BGP keeps 474 transcript lines, all in the MCs, which become 476 cues after formatting).
 - **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
   the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
   classifier (sherpa-onnx CAM++ + ERes2NetV2, the models the subtitler uses) trained on the

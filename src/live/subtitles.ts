@@ -1,5 +1,5 @@
 /**
- * With×MEETS subtitles: live/<id>/subs.json (scripts/withmeets_subs.py), machine transcribed and
+ * Live subtitles (the With×MEETS and Bloom Garden Party): live/<id>/subs.json (scripts/withmeets_subs.py), machine transcribed and
  * translated by a subtitling CLI. Times are archive-video seconds, the audio's own clock, like every other time
  * in index.json.
  */

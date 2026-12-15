@@ -803,7 +803,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       .catch((e) => setError(String(e)));
   }, [base]);
 
-  // With×MEETS subtitles (subs.json), when the stream has them; the language is chosen device-wide
+  // Subtitles (subs.json), when the live has them; the language is chosen device-wide
   const [subs, setSubs] = useState<Subtitles | null>(null);
   const [subMode, setSubModeState] = useState<SubMode>(
     () => (localStorage.getItem(SUB_MODE_STORAGE_KEY) as SubMode | null) ?? "en",
