@@ -178,7 +178,9 @@ def main() -> None:
         portrait = frames[0].height > frames[0].width
         w, h = (720, 1280) if portrait else (1280, 720)
 
-        query = f"live={a.live}&view={a.view}" + (f"&{a.params}" if a.params else "")
+        # stage=1: headless Chrome's Auto quality can settle on Light, which draws no venue (or crowd); a
+        # stage= in --params wins
+        query = f"live={a.live}&view={a.view}" + ("" if "stage=" in a.params else "&stage=1") + (f"&{a.params}" if a.params else "")
         url = f"{a.site.rstrip('/')}/live.html?{query}"
         cap = tmp / "viewer"
         r = subprocess.run(["node", str(ROOT / "scripts" / "live_capture.mjs"), "--url", url, "--times", ",".join(map(js_number, times)),

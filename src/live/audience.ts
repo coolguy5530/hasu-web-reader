@@ -133,6 +133,9 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
 }`;
 
+// Both crowd shaders are opaque in the game (Blend One Zero, ZWrite On: the bundles' pass state), where the
+// alpha they write never shows; written to this canvas it would let the page through (the body atlas's alpha is
+// partly 0), so they write 1
 const BODY_FRAG = /* glsl */ `
 uniform sampler2D _MainTex;
 uniform vec4 _BaseColor;
@@ -141,7 +144,7 @@ varying vec2 vUv;
 void main() {
   vec4 c = texture2D(_MainTex, vUv) * _BaseColor;
   if (c.a < uCutoff) discard;
-  gl_FragColor = c;
+  gl_FragColor = vec4(c.rgb, 1.0);
 }`;
 
 const PENLIGHT_VERT = /* glsl */ `
@@ -188,7 +191,7 @@ void main() {
   if (n <= 0) discard;
   int i = min(int(hash01(vSeat + 3210u) * float(n)), n - 1);
   vec4 c = uColors[(next ? uNextOffset[a] : uOffset[a]) + i];
-  outColor = c * texture(_EmissionTexture, vUv) * _EmissionStrength;
+  outColor = vec4((c * texture(_EmissionTexture, vUv) * _EmissionStrength).rgb, 1.0);
 }`;
 
 function buildClip(name: string, c: ClipJson, base: THREE.Object3D): THREE.AnimationClip {
