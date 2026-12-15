@@ -1,6 +1,6 @@
 {
   "displayName": "hasu signer: 5xx errors",
-  "documentation": { "content": "hasu-asset-signer answered more than 20 requests with 5xx in 5 minutes (signing or share failures). Assets may not be loading for viewers.", "mimeType": "text/markdown" },
+  "documentation": { "content": "hasu-asset-signer answered more than 20 requests with 5xx in 5 minutes (signing failures). Assets may not be loading for viewers.", "mimeType": "text/markdown" },
   "combiner": "OR",
   "conditions": [{
     "displayName": "5xx > 20 in 5 min",

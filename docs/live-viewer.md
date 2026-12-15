@@ -15,7 +15,7 @@ screenings aren't). Members' motion was live mocap, so choreography exists only 
 recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no humanoid clips.
 - **Motion.** ALST (2025-05-29 on) and the older Monobit MRS (`.iarc` index + `.ias` segments, 2023-10
   to 2025-05, mostly community captures credited to `yyflll` / `case`); `assets.chocoie.com/archive`
-  (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the bucket has
+  (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the old project's bucket (`gs://hasu-web-reader-assets`) has
   the five ALST concerts: Bloom Garden Party (from the MEGA copy) and 撫子祭, A Day in Summer Light,
   竜胆祭 and The Buds after Snowmelt (mirrored from chocoie with `.inspect-tmp/tools/fetch_alst.py`,
   every playlist segment checked). 20 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,
@@ -646,8 +646,11 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   (dmx.json's too); The Buds `SkyEffectSet2512/FX_Cloud/cloud_top` (13, 8 clipless), `FireWorks_2508` (6, clipless,
   LeaveAsIs), `ShadowWall_2512` (5), 20 `pt_Snow/...` systems; 撫子祭 4 (stand-ins). Static-batched renderers are
   switched by their renderer path, and the venue particle systems (stage-fx, matched below the scene root, whose
-  name their paths leave out) stop and restart from the moment they're switched on. Not shown, because the venue
-  exports skip objects inactive in the scene: `monita`, the per-song `pt_Snow` systems and `FireWorks_2508`.
+  name their paths leave out) stop and restart from the moment they're switched on. Objects the scene stores
+  inactive (2026-12-15): `monita` comes with the timeline props (below), the per-song `pt_Snow` systems with the venue
+  particles (`inactive`, below), each starting off until a track switches it on. `FireWorks_2508` is never shown:
+  all six tracks on it are clipless (off) with LeaveAsIs, and the scene stores it inactive, so no segment of The Buds
+  turns it on (as the broadcast agrees).
 - **Timeline props** (`src/live/timelineProps.ts`; `timeline-props.json` + `.glb`, export_live_timeline_props.py;
   2026-12-15). Plain meshes the timeline prefabs carry under `Root/UniqueRoot` besides screens and effects. In the
   5.1.0 dump only BGP's neon flowers, `Densyoku_2603_merge` (URP Unlit, opaque, `_BaseMap` × `_BaseColor`; 13,893
@@ -656,8 +659,20 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   AnimationTrack on their Animator (generic binding path 0, attribute 1 = `m_LocalPosition`): 3.5 m up through the two
   pre-show segments; in the Overture eased from 5 m to 3.5 m over 104.8 s, then down to their place by 111 s, as the
   screen goes (BGP 704/707/715 s match the archive: high and faint behind the screen, then in place over the organ).
-  Drawn with the venue's material conversion (prepareVenue). The mirror ball of 3d_timeline_0050092371 (rotation and
-  scale curves, RS_LightBake_Ref, MirrorBallDecal) is left out.
+  Drawn with the venue's material conversion (prepareVenue); the renderer tracks reach the props' materials through
+  StageLighting's `materialsAt` (TimelineProps.materialsAt, then `rebind()` once they load). The mirror ball of
+  3d_timeline_0050092371 (rotation and scale curves, RS_LightBake_Ref, MirrorBallDecal) is left out.
+  The same file carries the venue objects the scene stores inactive that a name-bound ActivationTrack switches on
+  (`"venue": true`, a group of the object's renderers by scene path; 2026-12-15): the hall's screen frame
+  `Sc_bg026_Hall_2/monita` (2 renderers drawn, `Screen_Base` and `Screen`, RS_LightBake_Add with the truss material;
+  `Screen_Movie` is inactive too and no track turns it on). It's shown while renderers.json's activations have it on
+  (venueActivations.ts from its inactive scene state, so the state carries across segments; StageLighting finds props'
+  materials per timeline, and skips a fallback timeline's tracks on prefab objects). BGP's three segments keep it on; a name-bound
+  AnimationTrack holds its localPosition y at -14 m (under the stage; the scene stores -13) until the Overture raises it
+  to 0 between 104.8 s and 114.8 s, as the flowers come down and the Overture screen goes (BGP 712/715 s match the
+  archive: the frame rising above the organ). Its renderer tracks ("Screen": `_BaseColor`, `_A_Lightmap_A` and their
+  intensities; "Ach_LM") colour it. Stand-in timelines bring no props: BGP's Overture standing in for 撫子祭's would
+  draw stage 39's flowers over 撫子祭's banners, which the broadcast doesn't show (756-764 s).
 - **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).
@@ -1078,6 +1093,13 @@ With×MEETS rooms have none. They're exported per venue to `live/stage-fx/<stage
 the same draw), only with the 3D stage shown and not in Practice. Left out: systems under a TimedAsset (02's
 clock colons: `export_live_timed.py` draws the clock), and a MeshRenderer-shape emitter that is static-batched
 (its MeshFilter would be the scene's combined mesh; none in the dump is).
+- **Stored inactive** (2026-12-15): systems under an object the scene stores inactive are exported too, with
+  `inactive` (the paths of those objects). They start off, and play only while a timeline's ActivationTrack has every
+  one of those objects on (venueActivations.ts, from an inactive start), from the moment it's switched on. The Buds'
+  23 per-song snow systems under `pt_Snow` (`Overture/O_Snow_*`, `Garand/G_Snow*`, `Yukimau/*`): e.g. 雪舞う空と二秒の
+  永遠's `Y_Snow_stage1` snows from 77 s to 87.8 s into the song (150 flakes of 3.5–6 cm at 2620 s). Not ported yet:
+  the timelines' AnimationTracks on `pt_Snow/Particle Snow` (its emission and other module values, typeID 198) and
+  `pt_Snow/Magica Wind Zone`, the snow's `MagicaWindTargetParticle`, and the snow's colour tracks (`_BaseColor`).
 - **Playback**: they loop for the length of the live, so a moment isn't replayed from the start: a looping
   system runs from a loop boundary at least one particle lifetime (plus start delay) before the moment, steps on
   from there while playing and starts over after a seek (back, or ahead by more than a lifetime once caught up;

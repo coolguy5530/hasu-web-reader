@@ -30,7 +30,9 @@ MinMaxGradients {"s", "max", "min", "gmax", "gmin"}. Unity space; the viewer con
 
 With --venue <stage> it exports the venue scene's own systems instead, the ones that run from the moment the
 venue loads (active in the scene, renderer enabled, playOnAwake): the hall's drifting "pale light" motes, The
-Buds' clouds and snow. They loop for as long as the venue is shown (window [0, null]). Written to
+Buds' clouds and snow. They loop for as long as the venue is shown (window [0, null]). Systems under an object the
+scene stores inactive (The Buds' per-song pt_Snow) come with "inactive": [paths of those objects], for the timelines'
+ActivationTracks to switch on. Written to
 <out>/<stage>.json + <out>/<stage>/<texture>.png (live/stage-fx/ in the bucket: its own folder, so an upload doesn't
 re-version the stage GLBs; textures in <out>/<stage>/); src/live/timelineEffects.ts VenueEffects plays them.
 
@@ -559,10 +561,12 @@ def script_names(pf: Prefab, go_pid: int) -> set[str]:
 
 
 def export_venue(env, textures: dict) -> dict | None:
-    """The venue scene's systems that play from the start: active in the hierarchy, renderer enabled, playOnAwake
-    (its own or a parent system's). Nothing switches them off while the venue is shown: window [0, None]. Left
-    out: systems under a TimedAsset (export_live_timed.py draws those), and a MeshRenderer shape whose mesh
-    isn't there (it would emit from one point)."""
+    """The venue scene's systems: renderer enabled, playOnAwake (its own or a parent system's), window [0, None].
+    Those active in the hierarchy play from the moment the venue loads. Those under an inactive object carry
+    "inactive": the paths of the inactive objects above them (and their own, under the scene root), which a
+    timeline's ActivationTrack has to switch on before they play (The Buds' per-song pt_Snow systems; the viewer's
+    venueActivations.ts). Left out: systems under a TimedAsset (export_live_timed.py draws those), and a
+    MeshRenderer shape whose mesh isn't there (it would emit from one point)."""
     pf = Prefab(env)
     systems, meshes = [], {}
     for go_pid, comps in ((g, pf.components(g)) for g in pf.go):
@@ -570,8 +574,9 @@ def export_venue(env, textures: dict) -> dict | None:
         if ps is None or r is None or not r.read_typetree().get("m_Enabled", 1):
             continue
         tp = pf.go_tr[go_pid]
-        if not all(pf.tt[pf.gid(t)]["m_IsActive"] for t in pf.chain(tp)):
-            continue
+        inactive = [pf.path(t) for t in pf.chain(tp) if not pf.tt[pf.gid(t)]["m_IsActive"]]
+        if "" in inactive:
+            continue  # under an inactive root object: a track on it couldn't be told from the other roots' (paths leave the root out)
         if not any((c := pf.components(pf.gid(t)).get("ParticleSystem")) and c.read_typetree().get("playOnAwake", 1)
                    for t in pf.chain(tp)):
             print(f"    {pf.path(tp)}: no playOnAwake, left out")
@@ -582,6 +587,8 @@ def export_venue(env, textures: dict) -> dict | None:
         sy = system(pf, tp, ps, r, [[0.0, None]], textures, meshes, pf.by_pid)
         if sy["material"] is None or sy["material"]["tex"] is None:
             continue
+        if inactive:
+            sy["inactive"] = sorted(inactive)
         if sy["shape"] and sy["shape"]["type"] == 13 and "meshTris" not in sy["shape"]:
             print(f"    {pf.path(tp)}: mesh renderer shape without its mesh, left out")
             continue

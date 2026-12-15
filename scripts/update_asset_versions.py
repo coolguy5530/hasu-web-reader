@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "assetVersions.ts"
-BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-web-reader-assets").rstrip("/")
+BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 # the signer's public prefixes (services/asset-signer DEFAULT_PREFIXES)
 PREFIXES = ("3d", "assets", "bgm", "live", "pjsk", "sound", "story")
 

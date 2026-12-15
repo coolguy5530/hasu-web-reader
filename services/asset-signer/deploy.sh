@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Deploy the GCS V4 signed-URL redirect service to Cloud Run (project future-name-201021).
+# Deploy the GCS V4 signed-URL redirect service to Cloud Run (project hasu-archive).
 set -euo pipefail
 
-PROJECT="${GCP_PROJECT:-future-name-201021}"
+PROJECT="${GCP_PROJECT:-hasu-archive}"
 REGION="${GCP_REGION:-us-central1}"
 SERVICE="${CLOUD_RUN_SERVICE:-hasu-asset-signer}"
-BUCKET="${HASU_ASSET_BUCKET:-hasu-web-reader-assets}"
+BUCKET="${HASU_ASSET_BUCKET:-hasu-archive-assets}"
 SECRET_NAME="${DEV_KEY_SECRET:-hasu-dev-access-key}"
 SA_NAME="hasu-asset-signer"
 SA_EMAIL="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"

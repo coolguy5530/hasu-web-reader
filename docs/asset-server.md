@@ -2,27 +2,34 @@
 
 How hasu-web-reader stores and serves its game assets: where they live, how to get access, how
 to download and upload, and how the app loads them. Checked against the live bucket and signer on
-2026-12-09.
+2026-12-15, when everything moved to its own project, `hasu-archive`.
 
 ## The pieces
 
 | Piece | What it is |
 | --- | --- |
-| `gs://hasu-web-reader-assets` | The asset store: a private GCS bucket in project `future-name-201021` (location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
-| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-278890546984.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-web-reader-assets/<path>`. |
+| `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-archive-assets/<path>`. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
-| `gs://hasu-web-reader-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
-| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-278890546984.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
+| `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
 ```
 browser (Pages or localhost)
    │ GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb   (Origin: coolguy5530.github.io)
    ▼
 Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBlob
-   │ 302 Location: https://storage.googleapis.com/hasu-web-reader-assets/3d/costume/x/x.glb?X-Goog-Signature=…
+   │ 302 Location: https://storage.googleapis.com/hasu-archive-assets/3d/costume/x/x.glb?X-Goog-Signature=…
    ▼
 GCS serves the bytes directly (CORS GET/HEAD from *, gzip Content-Encoding for GLB/JSON)
 ```
+
+**The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
+(`gs://hasu-web-reader-assets`, `gs://hasu-web-reader-docs`, `https://hasu-asset-signer-278890546984.us-central1.run.app`).
+The served folders, `docs/` and `tools/` were copied to `hasu-archive` with matching object counts and sizes, and agents
+stopped writing to the old buckets that day. `archive/` and `dump/` (about 557 GB) stayed in the old bucket, which is
+otherwise frozen. The old signer stays up so links signed before the move keep working; it can go once its traffic
+is about zero. Don't upload to the old buckets.
 
 The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
 audio with `crossOrigin="anonymous"` so offline MP4 export (`src/live/videoExport.ts`) can fetch and decode
@@ -37,27 +44,28 @@ The bucket holds two kinds of things side by side:
 
 - **Served assets**: what the app loads, exported by our scripts. The path in the bucket is
   exactly the path under `public/assets/` and the URL path after `/assets/`, so
-  `gs://hasu-web-reader-assets/3d/motions/mot_00_00010.glb` = `public/assets/3d/motions/mot_00_00010.glb`
+  `gs://hasu-archive-assets/3d/motions/mot_00_00010.glb` = `public/assets/3d/motions/mot_00_00010.glb`
   = `/assets/3d/motions/mot_00_00010.glb` in the app. Nothing is renamed, hashed or versioned.
-- **Source material and storage**: `dump/`, `archive/`, `tools/`, `docs/`. The app never loads
-  these and the signer refuses them.
+- **Source material and storage**: `tools/` and `docs/` here, `dump/` and `archive/` in the old project's
+  `gs://hasu-web-reader-assets`. The app never loads these and the signer refuses them.
 
-Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12-08; about 577 GB in total, almost all of it `archive/hls/`):
+Counts and sizes as of 2026-12-15 (about 36 GB in `hasu-archive-assets`, plus 557 GB of `archive/` and `dump/` left in
+the old project's `hasu-web-reader-assets`):
 
-| Prefix | Objects | Size | Served? |
-| --- | ---: | ---: | --- |
-| `3d/` (costume, ppadv, motions, emotions, animations, metadata) | 3,668 | 2.9 GB | yes |
-| `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes |
-| `sound/effects/` | 172 | < 0.1 GB | yes |
-| `bgm/` | 58 | 0.2 GB | yes |
-| `assets/charaicon/` | 11 | < 0.1 GB | yes |
-| `live/` | 13,916 | 18.5 GB | yes |
-| `pjsk/` | 53 | < 0.1 GB | yes |
-| `archive/hls/` | 2,417 | 503 GB | no |
-| `archive/alst/` | 24,257 | 17.2 GB | no |
-| `dump/` | 16 | 36.3 GB | no |
-| `tools/` | 183 | 0.7 GB | no |
-| `docs/` | 7 | < 0.1 GB | no |
+| Prefix | Objects | Size | Served? | Bucket |
+| --- | ---: | ---: | --- | --- |
+| `3d/` (costume, ppadv, motions, emotions, animations, metadata) | 4,143 | 5.1 GB | yes | `hasu-archive-assets` |
+| `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes | `hasu-archive-assets` |
+| `sound/effects/` | 172 | < 0.1 GB | yes | `hasu-archive-assets` |
+| `bgm/` | 58 | 0.2 GB | yes | `hasu-archive-assets` |
+| `assets/charaicon/` | 11 | < 0.1 GB | yes | `hasu-archive-assets` |
+| `live/` | 22,690 | 28.5 GB | yes | `hasu-archive-assets` |
+| `pjsk/` | 946 | 0.2 GB | yes | `hasu-archive-assets` |
+| `tools/` | 183 | 0.7 GB | no | `hasu-archive-assets` |
+| `docs/` | 7 | < 0.1 GB | no | `hasu-archive-assets` |
+| `archive/hls/` | 2,417 | 503 GB | no | `hasu-web-reader-assets` (old project) |
+| `archive/alst/` | 24,257 | 17.2 GB | no | `hasu-web-reader-assets` (old project) |
+| `dump/` | 16 | 36.3 GB | no | `hasu-web-reader-assets` (old project) |
 
 The served prefixes are `ALLOWED_PREFIXES` in `services/asset-signer/env.yaml`; anything else
 returns 403 from the signer even if the object exists. A new top-level folder the app should load
@@ -116,8 +124,9 @@ live/
       screens.json + screens/ (the video the timelines play on the venue's screens: clip windows, the screen
       meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330,
       and broadcast-timed fes-20250330, fes-20250629)
-      timeline-props.json + timeline-props.glb (the timeline prefabs' own meshes: BGP's neon flowers with their
-      windows and localPosition curve; export_live_timeline_props.py; fes-20260330)
+      timeline-props.json + timeline-props.glb (the timeline prefabs' own meshes and the venue objects stored
+      inactive that timelines switch on: BGP's neon flowers and the hall's screen frame, with their windows and
+      localPosition curves; export_live_timeline_props.py; fes-20260330)
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
     audience.json + audience/<timeline>.json (the timelines' crowd tracks: body colour, penlight colours,
       animation triggers; export_live_audience.py --live): the lives with timeline bundles (fes-20241028-2,
@@ -145,7 +154,9 @@ live/
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.png   the venue scene's own particles, the ones that run from the
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;
-                           export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13). Their own
+                           export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13; since
+                           2026-12-15 also the ones stored inactive that timelines switch on, e.g. 3d_stage_38's
+                           per-song snow). Their own
                            folder, so uploading them doesn't re-version stage/'s GLBs
   screen/<clip>.mp4        the venue screens' video clips (export_live_screens.py): 15 clips, H.264 1280 × 720,
                            297 MB as of 2026-12-15, shared between lives (BGP's EdelinieN names 竜胆祭's
@@ -207,11 +218,11 @@ new versions, re-downloads), then run `update_asset_versions.py`.
 ### Source material (not served)
 
 ```
-dump/                    the community dumps of the game's asset server
+dump/                    the community dumps of the game's asset server (old project's bucket)
   llll-assets-{ios,android,raw,feslive,news,with_meets,with_station}.7z (+ .sha256)
   story_main_txt.zip     decoded story scripts
   README.md              the dump's own description of the layout
-archive/                 the stream archive, in the game server's layout
+archive/                 the stream archive, in the game server's layout (old project's bucket)
   hls/<streamUuid>/<date>T<time>/hls/…   403 streams: byte-range fMP4 HLS video, best video
                                          and audio rendition only
   alst/<yyyymmddHHMMSS>-<uuid>/          71 live-motion recordings: <id>.m3u8, <id>.md and
@@ -221,7 +232,7 @@ tools/
                          (named <path>-<date>-before-<change>)
   archive-mover-logs/    logs of the archive copy (copy.log, done.txt)
   il2cpp-dump-android-5.0.1/   the older client dump
-docs/media/              old copy of docs media; the live copy is gs://hasu-web-reader-docs
+docs/media/              old copy of docs media; the live copy is gs://hasu-archive-docs
 ```
 
 `dump/` is where the raw game data comes from: download a `.7z`, extract it under
@@ -232,27 +243,27 @@ overwriting a served file by hand, copy the old one to `tools/backups/` the same
 ## Access
 
 Everything in the bucket is private. You need a Google account with a role on project
-`future-name-201021`:
+`hasu-archive` (and on `future-name-201021` for `archive/` and `dump/`):
 
 - **Project owners/editors** (the project owner's Google account) can read and
   write every object (legacy bucket/object owner bindings).
 - **Project viewers** can read.
-- `hasu-asset-signer@future-name-201021.iam.gserviceaccount.com`: `roles/storage.objectViewer`
+- `hasu-asset-signer@hasu-archive.iam.gserviceaccount.com`: `roles/storage.objectViewer`
   on the bucket (read only), `roles/iam.serviceAccountTokenCreator` on itself (to sign), and
   secret accessor on `hasu-dev-access-key`.
-- `hasu-archive-mover@…`: `roles/storage.objectAdmin`. Left over from the archive copy; the VM
-  that used it is gone, so this binding can be removed.
+- In the old bucket, `hasu-archive-mover@future-name-201021…` still has `roles/storage.objectAdmin`. It's left over
+  from the archive copy (no keys, no activity; the VM that used it is gone), so the binding can be removed.
 
 Setup on a new machine:
 
 ```sh
 gcloud auth login                       # account with a role on the project
-gcloud config set project future-name-201021
-gcloud storage ls gs://hasu-web-reader-assets/   # should list 3d/, archive/, …
+gcloud config set project hasu-archive
+gcloud storage ls gs://hasu-archive-assets/   # should list 3d/, assets/, …
 ```
 
-Plain `https://storage.googleapis.com/hasu-web-reader-assets/…` URLs return **403** (since
-2026-11-25, when the `allUsers` reader binding was removed). Use `gcloud`, or the signer from an
+Plain `https://storage.googleapis.com/hasu-archive-assets/…` URLs return **403** (the old bucket's too, since
+2026-11-25, when its `allUsers` reader binding was removed). Use `gcloud`, or the signer from an
 allowed origin.
 
 ## Downloading
@@ -266,14 +277,14 @@ npm run cache-assets -- 10300101 10300102     # scripts/cache_episode_assets.py
 It parses the story scripts, works out every costume (with its `live/cloth/` physics), prop, motion, background, icon, voice, SE,
 BGM and emotion file they need, and downloads the missing ones into `public/assets/` with
 `gcloud storage cp` (thread pool). Env overrides: `HASU_ASSET_BUCKET` (default
-`gs://hasu-web-reader-assets`), `HASU_ASSET_BASE_URL` (download over HTTP instead of gcloud;
+`gs://hasu-archive-assets`), `HASU_ASSET_BASE_URL` (download over HTTP instead of gcloud;
 only useful for a public mirror now).
 
 **Anything else**, mirror the path directly:
 
 ```sh
-gcloud storage cp -r gs://hasu-web-reader-assets/live/fes-20251031 public/assets/live/
-gcloud storage cp gs://hasu-web-reader-assets/dump/llll-assets-ios.7z data-inspect/
+gcloud storage cp -r gs://hasu-archive-assets/live/fes-20251031 public/assets/live/
+gcloud storage cp gs://hasu-web-reader-assets/dump/llll-assets-ios.7z data-inspect/   # dump/ is in the old bucket
 ```
 
 GLB/JSON objects are stored with `Content-Encoding: gzip`; `gcloud storage cp` decompresses them
@@ -291,7 +302,7 @@ scripts/update_store_manifest.sh
 ```
 
 `upload_assets_gcs.sh`:
-- mirrors `public/assets/<rel>` to `gs://hasu-web-reader-assets/<rel>` (`gcloud storage cp
+- mirrors `public/assets/<rel>` to `gs://hasu-archive-assets/<rel>` (`gcloud storage cp
   --recursive`);
 - gzip-encodes `.glb` and `.json` (`--gzip-local=glb,json`; GLBs shrink to about 60%);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
@@ -300,8 +311,6 @@ scripts/update_store_manifest.sh
 - fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`;
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
   "Asset versions" below).
-
-Its header comment still says the bucket is public-read; that's out of date.
 
 `update_store_manifest.sh` lists `story/voice`, `assets/charaicon`, `3d/motions`, `3d/ppadv` and
 `bgm` into `data_cache/asset_store_manifest.txt`, then also refreshes `src/assetVersions.ts`.
@@ -316,7 +325,7 @@ timestamp), and returning users then re-download that whole directory. Uploads m
 `uv run scripts/update_asset_versions.py` yourself.
 
 Docs media goes to the other bucket: `scripts/upload_docs_media.sh [files…]` uploads
-`docs/media/` to `gs://hasu-web-reader-docs/docs/media/` and prints the public URLs to link.
+`docs/media/` to `gs://hasu-archive-docs/docs/media/` and prints the public URLs to link.
 
 ## How the app uses it
 
@@ -428,7 +437,7 @@ Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer
 ### Local capture & offline MP4 export (browser-only)
 
 The choreo viewer's former server-side shared clip upload routes (`services/asset-signer/share.mjs`,
-`gs://hasu-web-reader-share`, reCAPTCHA Enterprise, Firestore daily quota, and server-side ffmpeg
+`gs://hasu-web-reader-share` in the old project, reCAPTCHA Enterprise, Firestore daily quota, and server-side ffmpeg
 audio muxing) were removed and replaced with client-only capture tools modeled after `uma.cleista.cc`:
 
 - **Timestamped link copy** (`src/live/ShareButton.tsx`): copies `?live=<id>&t=<s>&cast=…` with no server upload.
@@ -452,8 +461,8 @@ Quick check that it's up:
 
 ```sh
 curl -sI -H "Origin: http://localhost:5173" \
-  https://hasu-asset-signer-278890546984.us-central1.run.app/3d/metadata/motions.json
-# expect: HTTP/2 302, location: https://storage.googleapis.com/hasu-web-reader-assets/…
+  https://hasu-asset-signer-396219585185.us-central1.run.app/3d/metadata/motions.json
+# expect: HTTP/2 302, location: https://storage.googleapis.com/hasu-archive-assets/…
 ```
 
 Don't use `/healthz` for this: the handler has the route, but on Cloud Run the request is answered
@@ -470,10 +479,11 @@ rebuilt scenario JSON in `public/data/` always needs a deploy.
 
 ## Gotchas
 
-- The bucket and the signer share a GCP project with unrelated services; a dedicated project couldn't
-  be created yet because the account hit Google's project quota. Billing for egress lands there.
+- The bucket and the signer have had their own project (`hasu-archive`, same billing account) since 2026-12-15. Don't
+  create or delete GCP projects without asking the user: the account is near its project quota, and a deleted project
+  keeps counting against it for 30 days.
 - Never fetch from or point at hamproductions' `llll-card` bucket. Missing assets get exported
-  from the raw game data (`dump/` in this bucket, extracted under `data-inspect/`) and uploaded.
+  from the raw game data (`dump/` in the old project's bucket, extracted under `data-inspect/`) and uploaded.
 - Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
@@ -493,8 +503,8 @@ folders don't need an edit.
 Refresh the counts and sizes in the organization table with:
 
 ```sh
-B=gs://hasu-web-reader-assets
-for p in 3d story sound bgm assets live pjsk archive/hls archive/alst dump tools docs; do (
+B=gs://hasu-archive-assets   # archive/ and dump/: B=gs://hasu-web-reader-assets
+for p in 3d story sound bgm assets live pjsk tools docs; do (
   n=$(gcloud storage ls -r "$B/$p/**" | grep -vc '/$')
   s=$(gcloud storage du -s "$B/$p" | awk '{printf "%.1f GB", $1/1e9}')
   echo "$p  $n objects  $s" ) & done; wait

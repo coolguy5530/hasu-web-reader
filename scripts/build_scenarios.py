@@ -27,7 +27,7 @@ PUBLIC_DIR = ROOT_DIR / "public"
 PUBLIC_ASSETS_DIR = PUBLIC_DIR / "assets"
 PUBLIC_DATA_DIR = PUBLIC_DIR / "data"
 HASU_DUB_DIR = ROOT_DIR.parent / "hasu-dub"
-# the game's story scripts (story_main_txt.zip, backed up to the bucket's dump/; see CLAUDE.md)
+# the game's story scripts (story_main_txt.zip, backed up to gs://hasu-web-reader-assets/dump/, the old project's bucket; see CLAUDE.md)
 STORY_DIR = ROOT_DIR / "data-inspect" / "story_main_txt"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -417,7 +417,7 @@ def asset_in_store(rel_path: str) -> bool:
 
 def asset_url(rel_path: str, script_id: str = "") -> str:
     """App URL for an asset in our own store: public/assets/ locally, mirrored to the
-    gs://hasu-web-reader-assets bucket (the app swaps the base URL, see src/remoteAssets.ts).
+    gs://hasu-archive-assets bucket (the app swaps the base URL, see src/remoteAssets.ts).
     Nothing points at third-party hosting; assets missing from the cache are still referenced
     by path but reported, so the gap is visible instead of silently loading from elsewhere."""
     if not asset_available(rel_path):

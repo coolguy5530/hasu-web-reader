@@ -301,7 +301,7 @@ Exported lives whose recording on chocoie lacks segments. The viewer shows these
 | --- | --- | --- | --- | --- |
 | 2025-09-24 | With×MEETS | 安養寺姫芽生誕祭 ~17歳編~ | Izumi, Ginko, Kosuzu, Hime, Rurino | `/archive/hls/20250924/index.m3u8` |
 
-**Wrong labels in the browser:** `live_index.json` marks 27 archives `video: false`, but only the 1 above actually lacks a video. The other 26 are in the bucket under the nested `archive/hls/<uuid>/<timestamp>/hls/` layout, which `bucket_videos()` in `scripts/build_live_index.py` doesn't list (it only matches `archive/hls/*/mux-v-*.m3u8`), so the browser shows them as "Not available" instead of "Video only".
+**Wrong labels in the browser:** `live_index.json` marks 27 archives `video: false`, but only the 1 above actually lacks a video. The other 26 are in the old project's bucket under the nested `archive/hls/<uuid>/<timestamp>/hls/` layout, which `bucket_videos()` in `scripts/build_live_index.py` doesn't list (it only matches `archive/hls/*/mux-v-*.m3u8`), so the browser shows them as "Not available" instead of "Video only".
 
 ## No thumbnail (2)
 

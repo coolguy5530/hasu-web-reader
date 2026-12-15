@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { ASSET_VERSIONS } from "./assetVersions";
 
 /**
- * Optional remote asset hosting (the hasu-web-reader-assets GCS bucket / Cloud Run signer)
+ * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
  * and subpath-aware URL resolution (e.g. `/hasu-web-reader/` on GitHub Pages).
  */
 const BASE = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");

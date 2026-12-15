@@ -76,7 +76,7 @@ STAGE_BY_EYE = {**{name: "3d_stage_03" for name in ("wm-20231102", "wm-20231116"
                 "wm-20240427": "3d_stage_27"}
 LIP_TOLERANCE = 0.08  # s: a larger measured motion-audio lag gets one corrected re-export (MRS)
 INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
-BUCKET = "gs://hasu-web-reader-assets"
+BUCKET = "gs://hasu-archive-assets"
 WITH_MEETS = 2
 
 

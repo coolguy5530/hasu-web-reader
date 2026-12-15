@@ -12,12 +12,12 @@ Inputs:
       character id, series id, hairstyle variant (plus EXTRA_COSTUMES below: story costumes it omits)
   .inspect-tmp/gam0454/dl/masterdata-decoded/costumes.tsv
       series id -> Japanese series name (`ライブ衣装01`); SERIES_EN below has the English
-  gs://hasu-web-reader-assets/live/costume/<id>/<id>_avatar.json and live/face/<id>_face.json
+  gs://hasu-archive-assets/live/costume/<id>/<id>_avatar.json and live/face/<id>_face.json
       what the viewer needs to draw a costume with its face (export_live_costume.py,
       export_live_avatar.py, export_live_face.py)
-  gs://hasu-web-reader-assets/live/*/index.json (or public/assets/live with --local)
+  gs://hasu-archive-assets/live/*/index.json (or public/assets/live with --local)
       the costumes each live's members wore
-  gs://hasu-web-reader-assets/live/costume-thumb/<id>.webp
+  gs://hasu-archive-assets/live/costume-thumb/<id>.webp
       the editor's thumbnails, where rendered (costume_thumbs_driver.js, costume_thumbs_receiver.py)
 
 Writes public/data/live_costumes.json. Re-run after exporting costumes or lives.

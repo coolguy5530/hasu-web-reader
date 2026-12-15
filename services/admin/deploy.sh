@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Deploy hasu-admin, the private monitoring site (server.mjs), to Cloud Run (project future-name-201021).
+# Deploy hasu-admin, the private monitoring site (server.mjs), to Cloud Run (project hasu-archive).
 # Its service account is read-only: logs and metrics only, with no access to GCS buckets.
 set -euo pipefail
 
-PROJECT="${GCP_PROJECT:-future-name-201021}"
+PROJECT="${GCP_PROJECT:-hasu-archive}"
 REGION="${GCP_REGION:-us-central1}"
 SERVICE="${CLOUD_RUN_SERVICE:-hasu-admin}"
 SECRET_NAME="${SESSION_SECRET_NAME:-hasu-admin-session-key}"

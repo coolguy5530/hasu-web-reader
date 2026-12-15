@@ -1,4 +1,4 @@
-// hasu-admin: a private, read-only monitoring site for hasu-web-reader (Cloud Run, project future-name-201021).
+// hasu-admin: a private, read-only monitoring site for hasu-web-reader (Cloud Run, project hasu-archive).
 // Sign in with Google, then the email must be on ALLOWED_EMAILS (auth.mjs). It shows which lives
 // people open, the signer's traffic/latency/instances, bucket sizes, and recent service events.
 import http from "node:http";
@@ -262,7 +262,7 @@ export function createAdminHandler({
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const project = process.env.PROJECT_ID || "future-name-201021";
+  const project = process.env.PROJECT_ID || "hasu-archive";
   const getAccessToken = createMetadataAuth();
   const sessionSecret = process.env.SESSION_SECRET || "";
   if (sessionSecret.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters");

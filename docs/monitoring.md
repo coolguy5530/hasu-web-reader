@@ -1,8 +1,9 @@
 # Monitoring hasu-web-reader
 
-Two things watch the deployed site, both in project `future-name-201021`:
+Two things watch the deployed site, both in project `hasu-archive` (since 2026-12-15; before that
+`future-name-201021`, see `docs/asset-server.md`):
 
-- **`hasu-admin`**, a private read-only site at `https://hasu-admin-278890546984.us-central1.run.app`
+- **`hasu-admin`**, a private read-only site at `https://hasu-admin-396219585185.us-central1.run.app`
   (`services/admin/`), for looking at things: which lives people open, the signer's traffic,
   p95 latency and instances, bucket sizes, and service logs.
 - **Cloud Monitoring** (`services/monitoring/setup.sh`): log-based metrics, the `hasu-web-reader`
@@ -30,21 +31,18 @@ sessions. Rotating the secret (`gcloud secrets versions add hasu-admin-session-k
 signs everyone out. Sign-in / logout POSTs must be JSON from the site's own origin. Sign-ins (and
 refused ones) are logged as `admin-login`.
 
-**The OAuth client** `278890546984-3e0brrdu8jb6137ku04u54vp9cu0m0jj.apps.googleusercontent.com`
-(made by hand on 2026-12-10: Google has no API for standard OAuth clients). It's a Web application
-client under *Google Auth Platform → Clients* in `future-name-201021`, with Authorized JavaScript
-origins `https://hasu-admin-278890546984.us-central1.run.app`,
-`https://hasu-admin-g6hnlr7cca-uc.a.run.app` (Cloud Run's two URLs) and `http://localhost:8090`
+**The OAuth client** `396219585185-kdlgiidrc8cp8vqfdhl81o3918l4oqc0.apps.googleusercontent.com`
+(made by hand on 2026-12-15: Google has no API for standard OAuth clients). It's a Web application
+client named "Hasu Admin" under *Google Auth Platform → Clients* in `hasu-archive`, with Authorized
+JavaScript origins `https://hasu-admin-396219585185.us-central1.run.app`,
+`https://hasu-admin-57nolsptda-uc.a.run.app` (Cloud Run's two URLs) and `http://localhost:8090`
 (local runs), and no redirect URIs. Its ID is public and lives in `services/admin/env.yaml`
 (`GOOGLE_CLIENT_ID`).
 
-A project has one branding / consent screen, and this project's belongs to another of the user's
-apps, so Google's sign-in popup shows that app's name. Don't change that branding or its audience to
-suit this site: the other app depends on it. Whether the audience is Testing or In production, the
-allowlist is what keeps others out: Google may sign anyone in, but the server refuses any email not
-on `ALLOWED_EMAILS`. Only the default `openid email profile` scopes are used, so nothing needs Google's
-verification. A separate project would only change the popup's name (and the account is at its
-project quota).
+The project's branding is "Hasunosora Archive Admin" with audience External, in Testing (a personal
+account can't pick Internal). Only test users can sign in, and the allowlist is what keeps others out
+anyway: the server refuses any email not on `ALLOWED_EMAILS`. Only the default `openid email profile`
+scopes are used, so publishing wouldn't need Google's verification.
 
 **Deploying:** `services/admin/deploy.sh`. It creates the `hasu-admin` service account and the
 `hasu-admin-session-key` secret if they're missing, and grants the account only:
@@ -63,26 +61,25 @@ Tests: `node services/admin/server.test.mjs`.
 
 `services/monitoring/setup.sh [email]` creates or updates everything by name (safe to re-run):
 
-- Log-based metrics `hasu_share_events` (labels `event`, `outcome`, `status`) and `hasu_live_opens`
-  (labels `live`, `site` = the page's host). They count from when they were created.
-- The dashboard **hasu-web-reader** (`dashboard.json`): share events per hour, lives opened per day,
-  signer requests, p95 latency and instances, hasu bucket sizes, and a panel of share warnings.
-- Alerts, emailed to the given address (default: the gcloud account):
+- The log-based metric `hasu_live_opens` (labels `live`, `site` = the page's host). It counts from
+  when it was created (2026-12-15 in `hasu-archive`; the old project's counts stay there).
+- The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95
+  latency and instances, and hasu bucket sizes.
+- An alert, emailed to the given address (default: the gcloud account):
 
 | Alert | Fires when |
 | --- | --- |
-| hasu share: server failure | any share ERROR (ffmpeg mux, GCS, Firestore, reCAPTCHA, signing); at most one email an hour |
-| hasu share: daily cap reached | a create is refused for the daily cap; at most one every 6 hours |
-| hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes |
-| hasu share: browser failures | more than 10 `share-client-failure`s in an hour |
+| hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
-is replaced, policies are patched. The project also has an older alert for an unrelated service, which the
-script leaves alone.
+is replaced, policies are patched. The share metric and alerts went with the share API (removed
+2026-12-14); they were never set up in `hasu-archive` and still exist in the old project.
 
 ## Not covered yet
 
-- **Spend.** Billing data isn't exported, so neither the site nor the dashboard shows cost; the
-  budget alert (120/150/200% of last month) is the only cost signal. Turning on billing export to
+- **Spend.** Billing data isn't exported, so neither the site nor the dashboard shows cost. The only
+  budget alert (120/150/200% of last month) is scoped to the old project; `hasu-archive` has no budget yet
+  (2026-12-15), and a "last month" budget needs a month of history first. Turning on billing export to
   BigQuery would let the site chart spend, from that day on.
-- Other, unrelated services run in the same project and aren't on the site.
+- The old project's signer, which keeps redirecting links signed before the move, is only watched
+  by the old project's own dashboard and alert.

@@ -35,6 +35,6 @@ data_cache/*.png
 # uv-managed Python environment (pyproject.toml / uv.lock)
 .venv/
 
-# Doc renders of game models. They live in gs://hasu-web-reader-assets/docs/media/
+# Doc renders of game models. They live in gs://hasu-archive-assets/docs/media/
 # (scripts/upload_docs_media.sh) and the docs link the bucket copies.
 docs/media/
