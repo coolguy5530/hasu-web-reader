@@ -195,6 +195,15 @@ function loadPractice(): boolean {
     return false; // storage unreadable or blocked
   }
 }
+/** Whether the free camera glides on after a drag (OrbitControls damping), for every live on the device. */
+const GLIDE_KEY = "live-viewer:glide";
+function loadGlide(): boolean {
+  try {
+    return localStorage.getItem(GLIDE_KEY) !== "0";
+  } catch {
+    return true; // storage unreadable or blocked
+  }
+}
 /** The quality chosen by hand (null: automatic), per kind of live. */
 const detailKey = (choreo: boolean) => (choreo ? "live-viewer:detail" : "live-viewer:detail-wm");
 function loadDetail(choreo: boolean): Detail | null {
@@ -335,6 +344,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const quality: Preset | "custom" = practice ? "practice" : manual ? stepOf(manual) ?? "custom" : autoStep;
   const { lights, bloom, faces, secondary, crowd, resolution, fpsCap, cull, plain } = detail;
   useEffect(() => save(PRACTICE_KEY, practiceOn ? "1" : "0"), [practiceOn]);
+  const [glide, setGlide] = useState(loadGlide);
+  useEffect(() => save(GLIDE_KEY, glide ? null : "0"), [glide]);
   useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
   /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
   const updateDetail = (p: Partial<Detail>) => {
@@ -1136,6 +1147,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   useEffect(() => {
     stageRef.current?.setStage(showStage);
   }, [showStage, index]);
+
+  // off: the view stops where the pointer lets go (each move is applied whole), for lining up a screenshot
+  useEffect(() => {
+    if (stageRef.current) stageRef.current.controls.enableDamping = glide;
+  }, [glide, index]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -2424,6 +2440,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {index?.stage && !audioOnly && showStage && unlit && (
             <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
           )}
+          <LabeledCheckbox
+            label="Camera glide"
+            title="The view keeps moving a little after you let go. Off: it stops right where you let go"
+            checked={glide}
+            onChange={setGlide}
+          />
           <LabeledSelect
             label="Quality"
             title="How much of the game's detail to draw"
