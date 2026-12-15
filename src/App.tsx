@@ -845,7 +845,7 @@ export default function App() {
   }, [currentTurnIndex]);
 
   // Keyboard navigation (Right/Space = two-stage advance, Left = Prev, C = toggle subtitles,
-  // B = bookmark the line)
+  // B = bookmark the line, G = diagnostics, M = mute)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (sidebarOpen || creditsOpen || bookmarksOpen) return; // an overlay (story selector, credits, bookmarks) has the keys
@@ -1059,17 +1059,19 @@ export default function App() {
         clone.classList.remove(...cls);
         return height;
       };
-      // the largest scale (in hundredths, down to MIN) the line fits at, 0 if none: the text re-wraps as it
-      // shrinks, so its height isn't proportional to the scale and each guess is measured
+      // the largest scale (in hundredths, down to MIN) the line fits at, 0 if none. The text re-wraps as it
+      // shrinks, so its height isn't proportional to the scale: binary search over the hundredths, measuring each
       const scaleFor = (cls: string[]) => {
-        let scale = 1;
-        let n = need(cls, scale);
-        while (n > room && scale > MIN) {
-          const guess = Math.floor(((scale * room) / n) * 100) / 100;
-          scale = Math.max(MIN, Math.min(Math.round((scale - 0.01) * 100) / 100, guess));
-          n = need(cls, scale);
+        if (need(cls, 1) <= room) return 1;
+        const min = Math.round(MIN * 100);
+        let lo = min - 1; // the answer is above lo (min - 1 means none fits)
+        let hi = 100; // doesn't fit
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (need(cls, mid / 100) <= room) lo = mid;
+          else hi = mid;
         }
-        return n <= room ? scale : 0;
+        return lo >= min ? lo / 100 : 0;
       };
       for (const step of [[], ["subs-no-ruby"], ["subs-no-ruby", "subs-no-jp"]]) {
         const scale = scaleFor(step);
@@ -1675,9 +1677,8 @@ export default function App() {
                   ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
-                  : // a portrait phone: Cleista's 4:3 stage, the 16:9 picture at its top and the subtitles in
-                    // the band under it (index.css .cleista-stage-picture)
-                    `relative w-full aspect-video [@media(max-width:720px)_and_(orientation:portrait)]:aspect-[4/3] border border-slate-800/90 ${
+                  : // a portrait phone makes it Cleista's 4:3 with the 16:9 picture at its top (index.css .cleista-stage-boxed)
+                    `cleista-stage-boxed relative w-full aspect-video border border-slate-800/90 ${
                       settings.removeRoundedCorners ? "rounded-none" : "rounded-2xl"
                     }`
               }`}
@@ -1791,7 +1792,7 @@ export default function App() {
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
                 </button>
 
-                {/* Top-Right White Floating Controls: Camera Mode, Subtitles, Autoplay, Reader Settings, Fullscreen */}
+                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen */}
                 <div className="pointer-events-auto flex items-center gap-2">
                   <button
                     type="button"
@@ -1889,7 +1890,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    aria-label={muted ? "Unmute" : "Mute"}
+                    aria-label="Mute"
                     aria-pressed={muted}
                     onClick={(e) => {
                       e.stopPropagation();
