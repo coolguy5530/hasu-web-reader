@@ -304,6 +304,88 @@ class PjskModelExporter(CostumeExporter):
         counts = {c: sum(1 for f in found if f[0] == c) for c in sorted({f[0] for f in found})}
         print(f"  springs: {counts}")
 
+    CONSTRAINTS = ("AimConstraint", "PositionConstraint", "RotationConstraint", "ParentConstraint")
+
+    def sekai_rig(self) -> None:
+        """The prefabs' rig components the game runs after the animation, as node extras for
+        src/engine/castSwap/castSwap.ts (the order pjsk.cleista.cc's loader.js runs them: extra bones, body
+        constraints, face constraints):
+          - Sekai.ExtraBone (body prefab: the arm/forearm roll and elbow-support helpers) on the bone it
+            drives: `pjskExtraBone: {reference, coefficient, axis: [x, y, z], rotationOrder, defaultEulerAngles}`,
+            the helper taking `coefficient` x the reference bone's local twist about the axis.
+          - Unity's Aim/Position/Rotation/ParentConstraint (body: the skirt roots aiming at the knees; face: hair
+            and accessory roots) on the constrained node: `pjskConstraints: [{type, weight, sources: [[node,
+            weight]], rotationAtRest, rotationOffset(s), translationAtRest, translationOffset(s), aimVector,
+            upVector, worldUpVector, worldUpObject, upType, affectRotation}]`.
+        Values stay as Unity stores them (Euler degrees, Unity-axis vectors): the runtime converts them like
+        loader.js (unityEulerToQuat, unityVec). Node references are glTF indices, tagged `utjNode` like the
+        springs'. Components on objects outside the exported prefabs are skipped, as are disabled ones."""
+        nodes = self.glb.gltf["nodes"]
+
+        def ref(af, pptr) -> int | None:
+            if not pptr or not pptr.get("m_PathID"):
+                return None
+            i = self._host(self.resolve(af, pptr))
+            if i is not None:
+                nodes[i].setdefault("extras", {})["utjNode"] = i
+            return i
+
+        def xyz(v) -> list[float] | None:
+            return None if v is None else [v["x"], v["y"], v["z"]]
+
+        counts: dict[str, int] = {}
+        for obj in self.env.objects:
+            kind = obj.type.name
+            if self.bundle_of(obj) is None or kind not in ("MonoBehaviour", *self.CONSTRAINTS):
+                continue
+            try:
+                tt = obj.read_typetree()
+            except Exception:  # noqa: BLE001 - scripts without a type tree
+                continue
+            if kind == "MonoBehaviour":
+                script = self.resolve(obj.assets_file, tt["m_Script"])
+                if not script or script.read_typetree()["m_ClassName"] != "ExtraBone":
+                    continue
+                kind = "ExtraBone"
+            if not tt.get("m_Enabled", 1) or (kind != "ExtraBone" and not tt.get("m_Active", True)):
+                continue
+            host = self._host(obj)
+            if host is None:  # a component outside the exported prefabs
+                continue
+            af = obj.assets_file
+            extras = nodes[host].setdefault("extras", {})
+            if kind == "ExtraBone":
+                reference = ref(af, tt["referenceBone"])
+                if reference is None:
+                    continue
+                extras.update(utjNode=host, pjskExtraBone={
+                    "reference": reference, "coefficient": tt["coefficient"],
+                    "axis": [tt.get("axisX", 0), tt.get("axisY", 0), tt.get("axisZ", 0)],
+                    "rotationOrder": tt.get("rotationOrder"), "defaultEulerAngles": xyz(tt.get("defaultEulerAngles"))})
+            else:
+                sources = [[i, s.get("weight", 1.0)] for s in tt.get("m_Sources") or []
+                           if (i := ref(af, s["sourceTransform"])) is not None]
+                if not sources:
+                    continue
+                c = {"type": kind, "weight": tt.get("m_Weight", 1.0), "sources": sources,
+                     "rotationAtRest": xyz(tt.get("m_RotationAtRest")),
+                     "translationAtRest": xyz(tt.get("m_TranslationAtRest")),
+                     "affectRotation": [bool(tt.get(f"m_AffectRotation{a}", True)) for a in "XYZ"]}
+                if kind == "ParentConstraint":
+                    c["rotationOffsets"] = [xyz(v) for v in tt.get("m_RotationOffsets") or []]
+                    c["translationOffsets"] = [xyz(v) for v in tt.get("m_TranslationOffsets") or []]
+                else:
+                    c["rotationOffset"] = xyz(tt.get("m_RotationOffset"))
+                    c["translationOffset"] = xyz(tt.get("m_TranslationOffset"))
+                if kind == "AimConstraint":
+                    c.update(aimVector=xyz(tt["m_AimVector"]), upVector=xyz(tt["m_UpVector"]),
+                             worldUpVector=xyz(tt["m_WorldUpVector"]), upType=tt.get("m_UpType"),
+                             worldUpObject=ref(af, tt.get("m_WorldUpObject")))
+                extras["utjNode"] = host
+                extras.setdefault("pjskConstraints", []).append(c)
+            counts[kind] = counts.get(kind, 0) + 1
+        print(f"  rig: {counts}")
+
     def run(self) -> None:
         body_root = self.prefab_root(self.body, "body")
         face_root = self.prefab_root(self.face, "face")
@@ -324,6 +406,7 @@ class PjskModelExporter(CostumeExporter):
             self.rebind_head_meshes(body_skins, offset)
         self.character_hair()
         self.utj_springs()
+        self.sekai_rig()
 
 
 def export_one(bundles: Path, body: str, face: str, model_id: str, character: dict | None, out_dir: Path) -> None:

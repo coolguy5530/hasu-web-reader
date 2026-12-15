@@ -407,6 +407,15 @@ streams too (below).
 - Chapters: `alst_export.py --details` writes the archive details' `chapters` (本編開始, With×MEETS AFTER
   開場 / 開演; `extra` = the AFTER), which the viewer lists in place of the setlist. The AFTER is in
   the recordings.
+- **Unrecorded streams rebuilt from another recording** (`scripts/live_clip_transfer.py`): cuts a stretch of
+  a recorded live's motion and helper-bone chunks for chosen members, maps it onto another stream's clock
+  (`--anchors` practice:source pairs, piecewise linear) and writes a live folder with a room, costumes, a
+  template room's cameras and props, faces (`--faces`: expression slot changes, lip-sync from the audio) and
+  the stream's audio. First use (2026-12-14, local only): 「みらぱだって練習してるし！」 (2024-04-06, no recording
+  survives) at 551–561 s, Rurino and Megumi rehearsing 「ド！ド！ド！」, from 103期11月度 Fes×LIVE's performance
+  (`fes-20231129`, 1188–1203 s; the practice runs about 8% slower). The script's docstring has the full
+  command. The practice camera was solved from the members' feet and heads and the whiteboard's base:
+  (−0.075, 1.44, 3.66), 5.25° down, fov 27.1.
 
 ## With×MEETS subtitles (`withmeets_subs.py`, `src/live/LiveSubtitles.tsx`)
 

@@ -96,7 +96,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/asset-server.md`: the bucket, the `hasu-asset-signer` service, uploading, asset versions
   and caching, local capture & offline MP4 export.
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting
-  and `?cast=` links): fetching and exporting the models, retargeting, the game's PJSK shaders, spring bones.
+  and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
+  helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).

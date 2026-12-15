@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { STENCIL_FUNC, STENCIL_OP, toonGlobals, toonLightEulerUnity } from "../gameToonMaterial";
+import { STENCIL_FUNC, STENCIL_OP, toonGlobals, toonLightEulerUnity, unityWorldMirror } from "../gameToonMaterial";
 import * as P from "../shaders/pjskToonGame";
 
 /**
@@ -175,9 +175,10 @@ function flatDir(v: THREE.Vector3, sign: number): [number, number] {
 /** Unity's Quaternion.eulerAngles.y (Z, X, Y order, made positive) of a node's world rotation. */
 function unityEulerY(node: THREE.Object3D): number {
   node.getWorldQuaternion(_q);
-  // The reader's world is Unity's with z flipped, and glTF nodes are x-mirrored from Unity's, so
-  // Unity's rotation is S_z · R · S_x = (S_z R S_z) · Ry(180°).
-  _q.set(-_q.x, -_q.y, _q.z, _q.w).multiply(Y180);
+  // glTF nodes are x-mirrored from Unity's. The story reader's world is Unity's with z flipped, so Unity's
+  // rotation is S_z · R · S_x = (S_z R S_z) · Ry(180°); the live viewer's flips x, so it's S_x · R · S_x.
+  if (unityWorldMirror() === "x") _q.set(_q.x, -_q.y, -_q.z, _q.w);
+  else _q.set(-_q.x, -_q.y, _q.z, _q.w).multiply(Y180);
   _euler.setFromQuaternion(_q, "YXZ");
   return (THREE.MathUtils.radToDeg(_euler.y) + 360) % 360;
 }

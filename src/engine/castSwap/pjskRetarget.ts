@@ -113,16 +113,25 @@ export interface PjskRetarget {
   missing: string[];
 }
 
+/**
+ * The Hasu body bones' name prefix: `KahDeA_` on the story costumes, `MegTwA_` and the like on the live
+ * ones (export_live_costume.py): the `<prefix>Hips` bone with a `<prefix>Spine_01` child.
+ */
+export function hasuBodyPrefix(source: THREE.Object3D): string | null {
+  let prefix: string | null = null;
+  source.traverse((n) => {
+    if (prefix || !(n as THREE.Bone).isBone || !n.name.endsWith("_Hips")) return;
+    const p = n.name.slice(0, -"Hips".length);
+    if (n.children.some((c) => c.name === `${p}Spine_01`)) prefix = p;
+  });
+  return prefix;
+}
+
 export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3D): PjskRetarget | null {
-  const hips = (() => {
-    let h: THREE.Object3D | null = null;
-    source.traverse((n) => {
-      if (!h && (n as THREE.Bone).isBone && /DeA_Hips$/.test(n.name)) h = n;
-    });
-    return h as THREE.Object3D | null;
-  })();
+  const prefix = hasuBodyPrefix(source);
+  if (!prefix) return null;
+  const hips = source.getObjectByName(`${prefix}Hips`);
   if (!hips) return null;
-  const prefix = hips.name.slice(0, -"Hips".length);
   const sourceByName = new Map<string, THREE.Object3D>();
   source.traverse((n) => {
     if (n.name.startsWith(prefix)) sourceByName.set(n.name.slice(prefix.length), n);
