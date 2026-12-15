@@ -60,8 +60,14 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   bone's size and turned by Q = postQ_pjsk · postQ_hasu⁻¹ (Unity's normalized humanoid hand frames;
   `RetargetBake.HandFrames` measures it per Hasu rig and stand-in with `HumanPoseHandler` in the
   zero human pose, using the rig's game Avatar from its body FBX bundle, found through the costume
-  prefab's deps -> `<model>/hands.json`, glTF axes). Away from the zero pose the two frames drift
-  apart by up to ~9° under random muscle poses (not explained yet). Falls back to the retarget's
+  prefab's deps -> `<model>/hands.json`, glTF axes). Comparing the two *hands* in body space over
+  random muscle poses differs by up to ~9°: `RetargetBake.HandDrift` (one muscle at a time) shows
+  every muscle turns its bone by the same angle on both Avatars (limits match), and the difference
+  comes from the torso (Chest bend/side/twist 4.7–6°, Spine/UpperChest 1–2.5°, shoulders ≤2.3°, arm
+  and hand muscles <1°): Unity derives each muscle's axes from the Avatar's own rest bone
+  directions, so the same chest bend turns about slightly different axes on the two torsos. That's
+  the bodies posing slightly differently, not the prop frame, which is the pose-independent postQ
+  relation measured at zero. Falls back to the retarget's
   rest correction C⁻¹ for an unmeasured rig. Checked on 103-ep2-part2's phones, 103-ep2-part1's mic
   and 103-ep1-part5's document.
 - In the reader, the stand-in is its own `MotionHost`: StageCanvas's `applyCharacterMotion` waits for

@@ -64,7 +64,9 @@ interface CatalogEntry {
   castCharacters?: { characterId?: number; nameEn: string; name: string }[];
 }
 interface PartState {
-  status: "uploaded" | "rendered" | "failed" | "skipped";
+  /** "replace": re-render and re-upload a part, then delete the video in `replaces` */
+  status: "uploaded" | "rendered" | "failed" | "skipped" | "replace";
+  replaces?: string;
   /** RENDER_VERSION of the MP4 a "rendered" part kept */
   renderVersion?: string;
   videoId?: string;
@@ -278,7 +280,12 @@ const order = [...catalog.slice(start), ...catalog.slice(0, start)];
 const todo = order.filter((e) => {
   if (only) return e.slug === only;
   const st = manifest.parts[e.slug];
-  return !st || (st.status === "failed" && (st.attempts ?? 0) < MAX_ATTEMPTS) || (st.status === "rendered" && !noUpload);
+  return (
+    !st ||
+    st.status === "replace" ||
+    (st.status === "failed" && (st.attempts ?? 0) < MAX_ATTEMPTS) ||
+    (st.status === "rendered" && !noUpload)
+  );
 });
 log(`${todo.length} parts to do; up to ${maxUploads} uploads this run${noUpload ? " (no upload)" : ""}${dryRun ? " (dry run)" : ""}`);
 
@@ -350,7 +357,7 @@ try {
       mp4 = join(RENDERS, `${e.slug}.mp4`);
       spawnSync("mv", [made, mp4]);
       for (const p of [`${tag}.h264`, `${tag}.wav`, `${tag}_subs`]) rmSync(p, { recursive: true, force: true });
-      manifest.parts[e.slug] = { status: "rendered", renderVersion: RENDER_VERSION, title, at: new Date().toISOString() };
+      manifest.parts[e.slug] = { status: "rendered", renderVersion: RENDER_VERSION, title, replaces: st.replaces, at: new Date().toISOString() };
       save();
       log(`${e.slug}: rendered ${mp4}`);
     }
@@ -369,12 +376,18 @@ try {
       if (res.quota) break;
       continue;
     }
+    const replaced = manifest.parts[e.slug]?.replaces ?? st.replaces;
     manifest.parts[e.slug] = { status: "uploaded", videoId: res.videoId, title, at: new Date().toISOString() };
     save();
     uploads++;
     log(`${e.slug}: uploaded https://youtu.be/${res.videoId}`);
     if (!keep) rmSync(mp4, { force: true });
     syncPlaylist();
+    // the new video is up and in the playlist: delete the one it replaces (removes it from the playlist too)
+    if (replaced && replaced !== res.videoId) {
+      const del = playlist(["delete-video", "--video", replaced]);
+      log(`${e.slug}: ${del === null ? "couldn't delete" : "deleted"} the old video ${replaced}`);
+    }
     // the site loads the same baked motions from the bucket (dev-key prefix pjsk/): copy what this
     // run's bake wrote (new or re-baked by a newer BAKE_VERSION), with the model's hands.json / bake.json
     for (const [id] of mapped) {

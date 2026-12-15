@@ -144,8 +144,9 @@ public static class RetargetBake
     // and at zero muscles every Avatar's normalized frames coincide, so posing a Hasu rig and a PJSK
     // model with HumanPoseHandler into the zero human pose gives Q = (PJSK hand)^-1 * (Hasu hand) =
     // postQ_pjsk * postQ_hasu^-1: a prop held at L in the Hasu hand sits at Q * L in the PJSK hand.
-    // Also measured over seeded random muscle poses (maxDevDeg, ~9 degrees: the frames drift apart away
-    // from zero; not yet explained, the zero pose is what's used). Writes <out>/hands.json
+    // Also measured over seeded random muscle poses (maxDevDeg, ~9 degrees): that compares the two hands
+    // in body space, which differ because Unity derives muscle axes from each Avatar's own rest bones
+    // (mostly the torso: see HandDrift), not the hand-local postQ relation, which is pose-independent. Writes <out>/hands.json
     // {"<rig>": {"<model>": {"LeftHand": [x,y,z,w], "RightHand": [..], "maxDevDeg": ..}}} (Unity axes).
     public static void HandFrames()
     {
@@ -222,6 +223,72 @@ public static class RetargetBake
         Directory.CreateDirectory(job.@out);
         File.WriteAllText(Path.Combine(job.@out, "hands.json"), sb.ToString());
         Debug.Log("[RetargetBake] hands done");
+    }
+
+    // Diagnostic for HandFrames' drift: one muscle at a time (+-1, the rest 0) on a Hasu rig and a PJSK
+    // model, how far Q moves from its zero-pose value, and how far the muscle turns its own bone on each
+    // Avatar (a different turn = different muscle limits or signs). Logs the muscles that move Q.
+    public static void HandDrift()
+    {
+        try { HandDriftInner(); }
+        catch (Exception e) { Debug.LogError("[RetargetBake] " + e); EditorApplication.Exit(1); }
+    }
+
+    static void HandDriftInner()
+    {
+        var job = JsonUtility.FromJson<Job>(File.ReadAllText(Environment.GetEnvironmentVariable("RB_JOB")));
+        AssetDatabase.Refresh();
+        var (go, anim, _, _) = BuildModel(job.models[0]);
+        var pjskH = new HumanPoseHandler(anim.avatar, go.transform);
+        foreach (var rig in job.rigs)
+        {
+            var ab = AssetBundle.LoadFromFile(rig.bundle);
+            var objs = ab.LoadAllAssets();
+            var avatar = objs.OfType<Avatar>().First(a => a.isHuman);
+            var hasu = UnityEngine.Object.Instantiate(objs.OfType<GameObject>().First(g => g.transform.parent == null));
+            if (!hasu.TryGetComponent<Animator>(out var hasuAnim)) hasuAnim = hasu.AddComponent<Animator>();
+            hasuAnim.avatar = avatar;
+            var hasuH = new HumanPoseHandler(avatar, hasu.transform);
+            Quaternion Pose(HumanPoseHandler h, GameObject root, Animator a, HumanBodyBones b, float[] m)
+            {
+                var pose = new HumanPose { bodyPosition = new Vector3(0, 1, 0), bodyRotation = Quaternion.identity, muscles = (float[])m.Clone() };
+                h.SetHumanPose(ref pose);
+                return Quaternion.Inverse(root.transform.rotation) * a.GetBoneTransform(b).rotation;
+            }
+            var zero = new float[HumanTrait.MuscleCount];
+            foreach (var hb in new[] { HumanBodyBones.LeftHand, HumanBodyBones.RightHand })
+            {
+                var q0 = Quaternion.Inverse(Pose(pjskH, go, anim, hb, zero)) * Pose(hasuH, hasu, hasuAnim, hb, zero);
+                for (int i = 0; i < HumanTrait.MuscleCount; i++)
+                {
+                    var bone = (HumanBodyBones)HumanTrait.BoneFromMuscle(i);
+                    float worstQ = 0, hasuTurn = 0, pjskTurn = 0;
+                    foreach (var v in new[] { -1f, 1f })
+                    {
+                        var m = new float[HumanTrait.MuscleCount];
+                        m[i] = v;
+                        var q = Quaternion.Inverse(Pose(pjskH, go, anim, hb, m)) * Pose(hasuH, hasu, hasuAnim, hb, m);
+                        worstQ = Mathf.Max(worstQ, Quaternion.Angle(q0, q));
+                        // the muscle's own bone, local turn from the zero pose
+                        var hz = hasuAnim.GetBoneTransform(bone); var pz = anim.GetBoneTransform(bone);
+                        if (hz == null || pz == null) continue;
+                        Pose(hasuH, hasu, hasuAnim, hb, zero); var hl0 = hz.localRotation;
+                        Pose(hasuH, hasu, hasuAnim, hb, m); var hl1 = hz.localRotation;
+                        Pose(pjskH, go, anim, hb, zero); var pl0 = pz.localRotation;
+                        Pose(pjskH, go, anim, hb, m); var pl1 = pz.localRotation;
+                        hasuTurn = Mathf.Max(hasuTurn, Quaternion.Angle(hl0, hl1));
+                        pjskTurn = Mathf.Max(pjskTurn, Quaternion.Angle(pl0, pl1));
+                    }
+                    if (worstQ > 0.5f)
+                        Debug.Log($"[RetargetBake] drift {rig.id} {hb}: muscle {i} {HumanTrait.MuscleName[i]} moves Q {worstQ:F2} deg; turns {bone} {hasuTurn:F1} deg on Hasu, {pjskTurn:F1} deg on PJSK");
+                }
+            }
+            hasuH.Dispose();
+            UnityEngine.Object.DestroyImmediate(hasu);
+            ab.Unload(true);
+        }
+        pjskH.Dispose();
+        Debug.Log("[RetargetBake] drift done");
     }
 
     static (GameObject, Animator, Transform[], Transform) BuildModel(Model model)
