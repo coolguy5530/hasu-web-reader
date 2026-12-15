@@ -77,6 +77,34 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_arc
 - Only the canvas is captured: the stream's cover stills and the subtitles are HTML over it, so a time
   where the archive shows a cover has the 3D view on the viewer's side.
 
+## The story reader next to the YouTube recordings
+
+`scripts/compare_story_youtube.py` does the same for the story reader: the official channel's 活動記録/ストーリー
+recordings (one playlist per year, 103期–105期) on the left, the reader on the right, at the same lines.
+
+```
+uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_youtube.py 105-ep4-part3 \
+    --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR] [--sync-only]
+```
+
+- One video per episode, every part back to back (some with that month's Fes×LIVE after it), found by its playlist
+  title (`105期 … 第4話`). 37 of the reader's 103–105 episodes have one; 103-ep9, 103-ep14 and 105-ep8 to 105-ep11
+  don't (105-ep11's only video is a watch party with no archive; 2026-12-15). Each video is downloaded once with yt-dlp
+  into the main checkout's `public/assets/archive/youtube/<videoId>/` (`audio.m4a` 65–120 MB, then `video.mp4` at
+  720p, 0.2–1.3 GB; about 2 MB/s from the session) and reused; the playlist listings are cached in `playlists/`.
+  Never upload them anywhere.
+- The audio places the part and each line: the part's voices (the local store's `story/voice/`, fetched once from the
+  signer when missing) at the scenario's turn times make a voice-only track, and its 10 ms loudness envelope is
+  cross-correlated with the video's, in 40 s chunks over the whole video (the offset most agree on places the part),
+  then ±20 s around each line. The game's pacing drifts from the reader's turn times (2.4 s over 105-ep4-part3's
+  12 minutes, 5 s within 104-ep2-part6), so each line gets its own offset, and one under correlation 0.5 is
+  interpolated from the lines around it. On nine parts across the three videos (2026-12-15) 67–100% of the chunks
+  agreed and most lines matched at 0.5–0.87.
+- `scripts/story_capture.mjs` takes the reader's frames: headless Chrome opens the line before, waits for the stage,
+  hides the HTML over the canvas (controls, subtitles), clicks Next and captures the canvas `--delay` s later; the
+  video frame is the line's video time plus the same delay. The game's text box stays in the video's frames.
+- The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.
+
 ## Phones
 
 - **iPhone**: the local Xcode simulators. `xcrun simctl list devices available` has the iPhone 18
