@@ -58,7 +58,9 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
     a character loads, when her first motion snaps her out of the rest pose, on a line jump, and when she
     comes back after being hidden or replaced by a cast-swap stand-in; it doesn't run meanwhile. Moves past the
     cloth's own `teleportDistance` / `teleportRotation` reset it too, as in MagicaCloth. About 1 ms per
-    character per frame on an M-series Mac.
+    character per frame on an M-series Mac. Seated motions (着座) are checked against the game's MagicaCloth running the
+    same motion in Unity (`ClothMotionOracleProbe`, "Costume cloth" in `docs/live-viewer.md`): the held seated skirt
+    lands within about 1 cm of Unity's and holds still, where it used to flutter and stay pinned to its skinned pose.
 - **Twist / bend / slide helper bones (`Inspix.SubBoneController` & `SubBoneReference`):**
   The non-humanoid helper bones (`*BendHalf`, `*Roll`, `*RollHalf`, `*Slide`, `*ElbowSub*`,
   `*UpLegSub*`, `*KneeSub*`) are driven procedurally at runtime from the primary limb bones using

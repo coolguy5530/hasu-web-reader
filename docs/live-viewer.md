@@ -1254,6 +1254,26 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   previous step pose; colliders are interpolated across the steps like the base pose, and their previous pose moves with
   each cloth's world-inertia shift, as MagicaCloth's ColliderManager does per team), so a kick lifts the skirt over
   the thigh as in the broadcast (撫子祭 30:59) instead of pushing particles that crossed the leg's axis out the back.
+- **The constraints aim at the step's basic pose, not the skinned pose** (MagicaCloth's `stepBasicPosition`,
+  SimulationManagerNormal's step basic posture job; `PbdParticleSystem.buildStepBasicPose`). Below an
+  `animationPoseRatio` of 0.99, each base line is rebuilt every step from its fixed root, with every moving particle at
+  its initial pose in its parent's frame (the rest shape, turned with the root), then blended towards the animated pose
+  by the ratio (0.3 on most skirts), line by line as MagicaCloth walks them. Tether and angle use it; the distance
+  constraint (its rest lengths blend by the same ratio) and the motion constraint (backstop, max distance) keep the
+  animated pose, as MagicaCloth passes them `basePosArray`. Without it a seated skirt was held to its skinned
+  pose, stretched along the thighs (the plain skirt's edges stretch about 50% there), and the game's hangs down at the
+  back: 4.5–7.1 cm RMS off Unity on three seated captures, 0.6–0.9 with it. Hair is unaffected (SP bones aren't animated,
+  so the two poses agree).
+- **The backstop pushes along the proxy's own normal** (where the cloth has one): the sum of each proxy vertex's triangle
+  normals, the triangles already turned to the convex side by MagicaCloth's `OptimizeTriangleDirection` (the exported
+  `tri` is that build; negated for our mirrored space), as `Proxy_CalcVertexNormalTangentFromTriangleJob` makes them for
+  a cloth without normal alignment (every skirt read so far has `normalAlignmentSetting.alignmentMode` 0; hair is 2).
+  The nearest render vertex's normal sat on a skirt's inner lining for most particles (Tsuzuri's `1002102201`: 142 of
+  180 facing in), and the backstop then pinned the skirt to the body instead of keeping it out of it.
+- **A mesh-cloth particle's turn comes from its orthonormalized skin matrix**: the blend of its bones' matrices is no
+  rotation where they disagree (a seated skirt between hips and thighs), and `setFromRotationMatrix` on it gave a turn
+  that depended on which way the character faced. Seated skirts fluttered 5–20 cm per 100 ms in the story reader (its
+  characters face about 180°), and not at all at the origin.
 - **Oracle**: `scripts/unity_cloth_export/ClothOracleProbe.cs` records the game's cloth in Unity under a scripted motion
   (rest, hip sway + head yaw + leg kick, hip turn, settle). MagicaCloth writes bones before its `OnPostSimulation` event
   and restores them at the next EarlyUpdate, so a LateUpdate reader sees the plain animated pose (the first oracle did,
@@ -1261,6 +1281,17 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   `AssetBundle.UnloadAllAssetBundles`. `scripts/cloth_check.ts oracle <costume> <capture> [--no-sim]` reports the RMS
   error per phase (`CLOTH_DIR` points it at unuploaded cloth JSONs). On the seven captured costumes (2026-12-14) bones are
   1.6–2.3 cm and MeshCloth skirt vertices 1.3–2.2 cm RMS off Unity, against 3.3–5.7 / 4.6–8.5 for the first port and
-  2.5–5 for no simulation at all. Not ported yet: the normal axis (backstop uses the skinned normal, or a radial one for
-  bones; under 0.1 cm here), wind, springs, local speed limits (unused by these costumes), and MagicaCloth's proxy-to-render
-  mapping (our kernel above).
+  2.5–5 for no simulation at all. Not ported yet: the normal axis for bone cloths and proxy-less cloths (the skinned
+  normal, or a radial one for bones), wind, springs, local speed limits (unused by these costumes), and MagicaCloth's
+  proxy-to-render mapping (our kernel above).
+- **Motion oracle**: `scripts/unity_cloth_export/ClothMotionOracleProbe.cs` plays one of the game's own motions on the
+  costume in Unity (Unity's Animator retargets it onto the costume's Avatar; manifest from `make_probe_manifest.py
+  <out.json> <outDir> <costume> <motion>`, costume group first) and records, per frame, the animated pose MagicaCloth
+  simulated from (every non-SP node, in `OnPreSimulation`), the SP bones, every 5th skirt vertex and the skirt's proxy
+  particles (MagicaCloth's base and simulated positions, in its own particle order: match them to ours by rest position).
+  `HASU_ORACLE_BREATHING=0.2` adds the story's additive breathing layer; `HASU_ORACLE_ABLATE=restore,limit,bend,collide,
+  backstop` switches constraints off on the skirt, for paired comparisons. `cloth_check.ts oracle` replays the recorded
+  pose (helper bones stay at rest there, a missing script in Unity, so both solvers see the same body). Seated captures
+  (2026-12-15, `mot_00_20911` / `20910`): skirt vertices 0.6–0.9 cm RMS off Unity in the held pose (Tsuzuri `1002102201`
+  0.66, Kaho `1001103101` 0.58, Hime `1002104301` 0.90); on the seven scripted captures above the skirts improved or
+  stayed (Kaho's 2.17 → 1.04 cm) and the bones didn't change.
