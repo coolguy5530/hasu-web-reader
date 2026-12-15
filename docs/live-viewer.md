@@ -390,11 +390,13 @@ streams too (below).
   foot/toes midpoint, `alpha = max(min(Σ _Scale / |Δuv|², clamp) - cutoff, 0) × darkness`, alpha-blended. The
   5.1.0 APK is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk` (`assets/bin/Data/data.unity3d`).
   `UpdateMaterial` passes `_Scale = scale / quadScale` (0.005), not the component's 0.015 (before 2026-12-15 the
-  viewer used 0.015: blobs 1.7× too wide). The colour is the timelines': each of the 48 timelines in the dump has
-  a `FootShadowColorTrack` (one clip over the whole timeline, all members) setting it to **black**, and its mixer
-  keeps the last colour after a clip ends, so the component's bluish (0.216, 0.216, 0.353) never shows in a live
-  (the viewer drew it until 2026-12-15: blue pools around the members on lit floors). The one
-  `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't played.
+  viewer used 0.015: blobs 1.7× too wide). The colour is the component's bluish (0.216, 0.216, 0.353) until a
+  timeline's `FootShadowColorTrack` sets it; the track's mixer keeps the last colour after a clip ends. All 48
+  timelines with a Root director in the dump (2026-12-15) have one: a single clip from 0 over the whole timeline,
+  **black**. No exporter reads the track; the viewer draws black from a live's first timeline on and the bluish
+  colour before it and in streams without timelines (With×MEETS). Until 2026-12-15 it drew the bluish colour
+  everywhere: blue pools around the members on lit floors (竜胆祭's Dream Believers). The one
+  `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't played (`docs/followups.md`).
 - **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
   object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
   full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name

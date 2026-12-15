@@ -12,10 +12,11 @@
  *   _MainColor = the colour, _Scale = shadowScale / quadScale (0.015 / 3, at 0x4FD94C8), _Cutoff 0.25,
  *   _Clamp 1.6, _Darkness 0.5;
  * - the colour: the component's (0.216, 0.216, 0.353) until a timeline's FootShadowColorTrack sets it
- *   (SetColor). Every timeline in the dump has one, a single clip over the whole timeline, black, in all 48
- *   (2026-12-15), and the track's mixer keeps the last colour once a clip ends (FootShadowColorMixerBehaviour.
- *   UpdateShadowColor, 0x50138AC: Σ weight × clip + (1 - Σ weight) × the previous colour). A live's
- *   timelines run from its start, so the shadow is black;
+ *   (SetColor), and the track's mixer keeps the last colour once a clip ends (FootShadowColorMixerBehaviour.
+ *   UpdateShadowColor, 0x50138AC: Σ weight × clip + (1 - Σ weight) × the previous colour). All 48 timelines
+ *   with a Root director in the dump have one: a single clip from 0 over the whole timeline, black
+ *   (2026-12-15; no exporter reads the track, so a non-black clip would go unseen). So: black from the live's
+ *   first timeline on, the component's colour before it and in streams without timelines (With×MEETS);
  * - the fragment program (GLES3): f = Σ _Scale / |uv - _UVs_i|², alpha = max(min(f, _Clamp) - _Cutoff, 0) ×
  *   _Darkness, rgb = _MainColor; Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, ZTest LEqual, queue
  *   Transparent+90.
@@ -28,7 +29,8 @@ import * as THREE from "three";
 
 const QUAD_SCALE = 3;
 const HEIGHT = 0.001;
-const SHADOW = { color: [0, 0, 0], scale: 0.015, cutoff: 0.25, clamp: 1.6, darkness: 0.5 };
+const SHADOW = { color: [0.21568628, 0.21568628, 0.35294119], scale: 0.015, cutoff: 0.25, clamp: 1.6, darkness: 0.5 };
+const TIMELINE_COLOR = [0, 0, 0]; // every FootShadowColorTrack clip in the dump
 
 const VERT = /* glsl */ `
 varying vec2 vXZ;
@@ -64,7 +66,7 @@ export class FootShadow {
     this.uniforms = {
       uPoints: { value: [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()] },
       uColor: { value: new THREE.Vector3(...SHADOW.color) },
-      uScale: { value: (SHADOW.scale / QUAD_SCALE) * QUAD_SCALE * QUAD_SCALE },
+      uScale: { value: SHADOW.scale * QUAD_SCALE }, // _Scale (scale / quadScale) × quadScale²: uv² to metres²
       uCutoff: { value: SHADOW.cutoff },
       uClamp: { value: SHADOW.clamp },
       uDarkness: { value: SHADOW.darkness },
@@ -92,6 +94,11 @@ export class FootShadow {
     h.set(0, 0);
     l.set((leftFoot.x + leftToes.x) / 2 - hips.x, (leftFoot.z + leftToes.z) / 2 - hips.z);
     r.set((rightFoot.x + rightToes.x) / 2 - hips.x, (rightFoot.z + rightToes.z) / 2 - hips.z);
+  }
+
+  /** The timelines' colour once one has started, else the component's own. */
+  setTimelineColor(on: boolean) {
+    this.uniforms.uColor.value.fromArray(on ? TIMELINE_COLOR : SHADOW.color);
   }
 
   dispose() {
