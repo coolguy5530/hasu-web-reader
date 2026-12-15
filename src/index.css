@@ -166,6 +166,15 @@ ruby > rt {
   inset: 0;
 }
 
+/* A portrait phone outside full screen: the stage is Cleista's 4:3 (App.tsx) and the picture keeps the
+   game's 16:9 at its top, leaving a band under it for the subtitles instead of covering the scene. */
+@media (max-width: 720px) and (orientation: portrait) {
+  .cleista-stage-picture:not(.is-fullscreen) {
+    bottom: auto;
+    height: round(100cqw * 9 / 16, 1px);
+  }
+}
+
 @container reader-stage (max-aspect-ratio: 1 / 1) {
   .cleista-stage-picture.is-fullscreen {
     bottom: auto;

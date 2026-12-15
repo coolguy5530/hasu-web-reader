@@ -875,6 +875,12 @@ export default function App() {
         setDiagnosticsOpen((o) => !o);
         return;
       }
+      if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        // not on key repeat, and not while "click to start" is up (this key's keyup starts playback)
+        if (!e.repeat && !awaitingStartRef.current) setMuted((m) => !m);
+        return;
+      }
       if (tag === "INPUT") return; // let focused range sliders & checkboxes handle Arrow/Space natively
       if (e.key === "ArrowRight" || e.key === " ") {
         e.preventDefault();
@@ -1044,18 +1050,29 @@ export default function App() {
       if (h > 320) return set({ scale: 1, noRuby: false, noJp: false });
       const room = h - 52; // the button row: 14 px from the top, 36 px tall, a little air
       const MIN = 0.85;
-      const scaleFor = (need: number) => (need <= room ? 1 : Math.floor((room / need) * 100) / 100);
-      const need = (cls: string[]) => {
+      // the text's height at a scale (the overlay's top padding is only its gradient, free to sit under the buttons)
+      const need = (cls: string[], scale: number) => {
         clone.classList.add(...cls);
-        const height = clone.offsetHeight;
+        clone.style.setProperty("--sub-scale", String(scale));
+        const height = clone.offsetHeight - parseFloat(getComputedStyle(clone).paddingTop);
+        clone.style.setProperty("--sub-scale", "1");
         clone.classList.remove(...cls);
         return height;
       };
+      // the largest scale (in hundredths, down to MIN) the line fits at, 0 if none: the text re-wraps as it
+      // shrinks, so its height isn't proportional to the scale and each guess is measured
+      const scaleFor = (cls: string[]) => {
+        let scale = 1;
+        for (let n = need(cls, scale); n > room && scale > MIN; n = need(cls, scale)) {
+          scale = Math.max(MIN, Math.min(scale - 0.01, Math.floor(((scale * room) / n) * 100) / 100));
+        }
+        return need(cls, scale) <= room ? scale : 0;
+      };
       for (const step of [[], ["subs-no-ruby"], ["subs-no-ruby", "subs-no-jp"]]) {
-        const scale = scaleFor(need(step));
+        const scale = scaleFor(step);
         const last = step.length === 2;
-        if (scale >= MIN || last) {
-          return set({ scale: Math.max(MIN, scale), noRuby: step.length > 0, noJp: last });
+        if (scale || last) {
+          return set({ scale: scale || MIN, noRuby: step.length > 0, noJp: last });
         }
       }
     };
@@ -1655,14 +1672,17 @@ export default function App() {
                   ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
-                  : `relative w-full aspect-video border border-slate-800/90 ${
+                  : // a portrait phone: Cleista's 4:3 stage, the 16:9 picture at its top and the subtitles in
+                    // the band under it (index.css .cleista-stage-picture)
+                    `relative w-full aspect-video [@media(max-width:720px)_and_(orientation:portrait)]:aspect-[4/3] border border-slate-800/90 ${
                       settings.removeRoundedCorners ? "rounded-none" : "rounded-2xl"
                     }`
               }`}
             >
-              {/* Full screen on an upright screen: the black bars round the letterboxed picture advance like
-                  the picture (in the scripted camera, as StageCanvas does), on a layer of their own behind it */}
-              {isFullscreen && settings.cameraMode === "adv" && (
+              {/* Wherever the picture is letterboxed (full screen on an upright screen, a portrait phone's
+                  4:3 stage) the black bars advance like the picture (in the scripted camera, as StageCanvas
+                  does), on a layer of their own behind it; elsewhere the picture covers it */}
+              {settings.cameraMode === "adv" && (
                 <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
               )}
               {/* Three.js 3D WebGL Stage: in full screen on an upright screen (a phone) the 16:9 picture between
@@ -1862,6 +1882,24 @@ export default function App() {
                     ) : (
                       <Play className="w-4 h-4 fill-current ml-0.5" />
                     )}
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label={muted ? "Unmute" : "Mute"}
+                    aria-pressed={muted}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMuted((m) => !m);
+                    }}
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                      muted
+                        ? "bg-rose-400 text-slate-950"
+                        : "bg-white/95 hover:bg-white text-slate-900"
+                    }`}
+                    title={muted ? "Unmute (M)" : "Mute (M)"}
+                  >
+                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
 
                   <button
