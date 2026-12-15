@@ -387,8 +387,16 @@ streams too (below).
   3, scale 0.015, cutoff 0.25, clamp 1.6, darkness 0.5, height 0.001) and the `Inspix/InGame/Character/
   MetaBallShadow` program are in the 5.1.0 APK's `resources.assets` (MonoBehaviour path id 109931, no type
   tree: dump.cs field order; the shader's GLES3 text, the APK being Android): metaballs at the hips and each
-  foot/toes midpoint, `alpha = max(min(Σ scale / |Δuv|², clamp) - cutoff, 0) × darkness`, alpha-blended. The
+  foot/toes midpoint, `alpha = max(min(Σ _Scale / |Δuv|², clamp) - cutoff, 0) × darkness`, alpha-blended. The
   5.1.0 APK is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk` (`assets/bin/Data/data.unity3d`).
+  `UpdateMaterial` passes `_Scale = scale / quadScale` (0.005), not the component's 0.015 (before 2026-12-15 the
+  viewer used 0.015: blobs 1.7× too wide). The colour is the component's bluish (0.216, 0.216, 0.353) until a
+  timeline's `FootShadowColorTrack` sets it; the track's mixer keeps the last colour after a clip ends. All 48
+  timelines with a Root director in the dump (2026-12-15) have one: a single clip from 0 over the whole timeline,
+  **black**. No exporter reads the track; the viewer draws black from a live's first timeline on and the bluish
+  colour before it and in streams without timelines (With×MEETS). Until 2026-12-15 it drew the bluish colour
+  everywhere: blue pools around the members on lit floors (竜胆祭's Dream Believers). The one
+  `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't played (`docs/followups.md`).
 - **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
   object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
   full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name

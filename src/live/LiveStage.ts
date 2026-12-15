@@ -2812,7 +2812,7 @@ export class LiveStage {
   }
 
   /** Her MetaballShadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
-  private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number]) {
+  private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number], t: number) {
     const bone = (name: string, out: THREE.Vector3) => {
       const n = rig.nodes[rig.solver.av.bones[name] ?? -1];
       if (!n) return false;
@@ -2825,6 +2825,8 @@ export class LiveStage {
     if (!bone("LeftToes", p[2])) p[2].copy(p[1]);
     if (!bone("RightToes", p[4])) p[4].copy(p[3]);
     m.shadow!.place(p[0], p[1], p[2], p[3], p[4], entry.root[1]);
+    const first = this.index.timelines?.[0]; // in start order (every index.json, 2026-12-15)
+    m.shadow!.setTimelineColor(first !== undefined && t >= first.start);
     m.shadow!.mesh.visible = true;
   }
 
@@ -3049,7 +3051,7 @@ export class LiveStage {
         if (rig.pjsk) rig.pjsk.model.visible = shown;
         this.placeItems(m, rig, t, shown);
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
-        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
+        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry, t);
       }
       this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;

@@ -42,7 +42,9 @@ Other sessions have these. Check before starting something that overlaps.
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures; the
   hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
-  walls); VLB clips blending where they overlap (157 pairs). Unported venue shaders are left out:
+  walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
+  `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
+  black every timeline in the dump has, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
 - **Performance**: the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
   batching the track-driven venue renderers, H, I and the rest of J).
