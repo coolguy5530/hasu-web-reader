@@ -26,6 +26,7 @@ import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
 import { StoryLookAt } from "../engine/storyLookAt";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
+import { solveContactIk } from "../engine/castSwap/contactIk";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
 import { AudioMixer } from "../engine/AudioMixer";
@@ -1039,8 +1040,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (char.name === speaker && lip.level > VOICE_AUDIBLE_LEVEL) char.emotion.voiceActive();
         char.emotion.update(dt);
         char.flush.update(dt);
-        char.swap?.update(dt);
+        char.swap?.pose();
       }
+      // stand-ins' hands back on what the cast's hands touch (theirs, each other's, the Hasu cast's), then the rest
+      const onStage = [...charactersRef.current.values()].filter((c) => c.rootGroup.visible && c.modelScene.parent === c.rootGroup);
+      solveContactIk(onStage.map((c) => ({ source: c.modelScene, swap: c.swap })));
+      for (const char of charactersRef.current.values()) char.swap?.finish(dt);
 
       if (!skipRenderRef.current) renderer.render(scene, camera);
     };

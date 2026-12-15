@@ -65,6 +65,34 @@ function chain(solver: HumanoidSolver, side: (typeof SIDES)[number]) {
   return upper === undefined || lower === undefined || hand === undefined ? null : { upper, lower, hand };
 }
 
+/**
+ * The arm part of the solve, on world positions A (upper arm), B (lower arm), C (hand) and world rotations: the elbow
+ * bends in the arm's plane (about `hinge` when the arm is straight) to the goal's distance with Unity's soft reach,
+ * then the upper arm swings the hand onto the goal. Returns the upper and lower arm's new world rotations. Also used
+ * by the story reader's cast swap (src/engine/castSwap/contactIk.ts), in glTF space: it's plain vector algebra.
+ */
+export function solveArm(
+  A: Vec3, B: Vec3, C: Vec3, upperR: Quat, lowerR: Quat, hinge: Vec3, target: Vec3, stretch: number
+): { upper: Quat; lower: Quat } {
+  const l1 = len(sub(B, A)), l2 = len(sub(C, B));
+  const L = l1 + l2;
+  const x = len(sub(target, A)) / L;
+  const reach = x <= 1 - stretch ? x : x >= 1 + stretch ? 1 : x - (x - (1 - stretch)) ** 2 / (4 * stretch);
+  const d = Math.min(Math.max(reach * L, Math.abs(l1 - l2) + 1e-6), L - 1e-6);
+  // the elbow's bend, in the plane the arm is bent in
+  const ba = sub(A, B), bc = sub(C, B);
+  let n = cross(ba, bc);
+  if (len(n) < 1e-9) n = hinge;
+  n = scale(n, 1 / len(n));
+  const cur = Math.acos(Math.min(1, Math.max(-1, dot(ba, bc) / (len(ba) * len(bc) || 1))));
+  const want = Math.acos(Math.min(1, Math.max(-1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2))));
+  const bend = axisAngle(n, want - cur);
+  const C1 = add(B, qrot(bend, bc));
+  // the upper arm swings the hand onto the goal
+  const swing = fromTo(sub(C1, A), sub(target, A));
+  return { upper: qmul(swing, upperR), lower: qmul(swing, qmul(bend, lowerR)) };
+}
+
 /** The performer's hand goals for a pose solved at body position rootT, body rotation rootQ. */
 export function handGoals(solver: HumanoidSolver, pose: Pose, rootT: Vec3, rootQ: Quat): (HandGoal | null)[] {
   const { gt, gr } = solver.globalTransforms(pose);
@@ -86,30 +114,11 @@ export function solveHandIk(solver: HumanoidSolver, pose: Pose, rootT: Vec3, roo
     const c = chain(solver, side);
     if (!goal || !c) return;
     const target = add(rootT, qrot(rootQ, scale(goal.rel, av.scale)));
-    const A = gt[c.upper], B = gt[c.lower], C = gt[c.hand];
-    const l1 = len(sub(B, A)), l2 = len(sub(C, B));
-    const L = l1 + l2;
-    const stretch = av.armStretch ?? 0.05;
-    const x = len(sub(target, A)) / L;
-    const reach = x <= 1 - stretch ? x : x >= 1 + stretch ? 1 : x - (x - (1 - stretch)) ** 2 / (4 * stretch);
-    const d = Math.min(Math.max(reach * L, Math.abs(l1 - l2) + 1e-6), L - 1e-6);
-    // the elbow's bend, in the plane the arm is bent in
-    const ba = sub(A, B), bc = sub(C, B);
-    let n = cross(ba, bc);
-    if (len(n) < 1e-9) {
-      // straight arm: bend about the lower arm's own hinge (its normalized z axis)
-      n = qrot(qmul(gr[c.lower], post(solver, c.lower)), [0, 0, 1]);
-    }
-    n = scale(n, 1 / len(n));
-    const cur = Math.acos(Math.min(1, Math.max(-1, dot(ba, bc) / (len(ba) * len(bc) || 1))));
-    const want = Math.acos(Math.min(1, Math.max(-1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2))));
-    const bend = axisAngle(n, want - cur);
-    const lowerR = qmul(bend, gr[c.lower]);
-    const C1 = add(B, qrot(bend, bc));
-    // the upper arm swings the hand onto the goal
-    const swing = fromTo(sub(C1, A), sub(target, A));
-    const upperR = qmul(swing, gr[c.upper]);
-    const lowerR2 = qmul(swing, lowerR);
+    // straight arm: bend about the lower arm's own hinge (its normalized z axis)
+    const hinge = qrot(qmul(gr[c.lower], post(solver, c.lower)), [0, 0, 1]);
+    const { upper: upperR, lower: lowerR2 } = solveArm(
+      gt[c.upper], gt[c.lower], gt[c.hand], gr[c.upper], gr[c.lower], hinge, target, av.armStretch ?? 0.05
+    );
     // the hand takes the goal's rotation (normalized frame -> bone: × conj(postQ))
     const handR = qmul(qmul(rootQ, goal.rot), qconj(post(solver, c.hand)));
     const parentR = gr[av.nodes[c.upper].parent];
