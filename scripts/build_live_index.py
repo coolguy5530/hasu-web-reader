@@ -67,8 +67,6 @@ THUMBS_DEFAULT = DATA / ".inspect-tmp" / "feslive-thumbs" / "dl" / "llll-assets-
 WM_THUMBS_DEFAULT = DATA / ".inspect-tmp" / "withmeets-thumbs" / "dl" / "llll-assets-with_meets.7z"
 LOCAL_LIVE = ROOT / "public" / "assets" / "live"
 BUCKET = "gs://hasu-archive-assets"
-# archive/ stayed in the old project's bucket when the served folders moved to hasu-archive (2026-12-15)
-ARCHIVE_BUCKET = "gs://hasu-web-reader-assets"
 OUT_JSON = ROOT / "public" / "data" / "live_index.json"
 THUMB_REL = "live/thumbnails"
 THUMB_DIR = ROOT / "public" / "assets" / THUMB_REL
@@ -163,14 +161,14 @@ def gcloud_ls(url: str) -> list[str] | None:
 
 
 def bucket_videos() -> set[str] | None:
-    """archive/hls/<key>/ folders in ARCHIVE_BUCKET that hold a video rendition (a mux-v-*.m3u8 variant
+    """archive/hls/<key>/ folders in the bucket that hold a video rendition (a mux-v-*.m3u8 variant
     playlist, so a half-uploaded folder with only the audio or index doesn't count). Every Fes×LIVE
     folder is flat like this (the nested <uuid>/<timestamp>/ layout is only used by other streams).
     None when the bucket can't be listed."""
-    if gcloud_ls(f"{ARCHIVE_BUCKET}/archive/hls/") is None:
+    if gcloud_ls(f"{BUCKET}/archive/hls/") is None:
         return None
     # the folder lists, so a failed wildcard means no video renditions at all, not "unknown"
-    urls = gcloud_ls(f"{ARCHIVE_BUCKET}/archive/hls/*/mux-v-*.m3u8") or []
+    urls = gcloud_ls(f"{BUCKET}/archive/hls/*/mux-v-*.m3u8") or []
     return {m[1] for u in urls if (m := re.search(r"/archive/hls/([^/]+)/", u))}
 
 
@@ -284,7 +282,7 @@ def main() -> None:
     videos = None if args.local else bucket_videos()
     kept_videos = previous_videos() if videos is None else {}
     if videos is None and not args.local:
-        print(f"warning: can't list {ARCHIVE_BUCKET}/archive/hls/; keeping the previous `video` values "
+        print(f"warning: can't list {BUCKET}/archive/hls/; keeping the previous `video` values "
               f"({len(kept_videos)} archives)", file=sys.stderr)
     if read_thumb is None:
         print(f"warning: {args.thumbs} / {args.wm_thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)

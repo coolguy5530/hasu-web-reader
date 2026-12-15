@@ -42,7 +42,7 @@ downloads JMdict into `data_cache/jmdict/` (~165 MB, git-ignored).
 | `public/assets/` | cached game assets | `npm run cache-assets -- <scriptId>` |
 | `data_cache/jmdict/` | dictionary download | `npm run build-scenarios` |
 | `data-inspect/`, `.inspect-tmp/` | raw game asset dumps, scratch space | local only |
-| `data-inspect/story_main_txt/` | the game's story scripts | unzip `gs://hasu-web-reader-assets/dump/story_main_txt.zip` there (`dump/` stayed in the old project's bucket) |
+| `data-inspect/story_main_txt/` | the game's story scripts | unzip `gs://hasu-archive-assets/dump/story_main_txt.zip` there |
 
 ## Hosting & deployment
 

@@ -4,7 +4,7 @@
 The archive list's cell shows the server's `thumbnail_image_url` (`LiveArchiveItem.UpdateVisual`; see
 build_live_index.py), a 16:9 key-art card with the stream's date drawn in its lower left. Two of the
 With×MEETS ones aren't in MEGA's `llll-assets-with_meets.7z` and the asset server no longer serves them
-(docs/missing-archive-data.md, "No thumbnail"). Their archive videos are in the old project's bucket (archive/hls/), so this takes one
+(docs/missing-archive-data.md, "No thumbnail"). Their archive videos are in the bucket (archive/hls/), so this takes one
 frame of the video (the fixed camera's 3D view, picked by eye from a contact sheet: members facing the
 camera, no cover image on screen), scales it to 960×540 and draws the JST date where the official cards
 have it. It's written under the official thumbnail's name, `live/thumbnails/<stem>.webp`, so

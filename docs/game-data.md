@@ -8,7 +8,7 @@ never commit it. The bucket that stores and serves our exports is in `docs/asset
 
 | Layer | What it is |
 | --- | --- |
-| Raw game data (`data-inspect/`) | Dumps of the game's asset server `assets.link-like-lovelive.app`: `llll-assets-ios.7z` (Unity asset bundles) and `llll-assets-raw.7z` (audio/text/video); the other dumps (`android`, `feslive`, `with_meets`, …) are in the old project's bucket, `gs://hasu-web-reader-assets/dump/` (`docs/asset-server.md`). `ios-full/ios/` is fully extracted (49,007 bundles, hashed names like `ios/tq/tq374hp…`). |
+| Raw game data (`data-inspect/`) | Dumps of the game's asset server `assets.link-like-lovelive.app`: `llll-assets-ios.7z` (Unity asset bundles) and `llll-assets-raw.7z` (audio/text/video); the other dumps (`android`, `feslive`, `with_meets`, …) are in the bucket's `dump/` (`gs://hasu-archive-assets/dump/`). `ios-full/ios/` is fully extracted (49,007 bundles, hashed names like `ios/tq/tq374hp…`). |
 | Bundle index (`.inspect-tmp/ios_index.jsonl`) | One JSON line per bundle: `file`, `cabs`, `deps`, `containers` (asset ids such as `mot_00_01060`), `types` (Unity object counts). Grep it to find which bundle holds an asset. |
 | hamproductions' asset index | `data_cache/model_viewer_context.json` (asset id → `glbPath`, `textureDir`, `textures`, `textureMap`, `extraGlbs`, `metadata.characterName`). Only the 10 early props still in their files use it now (see `docs/story-reader.md`, "Known gaps"); every costume and motion is our own export. Never fetch from their `llll-card` bucket. |
 | Our store | `public/assets/` ⇄ `gs://hasu-archive-assets` (same layout; `docs/asset-server.md`). `scripts/update_store_manifest.sh` lists the bucket's voice clips, icons, motions and props into `data_cache/asset_store_manifest.txt` (committed), which the scenario build checks instead of the local cache; re-run it after uploading. |
@@ -47,7 +47,7 @@ Clips and Avatars are self-contained; meshes and materials reference other bundl
 
 **Story scripts.** The game loads a part as the raw file `story_main_{0:D8}.txt`. The full scripts
 (all 398 parts, every stage command) come from `story_main_txt.zip`, sent to the user directly;
-unzip it to `data-inspect/story_main_txt/`. A copy is in the old project's bucket (`gs://hasu-web-reader-assets/dump/story_main_txt.zip`).
+unzip it to `data-inspect/story_main_txt/`. A copy is in the bucket (`gs://hasu-archive-assets/dump/story_main_txt.zip`).
 `scripts/build_scenarios.py`, `export_motions.py`, `export_voices.py`, `export_item_sockets.py` and
 `cache_episode_assets.py` read them from `data-inspect/story_main_txt/`. In `llll-assets-raw.7z`
 they are among the encrypted raw files (below).

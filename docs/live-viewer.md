@@ -15,7 +15,7 @@ screenings aren't). Members' motion was live mocap, so choreography exists only 
 recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no humanoid clips.
 - **Motion.** ALST (2025-05-29 on) and the older Monobit MRS (`.iarc` index + `.ias` segments, 2023-10
   to 2025-05, mostly community captures credited to `yyflll` / `case`); `assets.chocoie.com/archive`
-  (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the old project's bucket (`gs://hasu-web-reader-assets`) has
+  (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the bucket has
   the five ALST concerts: Bloom Garden Party (from the MEGA copy) and 撫子祭, A Day in Summer Light,
   竜胆祭 and The Buds after Snowmelt (mirrored from chocoie with `.inspect-tmp/tools/fetch_alst.py`,
   every playlist segment checked). 20 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pull the CRI ADX2 sound banks out of the raw-asset dump without unpacking all of it.
 
-`llll-assets-raw.7z` (gs://hasu-web-reader-assets/dump/) is ~20 GB of hashed file names
+`llll-assets-raw.7z` (gs://hasu-archive-assets/dump/) is ~20 GB of hashed file names
 (`raw/xx/<26 base32 chars>`; the real names live in the game's encrypted on-device catalog).
 The banks identify themselves by their first bytes: ACB cue sheets start with "@UTF" and
 stream banks with "AFS2". This streams the archive and writes only those files to <outdir>,

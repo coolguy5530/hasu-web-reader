@@ -91,14 +91,13 @@ Other sessions have these. Check before starting something that overlaps.
   before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **The old project after the move (ask)**: the site moved to project `hasu-archive` on 2026-12-15
-  (`docs/asset-server.md`). Still in `future-name-201021`: `archive/` and `dump/` (557 GB, not moved:
-  move, keep or drop), the old signer (keep it until its traffic is about zero, then delete), the old admin site,
-  the budget alert (scoped to the old project; `hasu-archive` has none yet), and the `hasu-archive-mover`
-  binding.
-- **Leftovers of the removed clip sharing (ask)**, old project only: the signer's `share-test` tag still
-  points at an old revision that serves the share routes, and the share alert policies and the
-  `hasu_share_events` metric still exist (seen 2026-12-15).
+- **Retire the old project's hasu stack**: the site moved to project `hasu-archive` on 2026-12-15 and every
+  folder was copied (`docs/asset-server.md`). The share leftovers and `hasu-archive-mover` were deleted that day.
+  Still in `future-name-201021`: the old signer and admin (delete once the old signer's traffic is about zero;
+  10k requests per 30 min right after the switch, from pages cached before it), then 7 days later
+  (signed URLs stay valid that long) the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
+  `hasu-admin` service accounts, their two secrets, `hasu_live_opens`, the signer-5xx alert, the dashboard and the
+  old "Hasu Admin" OAuth client (console only). Leave the old project's budget and its non-hasu services alone.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
