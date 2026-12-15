@@ -87,12 +87,13 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
     --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR] [--sync-only]
 ```
 
-- One video per episode, every part back to back (some with that month's Fes×LIVE after it), found by its playlist
-  title (`105期 … 第4話`). 37 of the reader's 103–105 episodes have one; 103-ep9, 103-ep14 and 105-ep8 to 105-ep11
-  don't (105-ep11's only video is a watch party with no archive; 2026-12-15). Each video is downloaded once with yt-dlp
-  into the main checkout's `public/assets/archive/youtube/<videoId>/` (`audio.m4a` 65–120 MB, then `video.mp4` at
-  720p, 0.2–1.3 GB; about 2 MB/s from the session) and reused; the playlist listings are cached in `playlists/`.
-  Never upload them anywhere.
+- One video per episode, every part back to back (some with that month's Fes×LIVE after it, 103期's 第14話 with 第15話),
+  found by `第<n>話` in its year's playlist titles; when there are several, the longest that holds the part (at least
+  half the part's 40 s chunks agree on one offset). 38 of the reader's 103–105 episodes have one; 103-ep9 and
+  105-ep8 to 105-ep11 don't, and 105-ep7 has only its interlude (幕間) upload: the full episodes went up as watch
+  parties with no archive (2026-12-15). Each video is downloaded once with yt-dlp into the main checkout's
+  `public/assets/archive/youtube/<videoId>/` (`audio.m4a` 65–170 MB, then `video.mp4` at 720p, 0.2–1.3 GB; about
+  2 MB/s from the session) and reused; the playlist listings are cached in `playlists/`. Never upload them anywhere.
 - The audio places the part and each line: the part's voices (the local store's `story/voice/`, fetched once from the
   signer when missing) at the scenario's turn times make a voice-only track, and its 10 ms loudness envelope is
   cross-correlated with the video's, in 40 s chunks over the whole video (the offset most agree on places the part),
@@ -100,9 +101,11 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   12 minutes, 5 s within 104-ep2-part6), so each line gets its own offset, and one under correlation 0.5 is
   interpolated from the lines around it. On nine parts across the three videos (2026-12-15) 67–100% of the chunks
   agreed and most lines matched at 0.5–0.87.
-- `scripts/story_capture.mjs` takes the reader's frames: headless Chrome opens the line before, waits for the stage,
-  hides the HTML over the canvas (controls, subtitles), clicks Next and captures the canvas `--delay` s later; the
-  video frame is the line's video time plus the same delay. The game's text box stays in the video's frames.
+- `scripts/story_capture.mjs` takes the reader's frames: headless Chrome opens the line before, waits for its stage
+  (the Next button's `aria-busy`), clicks Next, waits for the new line's stage, then the line's pre-event waits (its
+  voice comes after them: a part's first line plays 11 s of fades and camera moves) plus `--delay`, hides the HTML over
+  the canvas (controls, subtitles; not the fade layer) and captures the canvas. The video frame is the line's video
+  time plus the same delay. The game's text box stays in the video's frames.
 - The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.
 
 ## Phones

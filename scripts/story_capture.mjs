@@ -4,11 +4,12 @@
 //   node scripts/story_capture.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep4-part3" \
 //     --lines 3,20 --delay 1.5 --out /tmp/frames [--width 1600 --height 1000]
 // Headless Chrome through Playwright (--no-sandbox: the Claude session's sandbox stops Chrome's own; the GPU
-// through ANGLE/Metal; the session's HTTPS_PROXY). For each line it opens the line before, waits until the stage is
-// in and steady, hides the page's controls and subtitles over the canvas, clicks Next (reading in order, as the
-// game plays: motions and transitions start on the line), waits --delay s and writes <out>/L<line>.png from the
-// canvas. Line 1 is opened directly and taken --delay s after the stage is ready. One browser context for all
-// lines, so assets download once.
+// through ANGLE/Metal; the session's HTTPS_PROXY). For each line it opens the line before, waits for its stage (the
+// Next button's aria-busy, App's stageReady) and 2 s more, clicks Next (reading in order, as the game plays: motions
+// and transitions start on the line), waits for the new line's stage, then --delay s, hides the page's controls and
+// subtitles over the canvas and writes <out>/L<line>.png from the canvas. Line 1 is opened directly and taken --delay
+// s after its stage is ready. --delays gives each line its own (compare_story_youtube.py adds the line's pre-event
+// waits: a part's first line plays 11 s of fades and camera moves before its voice). One browser context for all lines, so assets download once.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -24,11 +25,14 @@ for (let i = 0; i < argv.length; i += 2) {
 }
 const lines = (args.lines ?? "").split(",").filter(Boolean).map(Number);
 const delayMs = Number(args.delay ?? 1.5) * 1000;
+// per line (same order as --lines), seconds after the line's stage is in: the caller adds the line's pre-event waits
+const delaysMs = args.delays ? args.delays.split(",").map((d) => Number(d) * 1000) : lines.map(() => delayMs);
 const out = args.out ?? "/tmp/story-frames";
 const width = Number(args.width ?? 1600);
 const height = Number(args.height ?? 1000);
-if (!args.url || !lines.length || lines.some((n) => !Number.isInteger(n) || n < 1)) {
-  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s] [--out dir] [--width 1600 --height 1000]");
+if (!args.url || !lines.length || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
+    || delaysMs.some((d) => !Number.isFinite(d) || d < 0)) {
+  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000]");
   process.exit(1);
 }
 mkdirSync(out, { recursive: true });
@@ -45,22 +49,21 @@ const browser = await chromium.launch({
 const context = await browser.newContext({ viewport: { width, height } });
 let failed = false;
 
-/** the stage's canvas drawn, no loading indicator over it, the same for 2 s in a row (90 s at most) */
+const next = (page) => page.getByRole("button", { name: "Next line" }).first();
+
+/** the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most) */
 async function waitForStage(page) {
-  let steady = 0;
-  for (let i = 0; i < 180 && steady < 4; i++) {
-    await page.waitForTimeout(500);
-    const ready = await page.evaluate(() => {
-      const canvas = document.querySelector("canvas");
-      const stage = canvas?.closest("section,div")?.parentElement;
-      return Boolean(canvas && canvas.width > 0) && !/Loading|読み込み/.test(stage?.innerText ?? "");
-    });
-    steady = ready ? steady + 1 : 0;
+  for (let i = 0; i < 1800; i++) {
+    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") return true;
+    await page.waitForTimeout(50);
   }
-  return steady >= 4;
+  return false;
 }
 
-/** hide every element drawn over the canvas (controls, subtitles, the speaker card), not the canvas's own parents */
+/**
+ * Hide what's drawn over the canvas (controls, subtitles, the speaker card, the loading pill), not the canvas's own
+ * parents; the story's fade layer and the episode's black cover (#stageFullcolor) stay, so fades show as in the game.
+ */
 function hideOverlays() {
   const canvas = document.querySelector("canvas");
   const r = canvas.getBoundingClientRect();
@@ -69,18 +72,26 @@ function hideOverlays() {
     const b = el.getBoundingClientRect();
     if (b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom) el.style.visibility = "hidden";
   }
+  const keep = [document.getElementById("stageFullcolor"), canvas.parentElement?.parentElement?.querySelector(":scope > .fixed.inset-0[aria-hidden='true']")];
+  for (const el of keep) if (el) el.style.visibility = "visible";
 }
 
-for (const line of lines) {
+for (const [i, line] of lines.entries()) {
   const page = await context.newPage();
   try {
     const sep = args.url.includes("?") ? "&" : "?";
     await page.goto(`${args.url}${sep}line=${Math.max(1, line - 1)}`);
-    if (!(await waitForStage(page))) console.warn(`line ${line}: the stage didn't settle in 90 s; capturing anyway`);
-    await page.waitForTimeout(1000);
-    if (line > 1) await page.getByRole("button", { name: "Next line" }).click();
-    await page.evaluate(hideOverlays);
-    await page.waitForTimeout(delayMs);
+    if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
+    if (line > 1) {
+      // the line before settled (its motion, cloth and look-at), then Next: the delay runs from the new line's
+      // stage being in (App holds the line's voice, motion and timers until then), not from the click
+      await page.waitForTimeout(2000);
+      await next(page).click();
+      await page.waitForTimeout(100);
+      if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
+    }
+    await page.waitForTimeout(delaysMs[i]);
+    await page.evaluate(hideOverlays); // just before the capture: the new line mounts its own subtitles and pills
     await page.locator("canvas").first().screenshot({ path: join(out, `L${line}.png`) });
     console.log(`line ${line} ok`);
   } catch (e) {

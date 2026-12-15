@@ -13,7 +13,8 @@ around each requested line, searched ±SEARCH s around that (the game's pacing d
 line prints its offset and correlation; below MIN_CORRELATION it's interpolated from the confident lines around it.
 
 For each line the reader (scripts/story_capture.mjs: headless Chrome, the line before then Next, the canvas only) is
-captured --delay s after the line starts, and the video frame at the line's video time + the same delay. Written to
+captured --delay s after the line's voice starts (its stage in, plus its pre-event waits), and the video frame at the
+line's video time + the same delay. Written to
 <out>/grid.png (video left, reader right) with each pair as L<line>_video.png / L<line>_reader.png.
 
 Usage (sandbox off: yt-dlp and Chrome):
@@ -53,6 +54,7 @@ SEARCH = 6.0  # s either side of the nearest chunk's offset that a line's match 
 CHUNK = 40.0  # s per piece of the part's voice track when placing the part
 AGREE = 3.0  # s: chunks whose offsets lie this close agree
 MIN_CORRELATION = 0.5
+MIN_AGREEMENT = 0.5  # share of the part's chunks that must agree: below it the part isn't in this video
 CELL_W = 640
 
 
@@ -86,16 +88,16 @@ def episode_of(slug: str) -> tuple[str, int, dict]:
     sys.exit(f"{slug}: not a numbered 103-105 episode in story_index.json")
 
 
-def video_for(year: str, episode: int) -> dict:
-    """The episode's video: the playlist entry titled `<year>期 … 第<n>話`, not the YouTube-only ending or a watch party."""
+def videos_for(year: str, episode: int) -> list[dict]:
+    """The playlist entries titled with the episode (`第<n>話`, the year anywhere: 103期's 第14話 video names the year
+    after it), longest first; not the YouTube-only ending or a watch party with no archive."""
     if year not in PLAYLISTS:
         sys.exit(f"no YouTube playlist for {year}期")
     found = [e for e in playlist(year)
-             if re.search(rf"{year}期.*?第{episode}話", e.get("title") or "")
-             and not re.search(r"エンディング|同時視聴会", e["title"])]
+             if re.search(rf"第{episode}話", e.get("title") or "") and not re.search(r"エンディング|アーカイブなし", e["title"])]
     if not found:
         sys.exit(f"{year}期 第{episode}話: no video in playlist {PLAYLISTS[year]}")
-    return max(found, key=lambda e: e.get("duration") or 0)
+    return sorted(found, key=lambda e: -(e.get("duration") or 0))
 
 
 def download(video_id: str, what: str) -> Path:
@@ -219,8 +221,8 @@ def best_lag(video: np.ndarray, ref: np.ndarray, lo: int, hi: int) -> tuple[int,
 def align(scenario: dict, audio: Path, lines: list[int]) -> tuple[float, float, dict[int, tuple[float, float]]]:
     """(part offset, share of chunks agreeing, {line: (offset, correlation)}): video time = reader time + offset.
 
-    The part's voice track in CHUNK s pieces, each searched over the whole video: the offset most chunks agree on
-    (within AGREE s) places the part. A whole-part match smears: the game's pacing drifts from the reader's turn
+    The part's voice track in CHUNK s pieces, each searched over the whole video: the offset with the most support
+    (the summed correlation of the chunks within AGREE s of it) places the part. A whole-part match smears: the game's pacing drifts from the reader's turn
     times (2.4 s over 105-ep4-part3's 12 minutes). Each line is then matched ±WINDOW s around it, searched ±SEARCH s
     around the agreeing chunks' offset nearest it; one under MIN_CORRELATION takes its confident neighbours' offsets,
     interpolated (within a part the drift reaches 5 s: 104-ep2-part6 +3239.2 s at line 2, +3244.5 s at line 30).
@@ -235,9 +237,11 @@ def align(scenario: dict, audio: Path, lines: list[int]) -> tuple[float, float, 
             found.append(((a + chunk / 2) * STEP, (k - a) * STEP, c))
     if not found:
         sys.exit("no voice to match in this part")
-    votes = [sum(1 for _, o2, _ in found if abs(o2 - o) < AGREE) for _, o, _ in found]
-    part = float(np.median([o for (_, o, _), v in zip(found, votes) if v == max(votes)]))
-    agreeing = [(t, o) for t, o, _ in found if abs(o - part) < AGREE] or [(0.0, part)]
+    # each chunk's support: the summed correlation of the chunks within AGREE s of it; the part goes where it's highest
+    support = [sum(c2 for _, o2, c2 in found if abs(o2 - o) < AGREE) for _, o, _ in found]
+    best = found[int(np.argmax(support))][1]
+    agreeing = [(t, o) for t, o, _ in found if abs(o - best) < AGREE]
+    part = float(np.median([o for _, o in agreeing]))
     # every line, so a requested line that matches poorly takes its confident neighbours' offsets (interpolated)
     turns = {t["lineNumber"]: float(t["timestampSec"]) for t in scenario["turns"]}
     matched = {}
@@ -252,8 +256,8 @@ def align(scenario: dict, audio: Path, lines: list[int]) -> tuple[float, float, 
     out = {}
     for line in lines:
         o, c = matched[line]
-        if c < MIN_CORRELATION and sure:
-            o = float(np.interp(turns[line], [t for t, _ in sure], [x for _, x in sure]))
+        if c < MIN_CORRELATION:
+            o = float(np.interp(turns[line], [t for t, _ in sure], [x for _, x in sure])) if sure else part
         out[line] = (o, c)
     return part, len(agreeing) / len(found), out
 
@@ -288,22 +292,28 @@ def main() -> None:
     lines = [int(x) for x in a.lines.split(",") if x]
 
     year, episode, series = episode_of(a.slug)
-    entry = video_for(year, episode)
-    print(f"{a.slug}: {entry['title']} (https://www.youtube.com/watch?v={entry['id']})")
     scenario = json.loads((ROOT / "public" / "data" / "scenarios" / f"{a.slug}.json").read_text())
     known = {t["lineNumber"] for t in scenario["turns"]}
     if bad := [n for n in lines if n not in known]:
         sys.exit(f"{a.slug} has no line {bad}")
 
-    part, part_c, offsets = align(scenario, download(entry["id"], "audio.m4a"), lines)
-    print(f"audio: video = reader {part:+.2f} s for the part ({part_c:.0%} of its {CHUNK:g} s chunks agree)")
+    # the episode's videos, longest first, until one holds the part (105期 第7話's interlude-only upload doesn't)
+    for entry in videos_for(year, episode):
+        print(f"{a.slug}: {entry['title']} (https://www.youtube.com/watch?v={entry['id']})")
+        part, share, offsets = align(scenario, download(entry["id"], "audio.m4a"), lines)
+        print(f"audio: video = reader {part:+.2f} s for the part ({share:.0%} of its {CHUNK:g} s chunks agree)")
+        if share >= MIN_AGREEMENT:
+            break
+        print(f"  under {MIN_AGREEMENT:.0%}: the part isn't in this video")
+    else:
+        sys.exit(f"{a.slug}: in none of the episode's videos")
     times = {}
     for line in lines:
         off, c = offsets[line]
         ts = float(next(t["timestampSec"] for t in scenario["turns"] if t["lineNumber"] == line))
         times[line] = ts + off
-        print(f"  line {line}: video = reader {off:+.2f} s (correlation {c:.2f}"
-              f"{'' if c >= MIN_CORRELATION else '; interpolated from the lines around it'}) -> {times[line]:.2f} s")
+        how = "" if c >= MIN_CORRELATION else "; interpolated from the lines around it" if off != part else "; the part's offset"
+        print(f"  line {line}: video = reader {off:+.2f} s (correlation {c:.2f}{how}) -> {times[line]:.2f} s")
     if a.sync_only:
         return
 
@@ -312,8 +322,13 @@ def main() -> None:
     video = download(entry["id"], "video.mp4")
     url = f"{a.site.rstrip('/')}/?story={a.slug}" + (f"&{a.params}" if a.params else "")
     cap = out / "reader"
+    # the reader starts a line's pre-events (fades, camera moves, waits) when its stage is in; its voice, where the
+    # audio places it (timestampSec), comes after their waits
+    turn = {t["lineNumber"]: t for t in scenario["turns"]}
+    pre = {n: sum(float(e.get("seconds") or 0) for e in turn[n].get("preEvents", []) if e["type"] == "wait") for n in lines}
+    delays = ",".join(f"{pre[n] + a.delay:.3f}" for n in lines)
     r = subprocess.run(["node", str(ROOT / "scripts" / "story_capture.mjs"), "--url", url, "--lines", ",".join(map(str, lines)),
-                        "--delay", str(a.delay), "--out", str(cap)], text=True)
+                        "--delays", delays, "--out", str(cap)], text=True)
     if r.returncode:
         sys.exit("capture failed")
     ch = round(CELL_W * 9 / 16)
