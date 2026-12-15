@@ -326,6 +326,12 @@ All asset URLs in the app and in the compiled scenario JSON are written as `/ass
 `<img>` / `<audio>` sources built by joining a bucket base and a file name don't pass through any
 of these, so that code calls `assetUrl` itself (the live viewer's audio, the member symbols).
 
+Under those wrappers, a GET or HEAD that fails at the network level is retried after about 1 s and 3 s
+(±25%; not when offline or aborted). An HTTP error status isn't retried, and the bucket's 404s for files a
+live lacks (`dmx.json`, `renderers.json`) do reach the page as 404s. A dropped connection fails every download riding on it at once: on 2026-12-14
+all of a live's in-flight bucket downloads failed together (`ERR_QUIC_PROTOCOL_ERROR`) and the members
+stayed skeletons until a reload. Images and `<audio>` don't use fetch and aren't retried.
+
 For a production build with all assets remote (`VITE_ASSET_BASE_URL` set,
 `VITE_REMOTE_ASSET_PREFIXES` empty), `vite.config.ts` disables `publicDir` and copies only the folders
 in its `PUBLIC_DIRS` (`public/data/`, and `public/pjsk/`, the redirect for old `/pjsk/` links) and the
