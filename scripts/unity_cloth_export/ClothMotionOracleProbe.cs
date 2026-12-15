@@ -22,7 +22,10 @@ using UnityEngine.TestTools;
 ///     -runTests -testPlatform PlayMode -testFilter ClothMotionOracleProbe -testResults <xml> -logFile <log>
 /// Writes <outDir>/<costume>_<motion>_oracle.json (version 3): per frame the animated pose the cloth simulated from
 /// (every non-SP transform's local position and rotation, read in MagicaManager.OnPreSimulation), the SP bones as
-/// MagicaCloth wrote them (OnPostSimulation) and every 5th skirt vertex (start of the next frame), in glTF space.
+/// MagicaCloth wrote them (OnPostSimulation: world positions and rotations), every cloth's particles (base position and
+/// rotation, simulated position) and every 5th skirt vertex (start of the next frame, when MagicaCloth has put bone cloth
+/// transforms back to their initial local poses, so only a mesh cloth's are its result), in glTF space.
+/// HASU_ORACLE_LOG_SKIN=<cloth name> logs which transforms each of that cloth's proxy vertices is skinned to.
 ///
 /// Motion (60 fps): 10 frames at rest, then the motion's @a then @l (looped) from frame 10, where the cloth is reset
 /// to the new pose (what the reader does when a character's first motion snaps her out of the rest pose).
@@ -137,6 +140,48 @@ public class ClothMotionOracleProbe
         foreach (var cl in cloths) cl.GetType().GetMethod("SetParameterChange")?.Invoke(cl, null);
         yield return null;
         Probe.Log($"motion oracle {g.name} {motionName}: {cloths.Length} MagicaCloth, {validCount} IsValid");
+        // HASU_ORACLE_LOG_SKIN=<cloth name>: which transforms each proxy vertex is skinned to (team-level arrays)
+        var logSkin = Environment.GetEnvironmentVariable("HASU_ORACLE_LOG_SKIN");
+        if (!string.IsNullOrEmpty(logSkin))
+        {
+            var mmT0 = Type.GetType("MagicaCloth2.MagicaManager, MagicaClothV2");
+            object P0(object o, string n) => (o is Type t ? t : o.GetType()).GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance).First(pp => pp.Name == n).GetValue(o is Type ? null : o);
+            object F0(object o, string n) => o.GetType().GetField(n, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(o);
+            object N0(object o) => o.GetType().GetMethods().First(m => m.Name == "GetNativeArray" && !m.IsGenericMethod && m.GetParameters().Length == 0).Invoke(o, null);
+            object I0(object na, int i) => na.GetType().GetMethod("get_Item", new[] { typeof(int) }).Invoke(na, new object[] { i });
+            var vm = P0(mmT0, "VMesh");
+            var bone = P0(mmT0, "Bone");
+            var taa = (UnityEngine.Jobs.TransformAccessArray)F0(bone, "transformAccessArray");
+            var tdArr0 = N0(F0(P0(mmT0, "Team"), "teamDataArray"));
+            var bwNa = N0(F0(vm, "boneWeights"));
+            var sbNa = N0(F0(vm, "skinBoneTransformIndices"));
+            foreach (var cl in cloths.Where(c => c.gameObject.name == logSkin))
+            {
+                int teamId = (int)P0(P0(cl, "Process"), "TeamId");
+                var td = I0(tdArr0, teamId);
+                int Start(string ch) => (int)F0(F0(td, ch), "startIndex");
+                int Len(string ch) => (int)F0(F0(td, ch), "dataLength");
+                int mv = Start("proxyMeshChunk"), sb0 = Start("proxySkinBoneChunk"), t0 = Start("proxyTransformChunk");
+                Probe.Log($"skin {logSkin}: team {teamId}, {Len("proxyMeshChunk")} vertices, {Len("proxySkinBoneChunk")} skin bones, {Len("proxyTransformChunk")} transforms");
+                for (int k = 0; k < Len("proxyMeshChunk"); k++)
+                {
+                    var bwv = I0(bwNa, mv + k);
+                    var wv = F0(bwv, "weights");
+                    var biv = F0(bwv, "boneIndices");
+                    var comps = new[] { "x", "y", "z", "w" };
+                    var parts = new List<string>();
+                    foreach (var c in comps)
+                    {
+                        float wc = (float)F0(wv, c);
+                        int bc = (int)F0(biv, c);
+                        if (wc <= 0f) continue;
+                        int tindex = (int)I0(sbNa, sb0 + bc) + t0;
+                        parts.Add($"{taa[tindex].name}:{wc:F3}(b{bc})");
+                    }
+                    Probe.Log($"skin v{k} " + string.Join(" ", parts));
+                }
+            }
+        }
 
         // Playables: @a, then @l looped, evaluated by hand each frame (before LateUpdate, so MagicaCloth sees it)
         var graph = PlayableGraph.Create("oracle");
@@ -204,7 +249,6 @@ public class ClothMotionOracleProbe
         };
         // MagicaCloth's own skirt particles (its proxy, in the exported proxy's order): the animated base pose its
         // constraints aim at (basePosArray) and the simulated positions (nextPosArray), read after the simulation
-        var skirtCloth = cloths.FirstOrDefault(c => c.gameObject.name.Contains("Skirt"));
         var mmT = Type.GetType("MagicaCloth2.MagicaManager, MagicaClothV2");
         Func<object, string, object> Fld = (o, n) => o.GetType().GetField(n, BindingFlags.Public | BindingFlags.Instance)?.GetValue(o);
         Func<object, object> Native = o => o.GetType().GetMethods().First(m => m.Name == "GetNativeArray" && !m.IsGenericMethod && m.GetParameters().Length == 0).Invoke(o, null);
@@ -213,22 +257,40 @@ public class ClothMotionOracleProbe
         Func<object, Vector3> F3 = f => new Vector3((float)Fld(f, "x"), (float)Fld(f, "y"), (float)Fld(f, "z"));
         Func<string> captureParticles = () =>
         {
-            if (skirtCloth == null) return "";
-            var proc = Prop(skirtCloth, "Process");
-            int teamId = (int)Prop(proc, "TeamId");
+            // every cloth's particles, by cloth name: MagicaCloth's base and simulated positions in its particle order
             var team = Prop(mmT, "Team");
-            var td = Item(Native(Fld(team, "teamDataArray")), teamId);
-            var chunk = Fld(td, "particleChunk");
-            int start = (int)Fld(chunk, "startIndex"), len = (int)Fld(chunk, "dataLength");
+            var tdArr = Native(Fld(team, "teamDataArray"));
             var sim = Prop(mmT, "Simulation");
             var baseNa = Native(Fld(sim, "basePosArray"));
             var nextNa = Native(Fld(sim, "nextPosArray"));
-            var b = new StringBuilder(len * 40);
-            b.Append(",\"pBase\":[");
-            for (int i = 0; i < len; i++) { if (i > 0) b.Append(','); b.Append(V3Gltf(F3(Item(baseNa, start + i)))); }
-            b.Append("],\"pSim\":[");
-            for (int i = 0; i < len; i++) { if (i > 0) b.Append(','); b.Append(V3Gltf(F3(Item(nextNa, start + i)))); }
-            b.Append(']');
+            var baseRotNa = Native(Fld(sim, "baseRotArray"));
+            var b = new StringBuilder(1 << 14);
+            b.Append(",\"particles\":{");
+            bool firstCloth = true;
+            foreach (var cl in cloths)
+            {
+                var proc = Prop(cl, "Process");
+                int teamId = (int)Prop(proc, "TeamId");
+                if (teamId <= 0) continue;
+                var chunk = Fld(Item(tdArr, teamId), "particleChunk");
+                int start = (int)Fld(chunk, "startIndex"), len = (int)Fld(chunk, "dataLength");
+                if (!firstCloth) b.Append(',');
+                firstCloth = false;
+                b.Append('"').Append(cl.gameObject.name).Append("\":{\"base\":[");
+                for (int i = 0; i < len; i++) { if (i > 0) b.Append(','); b.Append(V3Gltf(F3(Item(baseNa, start + i)))); }
+                b.Append("],\"baseRot\":[");
+                for (int i = 0; i < len; i++)
+                {
+                    if (i > 0) b.Append(',');
+                    var qv = Item(baseRotNa, start + i);
+                    var qf = Fld(qv, "value");
+                    b.Append(QGltf(new Quaternion((float)Fld(qf, "x"), (float)Fld(qf, "y"), (float)Fld(qf, "z"), (float)Fld(qf, "w"))));
+                }
+                b.Append("],\"sim\":[");
+                for (int i = 0; i < len; i++) { if (i > 0) b.Append(','); b.Append(V3Gltf(F3(Item(nextNa, start + i)))); }
+                b.Append("]}");
+            }
+            b.Append('}');
             return b.ToString();
         };
         // MagicaCloth's gravity falloff per cloth (TeamData.gravityDot / gravityRatio), logged at a few frames
@@ -251,7 +313,8 @@ public class ClothMotionOracleProbe
         Action captureBones = () =>
         {
             try { logGravity(); } catch (Exception e) { Probe.Log("gravity log failed: " + e.Message); }
-            pendingBones = ",\"spPos\":[" + string.Join(",", spBones.Select(b => V3Gltf(b.position))) + "]";
+            pendingBones = ",\"spPos\":[" + string.Join(",", spBones.Select(b => V3Gltf(b.position))) + "]"
+                + ",\"spRot\":[" + string.Join(",", spBones.Select(b => QGltf(b.rotation))) + "]";
             try { pendingBones += captureParticles(); } catch (Exception e) { Probe.Log("particle capture failed: " + e.Message); }
         };
         preSim.SetValue(null, Delegate.Combine((Delegate)preSim.GetValue(null), capturePose));
