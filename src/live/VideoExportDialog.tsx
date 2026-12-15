@@ -3,7 +3,7 @@ import { Download, Film, X } from "lucide-react";
 import type { LiveStage } from "./LiveStage";
 import { fmtSec } from "./format";
 import { downloadBlob } from "./screenshot";
-import type { SubMode, Subtitles } from "./subtitles";
+import { lastSubMode, type SubMode, type Subtitles } from "./subtitles";
 import {
   defaultBitrate,
   exportLiveVideo,
@@ -209,7 +209,8 @@ export default function VideoExportDialog({
         audioUrl,
         includeAudio,
         subs,
-        subMode: burnSubs ? (subMode === "off" ? "en" : subMode) : "off",
+        // subtitles off on screen: the language they come back in
+        subMode: burnSubs ? (subMode !== "off" ? subMode : lastSubMode()) : "off",
         ready,
         previewCanvas: () => previewRef.current,
         fileHandle,

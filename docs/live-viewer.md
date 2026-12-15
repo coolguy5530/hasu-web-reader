@@ -476,7 +476,8 @@ writes `live/<id>/subs.json` (`{version, source, cues: [{s, e, c, ja, en, r?}]}`
 `.inspect-tmp/withmeets-subs/<id>/` (report.html is the subtitler's QC page). The viewer draws the cues over
 the picture (`src/live/LiveSubtitles.tsx`: the CC button in the play bar, C key; English / 日本語 / both,
 side by side in a wide frame; at most 2 cues at once, a backchannel hidden while another member's line is
-up). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
+up). Subtitles start on in a With×MEETS and off in a concert, each remembered separately on the device
+(since 2026-12-15; the CC button or C turns them on). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
 box), and in the outlined one (the subtitler's: white text outlined in her colour); a third style, "Names",
 puts her name before the line. All 84 ALST streams were done 2026-12-10, and Bloom Garden Party
 (`fes-20260330`, concert profile, 476 cues) on 2026-12-15.
