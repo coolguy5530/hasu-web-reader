@@ -33,6 +33,11 @@ export default {
           "0%, 100%": { transform: "translate(-22px, -2px) rotate(-12deg)" },
           "50%": { transform: "translate(22px, -2px) rotate(12deg)" },
         },
+        // the choreo viewer's "tap to show the controls" note after Hide UI: in, a moment on screen, out
+        "hint-fade": {
+          "0%, 100%": { opacity: "0" },
+          "10%, 75%": { opacity: "1" },
+        },
         // the front page's entrance: the wallpaper full screen, drifting out, its title rising in over it, then settling
         // into the hero at the top (no end keyframe: it ends at the header's own height); then the rest rises in
         "hero-settle": {
@@ -55,6 +60,7 @@ export default {
         "seek-pop": "seek-pop 0.15s ease-out",
         "skip-pop": "skip-pop 0.25s ease-out",
         "look-swipe": "look-swipe 1.8s ease-in-out infinite",
+        "hint-fade": "hint-fade 2.5s ease-in-out forwards",
         "hero-settle": "hero-settle 2.6s cubic-bezier(0.65, 0, 0.35, 1)",
         "hero-settle-min": "hero-settle-min 2.6s cubic-bezier(0.65, 0, 0.35, 1)",
         "hero-zoom": "hero-zoom 1.4s cubic-bezier(0.16, 1, 0.3, 1)",

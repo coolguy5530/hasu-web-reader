@@ -12,9 +12,9 @@
  * stopped (the page's "tap elsewhere to close" listeners, like the share menu's, still see them); the
  * controls are switched off for its pointerdown instead, which they ignore while disabled.
  */
-const TAP_SLOP_PX = 10;
+export const TAP_SLOP_PX = 10;
 /** Held longer than this without moving: a press, not a tap. */
-const TAP_MAX_MS = 500;
+export const TAP_MAX_MS = 500;
 
 export class StageTaps {
   /** The touch that might still be a tap, with where it went down and where it is now. */

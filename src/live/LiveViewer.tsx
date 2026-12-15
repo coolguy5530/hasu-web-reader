@@ -20,7 +20,7 @@ import {
   SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, lastSubMode, loadSubtitles, storedSubMode,
   type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
-import { StageTaps } from "./stageTaps";
+import { StageTaps, TAP_MAX_MS, TAP_SLOP_PX } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
 import LiveBrowser, { loadLiveIndex } from "./LiveBrowser";
@@ -541,6 +541,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.clearTimeout(chromeTimerRef.current);
     setChromeShown(false);
   }, []);
+  /** Ends Hide UI with the controls up (they'd otherwise come back faded out on a phone while it plays). */
+  const showControls = useCallback(() => {
+    setPhotoMode(false);
+    pokeChrome();
+  }, [pokeChrome]);
+  /** Hide UI's pending end after a tap on the stage's left or right third, until it's clear it wasn't a double tap. */
+  const photoTapRef = useRef(0);
   /** A finger's tap on the stage (stageTaps.ts), at client x, y, lifted at t; set below, once seekBy exists. */
   const tapRef = useRef<(x: number, y: number, t: number) => void>(() => {});
   /** The last tap: when, which third of the stage (-1 left, 0 middle, 1 right), whether the controls were
@@ -1206,7 +1213,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // a finger's tap on the stage, as in the YouTube app: with the controls over the picture (full screen,
   // phones) it shows them, or hides them if they're up; a double tap on the left or right third skips back
   // or forward by the skip buttons' 5 s (and puts the controls back the way they were before its first
-  // tap), each further tap there adding 5 more
+  // tap), each further tap there adding 5 more. With the UI hidden (Hide UI) a tap brings it back, and a
+  // double tap skips without it
   tapRef.current = (x, y, now) => {
     // a tap on the look-around tip only dismisses it (the controls it covered come back as they were)
     if (lookTipTapRef.current) {
@@ -1226,12 +1234,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const last = lastTapRef.current;
     if (side && last && last.side === side && now - last.t < DOUBLE_TAP_MS) {
       lastTapRef.current = { ...last, t: now, skipped: true };
-      if (!last.skipped && overlay) (last.wasHidden ? hideChrome : pokeChrome)();
+      window.clearTimeout(photoTapRef.current);
+      if (!last.skipped && overlay && !photoMode) (last.wasHidden ? hideChrome : pokeChrome)();
       seekBy(side * skipFor(false));
       return;
     }
     lastTapRef.current = { t: now, side, wasHidden: chromeHidden, skipped: false };
-    if (overlay) (chromeHidden ? pokeChrome : hideChrome)();
+    if (photoMode) {
+      // not straight away on the sides: undoing it for a double tap would lay the page out twice
+      if (side) photoTapRef.current = window.setTimeout(showControls, DOUBLE_TAP_MS);
+      else showControls();
+    } else if (overlay) (chromeHidden ? pokeChrome : hideChrome)();
   };
 
   const togglePlay = useCallback(() => {
@@ -1412,15 +1425,30 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [liveId, songAt],
   );
 
-  // Esc exits Hide UI (photo mode)
+  // Hide UI (photo mode) ends on Esc (or H, in the keyboard handler), a finger's tap on the stage (tapRef) or a
+  // click on it: a press of the mouse that didn't drag the view. Nothing stays on screen to bring it back.
   useEffect(() => {
-    if (!photoMode) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPhotoMode(false);
+    const box = containerRef.current;
+    if (!photoMode || !box) return;
+    let down: { x: number; y: number; t: number } | null = null;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && showControls();
+    const onDown = (e: PointerEvent) => {
+      down = e.pointerType !== "touch" && e.button === 0 ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_SLOP_PX && e.timeStamp - down.t <= TAP_MAX_MS) showControls();
+      down = null;
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [photoMode]);
+    box.addEventListener("pointerdown", onDown, true);
+    box.addEventListener("pointerup", onUp, true);
+    return () => {
+      window.clearTimeout(photoTapRef.current);
+      window.removeEventListener("keydown", onKey);
+      box.removeEventListener("pointerdown", onDown, true);
+      box.removeEventListener("pointerup", onUp, true);
+    };
+  }, [photoMode, showControls]);
 
   const openPhotoStudio = useCallback((scale: number, ss: number) => {
     clockRef.current?.pause();
@@ -1485,6 +1513,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         setVideoExportOpen(true);
       }
       else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
+      else if (k === "h" && index && !photoStudio) {
+        if (!e.repeat) photoMode ? showControls() : setPhotoMode(true);
+      }
       else if (k === "z") {
         if (!e.repeat) startSlow();
       }
@@ -1567,6 +1598,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         ...(subs ? [{ what: "Subtitles on / off", keys: [["C"]] }] : []),
         ...(choreo ? [{ what: "Mirror", keys: [["M"]] }, { what: "Practice mode", keys: [["P"]] }] : []),
         ...(index?.stage && !audioOnly ? [{ what: "3D stage", keys: [["T"]] }] : []),
+        { what: "Hide UI / show it again", keys: [["H"]] },
       ],
     },
     {
@@ -1705,7 +1737,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             onClick={() => setPhotoMode(true)}
             disabled={!index}
             className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
-            title="Hide UI for a clean view (Esc restores)"
+            title="Hide UI for a clean view (H)"
             aria-label="Hide UI"
           >
             <EyeOff size={12} />
@@ -1896,7 +1928,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {/* the look-around tip takes the middle of the picture while it's up (a phone's stage has no room beside the
               buttons there; the loading spinner still shows); a tap dismisses it and they're back */}
           {(lookTip === "shown" || lookTip === "leaving") && <LookTip touch={isTouch()} leaving={lookTip === "leaving"} />}
-          {phone && !camMenuOpen && gatePhase === "done" && ((lookTip !== "shown" && lookTip !== "leaving") || buffering) && (
+          {phone && !camMenuOpen && !cleanView && gatePhase === "done" && ((lookTip !== "shown" && lookTip !== "leaving") || buffering) && (
             // phones: back, play / pause and forward in the middle of the picture, as in the YouTube app; while
             // motion loads, a spinner in the play button's place, which stays when the controls fade (playback
             // goes on while motion loads, and it's the only sign of it on a phone)
@@ -2545,15 +2577,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </section>
       </aside>
 
+      {/* how to get the controls back, for a moment: then the picture is clean (a tap or click brings them back) */}
       {photoMode && !photoStudio && (
-        <button
-          type="button"
-          onClick={() => setPhotoMode(false)}
-          className="fixed left-3 top-3 z-50 flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
-          title="Show controls (Esc)"
+        <div
+          role="status"
+          className="pointer-events-none fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-50 -translate-x-1/2 animate-hint-fade whitespace-nowrap rounded-full bg-black/60 px-3 py-1.5 text-xs text-slate-100 backdrop-blur"
         >
-          <Eye size={13} /> Show controls
-        </button>
+          {isTouch() ? "Tap to show the controls" : "Click or press Esc to show the controls"}
+        </div>
       )}
 
       {photoStudio && stageRef.current && (
