@@ -845,7 +845,7 @@ export default function App() {
   }, [currentTurnIndex]);
 
   // Keyboard navigation (Right/Space = two-stage advance, Left = Prev, C = toggle subtitles,
-  // B = bookmark the line)
+  // B = bookmark the line, G = diagnostics, M = mute)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (sidebarOpen || creditsOpen || bookmarksOpen) return; // an overlay (story selector, credits, bookmarks) has the keys
@@ -873,6 +873,12 @@ export default function App() {
       if (e.key === "g" || e.key === "G") {
         e.preventDefault();
         setDiagnosticsOpen((o) => !o);
+        return;
+      }
+      if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        // not on key repeat; during "click to start" it mutes like the button, then the keyup starts playback
+        if (!e.repeat) setMuted((m) => !m);
         return;
       }
       if (tag === "INPUT") return; // let focused range sliders & checkboxes handle Arrow/Space natively
@@ -1044,18 +1050,34 @@ export default function App() {
       if (h > 320) return set({ scale: 1, noRuby: false, noJp: false });
       const room = h - 52; // the button row: 14 px from the top, 36 px tall, a little air
       const MIN = 0.85;
-      const scaleFor = (need: number) => (need <= room ? 1 : Math.floor((room / need) * 100) / 100);
-      const need = (cls: string[]) => {
+      // the text's height at a scale (the overlay's top padding is only its gradient, free to sit under the buttons)
+      const need = (cls: string[], scale: number) => {
         clone.classList.add(...cls);
-        const height = clone.offsetHeight;
+        clone.style.setProperty("--sub-scale", String(scale));
+        const height = clone.offsetHeight - parseFloat(getComputedStyle(clone).paddingTop);
+        clone.style.setProperty("--sub-scale", "1");
         clone.classList.remove(...cls);
         return height;
       };
+      // the largest scale (in hundredths, down to MIN) the line fits at, 0 if none. The text re-wraps as it
+      // shrinks, so its height isn't proportional to the scale: binary search over the hundredths, measuring each
+      const scaleFor = (cls: string[]) => {
+        if (need(cls, 1) <= room) return 1;
+        const min = Math.round(MIN * 100);
+        let lo = min - 1; // the answer is above lo (min - 1 means none fits)
+        let hi = 100; // doesn't fit
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (need(cls, mid / 100) <= room) lo = mid;
+          else hi = mid;
+        }
+        return lo >= min ? lo / 100 : 0;
+      };
       for (const step of [[], ["subs-no-ruby"], ["subs-no-ruby", "subs-no-jp"]]) {
-        const scale = scaleFor(need(step));
+        const scale = scaleFor(step);
         const last = step.length === 2;
-        if (scale >= MIN || last) {
-          return set({ scale: Math.max(MIN, scale), noRuby: step.length > 0, noJp: last });
+        if (scale || last) {
+          return set({ scale: scale || MIN, noRuby: step.length > 0, noJp: last });
         }
       }
     };
@@ -1655,14 +1677,16 @@ export default function App() {
                   ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
-                  : `relative w-full aspect-video border border-slate-800/90 ${
+                  : // a portrait phone makes it Cleista's 4:3 with the 16:9 picture at its top (index.css .cleista-stage-boxed)
+                    `cleista-stage-boxed relative w-full aspect-video border border-slate-800/90 ${
                       settings.removeRoundedCorners ? "rounded-none" : "rounded-2xl"
                     }`
               }`}
             >
-              {/* Full screen on an upright screen: the black bars round the letterboxed picture advance like
-                  the picture (in the scripted camera, as StageCanvas does), on a layer of their own behind it */}
-              {isFullscreen && settings.cameraMode === "adv" && (
+              {/* Wherever the picture is letterboxed (full screen on an upright screen, a portrait phone's
+                  4:3 stage) the black bars advance like the picture (in the scripted camera, as StageCanvas
+                  does), on a layer of their own behind it; elsewhere the picture covers it */}
+              {settings.cameraMode === "adv" && (
                 <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
               )}
               {/* Three.js 3D WebGL Stage: in full screen on an upright screen (a phone) the 16:9 picture between
@@ -1762,13 +1786,13 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className="pointer-events-auto h-9 px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
+                  className="pointer-events-auto h-9 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
                 </button>
 
-                {/* Top-Right White Floating Controls: Camera Mode, Subtitles, Autoplay, Reader Settings, Fullscreen */}
+                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen */}
                 <div className="pointer-events-auto flex items-center gap-2">
                   <button
                     type="button"
@@ -1865,6 +1889,24 @@ export default function App() {
                   </button>
 
                   <button
+                    type="button"
+                    aria-label="Mute"
+                    aria-pressed={muted}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMuted((m) => !m);
+                    }}
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                      muted
+                        ? "bg-rose-400 text-slate-950"
+                        : "bg-white/95 hover:bg-white text-slate-900"
+                    }`}
+                    title={muted ? "Unmute (M)" : "Mute (M)"}
+                  >
+                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+
+                  <button
                     id="settingsToggleBtn"
                     type="button"
                     aria-label="Reader settings"
@@ -1891,7 +1933,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleFullscreen();
                     }}
-                    className="h-9 px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
+                    className="h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
                     title="Toggle fullscreen"
                   >
                     {isFullscreen ? (
