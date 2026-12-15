@@ -1508,7 +1508,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       });
       // superseded while loading (cast changed again, or the character was reloaded)
       if (loaded.swapWanted !== want || charactersRef.current.get(loaded.name) !== loaded) swap?.detach();
-      else loaded.swap = swap;
+      else {
+        loaded.swap = swap;
+        // props already in the Hasu character's hands move to the stand-in's
+        if (swap) for (const held of loaded.items.values()) if (held.group.parent) swap.itemParent(held.group.parent).add(held.group);
+      }
     } catch (err) {
       console.warn(`[StageCanvas] PJSK model ${want} failed for ${loaded.name}:`, err);
       if (loaded.swapWanted === want) loaded.swapWanted = null; // try again on the next sync
@@ -1790,6 +1794,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // Hand props ([キャラ小物直接表示] / [キャラ小物表示] / [キャラ小物非表示]): parented to the
   // character's bones, so they follow its motion and visibility
+  // a PJSK stand-in holds the prop in its own hand (castSwap.itemParent); the Hasu bone otherwise
+  const itemParentFor = (loaded: LoadedCharacter, bone: THREE.Object3D | null) =>
+    bone && loaded.swap ? loaded.swap.itemParent(bone) : bone;
+
   const syncCharacterItems = async (loaded: LoadedCharacter, items: Record<string, CharacterItemState>) => {
     const loads: Promise<void>[] = [];
     for (const [key, held] of loaded.items) {
@@ -1802,12 +1810,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const held = loaded.items.get(key);
       if (held) {
         // same prop under the same key: a later command can still move it
-        const parent = findItemParent(loaded.modelScene, item);
+        const parent = itemParentFor(loaded, findItemParent(loaded.modelScene, item));
         if (parent && held.group.parent !== parent) parent.add(held.group);
         setUnityLocalTransform(held.group, item.position, item.rotation, item.scale);
         continue;
       }
-      const parent = findItemParent(loaded.modelScene, item);
+      const parent = itemParentFor(loaded, findItemParent(loaded.modelScene, item));
       if (!parent) {
         // the game logs and skips it too (Transform.Find / GetHumanBone found nothing)
         console.warn(`[StageCanvas] ${loaded.name}: no bone ${item.socketPath ?? item.bone} for ${item.id}`);

@@ -110,6 +110,9 @@ const rot = (m: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(m
 export interface PjskRetarget {
   /** Copy the source's current pose onto the target (call after the source's motion and look-at). */
   update(): void;
+  /** For a mapped source bone: its PJSK bone and the rest correction C between their frames (in the
+   * models' space, PJSK rotation = Hasu rotation * C) */
+  counterpart(source: THREE.Object3D): { target: THREE.Object3D; correction: THREE.Quaternion } | null;
   /** target scale that makes its rest hip height equal the source's */
   hipRatio: number;
   /** the source's hips in its root space (updated by update()), and their rest height */
@@ -220,5 +223,10 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     targetHip!.position.copy(hipPos);
   }
 
-  return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing };
+  const counterpart = (source: THREE.Object3D) => {
+    const p = pairs.find((x) => x.source === source);
+    return p ? { target: p.target, correction: p.correction } : null;
+  };
+
+  return { update, counterpart, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing };
 }

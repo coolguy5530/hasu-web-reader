@@ -57,6 +57,10 @@ export interface CastSwap {
    * `timeSec` is the stage clock, for the shaders' time (wall clock if not given). The live viewer plays
    * no baked motions: it always copies the pose. */
   update(dt: number, timeSec?: number, lookAt?: LookBonesSource): void;
+  /** Where a hand prop attached to this Hasu bone goes on the stand-in: a holder under the matching
+   * PJSK bone that keeps the prop's offsets in the Hasu bone's frame (or the Hasu bone itself if it
+   * has no counterpart). */
+  itemParent(hasuParent: THREE.Object3D): THREE.Object3D;
   detach(): void;
 }
 
@@ -356,6 +360,18 @@ export async function attachCastSwap(opts: {
   opts.rootGroup.add(model);
   let detached = false;
 
+  // Hand props (キャラ小物, ModelAttachItemHandler.Attach on a humanoid bone): one holder per Hasu bone,
+  // under its PJSK counterpart, turned by C^-1 (Hasu rotation = PJSK rotation * C^-1) and scaled back
+  // to the Hasu bone's size, so the story's offsets and the prop's size carry over unchanged.
+  const holders = new Map<THREE.Object3D, { holder: THREE.Group; target: THREE.Object3D }>();
+  const _ws = new THREE.Vector3();
+  const fitHolders = () => {
+    for (const [hasu, { holder, target }] of holders) {
+      const k = hasu.getWorldScale(_ws).x / target.getWorldScale(_ws).x;
+      holder.scale.setScalar(Number.isFinite(k) && k > 0 ? k : 1);
+    }
+  };
+
   // the stand-in's own height (Project SEKAI's gameCharacters.height): at the replaced character's hip
   // height, its shorter torso put its head well below hers. The game's own scale: CharacterModel.Setup
   // (JP 7.1.1 RVA 0x5443744) sets the model's Position node to localScale = gameCharacters.height * 0.01
@@ -417,9 +433,31 @@ export async function attachCastSwap(opts: {
       if (head) updatePjskShaderState(shaderState, head, hairOffset);
       setPjskShaderTime(timeSec ?? performance.now() / 1000);
     },
+    itemParent(hasuParent) {
+      let h = holders.get(hasuParent);
+      if (!h) {
+        const c = retarget.counterpart(hasuParent);
+        if (!c) return hasuParent;
+        const holder = new THREE.Group();
+        holder.name = `pjsk_item_holder_${hasuParent.name}`;
+        holder.quaternion.copy(c.correction).invert();
+        c.target.add(holder);
+        h = { holder, target: c.target };
+        holders.set(hasuParent, h);
+        model.updateMatrixWorld(true);
+        fitHolders();
+      }
+      return h.holder;
+    },
     detach() {
       if (detached) return;
       detached = true;
+      // hand props go back to the Hasu bones
+      for (const [hasu, { holder }] of holders) {
+        for (const child of [...holder.children]) hasu.add(child);
+        holder.removeFromParent();
+      }
+      holders.clear();
       opts.rootGroup.remove(model);
       state.castSwapCount = (state.castSwapCount ?? 1) - 1;
       if (state.castSwapCount > 0) return;
