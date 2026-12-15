@@ -2,8 +2,9 @@
  * The story with the Project Sekai cast, a few parts at a time: for each part in story order
  * (starting at 103-ep1-part1), fetch its assets from the bucket, bake its motions onto the stand-ins
  * with Unity's humanoid retargeting (scripts/pjsk_bake_motions.py), render it with the fixed cast
- * (src/castPresets.ts) through scripts/render_story.ts, upload it to YouTube as private with
- * an external uploader ($YOUTUBE_UPLOADER_DIR/scripts/youtube_upload.py), add it to the series playlist, copy the new baked motions to the bucket
+ * (src/castPresets.ts) through scripts/render_story.ts, upload it to YouTube as unlisted with an
+ * external uploader ($YOUTUBE_UPLOADER_DIR/scripts/youtube_upload.py), add it to the series playlist,
+ * copy the new baked motions to the bucket
  * (`pjsk/3d/motions/`, for the site), and clean up. Run daily by launchd
  * (scripts/launchd/); safe to re-run: the manifest records what's done.
  *
@@ -36,6 +37,7 @@ const PLAYLIST_TITLE = "Link! Like! Love Live! activity records with the Project
 const TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
 const PRESET = CAST_PRESETS[0];
 const MAX_ATTEMPTS = 3;
+const PRIVACY = "unlisted"; // videos and the playlist (an unaudited API project may still lock uploads to private)
 // bump when the render pipeline changes: a part rendered by an older one is rendered again
 const RENDER_VERSION = "unity-retarget-1";
 
@@ -207,7 +209,7 @@ function upload(mp4: string, title: string, description: string): { videoId?: st
   copyFileSync(token, join(tmp, "token.json"));
   const r = spawnSync(
     "uv",
-    ["run", "--script", "scripts/youtube_upload.py", "--video", mp4, "--title", title, "--description", description, "--privacy", "private", "--yes", "--no-browser",
+    ["run", "--script", "scripts/youtube_upload.py", "--video", mp4, "--title", title, "--description", description, "--privacy", PRIVACY, "--yes", "--no-browser",
       "--client-secrets", join(tmp, "client_secret.json"), "--token", join(tmp, "token.json")],
     { cwd: UPLOADER, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
   );
@@ -235,7 +237,7 @@ function playlist(args: string[]): string | null {
 function syncPlaylist() {
   if (noUpload || dryRun) return;
   if (!manifest.playlistId) {
-    const id = playlist(["create", "--title", PLAYLIST_TITLE, "--description", "Every part of the activity records, replayed in the hasu-web-reader with Project Sekai models."]);
+    const id = playlist(["create", "--privacy", PRIVACY, "--title", PLAYLIST_TITLE, "--description", "Every part of the activity records, replayed in the hasu-web-reader with Project Sekai models."]);
     if (!id) return;
     manifest.playlistId = id;
     save();

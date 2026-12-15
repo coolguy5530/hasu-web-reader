@@ -155,13 +155,15 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
 Every part with the fixed cast (`src/castPresets.ts`, all 12 members + Sachi; NPCs share character
 id 0 and stay as they are), in story order from 103-ep1-part1: fetch the part's assets from the
 bucket, bake its motions (above), render (`render_story.ts`, docs/story-reader.md), upload to YouTube as
-private with an external uploader (`$YOUTUBE_UPLOADER_DIR/scripts/youtube_upload.py`), add to the series
+unlisted with an external uploader (`$YOUTUBE_UPLOADER_DIR/scripts/youtube_upload.py`), add to the series
 playlist (`scripts/youtube_playlist.py`, its own token with the `youtube` scope: run `auth` once), copy
 new baked motions to the bucket, delete the MP4. State in `.inspect-tmp/pjsk-series/manifest.json`
 (failed parts retried 3 times; the 8 parts without English are skipped). `--max` uploads per run:
-YouTube's default API quota is ~6 uploads a day. `scripts/launchd/install.sh` installs a daily 03:00
-LaunchAgent for the checkout it's in (`run_pjsk_series.sh` sets PATH; logs in
-`.inspect-tmp/pjsk-series/logs/`). Uploads from an unaudited API project stay private.
+YouTube's default API quota is ~6 uploads a day. Run it by hand per batch (the user's choice);
+`scripts/launchd/install.sh` would install a daily 03:00 LaunchAgent for the checkout it's in
+(`run_pjsk_series.sh` sets PATH; logs in `.inspect-tmp/pjsk-series/logs/`).
+`youtube_playlist.py privacy --privacy unlisted --video …` switches existing uploads (the API accepted
+unlisted for this project's uploads on 2026-12-10).
 
 ## Known gaps
 

@@ -19,6 +19,7 @@ only has the `youtube.upload` scope. Playlists need the `youtube` scope, so this
   uv run --script scripts/youtube_playlist.py create --title "..." --description "..."   # prints the id
   uv run --script scripts/youtube_playlist.py add --playlist PLxxxx --video VIDEO_ID
   uv run --script scripts/youtube_playlist.py delete-video --video VIDEO_ID   # e.g. a part re-rendered and re-uploaded
+  uv run --script scripts/youtube_playlist.py privacy --privacy unlisted [--video ID ...] [--playlist PLxxxx]
 """
 import argparse
 import os
@@ -72,11 +73,12 @@ def credentials(client_secrets: Path, token: Path, interactive: bool) -> Credent
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["auth", "create", "add", "delete-video"])
+    ap.add_argument("command", choices=["auth", "create", "add", "delete-video", "privacy"])
     ap.add_argument("--title")
     ap.add_argument("--description", default="")
     ap.add_argument("--playlist")
-    ap.add_argument("--video")
+    ap.add_argument("--video", nargs="*")
+    ap.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
     ap.add_argument("--client-secrets", type=Path, default=DEFAULT_CLIENT_SECRETS)
     ap.add_argument("--token", type=Path, default=DEFAULT_TOKEN)
     args = ap.parse_args()
@@ -91,22 +93,33 @@ def main() -> None:
             sys.exit("ERROR: --title is required")
         res = yt.playlists().insert(
             part="snippet,status",
-            body={"snippet": {"title": args.title, "description": args.description}, "status": {"privacyStatus": "private"}},
+            body={"snippet": {"title": args.title, "description": args.description}, "status": {"privacyStatus": args.privacy}},
         ).execute()
         print(res["id"])
     elif args.command == "add":
         if not (args.playlist and args.video):
             sys.exit("ERROR: --playlist and --video are required")
-        yt.playlistItems().insert(
-            part="snippet",
-            body={"snippet": {"playlistId": args.playlist, "resourceId": {"kind": "youtube#video", "videoId": args.video}}},
-        ).execute()
-        print(f"added {args.video} to {args.playlist}")
+        for v in args.video:
+            yt.playlistItems().insert(
+                part="snippet",
+                body={"snippet": {"playlistId": args.playlist, "resourceId": {"kind": "youtube#video", "videoId": v}}},
+            ).execute()
+            print(f"added {v} to {args.playlist}")
     elif args.command == "delete-video":
         if not args.video:
             sys.exit("ERROR: --video is required")
-        yt.videos().delete(id=args.video).execute()
-        print(f"deleted {args.video}")
+        for v in args.video:
+            yt.videos().delete(id=v).execute()
+            print(f"deleted {v}")
+    elif args.command == "privacy":
+        for v in args.video or []:
+            # status is replaced as a whole: keep what the uploader sets
+            res = yt.videos().update(part="status", body={"id": v, "status": {"privacyStatus": args.privacy, "selfDeclaredMadeForKids": False}}).execute()
+            print(f"{v}: {res['status']['privacyStatus']}")
+        if args.playlist:
+            cur = yt.playlists().list(part="snippet", id=args.playlist).execute()["items"][0]["snippet"]
+            res = yt.playlists().update(part="snippet,status", body={"id": args.playlist, "snippet": {"title": cur["title"], "description": cur.get("description", "")}, "status": {"privacyStatus": args.privacy}}).execute()
+            print(f"{args.playlist}: {res['status']['privacyStatus']}")
 
 
 if __name__ == "__main__":
