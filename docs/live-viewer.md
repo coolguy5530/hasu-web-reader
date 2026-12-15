@@ -581,6 +581,10 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   viewer starts it settled when it comes on air. Not decoded yet: the switcher's zoom commands
   (`CameraSwitchCommandReceiver.ZoomCommand`, RpcId 1) and `CharacterFocusableReceiver` (per-idol focus
   off), both in the recordings.
+- **The free camera** (the presets and dragging the view; the viewer's own, not the game's) is three.js
+  `OrbitControls` with damping, so it glides on after a drag. View > Camera glide turns that off (saved on the
+  device, `live-viewer:glide`), so the view stops where you let go, for lining up a screenshot (#43,
+  2026-12-15). The fan cam's own easing (above) is the game's and stays either way.
 
 ## Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
