@@ -357,8 +357,9 @@ export async function attachCastSwap(opts: {
       retarget.update();
       swap.bodyPose?.(model);
       // The retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the source
-      // hips' offset across the floor so they land on the source's: scaled, a lunge to catch someone (105-ep4-part3
-      // line 3, 0.79 m) overshot by 13 cm and the hands missed. Vertically, see posedInWorld.
+      // hips' offset across the floor so they land on the source's. Story motions can stand the character well off her
+      // root (105-ep4-part3 lines 2–3: 0.79 m); scaled, the stand-in stood 13 cm off, feet and hands (Kosuzu's
+      // shoulders) missed. Vertically, see posedInWorld.
       const k = model.scale.x / retarget.hipRatio;
       const hips = retarget.sourceHips;
       model.position.set(hips.x, opts.posedInWorld ? hips.y - retarget.sourceRestHipY : 0, hips.z).multiplyScalar(1 - k);

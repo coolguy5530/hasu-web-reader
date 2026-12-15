@@ -33,10 +33,12 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
 - Size: the stand-in's own height (`gameCharacters.height`, models.json `heightM`). The replaced
   character's rest hip height (an option until 2026-12-13) made them far too short: PJSK torsos are
   shorter, so heads sat well below the Hasu cast's.
-- Hips: the stand-in's hip height is the source's × (its scale / the rest hip ratio), but across the floor its hips
-  follow the source's 1:1 (`castSwap.ts`). Until 2026-12-15 the reader scaled that too, so a motion that travels
-  overshot: in 105 Episode 4 Part 3 line 3 Sayaka lunges 0.79 m to catch Kosuzu, and Mafuyu (k = 1.16) landed 13 cm
-  past her, hands in the air instead of on Kosuzu's shoulders (now within 2–4 cm of Sayaka's hands).
+- Hips: across the floor the stand-in's hips follow the source's 1:1 (`castSwap.ts`). In the reader their height is
+  the source's × k (k = its scale / the rest hip ratio); in the live viewer, see below. Until 2026-12-15 the reader
+  scaled the floor offset by k too, but story motions can stand a character well off her root: in 105 Episode 4
+  Part 3 lines 2–3 Sayaka's hips sit 0.79 m from it as she catches Kosuzu, so Mafuyu (k = 1.16) stood 13 cm off,
+  her ankles 11–12 cm from Sayaka's feet and her hands in the air instead of on Kosuzu's shoulders (now ankles
+  within 1 cm, hands 2–4 cm). The cost: a planted foot slides by (k − 1) × whatever the hips travel within a clip.
 - Eyes: PJSK has no eye bones; `pjskFace.ts` reads the Hasu eye bones' angle as Unity eye muscle
   values (the Hasu Avatar's limits, In-Out ±20°, Down-Up −10°…+15°) onto `BS_look.*`.
 - **Shaders**: the Android `shader/live` bundle keeps every variant as GLSL ES 3.0 (HLSLcc), so
@@ -112,8 +114,8 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   after the pose and face with the stream's time step. The hidden rig's outline shells stay off
   (`prepareView`), and so does its cloth. The member's model stays at the origin, with her stage
   position in the hips, so the swap runs with `posedInWorld`. The stand-in's hips follow hers 1:1
-  across the floor, at its own rest hip height. Scaling the whole hips offset, as the story reader
-  does, moved a member off her mark by the bodies' ratio (5% at x = 4 m is 20 cm). The GLBs are loaded once per stage, and
+  across the floor, at its own rest hip height above the source's rest point (not k × her hip height: her stage
+  position is in the hips). Scaling the whole hips offset, as the story reader did until 2026-12-15, moved a member off her mark by the bodies' ratio (5% at x = 4 m is 20 cm). The GLBs are loaded once per stage, and
   a stand-in's GPU memory is freed when it leaves. Live costumes use other bone prefixes
   (`MegTwA_`), so the retarget and eye look find the body by `hasuBodyPrefix` (the `<prefix>Hips`
   with a `<prefix>Spine_01` child). The face SDF reads the head's Unity yaw through
