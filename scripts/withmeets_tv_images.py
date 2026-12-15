@@ -36,6 +36,9 @@ import numpy as np
 import pygltflib
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
+from fetch_archive_video import STORE  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "public" / "assets" / "live"
 BUCKET = "gs://hasu-web-reader-assets"
@@ -144,10 +147,12 @@ def screen_quads(glb: Path) -> tuple[list, tuple, tuple]:
 
 # -- frames ------------------------------------------------------------------------
 class Video:
-    """An archive stream's video rendition (or with audio=True its audio one: segments and byte ranges only)."""
+    """An archive stream's video rendition (or with audio=True its audio one: segments and byte ranges only), read
+    from the local store's archive/hls/ when it's there (scripts/fetch_archive_video.py), else from the bucket."""
 
     def __init__(self, hls_dir: str, tmp: Path, audio: bool = False):
         self.base = f"{BUCKET}/archive/hls/{hls_dir}"
+        self.local = STORE / "archive" / "hls" / hls_dir
         self.tmp = tmp
         self.cache: dict[float, Image.Image | None] = {}
         index = self.cat("index.m3u8")
@@ -172,9 +177,15 @@ class Video:
         self.init_bytes = self.range(*self.init)
 
     def cat(self, name: str) -> str:
+        if (self.local / name).is_file():
+            return (self.local / name).read_text()
         return subprocess.run(["gcloud", "storage", "cat", f"{self.base}/{name}"], capture_output=True, text=True, check=True).stdout
 
     def range(self, n: int, o: int) -> bytes:
+        if (self.local / self.file).is_file():
+            with open(self.local / self.file, "rb") as f:
+                f.seek(o)
+                return f.read(n)
         return subprocess.run(["gcloud", "storage", "cat", "-r", f"{o}-{o + n - 1}", f"{self.base}/{self.file}"],
                               capture_output=True, check=True).stdout
 
