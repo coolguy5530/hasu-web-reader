@@ -18,15 +18,13 @@ view, from the same server) are the whole video frame while shown: --covers writ
 agreeing frames from every stream that shows a cover to public/assets/live/cover/<name>.webp, at the
 video's own aspect (the With×MEETS archives and their cards are portrait: 720×1280). See covers().
 
-Usage (from a worktree; frames come from archive/hls/, the local copy when fetch_archive_video.py made one, via ffmpeg):
+Usage (from a worktree; frames come from the local copy of archive/hls/, downloaded from MEGA once, via ffmpeg):
   uv run --with pygltflib --with numpy --with pillow python -I scripts/withmeets_tv_images.py wm-20250911 [...]
       [--frames 31] [--out public/assets/live/tv] [--force]
 """
 from __future__ import annotations
 
 import argparse
-import base64
-import hashlib
 import json
 import math
 import subprocess
@@ -39,7 +37,7 @@ import pygltflib
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
-from fetch_archive_video import store  # noqa: E402
+from fetch_archive_video import COMPLETE, store  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "public" / "assets" / "live"
@@ -149,13 +147,18 @@ def screen_quads(glb: Path) -> tuple[list, tuple, tuple]:
 
 # -- frames ------------------------------------------------------------------------
 class Video:
-    """An archive stream's video rendition (or with audio=True its audio one: segments and byte ranges only). The
-    playlists come from the bucket; the media bytes from the local store's archive/hls/ copy
-    (scripts/fetch_archive_video.py) when it is the bucket's file (same size and MD5), else from the bucket."""
+    """An archive stream's video rendition (or with audio=True its audio one: segments and byte ranges only), read
+    from the local store's archive/hls/<stream>/. A stream not there yet is downloaded once from the community MEGA
+    dump first (fetch_archive_video.py; reading the bucket's copy costs egress)."""
 
     def __init__(self, hls_dir: str, tmp: Path, audio: bool = False):
-        self.base = f"{BUCKET}/archive/hls/{hls_dir}"
-        self.local: Path | None = None
+        self.local = store() / "archive" / "hls" / hls_dir
+        if not (self.local / COMPLETE).is_file():  # written last: a complete stream
+            print(f"  archive/hls/{hls_dir} isn't in the local store: downloading it from MEGA (once) …",
+                  file=sys.stderr, flush=True)
+            subprocess.run(["uv", "run", "--with", "pycryptodomex", "python", "-I",
+                            str(Path(__file__).resolve().parent / "fetch_archive_video.py"), "--stream", hls_dir],
+                           check=True)
         self.tmp = tmp
         self.cache: dict[float, Image.Image | None] = {}
         index = self.cat("index.m3u8")
@@ -177,39 +180,18 @@ class Video:
                 n, o = l.split(":")[1].split("@")
                 self.segs.append((t, d, int(n), int(o)))
                 t += d
-        self.local = self.local_copy(hls_dir)
         self.init_bytes = self.range(*self.init)
 
-    def local_copy(self, hls_dir: str) -> Path | None:
-        """The local store's copy of the media file if it matches the bucket's (a re-export or a cut-off copy
-        doesn't), else None. Hashing it takes a few seconds a run."""
-        path = store() / "archive" / "hls" / hls_dir / self.file
-        if not path.is_file():
-            return None
-        meta = json.loads(subprocess.run(["gcloud", "storage", "objects", "describe", f"{self.base}/{self.file}",
-                                          "--format=json"], capture_output=True, text=True, check=True).stdout)
-        md5 = hashlib.md5()
-        with open(path, "rb") as f:
-            while chunk := f.read(1 << 24):
-                md5.update(chunk)
-        if path.stat().st_size != int(meta["size"]) or base64.b64encode(md5.digest()).decode() != meta.get("md5_hash"):
-            print(f"  {path}: differs from the bucket's, reading the bucket (re-run fetch_archive_video.py)", file=sys.stderr)
-            return None
-        print(f"  archive video: {path}", file=sys.stderr)
-        return path
-
     def cat(self, name: str) -> str:
-        return subprocess.run(["gcloud", "storage", "cat", f"{self.base}/{name}"], capture_output=True, text=True, check=True).stdout
+        return (self.local / name).read_text()
 
     def range(self, n: int, o: int) -> bytes:
-        if self.local:
-            with open(self.local, "rb") as f:
-                f.seek(o)
-                data = f.read(n)
-            if len(data) == n:
-                return data
-        return subprocess.run(["gcloud", "storage", "cat", "-r", f"{o}-{o + n - 1}", f"{self.base}/{self.file}"],
-                              capture_output=True, check=True).stdout
+        with open(self.local / self.file, "rb") as f:
+            f.seek(o)
+            data = f.read(n)
+        if len(data) != n:
+            raise IOError(f"{self.local / self.file}: {len(data)} of {n} bytes at {o} (delete it and run fetch_archive_video.py)")
+        return data
 
     def frame(self, t: float) -> Image.Image | None:
         """The frame at t (cached: every screen of a prop warps the same frames)."""
@@ -448,7 +430,7 @@ def covers(a) -> None:
                     d = Path(tmp) / live
                     d.mkdir()
                     videos[live] = Video(hls, d)
-                except (KeyError, IndexError, subprocess.CalledProcessError, StopIteration) as e:
+                except (KeyError, IndexError, OSError, subprocess.CalledProcessError, StopIteration) as e:
                     print(f"{live}: no archive video ({type(e).__name__}); skipped for covers")
                     videos[live] = None
             return videos[live]
@@ -478,7 +460,7 @@ def covers(a) -> None:
                 for t in times:
                     try:
                         f = video.native_frame(t)
-                    except subprocess.CalledProcessError:
+                    except (OSError, subprocess.CalledProcessError):
                         f = None
                     if f is not None:
                         scale = COVER_LONG / max(f.size)
