@@ -47,6 +47,9 @@ TITLE_SERIES = [
     (re.compile(r"Water the flowers"), lambda m: "200001"),
 ]
 PART_MARKER = re.compile(r"^PART\s*[\w.]+:?\s*$", re.I)
+# a part titled in the paste instead of numbered (`ABYSS`, `ED 1`, `S.R.K 2`, `CODA 3`): a
+# stand-alone line with capitals and no lower-case letters, between blank lines
+TITLE_MARKER = re.compile(r"^(?=.*[A-Z])[^a-z\[\]“”\"♪]+$")
 SPEAKER_LINE = re.compile(r"^([^\t:][^:]{0,40}):\s?(.*)$")
 
 
@@ -63,18 +66,23 @@ def series_for_title(title: str) -> str | None:
 
 
 def parse_paste(text: str) -> tuple[list[dict[str, str]], list[int]]:
-    """Rows `{speaker, text}` (one per transcript line) and the row index of each PART marker."""
+    """Rows `{speaker, text}` (one per transcript line) and the row index of each part marker.
+
+    A speaker doesn't carry over a marker: ABYSS (105 Episode 5) is narration with no names."""
     lines = text.splitlines()
     start = next((i + 1 for i, line in enumerate(lines) if re.fullmatch(r"=+", line.strip())), 0)
     rows: list[dict[str, str]] = []
     markers: list[int] = []
     speaker = ""
-    for line in lines[start:]:
+    for i in range(start, len(lines)):
+        line = lines[i]
         s = line.strip()
         if not s:
             continue
-        if PART_MARKER.match(s):
+        alone = (i == start or not lines[i - 1].strip()) and (i + 1 == len(lines) or not lines[i + 1].strip())
+        if PART_MARKER.match(s) or (alone and TITLE_MARKER.match(s)):
             markers.append(len(rows))
+            speaker = ""
             continue
         m = SPEAKER_LINE.match(line)
         if m and not line.startswith(("\t", " ")):
