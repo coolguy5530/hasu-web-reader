@@ -171,6 +171,7 @@ ruby > rt {
 @media (max-width: 720px) and (orientation: portrait) {
   .cleista-stage-picture:not(.is-fullscreen) {
     bottom: auto;
+    height: calc(100cqw * 9 / 16);
     height: round(100cqw * 9 / 16, 1px);
   }
 }

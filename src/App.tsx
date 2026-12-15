@@ -877,8 +877,8 @@ export default function App() {
       }
       if (e.key === "m" || e.key === "M") {
         e.preventDefault();
-        // not on key repeat, and not while "click to start" is up (this key's keyup starts playback)
-        if (!e.repeat && !awaitingStartRef.current) setMuted((m) => !m);
+        // not on key repeat; during "click to start" it mutes like the button, then the keyup starts playback
+        if (!e.repeat) setMuted((m) => !m);
         return;
       }
       if (tag === "INPUT") return; // let focused range sliders & checkboxes handle Arrow/Space natively
@@ -1063,10 +1063,13 @@ export default function App() {
       // shrinks, so its height isn't proportional to the scale and each guess is measured
       const scaleFor = (cls: string[]) => {
         let scale = 1;
-        for (let n = need(cls, scale); n > room && scale > MIN; n = need(cls, scale)) {
-          scale = Math.max(MIN, Math.min(scale - 0.01, Math.floor(((scale * room) / n) * 100) / 100));
+        let n = need(cls, scale);
+        while (n > room && scale > MIN) {
+          const guess = Math.floor(((scale * room) / n) * 100) / 100;
+          scale = Math.max(MIN, Math.min(Math.round((scale - 0.01) * 100) / 100, guess));
+          n = need(cls, scale);
         }
-        return need(cls, scale) <= room ? scale : 0;
+        return n <= room ? scale : 0;
       };
       for (const step of [[], ["subs-no-ruby"], ["subs-no-ruby", "subs-no-jp"]]) {
         const scale = scaleFor(step);
@@ -1782,7 +1785,7 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className="pointer-events-auto h-9 px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
+                  className="pointer-events-auto h-9 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
@@ -1929,7 +1932,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleFullscreen();
                     }}
-                    className="h-9 px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
+                    className="h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
                     title="Toggle fullscreen"
                   >
                     {isFullscreen ? (
