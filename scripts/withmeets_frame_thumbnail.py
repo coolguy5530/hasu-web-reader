@@ -16,7 +16,7 @@ The stand-ins in the bucket:
   wm-20260129:360   村野さやかのラジオ 最終回 (Sayaka, Kaho and Rurino)
 
 Times are video times (index.json's, after alst_export.py --video-offset). Frames come from the bucket's
-archive/hls/ through withmeets_tv_images.Video (gcloud range reads, ffmpeg).
+archive/hls/ through withmeets_tv_images.Video (the local copy from fetch_archive_video.py, else gcloud range reads).
 
 Usage:
   uv run --with pygltflib --with numpy --with pillow python -I scripts/withmeets_frame_thumbnail.py \

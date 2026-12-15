@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The choreo viewer next to the archive video at the same moments: a side-by-side grid for checking a live.
 
-For each time: the archive video's frame (the bucket's archive/hls/, withmeets_tv_images.Video) on the left,
+For each time: the archive video's frame (archive/hls/, withmeets_tv_images.Video: the local copy if any) on the left,
 the viewer's frame at the same time on the right (scripts/live_capture.mjs: headless Chrome on the deployed
 site or a dev server, the stream's own camera by default), written to <out>/grid.png with each pair also
 saved as <time>_video.png / <time>_viewer.png.
