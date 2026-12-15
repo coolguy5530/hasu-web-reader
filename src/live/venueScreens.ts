@@ -106,6 +106,9 @@ class ClipPlayer {
   readonly texture: THREE.VideoTexture;
   private framed = false;
 
+  /** The clip couldn't be loaded: its screens stay black and export doesn't wait for it. */
+  failed = false;
+
   constructor(url: string, onFrame: () => void) {
     const v = (this.video = document.createElement("video"));
     v.muted = true;
@@ -117,34 +120,47 @@ class ClipPlayer {
     this.texture.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
     const frame = () => {
       this.framed = true;
+      // VideoTexture uploads on requestVideoFrameCallback, which a paused seek or a hidden tab (offline export)
+      // may not run before the next draw: upload this frame with it
+      this.texture.needsUpdate = true;
       onFrame();
     };
     v.addEventListener("seeked", frame);
     v.addEventListener("loadeddata", frame);
+    v.addEventListener("error", () => {
+      this.failed = true;
+      console.warn(`[live] screen video ${url}:`, v.error?.message ?? v.error);
+      onFrame();
+    });
   }
 
-  /** Whether a frame of the clip can be shown (else the screen is black, as after clearVideoTexture). */
+  /**
+   * Whether the texture holds a frame of the clip (else the screen is black, as after clearVideoTexture). Once it
+   * has one it keeps it through later seeks, like the RenderTexture, which only the clip being set clears.
+   */
   get ready(): boolean {
-    return this.framed && this.video.readyState >= 2;
+    return this.framed && !this.failed;
   }
 
   /** Show the clip at `time`, playing at `rate` or paused. */
   sync(time: number, playing: boolean, rate: number) {
     const v = this.video;
+    if (this.failed) return;
     if (playing) {
       if (v.playbackRate !== rate) v.playbackRate = rate;
-      if (Math.abs(v.currentTime - time) >= 0.2) v.currentTime = time; // the mixer's re-seek threshold
+      // the mixer's re-seek threshold; not while a seek is still on its way (a slow connection would never land one)
+      if (!v.seeking && Math.abs(v.currentTime - time) >= 0.2) v.currentTime = time;
       if (v.paused) void v.play().catch(() => {}); // autoplay rules: muted video may play without a gesture
     } else {
       if (!v.paused) v.pause();
-      if (Math.abs(v.currentTime - time) > 0.5 / 30) v.currentTime = time;
+      if (!v.seeking && Math.abs(v.currentTime - time) > 0.5 / 30) v.currentTime = time;
     }
   }
 
-  /** The frame for `time` is up (offline export waits for it). */
+  /** The frame for `time` is up (offline export waits for it), or the clip failed. */
   at(time: number): boolean {
     const v = this.video;
-    return this.ready && !v.seeking && Math.abs(v.currentTime - time) <= 0.5 / 30;
+    return this.failed || (this.framed && !v.seeking && Math.abs(v.currentTime - time) <= 0.5 / 30);
   }
 
   pause() {
@@ -159,7 +175,7 @@ class ClipPlayer {
   }
 }
 
-/** A segment's screens: their meshes and materials, built on first use. */
+/** A segment's screens: their meshes and materials. */
 interface Built {
   root: THREE.Group;
   screens: { json: ScreenJson; mesh: THREE.Mesh }[];
@@ -186,6 +202,12 @@ export class VenueScreens {
   ) {
     this.group.name = "venueScreens";
     this.black.needsUpdate = this.white.needsUpdate = true;
+    for (const tl of Object.values(data.timelines)) tl.videos.sort((a, b) => a.start - b.start); // at() takes the last started
+  }
+
+  /** Build every segment's screens and show them (to compile their programs before playback reaches them); hide() after. */
+  buildAll() {
+    for (const [key, tl] of Object.entries(this.data.timelines)) this.build(key, tl).root.visible = true;
   }
 
   /**
@@ -214,9 +236,16 @@ export class VenueScreens {
     const key = now?.key ?? null;
     if (key !== this.shown) {
       if (this.shown) this.built.get(this.shown)!.root.visible = false;
-      for (const p of this.players.values()) p.pause();
+      // the clips another segment plays: let them go (a phone keeps only so many video decoders and buffers)
+      const keep = new Set(now ? now.tl.videos.map((v) => v.clip) : []);
+      for (const [clip, p] of this.players) {
+        if (keep.has(clip)) continue;
+        p.dispose();
+        this.players.delete(clip);
+      }
       this.shown = key;
     }
+    for (const [clip, p] of this.players) if (clip !== now?.clip) p.pause(); // only the clip on the player plays
     if (!now) return;
     const b = this.build(now.key, now.tl);
     b.root.visible = true;
@@ -242,7 +271,7 @@ export class VenueScreens {
   }
 
   hide() {
-    if (this.shown) this.built.get(this.shown)!.root.visible = false;
+    for (const b of this.built.values()) b.root.visible = false;
     for (const p of this.players.values()) p.pause();
     this.shown = null;
   }

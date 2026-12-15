@@ -2282,8 +2282,13 @@ export class LiveStage {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!data || this.disposed) return;
-    this.screens = new VenueScreens(data, this.index.timelines, this.liveBase, this.assetBase, () => this.invalidate());
-    this.scene.add(this.screens.group);
+    const screens = new VenueScreens(data, this.index.timelines, this.liveBase, this.assetBase, () => this.invalidate());
+    this.scene.add(screens.group);
+    screens.buildAll();
+    await this.warm(screens.group); // their programs compile now, not on a song's first frame
+    screens.hide();
+    if (this.disposed) return screens.dispose();
+    this.screens = screens;
     this.invalidate();
   }
 

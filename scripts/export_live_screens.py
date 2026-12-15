@@ -52,7 +52,8 @@ MOVIE_SHADERS = {"Shader Graphs/RS_LyricAdd", "Shader Graphs/RS_YaezakiDisplay"}
 def video_tracks(rd: TimelineReader) -> list[tuple[dict, object, list]]:
     """(track typetree, VideoClip object, [[start, end, clipIn], ...] in segment seconds) per VideoPlayableTrack."""
     out = []
-    for tl_tt, off, end in rd.sub_timelines():
+    # begin: root time the sub-timeline starts playing (later than its time 0, off, when its ControlTrack clip has a clipIn)
+    for (tl_tt, off, end), begin in zip(rd.sub_timelines(), rd.begins):
         for o, tt in rd.tracks(tl_tt):
             if rd.script(o) != "VideoPlayableTrack":
                 continue
@@ -63,8 +64,10 @@ def video_tracks(rd: TimelineReader) -> list[tuple[dict, object, list]]:
             spans = []
             for c in tt.get("m_Clips", []):
                 s, e = off + c["m_Start"], min(off + c["m_Start"] + c["m_Duration"], end)
+                clip_in = c.get("m_ClipIn", 0.0) + max(0.0, begin - s)  # the part before the sub-timeline plays is skipped
+                s = max(s, begin)
                 if e > s:
-                    spans.append([r6(s), r6(e), r6(c.get("m_ClipIn", 0.0))])
+                    spans.append([r6(s), r6(e), r6(clip_in)])
             out.append((tt, clip, spans))
     return out
 
@@ -76,13 +79,14 @@ def screen_material(mat_ref: dict, by_pid: dict, render_textures: set[int], text
         return None
     mt, m = mo.read_typetree(), mo.read()
     props = mt["m_SavedProperties"]
-    movie, tex, used = [], {}, {}
+    movie, tex, used, rts = [], {}, {}, set()
     for (slot, te_tt), (_, te) in zip(props["m_TexEnvs"], m.m_SavedProperties.m_TexEnvs):
         pid = te_tt["m_Texture"].get("m_PathID")
         if not pid:
             continue
         if pid in render_textures:
             movie.append(slot)
+            rts.add(pid)
         elif pid in by_pid and by_pid[pid].type.name == "Texture2D":
             t = te.m_Texture.read()
             used[t.m_Name] = t
@@ -97,7 +101,7 @@ def screen_material(mat_ref: dict, by_pid: dict, render_textures: set[int], text
         "name": m.m_Name, "shader": shader,
         "floats": {k: r6(v) for k, v in props["m_Floats"]},
         "colors": {k: [r6(v[ch]) for ch in "rgba"] for k, v in props["m_Colors"]},
-        "movie": movie, "tex": tex,
+        "movie": movie, "tex": tex, "_rts": rts,  # popped before writing (export_timeline's check)
     }
 
 
@@ -121,6 +125,7 @@ def export_timeline(env, textures: dict, clips: dict) -> dict | None:
         v = clip.read()
         used[v.m_Name] = clip
         videos += [{"clip": v.m_Name, "start": s, "end": e, "clipIn": ci} for s, e, ci in spans]
+    videos.sort(key=lambda v: v["start"])
     pf = Prefab(env)
     acts = activation_windows(rd, env)
     render_textures = {o.path_id for o in env.objects if o.type.name == "RenderTexture"}
@@ -158,6 +163,13 @@ def export_timeline(env, textures: dict, clips: dict) -> dict | None:
             "mesh": mesh_arrays(pf.by_pid[ref["m_PathID"]]),
             "materials": mats,
         })
+    sampled = {pid for pid in render_textures if any(pid in m.get("_rts", ()) for sc in screens for m in sc["materials"] if m)}
+    if len(sampled) > 1:
+        print(f"    screens sample {len(sampled)} RenderTextures: all get the one clip, check which VideoPlayer feeds each")
+    for sc in screens:
+        for m in sc["materials"]:
+            if m:
+                m.pop("_rts", None)
     if not screens:
         print(f"    {', '.join(used)} plays on no screen of this timeline, left out")
         return None
