@@ -157,11 +157,26 @@ export async function fetchCostumeClothJson(url: string): Promise<CostumeClothJs
   return null;
 }
 
+/**
+ * A world-space capsule from outside the costume (pjsk-hasu: a held guitar's body), segment a-b with radii
+ * rA / rB at its ends, taken for one frame. Not the game's: its costumes only collide with their own body.
+ */
+export interface ExternalCapsuleCollider {
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+  rA: number;
+  rB: number;
+}
+
 export interface CostumeCloth {
   readonly system: "utj" | "magica2";
   readonly stats: { chains: number; particles: number; meshes: number; colliders: number };
-  /** Step physics after the skeleton pose is updated for this frame. `dt <= 0` skips stepping. */
-  update(dt: number): void;
+  /**
+   * Step physics after the skeleton pose is updated for this frame. `dt <= 0` skips stepping.
+   * `extraColliders` push MagicaCloth particles out like the body's colliders (collision mode > 0) this frame;
+   * UTJ springs ignore them.
+   */
+  update(dt: number, extraColliders?: readonly ExternalCapsuleCollider[]): void;
   /** Snap particles back to the current posed rest configuration with zero velocity. */
   reset(): void;
   /** Restore rest transforms / original mesh vertices. */
@@ -1535,7 +1550,8 @@ class PbdParticleSystem {
   /** Body colliders: particles (and, in edge mode, links) pushed out; contacts feed the friction. */
   private solveCollisions(scale: number): void {
     const { cfg, pos, invMass } = this;
-    if (cfg.collision.mode <= 0 || this.colliders.length === 0) return;
+    if (cfg.collision.mode <= 0) return;
+    this.solveExternalCollisions(scale);
     for (const col of this.colliders) {
       if (!col.enabled) continue;
       for (let i = 0; i < this.count; i++) {
@@ -1554,6 +1570,34 @@ class PbdParticleSystem {
             if (invMass[e.b] !== 0) this.contact(e.b, bx, by, bz);
           }
         }
+      }
+    }
+  }
+
+  /** This frame's capsules from outside the costume (CostumeCloth.update's extraColliders), world space. */
+  external: readonly ExternalCapsuleCollider[] | null = null;
+
+  /** Particles pushed out of the external capsules (radius lerped along the segment), as contacts. */
+  private solveExternalCollisions(scale: number): void {
+    const ext = this.external;
+    if (!ext || ext.length === 0) return;
+    const { pos, invMass } = this;
+    for (const c of ext) {
+      const abx = c.b.x - c.a.x, aby = c.b.y - c.a.y, abz = c.b.z - c.a.z;
+      const ab2 = abx * abx + aby * aby + abz * abz;
+      for (let i = 0; i < this.count; i++) {
+        if (invMass[i] === 0) continue;
+        const o = i * 3;
+        const px = pos[o], py = pos[o + 1], pz = pos[o + 2];
+        const t = ab2 > 1e-10 ? Math.max(0, Math.min(1, ((px - c.a.x) * abx + (py - c.a.y) * aby + (pz - c.a.z) * abz) / ab2)) : 0;
+        const qx = c.a.x + abx * t, qy = c.a.y + aby * t, qz = c.a.z + abz * t;
+        const minR = c.rA + (c.rB - c.rA) * t + this.radiusPerParticle[i] * scale;
+        const dx = px - qx, dy = py - qy, dz = pz - qz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= minR * minR || d2 <= 1e-12) continue;
+        const s = minR / Math.sqrt(d2);
+        pos[o] = qx + dx * s; pos[o + 1] = qy + dy * s; pos[o + 2] = qz + dz * s;
+        this.contact(i, px, py, pz);
       }
     }
   }
@@ -2595,7 +2639,10 @@ export function createCostumeCloth(
         m.restoreMeshes();
       }
     },
-    update(dt) {
+    update(dt, extraColliders) {
+      const external = extraColliders?.length ? extraColliders : null;
+      for (const b of boneSims) b.sys.external = external;
+      for (const m of meshSims) m.sys.external = external;
       // 1. Restore BoneCloth SP_* bones to rest local rotations before reading animated pose
       for (const b of boneSims) b.restoreRest();
       model.updateMatrixWorld(true);
