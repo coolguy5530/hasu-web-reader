@@ -16,6 +16,11 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **See-through room surfaces (check)** (2026-12-15): the crowd let the page show through wherever its
+  shaders wrote alpha below 1 (#26: they're opaque in the game and write 1 now). With×MEETS rooms' `ROOM_FRAG`
+  (`src/live/stageLighting.ts`) is an opaque ShaderMaterial that writes the base map's alpha after its clip,
+  and the bloom pass (`src/live/bloom.ts`, COMBINE) copies the scene's alpha to the canvas. Read the room
+  shaders' pass state from the bundles before changing them, or make the final pass write alpha 1.
 - **はじまりの羽音's lasers** (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
