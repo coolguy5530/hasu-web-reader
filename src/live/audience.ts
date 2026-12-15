@@ -133,9 +133,9 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
 }`;
 
-// The crowd's game shaders (AudienceBody and AudienceBody_Cutout, drawn by this program, and AudiencePenlight*)
-// are opaque (Blend One Zero, ZWrite On: the bundles' pass state), where the alpha they write never shows; written
-// to this canvas it would let the page through (the body atlas's alpha is partly 0), so both programs write 1
+// The crowd's shaders write the texture's alpha, as the game's do (opaque: Blend One Zero). The game's frame has no
+// alpha to keep it (B10G11R11), and neither has the viewer's (an alpha: false canvas, an R11F_G11F_B10F bloom
+// target: LiveStage, bloom.ts), so it's dropped there too
 const BODY_FRAG = /* glsl */ `
 uniform sampler2D _MainTex;
 uniform vec4 _BaseColor;
@@ -144,7 +144,7 @@ varying vec2 vUv;
 void main() {
   vec4 c = texture2D(_MainTex, vUv) * _BaseColor;
   if (c.a < uCutoff) discard;
-  gl_FragColor = vec4(c.rgb, 1.0);
+  gl_FragColor = c;
 }`;
 
 const PENLIGHT_VERT = /* glsl */ `
@@ -191,7 +191,7 @@ void main() {
   if (n <= 0) discard;
   int i = min(int(hash01(vSeat + 3210u) * float(n)), n - 1);
   vec4 c = uColors[(next ? uNextOffset[a] : uOffset[a]) + i];
-  outColor = vec4((c * texture(_EmissionTexture, vUv) * _EmissionStrength).rgb, 1.0);
+  outColor = c * texture(_EmissionTexture, vUv) * _EmissionStrength;
 }`;
 
 function buildClip(name: string, c: ClipJson, base: THREE.Object3D): THREE.AnimationClip {

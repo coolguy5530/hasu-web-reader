@@ -538,6 +538,8 @@ export class LiveStage {
   /** Does the venue scene have a bloom volume (stage GLB scenes[0].extras.bloom, false if not)? The With×MEETS rooms don't. */
   private venueBloom = true;
   private readonly bloomSupported: boolean;
+  /** The bloom scene target's format and MSAA samples (InspixBloom.target). */
+  private readonly bloomTarget: { samples: number; noAlpha: boolean };
   private bloomPass: InspixBloom | null = null;
   /** The props each member is given in the recording (items.json), and the props' records. */
   private items: ItemsJson["members"] = {};
@@ -674,8 +676,21 @@ export class LiveStage {
         this.invalidate();
       })
       .catch(() => undefined);
-    // stencil: the game's toon materials use it (brows and eyes show through the fringe)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    // No alpha in the frame, as in the game: the Fes view renders into B10G11R11_UFloatPack32 targets
+    // (docs/live-viewer.md, Bloom), so the alpha its opaque shaders write (the crowd's atlas alpha, outline edges)
+    // is dropped and blending that reads the destination alpha gets 1. three.js asks for an alpha canvas whatever
+    // its `alpha` option says (r170), which showed the page through those pixels, so the context is made here
+    // with alpha: false and otherwise three r170's attributes; the bloom's scene target has no alpha either where
+    // the driver allows (bloom.ts)
+    const canvas = document.createElement("canvas");
+    canvas.addEventListener("webglcontextcreationerror", (e) => console.warn("[live] WebGL:", (e as WebGLContextEvent).statusMessage), { once: true });
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, antialias: true,
+      stencil: true, // the game's toon materials use it (brows and eyes show through the fringe)
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    if (!context) throw new Error("Error creating WebGL context."); // what three throws when it can't make one
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -683,6 +698,7 @@ export class LiveStage {
     this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
     this.useAstc = this.renderer.extensions.has("WEBGL_compressed_texture_astc");
     this.bloomSupported = InspixBloom.supported(this.renderer);
+    this.bloomTarget = this.bloomSupported ? InspixBloom.target(this.renderer) : { samples: 0, noAlpha: false }; // once, while the context is new
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
     container.appendChild(this.renderer.domElement);
@@ -937,7 +953,7 @@ export class LiveStage {
     }
     const draw = (cam: THREE.Camera) => {
       if (!bloom) return this.renderer.render(this.scene, cam);
-      this.bloomPass ??= new InspixBloom(InspixBloom.samples(this.renderer));
+      this.bloomPass ??= new InspixBloom(this.bloomTarget);
       this.bloomPass.render(this.renderer, this.scene, cam, w, h);
     };
     this.culled = { members: 0, outlines: 0 };
@@ -2328,11 +2344,20 @@ export class LiveStage {
     this.probesCapturedAt = t;
   }
 
+  /**
+   * A concert whose song and MC timelines aren't in any dump (it lists timelines, but no renderers.json exists): the
+   * venue keeps its materials' own values. Not set for rooms (With×MEETS lists no timelines: the game lit them with
+   * their lightmaps alone) or when the download failed for another reason.
+   */
+  lightingMissing = false;
+
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
+    let status = 0;
     const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => ((status = r.status), r.ok ? r.json() : null))
       .catch(() => null);
+    this.lightingMissing = !data && status === 404 && !!this.index.timelines?.length;
     if (!data || this.disposed) return;
     this.renderersData = data;
     const paths = this.venuePaths;

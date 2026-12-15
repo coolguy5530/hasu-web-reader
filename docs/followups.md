@@ -16,11 +16,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **See-through room surfaces (check)** (2026-12-15): the crowd let the page show through wherever its
-  shaders wrote alpha below 1 (#26: they're opaque in the game and write 1 now). With×MEETS rooms' `ROOM_FRAG`
-  (`src/live/stageLighting.ts`) is an opaque ShaderMaterial that writes the base map's alpha after its clip,
-  and the bloom pass (`src/live/bloom.ts`, COMBINE) copies the scene's alpha to the canvas. Read the room
-  shaders' pass state from the bundles before changing them, or make the final pass write alpha 1.
 - **はじまりの羽音's lasers** (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
@@ -53,6 +48,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **See-through outline edges** (2026-12-15): the game's outline edges write alpha below 1, which a three.js
+  canvas (r170 always asks for alpha) shows as see-through specks. The live viewer's frame has no alpha now, like
+  the game's B10G11R11 target (#30). The story reader (`StageCanvas`) draws the same toon and outline shaders on a
+  default three.js canvas: check the story camera's target format in the game's code, then do the same.
 - **One costume pipeline (ask).** Re-export every costume once through a single exporter and drop the
   story/live split: 467 costumes are in both `3d/costume/` (3.6 GB) and `live/costume/` (5.1 GB), and fixes
   kept landing in one exporter but not the other. About 5 GB to re-upload. The user said "let's do this

@@ -11,9 +11,11 @@ choreo viewer, `live.html`), the way the game showed them.
   isn't in the dump, leave it out and say so (a badge, a note); don't invent it. (Exception, approved:
   which of stage 30's two stage dressings each segment shows, and when 蓮華祭's and 撫子祭's venue clips play on the
   hall's screen, whose timelines no dump has, are read off the archive video; `src/live/venueSets.ts`,
-  `scripts/export_live_screens.py` BROADCAST, `docs/live-viewer.md`. Likewise the venue of a live whose archive
-  details have none (`live_location_id` 0): the 2023 Fes×LIVEs (`mrs_export.py --stage`) and eight early With×MEETS
-  (`STAGE_BY_EYE` in `scripts/withmeets_batch.py`), matched against the archive video.)
+  `scripts/export_live_screens.py` BROADCAST, `docs/live-viewer.md`. Likewise which hall stage's timelines stand in
+  for 103期3月度's missing ones (stage 38's, the warm house lights the video shows): the video picks between
+  versions the dump has and never supplies a value; `docs/live-viewer.md`, "Show lighting". And the venue of a live
+  whose archive details have none (`live_location_id` 0): the 2023 Fes×LIVEs (`mrs_export.py --stage`) and eight early
+  With×MEETS (`STAGE_BY_EYE` in `scripts/withmeets_batch.py`), matched against the archive video.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
