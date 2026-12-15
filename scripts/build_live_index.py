@@ -201,6 +201,27 @@ def viewer_summary(live_id: str, ix: dict) -> dict:
     }
 
 
+# One Fes×LIVE held as several lives (枠) the same evening: the 2024-10-28 and 2025-01-26 archives' descriptions
+# open with this line (each live has its own archive, recording and video; no id links them), and 103期10月度's
+# two are named 第1部 / 第2部.
+SLOTS_NOTE = "今回のFes×LIVEは2枠あります"
+PART_NAME = re.compile(r"第\d部$")
+
+
+def slot_groups(archives: list[dict]) -> dict[str, list[str]]:
+    """archives_id -> the archives_ids of its Fes×LIVE's slots in start order, for Fes×LIVEs held as several."""
+    by_day: dict[str, list[dict]] = {}
+    for a in archives:
+        if a["live_type"] == FES_LIVE and (SLOTS_NOTE in (a.get("description") or "") or PART_NAME.search(a["name"])):
+            by_day.setdefault(parse_time(a["live_start_time"]).astimezone(JST).strftime("%Y%m%d"), []).append(a)
+    groups = {}
+    for slots in by_day.values():
+        if len(slots) > 1:
+            ids = [a["archives_id"] for a in sorted(slots, key=lambda a: a["live_start_time"])]
+            groups.update((i, ids) for i in ids)
+    return groups
+
+
 def match_archive(live_id: str, ix: dict, archives: list[dict]) -> dict | None:
     if ix.get("liveStart"):
         t = parse_time(ix["liveStart"])
@@ -262,6 +283,7 @@ def main() -> None:
         print(f"warning: {args.thumbs} / {args.wm_thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)
     from PIL import Image
 
+    slots = slot_groups(archives)
     entries = []
     for a in sorted(archives, key=lambda a: a["live_start_time"]):
         details_path = DETAILS_DIR / f"{a['archives_id']}.json"
@@ -314,6 +336,8 @@ def main() -> None:
                 entry["venue"] = venues[loc]
         if a["archives_id"] in viewer_for:
             entry["viewer"] = viewer_summary(*viewer_for[a["archives_id"]])
+        if a["archives_id"] in slots:
+            entry["slots"] = slots[a["archives_id"]]
         entries.append(entry)
 
     # an exported live that isn't in the archive list still gets a cell (no thumbnail)

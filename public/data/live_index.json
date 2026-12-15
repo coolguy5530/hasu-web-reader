@@ -1224,7 +1224,11 @@
     "id": "fes-20231030",
     "songs": 5,
     "members": 6
-   }
+   },
+   "slots": [
+    "025816e3-0c7b-4fa3-b552-423a770730a7",
+    "f9cb4aaf-5c98-4054-a2cf-9de103303f25"
+   ]
   },
   {
    "archiveId": "f9cb4aaf-5c98-4054-a2cf-9de103303f25",
@@ -1249,7 +1253,11 @@
     "id": "fes-20231030-2",
     "songs": 3,
     "members": 6
-   }
+   },
+   "slots": [
+    "025816e3-0c7b-4fa3-b552-423a770730a7",
+    "f9cb4aaf-5c98-4054-a2cf-9de103303f25"
+   ]
   },
   {
    "archiveId": "e5f29c79-3c84-4897-b8e3-9b961bd26e74",
@@ -3476,7 +3484,11 @@
     "id": "fes-20241028",
     "songs": 5,
     "members": 9
-   }
+   },
+   "slots": [
+    "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
+    "8441b7d0-4091-43d3-816a-18d9860c7027"
+   ]
   },
   {
    "archiveId": "8441b7d0-4091-43d3-816a-18d9860c7027",
@@ -3504,7 +3516,11 @@
     "id": "fes-20241028-2",
     "songs": 1,
     "members": 9
-   }
+   },
+   "slots": [
+    "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
+    "8441b7d0-4091-43d3-816a-18d9860c7027"
+   ]
   },
   {
    "archiveId": "d67a2331-42c0-4f80-bfff-a2faf446e7a7",
@@ -4044,7 +4060,11 @@
     "id": "fes-20250126",
     "songs": 2,
     "members": 11
-   }
+   },
+   "slots": [
+    "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
+    "77cd3cdc-ea3d-49f4-9e1c-8bfcba2652f6"
+   ]
   },
   {
    "archiveId": "77cd3cdc-ea3d-49f4-9e1c-8bfcba2652f6",
@@ -4072,7 +4092,11 @@
     "id": "fes-20250126-2",
     "songs": 5,
     "members": 9
-   }
+   },
+   "slots": [
+    "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
+    "77cd3cdc-ea3d-49f4-9e1c-8bfcba2652f6"
+   ]
   },
   {
    "archiveId": "2bf38570-ed47-4a38-9661-719912478a7b",

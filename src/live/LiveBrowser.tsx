@@ -53,6 +53,8 @@ export interface LiveIndexEntry {
   stage?: number;
   venue?: string;
   viewer?: { id: string; songs: number; members: number };
+  /** One Fes×LIVE held as several lives that evening (枠, 第N部): every slot's archiveId, in start order */
+  slots?: string[];
 }
 
 interface LiveIndexFile {
@@ -233,7 +235,7 @@ function loadStored(): Stored {
 }
 
 let indexPromise: Promise<LiveIndexFile> | null = null;
-function loadLiveIndex(): Promise<LiveIndexFile> {
+export function loadLiveIndex(): Promise<LiveIndexFile> {
   if (!indexPromise) {
     indexPromise = fetch(dataUrl("live_index.json")).then((r) => {
       if (!r.ok) throw new Error(`live_index.json: HTTP ${r.status}`);
