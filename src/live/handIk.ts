@@ -20,7 +20,7 @@
  * Unity space throughout (quaternions [x, y, z, w]), on poses from HumanoidSolver.
  */
 
-import { type HumanoidSolver, type Pose, type Quat, type Vec3, cross, qconj, qmul, qnorm, qrot } from "./humanoid.ts";
+import { type HumanoidSolver, type Pose, type Quat, type Vec3, add, cross, qconj, qmul, qnorm, qrot, scale, sub } from "./humanoid.ts";
 
 export interface HandGoal {
   /** hand position minus the body position, in the body frame, per unit of humanScale */
@@ -31,9 +31,6 @@ export interface HandGoal {
 
 const SIDES = ["Left", "Right"] as const;
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
 const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const axisAngle = (axis: Vec3, angle: number): Quat => {
@@ -56,6 +53,12 @@ function fromTo(a: Vec3, b: Vec3): Quat {
   return qnorm([c[0], c[1], c[2], w]);
 }
 
+/** A human node's postQ (its normalized frame = bone rotation × postQ), identity for nodes without axes. */
+function post(solver: HumanoidSolver, node: number): Quat {
+  const ax = solver.av.nodes[node].axes;
+  return ax >= 0 ? solver.av.axes[ax].post : [0, 0, 0, 1];
+}
+
 function chain(solver: HumanoidSolver, side: (typeof SIDES)[number]) {
   const b = solver.av.bones;
   const upper = b[`${side}UpperArm`], lower = b[`${side}LowerArm`], hand = b[`${side}Hand`];
@@ -70,9 +73,7 @@ export function handGoals(solver: HumanoidSolver, pose: Pose, rootT: Vec3, rootQ
   return SIDES.map((side) => {
     const c = chain(solver, side);
     if (!c) return null;
-    const axes = solver.av.nodes[c.hand].axes;
-    const post = axes >= 0 ? solver.av.axes[axes].post : ([0, 0, 0, 1] as Quat);
-    return { rel: scale(qrot(inv, sub(gt[c.hand], rootT)), 1 / s), rot: qnorm(qmul(inv, qmul(gr[c.hand], post))) };
+    return { rel: scale(qrot(inv, sub(gt[c.hand], rootT)), 1 / s), rot: qnorm(qmul(inv, qmul(gr[c.hand], post(solver, c.hand)))) };
   });
 }
 
@@ -96,9 +97,8 @@ export function solveHandIk(solver: HumanoidSolver, pose: Pose, rootT: Vec3, roo
     const ba = sub(A, B), bc = sub(C, B);
     let n = cross(ba, bc);
     if (len(n) < 1e-9) {
-        // straight arm: bend about the lower arm's own hinge (its normalized z axis)
-      const ax = av.nodes[c.lower].axes;
-      n = qrot(qmul(gr[c.lower], ax >= 0 ? av.axes[ax].post : [0, 0, 0, 1]), [0, 0, 1]);
+      // straight arm: bend about the lower arm's own hinge (its normalized z axis)
+      n = qrot(qmul(gr[c.lower], post(solver, c.lower)), [0, 0, 1]);
     }
     n = scale(n, 1 / len(n));
     const cur = Math.acos(Math.min(1, Math.max(-1, dot(ba, bc) / (len(ba) * len(bc) || 1))));
@@ -111,8 +111,7 @@ export function solveHandIk(solver: HumanoidSolver, pose: Pose, rootT: Vec3, roo
     const upperR = qmul(swing, gr[c.upper]);
     const lowerR2 = qmul(swing, lowerR);
     // the hand takes the goal's rotation (normalized frame -> bone: × conj(postQ))
-    const hax = av.nodes[c.hand].axes;
-    const handR = qmul(qmul(rootQ, goal.rot), qconj(hax >= 0 ? av.axes[hax].post : [0, 0, 0, 1]));
+    const handR = qmul(qmul(rootQ, goal.rot), qconj(post(solver, c.hand)));
     const parentR = gr[av.nodes[c.upper].parent];
     pose.localR[c.upper] = qnorm(qmul(qconj(parentR), upperR));
     pose.localR[c.lower] = qnorm(qmul(qconj(upperR), lowerR2));

@@ -188,6 +188,7 @@ public static class LiveBake
         using var airi = new Rig(airiGo, airiAnim);
         var perfL = perfAnim.GetBoneTransform(HumanBodyBones.LeftHand); var perfR = perfAnim.GetBoneTransform(HumanBodyBones.RightHand);
         var airiL = airiAnim.GetBoneTransform(HumanBodyBones.LeftHand); var airiR = airiAnim.GetBoneTransform(HumanBodyBones.RightHand);
+        var airiHips = airiAnim.GetBoneTransform(HumanBodyBones.Hips);
         var p0 = stream.frames[0].p;
         var sbQ = new StringBuilder(); var sbD = new StringBuilder(); var sbA = new StringBuilder();
         double sumUnit = 0; int nUnit = 0;
@@ -237,9 +238,11 @@ public static class LiveBake
                 var ua = airiAnim.GetBoneTransform(side == "Left" ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
                 var la = airiAnim.GetBoneTransform(side == "Left" ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
                 var hd = side == "Left" ? airiL : airiR;
-                if (sbA.Length > 0) sbA.Append(',');
-                foreach (var v in new[] { ua.position, la.position, hd.position, goal, airiAnim.GetBoneTransform(HumanBodyBones.Hips).position })
-                    sbA.Append(F(v.x)).Append(',').Append(F(v.y)).Append(',').Append(F(v.z)).Append(v == airiAnim.GetBoneTransform(HumanBodyBones.Hips).position ? "" : ",");
+                foreach (var v in new[] { ua.position, la.position, hd.position, goal, airiHips.position })
+                {
+                    if (sbA.Length > 0) sbA.Append(',');
+                    sbA.Append(F(v.x)).Append(',').Append(F(v.y)).Append(',').Append(F(v.z));
+                }
             }
             foreach (var b in bones)
             {
@@ -353,7 +356,7 @@ public static class LiveBake
         if (!string.IsNullOrEmpty(job.stream))
         {
             var st = JsonUtility.FromJson<Stream>(File.ReadAllText(job.stream));
-            foreach (var f in new[] { 180, 420, 690 })
+            foreach (var f in new[] { st.frames.Length / 4, st.frames.Length / 2, st.frames.Length * 9 / 10 })
             {
                 var fr = st.frames[f];
                 poses.Add((fr.m, new Vector3(0, fr.p[1], 0), new Quaternion(fr.q[0], fr.q[1], fr.q[2], fr.q[3])));

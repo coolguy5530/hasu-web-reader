@@ -446,6 +446,17 @@ class HumanoidBaker:
             node = arr[FINGERS.index(finger) * 3 + phal]
             if node >= 0 and avatar.h_axes_id[node] >= 0:
                 self.driven.setdefault(node, []).append((FINGER_BASE + i, axis))
+        # the body frame at zero muscles, back to the hips' rest rotation: Unity measures the body rotation against it
+        # (src/live/humanoid.ts bodyRef; identity within 0.1 deg on the game's Avatars, 3.17 deg on the PJSK ones)
+        lr = avatar.h_r.copy()
+        for node in self.driven:
+            ax = avatar.axes[avatar.h_axes_id[node]]
+            lr[node] = qmul(ax.pre, qconj(ax.post))
+        lt = avatar.h_t.copy()
+        for i in _ancestors(avatar.h_parent, avatar.hips) | {avatar.hips}:
+            lt[i], lr[i] = 0.0, np.array([0.0, 0.0, 0.0, 1.0])
+        _, qb0 = avatar.body_frame(avatar.global_pose(lt, lr)[0])
+        self.body_ref = qnorm(qmul(avatar.h_r[avatar.hips], qb0))
 
     def bake(self, times: np.ndarray, values: np.ndarray, attrs: list[int]):
         """-> (local rotations [F, human nodes, 4], hips translation [F, 3]) in Unity space."""
@@ -479,7 +490,7 @@ class HumanoidBaker:
                 lt[i], lr[i] = 0.0, identity
             g, _ = av.global_pose(lt, lr)
             com, qb = av.body_frame(g)
-            hq = qmul(root_q[f], qconj(qb))
+            hq = qnorm(qmul(root_q[f], qmul(self.body_ref, qconj(qb))))
             local_r[f, av.hips] = hq
             hips_t[f] = root_t[f] - qrot(hq, com)
         return local_r, hips_t
