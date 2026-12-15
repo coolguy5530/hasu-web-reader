@@ -52,7 +52,6 @@ import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
 import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
-import { showOpaque } from "./opaqueScreen";
 import { AvatarGobos } from "./avatarGobos";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -666,7 +665,19 @@ export class LiveStage {
       })
       .catch(() => undefined);
     // stencil: the game's toon materials use it (brows and eyes show through the fringe)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    // No alpha in the frame, as in the game: the Fes view renders into B10G11R11_UFloatPack32 targets
+    // (docs/live-viewer.md, Bloom), so the alpha its opaque shaders write (the crowd's atlas alpha, outline edges)
+    // is dropped and blending that reads the destination alpha gets 1. three.js asks for an alpha canvas whatever
+    // its `alpha` option says (r170), which showed the page through those pixels, so the context is made here
+    // with three's other attributes and alpha: false; the bloom's scene target has no alpha either (bloom.ts)
+    const canvas = document.createElement("canvas");
+    canvas.addEventListener("webglcontextcreationerror", (e) => console.warn("[live] WebGL:", (e as WebGLContextEvent).statusMessage), { once: true });
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, stencil: true, antialias: true, premultipliedAlpha: true,
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    if (!context) throw new Error("Error creating WebGL context."); // what three throws when it can't make one
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -927,7 +938,7 @@ export class LiveStage {
     }
     const draw = (cam: THREE.Camera) => {
       if (!bloom) return this.renderer.render(this.scene, cam);
-      this.bloomPass ??= new InspixBloom(InspixBloom.samples(this.renderer));
+      this.bloomPass ??= new InspixBloom(InspixBloom.target(this.renderer));
       this.bloomPass.render(this.renderer, this.scene, cam, w, h);
     };
     this.culled = { members: 0, outlines: 0 };
@@ -992,7 +1003,6 @@ export class LiveStage {
       if (savedLightPos) lightPos.copy(savedLightPos);
       if (savedLightCol) lightCol.copy(savedLightCol);
       this.scene.matrixWorldAutoUpdate = true;
-      showOpaque(this.renderer); // the frame is done: shown as the game's opaque screen shows it
     }
   }
 

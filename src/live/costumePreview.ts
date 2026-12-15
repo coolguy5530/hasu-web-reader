@@ -6,7 +6,6 @@ import { retargetMotionClips } from "../engine/UberToonMaterial";
 import { assetUrl } from "../remoteAssets";
 import { FaceRig, blinkAt, type Mouth } from "./face";
 import type { LiveStage, PreviewModel } from "./LiveStage";
-import { showOpaque } from "./opaqueScreen";
 import { characterOf, faceOf } from "./wardrobe";
 
 /**
@@ -407,7 +406,6 @@ export class CostumePreview {
       r.render(this.scene, this.camera);
     } finally {
       r.autoClear = autoClear;
-      showOpaque(r);
     }
   }
 

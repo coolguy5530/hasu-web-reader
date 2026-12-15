@@ -71,7 +71,7 @@ uniform sampler2D tSource;
 uniform float uIntensity;
 void main() {
   vec4 src = texture2D(tSource, vUv);
-  gl_FragColor = vec4(taps(0.5) * uIntensity + src.rgb, src.a);
+  gl_FragColor = vec4(taps(0.5) * uIntensity + src.rgb, 1.0); // the game's targets have no alpha
 }`;
 
 function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
@@ -91,8 +91,10 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
  */
 export class InspixBloom {
   /**
-   * The scene, rendered as it would go to the canvas (see constructor). Half float for the game's
-   * HDR camera target, multisampled and with a stencil buffer like the canvas.
+   * The scene, rendered as it would go to the canvas (see constructor): the game's HDR camera target,
+   * B10G11R11_UFloatPack32 (R11F_G11F_B10F: no alpha, so what opaque shaders write there is dropped and
+   * blending reads a destination alpha of 1), else half float RGBA; multisampled and with a stencil buffer
+   * like the canvas.
    */
   private source: THREE.WebGLRenderTarget;
   private mips: THREE.WebGLRenderTarget[] = [];
@@ -103,9 +105,10 @@ export class InspixBloom {
   private width = 0;
   private height = 0;
 
-  constructor(samples: number) {
+  constructor({ samples, noAlpha }: { samples: number; noAlpha: boolean }) {
     this.source = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
+      ...(noAlpha ? { format: THREE.RGBFormat, internalFormat: "R11F_G11F_B10F" as const } : {}),
       colorSpace: THREE.SRGBColorSpace,
       samples,
       depthBuffer: true,
@@ -129,15 +132,25 @@ export class InspixBloom {
   }
 
   /**
-   * MSAA samples for the half-float target: 2, like the game's InspixLiveURPAsset (MSAA 2x; see
-   * CLAUDE.md, Bloom), which also halves the fill cost of the additive beams and floor pools. The
-   * largest count the driver supports for RGBA16F up to that (GL_MAX_SAMPLES covers every format,
-   * but some drivers allow fewer or none for RGBA16F, and asking for more fails).
+   * The scene target's format and MSAA samples: 2, like the game's InspixLiveURPAsset (MSAA 2x; see
+   * CLAUDE.md, Bloom), which also halves the fill cost of the additive beams and floor pools. The largest
+   * count the driver supports up to that (GL_MAX_SAMPLES covers every format, but some drivers allow fewer
+   * or none for a float format, and asking for more fails). R11F_G11F_B10F, the game's own format, where
+   * it's renderable (EXT_color_buffer_float) with as many samples as RGBA16F; else RGBA16F, which keeps
+   * the alpha the game drops (the canvas still shows it opaque).
    */
-  static samples(renderer: THREE.WebGLRenderer): number {
+  static target(renderer: THREE.WebGLRenderer): { samples: number; noAlpha: boolean } {
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null;
-    return Math.max(0, ...[...(counts ?? [])].filter((n) => n <= 2));
+    const samples = (format: number) => {
+      const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array | null;
+      return Math.max(0, ...[...(counts ?? [])].filter((n) => n <= 2));
+    };
+    const rgba = samples(gl.RGBA16F);
+    if (renderer.extensions.has("EXT_color_buffer_float")) {
+      const r11 = samples(gl.R11F_G11F_B10F);
+      if (r11 >= rgba) return { samples: r11, noAlpha: true };
+    }
+    return { samples: rgba, noAlpha: false };
   }
 
   /** Targets for a view of w × h device pixels: the camera image and the game's downsample chain. */
