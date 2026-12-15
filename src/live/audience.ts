@@ -133,9 +133,9 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
 }`;
 
-// Both crowd shaders are opaque in the game (Blend One Zero, ZWrite On: the bundles' pass state), where the
-// alpha they write never shows; written to this canvas it would let the page through (the body atlas's alpha is
-// partly 0), so they write 1
+// The crowd's game shaders (AudienceBody and AudienceBody_Cutout, drawn by this program, and AudiencePenlight*)
+// are opaque (Blend One Zero, ZWrite On: the bundles' pass state), where the alpha they write never shows; written
+// to this canvas it would let the page through (the body atlas's alpha is partly 0), so both programs write 1
 const BODY_FRAG = /* glsl */ `
 uniform sampler2D _MainTex;
 uniform vec4 _BaseColor;
