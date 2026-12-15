@@ -75,8 +75,9 @@ choreo viewer, `live.html`), the way the game showed them.
   can go stale when another agent re-exports: compare it with the bucket (`gcloud storage ls -L` MD5s,
   or the folder's entry in `src/assetVersions.ts`) before trusting it for an export or a measurement.
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
-  to pass, then merge it yourself (squash), delete the branch and remove your worktree. Docs-only
-  changes may go straight to `main`.
+  to pass, then merge it yourself (squash). Keep the branch (local and remote; no
+  `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
+  for follow-ups (2026-12-15). The user cleans them up. Docs-only changes may go straight to `main`.
 - **Check a choreo viewer fix against the archive video** with `scripts/compare_archive.py`: the same
   times on `main` (the default, the deployed site) and on your branch (`--site` with a dev server), next
   to the broadcast. Pick times that show the issue and a few that already matched, so a fix doesn't
