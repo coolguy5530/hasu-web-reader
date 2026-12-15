@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// Frames of the story reader a fixed time into given lines, for comparing against the YouTube recordings
+// (scripts/compare_story_youtube.py runs it; docs/dev-environment.md):
+//   node scripts/story_capture.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep4-part3" \
+//     --lines 3,20 --delay 1.5 --out /tmp/frames [--width 1600 --height 1000]
+// Headless Chrome through Playwright (--no-sandbox: the Claude session's sandbox stops Chrome's own; the GPU
+// through ANGLE/Metal; the session's HTTPS_PROXY). For each line it opens the line before, waits for its stage (the
+// Next button's aria-busy, App's stageReady) and 2 s more, clicks Next (reading in order, as the game plays: motions
+// and transitions start on the line), waits for the new line's stage, then --delay s, hides the page's controls and
+// subtitles over the canvas and writes <out>/L<line>.png from the canvas. Line 1 is opened directly and taken --delay
+// s after its stage is ready. --delays gives each line its own (compare_story_youtube.py adds the line's pre-event
+// waits: a part's first line plays 11 s of fades and camera moves before its voice). One browser context for all lines, so assets download once.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const args = {};
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i += 2) {
+  if (!argv[i].startsWith("--") || argv[i + 1] === undefined) {
+    console.error(`bad argument ${argv[i]}`);
+    process.exit(1);
+  }
+  args[argv[i].slice(2)] = argv[i + 1];
+}
+const lines = (args.lines ?? "").split(",").filter(Boolean).map(Number);
+const delayMs = Number(args.delay ?? 1.5) * 1000;
+// per line (same order as --lines), seconds after the line's stage is in: the caller adds the line's pre-event waits
+const delaysMs = args.delays ? args.delays.split(",").map((d) => Number(d) * 1000) : lines.map(() => delayMs);
+const out = args.out ?? "/tmp/story-frames";
+const width = Number(args.width ?? 1600);
+const height = Number(args.height ?? 1000);
+if (!args.url || !lines.length || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
+    || delaysMs.some((d) => !Number.isFinite(d) || d < 0)) {
+  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000]");
+  process.exit(1);
+}
+mkdirSync(out, { recursive: true });
+
+const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+const browser = await chromium.launch({
+  executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  args: [
+    "--headless=new", "--no-sandbox", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio",
+    "--autoplay-policy=no-user-gesture-required",
+    ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),
+  ],
+});
+const context = await browser.newContext({ viewport: { width, height } });
+let failed = false;
+
+const next = (page) => page.getByRole("button", { name: "Next line" }).first();
+
+/** the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most) */
+async function waitForStage(page) {
+  for (let i = 0; i < 1800; i++) {
+    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") return true;
+    await page.waitForTimeout(50);
+  }
+  return false;
+}
+
+/**
+ * Hide what's drawn over the canvas (controls, subtitles, the speaker card, the loading pill), not the canvas's own
+ * parents; the story's fade layer and the episode's black cover (#stageFullcolor) stay, so fades show as in the game.
+ */
+function hideOverlays() {
+  const canvas = document.querySelector("canvas");
+  const r = canvas.getBoundingClientRect();
+  for (const el of document.body.querySelectorAll("*")) {
+    if (el === canvas || el.contains(canvas)) continue;
+    const b = el.getBoundingClientRect();
+    if (b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom) el.style.visibility = "hidden";
+  }
+  const keep = [document.getElementById("stageFullcolor"), canvas.parentElement?.parentElement?.querySelector(":scope > .fixed.inset-0[aria-hidden='true']")];
+  for (const el of keep) if (el) el.style.visibility = "visible";
+}
+
+for (const [i, line] of lines.entries()) {
+  const page = await context.newPage();
+  try {
+    const sep = args.url.includes("?") ? "&" : "?";
+    await page.goto(`${args.url}${sep}line=${Math.max(1, line - 1)}`);
+    if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
+    if (line > 1) {
+      // the line before settled (its motion, cloth and look-at), then Next: the delay runs from the new line's
+      // stage being in (App holds the line's voice, motion and timers until then), not from the click
+      await page.waitForTimeout(2000);
+      await next(page).click();
+      await page.waitForTimeout(100);
+      if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
+    }
+    await page.waitForTimeout(delaysMs[i]);
+    await page.evaluate(hideOverlays); // just before the capture: the new line mounts its own subtitles and pills
+    await page.locator("canvas").first().screenshot({ path: join(out, `L${line}.png`) });
+    console.log(`line ${line} ok`);
+  } catch (e) {
+    failed = true;
+    console.error(`line ${line}: ${String(e).slice(0, 200)}`);
+  }
+  await page.close();
+}
+await browser.close();
+process.exit(failed ? 1 : 0);
