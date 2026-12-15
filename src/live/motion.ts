@@ -53,6 +53,8 @@ export interface LiveIndex {
   portrait?: boolean;
   /** The stream's full-screen stills (CoverImageReceiver): [[t, image name, "" = none]] (alst_export.py). */
   covers?: [number, string][];
+  /** The operator's crowd reactions (AudienceReactionReceiver): [[t, pattern id]] on the timelines' clock (alst_export.py). */
+  audienceReactions?: [number, number][];
   /** The stream's wall clock (live_datetime.py): ms since the epoch at video time 0, and its UTC offset. */
   dateTime?: { epochMsAtVideo0: number; utcOffsetMinutes: number };
   /** camera.json is written: the broadcast's switcher and camera tracks (alst_export.py). */

@@ -28,6 +28,9 @@ The members' streams are the same as ALST's, as RPCs on their communicators:
   ReceiveExpression(byte[4])   ExpressionCommunicator: NextId, LastId, Weight 0-100, IsSwitchControl
   UpdateAvatarVisibility(bool) VisibleCommunicator (ReceiveVisible is FootShadowManipulator's)
   ReceiveItemVisible(bool)     CharacterItemManipulator
+  ReceiveAudienceReaction(byte[1]) the operator's crowd reaction, the PatternId (ALST's AudienceReactionReceiver;
+                               from 2024-07-31 on), in type 10 records: a u32 (11) and then the RPC's layout
+                               -> index.json audienceReactions [[t, pattern]]
 The 2023 recordings send motion as SyncMotionData(byte[668], 672 with a Jaw) on the costume (mrs_smd.py) and lip-sync
 and expressions as CommandPackets whose first value is the communicator's object id << 16:
   lip-sync     object[6] {u32 id << 16, byte A, I, U, E, O}
@@ -41,6 +44,8 @@ recording's program audio with the video's, interpolated linearly.
 Usage:
   mrs_export.py <archive/mrs/<rec> dir> <out dir> --sync 800:0.709,4200:0.809 [--title ...]
       [--live-start ISO] [--video archive/hls/<date>/index.m3u8] [--chunk-seconds 60]
+  mrs_export.py <archive/mrs/<rec> dir> <out dir> --reactions-only   (adds audienceReactions to an existing
+      index.json, on its stored clock)
 """
 from __future__ import annotations
 
@@ -206,6 +211,40 @@ class Clock:
         return round(self.video(tl / 1000.0), 4)
 
 
+REACTION = "ReceiveAudienceReaction"
+AUDIENCE = 10  # record type of the audience RPCs: u32 11, then the type 11 layout from its owner on, so rpc() reads it
+
+
+def reaction_row(body: bytes, t_ms: int, clock: Clock, seen: set) -> list | None:
+    """A ReceiveAudienceReaction RPC -> [video s, pattern id], once per send time (segments overlap), or None."""
+    _uid, name, vals, sent = rpc(body)
+    if name != REACTION or not vals or not isinstance(vals[0], bytes) or not vals[0]:
+        return None
+    key = sent if sent is not None else -t_ms
+    if key in seen:
+        return None
+    seen.add(key)
+    t = clock.at(t_ms, sent)
+    return [round(t, 3), vals[0][0]] if t >= 0 else None
+
+
+def reactions_only(mrs_dir: Path, out_dir: Path) -> None:
+    """--reactions-only: index.json audienceReactions from the recording, on the clock the index stores."""
+    ix_path = out_dir / "index.json"
+    index = json.loads(ix_path.read_text())
+    clock = Clock(index["clock"]["sendMinusTimelineMs"], [tuple(p) for p in index["clock"]["sync"]])
+    rows, seen = [], set()
+    for seg in sorted(mrs_dir.glob("segment_*.ias")):
+        for t_ms, pt, body in records(seg.read_bytes())[1]:
+            if pt == AUDIENCE and REACTION.encode() in body[13:40] and (r := reaction_row(body, t_ms, clock, seen)):
+                rows.append(r)
+    index.pop("audienceReactions", None)
+    if rows:
+        index["audienceReactions"] = sorted(rows)
+    ix_path.write_text(json.dumps(index, indent=1, ensure_ascii=False))
+    print(f"{len(rows)} crowd reactions -> {ix_path}")
+
+
 def missing_spans(mrs_dir: Path, clock: Clock, motion: dict) -> list[list[float]]:
     """[start, end] video seconds with no motion because segments the .iarc lists are missing from
     the mirror (404 on the host). Segment N covers timeline [10 (N - 1), 10 N] s; a gap runs from the
@@ -293,7 +332,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mrs_dir", type=Path)
     ap.add_argument("out_dir", type=Path)
-    ap.add_argument("--sync", required=True,
+    ap.add_argument("--sync",
                     help="timeline_s:video_minus_timeline_s pairs, comma-separated (mrs_audio_sync.py)")
     ap.add_argument("--chunk-seconds", type=float, default=60.0)
     ap.add_argument("--title", default="")
@@ -316,7 +355,14 @@ def main() -> None:
                     help="the stream was broadcast upright (a 1080×1920 video): index.json portrait (alst_export.py's)")
     ap.add_argument("--avatars", type=Path,
                     help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
+    ap.add_argument("--reactions-only", action="store_true",
+                    help="only add the crowd reactions (audienceReactions) to the out dir's index.json")
     a = ap.parse_args()
+    if a.reactions_only:
+        reactions_only(a.mrs_dir, a.out_dir)
+        return
+    if not a.sync:
+        ap.error("--sync is required")
 
     if a.body_delay is None:
         prev_ix = a.out_dir / "index.json"
@@ -353,6 +399,7 @@ def main() -> None:
     visibility: dict[int, set] = {}
     items: dict = {"open": {}, "all": []}
     timelines = []
+    reactions, reaction_seen = [], set()
     pre_video: dict[int, tuple[float, bool]] = {}  # last visibility change before the video starts
     pre_expr: dict[int, tuple[float, tuple]] = {}  # last expression before the video starts
     # a With×MEETS room (the same objects as alst_export.py's): its fixed cameras by Index, the switcher's
@@ -482,6 +529,9 @@ def main() -> None:
                 if j >= 0 and len(body) == 102:
                     tl_id = struct.unpack_from("<q", tail, j + 6)[0]
                     timelines.append({"start": round(clock.at(t_ms, None), 3), "timeline": f"3d_timeline_{tl_id:010d}"})
+            elif pt == AUDIENCE and REACTION.encode() in body[13:40]:
+                if r := reaction_row(body, t_ms, clock, reaction_seen):
+                    reactions.append(r)
             elif pt == 10 and len(body) >= 13:
                 # the switcher's moving cameras: ReceivePacket object[4] {position, rotation x/y/z/w, fov, bool} at 30 Hz
                 # on Prefabs/Camera/Cameraman (camera type 4) and Prefabs/Camera/VirtualCamera (type 3)
@@ -649,6 +699,8 @@ def main() -> None:
     }
     if a.body_delay and not converters:
         print(f"warning: --body-delay {a.body_delay} ignored: this recording has no SyncMotionData (2023 format)")
+    if reactions:
+        index["audienceReactions"] = sorted(reactions)  # the operator's crowd reactions (src/live/audience.ts)
     if converters:
         # SyncMotionData rotations already place the twist (the forearm keeps its roll, the hands show none):
         # the viewer skips Unity's twist distribution for them (humanoid.ts) and keeps the recorded helper bones

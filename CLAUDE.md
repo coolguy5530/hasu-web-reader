@@ -92,7 +92,7 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/story-reader.md`: costumes, motions, expressions, materials and shaders, audio, story
   script commands, the scenario build, translations, bookmarks, Cleista, known gaps.
 - `docs/live-viewer.md`: which lives exist, ALST and MRS recordings, With×MEETS and subtitles,
-  cameras, venues, lighting and moving lights, the archive list, the cast editor.
+  cameras, venues, lighting and moving lights, the crowd, the archive list, the cast editor.
 - `docs/asset-server.md`: the bucket, the `hasu-asset-signer` service, uploading, asset versions
   and caching, local capture & offline MP4 export.
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting

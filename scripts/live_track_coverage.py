@@ -40,6 +40,9 @@ READ_BY = {
                       "not every target (BGP's monita)",
     "ActivationTrack": "export_live_dmx.py (fixture parts); not the venue's other objects (particles, mirror ball, "
                        "shadow walls: export_live_dmx.py counts them as 'on no fixture part')",
+    "AudienceAnimationTrack": "export_live_audience.py --live",
+    "AudiencePenlightTrack": "export_live_audience.py --live",
+    "AudienceBodyColorTrack": "export_live_audience.py --live",
     "ControlTrack": "(sub-timelines: every exporter follows them)",
 }
 

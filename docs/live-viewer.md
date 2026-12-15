@@ -267,7 +267,9 @@ the shift moves every start). Upload `motion/`, `lip/`, `sub/`, `index.json`, `i
 first, putting its On air cuts 0.27 s ahead). A fresh ALST export also writes keys and files the live may not have
 shown before (`covers`, a `camera.json` for the other four ALST concerts): the 2026-12-14 run kept each index's key
 set and left those out. Lighting, effects and the song cameras are timed from each segment's start, so they follow
-`index.json`.
+`index.json`. The five concerts' `audienceReactions` (the crowd's operator reactions, "The crowd" below) were added
+the same way on 2026-12-14: an `--items` pass, of whose output only that key went into each index (and
+`mrs_export.py --reactions-only` for the seven MRS concerts since 2024-07-31).
 
 **The timelines follow the music (`timelineShift`).** The client plays the motion, the timelines and the music on one
 clock (`SyncTimeManager.CurrentSyncTime`, its `DEFAULT_DELAY_SEC` 1.0; `MotionReceiver.Update` subtracts a static
@@ -962,6 +964,74 @@ clock colons: `export_live_timed.py` draws the clock), and a MeshRenderer-shape 
   surface, along the triangle's normal; material index and normal offset aren't ported and are reported), the
   Donut shape, and the Noise module. The noise is an approximation (smooth value noise as a positional drift, not
   Unity's own; no damping, quality or per-axis remap), reported as unported: only the snow uses it.
+
+## The crowd (`export_live_audience.py`, `src/live/audience.ts`)
+
+The concert venues' audience: the game's `Inspix.Audience.IndirectRendering` crowd, drawn with the 3D stage. The
+View panel's Advanced > Crowd switch turns it off (on in Game and Balanced, off in Light and Practice; saved with the
+rest of the quality). RVAs are 5.1.0.
+- **Venue data** (`export_live_audience.py 3d_stage_NN` → `live/crowd/<stage>_audience.{glb,json}` + textures):
+  each `AudienceRenderingAreaManager` (one per seating area; 3–4 in the halls, 16 in the play-off arena's
+  25,683 seats) holds its `VenueData` area (seats: position, euler, base character), the base characters
+  (`AudienceReference`: an Animator, an LOD0 skinned mesh, an LOD1 card, the left and right penlight meshes) and
+  `AudienceConfigData` (LOD materials and screen sizes, penlight materials). The 7 base characters share one
+  AnimatorController (20 states, each a looping clip reached from AnyState by the trigger of its name). The seat
+  matrix is `TRS(seat position + a random point in axisOffsetRange, Euler(seat rotation), 1)`
+  (`SetupAudienceInstances`, 0x5020014). The full euler matters in the play-off arena (3d_stage_30): all 25,683 seats
+  lean back about 2.3° (x ≈ 357.6°); 51 seats of the 1,819-seat halls (26, 33, 35, 37, 39) tilt by under 0.2°, and
+  36 and 38 are level. The JSON writes x and z after the base index only where either isn't 0 (exports before
+  2026-12-14 have y only).
+- **Drawing**: every frame each base's skinned mesh is baked (`RenderLOD0`) and drawn at every LOD0 seat; LOD1
+  seats draw the card (cutout); farther seats only their penlights. `AudienceCullingAndLODComputeShader` (Metal
+  source in its bundle) culls a ±0.5 × ±1.8 × ±0.5 m box per seat against both cameras' frustums and picks LOD0
+  when `1.6 / (2 × _FoVScale × distance)` reaches `lodData[0]`. The viewer bakes on the CPU (about 500 vertices
+  per base) and culls when the camera moves or its projection changes (a resize, a phone turning; 0.2–0.6 ms a
+  frame, the arena included), before the bake, so a base whose first seat reaches LOD0 is baked that frame.
+- **Penlights**: `Custom/IndirectUnlit/AudiencePenlight{Left,Right}` draws `seat matrix × _PenlightRelativeMatrix
+  × vertex`. `CalculateRelativeMatrix` (0x501D34C) builds that matrix from the **hand bone** the skinned mesh's
+  bones name `RightHand` / `LeftHand` (`FindHandBoneReference`, 0x5020A50; the string literals read from
+  global-metadata): `TRS(P⁻¹·hand − P⁻¹·character, (P⁻¹·hand rot)(P⁻¹·character rot)⁻¹, 1)` with P the
+  character's parent. The penlight objects under the hands, with their own offsets, play no part: using them
+  pointed every stick sideways and hid them behind the heads. The colour is a hash of the seat index (its place
+  among its area's seats of its base) + 0xc8a into the area's colour list (the clip's, or the venue's default;
+  weights ignored, at most 20) × the emission texture × 2.
+- **Colour changes** are seat by seat. `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348) hands the current
+  clip's colours (per area in area mode, the clip's own for areas it doesn't list) and `clamp01(clip time /
+  (transitionFrameNoiseScale / 60))` to `UpdatePenlightColorWithTransition` (0x501EAB4); a new list makes the
+  list it was heading for the one being left (`SetNextPenlightColorIfNeeded`, 0x501F6BC; lists compared by
+  reference) and sets `_TransitionRate` to rate³. The shader shows the new list once `_TransitionRate` passes a
+  hash of the seat index. The managers last as long as the venue, so a segment starts from the colours the last
+  one left (`AudienceTimeline.penlightAt`). The Overture's cues (26–60 frames each) are where it shows.
+- **Timeline tracks** (`export_live_audience.py --live <dir>` → `<live>/audience.json` + `audience/<tl>.json`;
+  stand-ins as for the lighting): `AudienceBodyColorTrack` sets the bodies' colour (0.149 in songs),
+  `AudiencePenlightTrack` the colour lists (one, or per area), `AudienceAnimationTrack` the triggers.
+  `AudienceAnimationMixerBehaviour.ProcessFrame` (0x4FE38D0): each new clip shuffles the 7 animators and the
+  lottery values 0..6; the animator in slot i fires once (i + 1) / 7 of `transitionFrameNoiseScale` frames (at
+  60 fps) have passed, drawing its trigger at probability lottery[i] / 7 against the cumulative weights; those
+  still waiting when the next clip starts never fire. Every AnyState transition has `m_CanTransitionToSelf` on and
+  a fixed duration (all 8 venues, checked 2026-12-14), so a trigger for the state a base is already in crossfades
+  the old playthrough into a fresh one (a second action of the clip in the viewer). Each segment starts from the
+  default state: when a segment's timeline stops, the mixer disables and re-enables the animators
+  (`OnBehaviourPause` 0x4FE3ECC / `OnPlayableDestroy` 0x4FE40C4, `Behaviour.set_enabled`), and their
+  `m_KeepAnimatorStateOnDisable` is off, so Unity resets them (unlike the penlight colours, which the managers keep).
+- **The operator's reactions**: `Prefabs/AudienceReaction/AudienceReactionReceiver` (RpcId 0: u8 PatternId, 7
+  bytes padding, f64 SentTime on the packet clock; respawned with its last command every segment) → index.json
+  `audienceReactions` [[t, pattern]] (`alst_export.py`, full export or `--items`; at SentTime, on the timelines'
+  clock). `InterruptReactionPattern` (static ctor 0x4F74AF4) has one pattern, 0 = trigger `Welcome` at speed 1
+  over 15 frames. `AudienceAnimationInterpreter` (0x4F74708 …) makes it replace the timeline's clip until 2 s
+  after SentTime; a command arriving during an interrupt is ignored, and the timeline's clip counts as new again
+  afterwards. The operators send one every ~2 s through most MCs (271–925 per concert), which is why the archive's
+  MC crowd holds its penlights up while the timelines only say `Wait`. The MRS recordings have them too, from
+  2024-07-31 on, as `ReceiveAudienceReaction(byte[1] PatternId)` in record type 10 (`mrs_export.py`, or
+  `--reactions-only` on an existing index): 7–720 per concert in the seven since then, none before. Those lives
+  have no timeline bundles, so the viewer lets the reactions interrupt a stand-in clip (`STAND_IN_CLIP`: the MC
+  timelines' Wait over 90 frames) in any segment they fall in.
+- **Checked** against the archive with `compare_archive.py`: 竜胆祭 (songs) and Bloom Garden Party's MCs match
+  (crowd placement, raised penlights), and 蓮華祭's MC (MRS reactions). Not ported: look-at (off in every hall),
+  and what the missing timelines did with the crowd in lives without audience tracks (they keep the controller's
+  default `Wait` between reactions). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
+  divides the UVs by `_GridSize`, which every venue's material leaves at (1, 1) and no code sets, so the cell
+  offsets are whole numbers and change nothing.
 
 ## Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 

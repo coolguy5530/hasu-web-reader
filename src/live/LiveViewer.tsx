@@ -119,6 +119,8 @@ type Detail = {
   faces: "all" | "near" | "off";
   /** Skirt, hair and accessory helper bones from the stream. */
   secondary: boolean;
+  /** The concert venues' audience and its penlights (audience.ts). */
+  crowd: boolean;
   /** Fraction of the screen's resolution to render at. */
   resolution: number;
   /** Frames per second at most (0 = every display frame). */
@@ -133,23 +135,23 @@ const QUALITY: Record<Preset, { label: string; title: string; detail: Detail }> 
   game: {
     label: "Game",
     title: "Everything the game draws",
-    detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
+    detail: { lights: "full", bloom: true, faces: "all", secondary: true, crowd: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
   },
   balanced: {
     label: "Balanced",
     title: "Moving lights without their floor pools; faces too small to read stay still",
-    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
+    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, crowd: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
   },
   light: {
     label: "Light",
-    title: "No moving lights or bloom, 75% resolution, 60 fps at most",
-    detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false, cull: true },
+    title: "No moving lights, bloom or crowd, 75% resolution, 60 fps at most",
+    detail: { lights: "off", bloom: false, faces: "near", secondary: true, crowd: false, resolution: 0.75, fpsCap: 60, plain: false, cull: true },
   },
   // the formation and the moves: plain-coloured members, no faces, skirt/hair motion or stage effects
   practice: {
     label: "Practice",
     title: "Plain-coloured members, no faces or stage effects: just the formation and the moves",
-    detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true },
+    detail: { lights: "off", bloom: false, faces: "off", secondary: false, crowd: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true },
   },
 };
 const DETAIL_KEYS = Object.keys(QUALITY.game.detail) as (keyof Detail)[];
@@ -159,7 +161,7 @@ const stepOf = (d: Detail): Step | null => STEPS.find((q) => DETAIL_KEYS.every((
 /** Draws more than Light in some way: what a crash backs off from. */
 function heavierThanLight(d: Detail): boolean {
   const l = QUALITY.light.detail;
-  return d.lights !== "off" || d.bloom || d.faces === "all" || !d.cull || d.resolution > l.resolution || !d.fpsCap || d.fpsCap > l.fpsCap;
+  return d.lights !== "off" || d.bloom || d.crowd || d.faces === "all" || !d.cull || d.resolution > l.resolution || !d.fpsCap || d.fpsCap > l.fpsCap;
 }
 /** The Advanced menus' choices (also what a saved detail may hold). */
 const LIGHTS_OPTIONS: { value: Detail["lights"]; label: string }[] = [{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }];
@@ -199,10 +201,12 @@ function loadDetail(choreo: boolean): Detail | null {
   try {
     const saved = JSON.parse(localStorage.getItem(detailKey(choreo)) ?? "null");
     if (!saved || typeof saved !== "object") return null;
-    // keys added later (or values no menu offers) take Game's
-    const d = QUALITY.game.detail;
-    const ok = (k: keyof Detail) => typeof saved[k] === typeof d[k] && (DETAIL_CHOICES[k]?.includes(saved[k]) ?? true);
-    return Object.fromEntries(DETAIL_KEYS.map((k) => [k, ok(k) ? saved[k] : d[k]])) as Detail;
+    // keys added later (or values no menu offers) take the preset's whose other values the saved ones match (a Light
+    // saved before Crowd existed stays Light), else Game's
+    const ok = (k: keyof Detail) => typeof saved[k] === typeof QUALITY.game.detail[k] && (DETAIL_CHOICES[k]?.includes(saved[k]) ?? true);
+    const kept = DETAIL_KEYS.filter(ok);
+    const d = (Object.values(QUALITY).find((q) => kept.every((k) => q.detail[k] === saved[k])) ?? QUALITY.game).detail;
+    return Object.fromEntries(DETAIL_KEYS.map((k) => [k, kept.includes(k) ? saved[k] : d[k]])) as Detail;
   } catch {
     return null; // storage unreadable or blocked
   }
@@ -327,7 +331,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const detail = practice ? QUALITY.practice.detail : manual ?? QUALITY[autoStep].detail;
   /** The quality drawn, by name: practice, a chosen preset or "custom", or the step Auto has reached. */
   const quality: Preset | "custom" = practice ? "practice" : manual ? stepOf(manual) ?? "custom" : autoStep;
-  const { lights, bloom, faces, secondary, resolution, fpsCap, cull, plain } = detail;
+  const { lights, bloom, faces, secondary, crowd, resolution, fpsCap, cull, plain } = detail;
   useEffect(() => save(PRACTICE_KEY, practiceOn ? "1" : "0"), [practiceOn]);
   useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
   /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
@@ -1068,11 +1072,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.faces = faces;
     stage.subBones = secondary;
     stage.cloth = secondary;
+    stage.crowd = crowd;
     stage.cullMembers = cull;
     stage.setResolution(resolution);
     // frame timings and hints describe the settings they were measured with
     framesRef.current = new FrameStats();
-  }, [lights, bloom, faces, secondary, resolution, cull, index]);
+  }, [lights, bloom, faces, secondary, crowd, resolution, cull, index]);
   fpsCapRef.current = fpsCap;
 
   const seek = useCallback(
@@ -2362,6 +2367,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 title="Skirt, hair and accessory sway recorded in the stream"
                 checked={secondary}
                 onChange={(v) => updateDetail({ secondary: v })}
+              />
+              <LabeledCheckbox
+                label="Crowd"
+                title="The concert venues' audience and its penlights (3D stage)"
+                checked={crowd}
+                onChange={(v) => updateDetail({ crowd: v })}
               />
               <LabeledCheckbox
                 label="Plain colours"
