@@ -291,6 +291,50 @@ export function bindProbe(m: THREE.ShaderMaterial, probe: ReflectionProbe | unde
   probe?.users.add(m);
 }
 
+const DECODE_VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const DECODE_FRAG = /* glsl */ `
+uniform samplerCube uSrc;
+uniform vec2 uDecode;
+varying vec3 vDir;
+void main() {
+  vec4 e = textureLod(uSrc, vec3(-vDir.x, vDir.y, vDir.z), 0.0); // the export's faces: Unity's axes
+  gl_FragColor = vec4(e.rgb * (uDecode.x * mix(1.0, e.a, uDecode.y)), 1.0);
+}`;
+
+/**
+ * An exported probe cubemap decoded as URP reads it, DecodeHDREnvironment with unity_SpecCube0_HDR's x and w
+ * (rgb × x × lerp(1, a, w); export_live_stage.py cube_decode: the baked probes are RGBM, (5, 1), their alpha
+ * holding the scale; the generated skybox reflections double-LDR, (2, 0)), into a half-float cube with mips
+ * filtered from the decoded values. In three's axes: sample it with flip 1, like a realtime probe's. Without
+ * half-float targets the values clamp at 1. The caller disposes the target.
+ */
+export function decodeProbeCube(renderer: THREE.WebGLRenderer, src: THREE.CubeTexture, decode: [number, number], halfFloat: boolean): THREE.WebGLCubeRenderTarget {
+  const size = (src.image[0] as { width: number }).width;
+  const target = new THREE.WebGLCubeRenderTarget(size, {
+    type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+    generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter,
+  });
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: DECODE_VERT, fragmentShader: DECODE_FRAG, side: THREE.BackSide, depthTest: false, depthWrite: false,
+    uniforms: { uSrc: { value: src }, uDecode: { value: new THREE.Vector2(decode[0], decode[1]) } },
+  });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat);
+  const scene = new THREE.Scene();
+  scene.add(box);
+  const camera = new THREE.CubeCamera(0.1, 10, target);
+  camera.update(renderer, scene);
+  box.geometry.dispose();
+  mat.dispose();
+  return target;
+}
+
 /** Capture settings of a realtime reflection probe (export_live_stage.py). */
 export interface RealtimeProbeJson {
   resolution: number;

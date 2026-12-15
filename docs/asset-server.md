@@ -155,6 +155,8 @@ live/
                                  custom skinning bones, the prebuilt proxy's vertex rotations, and the
                                  prefab's Unity RotationConstraints; the story reader reads them too)
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
+  stage/probe-decode.json  how each venue's probe cubemaps decode (RGBM, double-LDR), for the GLBs exported before
+                           their probes carried it (scripts/export_probe_decode.py; 2026-12-15, ~2 KB)
   stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.png   the venue scene's own particles, the ones that run from the
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;
                            export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13; since
