@@ -1080,6 +1080,8 @@ interface BoundTrack {
   colors: Slot[][]; // per property, every target material's slot
   floats: Slot[][];
   textures: Slot[][];
+  /** Every target is the timeline prefab's own (Root/...): timeline props. */
+  prefab: boolean;
 }
 
 /** Ease-in-out from 1 to 0 over [0, 1] (Unity AnimationCurve.EaseInOut with flat tangents). */
@@ -1116,7 +1118,7 @@ export class StageLighting {
   probeTarget: ProbeTarget | null = null;
 
   /**
-   * @param materialsAt materials of the renderer at a scene path (one per submesh), or [] if the
+   * @param materialsAt materials of the renderer at a scene path in a timeline's segment (one per submesh), or [] if the
    *   venue export doesn't have it (timeline-owned effects, inactive objects).
    * @param applyAvatar receives each active avatar track's values; the caller resets what it wrote
    *   before every update (a blank track leaves the members' own values).
@@ -1124,7 +1126,7 @@ export class StageLighting {
   constructor(
     private data: RenderersJson,
     segments: { start: number; timeline: string }[],
-    private materialsAt: (path: string) => THREE.Material[],
+    private materialsAt: (path: string, timeline: string) => THREE.Material[],
     textureBase: string,
     private applyAvatar?: (track: RendererTrack, values: AvatarValues) => void,
     onLoad?: () => void, // each texture finishing, so a paused viewer redraws with it
@@ -1142,11 +1144,11 @@ export class StageLighting {
   /** Every material some timeline's renderer track drives (venueBatch.ts leaves them unbatched). */
   drivenMaterials(): Set<THREE.Material> {
     const out = new Set<THREE.Material>();
-    for (const { tracks } of Object.values(this.data.timelines)) {
+    for (const [tl, { tracks }] of Object.entries(this.data.timelines)) {
       for (const track of tracks) {
         if (track.kind !== "renderer" || !track.targets) continue;
         for (const p of track.targets) {
-          const m = this.materialsAt(p)[track.materialIndex];
+          const m = this.materialsAt(p, tl)[track.materialIndex];
           if (m) out.add(m);
         }
       }
@@ -1160,10 +1162,13 @@ export class StageLighting {
     b = [];
     for (const track of this.data.timelines[timeline]?.tracks ?? []) {
       if (track.kind !== "renderer" || !track.targets) continue;
-      const mats = track.targets.map((p) => this.materialsAt(p)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
+      const mats = track.targets.map((p) => this.materialsAt(p, timeline)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
       if (!mats.length) continue;
       const slots = (names: string[]) => names.map((p) => mats.map((m) => bindProperty(m, p)).filter((s): s is Slot => !!s));
-      b.push({ track, maxEnd: maxEnds(track), colors: slots(track.colors), floats: slots(track.floats), textures: slots(track.textures) });
+      b.push({
+        track, maxEnd: maxEnds(track), colors: slots(track.colors), floats: slots(track.floats), textures: slots(track.textures),
+        prefab: track.targets.every((p) => p.startsWith("Root/")),
+      });
     }
     this.bound.set(timeline, b);
     return b;
@@ -1174,6 +1179,13 @@ export class StageLighting {
     let seg: Segment | null = null;
     for (const s of this.segments) if (s.start <= t) seg = s;
     return seg ? { timeline: seg.timeline, local: t - seg.start, venueOnly: !!seg.fallback } : null;
+  }
+
+  /** Bind the tracks again (materials have come in that `materialsAt` didn't have before), from scratch. */
+  rebind() {
+    if (this.current) for (const b of this.bind(this.current)) this.reset(b);
+    this.bound.clear();
+    this.current = null;
   }
 
   /** Set the materials for video time t. */
@@ -1190,7 +1202,8 @@ export class StageLighting {
     const local = src.local;
     const tracks = this.bind(tl);
     for (const b of tracks) this.reset(b);
-    for (const b of tracks) this.apply(b, local);
+    // a fallback's tracks on its own prefab's objects (timeline props) aren't this segment's
+    for (const b of tracks) if (!(src.venueOnly && b.prefab)) this.apply(b, local);
     this.applyProbes(tl, local);
     // a fallback's member lighting (who is spotlit in that talk) says nothing about this segment
     if (this.applyAvatar && !src.venueOnly) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);

@@ -26,6 +26,8 @@ type V3 = [number, number, number];
 
 export interface SystemJson {
   path: string;
+  /** Venue systems (stage-fx): the objects above it the scene stores inactive, which a timeline has to switch on. */
+  inactive?: string[];
   windows: [number, number][];
   pos: V3; rot: [number, number, number, number]; scale: V3;
   duration: number; looping: boolean; prewarm: boolean; delay: MinMax; sim: number; scaling: number;
