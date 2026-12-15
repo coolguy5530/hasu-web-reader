@@ -1431,15 +1431,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       });
       // superseded while loading (cast changed again, or the character was reloaded)
       if (loaded.swapWanted !== want || charactersRef.current.get(loaded.name) !== loaded) swap?.detach();
-      else {
-        loaded.swap = swap;
-        // the props she already holds move to the stand-in's hands (detach moves them back)
-        for (const held of loaded.items.values()) {
-          const bone = held.group.parent;
-          const socket = bone && swap?.socket(bone);
-          if (socket) socket.add(held.group);
-        }
-      }
+      else loaded.swap = swap;
     } catch (err) {
       console.warn(`[StageCanvas] PJSK model ${want} failed for ${loaded.name}:`, err);
       if (loaded.swapWanted === want) loaded.swapWanted = null; // try again on the next sync
