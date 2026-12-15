@@ -149,6 +149,14 @@ export interface MagicaClothJson {
 
 export type CostumeClothJson = UtjClothJson | MagicaClothJson;
 
+/** A costume's `_cloth.json`: null when it has none (404); rejects on any other failure, so callers can retry. */
+export async function fetchCostumeClothJson(url: string): Promise<CostumeClothJson | null> {
+  const r = await fetch(url);
+  if (r.ok) return (await r.json()) as CostumeClothJson;
+  if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
+  return null;
+}
+
 export interface CostumeCloth {
   readonly system: "utj" | "magica2";
   readonly stats: { chains: number; particles: number; meshes: number; colliders: number };

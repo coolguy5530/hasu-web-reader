@@ -13,6 +13,7 @@ Scans one or more raw ADV script files (story_main_<ScriptId>.txt), resolves all
   - Sound Effect WebMs (se_adv_*.webm)
   - Story BGM MP3s (copying from ../hasu-dub/bgm/ first, then the bucket)
   - Per-costume toon material files (<costume>_materials.json), when published
+  - Per-costume cloth physics (live/cloth/<costume>_cloth.json), when published
 
 Downloads everything once with a thread pool into `public/assets/` from our own asset
 bucket (`gs://hasu-web-reader-assets`, which mirrors the `public/assets/` layout) using
@@ -190,6 +191,10 @@ def cache_scripts(script_ids: list[str]) -> None:
             astc_rel = f"{glb_rel[:-len('.glb')]}_astc.glb"
             tasks.append((astc_rel, PUBLIC_ASSETS_DIR / astc_rel))
             optional.add(PUBLIC_ASSETS_DIR / astc_rel)
+            # hair / ribbon / skirt physics (export_live_cloth.py, shared with the live viewer)
+            cloth_rel = f"live/cloth/{model_id}_cloth.json"
+            tasks.append((cloth_rel, PUBLIC_ASSETS_DIR / cloth_rel))
+            optional.add(PUBLIC_ASSETS_DIR / cloth_rel)
 
         for extra in info.get("extraGlbs") or []:
             extra_rel = f"3d/{extra}"

@@ -241,7 +241,7 @@ allowed origin.
 npm run cache-assets -- 10300101 10300102     # scripts/cache_episode_assets.py
 ```
 
-It parses the story scripts, works out every costume, prop, motion, background, icon, voice, SE,
+It parses the story scripts, works out every costume (with its `live/cloth/` physics), prop, motion, background, icon, voice, SE,
 BGM and emotion file they need, and downloads the missing ones into `public/assets/` with
 `gcloud storage cp` (thread pool). Env overrides: `HASU_ASSET_BUCKET` (default
 `gs://hasu-web-reader-assets`), `HASU_ASSET_BASE_URL` (download over HTTP instead of gcloud;

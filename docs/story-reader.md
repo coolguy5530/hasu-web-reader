@@ -47,10 +47,12 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
     `LShoulder`, `RShoulder`, `LArm`, `RArm`, `Neck`, and `Head`.
   - **In the reader:** the live viewer's solver (`src/engine/cloth.ts`, MagicaCloth 2 and UTJ SpringBone;
     "Costume cloth" in `docs/live-viewer.md`) with the same `live/cloth/<costume>_cloth.json` files, since the
-    story costumes are the same prefabs (348 of the 356 the scripts use have one). `StageCanvas` builds it once
-    on each cached costume scene, at rest and after `prepareGameCostume` (the outline twins then share the
-    skirt's deformed geometry), and steps it each frame after the motion, look-at and helper bones, before the
-    FaceBonesCopier. Story motions animate only the humanoid bones, never `SP_*`, so the solver's reset of its
+    story costumes are the same prefabs (348 of the 356 the scripts use have one). `StageCanvas` fetches the
+    file alongside the GLB and builds the cloth once on each cached costume scene, at rest and after
+    `prepareGameCostume` (the outline twins then share the skirt's deformed geometry). A character waits at
+    most 3 s for it (`CLOTH_WAIT_MS`) and goes on stage without cloth after that; a failed fetch is retried on the
+    costume's next load. The cloth steps each frame after the motion, look-at, helper bones and FaceBonesCopier,
+    the live viewer's order. Story motions animate only the humanoid bones, never `SP_*`, so the solver's reset of its
     bones to rest each frame doesn't fight the mixer. It restarts from the pose on screen (hanging still) when
     a character loads, when her first motion snaps her out of the rest pose, on a line jump, and when she
     comes back after being hidden or replaced by a cast-swap stand-in; it doesn't run meanwhile. Moves past the
