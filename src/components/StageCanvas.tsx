@@ -700,6 +700,27 @@ interface PausableTimer {
   done: boolean;
 }
 
+/** The textures a model's shown meshes use. */
+function texturesOf(root: THREE.Object3D): Set<THREE.Texture> {
+  const out = new Set<THREE.Texture>();
+  root.traverseVisible((node) => {
+    for (const m of objectMaterials(node)) for (const t of materialTextures(m)) out.add(t);
+  });
+  return out;
+}
+
+/** Lets other work run, without the clamping and hidden-tab throttling that timers get. */
+function yieldTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => resolve();
+    ch.port2.postMessage(null);
+  });
+}
+
+/** prepareGpu gives up waiting after this (a lost WebGL context never finishes compiling). */
+const GPU_WARM_TIMEOUT_MS = 5000;
+
 function assetBasename(url: string | null | undefined, fallback: string): string {
   if (!url) return fallback;
   const clean = url.split("?")[0];
@@ -750,6 +771,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const bgMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const currentBgUrlRef = useRef<string | null>(null);
   const dirLightRef = useRef<THREE.DirectionalLight | null>(null);
+
+  // Models whose shader programs and textures are on the GPU, per renderer (prepareGpu)
+  const gpuPreparedRef = useRef(new WeakMap<THREE.Object3D, Promise<void>>());
+  // syncCharacter calls per character, so a load that a newer sync overtook doesn't put its costume on stage
+  const charSyncGenRef = useRef(new Map<string, number>());
 
   const charactersRef = useRef<Map<string, LoadedCharacter>>(new Map());
   // Index of the turn shown before this one, to tell reading in order from a jump.
@@ -820,6 +846,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     rendererRef.current = renderer;
+    gpuPreparedRef.current = new WeakMap();
+    // a restored context has none of the programs and textures: warm models up again
+    const onContextRestored = () => {
+      gpuPreparedRef.current = new WeakMap();
+    };
+    renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -1042,6 +1074,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (diagnosticsRef) diagnosticsRef.current = null;
       io.disconnect();
       resizeObs.disconnect();
+      renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
       renderer.dispose();
       rendererRef.current = null;
     };
@@ -1311,6 +1344,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         source: loaded.modelScene,
         entry,
         loadGltf: (url) => loadGltfCached(gltfLoaderRef.current, url),
+        prepare: prepareGpu,
       });
       // superseded while loading (cast changed again, or the character was reloaded)
       if (loaded.swapWanted !== want || charactersRef.current.get(loaded.name) !== loaded) swap?.detach();
@@ -1321,9 +1355,43 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     }
   };
 
+  // Compile a model's shader programs and upload its textures while it loads, inside the stage
+  // gate. three does both on the first frame that draws it, synchronously: a costume loaded hidden
+  // (103-ep1-part1 loads the cast on line 1) and revealed by a cut on line 4 froze the page there,
+  // with the previous line still on screen and no loading pill. compileAsync waits on
+  // KHR_parallel_shader_compile without blocking, and the textures upload one per task.
+  const prepareGpu = (root: THREE.Object3D): Promise<void> => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    if (!renderer || !scene || !camera) return Promise.resolve();
+    const prepared = gpuPreparedRef.current;
+    let p = prepared.get(root);
+    if (!p) {
+      const warm = (async () => {
+        await renderer.compileAsync(root, camera, scene);
+        // uploads in slices of ~8 ms (one already on the GPU only binds)
+        let slice = performance.now();
+        for (const tex of texturesOf(root)) {
+          if (rendererRef.current !== renderer) return;
+          renderer.initTexture(tex);
+          if (performance.now() - slice > 8) {
+            await yieldTask();
+            slice = performance.now();
+          }
+        }
+      })().catch((err) => console.warn("[StageCanvas] GPU warm-up failed:", err));
+      p = Promise.race([warm, new Promise<void>((r) => window.setTimeout(r, GPU_WARM_TIMEOUT_MS))]);
+      prepared.set(root, p);
+    }
+    return p;
+  };
+
   // Ensure a character costume is loaded and updated
   const syncCharacter = async (cState: CharacterState, turnIndex: number, arrivedInOrder: boolean) => {
     if (!sceneRef.current) return;
+    const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
+    charSyncGenRef.current.set(cState.name, gen);
     let loaded = charactersRef.current.get(cState.name);
 
     if (!loaded || loaded.costumeId !== cState.costumeId) {
@@ -1445,6 +1513,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         });
         for (const n of staleItems) n.removeFromParent();
 
+        await prepareGpu(modelScene);
+        if (!sceneRef.current || charSyncGenRef.current.get(cState.name) !== gen) return;
         const rootGroup = new THREE.Group();
         rootGroup.name = `char_${cState.name}`;
         rootGroup.add(modelScene);
@@ -1573,6 +1643,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     );
     const group = new THREE.Group();
     group.name = `prop_${name}`;
+    const textureLoads: Promise<unknown>[] = [];
     for (const g of gltfs) {
       if (!g?.scene) continue;
       // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones (a plain clone
@@ -1628,11 +1699,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           const texFile =
             tmapEntry._BaseMap || tmapEntry._MainTex || Object.values(tmapEntry)[0];
           if (texFile) {
-            const tex = loadTextureCached(
-              texLoaderRef.current,
-              `${pState.textureDir}${texFile}`,
-              false
-            );
+            const texUrl = `${pState.textureDir}${texFile}`;
+            const tex = loadTextureCached(texLoaderRef.current, texUrl, false);
+            // decoded before prepareGpu uploads it
+            textureLoads.push(prewarmTextureAsync(texUrl, false).catch(() => {}));
             node.material = new THREE.MeshBasicMaterial({
               map: tex,
               transparent: true,
@@ -1656,6 +1726,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       );
       group.add(clone);
     }
+    await Promise.all(textureLoads);
+    await prepareGpu(group);
     return group;
   };
 
@@ -1778,9 +1850,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
 
     if (snap.background.url) {
+      // uploaded here too, not by the first frame that draws it (prepareGpu)
       addLoad(
         assetBasename(snap.background.url, "background"),
-        prewarmTextureAsync(snap.background.url, true)
+        prewarmTextureAsync(snap.background.url, true).then((tex) => rendererRef.current?.initTexture(tex))
       );
     }
     for (const cState of Object.values(snap.characters)) {
@@ -1817,7 +1890,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     }
     for (const task of trackedTasks) {
       void task.promise.finally(() => {
-        if (cancelled) return;
+        if (cancelled || gateSettled) return;
         doneLoads++;
         pendingNames.delete(task.name);
         const nextName = pendingNames.values().next().value ?? task.name;

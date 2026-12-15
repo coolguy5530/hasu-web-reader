@@ -48,6 +48,8 @@ export async function attachCastSwap(opts: {
   source: THREE.Object3D;
   entry: PjskModelEntry;
   loadGltf: (url: string) => Promise<GLTF>;
+  /** GPU warm-up for the stand-in, awaited before it replaces the character on screen */
+  prepare?: (model: THREE.Object3D) => Promise<void>;
 }): Promise<CastSwap | null> {
   const gltf = await opts.loadGltf(opts.entry.glbUrl);
   // Materials are shared by every clone of the model, so their per-model state (_FaceFront) is too.
@@ -83,6 +85,7 @@ export async function attachCastSwap(opts: {
     const h = n.userData.sekaiCharacterHair as { offset: [number, number, number] } | undefined;
     if (h && !hairOffset) hairOffset = new THREE.Vector3(...h.offset);
   });
+  await opts.prepare?.(model);
 
   // The Hasu scene can be shared by overlapping syncs of the same character (a superseded load can finish
   // after the newer one), so the hidden meshes are recorded on the scene and shown again only when the
