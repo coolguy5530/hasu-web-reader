@@ -587,8 +587,47 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   `__2501rendertexture_screen`, which none of its 709 materials samples, and its screen meshes show
   `Main_display_test_02_2` / `TX_LoveLive!_logo_test` (what the viewer draws). Stage 30 (2501) has no screen
   playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only), and
-  masterdata `livemovies` has only seven `RC2410_*` rows, none of them in a bundle. Stages 26 and 35 reference
-  overture clips from the scene (`__rc2503_overture.mp4`, `__rc2506_gardenparty.mp4`), not ported.
+  masterdata `livemovies` has only seven `RC2410_*` rows (AUTUMN LINKED CARNIVAL's per-song movies, FFR/LTF/PRF/
+  TKK/MKM/MC/OVT), none of them in a bundle. The timelines' renderer tracks also drive the screen materials (The
+  Buds' `_BaseColor` / `_EmitionMapColor` fades, BGP's `_DisplayOverlayColor`, `_RefColor`, `_MovieSwitch`,
+  `_StopMovieTex`): the viewer applies them through `StageLighting.rendererValue` / `rendererTexture`.
+  **Broadcast-timed screens** (an exception the user approved, 2026-12-15; `BROADCAST` in export_live_screens.py,
+  `"source": "broadcast"` in screens.json): stages 26 and 35 keep a default clip on their VideoPlayer
+  (`RC2503_Overture` 150 s, `RC2506_Gardenparty` 40 s; playOnAwake off) and no dump has the timelines that played
+  them (蓮華祭 17, AUTUMN LINKED CARNIVAL 9 + 7, 撫子祭 28; none in the iOS or Android index). The hall's movie screen
+  is `Sc_bg026_Hall_2/monita/Screen_Base/Screen` (10.9 × 6.1 m at z −7.0), inactive in the scenes and stored flown up
+  at y 15–21 m; BGP's Overture timeline has the same screen lowered (`Screen_Center`, y 1.0–7.1 m), the only lowered
+  one in the dump, so that mesh and material are used. Timing from the archive video, each clip starting with its
+  segment (within the archive's ~0.3 s picture lead): 蓮華祭's Overture `3d_timeline_0041019261` (604.69 s) shows
+  RC2503_Overture until it has faded to black at 118.2 s (the broadcast's screen is gone by 730 s, the organ showing
+  where it hung); 撫子祭's MC3 `3d_timeline_0031036356` (3525.68 s) shows the Bloom Garden Party announcement
+  (clip 5.5 s white→sky = broadcast 3531 s, 20 s flowers + title = 3546 s), holding its last frame to the segment's end
+  (3778.57 s; gone at 3780 s).
+- **Venue activations** (`src/live/venueActivations.ts`; renderers.json `activations`, export_live_lighting.py;
+  2026-12-15). The timelines' ActivationTracks on venue objects, bound by name (the track name is the scene path).
+  Timeline 1.7.7 (`ActivationTrack.cs`, `ActivationMixerPlayable.cs`): while its sub-timeline plays the object is
+  active only inside the clips (`SetActive(hasInput)`); a track without clips still gets a mixer
+  (`CanCompileClips: !hasClips || ...`), so its object is off throughout (export_live_dmx.py dropped those as
+  "no effect" until 2026-12-15; no fixture in the five lives had one); when the timeline stops, `m_PostPlaybackState`
+  0 Active, 1 Inactive, 2 Revert, 3 LeaveAsIs. Venue-bound activations (2026-12-15): BGP
+  `Curtain_Yaezaki/Sc_bg038_ShadowWall` (21 timelines), `Sc_bg026_Hall_2/monita` (3), `Sc_bg039_props/Densyoku_Flower`
+  (3, clipless: the venue's neon flowers are off while the timeline's own `Root/UniqueRoot/Densyoku_2603_merge` plays;
+  they drew as dark-blue outlines over the Overture screen before); 竜胆祭 `MirrorBall` (1, clipless) and 11 lasers
+  (dmx.json's too); The Buds `SkyEffectSet2512/FX_Cloud/cloud_top` (13, 8 clipless), `FireWorks_2508` (6, clipless,
+  LeaveAsIs), `ShadowWall_2512` (5), 20 `pt_Snow/...` systems; 撫子祭 4 (stand-ins). Static-batched renderers are
+  switched by their renderer path, and the venue particle systems (stage-fx, matched below the scene root, whose
+  name their paths leave out) stop and restart from the moment they're switched on. Not shown, because the venue
+  exports skip objects inactive in the scene: `monita`, the per-song `pt_Snow` systems and `FireWorks_2508`.
+- **Timeline props** (`src/live/timelineProps.ts`; `timeline-props.json` + `.glb`, export_live_timeline_props.py;
+  2026-12-15). Plain meshes the timeline prefabs carry under `Root/UniqueRoot` besides screens and effects. In the
+  5.1.0 dump only BGP's neon flowers, `Densyoku_2603_merge` (URP Unlit, opaque, `_BaseMap` × `_BaseColor`; 13,893
+  vertices), in 3d_timeline_0031049391, _0031049392 and _0031098391, where they stand in for the venue's. Their colour
+  is the RendererTrack "Wire_Densyoku (1)" (dark blue, 0.198/0.204/0.435, the whole segment) and their height an
+  AnimationTrack on their Animator (generic binding path 0, attribute 1 = `m_LocalPosition`): 3.5 m up through the two
+  pre-show segments; in the Overture eased from 5 m to 3.5 m over 104.8 s, then down to their place by 111 s, as the
+  screen goes (BGP 704/707/715 s match the archive: high and faint behind the screen, then in place over the organ).
+  Drawn with the venue's material conversion (prepareVenue). The mirror ball of 3d_timeline_0050092371 (rotation and
+  scale curves, RS_LightBake_Ref, MirrorBallDecal) is left out.
 - **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).

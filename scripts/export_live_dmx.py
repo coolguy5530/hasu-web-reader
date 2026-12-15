@@ -750,9 +750,8 @@ class TimelineDmx:
             return []
         clips = sorted([r5(offset + c["m_Start"]), r5(min(offset + c["m_Start"] + c["m_Duration"], end))]
                        for c in tt.get("m_Clips", []) if offset + c["m_Start"] < end)
-        if not clips:  # Timeline builds no mixer for a track without clips: the object is left as it is
-            self.stats["activation tracks without clips (no effect)"] += 1
-            return []
+        if not clips:  # still a mixer (ActivationTrack.CanCompileClips: !hasClips || ...): the object is off throughout
+            self.stats["activation tracks without clips (parts off for the segment)"] += 1
         # PostPlaybackState (Active, Inactive, Revert, LeaveAsIs): what the object keeps after the segment. The viewer
         # draws every part again then, which is what Revert and Active give, and LeaveAsIs when the last clip runs
         # to the segment's end

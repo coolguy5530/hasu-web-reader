@@ -42,6 +42,7 @@ import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
 import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
+import { VenueActivations } from "./venueActivations";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
@@ -50,6 +51,7 @@ import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } 
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
+import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
 import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
 import { AvatarGobos } from "./avatarGobos";
@@ -550,6 +552,14 @@ export class LiveStage {
   playback = { playing: false, rate: 1 };
   /** The venue scene's own particles (live/stage-fx/<stage>.json: motes, clouds, snow), once loaded. */
   private venueFx: VenueEffects | null = null;
+  /** The timelines' ActivationTracks on venue objects (venueActivations.ts), once the venue and its lighting are in. */
+  private venueActs: VenueActivations | null = null;
+  /** The DMX fixtures' scene paths (dmx.json): their parts' activations are dmx.ts's. */
+  private dmxFixturePaths: string[] = [];
+  /** The timeline prefabs' own meshes (timelineProps.ts: BGP's neon flowers), once loaded. */
+  private timelineProps: TimelineProps | null = null;
+  /** renderers.json, kept for the activations (built after batching). */
+  private renderersData: RenderersJson | null = null;
   /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
   private crowdModel: Audience | null = null;
   private crowdTracks: AudienceTimeline | null = null;
@@ -748,6 +758,7 @@ export class LiveStage {
       for (const rig of m.ready.values()) rig.cloth?.dispose();
     }
     this.timed?.dispose();
+    this.timelineProps?.dispose();
     this.effects?.dispose();
     this.screens?.dispose();
     this.venueFx?.dispose();
@@ -2034,6 +2045,7 @@ export class LiveStage {
             // every set goes into the batches (they leave hidden renderers out), which then follow the switch
             if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(gltf.scene));
             else this.batchVenue(gltf.scene);
+            this.setupActivations(gltf.scene);
             await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
             this.venueLit = true;
             this.invalidate();
@@ -2042,6 +2054,7 @@ export class LiveStage {
           void this.loadTimed(id);
           void this.loadEffects();
           void this.loadScreens();
+          void this.loadTimelineProps();
           void this.loadVenueEffects(id);
           void this.loadAudience(id);
         })
@@ -2321,6 +2334,7 @@ export class LiveStage {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!data || this.disposed) return;
+    this.renderersData = data;
     const paths = this.venuePaths;
     this.lighting = new StageLighting(
       data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase,
@@ -2367,6 +2381,7 @@ export class LiveStage {
       fetch(`${this.liveBase}/${path}`)
         .then((r) => (r.ok ? r.json() : null))
         .finally(() => this.invalidate());
+    this.dmxFixturePaths = data.fixtures.map((f) => f.path);
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
     this.invalidate();
@@ -2393,6 +2408,26 @@ export class LiveStage {
     screens.hide();
     if (this.disposed) return screens.dispose();
     this.screens = screens;
+    this.invalidate();
+  }
+
+  /**
+   * The timeline prefabs' own meshes (timeline-props.json + .glb, scripts/export_live_timeline_props.py), drawn
+   * with the venue's materials; part of the venue, shown with it.
+   */
+  private async loadTimelineProps() {
+    if (!this.index.timelines?.length) return;
+    const json: TimelinePropsJson | null = await fetch(`${this.liveBase}/timeline-props.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!json || this.disposed) return;
+    const glb = await this.loader.loadAsync(`${this.liveBase}/timeline-props.glb`).catch(() => null);
+    if (!glb || this.disposed) return;
+    await this.prepareVenue(glb, true);
+    const props = new TimelineProps(json, glb, this.index.timelines);
+    if (this.disposed) return props.dispose();
+    this.scene.add(props.group);
+    this.timelineProps = props;
     this.invalidate();
   }
 
@@ -2458,7 +2493,30 @@ export class LiveStage {
     if (!data || this.disposed) return;
     this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
     this.scene.add(this.venueFx.group);
+    this.wireActivations();
     this.invalidate();
+  }
+
+  /**
+   * The venue objects the timelines switch (renderers.json activations; venueActivations.ts). Built after batchVenue,
+   * whose batches leave hidden renderers out and then follow their visibility.
+   */
+  private setupActivations(venue: THREE.Object3D) {
+    const tls = this.renderersData?.timelines ?? {};
+    // the fixtures' own parts (竜胆祭's laser BeamRoots) are switched by DmxEngine.inactiveParts, from dmx.json
+    const fixture = (p: string) => this.dmxFixturePaths.some((f) => p === f || p.startsWith(`${f}/`));
+    const acts = Object.fromEntries(Object.entries(tls).map(([k, v]) => [k, v.activations?.filter((a) => !fixture(a.path))]));
+    if (!Object.values(acts).some((a) => a?.length)) return;
+    this.venueActs = new VenueActivations(venue, this.index.timelines ?? [], acts);
+    const missing = this.venueActs.missing;
+    if (missing.length) console.info(`[live] activations on objects the venue export doesn't have: ${missing.join(", ")}`);
+    this.wireActivations();
+  }
+
+  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  private wireActivations() {
+    const acts = this.venueActs;
+    if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t) => acts.stateAt(p, t));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
@@ -3104,12 +3162,17 @@ export class LiveStage {
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
+    if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
     if (this.venue?.visible) {
       this.venueClock.value = t;
-      if (this.venueSets?.update(t)) {
+      // switched objects change what the DMX pools land on and what the realtime probes see, like the sets
+      const switched = this.venueActs?.update(t) ?? false;
+      if ((this.venueSets?.update(t) ?? false) || switched) {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }
+      const lighting = this.lighting;
+      this.timelineProps?.update(t, (path, prop) => lighting?.rendererValue(path, prop, t) ?? null);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
@@ -3133,7 +3196,13 @@ export class LiveStage {
     }
     if (this.screens) {
       // offline export steps frame by frame (stepDt): the video seeks, it doesn't play
-      if (this.effectsShown) this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate);
+      if (this.effectsShown) {
+        const lighting = this.lighting;
+        this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate, lighting ? {
+          value: (path, prop) => lighting.rendererValue(path, prop, t),
+          texture: (path, prop) => lighting.rendererTexture(path, prop, t),
+        } : undefined);
+      }
       else this.screens.hide();
     }
     if (this.effects) {

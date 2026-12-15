@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Export the plain meshes a live's timeline prefabs carry (not screens or effects), for the choreo viewer.
+
+Besides its effects (export_live_effects.py) and screens (export_live_screens.py), a segment's 3d_timeline prefab
+can hold set pieces of its own under Root/UniqueRoot. As of the 5.1.0 dump the only ones the viewer can draw are
+BGP's neon flowers, `Root/UniqueRoot/Densyoku_2603_merge` (mesh Sc_bg039_Props_Densyoku_Merge, 13,893 vertices,
+URP Unlit Sc_bg039_props_Object_Unlit, opaque) in 3d_timeline_0031049391, _0031049392 and _0031098391, which keep
+the venue's own flowers (Sc_bg039_props/Densyoku_Flower) off with a clipless ActivationTrack. Their colour comes
+from a RendererTrack ("Wire_Densyoku (1)", renderers.json) and their height from an AnimationTrack on their
+Animator (bound through the PlayableDirector's m_SceneBindings): a generic clip on the object's own Transform
+(binding path 0, attribute 1 = m_LocalPosition). The two segments before the show hold them 3.5 m up; the Overture
+(_0031098391) eases them from 5 m to 3.5 m over its first 104.8 s and lowers them to their place by 111 s, as the
+screen above the stage goes away.
+
+Timeline 1.7.7 plays the clip through an AnimationOffsetPlayable: localPosition = clip position + clip rotation ×
+curve (AnimationPlayableAsset m_Position / m_Rotation; the track offsets are applied only with m_TrackOffset 0 and
+are zero here). The clip's time is (segment time - clip start) × timeScale + clipIn, held at its ends (a clip that
+doesn't loop; the TimelineClip's extrapolation Hold).
+
+Objects with their renderer disabled (the camera rigs' LookAt markers) or never active are skipped; static-batched
+ones and ones animated by anything but their localPosition are reported and left out (the mirror ball of
+3d_timeline_0050092371, which also needs RS_LightBake_Ref and MirrorBallDecal).
+
+Writes, under <live dir>:
+  timeline-props.glb   the meshes and their materials (export_live_stage.py's StageExporter: the venue's
+                       material pipeline), a node per object named by its path, under a root "timeline-props"
+  timeline-props.json  {"format": "live-timeline-props/1",
+                        "timelines": {timeline: [{"node", "path" (under the prefab; renderers.json targets),
+                          "windows": [[start, end | null]] (seconds from the segment start), "parent" (world matrix of
+                          the parent), "rest" (local matrix; both glTF space, column-major),
+                          "curve": {"times": segment seconds, "position": [[x, y, z]] localPosition, glTF space}?}]}}
+(both removed when no timeline has any).
+
+Usage (main checkout's uv environment):
+  uv run --with pygltflib python -I scripts/export_live_timeline_props.py public/assets/live/fes-20260330
+The dump is untrusted input: always run with `python -I`.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pygltflib as G
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
+import unity_assets as UA  # noqa: E402
+from export_live_effects import Prefab, activation_windows, q2m, r6, windows_of  # noqa: E402
+from export_live_lighting import TimelineReader  # noqa: E402
+from export_live_screens import MOVIE_SHADERS  # noqa: E402
+from export_live_stage import StageExporter  # noqa: E402
+
+FLIP = np.diag([-1.0, 1.0, 1.0, 1.0])  # Unity <-> glTF (x mirrored)
+
+
+def gltf_matrix(m: np.ndarray) -> list[float]:
+    return [r6(float(v)) for v in (FLIP @ m @ FLIP).T.reshape(-1)]
+
+
+def position_tracks(rd: TimelineReader, env) -> tuple[dict[int, list], dict[int, str]]:
+    """GameObject pid -> [(root time of the clip's start, end, clip asset typetree, clip typetree, timeScale, clipIn)]
+    for AnimationTracks bound to a prefab Animator whose clips drive only its localPosition; and pid -> why an
+    object's animation isn't played."""
+    bind = {}
+    for d in (o for o in env.objects if o.type.name == "PlayableDirector"):
+        for b in d.read_typetree().get("m_SceneBindings", []):
+            k, v = (b["key"], b["value"]) if isinstance(b, dict) else (b[0], b[1])
+            bind[k.get("m_PathID")] = v
+    ok: dict[int, list] = {}
+    bad: dict[int, str] = {}
+    for tl_tt, off, end in rd.sub_timelines():
+        for o, tt in rd.tracks(tl_tt):
+            if rd.script(o) != "AnimationTrack":
+                continue
+            animator = rd.get(bind.get(o.path_id) or {})
+            if animator is None or animator.type.name != "Animator":
+                continue  # bound by name to a venue object (reflection probes: renderers.json)
+            go = animator.read_typetree()["m_GameObject"]["m_PathID"]
+            if tt.get("m_InfiniteClip", {}).get("m_PathID"):
+                bad[go] = "infinite clip (recorded on the track)"
+                continue
+            for c in tt.get("m_Clips", []):
+                at = rd.get(c["m_Asset"]).read_typetree()
+                clip = rd.get(at["m_Clip"])
+                ct = clip.read_typetree() if clip else None
+                binds = [(b["path"], b["attribute"], b["typeID"]) for b in ct["m_ClipBindingConstant"]["genericBindings"]] if ct else []
+                if binds != [(0, 1, 4)]:
+                    bad[go] = f"clip bindings {binds} (only the object's own localPosition is played)"
+                    continue
+                s = off + c["m_Start"]
+                ok.setdefault(go, []).append((s, min(s + c["m_Duration"], end), at, ct, c.get("m_TimeScale", 1.0),
+                                              c.get("m_ClipIn", 0.0)))
+    return ok, bad
+
+
+def curve(clips: list) -> dict:
+    """The object's localPosition at the clips' frames (glTF space), in segment seconds; points a straight line
+    through their neighbours reproduces to 1 mm dropped."""
+    times, pos = [], []
+    for s, e, at, ct, scale, clip_in in sorted(clips, key=lambda c: c[0]):
+        ft, vals, _ = UA.decode_clip(ct)
+        length = ft[-1]
+        off = np.array([at["m_Position"][k] for k in "xyz"])
+        rot = q2m(at["m_Rotation"])
+        # the clip's frames within [s, e], plus both ends (held)
+        local = np.concatenate([[clip_in], ft[(ft > clip_in) & (ft < clip_in + (e - s) * scale)], [clip_in + (e - s) * scale]])
+        local = np.clip(local, 0.0, length)
+        p = np.stack([np.interp(local, ft, vals[i]) for i in range(3)], axis=1) @ rot.T + off
+        times += list(s + (local - clip_in) / scale)
+        pos += [[-x, y, z] for x, y, z in p]
+    t, p = np.array(times), np.array(pos)
+    # greedy: from each kept point, the farthest point the straight line to which passes within 1 mm of every
+    # point in between
+    keep, a = [0], 0
+    while a < len(t) - 1:
+        b = a + 1
+        while b + 1 < len(t):
+            f = (t[a + 1:b + 1] - t[a]) / max(t[b + 1] - t[a], 1e-9)
+            if np.abs(p[a] + f[:, None] * (p[b + 1] - p[a]) - p[a + 1:b + 1]).max() > 1e-3:
+                break
+            b += 1
+        keep.append(b)
+        a = b
+    return {"times": [r6(t[i]) for i in keep], "position": [[round(float(v), 4) for v in p[i]] for i in keep]}
+
+
+def shader_of(mat_obj) -> str:
+    m = mat_obj.read()
+    return m.m_Shader.read().m_ParsedForm.m_Name if m.m_Shader.m_PathID else ""
+
+
+def export_timeline(env, exporter: StageExporter, nodes: list, seen: dict) -> list:
+    rd = TimelineReader(env)
+    pf = Prefab(env)
+    filters = {o.read_typetree()["m_GameObject"]["m_PathID"]: o for o in env.objects if o.type.name == "MeshFilter"}
+    acts = activation_windows(rd, env)
+    anims, unplayed = position_tracks(rd, env)
+    out = []
+    for go_pid in pf.go:
+        mr = pf.components(go_pid).get("MeshRenderer")
+        if mr is None or go_pid not in filters:
+            continue
+        tp = pf.go_tr[go_pid]
+        path = pf.path(tp)
+        if not path.startswith("Root/UniqueRoot/") or "/Effect/" in path:
+            continue
+        rtt = mr.read_typetree()
+        mats = [pf.by_pid.get(m.get("m_PathID")) for m in rtt.get("m_Materials", [])]
+        shaders = [shader_of(m) if m else "" for m in mats]
+        if any(s in MOVIE_SHADERS for s in shaders):
+            continue  # a screen (export_live_screens.py)
+        if not rtt.get("m_Enabled", 1):
+            continue  # the camera rigs' LookAt markers
+        if rtt.get("m_StaticBatchInfo", {}).get("subMeshCount", 0):
+            print(f"    {path}: static-batched, left out")
+            continue
+        windows, _ = windows_of(pf, acts, tp)
+        if not windows:
+            continue
+        moved = [pf.gid(t) for t in pf.chain(tp) if pf.gid(t) in unplayed]
+        if moved:
+            print(f"    {path}: {unplayed[moved[0]]}, left out")
+            continue
+        if any(pf.gid(t) in anims for t in pf.chain(tp)[1:]):
+            print(f"    {path}: an ancestor is animated, left out")
+            continue
+        parent = pf.world(pf.parent(tp)) if pf.parent(tp) in pf.tr else np.eye(4)
+        entry = {"path": path, "windows": [[s, None if math.isinf(e) else e] for s, e in windows],
+                 "parent": gltf_matrix(parent), "rest": gltf_matrix(pf.local(tp))}
+        if go_pid in anims:
+            entry["curve"] = curve(anims[go_pid])
+        # one node per distinct object: the same flowers in three timelines are one mesh in the GLB
+        key = (path, filters[go_pid].read().m_Mesh.read().m_Name, tuple(m.read().m_Name if m else "" for m in mats))
+        if key not in seen:
+            name = path if path not in {k[0] for k in seen} else f"{path} ({len(seen)})"
+            node = G.Node(name=name, children=[])
+            exporter.renderer(mr, filters[go_pid], node, path, set(), [])
+            if node.mesh is None:
+                print(f"    {path}: no mesh in the bundles, left out")
+                continue
+            nodes.append(node)
+            nodes[0].children.append(len(nodes) - 1)
+            seen[key] = name
+            print(f"    {path}: {', '.join(sorted(set(shaders)))}{', moved by its AnimationTrack' if 'curve' in entry else ''}")
+        out.append({"node": seen[key], **entry})
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("live_dir", type=Path, help="live folder with index.json (timeline-props.* are written here)")
+    a = ap.parse_args()
+    here = Path(__file__).resolve().parent
+    for p in [here.parent, *here.parents]:
+        if (p / ".inspect-tmp" / "ios_index.jsonl").exists():
+            index = UA.BundleIndex(p / ".inspect-tmp" / "ios_index.jsonl")
+            break
+    else:
+        raise SystemExit("no .inspect-tmp/ios_index.jsonl in this checkout or its parents")
+    live = json.loads((a.live_dir / "index.json").read_text())
+    exporter = StageExporter("timeline-props", None, [])
+    g = exporter.out.g
+    g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
+    nodes = [G.Node(name="timeline-props", children=[])]
+    seen: dict = {}
+    out = {"format": "live-timeline-props/1", "timelines": {}}
+    for tl in sorted({t["timeline"] for t in live["timelines"]}):
+        if tl not in index.by_container:
+            print(f"  {tl}: not in the bundle index, skipped")
+            continue
+        env, _ = index.load_closure(tl)
+        exporter.env = env
+        props = export_timeline(env, exporter, nodes, seen)
+        if props:
+            out["timelines"][tl] = props
+            print(f"  {tl}: {', '.join(p['path'] for p in props)}")
+    glb, path = a.live_dir / "timeline-props.glb", a.live_dir / "timeline-props.json"
+    if not out["timelines"]:
+        print(f"{a.live_dir.name}: no timeline carries a mesh of its own")
+        glb.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+        return
+    g.nodes = nodes
+    g.scenes = [G.Scene(name="timeline-props", nodes=[0])]
+    g.scene = 0
+    exporter.out.save(glb)
+    path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+    print(f"wrote {path} and {glb.name} ({glb.stat().st_size / 1e6:.1f} MB): {len(seen)} objects in "
+          f"{len(out['timelines'])} timelines")
+
+
+if __name__ == "__main__":
+    main()

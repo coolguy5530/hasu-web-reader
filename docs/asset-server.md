@@ -113,7 +113,10 @@ live/
       <timeline>.json and their .png textures,
       export_live_effects.py; fes-20260330, fes-20251031, fes-20251228, fes-20250629)
       screens.json + screens/ (the video the timelines play on the venue's screens: clip windows, the screen
-      meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330)
+      meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330,
+      and broadcast-timed fes-20250330, fes-20250629)
+      timeline-props.json + timeline-props.glb (the timeline prefabs' own meshes: BGP's neon flowers with their
+      windows and localPosition curve; export_live_timeline_props.py; fes-20260330)
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
     audience.json + audience/<timeline>.json (the timelines' crowd tracks: body colour, penlight colours,
       animation triggers; export_live_audience.py --live): the lives with timeline bundles (fes-20241028-2,
@@ -143,8 +146,8 @@ live/
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;
                            export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13). Their own
                            folder, so uploading them doesn't re-version stage/'s GLBs
-  screen/<clip>.mp4        the venue screens' video clips (export_live_screens.py): 13 clips, H.264 1280 × 720,
-                           259 MB as of 2026-12-15, shared between lives (BGP's EdelinieN names 竜胆祭's
+  screen/<clip>.mp4        the venue screens' video clips (export_live_screens.py): 15 clips, H.264 1280 × 720,
+                           297 MB as of 2026-12-15, shared between lives (BGP's EdelinieN names 竜胆祭's
                            Retrofuture clip); stream-copied with +faststart, so a browser starts before the file is down
   crowd/3d_stage_NN_audience.glb + .json + _*.png   the venue's crowd (export_live_audience.py): the base
                            characters' rigs, LOD meshes and clips, the seats per area, the penlight meshes and

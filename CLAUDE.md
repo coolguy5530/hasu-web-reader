@@ -9,8 +9,9 @@ choreo viewer, `live.html`), the way the game showed them.
 - **Faithful to the game, built only from the game's own data.** Assets, behaviour and numbers come
   from the dump and the game's code, not from eyeballing archive videos. If the data for something
   isn't in the dump, leave it out and say so (a badge, a note); don't invent it. (Exception, approved:
-  which of stage 30's two stage dressings each segment shows, whose timelines no dump has, is read off the
-  archive video; `src/live/venueSets.ts`, `docs/live-viewer.md`.)
+  which of stage 30's two stage dressings each segment shows, and when 蓮華祭's and 撫子祭's venue clips play on the
+  hall's screen, whose timelines no dump has, are read off the archive video; `src/live/venueSets.ts`,
+  `scripts/export_live_screens.py` BROADCAST, `docs/live-viewer.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
