@@ -126,7 +126,23 @@ async function fetchAssets(slug: string, castModels: string[]): Promise<string[]
   for (const id of castModels) rels.add(`pjsk/3d/model/${id}/${id}.glb`);
   const missing = [...rels].filter((r) => !existsSync(join(ROOT, "public/assets", r)));
   if (missing.length) log(`${slug}: fetching ${missing.length} of ${rels.size} assets`);
-  return gcloudCp(missing.map((r) => [r, join(ROOT, "public/assets", r)]));
+  // parallel copies through a slow proxy fail now and then: retry those one at a time before
+  // calling them missing from the bucket
+  let failed = await gcloudCp(missing.map((r) => [r, join(ROOT, "public/assets", r)]));
+  for (let attempt = 0; attempt < 2 && failed.length; attempt++) {
+    const retry = failed;
+    failed = [];
+    for (const r of retry) failed.push(...(await gcloudCpOne(r, join(ROOT, "public/assets", r))));
+  }
+  return failed;
+}
+
+function gcloudCpOne(rel: string, dest: string): Promise<string[]> {
+  mkdirSync(dirname(dest), { recursive: true });
+  return new Promise((res) => {
+    const p = spawn("gcloud", ["storage", "cp", "-q", `${BUCKET}/${rel}`, dest], { stdio: "ignore" });
+    p.on("close", (code) => res(code === 0 ? [] : [rel]));
+  });
 }
 
 // ---------------------------------------------------------------- dev server
@@ -336,7 +352,14 @@ try {
     }
     if (noUpload) continue;
 
-    const res = upload(mp4, title, description);
+    // a dropped connection (e.g. SSLEOFError through a proxy) fails the whole resumable upload; it
+    // creates no video, so retry a couple of times before leaving the part for the next run
+    let res = upload(mp4, title, description);
+    for (let attempt = 2; !res.videoId && !res.quota && attempt <= 3; attempt++) {
+      log(`${e.slug}: upload attempt ${attempt - 1} failed (${res.error?.slice(-120)}); retrying in 30 s`);
+      await new Promise((r) => setTimeout(r, 30_000));
+      res = upload(mp4, title, description);
+    }
     if (!res.videoId) {
       log(`${e.slug}: upload failed${res.quota ? " (quota): stopping for today" : ""}: ${res.error}`);
       if (res.quota) break;
