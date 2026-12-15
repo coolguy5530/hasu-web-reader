@@ -36,6 +36,11 @@ export interface CastSwap {
   /** Copy pose and face from the hidden Hasu character (after its motion, look-at and emotion),
    * then step the spring bones by `dt` seconds. */
   update(dt: number): void;
+  /**
+   * Poses the stand-in's body after the bone-by-bone copy each frame, before its helper bones, face and springs: the
+   * live viewer solves the stream's muscles on the stand-in's own Avatar instead (src/live/pjskHumanoid.ts).
+   */
+  bodyPose: ((model: THREE.Object3D) => void) | null;
   detach(): void;
 }
 
@@ -344,11 +349,13 @@ export async function attachCastSwap(opts: {
     (w.__castSwaps ??= {})[opts.entry.id] = { model, source: opts.source, retarget, springs, nativeTop, THREE };
   }
 
-  return {
+  const swap: CastSwap = {
     modelId: opts.entry.id,
     model,
+    bodyPose: null,
     update(dt) {
       retarget.update();
+      swap.bodyPose?.(model);
       if (opts.posedInWorld) {
         // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
         // source hips' offset from their rest point, so they land on the source's and k × the rest height up
@@ -371,4 +378,5 @@ export async function attachCastSwap(opts: {
       state.castSwapHidden = undefined;
     },
   };
+  return swap;
 }

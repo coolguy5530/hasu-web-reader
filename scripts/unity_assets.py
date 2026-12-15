@@ -283,11 +283,13 @@ FINGER_MUSCLES = [(hand, f, ph, ax) for hand in ("Left", "Right") for f in FINGE
 # Where each human bone's mass sits for Unity's body position (the centre of mass HumanPose.bodyPosition is):
 # a weighted mix of joint positions. Read off Unity 2022.3 (HumanPoseHandler.SetHumanPose's bodyPosition is
 # linear in the posed joints; a least-squares fit over 200 frames, then confirmed on two more Avatars to 0.0004 mm):
-# the hips a third of the way to the spine, the upper chest at the mean of itself, the neck and the shoulders,
+# the hips a third of the way from the upper legs' midpoint to the spine (on the game's Avatars that midpoint is the
+# hips joint; 2026-12-15, the PJSK models' Unity-built Avatars, whose upper legs sit 44 mm lower, and Tsuzuri's
+# 3d_costume_1001102201 (3 mm off before) showed it's the midpoint), the upper chest at the mean of itself, the neck and the shoulders,
 # head, hands, feet and toes at their joint, every other bone halfway to its child, and the LEFT forearm halfway
 # between the left upper arm (not the elbow) and the wrist (Unity's own quirk: the right one is elbow-wrist).
 MASS_POINT = {
-    "Hips": {"Hips": 2 / 3, "Spine": 1 / 3}, "Spine": {"Spine": 0.5, "Chest": 0.5}, "Chest": {"Chest": 0.5, "UpperChest": 0.5},
+    "Hips": {"LeftUpperLeg": 1 / 3, "RightUpperLeg": 1 / 3, "Spine": 1 / 3}, "Spine": {"Spine": 0.5, "Chest": 0.5}, "Chest": {"Chest": 0.5, "UpperChest": 0.5},
     "UpperChest": {"UpperChest": 0.25, "Neck": 0.25, "LeftShoulder": 0.25, "RightShoulder": 0.25},
     "Neck": {"Neck": 0.5, "Head": 0.5}, "Head": {"Head": 1.0},
     **{f"{s}{b}": v for s in ("Left", "Right") for b, v in (

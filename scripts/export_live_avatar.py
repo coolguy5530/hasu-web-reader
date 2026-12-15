@@ -78,9 +78,8 @@ def sub_bones(index: UA.BundleIndex, costume: str) -> dict[str, list[str]]:
     return {"move": [], "rotate": []}
 
 
-def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path:
-    fbx = body_model(costume, rows, by_cab)
-    av = UA.Avatar(UA.objects_of_type(index.load_env(fbx), "Avatar")[0])
+def avatar_json(av: "UA.Avatar", **extra) -> dict:
+    """An Avatar as the browser's humanoid solver reads it (src/live/humanoid.ts AvatarJson); `extra` goes first."""
     baker = UA.HumanoidBaker(av)
     muscles: list = [None] * 95
     for node, chans in baker.driven.items():
@@ -88,9 +87,8 @@ def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path
             muscles[attr - UA.MUSCLE_BASE] = [node, axis]
     rnd = lambda xs: [round(float(x), 7) for x in xs]  # noqa: E731
     bones = {b: int(av.bone_index[i]) for i, b in enumerate(UA.BONES) if av.bone_index[i] >= 0}
-    data = {
-        "costume": costume,
-        "model": fbx,
+    return {
+        **extra,
         "avatar": av.name,
         "scale": float(av.scale),
         "hips": int(av.hips),
@@ -104,9 +102,15 @@ def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path
         "mass": {b: float(av.mass[i]) for i, b in enumerate(UA.BONES) if av.bone_index[i] >= 0},
         # share of each limb bone's roll it keeps (upper arm, lower arm, upper leg, lower leg; distribute_twist)
         "twist": [round(float(av.twist[k]), 4) for k in ("UpperArm", "LowerArm", "UpperLeg", "LowerLeg")],
-        # helper bones whose local transforms the motion packet carries (16 positions, 26 rotations)
-        "subBones": sub_bones(index, costume),
     }
+
+
+def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path:
+    fbx = body_model(costume, rows, by_cab)
+    av = UA.Avatar(UA.objects_of_type(index.load_env(fbx), "Avatar")[0])
+    data = avatar_json(av, costume=costume, model=fbx)
+    # helper bones whose local transforms the motion packet carries (16 positions, 26 rotations)
+    data["subBones"] = sub_bones(index, costume)
     path = out / costume / f"{costume}_avatar.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, separators=(",", ":")))

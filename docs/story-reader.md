@@ -270,12 +270,17 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   the muscle → angle from its limits. The hips come from RootT/RootQ, which describe the
   centre of mass and a body frame built from the legs and arms. The centre of mass is a mass-weighted mix of
   joints (`MASS_POINT`), read off Unity's own solve by least squares (bodyPosition is linear in the posed
-  joints): the hips a third of the way to the spine, the upper chest at the mean of itself, the neck and both
+  joints): the hips a third of the way from the upper legs' midpoint to the spine (the hips joint on most game
+  Avatars, whose upper legs sit level with it; 2026-12-15, the midpoint fixed Tsuzuri's `3d_costume_1001102201`, 3 mm
+  off before, and the PJSK Avatars, 4.3 mm), the upper chest at the mean of itself, the neck and both
   shoulders, head, hands, feet and toes at their joint, other bones halfway to their child, and the **left**
   forearm halfway between the left upper arm and the wrist (Unity's quirk; the right one is elbow to wrist).
   Exact to 0.0004 mm on three Avatars; the midpoint rule it replaced put the hips up to 3 mm off. The body
   frame (up = upper arms' midpoint − upper legs' midpoint, right = both left-to-right vectors summed) matches
-  bodyRotation to 0.014° rms but up to 0.11° of yaw (correlated with spine twist, unexplained), which leaves
+  bodyRotation to 0.014° rms but up to 0.11° of yaw (correlated with spine twist). The browser solver
+  (`src/live/humanoid.ts`) measures it against the frame at zero muscles taken back to the hips' rest rotation
+  (`bodyRef`): identity within 0.001° on most game Avatars, 0.1° on a few (`3d_costume_3002102301`: residuals
+  0.10° -> 0.05°), 3.17° on the PJSK Avatars (-> 0.32° worst); `unity_assets.py` doesn't apply it yet. That leaves
   joints within 0.003 mm median, 0.8 mm worst over 200 frames. The story motions in the store were baked with
   the midpoint rule (hips up to 3 mm off; not re-baked for that alone); `mrs_smd.py`'s five 2023 lives too.
 - **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll
