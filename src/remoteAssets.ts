@@ -183,7 +183,34 @@ function installRefreshFetch() {
   console.info("[assets] reloading files from the network (Reload latest files)");
 }
 
+/**
+ * A dropped connection fails every request riding on it at once: on 2026-12-14 every download of a
+ * live in flight from storage.googleapis.com failed in the same instant (ERR_QUIC_PROTOCOL_ERROR,
+ * "Failed to fetch"), and the members stayed skeletons and the stage missing until a reload. So a GET
+ * that fails at the network level (fetch rejects; an HTTP error status resolves and isn't retried) is
+ * tried again after 1 s and then 3 s, on a new connection. A failure partway through a body isn't
+ * covered, nor are TextureLoader images and <audio>, which don't use fetch.
+ */
+const RETRY_DELAYS_MS = [1000, 3000];
+
+function installFetchRetry() {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await nativeFetch(input, init);
+      } catch (e) {
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        if (method !== "GET" || attempt >= RETRY_DELAYS_MS.length || signal?.aborted || !(e instanceof TypeError)) throw e;
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+      }
+    }
+  };
+}
+
 export function installRemoteAssets() {
+  installFetchRetry(); // underneath everything below
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
