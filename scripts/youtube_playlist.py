@@ -5,6 +5,7 @@
 #   "google-api-python-client>=2.0",
 #   "google-auth-oauthlib>=1.0",
 #   "google-auth-httplib2>=0.2",
+#   "pysocks>=1.7",  # httplib2 proxy support
 # ]
 # ///
 """YouTube playlist helper for scripts/pjsk_series.ts.
@@ -17,6 +18,7 @@ only has the `youtube.upload` scope. Playlists need the `youtube` scope, so this
 
   uv run --script scripts/youtube_playlist.py create --title "..." --description "..."   # prints the id
   uv run --script scripts/youtube_playlist.py add --playlist PLxxxx --video VIDEO_ID
+  uv run --script scripts/youtube_playlist.py delete-video --video VIDEO_ID   # e.g. a part re-rendered and re-uploaded
 """
 import argparse
 import os
@@ -70,7 +72,7 @@ def credentials(client_secrets: Path, token: Path, interactive: bool) -> Credent
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["auth", "create", "add"])
+    ap.add_argument("command", choices=["auth", "create", "add", "delete-video"])
     ap.add_argument("--title")
     ap.add_argument("--description", default="")
     ap.add_argument("--playlist")
@@ -100,6 +102,11 @@ def main() -> None:
             body={"snippet": {"playlistId": args.playlist, "resourceId": {"kind": "youtube#video", "videoId": args.video}}},
         ).execute()
         print(f"added {args.video} to {args.playlist}")
+    elif args.command == "delete-video":
+        if not args.video:
+            sys.exit("ERROR: --video is required")
+        yt.videos().delete(id=args.video).execute()
+        print(f"deleted {args.video}")
 
 
 if __name__ == "__main__":
