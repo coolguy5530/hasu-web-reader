@@ -41,6 +41,12 @@ export interface CastSwap {
    * live viewer solves the stream's muscles on the stand-in's own Avatar instead (src/live/pjskHumanoid.ts).
    */
   bodyPose: ((model: THREE.Object3D) => void) | null;
+  /**
+   * Where a hand prop on the Hasu bone `bone` hangs on the stand-in: a node on the matching PJSK bone in the Hasu
+   * bone's frame (rotation back through the retarget's rest correction, the Hasu bone's scale), so the prop keeps the
+   * story command's local transform. Null for a bone the retarget doesn't map. Detaching moves the props back.
+   */
+  socket(bone: THREE.Object3D): THREE.Object3D | null;
   detach(): void;
 }
 
@@ -349,10 +355,29 @@ export async function attachCastSwap(opts: {
     (w.__castSwaps ??= {})[opts.entry.id] = { model, source: opts.source, retarget, springs, nativeTop, THREE };
   }
 
+  const sockets = new Map<THREE.Object3D, THREE.Object3D>();
+  const worldScale = (o: THREE.Object3D) => new THREE.Vector3().setFromMatrixScale(o.matrixWorld).x;
+
   const swap: CastSwap = {
     modelId: opts.entry.id,
     model,
     bodyPose: null,
+    socket(bone) {
+      const known = sockets.get(bone);
+      if (known) return known;
+      const pair = retarget.pairOf(bone);
+      if (!pair) return null;
+      // the target bone's rotation is the source's × correction, so × correction⁻¹ gives the source's back
+      const socket = new THREE.Object3D();
+      socket.name = `socket_${bone.name}`;
+      socket.quaternion.copy(pair.correction).invert();
+      bone.updateWorldMatrix(true, false);
+      pair.target.updateWorldMatrix(true, false);
+      socket.scale.setScalar(worldScale(bone) / worldScale(pair.target));
+      pair.target.add(socket);
+      sockets.set(bone, socket);
+      return socket;
+    },
     update(dt) {
       retarget.update();
       swap.bodyPose?.(model);
@@ -372,6 +397,7 @@ export async function attachCastSwap(opts: {
     detach() {
       if (detached) return;
       detached = true;
+      for (const [bone, socket] of sockets) for (const prop of [...socket.children]) bone.add(prop);
       opts.rootGroup.remove(model);
       state.castSwapCount = (state.castSwapCount ?? 1) - 1;
       if (state.castSwapCount > 0) return;

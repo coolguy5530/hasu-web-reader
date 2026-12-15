@@ -114,6 +114,8 @@ export interface PjskRetarget {
   sourceRestHipY: number;
   /** Hasu bones with no PJSK counterpart found */
   missing: string[];
+  /** a mapped Hasu bone's PJSK bone and rest correction (target rotation = source rotation × correction) */
+  pairOf(source: THREE.Object3D): { target: THREE.Object3D; correction: THREE.Quaternion } | null;
 }
 
 /**
@@ -217,5 +219,7 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     targetHip!.position.copy(hipPos);
   }
 
-  return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing };
+  const bySource = new Map(pairs.map((p) => [p.source, p]));
+  const pairOf = (s: THREE.Object3D) => bySource.get(s) ?? null;
+  return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing, pairOf };
 }

@@ -144,10 +144,16 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
 - Export gotcha (fixed in `export_costume.py`): lossless WebP drops RGB under alpha 0 unless saved
   with `exact=True`; PJSK's `_ValueTex` (and possibly Hasu control maps) store data there.
 
+- **Story hand props** (`キャラ小物直接表示` / `表示`): since 2026-12-15 a prop hangs off the stand-in's bone that
+  matches its Hasu bone (`CastSwap.socket`): a node on the PJSK bone with the retarget's rest correction inverted and
+  the Hasu bone's scale, so the command's local transform holds as on the Hasu rig. Every bone the story's props use
+  is mapped (LeftHand 3,593 uses, RightHand 2,336, Head 1,202, Chest, Hips, RightRingProximal, UpperChest, LeftUpperArm,
+  LeftFoot, and costume socket paths ending at a hand or the head). Before, they stayed on the hidden Hasu hand: in
+  103 Episode 8 Part 3 line 4 Tsuzuri's phone floated on Nene's forehead. The prop keeps the Hasu size and grip, so
+  on a much smaller or larger hand it can look off.
+
 ## Known gaps
 
-- Hand props (`キャラ小物直接表示` / `表示`) stay on the hidden Hasu character's hand bones, so with a stand-in they
-  float near the Hasu hand, or are hidden if they were attached before the swap.
 - The same model cast for two characters shares one face-shadow / hair state (`PjskShaderState` is per loaded GLB),
   so one of them gets the other's face lighting.
 - In the live viewer: hand props stay on the hidden rig's hands; the concert's avatar lighting tracks and DMX don't
