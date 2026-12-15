@@ -17,7 +17,8 @@
  * the playlist step needs `scripts/youtube_playlist.py auth` once.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAST_PRESETS } from "../src/castPresets.ts";
@@ -27,7 +28,7 @@ const STATE_DIR = join(ROOT, ".inspect-tmp/pjsk-series");
 const MANIFEST = join(STATE_DIR, "manifest.json");
 const RENDERS = join(ROOT, ".inspect-tmp/renders");
 const BUCKET = "gs://hasu-web-reader-assets";
-// a checkout with scripts/youtube_upload.py and its OAuth files (scripts/client_secret.json, .youtube_token.json)
+// a checkout with scripts/youtube_upload.py and its OAuth files (scripts/client_secret.json, scripts/.youtube_token.json)
 const UPLOADER = process.env.YOUTUBE_UPLOADER_DIR ?? "";
 const START_SLUG = "103-ep1-part1";
 const PLAYLIST_TITLE = "Link! Like! Love Live! activity records with the Project Sekai cast";
@@ -35,6 +36,8 @@ const PLAYLIST_TITLE = "Link! Like! Love Live! activity records with the Project
 const TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
 const PRESET = CAST_PRESETS[0];
 const MAX_ATTEMPTS = 3;
+// bump when the render pipeline changes: a part rendered by an older one is rendered again
+const RENDER_VERSION = "unity-retarget-1";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def?: string) => {
@@ -60,6 +63,8 @@ interface CatalogEntry {
 }
 interface PartState {
   status: "uploaded" | "rendered" | "failed" | "skipped";
+  /** RENDER_VERSION of the MP4 a "rendered" part kept */
+  renderVersion?: string;
   videoId?: string;
   title?: string;
   inPlaylist?: boolean;
@@ -193,11 +198,25 @@ function metadata(e: CatalogEntry, cast: [string, string][]) {
 
 function upload(mp4: string, title: string, description: string): { videoId?: string; quota?: boolean; error?: string } {
   if (!UPLOADER) return { error: "set YOUTUBE_UPLOADER_DIR to the uploader's checkout" };
+  // the uploader rewrites its token after a refresh; work on private copies (some sandboxes can't
+  // write into the uploader checkout) and put the refreshed token back when allowed
+  const tmp = mkdtempSync(join(tmpdir(), "pjsk-yt-"));
+  const secrets = join(UPLOADER, "scripts/client_secret.json");
+  const token = join(UPLOADER, "scripts/.youtube_token.json");
+  copyFileSync(secrets, join(tmp, "client_secret.json"));
+  copyFileSync(token, join(tmp, "token.json"));
   const r = spawnSync(
     "uv",
-    ["run", "--script", "scripts/youtube_upload.py", "--video", mp4, "--title", title, "--description", description, "--privacy", "private", "--yes", "--no-browser"],
+    ["run", "--script", "scripts/youtube_upload.py", "--video", mp4, "--title", title, "--description", description, "--privacy", "private", "--yes", "--no-browser",
+      "--client-secrets", join(tmp, "client_secret.json"), "--token", join(tmp, "token.json")],
     { cwd: UPLOADER, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
   );
+  try {
+    copyFileSync(join(tmp, "token.json"), token);
+  } catch {
+    // read-only here; the old token's refresh token still works
+  }
+  rmSync(tmp, { recursive: true, force: true });
   const out = `${r.stdout}\n${r.stderr}`;
   const id = /Video ID\s*:\s*(\S+)/.exec(out)?.[1];
   if (id) return { videoId: id };
@@ -274,7 +293,7 @@ try {
       continue;
     }
 
-    let mp4 = st.status === "rendered" ? join(RENDERS, `${e.slug}.mp4`) : "";
+    let mp4 = st.status === "rendered" && st.renderVersion === RENDER_VERSION ? join(RENDERS, `${e.slug}.mp4`) : "";
     if (!mp4 || !existsSync(mp4)) {
       const failed = await fetchAssets(e.slug, mapped.map(([id]) => PRESET.cast[id]));
       if (failed.length) log(`${e.slug}: ${failed.length} assets not in the bucket (first: ${failed[0]})`);
@@ -309,7 +328,7 @@ try {
       mp4 = join(RENDERS, `${e.slug}.mp4`);
       spawnSync("mv", [made, mp4]);
       for (const p of [`${tag}.h264`, `${tag}.wav`, `${tag}_subs`]) rmSync(p, { recursive: true, force: true });
-      manifest.parts[e.slug] = { status: "rendered", title, at: new Date().toISOString() };
+      manifest.parts[e.slug] = { status: "rendered", renderVersion: RENDER_VERSION, title, at: new Date().toISOString() };
       save();
       log(`${e.slug}: rendered ${mp4}`);
     }

@@ -22,6 +22,10 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
+
+import httplib2
+from google_auth_httplib2 import AuthorizedHttp
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -33,6 +37,17 @@ DEFAULT_CLIENT_SECRETS = Path(os.environ.get("YOUTUBE_UPLOADER_DIR", ".")) / "sc
 DEFAULT_TOKEN = Path.home() / ".config/hasu-pjsk/youtube_playlist_token.json"
 
 
+def build_youtube(creds: Credentials):
+    """The API client, through an env HTTP proxy if one is set (httplib2 ignores HTTPS_PROXY; same as
+    the uploader's youtube_upload.py build_http)."""
+    proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if not proxy_url:
+        return build("youtube", "v3", credentials=creds)
+    p = urlparse(proxy_url)
+    h = httplib2.Http(proxy_info=httplib2.ProxyInfo(proxy_type=httplib2.socks.PROXY_TYPE_HTTP, proxy_host=p.hostname, proxy_port=p.port or 80))
+    return build("youtube", "v3", http=AuthorizedHttp(creds, http=h))
+
+
 def credentials(client_secrets: Path, token: Path, interactive: bool) -> Credentials:
     creds = Credentials.from_authorized_user_file(str(token), SCOPES) if token.exists() else None
     if creds and creds.expired and creds.refresh_token:
@@ -42,9 +57,14 @@ def credentials(client_secrets: Path, token: Path, interactive: bool) -> Credent
             sys.exit(f"ERROR: no valid playlist token at {token}; run `{sys.argv[0]} auth` once.")
         flow = InstalledAppFlow.from_client_secrets_file(str(client_secrets), SCOPES)
         creds = flow.run_local_server(port=0)
-    token.parent.mkdir(parents=True, exist_ok=True)
-    token.write_text(creds.to_json(), encoding="utf-8")
-    token.chmod(0o600)
+    try:
+        token.parent.mkdir(parents=True, exist_ok=True)
+        token.write_text(creds.to_json(), encoding="utf-8")
+        token.chmod(0o600)
+    except OSError as e:  # a read-only sandbox: the refresh token in the old file still works
+        if interactive:
+            raise
+        print(f"(couldn't save the refreshed token: {e})", file=sys.stderr)
     return creds
 
 
@@ -63,7 +83,7 @@ def main() -> None:
     if args.command == "auth":
         print(f"Playlist token saved to {args.token}")
         return
-    yt = build("youtube", "v3", credentials=creds)
+    yt = build_youtube(creds)
     if args.command == "create":
         if not args.title:
             sys.exit("ERROR: --title is required")
