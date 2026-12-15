@@ -9,8 +9,9 @@
  *     skirt's flutter, mean vertex motion per frame, ours and Unity's). Environment:
  *       COSTUME_DIR       costume GLBs (default public/assets/live/costume; the story's are public/assets/3d/costume)
  *       ORACLE_STEP=n     replay every nth frame (a lower frame rate); ORACLE_JITTER=1 skips 0-5 frames at random
- *       ORACLE_ROOT=<json {pos, quat}>  place the model in the world like the reader's rootGroup
- *       ORACLE_POSE_OVERRIDE=<json {pose: {name: [p, q]}}> [ORACLE_OVERRIDE_FILTER=regex]  hold that pose from the
+ *       ORACLE_ROOT=<file, json {pos, quat}>  place the model in the world like the reader's rootGroup (for the
+ *                         flutter: positions are then off by the placement; ORACLE_ROOT_FIRST=1 places it before the build)
+ *       ORACLE_POSE_OVERRIDE=<file, json {pose: {name: [p, q]}}> [ORACLE_OVERRIDE_FILTER=regex]  hold that pose from the
  *                         motion's first frame (bisecting pose differences)
  *       ORACLE_DUMP_LAST=<file> [ORACLE_DUMP_FRAME=f]  write our and Unity's skirt vertices at the last (or f-th) frame
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
@@ -159,27 +160,21 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   const { model } = loadGlbRig(findGlb(costumesDir, cid));
   const clothJson: CostumeClothJson = JSON.parse(fs.readFileSync(path.join(clothDir, `${cid}_cloth.json`), "utf8"));
   const oracle = JSON.parse(fs.readFileSync(oraclePath, "utf8"));
-  // ORACLE_ROOT_FIRST=1: place the model before building the cloth (bisecting build-pose dependence)
-  if (process.env.ORACLE_ROOT && process.env.ORACLE_ROOT_FIRST === "1") {
-    const r = JSON.parse(fs.readFileSync(process.env.ORACLE_ROOT, "utf8"));
+  // ORACLE_ROOT=<file {pos, quat}>: place the model in the world like the reader's rootGroup, after the cloth is built
+  // as the reader builds it on the unplaced scene (ORACLE_ROOT_FIRST=1: before, bisecting build-pose dependence)
+  const placeRoot = () => {
+    const r = JSON.parse(fs.readFileSync(process.env.ORACLE_ROOT!, "utf8"));
     const root = new THREE.Group();
     root.position.fromArray(r.pos);
     root.quaternion.fromArray(r.quat);
     root.add(model);
     root.updateMatrixWorld(true);
-  }
+  };
+  const rootFirst = process.env.ORACLE_ROOT_FIRST === "1";
+  if (process.env.ORACLE_ROOT && rootFirst) placeRoot();
   const cloth = createCostumeCloth(model, clothJson);
   if (!cloth) throw new Error(`createCostumeCloth returned null for ${cid}`);
-  // ORACLE_ROOT=<json {pos, quat}>: place the model in the world like the reader's rootGroup (after the cloth is built,
-  // as the reader builds it on the unplaced scene)
-  if (process.env.ORACLE_ROOT && process.env.ORACLE_ROOT_FIRST !== "1") {
-    const r = JSON.parse(fs.readFileSync(process.env.ORACLE_ROOT, "utf8"));
-    const root = new THREE.Group();
-    root.position.fromArray(r.pos);
-    root.quaternion.fromArray(r.quat);
-    root.add(model);
-    root.updateMatrixWorld(true);
-  }
+  if (process.env.ORACLE_ROOT && !rootFirst) placeRoot();
 
   let hips: THREE.Object3D | null = null;
   let head: THREE.Object3D | null = null;
@@ -224,6 +219,7 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
     console.log(`  pose override: ${override.length} nodes`);
   }
   const resetAt: number = oracle.phases?.action?.[0] ?? -1;
+  let didReset = false;
   const spNodes = (oracle.spNames as string[]).map((n) => byOrig.get(n) ?? null);
   const spMask = (oracle.spNames as string[]).map((n) => /Hair|Skirt|Tie|Necktie|Collar|Drape|Ribbon|Chain/.test(n));
   const skirtCount = skirtSm ? (skirtSm as THREE.SkinnedMesh).geometry.getAttribute("position").count : 0;
@@ -235,7 +231,7 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   const skPer: number[][] = [];
   const flutOurs: number[][] = [];
   const flutUnity: number[][] = [];
-  let prevOurs: number[] | null = null, prevUnity: number[][] | null = null, prevSkF = -2;
+  let prevOurs: number[] | null = null, prevUnity: number[][] | null = null, prevSkF = 0;
   let maxErr = 0, worstBone = "";
   const fps: number = oracle.fps ?? 60;
   let prevF = -1;
@@ -274,7 +270,8 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
         o.quaternion.set(t[3], t[4], t[5], t[6]);
       }
     }
-    if (noSim || f === resetAt) cloth.reset(); // Unity's ResetCloth at the motion's first frame
+    if (noSim || (resetAt >= 0 && f >= resetAt && !didReset)) cloth.reset(); // Unity's ResetCloth at the motion's first frame
+    if (resetAt >= 0 && f >= resetAt) didReset = true;
     cloth.update(noSim ? 0 : dt);
     model.updateMatrixWorld(true);
     const sp: number[] = [];
@@ -297,7 +294,7 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
         ours.push(sv.x, sv.y, sv.z);
       }
       // flutter: mean frame-to-frame skirt vertex motion, ours and Unity's
-      if (prevOurs && prevUnity && f - prevSkF >= 1) {
+      if (prevOurs && prevUnity) {
         const gap = f - prevSkF;
         let mo = 0, mu = 0;
         for (let k = 0; k < fr.skirtVerts.length; k++) {

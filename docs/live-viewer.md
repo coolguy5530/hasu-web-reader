@@ -1258,10 +1258,11 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   SimulationManagerNormal's step basic posture job; `PbdParticleSystem.buildStepBasicPose`). Below an
   `animationPoseRatio` of 0.99, each base line is rebuilt every step from its fixed root, with every moving particle at
   its initial pose in its parent's frame (the rest shape, turned with the root), then blended towards the animated pose
-  by the ratio (0.3 on most skirts), line by line as MagicaCloth walks them. Tether, distance and angle use it; the
-  motion constraint (backstop, max distance) keeps the animated pose. Without it a seated skirt was held to its skinned
+  by the ratio (0.3 on most skirts), line by line as MagicaCloth walks them. Tether and angle use it; the distance
+  constraint (its rest lengths blend by the same ratio) and the motion constraint (backstop, max distance) keep the
+  animated pose, as MagicaCloth passes them `basePosArray`. Without it a seated skirt was held to its skinned
   pose, stretched along the thighs (the plain skirt's edges stretch about 50% there), and the game's hangs down at the
-  back: 4.5–7.1 cm RMS off Unity on three seated captures, 0.8–1.4 with it. Hair is unaffected (SP bones aren't animated,
+  back: 4.5–7.1 cm RMS off Unity on three seated captures, 0.6–0.9 with it. Hair is unaffected (SP bones aren't animated,
   so the two poses agree).
 - **The backstop pushes along the proxy's own normal** (where the cloth has one): the sum of each proxy vertex's triangle
   normals, the triangles already turned to the convex side by MagicaCloth's `OptimizeTriangleDirection` (the exported
@@ -1291,6 +1292,6 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   `HASU_ORACLE_BREATHING=0.2` adds the story's additive breathing layer; `HASU_ORACLE_ABLATE=restore,limit,bend,collide,
   backstop` switches constraints off on the skirt, for paired comparisons. `cloth_check.ts oracle` replays the recorded
   pose (helper bones stay at rest there, a missing script in Unity, so both solvers see the same body). Seated captures
-  (2026-12-15, `mot_00_20911` / `20910`): skirt vertices 0.8–1.4 cm RMS off Unity in the held pose (Tsuzuri `1002102201`
-  1.03, Kaho `1001103101` 0.82, Hime `1002104301` 1.41), the particles 1.1 cm; on the seven scripted captures above the
-  skirts improved or stayed (Kaho's 2.17 → 1.01 cm) and the bones didn't change.
+  (2026-12-15, `mot_00_20911` / `20910`): skirt vertices 0.6–0.9 cm RMS off Unity in the held pose (Tsuzuri `1002102201`
+  0.66, Kaho `1001103101` 0.58, Hime `1002104301` 0.90); on the seven scripted captures above the skirts improved or
+  stayed (Kaho's 2.17 → 1.04 cm) and the bones didn't change.
