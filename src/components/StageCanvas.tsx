@@ -155,7 +155,7 @@ interface LoadedCharacter extends MotionHost {
   syncSeq: number;
   /** The game's SubBoneController: the costume's twist/bend helper bones, from the posed arms and legs */
   subBones: (() => void) | null;
-  /** The costume's hair / ribbon / skirt physics (built once on the shared costume scene), if it has any */
+  /** The cloth this character last stepped: the shared costume scene's `__cloth`, picked up by the frame loop */
   cloth: CostumeCloth | null;
   /** Restart the cloth from the pose on screen at the next frame: hanging still, not swinging in from an old pose */
   clothReset: boolean;
@@ -324,6 +324,37 @@ function loadClothJsonCached(costumeId: string): Promise<CostumeClothJson | null
 const clothJsonCache = new Map<string, Promise<CostumeClothJson | null>>();
 /** How long a loaded costume waits for its cloth file before going on stage without it (the physics is optional). */
 const CLOTH_WAIT_MS = 3000;
+
+/** Every node's local transform under `root`, to put the scene back in this pose later. */
+type PoseSnapshot = Array<[THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3]>;
+function snapshotPose(root: THREE.Object3D): PoseSnapshot {
+  const out: PoseSnapshot = [];
+  root.traverse((o) => out.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
+  return out;
+}
+function applyPose(pose: PoseSnapshot) {
+  for (const [o, p, q, s] of pose) {
+    o.position.copy(p);
+    o.quaternion.copy(q);
+    o.scale.copy(s);
+  }
+}
+/**
+ * Build a costume's cloth in its rest pose (`rest`, taken before any motion) and put the pose on screen back
+ * exactly, so the mixer's last written values stay true. The cloth takes the pose it's built in as its
+ * initial pose, and it's shared by every later use of the cached scene.
+ */
+function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, json: CostumeClothJson): CostumeCloth | null {
+  const now = snapshotPose(model);
+  applyPose(rest);
+  model.updateMatrixWorld(true);
+  try {
+    return createCostumeCloth(model, json);
+  } finally {
+    applyPose(now);
+    model.updateMatrixWorld(true);
+  }
+}
 
 function loadGltfCached(loader: GLTFLoader, url: string): Promise<any> {
   let p = gltfCache.get(url);
@@ -989,6 +1020,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         char.copyFaceBones?.();
         // hair, ribbons and skirt follow the final pose (the live viewer's order); nothing to simulate while
         // she's hidden, a stand-in is drawn in her place, or another character holds the shared costume scene
+        const cloth: CostumeCloth | null = char.modelScene.userData.__cloth ?? null;
+        if (cloth !== char.cloth) {
+          char.cloth = cloth; // built after she loaded (its file came late)
+          char.clothReset = true;
+        }
         if (char.cloth) {
           if (!char.rootGroup.visible || char.swap || char.modelScene.parent !== char.rootGroup) char.clothReset = true;
           else {
@@ -1462,6 +1498,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           modelScene.userData.__toonProcessed = true;
           restHipsHeight(modelScene);
           createSubBoneController(modelScene); // records the helper bones' rest pose, before any motion
+          modelScene.userData.__restPose = snapshotPose(modelScene); // for a cloth built after motion started
           // Shared, so a second sync of the same costume (React StrictMode mounts twice) waits
           // for the textures too instead of using a half-prepared model.
           modelScene.userData.__toonReady = prepareGameCostume(modelScene, (index) =>
@@ -1554,26 +1591,34 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           });
         }
 
-        // The cloth takes the pose it's built in as its initial pose, so it's built on the shared scene on its
-        // first load, before any motion (and after prepareGameCostume's outline twins, which then share the
-        // skirt's deformed geometry). If the file was late or failed then, a later load builds it from the
-        // pose the scene was left in.
-        if (modelScene.userData.__toonReady && modelScene.userData.__cloth === undefined) {
+        // The cloth, built once on the shared scene (after prepareGameCostume's outline twins, which then share
+        // the skirt's deformed geometry) and always from the rest pose. The frame loop reads it from the scene,
+        // so a file that arrives after the wait reaches every character on this costume; one that failed is
+        // fetched again by the costume's next load.
+        const needsCloth = () => Boolean(modelScene.userData.__toonReady) && modelScene.userData.__cloth === undefined;
+        const buildCloth = (json: CostumeClothJson) => {
+          try {
+            tagGltfOrigNames(gltf);
+            modelScene.userData.__cloth = buildClothAtRest(modelScene, modelScene.userData.__restPose, json);
+          } catch (e) {
+            console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
+            modelScene.userData.__cloth = null;
+          }
+        };
+        if (needsCloth()) {
           const json = await Promise.race([
             clothJson,
             new Promise<null>((resolve) => setTimeout(() => resolve(null), CLOTH_WAIT_MS)),
           ]);
-          if (json && modelScene.userData.__cloth === undefined) {
-            try {
-              tagGltfOrigNames(gltf);
-              modelScene.userData.__cloth = createCostumeCloth(modelScene, json);
-            } catch (e) {
-              console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
-              modelScene.userData.__cloth = null;
-            }
+          if (json && needsCloth()) buildCloth(json);
+          else if (needsCloth() && !modelScene.userData.__clothLate) {
+            // late: put it on when it arrives (one wait per scene, whatever happens to this sync)
+            modelScene.userData.__clothLate = clothJson.then((late) => {
+              modelScene.userData.__clothLate = undefined;
+              if (late && needsCloth()) buildCloth(late);
+            });
           }
         }
-        const cloth: CostumeCloth | null = modelScene.userData.__cloth ?? null;
 
         // The model is cached and reused: drop hand props a previous use of it left on its bones
         const staleItems: THREE.Object3D[] = [];
@@ -1605,7 +1650,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           motionClips: new Map(),
           copyFaceBones: createFaceBonesCopier(modelScene),
           subBones: createSubBoneController(modelScene),
-          cloth,
+          cloth: null,
           clothReset: true,
           items: new Map(),
           characterId: cState.characterId,

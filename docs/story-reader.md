@@ -50,8 +50,9 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
     story costumes are the same prefabs (348 of the 356 the scripts use have one). `StageCanvas` fetches the
     file alongside the GLB and builds the cloth once on each cached costume scene, at rest and after
     `prepareGameCostume` (the outline twins then share the skirt's deformed geometry). A character waits at
-    most 3 s for it (`CLOTH_WAIT_MS`) and goes on stage without cloth after that; a failed fetch is retried on the
-    costume's next load. The cloth steps each frame after the motion, look-at, helper bones and FaceBonesCopier,
+    most 3 s for it (`CLOTH_WAIT_MS`), goes on stage without cloth after that, and gets it when the file arrives;
+    a failed fetch is retried on the costume's next load. A late build still starts from the rest pose (every node's
+    local transform, snapshotted when the costume is first processed; the pose on screen is put back exactly). The cloth steps each frame after the motion, look-at, helper bones and FaceBonesCopier,
     the live viewer's order. Story motions animate only the humanoid bones, never `SP_*`, so the solver's reset of its
     bones to rest each frame doesn't fight the mixer. It restarts from the pose on screen (hanging still) when
     a character loads, when her first motion snaps her out of the rest pose, on a line jump, and when she
