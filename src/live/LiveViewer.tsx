@@ -17,7 +17,7 @@ import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
 import { LiveSubtitles } from "./LiveSubtitles";
 import {
-  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, loadSubtitles,
+  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, lastSubMode, loadSubtitles, storedSubMode,
   type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
 import { StageTaps } from "./stageTaps";
@@ -807,16 +807,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // With×MEETS (on by default) and once for the concerts (off by default; the CC button turns them on)
   const [subs, setSubs] = useState<Subtitles | null>(null);
   const subModeKey = choreo ? SUB_MODE_CONCERT_STORAGE_KEY : SUB_MODE_STORAGE_KEY;
-  const [subMode, setSubModeState] = useState<SubMode>(
-    () => (localStorage.getItem(subModeKey) as SubMode | null) ?? (choreo ? "off" : "en"),
-  );
+  const [subMode, setSubModeState] = useState<SubMode>(() => storedSubMode(subModeKey, choreo ? "off" : "en"));
   const setSubMode = (m: SubMode) => {
     setSubModeState(m);
-    localStorage.setItem(subModeKey, m);
-    if (m !== "off") localStorage.setItem(SUB_LAST_STORAGE_KEY, m);
+    save(subModeKey, m);
+    if (m !== "off") save(SUB_LAST_STORAGE_KEY, m);
   };
-  const toggleSubs = () =>
-    setSubMode(subMode === "off" ? ((localStorage.getItem(SUB_LAST_STORAGE_KEY) as SubMode | null) ?? "en") : "off");
+  const toggleSubs = () => setSubMode(subMode === "off" ? lastSubMode() : "off");
   const [subStyle, setSubStyleState] = useState<SubStyle>(
     () => (localStorage.getItem(SUB_STYLE_STORAGE_KEY) as SubStyle | null) ?? "box",
   );
