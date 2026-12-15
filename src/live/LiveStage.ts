@@ -2648,7 +2648,7 @@ export class LiveStage {
   private memberBounds(m: Member, rig: Rig, pose: Pose, model: THREE.Object3D) {
     TMP_BOX.makeEmpty();
     rig.solver.globalPositions(pose).forEach((p, i) => {
-      // the hips' ancestors (the avatar root) sit at the stage origin, not on her
+      // the hips' ancestors (the avatar root) sit at the costume root in the solver's frame, not on her
       if (!rig.solver.hipsAncestors.has(i)) TMP_BOX.expandByPoint(TMP_V.set(-p[0], p[1], p[2])); // toGltfT
     });
     TMP_BOX.getBoundingSphere(m.bounds);
@@ -2769,9 +2769,9 @@ export class LiveStage {
       const g = toGltfQ(pose.localR[hips]);
       if (rig.hipsParentInv === undefined) rig.hipsParentInv = hipsParentInverse(hn, rig.model);
       if (rig.hipsParentInv) {
-        TMP_HIPS.compose(TMP_V.set(t[0], t[1], t[2]), TMP_Q.set(g[0], g[1], g[2], g[3]), TMP_ONE)
+        _mat.compose(_pos.set(t[0], t[1], t[2]), _quat.set(g[0], g[1], g[2], g[3]), _one)
           .premultiply(rig.hipsParentInv)
-          .decompose(hn.position, hn.quaternion, TMP_SCALE);
+          .decompose(hn.position, hn.quaternion, _scale);
       } else {
         hn.position.set(t[0], t[1], t[2]);
         hn.quaternion.set(g[0], g[1], g[2], g[3]);
@@ -2780,7 +2780,6 @@ export class LiveStage {
     // the game's FaceBonesCopier: the face rig takes the body's spine, neck, head and eyes
     rig.copyFaceBones?.();
   }
-
 
   /**
    * Put the props member m holds at time t on their bones (call after posing): a holder under the
@@ -3409,12 +3408,13 @@ export class LiveStage {
   }
 }
 
-const TMP_HIPS = new THREE.Matrix4();
-const TMP_Q = new THREE.Quaternion();
-const TMP_ONE = new THREE.Vector3(1, 1, 1);
-const TMP_SCALE = new THREE.Vector3();
 
-/** The inverse of the hips' parents' rest transform in the costume root's space, or null when it's the identity. */
+/**
+ * The inverse of the hips' parents' rest transform in the costume root's space, or null when it's the identity. Measured
+ * once per rig: nothing moves those nodes. Every live costume's are translations (2026-12-15: only 3d_costume_3018102201
+ * isn't the identity), so the hips' local transform decomposes exactly; a parent with rotation and non-uniform scale
+ * would shear it.
+ */
 function hipsParentInverse(hips: THREE.Object3D, root: THREE.Object3D | null): THREE.Matrix4 | null {
   const m = new THREE.Matrix4();
   for (let n = hips.parent; n && n !== root; n = n.parent) {
