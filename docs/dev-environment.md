@@ -42,12 +42,12 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_arc
     --times 2900,4100,4104 [--picture-lead 0.31] [--view onair] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR]
 ```
 
-- The archive frames come from the main checkout's `public/assets/archive/hls/<stream>/` when it's there (the
-  bucket's layout, git-ignored), else from the bucket's byte ranges on every run. Download the videos once with
+- The archive frames come from the main checkout's `public/assets/archive/hls/<stream>/` when that copy matches
+  the bucket's (size and MD5, checked once a run: a few seconds), else from the bucket's byte ranges on every run;
+  the playlists always come from the bucket. Download the videos once with
   `uv run scripts/fetch_archive_video.py <live>... | --fes | --all`: it prints the `gcloud storage rsync`
-  commands (one video rendition a live, 0.5–2.7 GB; 21 Fes×LIVE concerts ≈ 50 GB, all 82 lives ≈ 123 GB on
-  2026-12-14) to run in Terminal.app, or runs them there with `--run`; through the session's proxy they crawl.
-  A cut-off download leaves only gcloud's temporary file, so a local file that exists is complete.
+  commands to run in Terminal.app (or runs them there with `--run`); through the session's proxy they crawl. One
+  video rendition a stream, 0.2–3.6 GB: `--fes` (20 concerts) 49 GB, `--all` (104 streams) 146 GB (2026-12-14).
 - Sandbox off (Chrome and gcloud). The viewer frames come from `scripts/live_capture.mjs`: headless Chrome
   (`--no-sandbox`, the GPU through ANGLE/Metal, the session's `HTTPS_PROXY`) loads the page once per time with
   `&t=`, waits for the motion, costumes and venue at that time (what the viewer's own loading waits for), then

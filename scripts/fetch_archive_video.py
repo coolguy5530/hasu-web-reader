@@ -4,8 +4,9 @@ withmeets_tv_images.py) read their segments from disk instead of the bucket on e
 
 Each live's index.json names its archive stream (archive/hls/<dir>/.../index.m3u8); this mirrors that stream's
 folder to the main checkout's public/assets/archive/hls/<dir>/ (the bucket's layout, git-ignored) with
-`gcloud storage rsync`, so a second run only fetches what's missing. One video rendition per stream: about
-0.5–2.7 GB a live; the 21 Fes×LIVE concerts come to about 50 GB, all 82 lives about 123 GB (2026-12-14).
+`gcloud storage rsync`, so a second run only fetches what's missing. One video rendition per stream, 0.2–3.6 GB:
+--fes (20 concerts) is 49 GB, --all (104 streams) 146 GB (2026-12-14). Video checks each copy against the
+bucket's size and MD5 before reading it, so a stale or cut-off copy falls back to the bucket.
 
 Through a Claude Code session's proxy this crawls (CLAUDE.md, "Work from local copies"): print the commands
 here and run them in Terminal.app, or run the script there with --run.
@@ -18,10 +19,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 BUCKET = "gs://hasu-web-reader-assets"
@@ -38,11 +41,10 @@ def store() -> Path:
         return ROOT / "public" / "assets"
 
 
-STORE = store()
-
-
 def gcloud(*args: str) -> str:
-    return subprocess.run(["gcloud", "storage", *args], capture_output=True, text=True, check=True).stdout
+    """gcloud storage's output; `cat` of the bucket's JSON gives its stored gzip (Content-Encoding), unpacked here."""
+    out = subprocess.run(["gcloud", "storage", *args], capture_output=True, check=True).stdout
+    return (gzip.decompress(out) if out[:2] == b"\x1f\x8b" else out).decode()
 
 
 def lives_in_bucket() -> list[str]:
@@ -51,12 +53,17 @@ def lives_in_bucket() -> list[str]:
 
 
 def archive_dir(live: str) -> str | None:
-    """index.json's archive stream folder (`video`'s first part under archive/hls/), from the local store or the
-    bucket."""
-    local = STORE / "live" / live / "index.json"
-    text = local.read_text() if local.is_file() else gcloud("cat", f"{BUCKET}/live/{live}/index.json")
-    video = json.loads(text).get("video") or ""
-    return video.split("archive/hls/")[1].split("/")[0] if "archive/hls/" in video else None
+    """index.json's archive stream folder (`video`'s first part under archive/hls/), read from the bucket (a local
+    index.json can be stale); None when it names none or the live doesn't exist."""
+    try:
+        video = json.loads(gcloud("cat", f"{BUCKET}/live/{live}/index.json")).get("video") or ""
+    except subprocess.CalledProcessError:
+        print(f"# {live}: no live/{live}/index.json in the bucket", file=sys.stderr)
+        return None
+    if "archive/hls/" not in video:
+        print(f"# {live}: index.json names no archive video", file=sys.stderr)
+        return None
+    return video.split("archive/hls/")[1].split("/")[0]
 
 
 def main() -> None:
@@ -68,18 +75,22 @@ def main() -> None:
     a = ap.parse_args()
     lives = list(a.lives)
     if a.fes or a.all:
-        lives += [l for l in lives_in_bucket() if a.all or l.startswith("fes-")]
+        found = [l for l in lives_in_bucket() if a.all or l.startswith("fes-")]
+        if not found:
+            sys.exit(f"no {'' if a.all else 'fes-* '}live/*/index.json found in {BUCKET}")
+        lives += found
     if not lives:
         ap.error("give live ids, --fes or --all")
+    lives = list(dict.fromkeys(lives))
+    with ThreadPoolExecutor(8) as pool:  # one gcloud cat per live
+        found_dirs = list(pool.map(archive_dir, lives))
     dirs: dict[str, str] = {}
-    for live in dict.fromkeys(lives):
-        d = archive_dir(live)
-        if d is None:
-            print(f"# {live}: index.json names no archive video", file=sys.stderr)
-        else:
+    for live, d in zip(lives, found_dirs):
+        if d is not None:
             dirs.setdefault(d, live)
+    root = store() / "archive" / "hls"
     for d, live in dirs.items():
-        dest = STORE / "archive" / "hls" / d
+        dest = root / d
         cmd = ["gcloud", "storage", "rsync", "--recursive", f"{BUCKET}/archive/hls/{d}", str(dest)]
         if a.run:
             print(f"==> {live}: {d}", flush=True)
