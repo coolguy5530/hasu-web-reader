@@ -620,11 +620,6 @@ function mapProxy(map: Int32Array, v: number): number {
   return v >= 0 && v < map.length ? map[v] : -1;
 }
 
-/** The parameter in [0, 1] of the point of segment a + t·ab (|ab|² = ab2) closest to (x, y, z). */
-function segmentParam(a: THREE.Vector3, abx: number, aby: number, abz: number, ab2: number, x: number, y: number, z: number): number {
-  return ab2 > 1e-10 ? Math.max(0, Math.min(1, ((x - a.x) * abx + (y - a.y) * aby + (z - a.z) * abz) / ab2)) : 0;
-}
-
 /**
  * Particle state for one MagicaCloth component (BoneCloth or MeshCloth), advanced a frame at a time.
  * `pos` is the last step's result, `disp` what is shown (extrapolated to the frame time).
@@ -1599,13 +1594,12 @@ class PbdParticleSystem {
     const { pos, invMass } = this;
     for (const c of ext) {
       const abx = c.b.x - c.a.x, aby = c.b.y - c.a.y, abz = c.b.z - c.a.z;
-      const ab2 = abx * abx + aby * aby + abz * abz;
       const rad = this.radiusPerParticle;
       for (let i = 0; i < this.count; i++) {
         if (invMass[i] === 0) continue;
         const o = i * 3;
         const px = pos[o], py = pos[o + 1], pz = pos[o + 2];
-        const t = segmentParam(c.a, abx, aby, abz, ab2, px, py, pz);
+        const t = segmentParam(px, py, pz, c.a, c.b);
         const qx = c.a.x + abx * t, qy = c.a.y + aby * t, qz = c.a.z + abz * t;
         const minR = c.rA + (c.rB - c.rA) * t + rad[i] * scale;
         let dx = px - qx, dy = py - qy, dz = pz - qz;
@@ -1621,7 +1615,7 @@ class PbdParticleSystem {
         const s = minR / Math.sqrt(l2);
         let nx = qx + dx * s, ny = qy + dy * s, nz = qz + dz * s;
         // the start side can point along the axis near a cap: then straight out of where it landed
-        const t2 = segmentParam(c.a, abx, aby, abz, ab2, nx, ny, nz);
+        const t2 = segmentParam(nx, ny, nz, c.a, c.b);
         const q2x = c.a.x + abx * t2, q2y = c.a.y + aby * t2, q2z = c.a.z + abz * t2;
         const minR2 = c.rA + (c.rB - c.rA) * t2 + rad[i] * scale;
         const fx = nx - q2x, fy = ny - q2y, fz = nz - q2z;
