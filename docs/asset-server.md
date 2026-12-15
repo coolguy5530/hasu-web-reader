@@ -134,8 +134,8 @@ live/
       animation triggers; export_live_audience.py --live): the lives with timeline bundles (fes-20241028-2,
       fes-20250629, fes-20251031, fes-20251228, fes-20260330)
     With×MEETS only: props.json (room props, screen pictures)
-    With×MEETS only: subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named
-      by index.json subs)
+    subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named by index.json subs):
+      the With×MEETS, and fes-20260330 (Bloom Garden Party, since 2026-12-15)
   costume/<costumeId>/     467 live costumes shared by every live: every member costume model in the
                            masterdata (the 262 not worn in an exported live added 2026-12-09 for the
                            cast editor; the NPCs' 8 aren't exported), plus the 106th term's uniforms
