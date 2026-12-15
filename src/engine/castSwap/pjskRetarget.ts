@@ -109,6 +109,9 @@ export interface PjskRetarget {
   update(): void;
   /** target scale that makes its rest hip height equal the source's */
   hipRatio: number;
+  /** the source's hips in its root space (updated by update()), and their rest height */
+  sourceHips: THREE.Vector3;
+  sourceRestHipY: number;
   /** Hasu bones with no PJSK counterpart found */
   missing: string[];
 }
@@ -187,6 +190,7 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
   const m = new THREE.Matrix4();
   const parentInv = new THREE.Quaternion();
   const hipPos = new THREE.Vector3();
+  const sourceHips = new THREE.Vector3();
 
   function update() {
     source.updateMatrixWorld(true);
@@ -208,9 +212,10 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
       }
     }
     m.multiplyMatrices(sourceRootInv, hips!.matrixWorld);
-    hipPos.setFromMatrixPosition(m).divideScalar(hipRatio).applyMatrix4(hipParentInv);
+    sourceHips.setFromMatrixPosition(m);
+    hipPos.copy(sourceHips).divideScalar(hipRatio).applyMatrix4(hipParentInv);
     targetHip!.position.copy(hipPos);
   }
 
-  return { update, hipRatio, missing };
+  return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing };
 }

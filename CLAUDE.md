@@ -38,7 +38,8 @@ choreo viewer, `live.html`), the way the game showed them.
   (`THREE.AnimationUtils.makeClipAdditive` for additive layers). Use `@pixiv/three-vrm-springbone`
   for spring bones and colliders and `@pixiv/three-vrm-animation` for full humanoid retargeting,
   not custom solvers. (Exception, approved: the cast swap's `utjSpringBone.ts` ports Project Sekai's own
-  UTJ SpringBone, whose behaviour three-vrm doesn't reproduce; `docs/pjsk-cast-swap.md`. Likewise the
+  UTJ SpringBone, whose behaviour three-vrm doesn't reproduce, and its `sekaiRigDriver` runs the PJSK prefabs'
+  ExtraBone and Unity constraint components exported from the game's bundles; `docs/pjsk-cast-swap.md`. Likewise the
   MagicaCloth 2 port in `src/engine/cloth.ts` (live viewer and story reader), which the user asked to match the game: vertex-cloth skirts
   and MagicaCloth's own constraints, checked against Unity running the game's cloth; `docs/live-viewer.md`.) Get C# and
   protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and

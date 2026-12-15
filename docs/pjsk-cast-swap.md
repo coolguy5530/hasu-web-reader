@@ -91,18 +91,26 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   components and Unity Aim/Position/Rotation/ParentConstraints, which the game runs after the
   animation. `export_pjsk_model.py` (`sekai_rig`) writes them as node extras with Unity-native
   values: `pjskExtraBone` (`reference`, `coefficient`, `axis`, `rotationOrder`,
-  `defaultEulerAngles`: helper = rest × coefficient × the reference bone's local twist about one
-  axis; every body has ArmRoll −0.6 × Arm, ForeArmRoll +0.5 × Wrist, EllbowSupport −0.5 × Elbow)
-  and `pjskConstraints` (type, weight, sources as `utjNode` indices, rest and offsets, aim/up
-  vectors, world-up object). Disabled components and ones outside the exported prefabs are left
-  out. Without them the arms look stiff (no forearm roll) and skirts don't follow the legs: Airi's
+  `defaultEulerAngles`; every body has ArmRoll −0.6 × Arm and ForeArmRoll +0.5 × Wrist about X in
+  order ZYX, EllbowSupport −0.5 × Elbow about Y in order XZY, defaults 0) and `pjskConstraints`
+  (type, weight, sources as `utjNode` indices, rest and per-source offsets, aim/up vectors, world-up
+  type and object). Disabled components and ones outside the exported prefabs are left out. The
+  helper's angle is the reference bone's local Euler angle about the axis in `rotationOrder`, minus
+  the default: inferred from the fields (Cleista's loader uses a swing-twist angle), not checked
+  against PJSK's client code, which wasn't at hand. In the 26 models: 167 AimConstraints (all
+  ObjectRotationUp), 57 Rotation, 19 Parent (single source), 13 Position. Without them the arms look stiff (no forearm roll) and skirts don't follow the legs: Airi's
   costume has 8 AimConstraints turning the `*_skirt_01_offset` roots toward the knees (weights
   0.25–0.7), plus 3 hair RotationConstraints. Models exported before 2026-12-14 have no rig extras
   and play without them.
 - **Live viewer**: `live.html?…&pjsk=<charId>:<model>[,…]` (e.g. `1023:07airi`) runs the same swap
   in `LiveStage` (`setPjskCast` / `syncPjsk`): the stand-in is added to the scene, follows the
-  hidden rig's visibility, and updates after the pose and face with the stream's time step; the
-  hidden rig's outline shells stay off (`prepareView`). Live costumes use other bone prefixes
+  hidden rig's visibility and per-view culling, hides lens flares (`markOccluder`), and updates
+  after the pose and face with the stream's time step. The hidden rig's outline shells stay off
+  (`prepareView`), and so does its cloth. The member's model stays at the origin, with her stage
+  position in the hips, so the swap runs with `posedInWorld`. The stand-in's hips follow hers 1:1
+  across the floor, at its own rest hip height. Scaling the whole hips offset, as the story reader
+  does, moved a member off her mark by the bodies' ratio (5% at x = 4 m is 20 cm). The GLBs are loaded once per stage, and
+  a stand-in's GPU memory is freed when it leaves. Live costumes use other bone prefixes
   (`MegTwA_`), so the retarget and eye look find the body by `hasuBodyPrefix` (the `<prefix>Hips`
   with a `<prefix>Spine_01` child). The face SDF reads the head's Unity yaw through
   `unityWorldMirror()`: the live world is x-mirrored, the story's z-mirrored, and assuming the
