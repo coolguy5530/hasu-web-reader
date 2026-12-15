@@ -961,6 +961,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // offline MP4 export (videoExport.ts) owns the stage until it finishes
         if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
+          stage.playback.playing = !clock.paused;
+          stage.playback.rate = clock.rate;
           stage.update(t);
           // playback frames only: a paused view draws on demand, and loading frames (costume setup, a
           // chunk not there yet) aren't what playback costs; recorded at the end of the tick
@@ -1429,7 +1431,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const stage = stageRef.current;
     if (!stage) return false;
     stage.needsUpdate(t);
-    return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage);
+    return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage) && stage.screensReady(t);
   }, []);
 
   useEffect(() => {
