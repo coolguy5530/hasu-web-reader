@@ -33,6 +33,10 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
 - Size: the stand-in's own height (`gameCharacters.height`, models.json `heightM`). The replaced
   character's rest hip height (an option until 2026-12-13) made them far too short: PJSK torsos are
   shorter, so heads sat well below the Hasu cast's.
+- Hips: the stand-in's hip height is the source's × (its scale / the rest hip ratio), but across the floor its hips
+  follow the source's 1:1 (`castSwap.ts`). Until 2026-12-15 the reader scaled that too, so a motion that travels
+  overshot: in 105 Episode 4 Part 3 line 3 Sayaka lunges 0.79 m to catch Kosuzu, and Mafuyu (k = 1.16) landed 13 cm
+  past her, hands in the air instead of on Kosuzu's shoulders (now within 2–4 cm of Sayaka's hands).
 - Eyes: PJSK has no eye bones; `pjskFace.ts` reads the Hasu eye bones' angle as Unity eye muscle
   values (the Hasu Avatar's limits, In-Out ±20°, Down-Up −10°…+15°) onto `BS_look.*`.
 - **Shaders**: the Android `shader/live` bundle keeps every variant as GLSL ES 3.0 (HLSLcc), so
