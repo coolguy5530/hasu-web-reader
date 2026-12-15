@@ -1102,9 +1102,9 @@ work, and the traps:
     Sekai's colours. The hairstyle numbers are per character (Sayaka's usual is 09), so a tile is tagged only
     when its hairstyle isn't her most common one.
 
-## Costume cloth (`export_live_cloth.py`, `src/live/cloth.ts`)
+## Costume cloth (`export_live_cloth.py`, `src/engine/cloth.ts`)
 
-Hair, ribbons and skirts move with each costume's own secondary physics: UTJ SpringBone for 203 costumes, MagicaCloth 2
+Hair, ribbons and skirts move with each costume's own secondary physics (in the story reader too, `docs/story-reader.md`): UTJ SpringBone for 203 costumes, MagicaCloth 2
 for 264 (`live/cloth/<costume>_cloth.json`, docs/asset-server.md). The MagicaCloth side is our own solver, written to
 MagicaCloth's structure and parameter meanings (read from the MagicaCloth2 2.18.5 package in BundleProbe; none of its code
 is copied: it's a paid asset and this repo is public) and checked against Unity running the game's own cloth.

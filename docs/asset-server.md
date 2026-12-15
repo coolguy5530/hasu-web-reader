@@ -129,7 +129,8 @@ live/
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   secondary physics parameters for all 467 costumes (export_live_cloth.py:
                                  203 UTJ SpringBone via UnityPy + 264 MagicaCloth 2 via BundleProbe batchmode,
-                                 each MagicaCloth cloth with the game's proxy topology from ClothTopologyProbe)
+                                 each MagicaCloth cloth with the game's proxy topology from ClothTopologyProbe;
+                                 the story reader reads them too, for the same costume prefabs)
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.png   the venue scene's own particles, the ones that run from the
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;

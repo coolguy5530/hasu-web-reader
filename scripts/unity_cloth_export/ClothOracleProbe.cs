@@ -12,7 +12,7 @@ using UnityEngine.TestTools;
 
 /// <summary>
 /// Records how the game's own MagicaCloth 2 moves each costume's cloth under a scripted motion, as ground
-/// truth for src/live/cloth.ts (scripts/cloth_check.ts oracle). Copy into BundleProbe's Assets/Tests (it
+/// truth for src/engine/cloth.ts (scripts/cloth_check.ts oracle). Copy into BundleProbe's Assets/Tests (it
 /// needs the MagicaCloth2 package imported there) and run in play mode:
 ///   HASU_PROBE_MANIFEST=<manifest.json> Unity -batchmode -projectPath <BundleProbe> -runTests \
 ///     -testPlatform PlayMode -testFilter ClothOracleProbe -testResults <xml> -logFile <log>

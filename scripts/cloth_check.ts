@@ -1,5 +1,5 @@
 /**
- * Headless Node verification & Unity oracle comparison for `src/live/cloth.ts` and
+ * Headless Node verification & Unity oracle comparison for `src/engine/cloth.ts` and
  * `src/engine/castSwap/utjSpringBone.ts`.
  *
  * Rebuilds a costume GLB's node tree + SkinnedMeshes (positions, normals, skinIndex, skinWeight,
@@ -14,7 +14,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as THREE from "three";
-import { createCostumeCloth, type CostumeClothJson } from "../src/live/cloth";
+import { createCostumeCloth, type CostumeClothJson } from "../src/engine/cloth";
 
 function readAccessor(gltf: any, bin: Buffer, accIdx: number): Float32Array | Uint16Array | Uint8Array {
   const acc = gltf.accessors[accIdx];

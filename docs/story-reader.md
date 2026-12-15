@@ -45,6 +45,17 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
     against 9 of the 15 `MagicaCapsuleCollider` / `MagicaSphereCollider` nodes attached to
     `Hips` (1 & 2), `LUpLeg`, `RUpLeg`, `LLeg`, `RLeg`, `LFoot`, `RFoot`, `Spine_01`, `Spine_03`,
     `LShoulder`, `RShoulder`, `LArm`, `RArm`, `Neck`, and `Head`.
+  - **In the reader:** the live viewer's solver (`src/engine/cloth.ts`, MagicaCloth 2 and UTJ SpringBone;
+    "Costume cloth" in `docs/live-viewer.md`) with the same `live/cloth/<costume>_cloth.json` files, since the
+    story costumes are the same prefabs (348 of the 356 the scripts use have one). `StageCanvas` builds it once
+    on each cached costume scene, at rest and after `prepareGameCostume` (the outline twins then share the
+    skirt's deformed geometry), and steps it each frame after the motion, look-at and helper bones, before the
+    FaceBonesCopier. Story motions animate only the humanoid bones, never `SP_*`, so the solver's reset of its
+    bones to rest each frame doesn't fight the mixer. It restarts from the pose on screen (hanging still) when
+    a character loads, when her first motion snaps her out of the rest pose, on a line jump, and when she
+    comes back after being hidden or replaced by a cast-swap stand-in; it doesn't run meanwhile. Moves past the
+    cloth's own `teleportDistance` / `teleportRotation` reset it too, as in MagicaCloth. About 1 ms per
+    character per frame on an M-series Mac.
 - **Twist / bend / slide helper bones (`Inspix.SubBoneController` & `SubBoneReference`):**
   The non-humanoid helper bones (`*BendHalf`, `*Roll`, `*RollHalf`, `*Slide`, `*ElbowSub*`,
   `*UpLegSub*`, `*KneeSub*`) are driven procedurally at runtime from the primary limb bones using
@@ -476,16 +487,10 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   Episode 8 Part 7).
 - the reader starts at the first line, so a motion played during an episode's opening fade-in
   (e.g. line 11 of 10300102) isn't shown
-- secondary motion isn't wired up in the reader yet (the helper-bone constraints are: see
-  "Twist / bend / slide helper bones"). As documented
-  under "Costume prefabs and MonoBehaviours" above, the `3d_costume_<id>` prefab bundle specifies
-  exact `MagicaCloth2` parameters: `BoneCloth` (`clothType: 1`) on the `SP_*` bone chains (front/
-  back/side hair, necktie, collar), `MeshCloth` (`clothType: 0`, prebuilt in
-  `__magicaprebuild_<model>.asset`) on the boneless skirt with 15 `MagicaCapsuleCollider` /
-  `MagicaSphereCollider` body colliders (preventing leg-through-skirt clipping on high knee lifts
-  like `mot_00_01280`). In Three.js, export the `MagicaCloth2` bone chains and colliders
-  to JSON and drive the `SP_*` chains with `@pixiv/three-vrm-springbone` rather than writing a
-  custom spring physics solver.
+- cloth: 8 of the 356 story costumes have no `live/cloth/` file (the NPC costumes `1001900701`,
+  `1002900701`, `1004900701`, `1007900701`, `1008900701`, `2007900801`, `2007901101`, `2020900701`),
+  so their hair and skirts hang still. `export_live_cloth.py --ids` can export them (it needs Unity for
+  the MagicaCloth ones; see "Costume cloth" in `docs/live-viewer.md`).
 - Sachi's mini icon (`charamini_icon_face_sd_1011_01`): the game has none (`icon_face_sd_*`
   exists only for 1021–1052), so it needs a reader fallback
 - props and backgrounds beyond hamproductions' index are exported from the raw data

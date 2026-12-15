@@ -35,7 +35,7 @@ import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCo
 import {
   createCostumeCloth, tagGltfOrigNames,
   type CostumeCloth, type CostumeClothJson,
-} from "./cloth";
+} from "../engine/cloth";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";

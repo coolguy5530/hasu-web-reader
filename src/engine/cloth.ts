@@ -5,7 +5,7 @@
  * Reads the per-costume JSON exported by `scripts/export_live_cloth.py` (`live/cloth/<id>_cloth.json`),
  * covering every catalogued costume:
  *   - `system: "utj"` (203 costumes): UTJ SpringBone (UnityChan SpringBone 1.1) via
- *     `../engine/castSwap/utjSpringBone.ts`.
+ *     `./castSwap/utjSpringBone.ts`.
  *   - `system: "magica2"` (264 costumes): clean-room Position-Based Dynamics (Müller et al. 2007)
  *     particle solver driving both BoneCloth (`type: "bone"`) chains/meshes and MeshCloth
  *     (`type: "mesh"`) vertex skirts, colliding with sphere, uniform/tapered capsule, and plane
@@ -18,7 +18,7 @@ import {
   createUtjSpringBonesFromJson,
   type UtjClothJson,
   type UtjSpringBones,
-} from "../engine/castSwap/utjSpringBone";
+} from "./castSwap/utjSpringBone";
 
 // ---- JSON schema ---------------------------------------------------------------------------------
 
@@ -2498,7 +2498,7 @@ function collectSkinnedMeshes(node: THREE.Object3D): THREE.SkinnedMesh[] {
 }
 
 /**
- * Create a live costume physics controller from a freshly loaded/cloned costume at rest pose
+ * Create a costume physics controller (live viewer, story reader) from a freshly loaded/cloned costume at rest pose
  * and its exported `_cloth.json` (`system: "utj"` or `system: "magica2"`).
  */
 export function createCostumeCloth(

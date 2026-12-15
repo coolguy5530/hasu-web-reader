@@ -14,6 +14,8 @@ import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
 import { createSubBoneController } from "../engine/subBoneController";
+import { createCostumeCloth, tagGltfOrigNames, type CostumeCloth, type CostumeClothJson } from "../engine/cloth";
+import { assetUrl } from "../remoteAssets";
 import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
 import { StoryLookAt } from "../engine/storyLookAt";
@@ -147,6 +149,10 @@ interface LoadedCharacter extends MotionHost {
   syncSeq: number;
   /** The game's SubBoneController: the costume's twist/bend helper bones, from the posed arms and legs */
   subBones: (() => void) | null;
+  /** The costume's hair / ribbon / skirt physics (built once on the shared costume scene), if it has any */
+  cloth: CostumeCloth | null;
+  /** Restart the cloth from the pose on screen at the next frame: hanging still, not swinging in from an old pose */
+  clothReset: boolean;
   /** Hand props on the model's bones, by key */
   items: Map<string, { id: string; group: THREE.Group }>;
 }
@@ -290,6 +296,17 @@ function loadToonParamsCached(glbUrl: string): Promise<Record<string, ToonMateri
     toonParamsCache.set(url, p);
   }
   return p;
+}
+
+/**
+ * A costume's secondary physics (hair, ribbons, skirt: MagicaCloth 2 or UTJ SpringBone), read from its
+ * `3d_costume_*` prefab by export_live_cloth.py for the live viewer (`live/cloth/<id>_cloth.json`; the story
+ * costumes are the same prefabs). Null without one (a few NPC costumes).
+ */
+function loadClothJson(costumeId: string): Promise<CostumeClothJson | null> {
+  return fetch(assetUrl(`/assets/live/cloth/${costumeId}_cloth.json`))
+    .then((r) => (r.ok ? (r.json() as Promise<CostumeClothJson>) : null))
+    .catch(() => null);
 }
 
 function loadGltfCached(loader: GLTFLoader, url: string): Promise<any> {
@@ -953,6 +970,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         updateStoryMotion(char, dt);
         char.lookAt.apply(dt);
         char.subBones?.();
+        // hair, ribbons and skirt follow the final body pose; nothing to simulate while she's hidden or
+        // a stand-in is drawn in her place
+        if (char.cloth) {
+          if (!char.rootGroup.visible || char.swap) char.clothReset = true;
+          else {
+            if (char.clothReset) {
+              char.cloth.reset();
+              char.clothReset = false;
+            }
+            char.cloth.update(dt);
+          }
+        }
         char.copyFaceBones?.();
         // The game's lip-sync callback fires PlayABLip while the voice analysis hears anything
         if (char.name === speaker && lip.level > VOICE_AUDIBLE_LEVEL) char.emotion.voiceActive();
@@ -1198,6 +1227,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
+      // the first motion snaps her out of the rest pose (nothing to blend from): the cloth starts there
+      if (char.appliedMotion === null) char.clothReset = true;
       char.appliedMotion = startKey;
     } catch (e) {
       // Fall back to what's actually playing, so a later request retries this motion.
@@ -1419,8 +1450,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           modelScene.userData.__toonReady = prepareGameCostume(modelScene, (index) =>
             gltf.parser.getDependency("texture", index)
           );
+          // The cloth takes the pose it's built in as its initial pose, so build it now, before any motion
+          // (and after the outline twins, which then share the skirt's deformed geometry)
+          modelScene.userData.__clothReady = Promise.all([
+            modelScene.userData.__toonReady,
+            loadClothJson(cState.costumeId),
+          ])
+            .then(([, json]) => {
+              if (!json) return null;
+              tagGltfOrigNames(gltf);
+              return createCostumeCloth(modelScene, json);
+            })
+            .catch((e) => {
+              console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
+              return null;
+            });
         }
         await modelScene.userData.__toonReady;
+        const cloth: CostumeCloth | null = (await modelScene.userData.__clothReady) ?? null;
         if (!modelScene.userData.__toonProcessed) {
           modelScene.userData.__toonProcessed = true;
           // Record the hips' rest height before any motion moves them (retargeting scales by it).
@@ -1536,14 +1583,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           motionClips: new Map(),
           copyFaceBones: createFaceBonesCopier(modelScene),
           subBones: createSubBoneController(modelScene),
+          cloth,
+          clothReset: true,
           items: new Map(),
           characterId: cState.characterId,
           swap: null,
           swapWanted: null,
           syncSeq: 0,
         };
-        charactersRef.current.set(cState.name, loaded);
-      } catch (err) {
+        charactersRef.current.set(cState.name, loaded);      } catch (err) {
         console.warn(`[StageCanvas] Character load failed for ${cState.name}:`, err);
         return;
       }
@@ -1555,6 +1603,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     await syncCastSwap(loaded);
     if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
     loaded.rootGroup.visible = enable3D && cState.visible;
+    if (!arrivedInOrder) loaded.clothReset = true; // a jump: the cloth starts from the line's pose
     charMovesRef.current.delete(cState.name);
     // Convert Unity (x, y, z) -> Three.js (x, y, -z)
     loaded.rootGroup.position.set(
