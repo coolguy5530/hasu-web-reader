@@ -41,6 +41,7 @@ import { DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
 import { VenueSetSwitch } from "./venueSets";
+import { VenueScreens, type ScreensJson } from "./venueScreens";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
@@ -532,6 +533,10 @@ export class LiveStage {
   private timed: TimedAssets | null = null;
   /** The timelines' particle effects (effects.json: confetti, ribbons, sparks, floor gobos), once loaded. */
   private effects: TimelineEffects | null = null;
+  /** The video the timelines play on the venue's screens (venueScreens.ts), once loaded. */
+  private screens: VenueScreens | null = null;
+  /** The clock as the viewer last saw it: the screens' video plays along (set before each update). */
+  playback = { playing: false, rate: 1 };
   /** The venue scene's own particles (live/stage-fx/<stage>.json: motes, clouds, snow), once loaded. */
   private venueFx: VenueEffects | null = null;
   /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
@@ -733,6 +738,7 @@ export class LiveStage {
     }
     this.timed?.dispose();
     this.effects?.dispose();
+    this.screens?.dispose();
     this.venueFx?.dispose();
     this.crowdModel?.dispose();
     this.gobos?.dispose();
@@ -1931,6 +1937,7 @@ export class LiveStage {
           void this.loadProps(gltf.scene);
           void this.loadTimed(id);
           void this.loadEffects();
+          void this.loadScreens();
           void this.loadVenueEffects(id);
           void this.loadAudience(id);
         })
@@ -2268,6 +2275,23 @@ export class LiveStage {
   }
 
   /** The timelines' particle effects are part of the show on the 3D stage, left out of Practice's plain look. */
+  /** The video on the venue's screens (screens.json, scripts/export_live_screens.py; venueScreens.ts). */
+  private async loadScreens() {
+    if (!this.index.timelines?.length) return; // only the concerts' timelines play any
+    const data: ScreensJson | null = await fetch(`${this.liveBase}/screens.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    this.screens = new VenueScreens(data, this.index.timelines, this.liveBase, this.assetBase, () => this.invalidate());
+    this.scene.add(this.screens.group);
+    this.invalidate();
+  }
+
+  /** Offline export: the screens show the frame for t (true without screens). */
+  screensReady(t: number): boolean {
+    return !this.screens || !this.effectsShown || this.screens.readyAt(t);
+  }
+
   private get effectsShown() {
     return !!this.venue?.visible && !this.plain;
   }
@@ -2962,6 +2986,11 @@ export class LiveStage {
         this.venueFx.update(t);
         if (!this.venueFx.ready) this.dirty = true; // catching up after a seek
       } else this.venueFx.hide();
+    }
+    if (this.screens) {
+      // offline export steps frame by frame (stepDt): the video seeks, it doesn't play
+      if (this.effectsShown) this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate);
+      else this.screens.hide();
     }
     if (this.effects) {
       if (this.effectsShown) {

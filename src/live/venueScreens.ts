@@ -1,0 +1,376 @@
+/**
+ * The video the show timelines play on the venue's screens (scripts/export_live_screens.py: screens.json and
+ * live/screen/<clip>.mp4; docs/live-viewer.md, "Venue screens").
+ *
+ * A segment's timeline plays a clip on the venue's VideoPlayer, which renders into a RenderTexture that the
+ * screens in the timeline prefab sample: 竜胆祭's lyric folding screens, The Buds' projection on the school
+ * building, BGP's Overture screen. Inspix.Timeline.VideoPlayableMixerBehaviour (5.1.0, ProcessFrame 0x5007B4C)
+ * drives the player: cleared to black when the clip is set at the segment's start, paused while no clip plays,
+ * playing at the clip's time inside one (re-seeking when the timeline jumps 0.2 s or more), and at the clip's
+ * end HoldMovie (0x50080F0) seeks to its length in whole seconds and pauses, so the last frame stays up. The
+ * screens are prefab objects: they exist only while their segment plays, inside their ActivationTrack windows.
+ *
+ * Shaders, from their Metal programs (Universal Forward):
+ * - Shader Graphs/RS_LyricAdd: base(uv) × _BaseColor × sRGB(_EmitionMapColor) × emission(uv), alpha from
+ *   _Default_LightMap (white when unassigned), blended SrcAlpha One without depth writes. On these materials
+ *   both maps are the video.
+ * - Shader Graphs/RS_YaezakiDisplay: lerp(_MainTex, _StopMovieTex, _MovieSwitch) × _ScreenAOTex × sRGB(
+ *   _DisplayOverlayColor) × _ScreenDotAlphaTexture(uv × _DotRepeat) × _MovieAlpha + _RefColor, opaque.
+ * Shader Graph converts a colour property to sRGB before using it; the project renders in gamma space, so
+ * textures are sampled as stored and the output written as is.
+ */
+import * as THREE from "three";
+import { assetUrl } from "../remoteAssets";
+
+interface MaterialJson {
+  name: string;
+  shader: string;
+  floats: Record<string, number>;
+  colors: Record<string, number[]>;
+  /** texture slots that sample the video */
+  movie: string[];
+  tex: Record<string, [string, number[]]>;
+}
+
+interface ScreenJson {
+  path: string;
+  /** seconds from the segment start; null: to its end */
+  windows: [number, number | null][];
+  /** world, column-major, Unity space */
+  matrix: number[];
+  mesh: { position: number[]; uv: number[]; index: number[][] };
+  materials: (MaterialJson | null)[];
+}
+
+interface TimelineJson {
+  videos: { clip: string; start: number; end: number; clipIn: number }[];
+  screens: ScreenJson[];
+}
+
+export interface ScreensJson {
+  format: string;
+  clips: Record<string, { file: string; duration: number; width: number; height: number }>;
+  textures: Record<string, { file: string; wrap: number[] }>;
+  timelines: Record<string, TimelineJson>;
+}
+
+/** Shader Graph's linear-to-sRGB conversion of a colour property, as the programs compute it. */
+function srgb(c: number[]): THREE.Vector3 {
+  const f = (x: number) => (x <= 0.0031308 ? x * 12.9232101 : 1.055 * Math.pow(Math.abs(x), 1 / 2.4) - 0.055);
+  return new THREE.Vector3(f(c[0]), f(c[1]), f(c[2]));
+}
+
+const VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const LYRIC_FRAG = /* glsl */ `
+uniform sampler2D uBase;
+uniform sampler2D uEmit;
+uniform sampler2D uAlpha;
+uniform vec3 uBaseColor;
+uniform vec3 uEmitColor;
+varying vec2 vUv;
+void main() {
+  vec3 c = uEmitColor * texture2D(uEmit, vUv).rgb * texture2D(uBase, vUv).rgb * uBaseColor;
+  gl_FragColor = vec4(c, texture2D(uAlpha, vUv).r);
+}`;
+
+const YAEZAKI_FRAG = /* glsl */ `
+uniform sampler2D uMain;
+uniform sampler2D uDot;
+uniform sampler2D uAO;
+uniform sampler2D uStop;
+uniform vec3 uOverlay;
+uniform vec3 uRef;
+uniform vec2 uDotRepeat;
+uniform float uMovieAlpha;
+uniform float uMovieSwitch;
+varying vec2 vUv;
+void main() {
+  vec3 overlay = uOverlay * texture2D(uDot, vUv * uDotRepeat).rgb * uMovieAlpha;
+  vec3 movie = mix(texture2D(uMain, vUv).rgb, texture2D(uStop, vUv).rgb, uMovieSwitch) * texture2D(uAO, vUv).rgb;
+  gl_FragColor = vec4(movie * overlay + uRef, 1.0);
+}`;
+
+const WRAP = [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping];
+/** Unity space (left-handed) to three's: x negated */
+const FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
+
+/** One clip's player: a muted <video> and its texture, black until its first frame is up. */
+class ClipPlayer {
+  readonly video: HTMLVideoElement;
+  readonly texture: THREE.VideoTexture;
+  private framed = false;
+
+  constructor(url: string, onFrame: () => void) {
+    const v = (this.video = document.createElement("video"));
+    v.muted = true;
+    v.playsInline = true;
+    v.crossOrigin = "anonymous";
+    v.preload = "auto";
+    v.src = url;
+    this.texture = new THREE.VideoTexture(v);
+    this.texture.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    const frame = () => {
+      this.framed = true;
+      onFrame();
+    };
+    v.addEventListener("seeked", frame);
+    v.addEventListener("loadeddata", frame);
+  }
+
+  /** Whether a frame of the clip can be shown (else the screen is black, as after clearVideoTexture). */
+  get ready(): boolean {
+    return this.framed && this.video.readyState >= 2;
+  }
+
+  /** Show the clip at `time`, playing at `rate` or paused. */
+  sync(time: number, playing: boolean, rate: number) {
+    const v = this.video;
+    if (playing) {
+      if (v.playbackRate !== rate) v.playbackRate = rate;
+      if (Math.abs(v.currentTime - time) >= 0.2) v.currentTime = time; // the mixer's re-seek threshold
+      if (v.paused) void v.play().catch(() => {}); // autoplay rules: muted video may play without a gesture
+    } else {
+      if (!v.paused) v.pause();
+      if (Math.abs(v.currentTime - time) > 0.5 / 30) v.currentTime = time;
+    }
+  }
+
+  /** The frame for `time` is up (offline export waits for it). */
+  at(time: number): boolean {
+    const v = this.video;
+    return this.ready && !v.seeking && Math.abs(v.currentTime - time) <= 0.5 / 30;
+  }
+
+  pause() {
+    if (!this.video.paused) this.video.pause();
+  }
+
+  dispose() {
+    this.video.pause();
+    this.video.removeAttribute("src");
+    this.video.load();
+    this.texture.dispose();
+  }
+}
+
+/** A segment's screens: their meshes and materials, built on first use. */
+interface Built {
+  root: THREE.Group;
+  screens: { json: ScreenJson; mesh: THREE.Mesh }[];
+  /** the materials' video slots, set to the playing clip's texture (or black) each frame */
+  movieUniforms: THREE.IUniform<THREE.Texture>[];
+}
+
+export class VenueScreens {
+  readonly group = new THREE.Group();
+  private built = new Map<string, Built>();
+  private players = new Map<string, ClipPlayer>();
+  private textures = new Map<string, THREE.Texture>();
+  private loader = new THREE.TextureLoader();
+  private black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  private white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  private shown: string | null = null;
+
+  constructor(
+    private data: ScreensJson,
+    private timelines: { start: number; timeline: string }[],
+    private liveBase: string,
+    private assetBase: string,
+    private invalidate: () => void,
+  ) {
+    this.group.name = "venueScreens";
+    this.black.needsUpdate = this.white.needsUpdate = true;
+  }
+
+  /**
+   * What's on the screens at time t of the live: the segment with screens, the time in it, and the clip the
+   * mixer has on the player (the one playing now, else the last one started, held) at its time, `running`
+   * while it plays on (not before its start, past its end or held at its last frame).
+   */
+  private at(t: number) {
+    let seg: { start: number; timeline: string } | undefined;
+    for (const s of this.timelines) if (s.start <= t) seg = s;
+    const tl = seg && this.data.timelines[seg.timeline];
+    if (!seg || !tl) return null;
+    const local = t - seg.start;
+    let video: TimelineJson["videos"][number] | undefined;
+    for (const v of tl.videos) if (v.start <= local) video = v;
+    if (!video) return { key: seg.timeline, tl, local, clip: null, time: 0, running: false };
+    const hold = Math.floor(this.data.clips[video.clip].duration); // HoldMovie: VideoPlayer.time = (long)length
+    const inClip = local < video.end;
+    const time = Math.min((inClip ? local : video.end) - video.start + video.clipIn, hold);
+    return { key: seg.timeline, tl, local, clip: video.clip, time, running: inClip && time < hold };
+  }
+
+  /** The screens and video at time t of the live; `playing` at `rate` (the clock's). */
+  update(t: number, playing: boolean, rate: number) {
+    const now = this.at(t);
+    const key = now?.key ?? null;
+    if (key !== this.shown) {
+      if (this.shown) this.built.get(this.shown)!.root.visible = false;
+      for (const p of this.players.values()) p.pause();
+      this.shown = key;
+    }
+    if (!now) return;
+    const b = this.build(now.key, now.tl);
+    b.root.visible = true;
+    for (const { json, mesh } of b.screens) {
+      mesh.visible = json.windows.some(([s, e]) => now.local >= s && (e === null || now.local < e));
+    }
+    let tex: THREE.Texture = this.black; // cleared when the clip is set, until its first frame
+    if (now.clip) {
+      const p = this.player(now.clip);
+      p.sync(now.time, playing && now.running, rate);
+      if (p.ready) tex = p.texture;
+    }
+    for (const u of b.movieUniforms) u.value = tex;
+  }
+
+  /** Offline export: put the clip on the frame for t (paused) and say whether it's up. */
+  readyAt(t: number): boolean {
+    const now = this.at(t);
+    if (!now?.clip) return true;
+    const p = this.player(now.clip);
+    p.sync(now.time, false, 1);
+    return p.at(now.time);
+  }
+
+  hide() {
+    if (this.shown) this.built.get(this.shown)!.root.visible = false;
+    for (const p of this.players.values()) p.pause();
+    this.shown = null;
+  }
+
+  dispose() {
+    for (const p of this.players.values()) p.dispose();
+    for (const t of this.textures.values()) t.dispose();
+    for (const b of this.built.values()) {
+      b.root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry.dispose();
+          for (const mat of [m.material].flat()) mat.dispose();
+        }
+      });
+    }
+    this.black.dispose();
+    this.white.dispose();
+    this.group.removeFromParent();
+  }
+
+  private player(clip: string): ClipPlayer {
+    let p = this.players.get(clip);
+    if (!p) {
+      const c = this.data.clips[clip];
+      p = new ClipPlayer(assetUrl(`${this.assetBase}/${c.file}`), () => this.invalidate());
+      this.players.set(clip, p);
+    }
+    return p;
+  }
+
+  private texture(name: string | undefined): THREE.Texture {
+    if (!name) return this.white;
+    let t = this.textures.get(name);
+    if (!t) {
+      const info = this.data.textures[name];
+      t = this.loader.load(`${this.liveBase}/${info.file}`, () => this.invalidate());
+      t.colorSpace = THREE.NoColorSpace;
+      t.wrapS = WRAP[info.wrap[0]] ?? THREE.RepeatWrapping;
+      t.wrapT = WRAP[info.wrap[1]] ?? THREE.RepeatWrapping;
+      this.textures.set(name, t);
+    }
+    return t;
+  }
+
+  private build(key: string, tl: TimelineJson): Built {
+    let b = this.built.get(key);
+    if (b) return b;
+    const root = new THREE.Group();
+    root.name = key;
+    const movieUniforms: THREE.IUniform<THREE.Texture>[] = [];
+    const screens = tl.screens.map((json) => {
+      const geo = new THREE.BufferGeometry();
+      const p = json.mesh.position.slice();
+      for (let i = 0; i < p.length; i += 3) p[i] = -p[i]; // Unity's x
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+      if (json.mesh.uv.length) geo.setAttribute("uv", new THREE.Float32BufferAttribute(json.mesh.uv, 2));
+      const index: number[] = [];
+      json.mesh.index.forEach((sub, slot) => {
+        const start = index.length;
+        for (let i = 0; i < sub.length; i += 3) index.push(sub[i], sub[i + 2], sub[i + 1]); // mirrored: flip the winding
+        geo.addGroup(start, sub.length, slot);
+      });
+      geo.setIndex(index);
+      const mats = json.materials.map((m) => this.material(m, movieUniforms));
+      const mesh = new THREE.Mesh(geo, mats);
+      mesh.name = json.path;
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(FLIP).multiply(new THREE.Matrix4().fromArray(json.matrix)).multiply(FLIP);
+      mesh.frustumCulled = false;
+      root.add(mesh);
+      return { json, mesh };
+    });
+    root.visible = false;
+    this.group.add(root);
+    b = { root, screens, movieUniforms };
+    this.built.set(key, b);
+    return b;
+  }
+
+  private material(m: MaterialJson | null, movieUniforms: THREE.IUniform<THREE.Texture>[]): THREE.Material {
+    if (!m) return new THREE.MeshBasicMaterial({ visible: false }); // a slot without the video: not a screen
+    const slot = (name: string): THREE.IUniform<THREE.Texture> => {
+      const u = { value: m.movie.includes(name) ? this.black : this.texture(m.tex[name]?.[0]) };
+      if (m.movie.includes(name)) movieUniforms.push(u);
+      return u;
+    };
+    const cull = m.floats._Cull ?? 2;
+    const side = cull === 0 ? THREE.DoubleSide : cull === 1 ? THREE.BackSide : THREE.FrontSide;
+    if (m.shader === "Shader Graphs/RS_YaezakiDisplay") {
+      return new THREE.ShaderMaterial({
+        name: m.name,
+        vertexShader: VERT,
+        fragmentShader: YAEZAKI_FRAG,
+        side,
+        uniforms: {
+          uMain: slot("_MainTex"),
+          uDot: slot("_ScreenDotAlphaTexture"),
+          uAO: slot("_ScreenAOTex"),
+          uStop: slot("_StopMovieTex"),
+          uOverlay: { value: srgb(m.colors._DisplayOverlayColor ?? [1, 1, 1, 1]) },
+          uRef: { value: new THREE.Vector3(...(m.colors._RefColor ?? [0, 0, 0]).slice(0, 3)) },
+          uDotRepeat: { value: new THREE.Vector2(m.floats._DotRepeatX ?? 1, m.floats._DotRepeatY ?? 1) },
+          uMovieAlpha: { value: m.floats._MovieAlpha ?? 1 },
+          uMovieSwitch: { value: m.floats._MovieSwitch ?? 0 },
+        },
+      });
+    }
+    // Shader Graphs/RS_LyricAdd (export_live_screens.py reports any other screen shader)
+    return new THREE.ShaderMaterial({
+      name: m.name,
+      vertexShader: VERT,
+      fragmentShader: LYRIC_FRAG,
+      side,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.OneFactor,
+      uniforms: {
+        uBase: slot("_Base_color"),
+        uEmit: slot("_EmitionMap"),
+        uAlpha: slot("_Default_LightMap"),
+        uBaseColor: { value: new THREE.Vector3(...(m.colors._BaseColor ?? [1, 1, 1]).slice(0, 3)) },
+        uEmitColor: { value: srgb(m.colors._EmitionMapColor ?? [1, 1, 1, 1]) },
+      },
+    });
+  }
+}
