@@ -100,8 +100,9 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).
-- `docs/choreo-viewer-performance.md` and `docs/choreo-viewer-followups.md` (measured optimizations,
-  open follow-ups), `docs/missing-archive-data.md` (what no dump has), `docs/unity-crash-course.md`
-  (Unity concepts for newcomers).
+- `docs/followups.md`: work asked for or put off that isn't on `main` yet; check it before starting
+  something new, and keep it current.
+- `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no
+  dump has), `docs/unity-crash-course.md` (Unity concepts for newcomers).
 
 Code comments that cite "CLAUDE.md, <section>" mean the section of that name in these docs.
