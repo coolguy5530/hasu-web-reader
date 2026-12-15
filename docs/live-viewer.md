@@ -1103,7 +1103,9 @@ rest of the quality). RVAs are 5.1.0.
   `B10G11R11_UFloatPack32` (the bloom notes above), a format with no alpha, so the alpha is dropped and blending that reads
   the destination alpha gets 1. The viewer's frame has none either: `LiveStage` makes its WebGL context with
   `alpha: false`, and the bloom renders the scene into `R11F_G11F_B10F` (the same format) where the driver can
-  with the same MSAA, else RGBA16F (2026-12-15; #26 had the shaders write 1, #30 replaced it). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
+  with the same MSAA. Elsewhere it stays RGBA16F, which keeps the alpha: still opaque on the canvas, but blending
+  that reads the destination alpha sees the shaders' values there (2026-12-15; #26 had the shaders write 1, #30
+  replaced it). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
   divides the UVs by `_GridSize`, which every venue's material leaves at (1, 1) and no code sets, so the cell
   offsets are whole numbers and change nothing.
 

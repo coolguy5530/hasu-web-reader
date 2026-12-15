@@ -105,8 +105,15 @@ export class InspixBloom {
   private width = 0;
   private height = 0;
 
-  constructor({ samples, noAlpha }: { samples: number; noAlpha: boolean }) {
-    this.source = new THREE.WebGLRenderTarget(1, 1, {
+  /** Whether the R11F_G11F_B10F target has been checked complete (see render). */
+  private checked = false;
+
+  constructor(private format: { samples: number; noAlpha: boolean }) {
+    this.source = InspixBloom.makeSource(format);
+  }
+
+  private static makeSource({ samples, noAlpha }: { samples: number; noAlpha: boolean }): THREE.WebGLRenderTarget {
+    const source = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       ...(noAlpha ? { format: THREE.RGBFormat, internalFormat: "R11F_G11F_B10F" as const } : {}),
       colorSpace: THREE.SRGBColorSpace,
@@ -123,7 +130,8 @@ export class InspixBloom {
     // values as on the canvas, while the shader materials that already write gamma-space values
     // (stageLighting.ts) are unaffected. Half float has no sRGB format, so nothing decodes on read.
     // (three marks the flag "TODO remove"; if an upgrade drops it, built-in materials turn linear here)
-    (this.source as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+    (source as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+    return source;
   }
 
   /** WebGL2 can render to half float only with EXT_color_buffer_float (or the half float one). */
@@ -137,7 +145,8 @@ export class InspixBloom {
    * count the driver supports up to that (GL_MAX_SAMPLES covers every format, but some drivers allow fewer
    * or none for a float format, and asking for more fails). R11F_G11F_B10F, the game's own format, where
    * it's renderable (EXT_color_buffer_float) with as many samples as RGBA16F; else RGBA16F, which keeps
-   * the alpha the game drops (the canvas still shows it opaque).
+   * the alpha the game drops: the canvas still shows it opaque, but blending that reads the destination alpha
+   * sees what the shaders wrote there, not the game's 1. LiveStage asks once, while the context is new.
    */
   static target(renderer: THREE.WebGLRenderer): { samples: number; noAlpha: boolean } {
     const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -187,6 +196,21 @@ export class InspixBloom {
     this.setSize(Math.max(1, Math.floor(viewW * pr)), Math.max(1, Math.floor(viewH * pr)));
     const canvasTarget = renderer.getRenderTarget();
     renderer.setRenderTarget(this.source);
+    if (this.format.noAlpha && !this.checked) {
+      // a driver can list R11F_G11F_B10F samples for renderbuffers yet not attach it the way three does (e.g.
+      // through WEBGL_multisampled_render_to_texture): then RGBA16F, as before
+      this.checked = true;
+      const gl = renderer.getContext();
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        console.warn("[live] bloom: R11F_G11F_B10F target incomplete, using RGBA16F");
+        this.source.dispose();
+        this.format = { ...this.format, noAlpha: false };
+        this.source = InspixBloom.makeSource(this.format);
+        this.width = this.height = 0;
+        this.setSize(Math.max(1, Math.floor(viewW * pr)), Math.max(1, Math.floor(viewH * pr)));
+        renderer.setRenderTarget(this.source);
+      }
+    }
     renderer.render(scene, camera);
 
     const autoClear = renderer.autoClear;
