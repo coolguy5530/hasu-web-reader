@@ -913,6 +913,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       setLinkApplied(true);
     }
     stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
+    // `pjsk`: Project Sekai stand-ins, `<character id>:<model id>` pairs (pjsk/models.json), e.g. 1023:07airi
+    const pjsk = new URLSearchParams(window.location.search).get("pjsk");
+    if (pjsk) {
+      stage.setPjskCast(Object.fromEntries(pjsk.split(",").map((p) => p.split(":")).filter((p) => p.length === 2 && p[1])));
+    }
     stage.preload(t0);
 
     return () => {

@@ -86,8 +86,37 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   Headless check, `scripts/pjsk_spring_check.ts` (bundle with esbuild, usage at the top):
   `all <model dir> [scale] [fix]` (every model: rest + hip sway, NaN, scale invariance) and
   `pose <glb> rest|seated|tilt25|tilt-40 [fix]` (tips / bones inside colliders).
+- **Helper bones and constraints** (`sekaiRigDriver` in `castSwap.ts`, run each frame after the
+  retarget and before the face and springs): the body and face prefabs carry `Sekai.ExtraBone`
+  components and Unity Aim/Position/Rotation/ParentConstraints, which the game runs after the
+  animation. `export_pjsk_model.py` (`sekai_rig`) writes them as node extras with Unity-native
+  values: `pjskExtraBone` (`reference`, `coefficient`, `axis`, `rotationOrder`,
+  `defaultEulerAngles`; every body has ArmRoll −0.6 × Arm and ForeArmRoll +0.5 × Wrist about X in
+  order ZYX, EllbowSupport −0.5 × Elbow about Y in order XZY, defaults 0) and `pjskConstraints`
+  (type, weight, sources as `utjNode` indices, rest and per-source offsets, aim/up vectors, world-up
+  type and object). Disabled components and ones outside the exported prefabs are left out. The
+  helper's angle is the reference bone's local Euler angle about the axis in `rotationOrder`, minus
+  the default: inferred from the fields (Cleista's loader uses a swing-twist angle), not checked
+  against PJSK's client code, which wasn't at hand. In the 26 models: 167 AimConstraints (all
+  ObjectRotationUp), 57 Rotation, 19 Parent (single source), 13 Position. Without them the arms look stiff (no forearm roll) and skirts don't follow the legs: Airi's
+  costume has 8 AimConstraints turning the `*_skirt_01_offset` roots toward the knees (weights
+  0.25–0.7), plus 3 hair RotationConstraints. Models exported before 2026-12-14 have no rig extras
+  and play without them.
+- **Live viewer**: `live.html?…&pjsk=<charId>:<model>[,…]` (e.g. `1023:07airi`) runs the same swap
+  in `LiveStage` (`setPjskCast` / `syncPjsk`): the stand-in is added to the scene, follows the
+  hidden rig's visibility and per-view culling, hides lens flares (`markOccluder`), and updates
+  after the pose and face with the stream's time step. The hidden rig's outline shells stay off
+  (`prepareView`), and so does its cloth. The member's model stays at the origin, with her stage
+  position in the hips, so the swap runs with `posedInWorld`. The stand-in's hips follow hers 1:1
+  across the floor, at its own rest hip height. Scaling the whole hips offset, as the story reader
+  does, moved a member off her mark by the bodies' ratio (5% at x = 4 m is 20 cm). The GLBs are loaded once per stage, and
+  a stand-in's GPU memory is freed when it leaves. Live costumes use other bone prefixes
+  (`MegTwA_`), so the retarget and eye look find the body by `hasuBodyPrefix` (the `<prefix>Hips`
+  with a `<prefix>Spine_01` child). The face SDF reads the head's Unity yaw through
+  `unityWorldMirror()`: the live world is x-mirrored, the story's z-mirrored, and assuming the
+  story's mirror lit the face from the wrong side.
 - Not done yet: the stage `SekaiDirectionalLight` shadow colour/threshold (still Cleista's
-  0.40625), the Eyelash pass, helper bones (`*ArmRoll`, `*EllbowSupport`).
+  0.40625), the Eyelash pass, the heel offset (`Position/OffsetValue`).
 - Export gotcha (fixed in `export_costume.py`): lossless WebP drops RGB under alpha 0 unless saved
   with `exact=True`; PJSK's `_ValueTex` (and possibly Hasu control maps) store data there.
 
@@ -97,3 +126,7 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   float near the Hasu hand, or are hidden if they were attached before the swap.
 - The same model cast for two characters shares one face-shadow / hair state (`PjskShaderState` is per loaded GLB),
   so one of them gets the other's face lighting.
+- In the live viewer: hand props stay on the hidden rig's hands; the concert's avatar lighting tracks and DMX don't
+  reach PJSK materials; there is no cast picker (URL only); only the default `0001` outfits are exported.
+- The retarget copies root-space rotations; PJSK skeletons have shorter torsos, so poses that touch the body (hands on
+  hips, arms crossed) can clip or float. The Hasu → PJSK expression table (`pjskFace.ts`) is hand-made.

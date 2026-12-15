@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { bindSpace, rootSpace } from "./pjskRetarget";
+import { bindSpace, hasuBodyPrefix, rootSpace } from "./pjskRetarget";
 
 /**
  * Cast swap only: drive a PJSK face from the Hasu character's blendshape weights.
@@ -42,7 +42,8 @@ const FACE_MAP: Record<string, Array<[string, number]>> = {
   // eyelids (Face_ and EyeShadow_ carry the same keys; Face_ is enough)
   "Face_.Eyelids_Close_L": [["BS_eye.eye_close_L", 1]],
   "Face_.Eyelids_Close_R": [["BS_eye.eye_close_R", 1]],
-  "Face_.Eyelids_Smile": [["BS_eye.eye_wink_L", 1], ["BS_eye.eye_wink_R", 1]],
+  // Hasu's smiling lids keep the eyes open (its closed smiles add Eyelids_Close): PJSK's eye_happy, not the closed wink arcs
+  "Face_.Eyelids_Smile": [["BS_eye.eye_happy", 1]],
   "Face_.Eyelids_SmileB_L": [["BS_eye.eye_wink_L", 1]],
   "Face_.Eyelids_SmileB_R": [["BS_eye.eye_wink_R", 1]],
   "Face_.Eyelids_Sad": [["BS_eye.eye_sad", 1]],
@@ -101,10 +102,11 @@ function slotsByName(root: THREE.Object3D): Map<string, Slot[]> {
 const EYE_LIMIT_DEG = { side: 20, up: 15, down: 10 };
 
 function createEyeLook(source: THREE.Object3D, to: Map<string, Slot[]>): (() => void) | null {
+  const prefix = hasuBodyPrefix(source);
   const find = (suffix: string) => {
     let hit: THREE.Object3D | null = null;
     source.traverse((n) => {
-      if (!hit && (n as THREE.Bone).isBone && n.name.endsWith(`DeA_${suffix}`)) hit = n;
+      if (!hit && (n as THREE.Bone).isBone && prefix && n.name === `${prefix}${suffix}`) hit = n;
     });
     return hit as THREE.Object3D | null;
   };

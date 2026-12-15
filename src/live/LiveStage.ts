@@ -58,6 +58,8 @@ import { TextureCapper } from "./textureCap";
 import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS, warmUp } from "../engine/gpuWarmup";
 import { characterOf, expressionRemap, faceOf, outfitOf, rigKey, type Cast } from "./wardrobe";
+import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
+import { loadPjskCatalog } from "../castSwapStore";
 export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
@@ -213,6 +215,11 @@ interface Rig {
    * on the frame she comes into view.
    */
   warm?: boolean;
+  /** A Project Sekai stand-in drawn in her place (setPjskCast), the model it was asked for, and the stream time of
+   * its last spring-bone step. */
+  pjsk?: CastSwap | null;
+  pjskWanted?: string | null;
+  pjskT?: number;
 }
 
 interface LookMesh {
@@ -1003,11 +1010,13 @@ export class LiveStage {
       const seen = !cull || !m.active!.warm || m.bounds.radius <= 0 || TMP_FRUSTUM.intersectsSphere(m.bounds);
       if (!seen) culled.members++;
       model.visible = seen;
+      if (m.active!.pjsk) m.active!.pjsk.model.visible = seen;
       if (model.visible) m.active!.warm = true;
-      // her outlines, unless she's too small in this view for them to show
+      // her outlines, unless she's too small in this view for them to show (or a PJSK stand-in is drawn instead)
       const thin = cull && model.visible && m.bounds.radius > 0 && this.pxTall(m.height, m.bounds.center, cam) < OUTLINE_MIN_PX;
       if (thin) culled.outlines++;
-      for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin;
+      const swapped = !!m.active!.pjsk;
+      for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin && !swapped;
     }
   }
 
@@ -1237,6 +1246,70 @@ export class LiveStage {
     this.invalidate();
   }
 
+  /** Project Sekai stand-ins by character id (`?pjsk=1023:07airi`): the story reader's cast swap (castSwap.ts) on a
+   * member, her own rig kept hidden and posed, its pose and face copied onto the stand-in every frame. */
+  private pjskCast = new Map<number, string>();
+  /** PJSK GLBs by URL, loaded once (the stand-ins are clones; the shader set-up is kept on the scene) */
+  private pjskGltfs = new Map<string, Promise<GLTF>>();
+
+  setPjskCast(cast: Record<number, string>) {
+    this.pjskCast = new Map(Object.entries(cast).map(([c, id]) => [Number(c), id]));
+    for (const m of this.members.values()) for (const rig of m.ready.values()) void this.syncPjsk(m, rig);
+    this.invalidate();
+  }
+
+  private loadPjskGltf(url: string): Promise<GLTF> {
+    let p = this.pjskGltfs.get(url);
+    if (!p) {
+      p = this.loader.loadAsync(url);
+      p.catch(() => this.pjskGltfs.delete(url)); // forget a failure, so a later sync can try again
+      this.pjskGltfs.set(url, p);
+    }
+    return p;
+  }
+
+  /** Take a stand-in off the stage and free its GPU side (the cached GLB re-uploads if it's cast again). */
+  private dropPjsk(swap: CastSwap | null | undefined) {
+    if (!swap) return;
+    swap.detach();
+    this.freeParts([swap.model], []);
+  }
+
+  private async syncPjsk(m: Member, rig: Rig) {
+    const want = this.pjskCast.get(m.cid) ?? null;
+    if (!rig.model || want === (rig.pjskWanted ?? null)) return;
+    rig.pjskWanted = want;
+    this.dropPjsk(rig.pjsk);
+    rig.pjsk = null;
+    if (!want) return;
+    const entry = (await loadPjskCatalog()).find((e) => e.id === want);
+    if (rig.pjskWanted !== want || !rig.model) return;
+    if (!entry) {
+      rig.pjskWanted = null; // the catalog failed or lacks it: try again on the next sync
+      return;
+    }
+    try {
+      const swap = await attachCastSwap({
+        rootGroup: this.scene,
+        source: rig.model,
+        entry,
+        loadGltf: (url) => this.loadPjskGltf(url),
+        prepare: (root) => this.warm(root),
+        posedInWorld: true, // her model stays at the origin, the hips carry her stage position
+      });
+      if (rig.pjskWanted !== want) this.dropPjsk(swap);
+      else if (swap) {
+        markOccluder(swap.model); // she hides the lens flares behind her, like the rig she stands in for
+        rig.pjsk = swap;
+        rig.pjskT = NaN;
+        this.invalidate();
+      } else rig.pjskWanted = null;
+    } catch (err) {
+      console.warn(`[live] PJSK model ${want} for ${m.name}:`, err);
+      if (rig.pjskWanted === want) rig.pjskWanted = null;
+    }
+  }
+
   /** The avatar JSON of a costume (fetched once for the whole stage). */
   private avatar(costume: string): Promise<AvatarJson> {
     let p = this.avatars.get(costume);
@@ -1439,6 +1512,7 @@ export class LiveStage {
           rig.lastClothT = NaN;
           rig.model = model;
           rig.textureBytes = textureBytes(model, rig.looks);
+          if (this.pjskCast.has(m.cid)) void this.syncPjsk(m, rig);
         }
         rig.loading = false;
         this.invalidate();
@@ -2624,6 +2698,9 @@ export class LiveStage {
   private unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
+    this.dropPjsk(rig.pjsk);
+    rig.pjsk = null;
+    rig.pjskWanted = null;
     const holders = new Set(this.itemHolders.values());
     for (const child of [...model.children]) {
       if (holders.has(child)) {
@@ -2846,7 +2923,10 @@ export class LiveStage {
       }
       const rig = m.ready.get(costume) ?? null;
       if (rig && needed.current) rig.lastUsed = performance.now();
-      for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
+      for (const r of m.ready.values()) {
+        if (r !== rig && r.model) r.model.visible = false;
+        if (r !== rig && r.pjsk) r.pjsk.model.visible = false;
+      }
       if (m.shadow) m.shadow.mesh.visible = false; // shown below once she's posed
       // a reassigned slot is danced by her source performer, while both are on stage
       const src = m.source === m.cid ? m : this.members.get(m.source)!;
@@ -2855,6 +2935,7 @@ export class LiveStage {
       m.present = !!s && (!rig || !!rootT);
       if (!rig || !s || !rootT) {
         if (rig?.model) rig.model.visible = false;
+        if (rig?.pjsk) rig.pjsk.model.visible = false;
         m.skeleton.visible = false;
         m.pose = null;
         continue;
@@ -2894,7 +2975,8 @@ export class LiveStage {
             rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && n.position.copy(rig.subRest.move[i]!));
             rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));
           }
-          if (rig.cloth) {
+          if (rig.cloth && !rig.pjsk) {
+            // (not while a stand-in is drawn: her hidden skirt and hair aren't copied; it resets when she's back)
             if (this.cloth) {
               const dt = Number.isFinite(rig.lastClothT) ? t - rig.lastClothT : 0;
               if (dt < -0.05 || dt > 0.25) {
@@ -2924,7 +3006,15 @@ export class LiveStage {
             rig.face.rest(); // not mid-blink or mid-syllable for as long as it isn't animated
             rig.faceResting = true;
           }
+          if (rig.pjsk) {
+            // her hidden rig is posed and her face set: copy both onto the stand-in, springs stepped on stream time
+            const last = rig.pjskT ?? NaN;
+            const dt = Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
+            rig.pjsk.update(dt);
+            rig.pjskT = t;
+          }
         }
+        if (rig.pjsk) rig.pjsk.model.visible = shown;
         this.placeItems(m, rig, t, shown);
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
         if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);

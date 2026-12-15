@@ -31,6 +31,8 @@ export interface PjskModelEntry {
 
 export interface CastSwap {
   modelId: string;
+  /** The stand-in itself (the live viewer matches its visibility to the hidden member's). */
+  model: THREE.Object3D;
   /** Copy pose and face from the hidden Hasu character (after its motion, look-at and emotion),
    * then step the spring bones by `dt` seconds. */
   update(dt: number): void;
@@ -42,14 +44,242 @@ function restTop(model: THREE.Object3D): number {
   return new THREE.Box3().setFromObject(model, true).max.y;
 }
 
+type Xyz = [number, number, number] | null | undefined;
+
+/** Unity Euler degrees (applied Z, X, Y) -> glTF quaternion (x mirrored), as pjsk.cleista.cc's loader.js unityEulerToQuat. */
+function unityEulerToQuat(e: Xyz): THREE.Quaternion {
+  const [x, y, z] = (e ?? [0, 0, 0]).map(THREE.MathUtils.degToRad);
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), y);
+  q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), x));
+  q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), z));
+  return new THREE.Quaternion(q.x, -q.y, -q.z, q.w);
+}
+/** Unity vector -> glTF axes (loader.js unityVec). */
+const unityVec = (v: Xyz, fallback: [number, number, number] = [0, 0, 0]) => {
+  const [x, y, z] = v ?? fallback;
+  return new THREE.Vector3(-x, y, z);
+};
+
+interface ExtraBoneExtras {
+  reference: number;
+  coefficient: number;
+  axis: [number, number, number];
+  /** Unity RotationOrder (0 XYZ, 1 XZY, 2 YZX, 3 YXZ, 4 ZXY, 5 ZYX: the order the axes are applied in) */
+  rotationOrder?: number;
+  defaultEulerAngles?: Xyz;
+}
+/** Unity RotationOrder -> three's Euler order (three names the axes outermost first, so the name reverses) */
+const EULER_ORDER: THREE.EulerOrder[] = ["ZYX", "YZX", "XZY", "ZXY", "YXZ", "XYZ"];
+/** Unity WorldUpType */
+const UP = { scene: 0, object: 1, objectRotation: 2, vector: 3, none: 4 } as const;
+interface ConstraintExtras {
+  type: "AimConstraint" | "PositionConstraint" | "RotationConstraint" | "ParentConstraint";
+  weight: number;
+  sources: [number, number][];
+  rotationAtRest?: Xyz;
+  translationAtRest?: Xyz;
+  rotationOffset?: Xyz;
+  translationOffset?: Xyz;
+  rotationOffsets?: Xyz[];
+  translationOffsets?: Xyz[];
+  aimVector?: Xyz;
+  upVector?: Xyz;
+  worldUpVector?: Xyz;
+  worldUpObject?: number | null;
+  upType?: number;
+}
+
+const _q = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _qs = new THREE.Quaternion();
+const _qw = new THREE.Quaternion(), _qLook = new THREE.Quaternion(), _qUp = new THREE.Quaternion(), _twist = new THREE.Quaternion();
+const _m = new THREE.Matrix4(), _mT = new THREE.Matrix4(), _mA = new THREE.Matrix4(), _mB = new THREE.Matrix4();
+const _p = new THREE.Vector3(), _a = new THREE.Vector3(), _t = new THREE.Vector3(), _up = new THREE.Vector3();
+const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _bz = new THREE.Vector3();
+const _euler = new THREE.Euler();
+
+function basisFrom(fwd: THREE.Vector3, upHint: THREE.Vector3, out: THREE.Matrix4) {
+  _bz.copy(fwd).normalize();
+  _bx.crossVectors(upHint, _bz);
+  if (_bx.lengthSq() < 1e-8) _bx.crossVectors(_by.set(1, 0, 0), _bz);
+  _bx.normalize();
+  _by.crossVectors(_bz, _bx);
+  return out.makeBasis(_bx, _by, _bz);
+}
+
+/**
+ * The prefabs' rig components the game runs after the animation, from the node extras export_pjsk_model.py writes
+ * (`pjskExtraBone`, `pjskConstraints`): Sekai.ExtraBone (the arm/forearm roll and elbow-support helpers) and Unity's
+ * Aim/Position/Rotation/ParentConstraint (the skirt roots aiming at the knees, the hair roots following the chest).
+ * The cast swap maps only the main bones: without these the roll bones stayed at rest (stiff arms) and the skirt hung
+ * straight through high knees. Ported from pjsk-hasu's pjskPerformer.ts (after pjsk.cleista.cc's loader.js
+ * ConstraintDriver / ExtraBoneDriver), in its order: extra bones, then constraints in node order. Constraint weights,
+ * offsets and up types are the prefab's; the affect-axis flags aren't applied (every constraint in the 26 models
+ * affects all three).
+ *
+ * ExtraBone: helper = rest × AngleAxis(axis, coefficient × (the reference bone's local Euler angle about the axis, in
+ * the component's `rotationOrder`, − `defaultEulerAngles`)). The Euler reading is inferred from the component's
+ * fields (Cleista's loader takes a swing-twist angle instead); no PJSK client code was at hand to check it. In the
+ * x-mirrored glTF space the Euler order is unchanged and the Y/Z angles change sign, which cancels against the twist
+ * applied in the same space, so only the default's sign needs flipping.
+ */
+function sekaiRigDriver(model: THREE.Object3D): () => void {
+  const byIndex = new Map<number, THREE.Object3D>();
+  model.traverse((n) => {
+    if (typeof n.userData.utjNode === "number") byIndex.set(n.userData.utjNode, n);
+  });
+  const extraBones: {
+    node: THREE.Object3D;
+    ref: THREE.Object3D;
+    axis: THREE.Vector3;
+    component: "x" | "y" | "z";
+    order: THREE.EulerOrder;
+    zero: number;
+    coefficient: number;
+    rest: THREE.Quaternion;
+  }[] = [];
+  const constraints: {
+    def: ConstraintExtras;
+    node: THREE.Object3D;
+    sources: { node: THREE.Object3D; weight: number; offset: THREE.Quaternion; positionOffset: THREE.Vector3 }[];
+    restLocal: THREE.Quaternion;
+    offset: THREE.Quaternion;
+    restPosition: THREE.Vector3;
+    positionOffset: THREE.Vector3;
+    aimVector: THREE.Vector3;
+    upVector: THREE.Vector3;
+    worldUpVector: THREE.Vector3;
+    worldUpObject: THREE.Object3D | null;
+  }[] = [];
+  model.traverse((node) => {
+    const eb = node.userData.pjskExtraBone as ExtraBoneExtras | undefined;
+    const ref = eb ? byIndex.get(eb.reference) : undefined;
+    if (eb && ref) {
+      const [ax, ay] = eb.axis;
+      const component = ax ? "x" : ay ? "y" : "z";
+      const i = { x: 0, y: 1, z: 2 }[component];
+      const zero = THREE.MathUtils.degToRad(eb.defaultEulerAngles?.[i] ?? 0) * (component === "x" ? 1 : -1);
+      extraBones.push({ node, ref, component, zero, coefficient: eb.coefficient, rest: node.quaternion.clone(),
+        order: EULER_ORDER[eb.rotationOrder ?? 4] ?? "YXZ",
+        axis: new THREE.Vector3(component === "x" ? 1 : 0, component === "y" ? 1 : 0, component === "z" ? 1 : 0) });
+    }
+    for (const def of (node.userData.pjskConstraints as ConstraintExtras[] | undefined) ?? []) {
+      const parent = def.type === "ParentConstraint";
+      // a ParentConstraint's offsets are per source (index into def.sources)
+      const sources = def.sources.flatMap(([i, weight], k) => {
+        const n = byIndex.get(i);
+        return n && weight > 0 ? [{ node: n, weight,
+          offset: unityEulerToQuat(parent ? def.rotationOffsets?.[k] : null),
+          positionOffset: unityVec(parent ? def.translationOffsets?.[k] : null) }] : [];
+      });
+      if (!sources.length || !node.parent) continue;
+      const aim = unityVec(def.aimVector, [1, 0, 0]);
+      const up = unityVec(def.upVector, [0, 1, 0]);
+      constraints.push({
+        def, node, sources,
+        restLocal: unityEulerToQuat(def.rotationAtRest),
+        offset: unityEulerToQuat(def.rotationOffset),
+        restPosition: unityVec(def.translationAtRest),
+        positionOffset: unityVec(def.translationOffset),
+        aimVector: aim.lengthSq() < 1e-8 ? aim.set(1, 0, 0) : aim,
+        upVector: up.lengthSq() < 1e-8 ? up.set(0, 1, 0) : up,
+        worldUpVector: unityVec(def.worldUpVector, [0, 1, 0]),
+        worldUpObject: def.worldUpObject != null ? byIndex.get(def.worldUpObject) ?? null : null,
+      });
+    }
+  });
+
+  /** weighted quaternion mean into _q (signs aligned to the first), from each source's rotation (× its offset) */
+  const blendRotations = (it: (typeof constraints)[number], withOffsets: boolean) => {
+    _q.set(0, 0, 0, 0);
+    it.sources.forEach((s, i) => {
+      s.node.updateWorldMatrix(true, false);
+      _qw.setFromRotationMatrix(_m.extractRotation(s.node.matrixWorld));
+      if (withOffsets) _qw.multiply(s.offset);
+      if (i === 0) _qs.copy(_qw);
+      const w = _qw.dot(_qs) < 0 ? -s.weight : s.weight;
+      _q.set(_q.x + _qw.x * w, _q.y + _qw.y * w, _q.z + _qw.z * w, _q.w + _qw.w * w);
+    });
+    _q.normalize();
+  };
+
+  return () => {
+    for (const it of extraBones) {
+      const angle = _euler.setFromQuaternion(it.ref.quaternion, it.order)[it.component] - it.zero;
+      it.node.quaternion.copy(it.rest).multiply(_twist.setFromAxisAngle(it.axis, angle * it.coefficient));
+    }
+    for (const it of constraints) {
+      const { type, weight } = it.def;
+      it.node.parent!.updateWorldMatrix(true, false);
+      if (type === "PositionConstraint" || type === "ParentConstraint") {
+        // the weighted mean of the sources' positions (a ParentConstraint's: each source's own offset point)
+        let total = 0;
+        _p.set(0, 0, 0);
+        for (const s of it.sources) {
+          s.node.updateWorldMatrix(true, false);
+          if (type === "ParentConstraint") _a.copy(s.positionOffset).applyMatrix4(s.node.matrixWorld);
+          else _a.setFromMatrixPosition(s.node.matrixWorld);
+          _p.addScaledVector(_a, s.weight);
+          total += s.weight;
+        }
+        it.node.parent!.worldToLocal(_p.divideScalar(total));
+        if (type === "PositionConstraint") _p.add(it.positionOffset);
+        it.node.position.lerpVectors(it.restPosition, _p, weight);
+        if (type === "PositionConstraint") continue;
+      }
+      _qp.setFromRotationMatrix(_m.extractRotation(it.node.parent!.matrixWorld)).invert();
+      if (type === "ParentConstraint") {
+        blendRotations(it, true);
+        _qd.copy(_qp).multiply(_q);
+      } else if (type === "RotationConstraint") {
+        blendRotations(it, false);
+        _qd.copy(_qp).multiply(_q.multiply(it.offset));
+      } else {
+        // AimConstraint: the aim vector at the (weighted) sources, the up vector by the world-up type
+        _mT.makeTranslation(it.node.position.x, it.node.position.y, it.node.position.z);
+        _p.setFromMatrixPosition(_m.copy(it.node.parent!.matrixWorld).multiply(_mT));
+        let total = 0;
+        _a.set(0, 0, 0);
+        for (const s of it.sources) {
+          s.node.updateWorldMatrix(true, false);
+          _a.addScaledVector(_t.setFromMatrixPosition(s.node.matrixWorld), s.weight);
+          total += s.weight;
+        }
+        _a.divideScalar(total).sub(_p);
+        if (_a.lengthSq() < 1e-10) continue;
+        _a.normalize();
+        const upType = it.def.upType ?? UP.objectRotation;
+        const obj = it.worldUpObject;
+        obj?.updateWorldMatrix(true, false);
+        if (upType === UP.vector || (upType === UP.objectRotation && !obj)) _up.copy(it.worldUpVector);
+        else if (upType === UP.objectRotation) {
+          _up.copy(it.worldUpVector).applyQuaternion(_qUp.setFromRotationMatrix(_m.extractRotation(obj!.matrixWorld)));
+        } else if (upType === UP.object && obj) _up.setFromMatrixPosition(obj.matrixWorld).sub(_p);
+        else _up.set(0, 1, 0); // SceneUp, and None (no model uses it)
+        basisFrom(it.aimVector, it.upVector, _mA);
+        basisFrom(_a, _up, _mB);
+        _qLook.setFromRotationMatrix(_mB.multiply(_mA.transpose()));
+        _qd.copy(_qp).multiply(_qLook.multiply(it.offset));
+      }
+      it.node.quaternion.copy(it.restLocal).slerp(_qd, weight);
+    }
+  };
+}
+
 export async function attachCastSwap(opts: {
-  rootGroup: THREE.Group;
+  /** where the stand-in is added: the character's group in the story reader, the scene in the live viewer */
+  rootGroup: THREE.Object3D;
   /** the Hasu character's model (keeps animating, meshes hidden) */
   source: THREE.Object3D;
   entry: PjskModelEntry;
   loadGltf: (url: string) => Promise<GLTF>;
   /** GPU warm-up for the stand-in, awaited before it replaces the character on screen */
   prepare?: (model: THREE.Object3D) => Promise<void>;
+  /**
+   * The source's root stays put and its hips carry where she stands (the live viewer: her stage position), with
+   * `rootGroup` in the source root's frame. The stand-in's hips then follow hers 1:1 across the floor and keep their
+   * own height above it (rest hip heights). Otherwise the whole hips offset is scaled by the bodies' ratio, right
+   * when `rootGroup` carries the placement (the story reader).
+   */
+  posedInWorld?: boolean;
 }): Promise<CastSwap | null> {
   const gltf = await opts.loadGltf(opts.entry.glbUrl);
   // Materials are shared by every clone of the model, so their per-model state (_FaceFront) is too.
@@ -74,6 +304,7 @@ export async function attachCastSwap(opts: {
   }
   if (retarget.missing.length) console.info(`[castSwap] ${opts.entry.id}: unmapped bones`, retarget.missing);
   const face = createPjskFace(opts.source, model);
+  const sekaiRig = sekaiRigDriver(model);
   // On the rest pose, before any scaling. readerCollision: keep the hair out of the body in Hasu's
   // tilted and seated poses (more colliders than the game gives it, along the whole bone).
   const springs = createUtjSpringBones(model, { readerCollision: true });
@@ -115,8 +346,16 @@ export async function attachCastSwap(opts: {
 
   return {
     modelId: opts.entry.id,
+    model,
     update(dt) {
       retarget.update();
+      if (opts.posedInWorld) {
+        // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
+        // source hips' offset from their rest point, so they land on the source's and k × the rest height up
+        const k = model.scale.x / retarget.hipRatio;
+        model.position.copy(retarget.sourceHips).setY(retarget.sourceHips.y - retarget.sourceRestHipY).multiplyScalar(1 - k);
+      }
+      sekaiRig();
       face?.();
       springs?.update(dt);
       if (head) updatePjskShaderState(shaderState, head, hairOffset);

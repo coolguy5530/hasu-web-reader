@@ -40,7 +40,8 @@ choreo viewer, `live.html`), the way the game showed them.
   (`THREE.AnimationUtils.makeClipAdditive` for additive layers). Use `@pixiv/three-vrm-springbone`
   for spring bones and colliders and `@pixiv/three-vrm-animation` for full humanoid retargeting,
   not custom solvers. (Exception, approved: the cast swap's `utjSpringBone.ts` ports Project Sekai's own
-  UTJ SpringBone, whose behaviour three-vrm doesn't reproduce; `docs/pjsk-cast-swap.md`. Likewise the
+  UTJ SpringBone, whose behaviour three-vrm doesn't reproduce, and its `sekaiRigDriver` runs the PJSK prefabs'
+  ExtraBone and Unity constraint components exported from the game's bundles; `docs/pjsk-cast-swap.md`. Likewise the
   MagicaCloth 2 port in `src/engine/cloth.ts` (live viewer and story reader), which the user asked to match the game: vertex-cloth skirts
   and MagicaCloth's own constraints, checked against Unity running the game's cloth; `docs/live-viewer.md`.) Get C# and
   protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and
@@ -98,7 +99,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/asset-server.md`: the bucket, the `hasu-asset-signer` service, uploading, asset versions
   and caching, local capture & offline MP4 export.
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting
-  and `?cast=` links): fetching and exporting the models, retargeting, the game's PJSK shaders, spring bones.
+  and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
+  helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).

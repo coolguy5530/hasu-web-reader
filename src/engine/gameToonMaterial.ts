@@ -167,6 +167,9 @@ let worldMirror: "x" | "z" = "z";
 export function setUnityWorldMirror(axis: "x" | "z") {
   worldMirror = axis;
 }
+export function unityWorldMirror(): "x" | "z" {
+  return worldMirror;
+}
 
 /** Unity world-space vector -> the page's world (see setUnityWorldMirror). */
 export function unityWorldToThree(v: [number, number, number]): THREE.Vector3 {
