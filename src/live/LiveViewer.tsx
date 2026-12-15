@@ -723,16 +723,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [parts, setParts] = useState<{ name: string; id: string | null; current: boolean }[]>([]);
   useEffect(() => {
     let live = true;
-    loadLiveIndex()
-      .then((ix) => {
-        const own = ix.lives.find((l) => l.viewer?.id === liveId);
-        const byArchive = new Map(ix.lives.map((l) => [l.archiveId, l]));
-        const list = (own?.slots ?? []).map((a) => byArchive.get(a)).filter((l) => !!l);
-        if (live) setParts(list.map((l) => ({ name: l.name, id: l.viewer?.id ?? null, current: l === own })));
-      })
-      .catch(() => {}); // no parts list without the index
+    // the whole archive index (~175 KB) for six lives' parts: once the page is idle, not alongside the live's own loads
+    const load = () =>
+      loadLiveIndex()
+        .then((ix) => {
+          const own = ix.lives.find((l) => l.viewer?.id === liveId);
+          const byArchive = new Map(ix.lives.map((l) => [l.archiveId, l]));
+          const list = (own?.slots ?? []).map((a) => byArchive.get(a)).filter((l) => !!l);
+          if (live) setParts(list.map((l) => ({ name: l.name, id: l.viewer?.id ?? null, current: l === own })));
+        })
+        .catch(() => {}); // no parts list without the index
+    const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 15000 }) : null;
+    const timer = idle === null ? setTimeout(load, 5000) : null;
     return () => {
       live = false;
+      if (idle !== null) cancelIdleCallback(idle);
+      if (timer !== null) clearTimeout(timer);
     };
   }, [liveId]);
   const currentPart = parts.findIndex((p) => p.current);
@@ -753,7 +759,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const upNextLink = (className: string) => (
     <a
       href={`?live=${encodeURIComponent(nextPart!.id!)}`}
-      className={`flex items-center gap-2 px-3 py-2 text-sm text-white touch:py-3 ${className}`}
+      className={`items-center gap-2 px-3 py-2 text-sm text-white touch:py-3 ${className}`}
       title={nextPart!.name}
     >
       <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-amber-300">Up next</span>
@@ -1905,7 +1911,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <SkipButton large seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
             </div>
           )}
-          {showUpNext && !camMenuOpen && (!phone || fs) && upNextLink(`absolute z-20 max-w-[min(22rem,calc(100%-1.5rem))] rounded-lg bg-black/70 shadow-lg backdrop-blur hover:bg-black/85 ${fs ? "left-[max(0.75rem,env(safe-area-inset-left))] top-16" : "left-3 top-12"}`)}
+          {showUpNext && !camMenuOpen && upNextLink(
+            // over the picture where the sidebar is beside it, and in full screen (below the camera row and the notch);
+            // otherwise the sidebar's first row, right under the picture
+            `absolute z-20 max-w-[min(22rem,calc(100%-1.5rem))] rounded-lg bg-black/70 shadow-lg backdrop-blur hover:bg-black/85 ${
+              fs ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]" : "hidden wide:flex left-3 top-12"
+            }`,
+          )}
           {index && !camMenuOpen && !phone && (
             // the game's View button (CameraSelectMenuButton, in its footer's right group; phones have it in the
             // controls along the bottom)
@@ -2254,8 +2266,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       </div>
 
       <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
-        {/* phones: under the picture, whose top row the camera presets fill */}
-        {showUpNext && phone && upNextLink("border-b border-slate-800 bg-slate-900 hover:bg-slate-800")}
+        {/* the sidebar under the picture (phones, portrait tablets): its first row, as the camera presets fill the picture's top */}
+        {showUpNext && upNextLink("flex wide:hidden border-b border-slate-800 bg-slate-900 hover:bg-slate-800")}
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="relative mb-1 flex items-center font-medium text-slate-300">
             Members
