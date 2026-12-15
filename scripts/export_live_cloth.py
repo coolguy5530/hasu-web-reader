@@ -231,7 +231,10 @@ def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> d
     constraints: list[dict[str, Any]] = []
     for o in env.objects:
         if o.type.name == "MonoBehaviour":
-            tt = o.read_typetree()
+            try:
+                tt = o.read_typetree()
+            except Exception:
+                continue  # a script without a readable type tree (not a MagicaCloth)
             sd = tt.get("serializeData")
             if not isinstance(sd, dict):
                 continue
@@ -248,7 +251,7 @@ def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> d
             if pb.get("enabled") and sd.get("clothType") == 1 and files:
                 if shared is None:
                     shared = {}
-                    for f in files[1:]:
+                    for f in files:
                         denv = UnityPy.load(bundle_bytes(f))
                         for d in denv.objects:
                             if d.type.name != "MonoBehaviour":

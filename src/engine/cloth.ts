@@ -208,6 +208,11 @@ export interface CostumeCloth {
   update(dt: number, extraColliders?: readonly ExternalCapsuleCollider[]): void;
   /** Snap particles back to the current posed rest configuration with zero velocity. */
   reset(): void;
+  /**
+   * With the cloth switched off, each frame: the cloth's bones at their rest local poses and the prefab's
+   * RotationConstraints applied (they belong to the costume, not the physics). Call reset() when switching off.
+   */
+  pose(): void;
   /** Restore rest transforms / original mesh vertices. */
   dispose(): void;
   /**
@@ -2225,7 +2230,7 @@ class BoneClothSim {
     }
     for (let t = 0; t * 3 < tri.length; t++) {
       const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
-      if (map[a] < 0 || map[b] < 0 || map[c] < 0) continue;
+      if (a >= map.length || b >= map.length || c >= map.length || map[a] < 0 || map[b] < 0 || map[c] < 0) continue;
       const bax = pos[b * 3] - pos[a * 3], bay = pos[b * 3 + 1] - pos[a * 3 + 1], baz = pos[b * 3 + 2] - pos[a * 3 + 2];
       const cax = pos[c * 3] - pos[a * 3], cay = pos[c * 3 + 1] - pos[a * 3 + 1], caz = pos[c * 3 + 2] - pos[a * 3 + 2];
       const nx = bay * caz - baz * cay, ny = baz * cax - bax * caz, nz = bax * cay - bay * cax;
@@ -2300,6 +2305,8 @@ class BoneClothSim {
       }
     }
     this.normalLocal = new Float32Array(n * 3);
+    // a mesh-connected cloth with neither: outward from the host, horizontally
+    this.radialNormals = !map && cfg.connectionMode >= 1;
     for (let i = 0; i < n; i++) {
       if (triN[i]) {
         _qA.setFromRotationMatrix(_mA.extractRotation(this.entries[i].node.matrixWorld)).invert();
@@ -2312,6 +2319,7 @@ class BoneClothSim {
     }
   }
   private normalLocal = new Float32Array(0);
+  private radialNormals = false;
 
   /**
    * MagicaCloth's custom skinning (CustomSkinningSettings; VirtualMesh.CreateCustomSkinning with the V2 weights the
@@ -2322,17 +2330,16 @@ class BoneClothSim {
    */
   private setupCustomSkinning(bones: THREE.Object3D[], restWorld: THREE.Vector3[]): void {
     // one weight slot per listed bone, repeats included (CreateCustomSkinning keys them by list index)
-    const uniq = bones;
     const n = this.entries.length;
     const idx = new Int32Array(n * 4).fill(-1);
     const w = new Float32Array(n * 4);
-    const bonePos = uniq.map((b) => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld));
+    const bonePos = bones.map((b) => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld));
     let any = false;
     for (let i = 0; i < n; i++) {
       if (this.sys.invMass[i] === 0) continue;
       // ExCostSortedList4: ascending, a cost equal to the fourth doesn't get in
       const cost = [-1, -1, -1, -1], item = [0, 0, 0, 0];
-      for (let k = 0; k < uniq.length; k++) {
+      for (let k = 0; k < bones.length; k++) {
         const d = restWorld[i].distanceTo(bonePos[k]);
         if (cost[3] >= 0 && d > cost[3]) continue;
         for (let j = 0; j < 4; j++) {
@@ -2373,12 +2380,13 @@ class BoneClothSim {
       _vA.set(0, 0, 1).applyQuaternion(_qA).toArray(tan, i * 3);
     }
     this.skin = {
-      bones: uniq, restInv: uniq.map((b) => b.matrixWorld.clone().invert()), mats: uniq.map(() => new THREE.Matrix4()),
+      bones, restInv: bones.map((b) => b.matrixWorld.clone().invert()), mats: bones.map(() => new THREE.Matrix4()),
+      mats3: bones.map(() => new THREE.Matrix3()),
       idx, w, pos, nor, tan,
     };
   }
   private skin: {
-    bones: THREE.Object3D[]; restInv: THREE.Matrix4[]; mats: THREE.Matrix4[];
+    bones: THREE.Object3D[]; restInv: THREE.Matrix4[]; mats: THREE.Matrix4[]; mats3: THREE.Matrix3[];
     idx: Int32Array; w: Float32Array; pos: Float32Array; nor: Float32Array; tan: Float32Array;
   } | null = null;
 
@@ -2394,9 +2402,8 @@ class BoneClothSim {
       const m = sk.mats[k];
       _vA.fromArray(sk.pos, i * 3).applyMatrix4(m);
       px += _vA.x * wj; py += _vA.y * wj; pz += _vA.z * wj;
-      _m3.setFromMatrix4(m);
-      nv.addScaledVector(_vA.fromArray(sk.nor, i * 3).applyMatrix3(_m3), wj);
-      tv.addScaledVector(_vA.fromArray(sk.tan, i * 3).applyMatrix3(_m3), wj);
+      nv.addScaledVector(_vA.fromArray(sk.nor, i * 3).applyMatrix3(sk.mats3[k]), wj);
+      tv.addScaledVector(_vA.fromArray(sk.tan, i * 3).applyMatrix3(sk.mats3[k]), wj);
     }
     const o = i * 3;
     this.sys.animPos[o] = px; this.sys.animPos[o + 1] = py; this.sys.animPos[o + 2] = pz;
@@ -2421,7 +2428,9 @@ class BoneClothSim {
   /** Capture current animated world positions & outward normals after skeleton updateWorldMatrix. */
   captureAnim(): void {
     const sk = this.skin;
-    if (sk) for (let k = 0; k < sk.bones.length; k++) sk.mats[k].multiplyMatrices(sk.bones[k].matrixWorld, sk.restInv[k]);
+    if (sk) {
+      for (let k = 0; k < sk.bones.length; k++) sk.mats3[k].setFromMatrix4(sk.mats[k].multiplyMatrices(sk.bones[k].matrixWorld, sk.restInv[k]));
+    }
     for (let i = 0; i < this.entries.length; i++) {
       const o = i * 3;
       if (sk && sk.idx[i * 4] >= 0) {
@@ -2434,6 +2443,14 @@ class BoneClothSim {
         _qA.setFromRotationMatrix(_mA.extractRotation(m));
         const q = i * 4;
         this.sys.animRot[q] = _qA.x; this.sys.animRot[q + 1] = _qA.y; this.sys.animRot[q + 2] = _qA.z; this.sys.animRot[q + 3] = _qA.w;
+      }
+      if (this.radialNormals) {
+        const c = this.sys.hostNode.matrixWorld.elements;
+        const nx = this.sys.animPos[o] - c[12], nz = this.sys.animPos[o + 2] - c[14];
+        const nl = Math.hypot(nx, nz);
+        if (nl > 1e-4) _vA.set(nx / nl, 0, nz / nl); else _vA.set(0, 0, 0);
+        _vA.toArray(this.sys.animNormal, o);
+        continue;
       }
       // the backstop direction turns with the base rotation
       const q = i * 4, r = this.sys.animRot;
@@ -3230,11 +3247,13 @@ class RotationConstraints {
     return this.items.length;
   }
 
-  /** World matrices must be current; each constrained node's subtree is refreshed. */
+  /** Brings the sources' and parents' world matrices up to date itself; each constrained node's subtree is refreshed. */
   apply(): void {
     for (const it of this.items) {
+      it.node.parent!.updateWorldMatrix(true, false);
       _rcAcc.set(0, 0, 0, 0);
       for (const s of it.sources) {
+        s.node.updateWorldMatrix(true, false);
         mirrorQ(_rcQ.setFromRotationMatrix(_mA.extractRotation(s.node.matrixWorld)));
         const sg = _rcAcc.dot(_rcQ) < 0 ? -s.weight : s.weight;
         _rcAcc.set(_rcAcc.x + _rcQ.x * sg, _rcAcc.y + _rcQ.y * sg, _rcAcc.z + _rcQ.z * sg, _rcAcc.w + _rcQ.w * sg);
@@ -3287,11 +3306,11 @@ export function createCostumeCloth(
         colliders: json.colliders.length,
       },
       update(dt) {
-        if (constraints) {
-          model.updateMatrixWorld(true);
-          constraints.apply();
-        }
+        constraints?.apply();
         utj.update(dt);
+      },
+      pose() {
+        constraints?.apply();
       },
       reset() {
         utj.reset();
@@ -3407,6 +3426,10 @@ export function createCostumeCloth(
       // 2. Write solved state back to bones and skirt meshes
       for (const b of boneSims) b.applyToBones();
       for (const m of meshSims) m.applyToMeshes();
+    },
+    pose() {
+      for (const b of boneSims) b.restoreRest();
+      constraints?.apply();
     },
     dispose() {
       for (const b of boneSims) b.restoreRest();
