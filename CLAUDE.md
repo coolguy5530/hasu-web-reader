@@ -23,11 +23,11 @@ choreo viewer, `live.html`), the way the game showed them.
 ## Ground rules
 
 - **Never pull from or reference hamproductions' `llll-card` GCS bucket.** Missing assets are
-  exported from the raw game data and uploaded to `gs://hasu-web-reader-assets`.
+  exported from the raw game data and uploaded to `gs://hasu-archive-assets`.
 - **Never commit game data**: `public/assets/`, `data-inspect/`, `.inspect-tmp/`,
   `data_cache/jmdict/`, `docs/media/` are git-ignored. Images and videos for docs go to the public
   docs bucket (`scripts/upload_docs_media.sh`; link
-  `https://storage.googleapis.com/hasu-web-reader-docs/docs/media/<file>`).
+  `https://storage.googleapis.com/hasu-archive-docs/docs/media/<file>`).
 - **Never upload to Pixelcloud (`pxl.cl`)** for this project, not even for PR descriptions or
   comparisons: images go to the docs bucket above, or stay local and are shown by their file path.
 - **Read the game's code before guessing a behaviour** (blend times, what a command argument means,

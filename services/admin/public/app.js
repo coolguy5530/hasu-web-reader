@@ -144,7 +144,7 @@ async function renderOverview() {
   const lo = o.liveOpens;
   const totalOpens = failed(lo) ? null : lo.days.reduce((n, d) => n + d.opens, 0);
   const distinctLives = failed(lo) ? null : Object.keys(lo.lives || {}).length;
-  const assetsBytes = !failed(o.storage) ? o.storage["hasu-web-reader-assets"] ?? null : null;
+  const assetsBytes = !failed(o.storage) ? o.storage["hasu-archive-assets"] ?? null : null;
   const panels = [];
   panels.push(`<div class="panel wide"><div class="stats">
     <div class="stat"><b>${fmtInt(totalOpens)}</b><span>lives opened (not localhost)</span></div>

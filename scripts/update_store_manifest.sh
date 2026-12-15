@@ -4,10 +4,10 @@
 # clips, icons, motions, props and BGM against it, so the compiled JSON doesn't depend on what
 # happens to be cached in public/assets/. Re-run after uploading assets.
 #
-# Env: HASU_ASSET_BUCKET  bucket to list (default gs://hasu-web-reader-assets)
+# Env: HASU_ASSET_BUCKET  bucket to list (default gs://hasu-archive-assets)
 set -euo pipefail
 
-BUCKET="${HASU_ASSET_BUCKET:-gs://hasu-web-reader-assets}"
+BUCKET="${HASU_ASSET_BUCKET:-gs://hasu-archive-assets}"
 OUT="$(cd "$(dirname "$0")/.." && pwd)/data_cache/asset_store_manifest.txt"
 
 for prefix in story/voice assets/charaicon 3d/motions 3d/ppadv bgm; do

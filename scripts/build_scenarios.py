@@ -417,7 +417,7 @@ def asset_in_store(rel_path: str) -> bool:
 
 def asset_url(rel_path: str, script_id: str = "") -> str:
     """App URL for an asset in our own store: public/assets/ locally, mirrored to the
-    gs://hasu-web-reader-assets bucket (the app swaps the base URL, see src/remoteAssets.ts).
+    gs://hasu-archive-assets bucket (the app swaps the base URL, see src/remoteAssets.ts).
     Nothing points at third-party hosting; assets missing from the cache are still referenced
     by path but reported, so the gap is visible instead of silently loading from elsewhere."""
     if not asset_available(rel_path):

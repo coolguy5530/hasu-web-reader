@@ -17,11 +17,11 @@ case "$tool" in
     if grep -Eq "${run}(upload_assets_gcs\.sh|update_store_manifest\.sh|asset-signer/deploy\.sh)" <<<"$cmd" \
       || grep -Eq 'gcloud run (deploy|services update)' <<<"$cmd"; then
       reason="ran an asset upload / signer deploy script"
-    elif grep -Eq 'gcloud storage (rm|objects update|buckets update|buckets add-iam-policy-binding|buckets remove-iam-policy-binding)[^;&|]*gs://hasu-web-reader-assets' <<<"$cmd"; then
-      reason="changed objects or settings in gs://hasu-web-reader-assets"
+    elif grep -Eq 'gcloud storage (rm|objects update|buckets update|buckets add-iam-policy-binding|buckets remove-iam-policy-binding)[^;&|]*gs://hasu-archive-assets' <<<"$cmd"; then
+      reason="changed objects or settings in gs://hasu-archive-assets"
     # cp/mv/rsync whose destination (last argument of a command segment) is the bucket
-    elif grep -Eq 'gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]gs://hasu-web-reader-assets[^[:space:];&|]*/?[[:space:]]*($|[;&|])' <<<"$cmd"; then
-      reason="uploaded to gs://hasu-web-reader-assets"
+    elif grep -Eq 'gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]gs://hasu-archive-assets[^[:space:];&|]*/?[[:space:]]*($|[;&|])' <<<"$cmd"; then
+      reason="uploaded to gs://hasu-archive-assets"
     fi
     ;;
   Edit|Write|MultiEdit)

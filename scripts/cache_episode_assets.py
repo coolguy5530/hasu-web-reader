@@ -16,7 +16,7 @@ Scans one or more raw ADV script files (story_main_<ScriptId>.txt), resolves all
   - Per-costume cloth physics (live/cloth/<costume>_cloth.json), when published
 
 Downloads everything once with a thread pool into `public/assets/` from our own asset
-bucket (`gs://hasu-web-reader-assets`, which mirrors the `public/assets/` layout) using
+bucket (`gs://hasu-archive-assets`, which mirrors the `public/assets/` layout) using
 authenticated `gcloud storage cp` so the web reader can run against local static files even
 while the bucket is private. Assets that aren't in the bucket yet have to be exported from
 the raw game data and uploaded with `scripts/upload_assets_gcs.sh` first.
@@ -35,7 +35,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-GCS_BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-web-reader-assets").rstrip("/")
+GCS_BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 HTTP_BASE = os.environ.get("HASU_ASSET_BASE_URL", "").rstrip("/")
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_CACHE_DIR = ROOT_DIR / "data_cache"
@@ -91,7 +91,7 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".tmp")
 
-    # Prefer authenticated `gcloud storage cp` against gs://hasu-web-reader-assets unless the
+    # Prefer authenticated `gcloud storage cp` against gs://hasu-archive-assets unless the
     # caller explicitly pointed HASU_ASSET_BASE_URL at an HTTP mirror.
     if not HTTP_BASE and shutil.which("gcloud"):
         gcs_uri = f"{GCS_BUCKET}/{rel_path}"
@@ -115,7 +115,7 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
             tmp.unlink(missing_ok=True)
             return (rel_display, False, f"gcloud error {e} ({gcs_uri})")
 
-    base = HTTP_BASE or "https://storage.googleapis.com/hasu-web-reader-assets"
+    base = HTTP_BASE or "https://storage.googleapis.com/hasu-archive-assets"
     url = f"{base}/{rel_path}"
     req = urllib.request.Request(url, headers={"User-Agent": "hasu-web-reader-local-cacher/1.0"})
     try:

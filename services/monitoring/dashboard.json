@@ -6,40 +6,6 @@
       {
         "xPos": 0,
         "yPos": 0,
-        "width": 48,
-        "height": 16,
-        "widget": {
-          "title": "Share events per hour (event, outcome)",
-          "xyChart": {
-            "dataSets": [
-              {
-                "plotType": "STACKED_BAR",
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "timeSeriesFilter": {
-                    "filter": "metric.type=\"logging.googleapis.com/user/hasu_share_events\" AND resource.type=\"cloud_run_revision\"",
-                    "aggregation": {
-                      "alignmentPeriod": "3600s",
-                      "perSeriesAligner": "ALIGN_DELTA",
-                      "crossSeriesReducer": "REDUCE_SUM",
-                      "groupByFields": [
-                        "metric.label.event",
-                        "metric.label.outcome"
-                      ]
-                    }
-                  }
-                }
-              }
-            ],
-            "yAxis": {
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "xPos": 0,
-        "yPos": 16,
         "width": 24,
         "height": 16,
         "widget": {
@@ -72,7 +38,7 @@
       },
       {
         "xPos": 24,
-        "yPos": 16,
+        "yPos": 0,
         "width": 24,
         "height": 16,
         "widget": {
@@ -105,7 +71,7 @@
       },
       {
         "xPos": 0,
-        "yPos": 32,
+        "yPos": 16,
         "width": 24,
         "height": 16,
         "widget": {
@@ -135,7 +101,7 @@
       },
       {
         "xPos": 24,
-        "yPos": 32,
+        "yPos": 16,
         "width": 24,
         "height": 16,
         "widget": {
@@ -168,7 +134,7 @@
       },
       {
         "xPos": 0,
-        "yPos": 48,
+        "yPos": 32,
         "width": 24,
         "height": 16,
         "widget": {
@@ -196,21 +162,6 @@
             "yAxis": {
               "scale": "LINEAR"
             }
-          }
-        }
-      },
-      {
-        "xPos": 0,
-        "yPos": 64,
-        "width": 48,
-        "height": 16,
-        "widget": {
-          "title": "Share warnings and errors",
-          "logsPanel": {
-            "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND jsonPayload.event:\"share\" AND severity>=WARNING",
-            "resourceNames": [
-              "projects/future-name-201021"
-            ]
           }
         }
       }

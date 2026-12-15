@@ -91,13 +91,14 @@ Other sessions have these. Check before starting something that overlaps.
   before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **Separate GCP project (ask)**, waiting until about 2027-01-13: deleted projects count against the
-  project quota until they're purged 30 days later. Then copy the served prefixes (decide on `archive/`,
-  `dump/` and `tools/` at cutover), and the user creates the new OAuth client in the console. Don't create
-  or delete GCP projects before then.
-- **Leftovers of the removed clip sharing (ask)**: the signer's `share-test` tag still points at an old
-  revision that serves the share routes, and the share alert policies and the `hasu_share_events` metric
-  still exist (seen 2026-12-14).
+- **The old project after the move (ask)**: the site moved to project `hasu-archive` on 2026-12-15
+  (`docs/asset-server.md`). Still in `future-name-201021`: `archive/` and `dump/` (557 GB, not moved:
+  move, keep or drop), the old signer (keep it until its traffic is about zero, then delete), the old admin site,
+  the budget alert (scoped to the old project; `hasu-archive` has none yet), and the `hasu-archive-mover`
+  binding.
+- **Leftovers of the removed clip sharing (ask)**, old project only: the signer's `share-test` tag still
+  points at an old revision that serves the share routes, and the share alert policies and the
+  `hasu_share_events` metric still exist (seen 2026-12-15).
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
