@@ -45,7 +45,7 @@ import { VenueScreens, type ScreensJson } from "./venueScreens";
 import { VenueActivations } from "./venueActivations";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
-import { CROSS_SHADOW_TEXTURE, CrossShadow, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
+import { CROSS_SHADOW_TEXTURE, CrossShadow, CrossShadowKit, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
 import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
 import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
@@ -509,8 +509,8 @@ export class LiveStage {
   /** The venue's moving lights (dmx.json): cue playback and its drawing on the venue's nodes. */
   private dmx: DmxEngine | null = null;
   private dmxRender: DmxRenderer | null = null;
-  /** The Fes×LIVE foot shadows' texture (footShadow.ts CrossShadow), shared by every member. */
-  private crossShadowTexture: THREE.Texture | null = null;
+  /** The Fes×LIVE foot shadows' texture, material and quad (footShadow.ts CrossShadow), shared by every member. */
+  private crossShadowKit: CrossShadowKit | null = null;
   private dmxViewport = new THREE.Vector4();
   private venueSettled = false;
   /** Its lighting (renderers.json, dmx.json) has settled too and the venue is batched: it looks as it will. */
@@ -744,8 +744,8 @@ export class LiveStage {
     // in a With×MEETS (footShadow.ts)
     const newShadow = (): FootShadow => {
       if (!index.timelines?.length) return new MetaballShadow();
-      this.crossShadowTexture ??= new THREE.TextureLoader().load(`${assetBase}/${CROSS_SHADOW_TEXTURE}`, () => this.invalidate());
-      return new CrossShadow(this.crossShadowTexture);
+      this.crossShadowKit ??= new CrossShadowKit(`${assetBase}/${CROSS_SHADOW_TEXTURE}`, () => this.invalidate());
+      return new CrossShadow(this.crossShadowKit);
     };
     for (const m of index.members) {
       const color = new THREE.Color(MEMBER_COLORS[m.characterId] ?? "#ffffff");
@@ -780,7 +780,7 @@ export class LiveStage {
     this.bloomPass?.dispose();
     this.capper?.dispose();
     this.ktx2.dispose();
-    this.crossShadowTexture?.dispose();
+    this.crossShadowKit?.dispose();
     for (const m of this.members.values()) {
       m.shadow?.dispose();
       for (const rig of m.ready.values()) rig.cloth?.dispose();
@@ -2960,7 +2960,7 @@ export class LiveStage {
     if (!bone("LeftToes", p[2])) p[2].copy(p[1]);
     if (!bone("RightToes", p[4])) p[4].copy(p[3]);
     m.shadow!.place(p[0], p[1], p[2], p[3], p[4], entry.root[1]);
-    m.shadow!.object.visible = m.shadow!.ready;
+    m.shadow!.object.visible = true;
   }
 
   /** Start loading the props member m (or her slot's source) is given anywhere in the live (a few small GLBs each). */

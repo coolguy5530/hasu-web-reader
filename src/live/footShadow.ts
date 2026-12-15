@@ -44,8 +44,6 @@ export const CROSS_SHADOW_TEXTURE = "shadow/3d_texture_crossshadow.png";
 /** One member's shadow; place() it each frame from her posed bones (three.js world space). */
 export interface FootShadow {
   readonly object: THREE.Object3D;
-  /** False until its texture is in (it draws nothing meaningful before). */
-  readonly ready: boolean;
   place(hips: THREE.Vector3, leftFoot: THREE.Vector3, leftToes: THREE.Vector3, rightFoot: THREE.Vector3, rightToes: THREE.Vector3, rootY: number): void;
   dispose(): void;
 }
@@ -78,7 +76,6 @@ void main() {
 /** With×MEETS: MetaballShadow. */
 export class MetaballShadow implements FootShadow {
   readonly object: THREE.Mesh;
-  readonly ready = true;
   private readonly uniforms;
 
   constructor() {
@@ -135,38 +132,63 @@ void main() {
 }`;
 
 /**
- * The quad of side quadScale lying flat: Unity's Quad (x, y in -0.5..0.5, uv = position + 0.5) turned +90°
- * about x puts uv's u along Unity +x and v along +z; the viewer's x is Unity's negated.
+ * What every member's CrossShadow shares, owned by the stage: the texture (no mips, bilinear, clamped, as the
+ * game's), the material (hidden until the texture is in) and the quad.
  */
-let crossGeometry: THREE.BufferGeometry | null = null;
-function crossQuad(): THREE.BufferGeometry {
-  if (crossGeometry) return crossGeometry;
-  const q = CROSS.quadScale;
-  crossGeometry = new THREE.PlaneGeometry(q, q).applyMatrix4(new THREE.Matrix4().set(
-    -1, 0, 0, 0,
-    0, 0, 1, 0,
-    0, 1, 0, 0,
-    0, 0, 0, 1,
-  ));
-  return crossGeometry;
-}
+export class CrossShadowKit {
+  readonly texture = new THREE.Texture();
+  readonly material: THREE.ShaderMaterial;
+  readonly geometry: THREE.BufferGeometry;
 
-/** Fes×LIVE: CrossShadow, a soft cross under each foot. `texture` is shared by every member's. */
-export class CrossShadow implements FootShadow {
-  readonly object = new THREE.Group();
-  private readonly texture: THREE.Texture;
-  private readonly mat: THREE.ShaderMaterial;
-  private readonly quads: [THREE.Mesh, THREE.Mesh];
-
-  constructor(texture: THREE.Texture) {
-    this.texture = texture;
-    this.mat = new THREE.ShaderMaterial({
+  /** Loads `url` through fetch (the app's retry, remoteAssets.ts); onLoad once it's drawable. */
+  constructor(url: string, onLoad: () => void) {
+    const t = this.texture;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.flipY = false; // the bitmap is flipped as it's decoded
+    this.material = new THREE.ShaderMaterial({
       vertexShader: CROSS_VERT, fragmentShader: CROSS_FRAG,
-      uniforms: { _MainTex: { value: texture }, _Color: { value: new THREE.Vector4(...CROSS.color) } },
+      uniforms: { _MainTex: { value: t }, _Color: { value: new THREE.Vector4(...CROSS.color) } },
       transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide,
     });
+    this.material.visible = false;
+    // Unity's Quad (x, y in -0.5..0.5, uv = position + 0.5) turned +90° about x puts uv's u along Unity +x and
+    // v along +z; the viewer's x is Unity's negated
+    const q = CROSS.quadScale;
+    this.geometry = new THREE.PlaneGeometry(q, q).applyMatrix4(new THREE.Matrix4().set(
+      -1, 0, 0, 0,
+      0, 0, 1, 0,
+      0, 1, 0, 0,
+      0, 0, 0, 1,
+    ));
+    fetch(url)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((b) => createImageBitmap(b, { imageOrientation: "flipY" }))
+      .then((img) => {
+        t.image = img;
+        t.needsUpdate = true;
+        this.material.visible = true;
+        onLoad();
+      })
+      .catch((e) => console.warn(`foot shadow texture: ${url}: ${e}`));
+  }
+
+  dispose() {
+    this.texture.dispose();
+    this.material.dispose();
+    this.geometry.dispose();
+  }
+}
+
+/** Fes×LIVE: CrossShadow, a soft cross under each foot. */
+export class CrossShadow implements FootShadow {
+  readonly object = new THREE.Group();
+  private readonly quads: [THREE.Mesh, THREE.Mesh];
+
+  constructor(kit: CrossShadowKit) {
     const quad = () => {
-      const m = new THREE.Mesh(crossQuad(), this.mat);
+      const m = new THREE.Mesh(kit.geometry, kit.material);
       m.renderOrder = 0; // queue Transparent
       m.frustumCulled = false;
       this.object.add(m);
@@ -177,10 +199,6 @@ export class CrossShadow implements FootShadow {
     this.object.visible = false;
   }
 
-  get ready(): boolean {
-    return !!this.texture.image;
-  }
-
   /** Each quad at its foot/toes midpoint, at the avatar root's height. */
   place(_hips: THREE.Vector3, leftFoot: THREE.Vector3, leftToes: THREE.Vector3, rightFoot: THREE.Vector3, rightToes: THREE.Vector3, rootY: number) {
     const y = rootY + HEIGHT;
@@ -189,7 +207,7 @@ export class CrossShadow implements FootShadow {
   }
 
   dispose() {
-    this.mat.dispose(); // the geometry and texture are shared
+    // everything is the kit's
   }
 }
 
