@@ -163,7 +163,7 @@ def gcloud_ls(url: str) -> list[str] | None:
 
 
 def bucket_videos() -> set[str] | None:
-    """archive/hls/<key>/ folders in the bucket that hold a video rendition (a mux-v-*.m3u8 variant
+    """archive/hls/<key>/ folders in ARCHIVE_BUCKET that hold a video rendition (a mux-v-*.m3u8 variant
     playlist, so a half-uploaded folder with only the audio or index doesn't count). Every Fes×LIVE
     folder is flat like this (the nested <uuid>/<timestamp>/ layout is only used by other streams).
     None when the bucket can't be listed."""

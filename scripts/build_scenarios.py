@@ -27,7 +27,7 @@ PUBLIC_DIR = ROOT_DIR / "public"
 PUBLIC_ASSETS_DIR = PUBLIC_DIR / "assets"
 PUBLIC_DATA_DIR = PUBLIC_DIR / "data"
 HASU_DUB_DIR = ROOT_DIR.parent / "hasu-dub"
-# the game's story scripts (story_main_txt.zip, backed up to the bucket's dump/; see CLAUDE.md)
+# the game's story scripts (story_main_txt.zip, backed up to gs://hasu-web-reader-assets/dump/, the old project's bucket; see CLAUDE.md)
 STORY_DIR = ROOT_DIR / "data-inspect" / "story_main_txt"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

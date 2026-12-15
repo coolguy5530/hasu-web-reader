@@ -17,7 +17,7 @@
 # unchanged GLB/JSON still bumps their directory's version (gzip timestamps), costing re-downloads.
 #
 # GLB/JSON are stored gzip-encoded (GLBs shrink to ~60%); browsers decompress transparently.
-# The bucket is public-read for objects (no listing) with CORS for GET/HEAD from any origin.
+# The bucket is private (the signer hands out signed URLs) with CORS for GET/HEAD from any origin.
 set -euo pipefail
 
 BUCKET="${HASU_ASSET_BUCKET:-gs://hasu-archive-assets}"

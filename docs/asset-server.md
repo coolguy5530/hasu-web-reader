@@ -46,8 +46,8 @@ The bucket holds two kinds of things side by side:
   exactly the path under `public/assets/` and the URL path after `/assets/`, so
   `gs://hasu-archive-assets/3d/motions/mot_00_00010.glb` = `public/assets/3d/motions/mot_00_00010.glb`
   = `/assets/3d/motions/mot_00_00010.glb` in the app. Nothing is renamed, hashed or versioned.
-- **Source material and storage**: `dump/`, `archive/`, `tools/`, `docs/`. The app never loads
-  these and the signer refuses them.
+- **Source material and storage**: `tools/` and `docs/` here, `dump/` and `archive/` in the old project's
+  `gs://hasu-web-reader-assets`. The app never loads these and the signer refuses them.
 
 Counts and sizes as of 2026-12-15 (about 36 GB in `hasu-archive-assets`, plus 557 GB of `archive/` and `dump/` left in
 the old project's `hasu-web-reader-assets`):
@@ -307,8 +307,6 @@ scripts/update_store_manifest.sh
 - fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`;
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
   "Asset versions" below).
-
-Its header comment still says the bucket is public-read; that's out of date.
 
 `update_store_manifest.sh` lists `story/voice`, `assets/charaicon`, `3d/motions`, `3d/ppadv` and
 `bgm` into `data_cache/asset_store_manifest.txt`, then also refreshes `src/assetVersions.ts`.
