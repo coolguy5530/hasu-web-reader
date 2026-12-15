@@ -1095,10 +1095,13 @@ rest of the quality). RVAs are 5.1.0.
   (crowd placement, raised penlights), and 蓮華祭's MC (MRS reactions). Not ported: look-at (off in every hall),
   and what the missing timelines did with the crowd in lives without audience tracks (they keep the controller's
   default `Wait` between reactions). The crowd's three shaders (`AudienceBody`, `_Cutout`, `AudiencePenlight*`) are
-  opaque in the game (Blend One Zero, ZWrite On, read from the bundles' pass state 2026-12-15), so the viewer writes
-  alpha 1: the body atlas's alpha is 0 on about 16% of its texels (the same 1024² atlas in all 8 venues), and
-  writing it let the page show through those parts of the bodies (white in captures; 55,465 see-through pixels in a
-  1280×720 frame of the arena before, 3 after). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
+  opaque in the game (Blend One Zero, ZWrite On, read from the bundles' pass state 2026-12-15) and write the
+  texture's alpha, which the game's opaque screen never shows; the body atlas's alpha is 0 on about 16% of its
+  texels (the same 1024² atlas in all 8 venues). three.js (r170) asks for an alpha canvas whatever its `alpha`
+  option says, so those parts of the bodies let the page show through (white in captures; 55,465 see-through
+  pixels in a 1280×720 frame of the arena). `LiveStage` makes its WebGL context itself with `alpha: false`, as
+  the screen is: the shaders write what the game's do, and the alpha stays in the buffer for any blending that
+  reads it (2026-12-15; #26 had the shaders write 1 instead). The body shader's per-seat atlas cell (`_TextureIndicesBuffer`, Range(0, 16))
   divides the UVs by `_GridSize`, which every venue's material leaves at (1, 1) and no code sets, so the cell
   offsets are whole numbers and change nothing.
 

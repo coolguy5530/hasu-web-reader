@@ -665,7 +665,17 @@ export class LiveStage {
       })
       .catch(() => undefined);
     // stencil: the game's toon materials use it (brows and eyes show through the fringe)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    // an opaque canvas, as the game's screen is: what its opaque shaders write to the frame's alpha (the crowd's
+    // atlas alpha, 0 on parts of the bodies) stays in the buffer for blending and never shows. three.js asks for
+    // an alpha context whatever `alpha` says (r170), which let the page through there, so the context is made
+    // here with three's other attributes
+    const canvas = document.createElement("canvas");
+    canvas.style.display = "block";
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, stencil: true, antialias: true, premultipliedAlpha: true,
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    this.renderer = new THREE.WebGLRenderer(context ? { canvas, context, antialias: true, stencil: true } : { antialias: true, stencil: true });
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
