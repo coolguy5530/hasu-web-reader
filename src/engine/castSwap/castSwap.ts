@@ -337,8 +337,10 @@ export async function attachCastSwap(opts: {
   let detached = false;
 
   // the stand-in's own height (Project SEKAI's gameCharacters.height): at the replaced character's hip
-  // height, its shorter torso put its head well below hers
-  model.scale.setScalar(opts.entry.heightM / nativeTop);
+  // height, its shorter torso put its head well below hers. The game's own scale: CharacterModel.Setup
+  // (JP 7.1.1 RVA 0x5443744) sets the model's Position node to localScale = gameCharacters.height * 0.01
+  // (ModelUtility.CreateCharacterModel, 0x508DCD8), so a ~0.98-unit model at 1.58 stands ~1.55 m, not 1.58 m
+  model.scale.setScalar(opts.entry.heightM);
   springs?.reset();
   if (import.meta.env.DEV) {
     const w = window as unknown as { __castSwaps?: Record<string, unknown> };
