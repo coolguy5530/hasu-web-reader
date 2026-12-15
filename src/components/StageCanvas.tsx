@@ -28,7 +28,7 @@ import { StoryLookAt } from "../engine/storyLookAt";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
-import { AudioMixer } from "../engine/AudioMixer";
+import type { StageAudio } from "../engine/AudioMixer";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import {
@@ -90,7 +90,7 @@ interface StageCanvasProps {
   paused?: boolean;
   /** An overlay covers the stage: keep the timeline running in step with the audio, skip drawing. */
   obscured?: boolean;
-  audioMixer: AudioMixer;
+  audioMixer: StageAudio;
   onAdvance: () => void;
   /** Called with the turn once that line's stage assets (background, cast, their motions,
    * props) have loaded or failed: the reader holds the line until then. */
@@ -99,6 +99,21 @@ interface StageCanvasProps {
   onLoadProgress?: (progress: StageLoadProgress | null) => void;
   /** Set to a function that reads the stage's counters, for the diagnostics panel (StoryDiagnostics). */
   diagnosticsRef?: React.MutableRefObject<(() => StoryStageDiagnostics) | null>;
+  /** Offline rendering (src/render/): the caller owns the clock instead of requestAnimationFrame. */
+  offline?: OfflineStage;
+}
+
+/**
+ * Offline rendering (src/render/): no requestAnimationFrame loop runs. The stage fills in `step` and
+ * `now`; each `step(dt)` advances the stage clock, fires the line's timed events that are due by then
+ * (on the stage clock, not setTimeout) and draws one frame. A line's gate waits for every load (no
+ * timeout), and fades are drawn into the canvas instead of the DOM overlay, so the frames are the
+ * whole picture.
+ */
+export interface OfflineStage {
+  step?: (dt: number) => void;
+  /** the stage clock (seconds) */
+  now?: () => number;
 }
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
@@ -757,6 +772,8 @@ export function startTieredEpisodePreloader(
 }
 
 interface PausableTimer {
+  /** offline rendering: when it fires, on the stage clock */
+  dueAt?: number;
   remainingMs: number;
   armedAt: number | null;
   id: number | null;
@@ -804,7 +821,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onStageReady,
   onLoadProgress,
   diagnosticsRef,
+  offline,
 }) => {
+  const offlineRef = useRef(offline);
   const onStageReadyRef = useRef(onStageReady);
   onStageReadyRef.current = onStageReady;
   const onLoadProgressRef = useRef(onLoadProgress);
@@ -850,6 +869,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   );
   // 暗転 / ブラックアウト / 円 fades: a full-stage colour overlay
   const fadeRef = useRef<HTMLDivElement | null>(null);
+  // the same fade drawn into the canvas when rendering offline (alpha tween on the stage clock)
+  const fadeQuadRef = useRef<{ mesh: THREE.Mesh; from: number; to: number; start: number; dur: number } | null>(null);
   const propsRef = useRef<Map<string, LoadedProp>>(new Map());
   const gltfLoaderRef = useRef(new GLTFLoader());
   const texLoaderRef = useRef(new THREE.TextureLoader());
@@ -962,6 +983,21 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       stageNowSecRef.current += dt;
       const now = stageNowSecRef.current;
       setToonTime(now);
+      if (offlineRef.current) {
+        for (const task of intraTimersRef.current) {
+          if (!task.done && task.dueAt !== undefined && task.dueAt <= now + 1e-6) {
+            task.done = true;
+            task.fn();
+          }
+        }
+        const fq = fadeQuadRef.current;
+        if (fq) {
+          const k = fq.dur <= 0.001 ? 1 : Math.min(1, (now - fq.start) / fq.dur);
+          const alpha = fq.from + (fq.to - fq.from) * k;
+          (fq.mesh.material as THREE.ShaderMaterial).uniforms.opacity.value = alpha;
+          fq.mesh.visible = alpha > 0;
+        }
+      }
 
       // [カメラズーム] field-of-view tween
       const fovTween = camFovRef.current;
@@ -1123,7 +1159,31 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       renderFrame(0);
     };
 
-    animate();
+    const off = offlineRef.current;
+    if (off) {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(2, 2),
+        new THREE.ShaderMaterial({
+          uniforms: { color: { value: new THREE.Color(0, 0, 0) }, opacity: { value: 0 } },
+          vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+          fragmentShader:
+            "uniform vec3 color; uniform float opacity;\n" +
+            "void main() { gl_FragColor = vec4(color, opacity);\n#include <colorspace_fragment>\n}",
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        })
+      );
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1e9;
+      mesh.visible = false;
+      scene.add(mesh);
+      fadeQuadRef.current = { mesh, from: 0, to: 0, start: 0, dur: 0 };
+      off.step = (dt) => renderFrame(dt);
+      off.now = () => stageNowSecRef.current;
+    } else {
+      animate();
+    }
 
     const handleResize = () => {
       if (!container || !cameraRef.current) return;
@@ -1164,6 +1224,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // Pause / resume virtual stage clock, active mid-line timers, and fade animations
   // when the tab is hidden (the audio pauses with them).
   useEffect(() => {
+    if (offlineRef.current) return; // offline timers run on the stage clock
     const now = performance.now();
     if (stagePaused) {
       for (const task of intraTimersRef.current) {
@@ -1343,6 +1404,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // Show or clear the fade overlay (暗転 = black, ブラックアウト, 円 wipes drawn as plain fades).
   const applyFade = (fade: StageSnapshot["fade"] | undefined, durationSec: number) => {
+    const fq = fadeQuadRef.current;
+    if (fq && fade) {
+      const now = stageNowSecRef.current;
+      const k = fq.dur <= 0.001 ? 1 : Math.min(1, (now - fq.start) / fq.dur);
+      fq.from = fq.from + (fq.to - fq.from) * k;
+      fq.to = fade.active ? 1 : 0;
+      fq.start = now;
+      fq.dur = durationSec > 0 ? durationSec : 0;
+      (fq.mesh.material as THREE.ShaderMaterial).uniforms.color.value.set(fade.color || "#000000");
+      return;
+    }
     const el = fadeRef.current;
     if (!el || !fade) return;
     el.style.transition = durationSec > 0 ? `opacity ${durationSec}s linear` : "none";
@@ -1917,7 +1989,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         done: false,
       };
       intraTimersRef.current.push(task);
-      if (!stagePausedRef.current) {
+      if (offlineRef.current) {
+        task.dueAt = stageNowSecRef.current + task.remainingMs / 1000;
+        const fn = task.fn;
+        task.fn = () => {
+          if (!cancelled) fn();
+        };
+      } else if (!stagePausedRef.current) {
         task.armedAt = performance.now();
         task.id = window.setTimeout(() => {
           task.done = true;
@@ -2226,7 +2304,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
 
     const gateTimeoutMs = firstGateDoneRef.current ? 5000 : 15000;
-    const gateSafetyTimer = window.setTimeout(onGateReady, gateTimeoutMs);
+    // offline: no timeout, the line waits for everything it loads
+    const gateSafetyTimer = offlineRef.current ? undefined : window.setTimeout(onGateReady, gateTimeoutMs);
     void Promise.allSettled(trackedTasks.map((t) => t.promise)).then(() => {
       window.clearTimeout(gateSafetyTimer);
       onGateReady();

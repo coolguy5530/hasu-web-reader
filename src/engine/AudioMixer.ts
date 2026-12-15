@@ -52,11 +52,17 @@ const audioContextCtor = (): typeof AudioContext | undefined =>
   window.AudioContext ||
   (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
 
+/** The reader's volume settings before the user touches them (src/render/ mixes with these too). */
+export const DEFAULT_VOLUMES = { master: 0.85, bgm: 0.45, se: 0.65, voice: 1.0 };
+
+/** What the 3D stage calls on the mixer (StageCanvas; src/render/offlineAudio.ts implements it offline). */
+export type StageAudio = Pick<AudioMixer, "getLipSync" | "syncBgm" | "playOneShotSe" | "startAmbience" | "stopAmbience">;
+
 export class AudioMixer {
-  public masterVolume = 0.85;
-  public bgmVolume = 0.45;
-  public seVolume = 0.65;
-  public voiceVolume = 1.0;
+  public masterVolume = DEFAULT_VOLUMES.master;
+  public bgmVolume = DEFAULT_VOLUMES.bgm;
+  public seVolume = DEFAULT_VOLUMES.se;
+  public voiceVolume = DEFAULT_VOLUMES.voice;
   public muted = false;
 
   // --- voice ---

@@ -57,6 +57,8 @@ export default defineConfig(({ command, mode }) => {
     server: {
       port: 5173,
       host: true,
+      // NO_HMR=1 for scripts/render_story.ts: an edit mid-render would hot-reload the render page
+      hmr: process.env.NO_HMR ? false : undefined,
       watch: {
         ignored: ["**/.inspect-tmp/**", "**/data-inspect/**", "**/data_cache/**"],
       },

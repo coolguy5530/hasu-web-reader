@@ -78,6 +78,8 @@ const BOOKMARKED_FILTER = "__bookmarked__";
  *  Idol Story, else Hasu-KO. */
 const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
 import { AudioMixer } from "./AudioMixerSingleton";
+import { DEFAULT_VOLUMES } from "./engine/AudioMixer";
+import { autoAdvanceWaitSec, readingSec, sharesVoiceWithNext as sharesVoice } from "./storySchedule";
 import {
   CatalogData,
   DialogueTurn,
@@ -193,10 +195,10 @@ export default function App() {
   const [visibleStatusPill, setVisibleStatusPill] = useState<string | null>(null);
 
   // Audio volume & BGM mini-player UI state
-  const [masterVol, setMasterVol] = useState(0.85);
-  const [bgmVol, setBgmVol] = useState(0.45);
-  const [seVol, setSeVol] = useState(0.65);
-  const [voiceVol, setVoiceVol] = useState(1.0);
+  const [masterVol, setMasterVol] = useState(DEFAULT_VOLUMES.master);
+  const [bgmVol, setBgmVol] = useState(DEFAULT_VOLUMES.bgm);
+  const [seVol, setSeVol] = useState(DEFAULT_VOLUMES.se);
+  const [voiceVol, setVoiceVol] = useState(DEFAULT_VOLUMES.voice);
   const [muted, setMuted] = useState(false);
   const [bgmTime, setBgmTime] = useState<{ currentTime: number; duration: number }>({
     currentTime: 0,
@@ -642,9 +644,7 @@ export default function App() {
 
   const sharesVoiceWithNext = useCallback(
     (turn: DialogueTurn | null) => {
-      if (!scenario || !turn?.voiceId || turn.voiceEndSec === null) return false;
-      const next = scenario.turns[turn.index + 1];
-      return Boolean(next && next.voiceId === turn.voiceId);
+      return Boolean(scenario && turn && sharesVoice(scenario.turns, turn));
     },
     [scenario]
   );
@@ -701,8 +701,7 @@ export default function App() {
       setLineFinished(true);
     };
     const finishAfterReading = () => {
-      const jpChars = currentTurn.textJp.replace(/\s/g, "").length;
-      const readingMs = Math.min(9000, 1400 + jpChars * 90);
+      const readingMs = readingSec(currentTurn.textJp) * 1000;
       readingTimerRef.current.remainingMs = readingMs;
       readingTimerRef.current.active = true;
       if (!document.hidden || !settings.pauseWhenHidden) {
@@ -779,9 +778,8 @@ export default function App() {
     } else if (sharesVoiceWithNext(currentTurn) && AudioMixer.isVoicePlaying()) {
       waitMs = 0;
     } else {
-      const scriptRemainingMs =
-        currentTurn.durationSec * 1000 - (performance.now() - lineStartRef.current);
-      waitMs = Math.max(settings.autoPlayDelaySec * 1000, scriptRemainingMs);
+      const elapsedSec = (performance.now() - lineStartRef.current) / 1000;
+      waitMs = autoAdvanceWaitSec(currentTurn.durationSec, elapsedSec, settings.autoPlayDelaySec) * 1000;
     }
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
