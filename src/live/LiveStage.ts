@@ -60,6 +60,7 @@ import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS, warmUp } from "../engine/gpuWarmup";
 import { characterOf, expressionRemap, faceOf, outfitOf, rigKey, type Cast } from "./wardrobe";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
+import { PjskHumanoid, loadPjskAvatar } from "./pjskHumanoid";
 import { loadPjskCatalog } from "../castSwapStore";
 export { MEMBER_COLORS };
 
@@ -221,6 +222,9 @@ interface Rig {
   pjsk?: CastSwap | null;
   pjskWanted?: string | null;
   pjskT?: number;
+  /** The stand-in posed on its own Avatar (when its avatar file exists), and this frame's stream sample for it. */
+  pjskHumanoid?: PjskHumanoid | null;
+  pjskFrame?: { muscles: Float32Array; bodyPos: Vec3; rootQ: Quat; performer: { solver: HumanoidSolver; pose: Pose; rootT: Vec3 } } | null;
 }
 
 interface LookMesh {
@@ -1287,6 +1291,7 @@ export class LiveStage {
     rig.pjskWanted = want;
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
+    rig.pjskHumanoid = null;
     if (!want) return;
     const entry = (await loadPjskCatalog()).find((e) => e.id === want);
     if (rig.pjskWanted !== want || !rig.model) return;
@@ -1295,6 +1300,7 @@ export class LiveStage {
       return;
     }
     try {
+      const avatar = loadPjskAvatar(entry.glbUrl);
       const swap = await attachCastSwap({
         rootGroup: this.scene,
         source: rig.model,
@@ -1303,9 +1309,20 @@ export class LiveStage {
         prepare: (root) => this.warm(root),
         posedInWorld: true, // her model stays at the origin, the hips carry her stage position
       });
+      const av = await avatar;
       if (rig.pjskWanted !== want) this.dropPjsk(swap);
       else if (swap) {
         markOccluder(swap.model); // she hides the lens flares behind her, like the rig she stands in for
+        // the stream's muscles on the stand-in's own Avatar with Unity's hand IK (no avatar file: the bone copy)
+        const humanoid = av ? new PjskHumanoid(av, swap.model, this.index.twistDistribution !== false) : null;
+        rig.pjskHumanoid = humanoid;
+        rig.pjskFrame = null;
+        if (humanoid) {
+          swap.bodyPose = () => {
+            const f = rig.pjskFrame;
+            if (f) humanoid.apply(f.muscles, f.bodyPos, f.rootQ, f.performer);
+          };
+        }
         rig.pjsk = swap;
         rig.pjskT = NaN;
         this.invalidate();
@@ -1314,6 +1331,19 @@ export class LiveStage {
       console.warn(`[live] PJSK model ${want} for ${m.name}:`, err);
       if (rig.pjskWanted === want) rig.pjskWanted = null;
     }
+  }
+
+  /** Humanoid solvers of recorded costumes a cast-edited slot doesn't draw, for its PJSK stand-in's hand goals. */
+  private goalSolvers = new Map<string, HumanoidSolver | null>();
+
+  private goalSolver(costume: string): HumanoidSolver | null {
+    if (!this.goalSolvers.has(costume)) {
+      this.goalSolvers.set(costume, null); // loading
+      this.avatar(costume)
+        .then((av) => this.goalSolvers.set(costume, new HumanoidSolver(av, this.index.twistDistribution !== false)))
+        .catch(() => this.goalSolvers.delete(costume));
+    }
+    return this.goalSolvers.get(costume) ?? null;
   }
 
   /** The avatar JSON of a costume (fetched once for the whole stage). */
@@ -2730,6 +2760,8 @@ export class LiveStage {
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;
+    rig.pjskHumanoid = null;
+    rig.pjskFrame = null;
     const holders = new Set(this.itemHolders.values());
     for (const child of [...model.children]) {
       if (holders.has(child)) {
@@ -3042,6 +3074,18 @@ export class LiveStage {
           }
           if (rig.pjsk) {
             // her hidden rig is posed and her face set: copy both onto the stand-in, springs stepped on stream time
+            if (rig.pjskHumanoid) {
+              // the hand goals come from the body that recorded the stream: her recorded costume's Avatar (the one
+              // drawn unless the cast editor changed it)
+              const recorded = this.entryAt(src.costumes, t)?.costume;
+              const own = recorded && recorded !== outfitOf(costume) ? this.goalSolver(recorded) : null;
+              const performer = own ? { solver: own, pose: own.solve(s.muscles, rootT, rootQ), rootT } : { solver: rig.solver, pose, rootT };
+              const f = (rig.pjskFrame ??= { muscles: new Float32Array(s.muscles.length), bodyPos: [0, 0, 0], rootQ, performer });
+              f.muscles.set(s.muscles);
+              f.bodyPos[0] = s.pos[0]; f.bodyPos[1] = s.pos[1]; f.bodyPos[2] = s.pos[2];
+              f.rootQ = rootQ;
+              f.performer = performer;
+            }
             const last = rig.pjskT ?? NaN;
             const dt = Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
             rig.pjsk.update(dt);

@@ -52,7 +52,7 @@ Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12
 | `bgm/` | 58 | 0.2 GB | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
 | `live/` | 13,916 | 18.5 GB | yes |
-| `pjsk/` | 27 | < 0.1 GB | yes |
+| `pjsk/` | 53 | < 0.1 GB | yes |
 | `archive/hls/` | 2,417 | 503 GB | no |
 | `archive/alst/` | 24,257 | 17.2 GB | no |
 | `dump/` | 16 | 36.3 GB | no |
@@ -194,7 +194,11 @@ Bloom Garden Party (`fes-20260330`) has extra files from older work
 
 `pjsk/models.json` (the model list) and `pjsk/3d/model/<NN><name>/` (e.g. `01ichika/`), for the
 reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp opens it). Public since
-2026-12-13; it was dev-key only before.
+2026-12-13; it was dev-key only before. Each model folder has `<id>.glb` and, since 2026-12-15, `<id>_avatar.json`
+(its Unity-built humanoid Avatar, `scripts/export_pjsk_avatars.py`), which the live viewer's stand-ins solve the stream
+on. Upload a single file with `gcloud storage cp <file> gs://…/<same path> --gzip-local=json --cache-control="public,
+max-age=604800"` rather than `upload_assets_gcs.sh pjsk/3d/model`, which re-uploads every GLB (new gzip timestamps:
+new versions, re-downloads), then run `update_asset_versions.py`.
 
 ### Source material (not served)
 
