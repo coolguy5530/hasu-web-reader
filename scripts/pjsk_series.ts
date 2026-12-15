@@ -28,7 +28,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STATE_DIR = join(ROOT, ".inspect-tmp/pjsk-series");
 const MANIFEST = join(STATE_DIR, "manifest.json");
 const RENDERS = join(ROOT, ".inspect-tmp/renders");
-const BUCKET = "gs://hasu-web-reader-assets";
+const BUCKET = process.env.HASU_ASSET_BUCKET ?? "gs://hasu-archive-assets";
 // a checkout with scripts/youtube_upload.py and its OAuth files (scripts/client_secret.json, scripts/.youtube_token.json)
 const UPLOADER = process.env.YOUTUBE_UPLOADER_DIR ?? "";
 const START_SLUG = "103-ep1-part1";

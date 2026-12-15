@@ -19,6 +19,7 @@ default from the main checkout) and a licensed Unity editor (--unity).
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import struct
@@ -35,6 +36,7 @@ from pygltflib import (
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "tools/unity-retarget"
+BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets")
 OUT = ROOT / "public/assets/pjsk/3d/motions"
 DEFAULT_UNITY = "/Applications/Unity/Unity.app/Contents/MacOS/Unity"
 # bump when the bake changes; pairs baked by an older one are baked again (<model>/bake.json)
@@ -141,7 +143,7 @@ def skeleton_glb(model: str) -> str:
     """A skeleton-only copy of the model's GLB in the Unity project (glTFast chokes on its morph targets)."""
     src = ROOT / f"public/assets/pjsk/3d/model/{model}/{model}.glb"
     if not src.exists():
-        subprocess.run(["gcloud", "storage", "cp", "-q", f"gs://hasu-web-reader-assets/pjsk/3d/model/{model}/{model}.glb", str(src)], check=True)
+        subprocess.run(["gcloud", "storage", "cp", "-q", f"{BUCKET}/pjsk/3d/model/{model}/{model}.glb", str(src)], check=True)
     dest = PROJECT / "Assets/Models" / f"{model}_skel.glb"
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not dest.exists():
