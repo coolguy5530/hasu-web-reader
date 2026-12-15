@@ -28,13 +28,24 @@ Other sessions have these. Check before starting something that overlaps.
   lightest preset, with a one-time prompt where the connection type can't be read (iPhones), and a notice
   whenever the viewer switches by itself. The plan is in `docs/choreo-viewer-performance.md` section 3;
   the preset it calls Minimal is now Practice in the Quality menu.
-- **Light pools under the members too dim (check)** (2026-12-15): in 竜胆祭's Dream Believers (`fes-20251031`,
-  707.6–710.7 s, cue "8.0 break") spots 12–18 follow pairs of members and the archive shows bright pools there;
-  the viewer draws them at about 15%, because the ManualFixtureSequence cue sets `global_GoboIntensity` to -0.82 and
-  BeamDecal's program scales by (1 + it). Checked and matching the game's code: the shader (Metal), the intensity sum
-  (`FixtureCue.PlayCues`), the half-resolution pass and its blend-back (`LowResolution.OverrideRenderTarget`,
-  `Unlit/One_One_Stencil`: frame + pools − scene copy), the pools' uniforms in the viewer. Forcing the global to 0
-  floods the whole floor, far past the archive. Not checked: running the timeline in Unity.
+- **Light pools under the members too dim (check)** (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
+  floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
+  cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,
+  additive, held at dimmer 0.3–0.4 by ManualFixtureSequence effects over the FixtureSequence cue's 1.0). The bare floor
+  matches the archive (5754.95 s, pools off: (19, 14, 11) vs (20, 15, 12)), so it's the pools. Checked and matching the
+  game: the BeamDecal program (Metal, `TEXCOORD0.z` is 1), `PlayCues` as the only writer of the two globals (ids from
+  `FixtureCue..cctor`), the half-resolution pass and its blend-back (`LowResolution.OverrideRenderTarget`,
+  `Unlit/One_One_Stencil`: frame + pools − scene copy), gamma-space blending, `SetBeamZoom`, 609 via
+  `Renderer.material.SetInt` (`Math.Round`), the dimmer through `Color32` (clamped to 0..1, so effect dimmers up to
+  4.0 add nothing), `Prepare` touching only programmer values. **Track order, measured in Unity 2022.3.62f2** (Timeline
+  1.7.7, `.inspect-tmp/unity-bundles/BundleProbe/Assets/Tests/ControlOrderProbe.cs`: the game's own
+  3d_timeline_0050158371 prefab, played as `TimelineController.PlayTimeLine` does, `set_time` + `Play()` then
+  `set_time` + `Evaluate()`): ManualFixtureSequence's director updates after FixtureSequence's on every frame (400 of
+  400: playing, after a seek, after pause/resume), the order the viewer uses. Ruled out by rendering against the archive:
+  playing FS last (it brightens these pools but floods the 680–710 s floor and the 5897 s beams), forcing the global to
+  0, and the 24 washes whose `DecalRoot` the 5.1.0 scene stores inactive (`Wash_fr_1`–`12`, `Wash_55`–`60`,
+  `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
+  live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
 - **Game behaviour that isn't played yet** (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures; the
