@@ -1098,6 +1098,15 @@ the 369 With×MEETS ones, plus 4 `cover_image`s; the asset server no longer serv
 `live/thumbnails/<uuid>.webp`. Re-run it after exporting a live; archives without an export are listed
 locked.
 
+**One Fes×LIVE, several lives** (`slots` in `live_index.json`). Three concerts were held as two lives
+the same evening, each with its own archive, recording and video and no id linking them: 2024-10-28
+(AUTUMN LINKED CARNIVAL / ～地区予選エントリー～) and 2025-01-26 (決勝大会プレーオフ / エキシビション), whose
+descriptions open "今回のFes×LIVEは2枠ありますが、どちらに参加いただいても1つのFes×LIVEプライズを…", and
+103期10月度 (第1部 / 第2部, by name). The game lists them as separate cells, and so does the browser; the
+viewer lists a live's parts in the sidebar and offers the next part over the stage in a part's last 20 s
+(under the picture on phones), as the プレーオフ's own end card sent viewers on ("この後、… Exhibition
+開演！ ※Fes×LIVEロビーへ移動し、開場をお待ちください。").
+
 ## Cast editor: any costume or character for a member (`src/live/wardrobe.ts`, `CastEditor.tsx`)
 
 Each Members row has a member menu (draw her slot as another character) and a costume picker (a modal
