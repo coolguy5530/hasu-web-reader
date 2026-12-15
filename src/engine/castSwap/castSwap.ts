@@ -57,6 +57,12 @@ export interface CastSwap {
    * `timeSec` is the stage clock, for the shaders' time (wall clock if not given). The live viewer plays
    * no baked motions: it always copies the pose. */
   update(dt: number, timeSec?: number, lookAt?: LookBonesSource): void;
+  /**
+   * Poses the stand-in's body after the bone-by-bone copy (no baked story motion playing), before its helper bones,
+   * face and springs: a live recording's pose solved for the stand-in itself by Unity's humanoid retargeting with
+   * hand IK (tools/unity-retarget LiveBake) replaces the copy.
+   */
+  bodyPose: ((model: THREE.Object3D) => void) | null;
   /** Where a hand prop attached to this Hasu bone goes on the stand-in: a holder under the matching
    * PJSK bone that keeps the prop's offsets in the Hasu bone's frame (or the Hasu bone itself if it
    * has no counterpart). */
@@ -397,9 +403,10 @@ export async function attachCastSwap(opts: {
     (w.__castSwaps ??= {})[opts.entry.id] = { model, source: opts.source, retarget, springs, nativeTop, host, THREE };
   }
 
-  return {
+  const swap: CastSwap = {
     modelId: opts.entry.id,
     model,
+    bodyPose: null,
     prepareMotion(motionId) {
       let p = baked.get(motionId);
       if (!p) {
@@ -429,6 +436,7 @@ export async function attachCastSwap(opts: {
         if (lookAt) look.apply(lookAt);
       } else {
         retarget.update();
+        swap.bodyPose?.(model);
         if (opts.posedInWorld) {
           // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
           // source hips' offset from their rest point, so they land on the source's and k × the rest height up
@@ -478,6 +486,7 @@ export async function attachCastSwap(opts: {
       state.castSwapHidden = undefined;
     },
   };
+  return swap;
 }
 
 /**

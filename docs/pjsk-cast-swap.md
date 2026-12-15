@@ -51,6 +51,24 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   motions x 2 stand-ins. Checked against the original at 10300101 0:37 (finger by the chin) and 7:50
   (fists on the collar): the plain rotation copy and Unity's retarget without IK both cross the
   hands or touch the face; with the clip IK goals both match the original.
+- **Live recordings get the same treatment offline** (`tools/unity-retarget/Assets/Editor/LiveBake.cs`,
+  2026-12-15). A live stream carries muscles but no IK goals, so the goals come from the performer's own game
+  Avatar: the stream's pose on it gives each hand's goal (`AnimationHumanStream.GetGoalPositionFromPose` /
+  `GetGoalRotationFromPose`), taken relative to the body (`bodyLocalPosition` is per unit of humanScale, the goals
+  are in metres: multiply the body by humanScale) and scaled by the stand-in's humanScale. The stand-in then takes
+  the same muscles and Unity's IK solves its arms to those goals. Checks: on Kaho's Avatar the goals from a story
+  clip's pose equal the goals it recorded (0.00 cm, 0.00°, mot_00_01520), so a pose's goals are what clips record.
+  Traps: the game prefabs' Animators cull (`CullUpdateTransforms`) and give a PlayableGraph no humanoid stream in
+  batch mode (use a fresh Animator); `MuscleHandle.GetMuscleHandles` is in HumanTrait order but names the finger
+  muscles `LeftHand.Thumb.1 Stretched` (HumanTrait: `Left Thumb 1 Stretched`). First use: Megumi's 「ド！ド！ド！」
+  practice clip (live `wm-20240406-dododo`) on Airi. Narrower PJSK shoulders (Airi 17.6 cm vs Megumi 23.6) had
+  closed her fists together; with IK her wrists are 9.4 cm apart at 561 s (copy: 6.5, Megumi: 9.2), and both
+  wrists land on their goals in 95% of frames within 0.002 model units. Recipe (local, nothing uploaded): sample the
+  member with `__liveStage.store.sample(cid, t)` at 60 Hz (muscles, body position, body rotation) into the stream
+  JSON; strip the 2-byte prefix from her costume's body FBX bundle (the costume prefab's Avatar dependency); make
+  the stand-in's skeleton-only GLB as `pjsk_bake_motions.py` does; run `LiveBake.Run`; in the page, set the
+  stand-in's `CastSwap.bodyPose` to write the baked local rotations (Unity -> glTF `(x, -y, -z, w)`, the Hip left to
+  the copy and `posedInWorld`) at the stage time. Not wired into the viewer: a live has no baked files yet.
 - The PJSK Avatars use the game's own Avatars' limb settings (`upperArmTwist 1, lowerArmTwist 0,
   upperLegTwist 1, lowerLegTwist 0`, read from every Hasu body Avatar checked), not Unity's defaults
   (0.5), so roll is split like the humanoid the motions were made on (`BAKE_VERSION` 2;

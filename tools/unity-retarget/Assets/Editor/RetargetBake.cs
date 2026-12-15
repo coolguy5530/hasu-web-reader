@@ -44,7 +44,7 @@ public struct HandGoalsIK : IAnimationJob
 
 public static class RetargetBake
 {
-    [Serializable] class Model { public string id; public string glb; }
+    [Serializable] internal class Model { public string id; public string glb; }
     [Serializable] class Motion { public string id; public string bundle; }
     [Serializable] class Rig { public string id; public string bundle; }
     [Serializable] class Job { public float fps = 30; public string @out; public Model[] models; public Motion[] motions; public Rig[] rigs; }
@@ -291,7 +291,7 @@ public static class RetargetBake
         Debug.Log("[RetargetBake] drift done");
     }
 
-    static (GameObject, Animator, Transform[], Transform) BuildModel(Model model)
+    internal static (GameObject, Animator, Transform[], Transform) BuildModel(Model model)
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model.glb);
         if (prefab == null) throw new Exception($"no model at {model.glb}");
