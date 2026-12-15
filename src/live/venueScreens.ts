@@ -318,13 +318,19 @@ export class VenueScreens {
     return p;
   }
 
-  /** A texture a renderer track puts on a screen (renderers.json's, a file under the live folder). */
-  private trackTexture(file: string): THREE.Texture {
-    let t = this.textures.get(`track:${file}`);
+  /**
+   * A texture a renderer track puts on a screen (renderers.json's, a file under the live folder), wrapped like the
+   * slot's own texture (renderers.json doesn't say; a tiled slot keeps tiling).
+   */
+  private trackTexture(file: string, like: THREE.Texture): THREE.Texture {
+    const key = `track:${file}|${like.wrapS}|${like.wrapT}`;
+    let t = this.textures.get(key);
     if (!t) {
       t = this.loader.load(`${this.liveBase}/${file}`, () => this.invalidate());
       t.colorSpace = THREE.NoColorSpace; // flipY as loaded: the screens use Unity's uv, not the venue GLB's flipped one
-      this.textures.set(`track:${file}`, t);
+      t.wrapS = like.wrapS;
+      t.wrapT = like.wrapT;
+      this.textures.set(key, t);
     }
     return t;
   }
@@ -386,7 +392,7 @@ export class VenueScreens {
       if (m.movie.includes(name)) movieUniforms.push(u);
       else {
         const own = u.value;
-        bindings.push({ property: name, kind: "texture", set: (v) => (u.value = typeof v === "string" ? this.trackTexture(v) : own) });
+        bindings.push({ property: name, kind: "texture", set: (v) => (u.value = typeof v === "string" ? this.trackTexture(v, own) : own) });
       }
       return u;
     };

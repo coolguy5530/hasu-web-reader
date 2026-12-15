@@ -411,6 +411,8 @@ export class VenueEffects {
   setActivations(paths: string[], state: (path: string, t: number) => { on: boolean; since: number }) {
     this.activation = state;
     for (const p of this.playing) {
+      // a track on a root object itself can't be matched (the paths don't say which root a system is under); as of
+      // 2026-12-15 none of those (ShadowWall_2512, MirrorBall, FireWorks_2508) holds a system
       p.paths = paths.filter((a) => {
         const below = a.includes("/") ? a.slice(a.indexOf("/") + 1) : null;
         return below !== null && (p.sys.path === below || p.sys.path.startsWith(`${below}/`));
@@ -436,17 +438,14 @@ export class VenueEffects {
         p.off = !on;
         if (p.off) continue;
         if (since !== p.since) {
-          // switched on at `since`: play from there (a long-running looping system from its last whole period)
+          // switched on at `since`: the seek below plays it from there
           p.since = since;
-          const period = Math.max(p.sys.duration, STEP);
-          p.base = Number.isFinite(since)
-            ? p.sys.looping && t - since > p.warm ? Math.max(since, Math.floor((t - p.warm) / period) * period) : since
-            : NaN;
-          p.sim.reset();
-          p.steps = 0;
-          p.caught = false; // else the seek below would put it back on its usual period
+          p.base = NaN;
+          if (p.prewarmed) p.sim.reset(); // a fresh, prewarmed start (the seek below keeps a prewarmed one as it is)
         }
       }
+      // when it started playing: the moment it was last switched on, else the live's start
+      const origin = Number.isFinite(p.since) ? p.since : 0;
       const at = p.base + p.steps * STEP;
       const seek = Number.isNaN(at) || t < at - 1e-6 || (p.caught && t - at > Math.max(p.warm, 1));
       if (seek && p.prewarmed) {
@@ -454,12 +453,13 @@ export class VenueEffects {
         p.base = t;
         p.steps = 0;
       } else if (seek) {
+        // a looping system from its last whole period (a warm-up's worth before t)
         const period = Math.max(p.sys.duration, STEP);
-        p.base = !p.sys.looping ? 0 : Math.max(0, Math.floor((t - p.warm) / period) * period);
+        p.base = !p.sys.looping ? origin : Math.max(origin, origin + Math.floor((t - p.warm - origin) / period) * period);
         p.sim.reset();
         p.steps = 0;
         // a one-shot long over: nothing left to simulate
-        if (!p.sys.looping && t > p.sys.duration + p.warm) p.steps = Math.floor(t / STEP + 1e-6);
+        if (!p.sys.looping && t > origin + p.sys.duration + p.warm) p.steps = Math.floor((t - origin) / STEP + 1e-6);
       }
       const target = Math.floor((t - p.base) / STEP + 1e-6);
       while (p.steps < target && (target - p.steps < 3 || performance.now() < deadline)) {

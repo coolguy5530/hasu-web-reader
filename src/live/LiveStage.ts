@@ -550,6 +550,8 @@ export class LiveStage {
   private venueFx: VenueEffects | null = null;
   /** The timelines' ActivationTracks on venue objects (venueActivations.ts), once the venue and its lighting are in. */
   private venueActs: VenueActivations | null = null;
+  /** The DMX fixtures' scene paths (dmx.json): their parts' activations are dmx.ts's. */
+  private dmxFixturePaths: string[] = [];
   /** The timeline prefabs' own meshes (timelineProps.ts: BGP's neon flowers), once loaded. */
   private timelineProps: TimelineProps | null = null;
   /** renderers.json, kept for the activations (built after batching). */
@@ -2349,6 +2351,7 @@ export class LiveStage {
       fetch(`${this.liveBase}/${path}`)
         .then((r) => (r.ok ? r.json() : null))
         .finally(() => this.invalidate());
+    this.dmxFixturePaths = data.fixtures.map((f) => f.path);
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
     this.invalidate();
@@ -2470,7 +2473,9 @@ export class LiveStage {
    */
   private setupActivations(venue: THREE.Object3D) {
     const tls = this.renderersData?.timelines ?? {};
-    const acts = Object.fromEntries(Object.entries(tls).map(([k, v]) => [k, v.activations]));
+    // the fixtures' own parts (竜胆祭's laser BeamRoots) are switched by DmxEngine.inactiveParts, from dmx.json
+    const fixture = (p: string) => this.dmxFixturePaths.some((f) => p === f || p.startsWith(`${f}/`));
+    const acts = Object.fromEntries(Object.entries(tls).map(([k, v]) => [k, v.activations?.filter((a) => !fixture(a.path))]));
     if (!Object.values(acts).some((a) => a?.length)) return;
     this.venueActs = new VenueActivations(venue, this.index.timelines ?? [], acts);
     const missing = this.venueActs.missing;
@@ -3116,8 +3121,9 @@ export class LiveStage {
     if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
     if (this.venue?.visible) {
       this.venueClock.value = t;
-      this.venueActs?.update(t);
-      if (this.venueSets?.update(t)) {
+      // switched objects change what the DMX pools land on and what the realtime probes see, like the sets
+      const switched = this.venueActs?.update(t) ?? false;
+      if ((this.venueSets?.update(t) ?? false) || switched) {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }

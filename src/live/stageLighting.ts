@@ -65,8 +65,6 @@ export interface ProbeTrack {
   clips: [number, number, number | number[], number, number, number, number][];
 }
 
-export type { ActivationJson };
-
 export interface RenderersJson {
   format: string;
   textures: Record<string, string>;
@@ -1200,6 +1198,19 @@ export class StageLighting {
 
   private byPath = new Map<string, { track: RendererTrack; maxEnd: number[] }[]>();
 
+  /** A timeline's renderer tracks on the object at `path`, in track order. */
+  private tracksOn(timeline: string, path: string): { track: RendererTrack; maxEnd: number[] }[] {
+    const key = `${timeline}|${path}`;
+    let tracks = this.byPath.get(key);
+    if (!tracks) {
+      tracks = (this.data.timelines[timeline]?.tracks ?? [])
+        .filter((tr) => tr.kind === "renderer" && tr.targets?.includes(path))
+        .map((track) => ({ track, maxEnd: maxEnds(track) }));
+      this.byPath.set(key, tracks);
+    }
+    return tracks;
+  }
+
   /**
    * A colour or float property the active segment's renderer tracks set on the object at `path` at video time t
    * (the last track in force, as apply() leaves it), or null where no track sets it. For objects the venue
@@ -1208,16 +1219,8 @@ export class StageLighting {
   rendererValue(path: string, property: string, t: number): number[] | number | null {
     const src = this.source(t);
     if (!src || src.venueOnly) return null;
-    const key = `${src.timeline}|${path}`;
-    let tracks = this.byPath.get(key);
-    if (!tracks) {
-      tracks = (this.data.timelines[src.timeline]?.tracks ?? [])
-        .filter((tr) => tr.kind === "renderer" && tr.targets?.includes(path))
-        .map((track) => ({ track, maxEnd: maxEnds(track) }));
-      this.byPath.set(key, tracks);
-    }
     let out: number[] | number | null = null;
-    for (const { track, maxEnd } of tracks) {
+    for (const { track, maxEnd } of this.tracksOn(src.timeline, path)) {
       const ci = track.colors.indexOf(property), fi = track.floats.indexOf(property);
       if (ci < 0 && fi < 0) continue;
       const act = activeClips(track.clips, maxEnd, src.local);
@@ -1235,10 +1238,10 @@ export class StageLighting {
     const src = this.source(t);
     if (!src || src.venueOnly) return null;
     let out: string | null = null;
-    for (const track of this.data.timelines[src.timeline]?.tracks ?? []) {
-      const xi = track.kind === "renderer" && track.targets?.includes(path) ? track.textures.indexOf(property) : -1;
+    for (const { track, maxEnd } of this.tracksOn(src.timeline, path)) {
+      const xi = track.textures.indexOf(property);
       if (xi < 0) continue;
-      const act = activeClips(track.clips, maxEnds(track), src.local);
+      const act = activeClips(track.clips, maxEnd, src.local);
       const name = act?.a[4][xi];
       if (name) out = this.data.textures[name] ?? out;
     }

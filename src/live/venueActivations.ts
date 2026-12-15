@@ -31,7 +31,8 @@ export class VenueActivations {
 
   /**
    * `venue`: the loaded GLB scene; `segments`: index.json timelines in start order; `activations`: each timeline's
-   * (renderers.json). Run before batchVenue (which leaves hidden renderers out) or with every object shown.
+   * (renderers.json). Built after batchVenue, with every object in its scene state: the batches include the
+   * renderers shown then and follow their visibility afterwards.
    */
   constructor(venue: THREE.Object3D, private segments: Segment[], activations: Record<string, ActivationJson[] | undefined>) {
     for (const [tl, list] of Object.entries(activations)) {
@@ -88,66 +89,67 @@ export class VenueActivations {
     if (!byTl) return state;
     for (let i = 0; i < this.segments.length && this.segments[i].start <= t; i++) {
       const seg = this.segments[i];
-      const list = byTl.get(seg.timeline);
-      if (!list?.length) continue;
-      // the sub-timeline's window (its tracks share it), cut at the next segment, when this timeline stops
-      const [w0, w1] = list[0].window;
-      const winStart = seg.start + w0;
-      const winEnd = Math.min(seg.start + (w1 ?? Infinity), this.segments[i + 1]?.start ?? Infinity);
-      const activeAt = (at: number) => list.some((a) => a.clips.some(([s0, s1]) => seg.start + s0 <= at && at < seg.start + s1));
-      /** the start of the clip that has it on at `at` (back-to-back clips keep it on without a restart) */
-      const onSince = (at: number) => {
-        let s = at;
-        for (let moved = true; moved; ) {
-          moved = false;
-          for (const a of list) {
-            for (const [s0, s1] of a.clips) {
-              if (seg.start + s0 < s && s <= seg.start + s1 + 1e-6) {
-                s = seg.start + s0;
-                moved = true;
+      const tracks = byTl.get(seg.timeline);
+      if (!tracks?.length) continue;
+      const next = this.segments[i + 1]?.start ?? Infinity;
+      // one sub-timeline's tracks at a time (they share its window and post-playback state), in the order they start
+      const groups = new Map<string, ActivationJson[]>();
+      for (const a of tracks) {
+        const k = `${a.window[0]}|${a.window[1]}|${a.post}`;
+        groups.set(k, [...(groups.get(k) ?? []), a]);
+      }
+      for (const list of [...groups.values()].sort((a, b) => a[0].window[0] - b[0].window[0])) {
+        const [w0, w1] = list[0].window;
+        // the sub-timeline's window, cut at the next segment, when this timeline stops
+        const winStart = seg.start + w0;
+        const winEnd = Math.min(seg.start + (w1 ?? Infinity), next);
+        const activeAt = (at: number) => list.some((a) => a.clips.some(([s0, s1]) => seg.start + s0 <= at && at < seg.start + s1));
+        /** the start of the clip that has it on at `at` (back-to-back clips keep it on without a restart) */
+        const onSince = (at: number) => {
+          let s = at;
+          for (let moved = true; moved; ) {
+            moved = false;
+            for (const a of list) {
+              for (const [s0, s1] of a.clips) {
+                if (seg.start + s0 < s && s <= seg.start + s1 + 1e-6) {
+                  s = seg.start + s0;
+                  moved = true;
+                }
               }
             }
           }
-        }
-        return s;
-      };
-      if (t < winStart) return state;
-      if (t < winEnd) {
-        if (!activeAt(t)) return { on: false, since: t };
-        const s = onSince(t);
-        return state.on && s <= winStart + 1e-6 ? state : { on: true, since: s }; // on since before the window: no restart
+          return s;
+        };
+        /** on from `s` on: unchanged if it was already on and stayed on since the window began (no restart) */
+        const onFrom = (s: number) => (state.on && s <= winStart + 1e-6 ? state : { on: true, since: s });
+        if (t < winStart) return state;
+        if (t < winEnd) return activeAt(t) ? onFrom(onSince(t)) : { on: false, since: t };
+        // the timeline stopped: its post-playback state (0 Active, 1 Inactive, 2 Revert, 3 LeaveAsIs)
+        const final = activeAt(winEnd - 1e-4);
+        const left = final ? onFrom(onSince(winEnd - 1e-4)) : { on: false, since: winEnd };
+        const post = list[0].post;
+        if (post === 0) state = final ? left : { on: true, since: winEnd };
+        else if (post === 1) state = { on: false, since: winEnd };
+        else if (post === 3) state = left;
+        else state = !state.on ? state : final ? left : { on: true, since: winEnd }; // Revert: back to its state before
       }
-      // the timeline stopped: its post-playback state (0 Active, 1 Inactive, 2 Revert, 3 LeaveAsIs)
-      const final = activeAt(winEnd - 1e-4);
-      const post = list[0].post;
-      const endedOn = final ? onSince(winEnd - 1e-4) : winEnd;
-      if (post === 0) state = final && state.on ? state : { on: true, since: final ? endedOn : winEnd };
-      else if (post === 1) state = { on: false, since: winEnd };
-      else if (post === 3) state = final ? (state.on && endedOn <= winStart ? state : { on: true, since: endedOn }) : { on: false, since: winEnd };
-      else state = state.on && !final ? { on: true, since: winEnd } : state; // Revert: switched back on as it ends
     }
     return state;
   }
 
-  /** Show or hide the venue objects for live time t. */
-  update(t: number) {
+  /** Show or hide the venue objects for live time t; whether any changed. */
+  update(t: number): boolean {
+    let changed = false;
     for (const [path, list] of this.objects) {
       const on = this.stateAt(path, t).on;
-      for (const e of list) e.o.visible = on && e.on;
+      for (const e of list) {
+        const v = on && e.on;
+        if (e.o.visible !== v) {
+          e.o.visible = v;
+          changed = true;
+        }
+      }
     }
-  }
-
-  /** Every object back to its scene state (the venue hidden, or the timelines unloaded). */
-  reset() {
-    for (const list of this.objects.values()) for (const e of list) e.o.visible = e.on;
-  }
-
-  /**
-   * Run `f` with every switched object in its scene state (batchVenue leaves hidden renderers out of its batches;
-   * the batches then follow the objects' visibility).
-   */
-  withSceneState(f: () => void) {
-    this.reset();
-    f();
+    return changed;
   }
 }

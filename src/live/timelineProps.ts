@@ -111,11 +111,6 @@ export class TimelineProps {
     }
   }
 
-  hide() {
-    for (const p of this.shown) p.obj.visible = false;
-    this.shown = [];
-  }
-
   dispose() {
     this.group.traverse((o) => {
       const mesh = o as THREE.Mesh;
