@@ -159,6 +159,22 @@ function phaseRms(per: number[][], a: number, b: number): string {
 function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePath: string, noSim = false): OraclePhaseStats {
   const { model } = loadGlbRig(findGlb(costumesDir, cid));
   const clothJson: CostumeClothJson = JSON.parse(fs.readFileSync(path.join(clothDir, `${cid}_cloth.json`), "utf8"));
+  // ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity [ORACLE_ABLATE_TARGET=Skirt]: switch those off on one
+  // MagicaCloth cloth, paired with ClothMotionOracleProbe's HASU_ORACLE_ABLATE captures
+  if (process.env.ORACLE_ABLATE && clothJson.system === "magica2") {
+    const ab = new Set(process.env.ORACLE_ABLATE.split(","));
+    const target = "Extension_MagicaCloth_" + (process.env.ORACLE_ABLATE_TARGET ?? "Skirt");
+    for (const cl of clothJson.cloths) {
+      if (cl.path.split("/").pop() !== target) continue;
+      if (ab.has("restore")) cl.angleRestoration.enabled = false;
+      if (ab.has("limit")) cl.angleLimit.enabled = false;
+      if (ab.has("bend")) cl.bending.stiffness = 0;
+      if (ab.has("collide")) cl.collision.mode = 0;
+      if (ab.has("backstop")) cl.motion.useBackstop = false;
+      if (ab.has("gravity")) cl.gravity = 0;
+      if (process.env.ORACLE_GRAVITY_SCALE) cl.gravity *= Number(process.env.ORACLE_GRAVITY_SCALE); // probing only
+    }
+  }
   const oracle = JSON.parse(fs.readFileSync(oraclePath, "utf8"));
   // ORACLE_ROOT=<file {pos, quat}>: place the model in the world like the reader's rootGroup, after the cloth is built
   // as the reader builds it on the unplaced scene (ORACLE_ROOT_FIRST=1: before, bisecting build-pose dependence)
@@ -233,6 +249,9 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   const flutUnity: number[][] = [];
   let prevOurs: number[] | null = null, prevUnity: number[][] | null = null, prevSkF = 0;
   let maxErr = 0, worstBone = "";
+  // ORACLE_SP_DETAIL=1: RMS per SP chain (bone names without their _NN index) and phase
+  const spDetail = process.env.ORACLE_SP_DETAIL === "1";
+  const spSq: [number, number][][] = [];
   const fps: number = oracle.fps ?? 60;
   let prevF = -1;
   // ORACLE_STEP=n replays every nth frame (dt n/60, as at a lower frame rate); ORACLE_JITTER=1 skips 0-5 frames at
@@ -282,6 +301,7 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
       const d = Math.hypot(wp.x - op[0], wp.y - op[1], wp.z - op[2]);
       sp.push(d);
       if (d > maxErr) { maxErr = d; worstBone = `${oracle.spNames[i]} f${fr.f}`; }
+      if (spDetail) (spSq[i] ??= []).push([f, d]);
     }
     spPer[f] = sp;
     const sk: number[] = [];
@@ -323,6 +343,22 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
     Object.entries(phases).map(([k, [a, b]]) => `${k} ${phaseRms(per, a, b)}`).join(" | ") + " cm";
   console.log(`Oracle ${cid}${noSim ? " (no simulation)" : ""}: ${JSON.stringify(cloth.stats)}`);
   console.log(`  SP bones   ${fmt(spPer)}; worst ${(maxErr * 100).toFixed(1)} cm ${worstBone}`);
+  if (spDetail) {
+    const chains = new Map<string, [number, number][]>();
+    (oracle.spNames as string[]).forEach((n, i) => {
+      if (!spSq[i]) return;
+      const key = n.replace(/^.*?_SP_/, "").replace(/_(\d+|End)$/, "");
+      chains.set(key, [...(chains.get(key) ?? []), ...spSq[i]]);
+    });
+    const rms = (a: [number, number][], lo: number, hi: number) => {
+      const v = a.filter(([f]) => f >= lo && f < hi).map(([, d]) => d);
+      return v.length ? (Math.sqrt(v.reduce((x, d) => x + d * d, 0) / v.length) * 100).toFixed(2) : "-";
+    };
+    const rows = [...chains.entries()].map(([k, a]) => [k, rms(a, 0, 1e9), ...Object.values(phases).map(([lo, hi]) => rms(a, lo, hi))]);
+    rows.sort((x, y) => Number(y[1]) - Number(x[1]));
+    console.log(`  per chain (cm): all | ${Object.keys(phases).join(" | ")}`);
+    for (const r of rows) console.log(`    ${String(r[0]).padEnd(22)} ${r.slice(1).join(" | ")}`);
+  }
   if (skirtSm) {
     console.log(skirtCount === unityCount
       ? `  Skirt vrts ${fmt(skPer)}` +
