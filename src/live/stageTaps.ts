@@ -7,7 +7,8 @@
  * drag toggled the controls without turning the view, a 25 px (9.5 dp) one panned; Android's
  * ViewConfiguration.TOUCH_SLOP is 8 dp.
  *
- * Mouse and pen pass straight through. Listens in the capture phase on the canvas's container, so it
+ * Mouse and pen pass straight through; a press of one that never moved TAP_SLOP_PX (a click, not a
+ * drag that came back) is reported to onClick. Listens in the capture phase on the canvas's container, so it
  * runs before OrbitControls' own listeners on the canvas in every browser. A tap's events aren't
  * stopped (the page's "tap elsewhere to close" listeners, like the share menu's, still see them); the
  * controls are switched off for its pointerdown instead, which they ignore while disabled.
@@ -23,6 +24,8 @@ export class StageTaps {
   private handed = new Set<number>();
   /** Set while replaying a pointerdown for the controls, so it isn't filtered again. */
   private replaying = false;
+  /** The mouse or pen press that might still be a click. */
+  private press: { id: number; x0: number; y0: number; t0: number } | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -32,6 +35,8 @@ export class StageTaps {
     /** A tap at client coordinates x, y, lifted at time t (the event's timeStamp: a double tap is timed
      * by when the fingers lifted, not by when a slow frame let the handler run). */
     private onTap: (x: number, y: number, t: number) => void,
+    /** A mouse or pen click on the stage. */
+    private onClick: () => void = () => {},
   ) {
     container.addEventListener("pointerdown", this.down, true);
     container.addEventListener("pointermove", this.move, true);
@@ -47,7 +52,11 @@ export class StageTaps {
   }
 
   private down = (e: PointerEvent) => {
-    if (this.replaying || e.pointerType !== "touch" || e.target !== this.canvas) return;
+    if (this.replaying || e.target !== this.canvas) return;
+    if (e.pointerType !== "touch") {
+      this.press = e.button === 0 ? { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp } : null;
+      return;
+    }
     if (this.pending) {
       // a second finger: the first was the start of a pinch, so both go to the controls
       this.handOver(this.pending.last);
@@ -70,6 +79,8 @@ export class StageTaps {
   };
 
   private move = (e: PointerEvent) => {
+    const m = this.press;
+    if (m && e.pointerId === m.id && Math.hypot(e.clientX - m.x0, e.clientY - m.y0) >= TAP_SLOP_PX) this.press = null;
     const p = this.pending;
     if (!p || e.pointerId !== p.id) return;
     p.last = e;
@@ -77,6 +88,11 @@ export class StageTaps {
   };
 
   private up = (e: PointerEvent) => {
+    const m = this.press;
+    if (m && e.pointerId === m.id) {
+      this.press = null;
+      if (e.type === "pointerup" && e.timeStamp - m.t0 <= TAP_MAX_MS) this.onClick();
+    }
     this.handed.delete(e.pointerId);
     const p = this.pending;
     if (!p || e.pointerId !== p.id) return;
