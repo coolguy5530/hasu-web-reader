@@ -20,7 +20,7 @@ import {
   SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, lastSubMode, loadSubtitles, storedSubMode,
   type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
-import { StageTaps, TAP_MAX_MS, TAP_SLOP_PX } from "./stageTaps";
+import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
 import LiveBrowser, { loadLiveIndex } from "./LiveBrowser";
@@ -541,6 +541,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.clearTimeout(chromeTimerRef.current);
     setChromeShown(false);
   }, []);
+  /** Hide UI: the open menus close (they'd stay over the picture, or swallow the tap meant to bring the UI back). */
+  const hideUi = useCallback(() => {
+    setGearOpen(false);
+    setCamMenuOpen(false);
+    setPhotoMode(true);
+  }, []);
   /** Ends Hide UI with the controls up (they'd otherwise come back faded out on a phone while it plays). */
   const showControls = useCallback(() => {
     setPhotoMode(false);
@@ -550,9 +556,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const photoTapRef = useRef(0);
   /** A finger's tap on the stage (stageTaps.ts), at client x, y, lifted at t; set below, once seekBy exists. */
   const tapRef = useRef<(x: number, y: number, t: number) => void>(() => {});
+  /** A mouse or pen click on the stage (stageTaps.ts); set below. */
+  const clickRef = useRef(() => {});
   /** The last tap: when, which third of the stage (-1 left, 0 middle, 1 right), whether the controls were
-   * hidden before it, and whether it skipped. */
-  const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; skipped: boolean } | null>(null);
+   * hidden before it (or the whole UI, with Hide UI), and whether it skipped. */
+  const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; photo: boolean; skipped: boolean } | null>(null);
   useEffect(() => {
     const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
     document.addEventListener("fullscreenchange", sync);
@@ -864,7 +872,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
     ro.observe(containerRef.current);
-    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t));
+    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t), () => clickRef.current());
     // the user grabbed the view (orbit, pan or zoom; a tap never reaches the controls)
     let turn: { x: number; y: number; angle: number } | null = null;
     const onGrab = () => {
@@ -1215,6 +1223,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // or forward by the skip buttons' 5 s (and puts the controls back the way they were before its first
   // tap), each further tap there adding 5 more. With the UI hidden (Hide UI) a tap brings it back, and a
   // double tap skips without it
+  clickRef.current = () => photoMode && showControls();
   tapRef.current = (x, y, now) => {
     // a tap on the look-around tip only dismisses it (the controls it covered come back as they were)
     if (lookTipTapRef.current) {
@@ -1235,11 +1244,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (side && last && last.side === side && now - last.t < DOUBLE_TAP_MS) {
       lastTapRef.current = { ...last, t: now, skipped: true };
       window.clearTimeout(photoTapRef.current);
-      if (!last.skipped && overlay && !photoMode) (last.wasHidden ? hideChrome : pokeChrome)();
+      // (a busy phone can run the first tap's timer before this tap's handler: hide the UI again)
+      if (last.photo) setPhotoMode(true);
+      else if (!last.skipped && overlay) (last.wasHidden ? hideChrome : pokeChrome)();
       seekBy(side * skipFor(false));
       return;
     }
-    lastTapRef.current = { t: now, side, wasHidden: chromeHidden, skipped: false };
+    lastTapRef.current = { t: now, side, wasHidden: chromeHidden, photo: photoMode, skipped: false };
+    window.clearTimeout(photoTapRef.current);
     if (photoMode) {
       // not straight away on the sides: undoing it for a double tap would lay the page out twice
       if (side) photoTapRef.current = window.setTimeout(showControls, DOUBLE_TAP_MS);
@@ -1425,30 +1437,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [liveId, songAt],
   );
 
-  // Hide UI (photo mode) ends on Esc (or H, in the keyboard handler), a finger's tap on the stage (tapRef) or a
-  // click on it: a press of the mouse that didn't drag the view. Nothing stays on screen to bring it back.
+  // Hide UI (photo mode) ends on Esc or H (the keyboard handler), a tap on the stage (tapRef), a click on it
+  // (clickRef) or on the bars round it: nothing stays on screen to bring it back
   useEffect(() => {
-    const box = containerRef.current;
-    if (!photoMode || !box) return;
-    let down: { x: number; y: number; t: number } | null = null;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && showControls();
-    const onDown = (e: PointerEvent) => {
-      down = e.pointerType !== "touch" && e.button === 0 ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
-    };
-    const onUp = (e: PointerEvent) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_SLOP_PX && e.timeStamp - down.t <= TAP_MAX_MS) showControls();
-      down = null;
-    };
-    window.addEventListener("keydown", onKey);
-    box.addEventListener("pointerdown", onDown, true);
-    box.addEventListener("pointerup", onUp, true);
-    return () => {
-      window.clearTimeout(photoTapRef.current);
-      window.removeEventListener("keydown", onKey);
-      box.removeEventListener("pointerdown", onDown, true);
-      box.removeEventListener("pointerup", onUp, true);
-    };
-  }, [photoMode, showControls]);
+    if (photoMode) return () => window.clearTimeout(photoTapRef.current);
+  }, [photoMode]);
 
   const openPhotoStudio = useCallback((scale: number, ss: number) => {
     clockRef.current?.pause();
@@ -1513,8 +1506,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         setVideoExportOpen(true);
       }
       else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
-      else if (k === "h" && index && !photoStudio) {
-        if (!e.repeat) photoMode ? showControls() : setPhotoMode(true);
+      else if (k === "escape" && photoMode) showControls();
+      // not over a modal (the costume picker is in the panel Hide UI hides)
+      else if (k === "h" && index && !photoStudio && !document.querySelector('[aria-modal="true"]')) {
+        if (!e.repeat) photoMode ? showControls() : hideUi();
       }
       else if (k === "z") {
         if (!e.repeat) startSlow();
@@ -1734,7 +1729,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setPhotoMode(true)}
+            onClick={hideUi}
             disabled={!index}
             className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
             title="Hide UI for a clean view (H)"
@@ -1785,8 +1780,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <div
           ref={stageBoxRef}
           // a finger on the black bars round a letterboxed picture shows or hides the controls like one on it
+          // (and a click on them ends Hide UI like one on the picture)
           onClick={(e) => {
-            if (!overlay || e.target !== e.currentTarget) return;
+            if (e.target !== e.currentTarget) return;
+            if (photoMode) return showControls();
+            if (!overlay) return;
             if (gearOpen || camMenuOpen) return;
             (chromeHidden ? pokeChrome : hideChrome)();
           }}
@@ -1828,7 +1826,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
           </div>
           {/* phones: a spinner in the play button's place instead (the controls in the middle) */}
-          {(!index || buffering || audioWait) && !phone && gatePhase === "done" && (
+          {(!index || buffering || audioWait) && !phone && !cleanView && gatePhase === "done" && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
@@ -1837,7 +1835,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </div>
           )}
           {/* phones: with the status pills, clear of the controls in the middle */}
-          {index && !buffering && !phone && (loadingStageModels.length > 0 || loadingVenue) && (
+          {index && !buffering && !phone && !cleanView && (loadingStageModels.length > 0 || loadingVenue) && (
             <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
               <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
@@ -1931,7 +1929,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {phone && !camMenuOpen && !cleanView && gatePhase === "done" && ((lookTip !== "shown" && lookTip !== "leaving") || buffering) && (
             // phones: back, play / pause and forward in the middle of the picture, as in the YouTube app; while
             // motion loads, a spinner in the play button's place, which stays when the controls fade (playback
-            // goes on while motion loads, and it's the only sign of it on a phone)
+            // goes on while motion loads, and it's the only sign of it on a phone), though not with Hide UI
             <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-8 ${chromeHidden ? "[&>button]:opacity-0" : "[&>*]:pointer-events-auto"} [&>button]:transition-opacity [&>button]:duration-300`}>
               <SkipButton large seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
               {!index || buffering ? (
