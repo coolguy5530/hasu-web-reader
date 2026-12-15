@@ -19,7 +19,7 @@ is the dump's `Assets/` folder. Standard library only (the VM's python3 is enoug
 
 Usage:
   archive_transfer.py plan mega_nodes.json plan.json
-  archive_transfer.py transfer plan.json --bucket gs://hasu-web-reader-assets --stage ~/stage
+  archive_transfer.py transfer plan.json --bucket gs://hasu-archive-assets --stage ~/stage
 """
 from __future__ import annotations
 

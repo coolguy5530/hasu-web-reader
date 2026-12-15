@@ -2,7 +2,7 @@
 
 What's missing from the Fes×LIVE / With×MEETS archive: motion recordings, stream video, thumbnails and pieces of recordings, as of 2026-12-10. It covers all 398 archives in the game's archive list (`get_archive_list`, live types 1 and 2).
 
-Generated from `.inspect-tmp/llll-alfa/chocoie/archive.json` (the archive list as served by `assets.chocoie.com/archive`), `public/data/live_index.json`, the game API's archive details (`data-inspect/mega-metadata/archives/`), a listing of `gs://hasu-web-reader-assets/archive/hls/` and the exported lives' `index.json` `gaps`. Dates are JST.
+Generated from `.inspect-tmp/llll-alfa/chocoie/archive.json` (the archive list as served by `assets.chocoie.com/archive`), `public/data/live_index.json`, the game API's archive details (`data-inspect/mega-metadata/archives/`), a listing of the bucket's `archive/hls/` (then `gs://hasu-web-reader-assets`, now `gs://hasu-archive-assets`) and the exported lives' `index.json` `gaps`. Dates are JST.
 
 ## Summary
 
@@ -301,7 +301,7 @@ Exported lives whose recording on chocoie lacks segments. The viewer shows these
 | --- | --- | --- | --- | --- |
 | 2025-09-24 | With×MEETS | 安養寺姫芽生誕祭 ~17歳編~ | Izumi, Ginko, Kosuzu, Hime, Rurino | `/archive/hls/20250924/index.m3u8` |
 
-**Wrong labels in the browser:** `live_index.json` marks 27 archives `video: false`, but only the 1 above actually lacks a video. The other 26 are in the old project's bucket under the nested `archive/hls/<uuid>/<timestamp>/hls/` layout, which `bucket_videos()` in `scripts/build_live_index.py` doesn't list (it only matches `archive/hls/*/mux-v-*.m3u8`), so the browser shows them as "Not available" instead of "Video only".
+**Wrong labels in the browser:** `live_index.json` marks 27 archives `video: false`, but only the 1 above actually lacks a video. The other 26 are in the bucket under the nested `archive/hls/<uuid>/<timestamp>/hls/` layout, which `bucket_videos()` in `scripts/build_live_index.py` doesn't list (it only matches `archive/hls/*/mux-v-*.m3u8`), so the browser shows them as "Not available" instead of "Video only".
 
 ## No thumbnail (2)
 

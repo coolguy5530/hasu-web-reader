@@ -26,10 +26,11 @@ GCS serves the bytes directly (CORS GET/HEAD from *, gzip Content-Encoding for G
 
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
 (`gs://hasu-web-reader-assets`, `gs://hasu-web-reader-docs`, `https://hasu-asset-signer-278890546984.us-central1.run.app`).
-The served folders, `docs/` and `tools/` were copied to `hasu-archive` with matching object counts and sizes, and agents
-stopped writing to the old buckets that day. `archive/` and `dump/` (about 557 GB) stayed in the old bucket, which is
-otherwise frozen. The old signer stays up so links signed before the move keep working; it can go once its traffic
-is about zero. Don't upload to the old buckets.
+Everything was copied to `hasu-archive` with matching object counts and sizes (the served folders, `docs/` and `tools/`
+on 2026-12-15, `archive/` and `dump/` the same evening), and agents stopped writing to the old buckets that day. The old
+buckets are frozen and nothing in the repo reads them. The old signer stays up so pages cached from before the move keep
+loading; it can go once its traffic is about zero, and the old buckets and service accounts 7 days after that (signed
+URLs stay valid that long). Don't upload to the old buckets.
 
 The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
 audio with `crossOrigin="anonymous"` so offline MP4 export (`src/live/videoExport.ts`) can fetch and decode
@@ -46,26 +47,25 @@ The bucket holds two kinds of things side by side:
   exactly the path under `public/assets/` and the URL path after `/assets/`, so
   `gs://hasu-archive-assets/3d/motions/mot_00_00010.glb` = `public/assets/3d/motions/mot_00_00010.glb`
   = `/assets/3d/motions/mot_00_00010.glb` in the app. Nothing is renamed, hashed or versioned.
-- **Source material and storage**: `tools/` and `docs/` here, `dump/` and `archive/` in the old project's
-  `gs://hasu-web-reader-assets`. The app never loads these and the signer refuses them.
+- **Source material and storage**: `dump/`, `archive/`, `tools/`, `docs/`. The app never loads
+  these and the signer refuses them.
 
-Counts and sizes as of 2026-12-15 (about 36 GB in `hasu-archive-assets`, plus 557 GB of `archive/` and `dump/` left in
-the old project's `hasu-web-reader-assets`):
+Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `archive/hls/`):
 
-| Prefix | Objects | Size | Served? | Bucket |
-| --- | ---: | ---: | --- | --- |
-| `3d/` (costume, ppadv, motions, emotions, animations, metadata) | 4,143 | 5.1 GB | yes | `hasu-archive-assets` |
-| `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes | `hasu-archive-assets` |
-| `sound/effects/` | 172 | < 0.1 GB | yes | `hasu-archive-assets` |
-| `bgm/` | 58 | 0.2 GB | yes | `hasu-archive-assets` |
-| `assets/charaicon/` | 11 | < 0.1 GB | yes | `hasu-archive-assets` |
-| `live/` | 22,690 | 28.5 GB | yes | `hasu-archive-assets` |
-| `pjsk/` | 946 | 0.2 GB | yes | `hasu-archive-assets` |
-| `tools/` | 183 | 0.7 GB | no | `hasu-archive-assets` |
-| `docs/` | 7 | < 0.1 GB | no | `hasu-archive-assets` |
-| `archive/hls/` | 2,417 | 503 GB | no | `hasu-web-reader-assets` (old project) |
-| `archive/alst/` | 24,257 | 17.2 GB | no | `hasu-web-reader-assets` (old project) |
-| `dump/` | 16 | 36.3 GB | no | `hasu-web-reader-assets` (old project) |
+| Prefix | Objects | Size | Served? |
+| --- | ---: | ---: | --- |
+| `3d/` (costume, ppadv, motions, emotions, animations, metadata) | 4,143 | 5.1 GB | yes |
+| `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes |
+| `sound/effects/` | 172 | < 0.1 GB | yes |
+| `bgm/` | 58 | 0.2 GB | yes |
+| `assets/charaicon/` | 11 | < 0.1 GB | yes |
+| `live/` | 22,690 | 28.5 GB | yes |
+| `pjsk/` | 946 | 0.2 GB | yes |
+| `tools/` | 183 | 0.7 GB | no |
+| `docs/` | 7 | < 0.1 GB | no |
+| `archive/hls/` | 2,417 | 503 GB | no |
+| `archive/alst/` | 24,257 | 17.2 GB | no |
+| `dump/` | 16 | 36.3 GB | no |
 
 The served prefixes are `ALLOWED_PREFIXES` in `services/asset-signer/env.yaml`; anything else
 returns 403 from the signer even if the object exists. A new top-level folder the app should load
@@ -219,11 +219,11 @@ new versions, re-downloads), then run `update_asset_versions.py`.
 ### Source material (not served)
 
 ```
-dump/                    the community dumps of the game's asset server (old project's bucket)
+dump/                    the community dumps of the game's asset server
   llll-assets-{ios,android,raw,feslive,news,with_meets,with_station}.7z (+ .sha256)
   story_main_txt.zip     decoded story scripts
   README.md              the dump's own description of the layout
-archive/                 the stream archive, in the game server's layout (old project's bucket)
+archive/                 the stream archive, in the game server's layout
   hls/<streamUuid>/<date>T<time>/hls/…   403 streams: byte-range fMP4 HLS video, best video
                                          and audio rendition only
   alst/<yyyymmddHHMMSS>-<uuid>/          71 live-motion recordings: <id>.m3u8, <id>.md and
@@ -237,14 +237,17 @@ docs/media/              old copy of docs media; the live copy is gs://hasu-arch
 ```
 
 `dump/` is where the raw game data comes from: download a `.7z`, extract it under
-`data-inspect/`, and run the exporters on it. `archive/` is the input for the live exports
+`data-inspect/`, and run the exporters on it. The `.7z` files are Coldline (`story_main_txt.zip` is Standard):
+reading one costs $0.02/GB (the 8 GB android dump: about $0.16), and replacing or deleting one within 90 days of its
+upload bills the rest of those 90 days. Download a dump once into `data-inspect/` and reuse it; upload a new one with
+`--storage-class=COLDLINE`. `archive/` is the input for the live exports
 (`alst/` → `live/<folder>/` motion via `alst_export.py`, `hls/` audio → `audio.m4a`). Before
 overwriting a served file by hand, copy the old one to `tools/backups/` the same way.
 
 ## Access
 
 Everything in the bucket is private. You need a Google account with a role on project
-`hasu-archive` (and on `future-name-201021` for `archive/` and `dump/`):
+`hasu-archive`:
 
 - **Project owners/editors** (the project owner's Google account) can read and
   write every object (legacy bucket/object owner bindings).
@@ -252,8 +255,6 @@ Everything in the bucket is private. You need a Google account with a role on pr
 - `hasu-asset-signer@hasu-archive.iam.gserviceaccount.com`: `roles/storage.objectViewer`
   on the bucket (read only), `roles/iam.serviceAccountTokenCreator` on itself (to sign), and
   secret accessor on `hasu-dev-access-key`.
-- In the old bucket, `hasu-archive-mover@future-name-201021…` still has `roles/storage.objectAdmin`. It's left over
-  from the archive copy (no keys, no activity; the VM that used it is gone), so the binding can be removed.
 
 Setup on a new machine:
 
@@ -285,7 +286,7 @@ only useful for a public mirror now).
 
 ```sh
 gcloud storage cp -r gs://hasu-archive-assets/live/fes-20251031 public/assets/live/
-gcloud storage cp gs://hasu-web-reader-assets/dump/llll-assets-ios.7z data-inspect/   # dump/ is in the old bucket
+gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/
 ```
 
 GLB/JSON objects are stored with `Content-Encoding: gzip`; `gcloud storage cp` decompresses them
@@ -484,7 +485,7 @@ rebuilt scenario JSON in `public/data/` always needs a deploy.
   create or delete GCP projects without asking the user: the account is near its project quota, and a deleted project
   keeps counting against it for 30 days.
 - Never fetch from or point at hamproductions' `llll-card` bucket. Missing assets get exported
-  from the raw game data (`dump/` in the old project's bucket, extracted under `data-inspect/`) and uploaded.
+  from the raw game data (`dump/` in this bucket, extracted under `data-inspect/`) and uploaded.
 - Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
@@ -504,8 +505,8 @@ folders don't need an edit.
 Refresh the counts and sizes in the organization table with:
 
 ```sh
-B=gs://hasu-archive-assets   # archive/ and dump/: B=gs://hasu-web-reader-assets
-for p in 3d story sound bgm assets live pjsk tools docs; do (
+B=gs://hasu-archive-assets
+for p in 3d story sound bgm assets live pjsk archive/hls archive/alst dump tools docs; do (
   n=$(gcloud storage ls -r "$B/$p/**" | grep -vc '/$')
   s=$(gcloud storage du -s "$B/$p" | awk '{printf "%.1f GB", $1/1e9}')
   echo "$p  $n objects  $s" ) & done; wait

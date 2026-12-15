@@ -73,13 +73,15 @@ Tests: `node services/admin/server.test.mjs`.
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
 is replaced, policies are patched. The share metric and alerts went with the share API (removed
-2026-12-14); they were never set up in `hasu-archive` and still exist in the old project.
+2026-12-14); they were never set up in `hasu-archive` and were deleted from the old project on 2026-12-15.
 
 ## Not covered yet
 
-- **Spend.** Billing data isn't exported, so neither the site nor the dashboard shows cost. The only
-  budget alert (120/150/200% of last month) is scoped to the old project; `hasu-archive` has no budget yet
-  (2026-12-15), and a "last month" budget needs a month of history first. Turning on billing export to
-  BigQuery would let the site chart spend, from that day on.
+- **Spend.** Billing data isn't exported, so neither the site nor the dashboard shows cost. The only cost
+  signal is the budget "hasu-archive: $50/month" (since 2026-12-15, scoped to this project; the user picked the
+  amount, about 25% above the ~$40/month pace of December 2026, measured in the old project with `archive/` and
+  `dump/` already stored): emails at 50%, 90% and 100%, and when the month's forecast passes
+  100%. It alerts only; nothing stops spending. Turning on billing export to BigQuery would let the site chart
+  spend, from that day on.
 - The old project's signer, which keeps redirecting links signed before the move, is only watched
   by the old project's own dashboard and alert.
