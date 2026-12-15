@@ -55,9 +55,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
 - **Show lighting.** Each concert's record lists its timelines (`timeline_ids` / gam0454's
   `archive_fes_live_timelines`: one per song, MC and other segment, e.g. BGP 21 for 7 songs). The
   final catalog kept them only for the last three concerts, so only 竜胆祭 (14/14), The Buds (13/13)
-  and BGP (21/21) have `renderers.json` / `dmx.json` (`export_live_lighting.py` / `export_live_dmx.py`);
-  every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Unlit, the
-  hall's stage floor (`RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set) draws black.
+  and BGP (21/21) have all their timelines (`export_live_lighting.py` / `export_live_dmx.py`); every earlier 3D
+  concert has 0 of them. Stand-ins (below) give 撫子祭, AUTUMN LINKED CARNIVAL 第2部 and 103期3月度
+  `renderers.json` / `dmx.json` too (6 concerts as of 2026-12-15); the other 14 play with the venue unlit per song.
+  Unlit, the hall's stage floor (26/35–39: `RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set)
+  draws black; other venues' floors use their materials' own values (stage 18's is white, below).
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
@@ -72,10 +74,12 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   --fallback 3d_timeline_0031049381`: of the three hall versions only The Buds' (38) gives the warm house
   lights on the wood the archive shows (37's and 39's light it blue), though 29% of its cue entries land on
   fixtures stage 26 lacks (37 first: 14%). The archive picked between stand-ins here; the values are still the
-  dump's. Concerts with no lighting at all (the 音楽堂 stages 01/18/19/22/25, 金沢城公園 21, 図書館 23, 卯辰山
-  04) draw their venue with the materials' own values: stage 18's floor (`RS_LightBake_Ref`, `_BaseColor` white,
-  no texture) comes out white where the archive shows it dark under the songs' lights. The viewer says so under
-  the 3D stage switch (`LiveStage.lightingMissing`).
+  dump's (an approved exception, CLAUDE.md). The 14 concerts without lighting files (on 音楽堂 stages 18, 19, 22,
+  25; 金沢城公園 21; 図書館 23; 卯辰山 04; 金沢駅東 02; the ドーム 30; the hall stages 26 (第1部, 蓮華祭) and 33; the
+  beach 36) draw their venue with the materials' own values: stage 18's floor (`RS_LightBake_Ref`, `_BaseColor`
+  white, no texture) comes out white where the archive shows it dark under the songs' lights. The viewer says so
+  under the 3D stage switch ("Song lighting for this live isn't in the game data": `LiveStage.lightingMissing`,
+  set when a live lists timelines and its renderers.json is a 404, so not for With×MEETS rooms).
   A Day in Summer Light (beach, 36) has no stand-in. Segments still without data use `--fallback
   3d_timeline_0031049371` (both exporters): the hall's pre-show house lights, venue only (the members keep
   their default lighting), named as `fallback` in renderers.json / dmx.json; the stage floor's look comes

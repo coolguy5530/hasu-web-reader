@@ -2393,7 +2393,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             />
           )}
           {index?.stage && !audioOnly && showStage && unlit && (
-            <p className="text-xs text-slate-400">This live's stage lighting isn't in the game data, so the venue is unlit.</p>
+            <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
           )}
           <LabeledSelect
             label="Quality"
