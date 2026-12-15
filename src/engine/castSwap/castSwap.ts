@@ -280,9 +280,9 @@ export async function attachCastSwap(opts: {
   prepare?: (model: THREE.Object3D) => Promise<void>;
   /**
    * The source's root stays put and its hips carry where she stands (the live viewer: her stage position), with
-   * `rootGroup` in the source root's frame. The stand-in's hips then follow hers 1:1 across the floor and keep their
-   * own height above it (rest hip heights). Otherwise the whole hips offset is scaled by the bodies' ratio, right
-   * when `rootGroup` carries the placement (the story reader).
+   * `rootGroup` in the source root's frame. The stand-in's hips then keep their own height above the source's rest
+   * point (rest hip heights). Otherwise their height is the source's scaled by the bodies' ratio, right when
+   * `rootGroup` carries the placement (the story reader). Across the floor they follow the source's 1:1 either way.
    */
   posedInWorld?: boolean;
 }): Promise<CastSwap | null> {
@@ -356,12 +356,13 @@ export async function attachCastSwap(opts: {
     update(dt) {
       retarget.update();
       swap.bodyPose?.(model);
-      if (opts.posedInWorld) {
-        // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
-        // source hips' offset from their rest point, so they land on the source's and k × the rest height up
-        const k = model.scale.x / retarget.hipRatio;
-        model.position.copy(retarget.sourceHips).setY(retarget.sourceHips.y - retarget.sourceRestHipY).multiplyScalar(1 - k);
-      }
+      // The retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the source
+      // hips' offset across the floor so they land on the source's. Story motions can stand the character well off her
+      // root (105-ep4-part3 lines 2–3: 0.79 m); scaled, the stand-in stood 13 cm off, feet and hands (Kosuzu's
+      // shoulders) missed. Vertically, see posedInWorld.
+      const k = model.scale.x / retarget.hipRatio;
+      const hips = retarget.sourceHips;
+      model.position.set(hips.x, opts.posedInWorld ? hips.y - retarget.sourceRestHipY : 0, hips.z).multiplyScalar(1 - k);
       sekaiRig();
       face?.();
       springs?.update(dt);
