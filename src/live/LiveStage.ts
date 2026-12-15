@@ -2362,7 +2362,7 @@ export class LiveStage {
     this.renderersData = data;
     const paths = this.venuePaths;
     this.lighting = new StageLighting(
-      data, this.index.timelines, (p) => paths.get(p) ?? this.timelineProps?.materialsAt(p) ?? [], this.liveBase,
+      data, this.index.timelines, (p, tl) => paths.get(p) ?? this.timelineProps?.materialsAt(p, tl) ?? [], this.liveBase,
       (track, values) => this.applyAvatarTrack(track, values),
       () => this.invalidate(),
     );
@@ -2449,7 +2449,8 @@ export class LiveStage {
     const glb = await this.loader.loadAsync(`${this.liveBase}/timeline-props.glb`).catch(() => null);
     if (!glb || this.disposed) return;
     await this.prepareVenue(glb, true);
-    const props = new TimelineProps(json, glb, this.index.timelines);
+    // a venue object is on while renderers.json's activations have it on, from its inactive scene state
+    const props = new TimelineProps(json, glb, this.index.timelines, (p, t) => this.venueActs?.stateAt(p, t, false).on ?? false);
     if (this.disposed) return props.dispose();
     this.scene.add(props.group);
     this.timelineProps = props;

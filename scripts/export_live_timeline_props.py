@@ -23,12 +23,12 @@ ones and ones animated by anything but their localPosition are reported and left
 
 It also exports the venue objects the scene stores inactive (so the venue export leaves them out) that a timeline's
 ActivationTrack switches on, bound by name (the track name is the scene path): the hall's screen frame
-`Sc_bg026_Hall_2/monita` (3 renderers, RS_LightBake_Add, which the screen renderer tracks colour). BGP's three
-segments with the flowers show it, and an AnimationTrack bound by name puts its localPosition y at -14 m (under the
-stage) until the Overture raises it to 0 between 104.8 s and 114.8 s, as the flowers come down. Such an object
-shows inside its ActivationTrack clips; when the timeline stops its post-playback state applies (Revert in all of
-them, back to inactive; Active or LeaveAsIs ending on would keep it on and is reported, the viewer only shows it
-through its segment).
+`Sc_bg026_Hall_2/monita` (2 renderers drawn, Screen_Base and Screen, RS_LightBake_Add, which the screen renderer
+tracks colour; Screen_Movie is stored inactive too and no track turns it on). BGP's three segments with the flowers
+show it, and an AnimationTrack bound by name puts its localPosition y at -14 m (under the stage) until the Overture
+raises it to 0 between 104.8 s and 114.8 s, as the flowers come down. When such an object is active, the viewer
+works out from renderers.json's activations (venueActivations.ts, from an inactive start), so the state carries
+across segments as in the game; the entries here give its place per timeline.
 
 Writes, under <live dir>:
   timeline-props.glb   the meshes and their materials (export_live_stage.py's StageExporter: the venue's
@@ -39,7 +39,8 @@ Writes, under <live dir>:
                           the parent), "rest" (local matrix; both glTF space, column-major),
                           "curve": {"times": segment seconds, "position": [[x, y, z]] localPosition, glTF space}?,
                           "venue": true (a venue object: "path" is its scene path, its node a group whose children
-                          are its renderers, named by their scene paths)?}]}}
+                          are its renderers, named by their scene paths; no "windows": renderers.json's activations
+                          say when it's on)?}]}}
 (both removed when no timeline has any). No stand-in timelines (export_live_lighting.py --stand-in-stages): a stand-in's
 props are its own stage's (BGP's Overture standing in for 撫子祭's would draw stage 39's flowers over 撫子祭's banners,
 which the broadcast doesn't show at 756-764 s).
@@ -149,9 +150,17 @@ def shader_of(mat_obj) -> str:
 class Venue:
     """The live's stage scene: its GameObject tree by full scene path, and its MeshFilters."""
 
-    def __init__(self, index, stage: str):
+    @staticmethod
+    def load(index, stage: str | None) -> Venue | None:
+        container = f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{stage}.unity"
+        if not stage or container not in index.by_container:
+            print(f"  venue {stage}: not in the bundle index, its inactive objects left out")
+            return None
+        return Venue(index, container)
+
+    def __init__(self, index, container: str):
         from export_live_costume import load_closure
-        self.env, _, _, _ = load_closure(index, f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{stage}.unity")
+        self.env, _, _, _ = load_closure(index, container)
         self.pf = Prefab(self.env)
         self.filters = {o.read_typetree()["m_GameObject"]["m_PathID"]: o for o in self.env.objects if o.type.name == "MeshFilter"}
         self.by_path = {self.full(tp): tp for tp in self.pf.tr if self.pf.gid(tp) in self.pf.tt}
@@ -175,27 +184,6 @@ class Venue:
         return out
 
 
-def venue_windows(acts: list[dict], path: str) -> list | None:
-    """Segment-time windows in which the venue object at `path` is active, from its ActivationTracks: inside their
-    clips while the sub-timeline plays; after it, post-playback Active or LeaveAsIs keep it on (to the segment's end,
-    null), Inactive and Revert (it was inactive) leave it off."""
-    spans = []
-    for a in acts:
-        spans += [list(c) for c in a["clips"]]
-        end = a["window"][1]
-        ends_on = any(c[1] >= (end if end is not None else math.inf) - 1e-4 for c in a["clips"])
-        if a["post"] == 0 or (a["post"] == 3 and ends_on):
-            print(f"    {path}: stays active after its timeline (post-playback {a['post']}), shown to the segment's end")
-            spans.append([end if end is not None else 0.0, math.inf])
-    windows = []
-    for s, e in sorted(spans):
-        if windows and s <= windows[-1][1] + 1e-6:
-            windows[-1][1] = max(windows[-1][1], e)
-        else:
-            windows.append([s, e])
-    return [[r6(s), None if math.isinf(e) else r6(e)] for s, e in windows]
-
-
 def export_venue_objects(env, rd: TimelineReader, venue: Venue, anims: dict, unplayed: dict, exporter: StageExporter,
                          nodes: list, seen: dict) -> list:
     """The venue objects stored inactive that this timeline's name-bound ActivationTracks switch on."""
@@ -210,19 +198,21 @@ def export_venue_objects(env, rd: TimelineReader, venue: Venue, anims: dict, unp
     pf = venue.pf
     for path, list_ in acts.items():
         top = venue.by_path.get(path)
-        if top is None or venue.active(top):
-            continue  # not in the scene, or the venue export has it (venueActivations.ts switches it)
-        if not all(venue.active(t) for t in pf.chain(top)[1:]):
-            print(f"    {path}: under an inactive object no track switches on, left out")
+        if top is None:
             continue
-        windows = venue_windows(list_, path)
-        if not windows:
+        above = [venue.full(t) for t in pf.chain(top)[1:] if not venue.active(t)]
+        if above:
+            print(f"    {path}: under {above[-1]}, stored inactive, which the viewer doesn't switch on; left out")
             continue
+        if venue.active(top):
+            continue  # the venue export has it (venueActivations.ts switches it)
+        if not any(a["clips"] or a["post"] == 0 for a in list_):
+            continue  # this timeline keeps it off
         if path in unplayed:
             print(f"    {path}: {unplayed[path]}, left out")
             continue
         rends = venue.renderers(top)
-        entry = {"path": path, "venue": True, "windows": windows,
+        entry = {"path": path, "venue": True,
                  "parent": gltf_matrix(pf.world(pf.parent(top)) if pf.parent(top) in pf.tr else np.eye(4)),
                  "rest": gltf_matrix(pf.local(top))}
         if path in anims:
@@ -258,13 +248,15 @@ def export_venue_objects(env, rd: TimelineReader, venue: Venue, anims: dict, unp
     return out
 
 
-def export_timeline(env, exporter: StageExporter, nodes: list, seen: dict, venue: Venue | None) -> list:
+def export_timeline(env, exporter: StageExporter, nodes: list, seen: dict, venue) -> list:
+    """`venue`: () -> the live's Venue (loaded on first use) or None."""
     rd = TimelineReader(env)
     pf = Prefab(env)
     filters = {o.read_typetree()["m_GameObject"]["m_PathID"]: o for o in env.objects if o.type.name == "MeshFilter"}
     acts = activation_windows(rd, env)
     anims, unplayed = position_tracks(rd, env)
-    out = export_venue_objects(env, rd, venue, anims, unplayed, exporter, nodes, seen) if venue else []
+    v = venue()
+    out = export_venue_objects(env, rd, v, anims, unplayed, exporter, nodes, seen) if v else []
     for go_pid in pf.go:
         mr = pf.components(go_pid).get("MeshRenderer")
         if mr is None or go_pid not in filters:
@@ -333,7 +325,13 @@ def main():
     nodes = [G.Node(name="timeline-props", children=[])]
     seen: dict = {}
     out: dict = {"format": "live-timeline-props/1", "timelines": {}}
-    venue = Venue(index, live["stage"]) if live.get("stage") else None
+    loaded: list = []
+
+    def venue():
+        if not loaded:
+            loaded.append(Venue.load(index, live.get("stage")))
+        return loaded[0]
+
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
         if tl not in index.by_container:
             print(f"  {tl}: not in the bundle index, skipped")

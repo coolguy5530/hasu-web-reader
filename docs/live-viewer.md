@@ -651,7 +651,9 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   The same file carries the venue objects the scene stores inactive that a name-bound ActivationTrack switches on
   (`"venue": true`, a group of the object's renderers by scene path; 2026-12-15): the hall's screen frame
   `Sc_bg026_Hall_2/monita` (2 renderers drawn, `Screen_Base` and `Screen`, RS_LightBake_Add with the truss material;
-  `Screen_Movie` is inactive too and no track turns it on). BGP's three segments keep it on; a name-bound
+  `Screen_Movie` is inactive too and no track turns it on). It's shown while renderers.json's activations have it on
+  (venueActivations.ts from its inactive scene state, so the state carries across segments; StageLighting finds props'
+  materials per timeline, and skips a fallback timeline's tracks on prefab objects). BGP's three segments keep it on; a name-bound
   AnimationTrack holds its localPosition y at -14 m (under the stage; the scene stores -13) until the Overture raises it
   to 0 between 104.8 s and 114.8 s, as the flowers come down and the Overture screen goes (BGP 712/715 s match the
   archive: the frame rising above the organ). Its renderer tracks ("Screen": `_BaseColor`, `_A_Lightmap_A` and their
