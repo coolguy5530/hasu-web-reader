@@ -536,6 +536,18 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   2420 s; the switch itself is behind the "まもなく開演" card). `Animation_gimmick` (the show set's lifts,
   gondolas and roof) occupies the After pieces' places and goes with the show set: the video's AFTER floor
   is plain, but whether the game hid or lowered it isn't in the data.
+- **Venue screens (not ported, 2026-12-14).** The big LED screens get their pictures from the show timelines:
+  `Inspix.Timeline.VideoPlayableTrack` (a `VideoClip` played on a `VideoPlayer` bound by name, kept within 0.2 s
+  of timeline time by `VideoPlayableMixerBehaviour`) and `RenderTextureTrack` / `RenderTextureClip` (a camera's
+  render put on `targetObjects`' materials: a live camera feed). The scenes themselves carry only placeholders:
+  stage 30's `VideoPlayer` has no clip or URL and writes to `__2501rendertexture_screen`, which none of its
+  709 materials samples, and the screen meshes show `Main_display_test_02_2` / `TX_LoveLive!_logo_test` (what
+  the viewer draws). 竜胆祭, The Buds and BGP have their per-song `*screen*.playable` sub-timelines and clips
+  (28 playables, e.g. `__rc2510_ampere_lyric.mp4`, 27 to 48 MB each), and stages 26 and 35 reference overture
+  clips from the scene (`__rc2503_overture.mp4`, `__rc2506_gardenparty.mp4`); porting means exporting the clip
+  windows and screen wiring, transcoding the clips and driving a `THREE.VideoTexture`. Stage 30 (2501) has no
+  screen playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only),
+  and masterdata `livemovies` has only seven `RC2410_*` rows, none of them in a bundle.
 - **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).
