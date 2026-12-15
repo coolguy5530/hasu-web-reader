@@ -16,6 +16,7 @@ Writes, under <live dir>:
                   "textures": {name: {"file": "screens/<name>.png", "wrap": [u, v] (0 repeat, 1 clamp, 2 mirror)}},
                   "timelines": {timeline: {
                      "videos": [{"clip", "start", "end", "clipIn"}]      seconds from the segment start
+                     "source": "broadcast" (BROADCAST: timed from the archive video, the timeline lost)
                      "screens": [{"path" (under the prefab), "windows": [[start, end]], "matrix" (world, column-major,
                                   Unity space), "mesh": {"position", "uv", "index": [[...] per submesh]},
                                   "materials": [{"name", "shader", "floats", "colors", "movie": [texture slots that
@@ -195,6 +196,43 @@ def write_clip(clip_obj, dest: Path) -> dict:
     return {"duration": r6(vt.get("m_FrameCount", 0) / fps), "width": vt.get("Width"), "height": vt.get("Height")}
 
 
+# Lives whose timelines no dump has, but whose broadcast shows the venue scene's own clip on the hall's movie screen
+# (an exception to "behaviour comes from the dump", approved by the user 2026-12-15). Stages 26 and 35 keep a default
+# clip on their VideoPlayer (RC2503_Overture, RC2506_Gardenparty; playOnAwake off, as on 37-39, where the timelines
+# play them), and the screen they're shown on is the hall's monita/Screen_Base/Screen, inactive in the scene and flown
+# up at y 15-21 m; BGP's Overture timeline carries the same 10.9 x 6.1 m screen lowered (Root/UniqueRoot/Movie/
+# Screen_Center, Sc_bg026_MovieScreen2603, RS_YaezakiDisplay), the only lowered one in the dump, so that's used.
+# Timing from the archive video (2026-12-15), the clip starting with the segment both times (within the archive's
+# ~0.3 s picture lead): 蓮華祭's Overture (604.69 s) shows RC2503_Overture until it has faded to black (118.2 s; the
+# screen is gone at 730 s), 撫子祭's MC3 3d_timeline_0031036356 (3525.68 s) the Bloom Garden Party announcement,
+# holding its last frame until the segment ends (3778.57 s).
+BROADCAST = {
+    "fes-20250330": {"stage": "3d_stage_26", "timeline": "3d_timeline_0041019261", "screen_until": 118.2},
+    "fes-20250629": {"stage": "3d_stage_35", "timeline": "3d_timeline_0031036356", "screen_until": None},
+}
+BROADCAST_SCREEN = ("3d_timeline_0031098391", "Root/UniqueRoot/Movie/Screen_Center")
+
+
+def broadcast_timeline(index, spec: dict, live: dict, textures: dict, clips: dict) -> dict:
+    """A segment for BROADCAST: the stage scene's default clip from the segment's start on the hall's movie screen."""
+    from export_live_costume import load_closure
+    segs = live["timelines"]
+    i = next(k for k, t in enumerate(segs) if t["timeline"] == spec["timeline"])
+    length = (segs[i + 1]["start"] if i + 1 < len(segs) else live["duration"]) - segs[i]["start"]
+    env, scene, _, _ = load_closure(index, f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{spec['stage']}.unity")
+    by_pid = {o.path_id: o for o in env.objects}
+    player = next(o for o in scene if o.type.name == "VideoPlayer")
+    clip = by_pid[player.read_typetree()["m_VideoClip"]["m_PathID"]]
+    name = clip.read().m_Name
+    clips.setdefault(name, clip)
+    tl_env, _ = index.load_closure(BROADCAST_SCREEN[0])
+    data = export_timeline(tl_env, textures, {})
+    screen = next(sc for sc in data["screens"] if sc["path"] == BROADCAST_SCREEN[1])
+    screen = {**screen, "windows": [[0.0, spec["screen_until"]]]}
+    return {"videos": [{"clip": name, "start": 0.0, "end": r6(length), "clipIn": 0.0}], "screens": [screen],
+            "source": "broadcast"}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("live_dir", type=Path, help="live folder with index.json (screens.json is written here)")
@@ -223,6 +261,10 @@ def main():
         out["timelines"][tl] = data
         print(f"  {tl}: {', '.join(v['clip'] for v in data['videos'])} on "
               f"{', '.join(s['path'] for s in data['screens']) or 'no screen'}")
+    if a.live_dir.name in BROADCAST:
+        spec = BROADCAST[a.live_dir.name]
+        out["timelines"][spec["timeline"]] = broadcast_timeline(index, spec, live, textures, clip_objs)
+        print(f"  {spec['timeline']}: {spec['stage']}'s own clip, timed from the broadcast (BROADCAST)")
     for name, clip in sorted(clip_objs.items()):
         out["clips"][name] = {"file": f"screen/{name}.mp4", **write_clip(clip, clips_dir / f"{name}.mp4")}
     tex_dir = a.live_dir / "screens"

@@ -42,6 +42,7 @@ import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
 import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
+import { VenueActivations } from "./venueActivations";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
@@ -546,6 +547,10 @@ export class LiveStage {
   playback = { playing: false, rate: 1 };
   /** The venue scene's own particles (live/stage-fx/<stage>.json: motes, clouds, snow), once loaded. */
   private venueFx: VenueEffects | null = null;
+  /** The timelines' ActivationTracks on venue objects (venueActivations.ts), once the venue and its lighting are in. */
+  private venueActs: VenueActivations | null = null;
+  /** renderers.json, kept for the activations (built after batching). */
+  private renderersData: RenderersJson | null = null;
   /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
   private crowdModel: Audience | null = null;
   private crowdTracks: AudienceTimeline | null = null;
@@ -2004,6 +2009,7 @@ export class LiveStage {
             // every set goes into the batches (they leave hidden renderers out), which then follow the switch
             if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(gltf.scene));
             else this.batchVenue(gltf.scene);
+            this.setupActivations(gltf.scene);
             await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
             this.venueLit = true;
             this.invalidate();
@@ -2291,6 +2297,7 @@ export class LiveStage {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!data || this.disposed) return;
+    this.renderersData = data;
     const paths = this.venuePaths;
     this.lighting = new StageLighting(
       data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase,
@@ -2428,7 +2435,28 @@ export class LiveStage {
     if (!data || this.disposed) return;
     this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
     this.scene.add(this.venueFx.group);
+    this.wireActivations();
     this.invalidate();
+  }
+
+  /**
+   * The venue objects the timelines switch (renderers.json activations; venueActivations.ts). Built after batchVenue,
+   * whose batches leave hidden renderers out and then follow their visibility.
+   */
+  private setupActivations(venue: THREE.Object3D) {
+    const tls = this.renderersData?.timelines ?? {};
+    const acts = Object.fromEntries(Object.entries(tls).map(([k, v]) => [k, v.activations]));
+    if (!Object.values(acts).some((a) => a?.length)) return;
+    this.venueActs = new VenueActivations(venue, this.index.timelines ?? [], acts);
+    const missing = this.venueActs.missing;
+    if (missing.length) console.info(`[live] activations on objects the venue export doesn't have: ${missing.join(", ")}`);
+    this.wireActivations();
+  }
+
+  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  private wireActivations() {
+    const acts = this.venueActs;
+    if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t) => acts.stateAt(p, t));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
@@ -3062,6 +3090,7 @@ export class LiveStage {
     this.avatarWriter.reset();
     if (this.venue?.visible) {
       this.venueClock.value = t;
+      this.venueActs?.update(t);
       if (this.venueSets?.update(t)) {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
@@ -3089,7 +3118,13 @@ export class LiveStage {
     }
     if (this.screens) {
       // offline export steps frame by frame (stepDt): the video seeks, it doesn't play
-      if (this.effectsShown) this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate);
+      if (this.effectsShown) {
+        const lighting = this.lighting;
+        this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate, lighting ? {
+          value: (path, prop) => lighting.rendererValue(path, prop, t),
+          texture: (path, prop) => lighting.rendererTexture(path, prop, t),
+        } : undefined);
+      }
       else this.screens.hide();
     }
     if (this.effects) {

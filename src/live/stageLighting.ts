@@ -33,6 +33,7 @@
  * (CharacterLighting) mix the same way, and their values go to the members' toon materials
  * (memberToon.ts), vectors included (_MainLightOffset, set with Material.SetVector).
  */
+import type { ActivationJson } from "./venueActivations";
 import * as THREE from "three";
 import { resolveSegments, type Segment } from "./segments";
 
@@ -64,10 +65,12 @@ export interface ProbeTrack {
   clips: [number, number, number | number[], number, number, number, number][];
 }
 
+export type { ActivationJson };
+
 export interface RenderersJson {
   format: string;
   textures: Record<string, string>;
-  timelines: Record<string, { tracks: RendererTrack[]; probes?: ProbeTrack[]; standIn?: string }>;
+  timelines: Record<string, { tracks: RendererTrack[]; probes?: ProbeTrack[]; activations?: ActivationJson[]; standIn?: string }>;
   /** The timeline whose venue lighting segments without their own use (export_live_lighting.py --fallback). */
   fallback?: string;
 }
@@ -1220,6 +1223,24 @@ export class StageLighting {
       const act = activeClips(track.clips, maxEnd, src.local);
       if (!act) continue;
       out = (ci >= 0 ? mixVector(act.a[2][ci], act.c?.[2][ci], act.w) : mixFloat(act.a[3][fi], act.c?.[3][fi], act.w)) ?? out;
+    }
+    return out;
+  }
+
+  /**
+   * The file (under the live folder) of the texture the active segment's renderer tracks put in `property` on the
+   * object at `path` at video time t, or null where none does (venueScreens.ts' stop-movie image).
+   */
+  rendererTexture(path: string, property: string, t: number): string | null {
+    const src = this.source(t);
+    if (!src || src.venueOnly) return null;
+    let out: string | null = null;
+    for (const track of this.data.timelines[src.timeline]?.tracks ?? []) {
+      const xi = track.kind === "renderer" && track.targets?.includes(path) ? track.textures.indexOf(property) : -1;
+      if (xi < 0) continue;
+      const act = activeClips(track.clips, maxEnds(track), src.local);
+      const name = act?.a[4][xi];
+      if (name) out = this.data.textures[name] ?? out;
     }
     return out;
   }
