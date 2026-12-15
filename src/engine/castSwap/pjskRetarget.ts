@@ -142,8 +142,10 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     if (n.name.startsWith(prefix)) sourceByName.set(n.name.slice(prefix.length), n);
   });
   const targetByName = new Map<string, THREE.Object3D>();
+  // bones first, then plain nodes: Kanade's fingertips (`*_03`) are unskinned leaves, and without them her middle
+  // finger joints got no rest alignment (segments 7-25° off the Hasu fingers', thumbs 45°)
   target.traverse((n) => {
-    if ((n as THREE.Bone).isBone || n.children.length) targetByName.set(n.name, n);
+    if ((n as THREE.Bone).isBone || !targetByName.has(n.name)) targetByName.set(n.name, n);
   });
   const toSource = Object.fromEntries(Object.entries(BONE_MAP).map(([h, p]) => [p, h]));
 

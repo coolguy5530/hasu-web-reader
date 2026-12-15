@@ -151,6 +151,9 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   LeftFoot, and costume socket paths ending at a hand or the head). Before, they stayed on the hidden Hasu hand: in
   103 Episode 8 Part 3 line 4 Tsuzuri's phone floated on Nene's forehead. The prop keeps the Hasu size and grip, so
   on a much smaller or larger hand it can look off.
+- Retarget targets are found by name among bones first, then any node: Kanade's fingertips (`*_03`) are unskinned
+  leaves, and until 2026-12-15 skipping them left her middle finger joints without rest alignment (segments 7–25°
+  off the Hasu fingers', thumbs 45°; now 0°). She was the only model with unmapped bones in the 2026-12-15 audit.
 
 ## Known gaps
 
