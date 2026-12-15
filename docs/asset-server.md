@@ -123,8 +123,9 @@ live/
       screens.json + screens/ (the video the timelines play on the venue's screens: clip windows, the screen
       meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330,
       and broadcast-timed fes-20250330, fes-20250629)
-      timeline-props.json + timeline-props.glb (the timeline prefabs' own meshes: BGP's neon flowers with their
-      windows and localPosition curve; export_live_timeline_props.py; fes-20260330)
+      timeline-props.json + timeline-props.glb (the timeline prefabs' own meshes and the venue objects stored
+      inactive that timelines switch on: BGP's neon flowers and the hall's screen frame, with their windows and
+      localPosition curves; export_live_timeline_props.py; fes-20260330)
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
     audience.json + audience/<timeline>.json (the timelines' crowd tracks: body colour, penlight colours,
       animation triggers; export_live_audience.py --live): the lives with timeline bundles (fes-20241028-2,
@@ -152,7 +153,9 @@ live/
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.png   the venue scene's own particles, the ones that run from the
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;
-                           export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13). Their own
+                           export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13; since
+                           2026-12-15 also the ones stored inactive that timelines switch on, e.g. 3d_stage_38's
+                           per-song snow). Their own
                            folder, so uploading them doesn't re-version stage/'s GLBs
   screen/<clip>.mp4        the venue screens' video clips (export_live_screens.py): 15 clips, H.264 1280 × 720,
                            297 MB as of 2026-12-15, shared between lives (BGP's EdelinieN names 竜胆祭's

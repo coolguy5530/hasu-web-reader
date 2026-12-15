@@ -558,7 +558,7 @@ export class LiveStage {
   private venueActs: VenueActivations | null = null;
   /** The DMX fixtures' scene paths (dmx.json): their parts' activations are dmx.ts's. */
   private dmxFixturePaths: string[] = [];
-  /** The timeline prefabs' own meshes (timelineProps.ts: BGP's neon flowers), once loaded. */
+  /** The timeline prefabs' own meshes and the venue objects stored inactive (timelineProps.ts), once loaded. */
   private timelineProps: TimelineProps | null = null;
   /** renderers.json, kept for the activations (built after batching). */
   private renderersData: RenderersJson | null = null;
@@ -2362,7 +2362,7 @@ export class LiveStage {
     this.renderersData = data;
     const paths = this.venuePaths;
     this.lighting = new StageLighting(
-      data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase,
+      data, this.index.timelines, (p) => paths.get(p) ?? this.timelineProps?.materialsAt(p) ?? [], this.liveBase,
       (track, values) => this.applyAvatarTrack(track, values),
       () => this.invalidate(),
     );
@@ -2453,6 +2453,7 @@ export class LiveStage {
     if (this.disposed) return props.dispose();
     this.scene.add(props.group);
     this.timelineProps = props;
+    this.lighting?.rebind(); // their renderer tracks find their materials now
     this.invalidate();
   }
 
@@ -2541,7 +2542,7 @@ export class LiveStage {
   /** The venue's particle systems follow the activations too, whichever of the two loads last. */
   private wireActivations() {
     const acts = this.venueActs;
-    if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t) => acts.stateAt(p, t));
+    if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t, initial) => acts.stateAt(p, t, initial));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
@@ -3196,8 +3197,7 @@ export class LiveStage {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }
-      const lighting = this.lighting;
-      this.timelineProps?.update(t, (path, prop) => lighting?.rendererValue(path, prop, t) ?? null);
+      this.timelineProps?.update(t);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));

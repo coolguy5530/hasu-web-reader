@@ -81,10 +81,11 @@ export class VenueActivations {
 
   /**
    * Whether the object at `path` is active at live time t, and since when (the live time it was last switched on,
-   * when a particle system restarts; -Infinity: on from the start, its scene state).
+   * when a particle system restarts; -Infinity: on from the start, its scene state). `initial`: its scene state
+   * (false: stored inactive, like The Buds' pt_Snow systems).
    */
-  stateAt(path: string, t: number): { on: boolean; since: number } {
-    let state = { on: true, since: -Infinity };
+  stateAt(path: string, t: number, initial = true): { on: boolean; since: number } {
+    let state = { on: initial, since: -Infinity };
     const byTl = this.tracks.get(path);
     if (!byTl) return state;
     for (let i = 0; i < this.segments.length && this.segments[i].start <= t; i++) {

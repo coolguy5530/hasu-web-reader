@@ -1,12 +1,15 @@
 /**
  * The plain meshes the timeline prefabs carry under Root/UniqueRoot (neither screens nor effects): BGP's neon flowers
  * (Root/UniqueRoot/Densyoku_2603_merge, URP Unlit), which stand in for the venue's own while its three timelines
- * play (venueActivations.ts keeps those off). Data: <live>/timeline-props.json + .glb
- * (scripts/export_live_timeline_props.py), the materials converted like the venue's (LiveStage.prepareVenue).
+ * play (venueActivations.ts keeps those off). And the venue objects the scene stores inactive, so the venue export
+ * leaves them out, that a timeline switches on: the hall's screen frame (Sc_bg026_Hall_2/monita), raised from under
+ * the stage in BGP's Overture. Data: <live>/timeline-props.json + .glb (scripts/export_live_timeline_props.py), the
+ * materials converted like the venue's (LiveStage.prepareVenue).
  *
  * An object shows while its segment's timeline plays, inside its activation windows; an AnimationTrack's
- * localPosition curve (Timeline 1.7.7, held at its ends) moves it; the segment's renderer tracks colour it
- * (renderers.json, through StageLighting.rendererValue: "Wire_Densyoku (1)" sets _BaseColor).
+ * localPosition curve (Timeline 1.7.7, held at its ends) moves it; the segment's renderer tracks colour it through
+ * StageLighting, which finds its materials by scene path (materialsAt: "Wire_Densyoku (1)" sets the flowers'
+ * _BaseColor, "Screen" the frame's).
  */
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -28,6 +31,8 @@ interface PropJson {
   rest: number[];
   /** localPosition (glTF space) at segment times. */
   curve?: { times: number[]; position: number[][] };
+  /** A venue object: `path` is its scene path, its node a group of its renderers, named by their scene paths. */
+  venue?: boolean;
 }
 
 interface Prop {
@@ -35,8 +40,6 @@ interface Prop {
   obj: THREE.Object3D;
   rest: THREE.Matrix4;
   parent: THREE.Matrix4;
-  /** The basic materials' own colours (restored where no track sets _BaseColor). */
-  colors: { m: THREE.MeshBasicMaterial; own: THREE.Color }[];
 }
 
 const mat4 = (a: number[]) => new THREE.Matrix4().fromArray(a);
@@ -47,10 +50,24 @@ export class TimelineProps {
   /** timeline -> its objects */
   private props = new Map<string, Prop[]>();
   private shown: Prop[] = [];
+  /** renderer scene path -> its materials (StageLighting's renderer tracks) */
+  private materials = new Map<string, THREE.Material[]>();
 
   constructor(json: TimelinePropsJson, glb: GLTF, private segments: { start: number; timeline: string }[]) {
     this.group.name = "timelineProps";
     const objects = new Map<string, THREE.Object3D>();
+    // the nodes' names as written (GLTFLoader sanitizes them: the "/" goes)
+    const json0 = glb.parser.json as { nodes: { name?: string }[] };
+    const glbNames = new Map<THREE.Object3D, string>();
+    glb.scene.traverse((o) => {
+      const i = (glb.parser.associations.get(o) as { nodes?: number } | undefined)?.nodes;
+      if (i !== undefined && json0.nodes[i].name) glbNames.set(o, json0.nodes[i].name!);
+    });
+    /** a renderer node's materials, one per submesh (a multi-primitive mesh is a group of unnamed meshes) */
+    const materialsOf = (o: THREE.Object3D): THREE.Material[] =>
+      (o as THREE.Mesh).isMesh
+        ? [(o as THREE.Mesh).material as THREE.Material]
+        : o.children.filter((c) => (c as THREE.Mesh).isMesh && !glbNames.has(c)).map((c) => (c as THREE.Mesh).material as THREE.Material);
     for (const [tl, list] of Object.entries(json.timelines)) {
       const props: Prop[] = [];
       for (const p of list) {
@@ -63,23 +80,22 @@ export class TimelineProps {
           obj.visible = false;
           this.group.add(obj);
           objects.set(p.node, obj);
+          if (!p.venue) this.materials.set(p.path, materialsOf(obj));
+          else for (const c of obj.children) this.materials.set(glbNames.get(c) ?? c.name, materialsOf(c));
         }
-        const colors: Prop["colors"] = [];
-        obj.traverse((o) => {
-          const mats = (o as THREE.Mesh).isMesh ? [(o as THREE.Mesh).material].flat() : [];
-          for (const m of mats) if ((m as THREE.MeshBasicMaterial).isMeshBasicMaterial) colors.push({ m: m as THREE.MeshBasicMaterial, own: (m as THREE.MeshBasicMaterial).color.clone() });
-        });
-        props.push({ json: p, obj, rest: mat4(p.rest), parent: mat4(p.parent), colors });
+        props.push({ json: p, obj, rest: mat4(p.rest), parent: mat4(p.parent) });
       }
       this.props.set(tl, props);
     }
   }
 
-  /**
-   * Place and colour the objects for live time t. `value`: what the segment's renderer tracks set on an object's
-   * property (StageLighting.rendererValue), or null.
-   */
-  update(t: number, value: (path: string, property: string) => number[] | number | null) {
+  /** The materials of the renderer at a scene path (one per submesh), or undefined: for StageLighting. */
+  materialsAt(path: string): THREE.Material[] | undefined {
+    return this.materials.get(path);
+  }
+
+  /** Place the objects for live time t. */
+  update(t: number) {
     for (const p of this.shown) p.obj.visible = false;
     this.shown = [];
     let seg: { start: number; timeline: string } | null = null;
@@ -100,12 +116,6 @@ export class TimelineProps {
         p.obj.matrix.copy(p.rest).setPosition(pos).premultiply(p.parent);
       }
       p.obj.matrixWorldNeedsUpdate = true;
-      // URP Unlit: _BaseMap × _BaseColor (a gamma-space project: the colour as sRGB, like the venue's)
-      const col = value(p.json.path, "_BaseColor");
-      for (const { m, own } of p.colors) {
-        if (Array.isArray(col)) m.color.setRGB(col[0], col[1], col[2], THREE.SRGBColorSpace);
-        else m.color.copy(own);
-      }
       p.obj.visible = true;
       this.shown.push(p);
     }

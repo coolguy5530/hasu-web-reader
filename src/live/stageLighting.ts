@@ -1176,6 +1176,13 @@ export class StageLighting {
     return seg ? { timeline: seg.timeline, local: t - seg.start, venueOnly: !!seg.fallback } : null;
   }
 
+  /** Bind the tracks again (materials have come in that `materialsAt` didn't have before), from scratch. */
+  rebind() {
+    if (this.current) for (const b of this.bind(this.current)) this.reset(b);
+    this.bound.clear();
+    this.current = null;
+  }
+
   /** Set the materials for video time t. */
   update(t: number) {
     const src = this.source(t);
