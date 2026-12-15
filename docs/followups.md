@@ -9,8 +9,6 @@ or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 Other sessions have these. Check before starting something that overlaps.
 
-- **Story reader cloth audit**: 15 to 20 random story lines checked for skirts that fold, jump or clip
-  since #8 (worktree `cloth-audit`).
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -67,7 +65,18 @@ Other sessions have these. Check before starting something that overlaps.
 - **Project SEKAI cast** (`docs/pjsk-cast-swap.md`): the stage light's shadow colour/threshold, the
   Eyelash pass, helper bones; hand props stay on the hidden Hasu character's hands; two characters cast as
   the same model share one face-shadow state.
-- **pjsk-hasu's vendored `cloth.ts`** needs a resync with `src/live/cloth.ts` since #3 and #8.
+- **pjsk-hasu's vendored `cloth.ts`** needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
+  since #3; it has changed again in #19, #20 and #24.
+- **Costume cloth, what's left after #24 (2026-12-15)** ("Costume cloth" in `docs/live-viewer.md`; the Unity
+  oracle captures are in `.inspect-tmp/cloth-seated/`):
+  - Seated thigh contact: bone-skirt chains still 1–1.5 cm off Unity seated (Ceras `3024105201` 0.62 cm
+    RMS overall, Kaho `3027103108` 0.95). Port MagicaCloth's edge-mode collision (`SolverEdgeConstraint`:
+    per-edge pushes averaged per particle, no point test); ours is still our own.
+  - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
+    captures), before it settles.
+  - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.
+  - The PJSK cast swap's RotationConstraint in `castSwap.ts` (#21) could reuse the oracle-checked
+    `RotationConstraints` in `cloth.ts`, which also handles unaffected axes and weights from the rest pose.
 
 ## Repo and infrastructure
 
