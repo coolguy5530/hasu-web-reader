@@ -9,11 +9,17 @@
  *   height, hips.z), height 0.001;
  * - UpdateMaterial (0x4FD92EC) sets _UVs0 = the hips, _UVs1 / _UVs2 = the midpoint of each foot and its
  *   toes, each as GetUvVector (0x4FD9558): ((p.x - quad.x) / quadScale + 0.5, (p.z - quad.z) / quadScale + 0.5);
- *   and the component's colour (0.216, 0.216, 0.353), _Scale 0.015, _Cutoff 0.25, _Clamp 1.6, _Darkness 0.5;
+ *   _MainColor = the colour, _Scale = shadowScale / quadScale (0.015 / 3, at 0x4FD94C8), _Cutoff 0.25,
+ *   _Clamp 1.6, _Darkness 0.5;
+ * - the colour: the component's (0.216, 0.216, 0.353) until a timeline's FootShadowColorTrack sets it
+ *   (SetColor). Every timeline in the dump has one, a single clip over the whole timeline, black, in all 48
+ *   (2026-12-15), and the track's mixer keeps the last colour once a clip ends (FootShadowColorMixerBehaviour.
+ *   UpdateShadowColor, 0x50138AC: Σ weight × clip + (1 - Σ weight) × the previous colour). A live's
+ *   timelines run from its start, so the shadow is black;
  * - the fragment program (GLES3): f = Σ _Scale / |uv - _UVs_i|², alpha = max(min(f, _Clamp) - _Cutoff, 0) ×
  *   _Darkness, rgb = _MainColor; Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, ZTest LEqual, queue
  *   Transparent+90.
- * In uv units |Δuv|² = |Δxz|² / quadScale², so f = Σ _Scale × quadScale² / |Δxz|² in metres, which doesn't
+ * In uv units |Δuv|² = |Δxz|² / quadScale², so f = Σ shadowScale × quadScale / |Δxz|² in metres, which doesn't
  * depend on how the quad is turned. It's evaluated in the quad's own space (offsets from the hips), so the
  * viewer's mirror (a scene scale of -1 at render time) moves the whole shadow with her. Gamma space, like
  * the other converted shaders.
@@ -22,7 +28,7 @@ import * as THREE from "three";
 
 const QUAD_SCALE = 3;
 const HEIGHT = 0.001;
-const SHADOW = { color: [0.21568628, 0.21568628, 0.35294119], scale: 0.015, cutoff: 0.25, clamp: 1.6, darkness: 0.5 };
+const SHADOW = { color: [0, 0, 0], scale: 0.015, cutoff: 0.25, clamp: 1.6, darkness: 0.5 };
 
 const VERT = /* glsl */ `
 varying vec2 vXZ;
@@ -58,7 +64,7 @@ export class FootShadow {
     this.uniforms = {
       uPoints: { value: [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()] },
       uColor: { value: new THREE.Vector3(...SHADOW.color) },
-      uScale: { value: SHADOW.scale * QUAD_SCALE * QUAD_SCALE },
+      uScale: { value: (SHADOW.scale / QUAD_SCALE) * QUAD_SCALE * QUAD_SCALE },
       uCutoff: { value: SHADOW.cutoff },
       uClamp: { value: SHADOW.clamp },
       uDarkness: { value: SHADOW.darkness },

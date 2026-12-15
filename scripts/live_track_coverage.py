@@ -44,6 +44,7 @@ READ_BY = {
     "AudiencePenlightTrack": "export_live_audience.py --live",
     "AudienceBodyColorTrack": "export_live_audience.py --live",
     "ControlTrack": "(sub-timelines: every exporter follows them)",
+    "FootShadowColorTrack": "(none: black in every timeline in the dump, src/live/footShadow.ts uses that)",
 }
 
 
