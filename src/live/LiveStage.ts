@@ -68,6 +68,18 @@ export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 
+/** Whether an image has any texel with alpha below 1 (a probe face RGBM-encoded, its scale in alpha). */
+function hasAlpha(img: CanvasImageSource): boolean {
+  const c = document.createElement("canvas");
+  c.width = c.height = 32;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  if (!g) return false;
+  g.drawImage(img, 0, 0, 32, 32);
+  const d = g.getImageData(0, 0, 32, 32).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 255) return true;
+  return false;
+}
+
 
 /**
  * Materials (one per submesh) of each renderer in a venue GLB, by scene path (export_live_stage.py):
@@ -2134,14 +2146,19 @@ export class LiveStage {
     };
     type ProbeJson = {
       name: string; intensity: number; faces?: number[]; position?: number[]; boxSize?: number[]; importance?: number;
-      realtime?: RealtimeProbeJson;
+      realtime?: RealtimeProbeJson; decode?: [number, number];
     };
-    const cubeOf = async (faces: number[]) => {
+    /**
+     * A probe's cube and how to read it (PROBE_GLSL uEnvDecode): the export's "decode" (its m_LightmapFormat), or for
+     * GLBs exported before 2026-12-15 RGBM where the faces carry alpha (the baked probes; the generated skybox
+     * reflections' double-LDR needs the export's value).
+     */
+    const cubeOf = async (faces: number[], decode?: [number, number]) => {
       const images = await Promise.all(faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
       const cube = new THREE.CubeTexture(images.map((t) => t.image));
       cube.colorSpace = THREE.NoColorSpace;
       cube.needsUpdate = true;
-      return cube;
+      return { cube, decode: decode ?? (hasAlpha(images[0].image as CanvasImageSource) ? [5, 1] as [number, number] : [1, 0] as [number, number]) };
     };
     const realtime: RealtimeProbe[] = [];
     const halfFloat = InspixBloom.supported(this.renderer);
@@ -2154,17 +2171,18 @@ export class LiveStage {
           return rt.probe;
         }
         if (!p.faces) return null;
+        const { cube, decode } = await cubeOf(p.faces, p.decode);
         return {
-          name: p.name, intensity: p.intensity, cube: await cubeOf(p.faces), flip: -1, position: p.position, boxSize: p.boxSize,
+          name: p.name, intensity: p.intensity, cube, decode, flip: -1, position: p.position, boxSize: p.boxSize,
           importance: p.importance, users: new Set(),
         };
       }),
     )).filter((p): p is ReflectionProbe => !!p);
     // what URP reflects where no probe covers a renderer: the scene's generated skybox reflection, or
     // (false: 02 and 04 have no skybox) nothing, the engine's default cube, taken to be black
-    const skyJson = gltf.scene.userData.skyboxReflection as { faces: number[]; intensity: number } | false | undefined;
+    const skyJson = gltf.scene.userData.skyboxReflection as { faces: number[]; intensity: number; decode?: [number, number] } | false | undefined;
     const sky: ReflectionProbe | undefined = skyJson
-      ? { name: "skybox", intensity: skyJson.intensity, cube: await cubeOf(skyJson.faces), flip: -1, users: new Set() }
+      ? { name: "skybox", intensity: skyJson.intensity, ...(await cubeOf(skyJson.faces, skyJson.decode)), flip: -1, users: new Set() }
       : skyJson === false ? { name: "skybox (none)", intensity: 0, cube: null, flip: -1, users: new Set() } : undefined;
     if (!timed) {
       this.venueProbes = probes;

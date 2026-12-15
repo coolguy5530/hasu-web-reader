@@ -102,12 +102,16 @@ void main() {
 
 /**
  * A reflection probe's cube along a world-space direction. uEnvFlip: -1 for the export's faces (Unity's
- * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes).
+ * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes). uEnvDecode: Unity's
+ * DecodeHDREnvironment with unity_SpecCube0_HDR's x and w, rgb × x × lerp(1, a, w): the baked probes are
+ * RGBM-encoded (5, 1: their alpha, ~0.07, holds the scale), the generated skybox reflections double-LDR (2, 0).
  */
 const PROBE_GLSL = /* glsl */ `
 uniform float uEnvFlip;
+uniform vec2 uEnvDecode;
 vec3 sampleProbe(samplerCube env, vec3 dir, float lod) {
-  return textureLod(env, vec3(uEnvFlip * dir.x, dir.y, dir.z), lod).rgb;
+  vec4 e = textureLod(env, vec3(uEnvFlip * dir.x, dir.y, dir.z), lod);
+  return e.rgb * (uEnvDecode.x * mix(1.0, e.a, uEnvDecode.y));
 }`;
 
 const FRAG = /* glsl */ `
@@ -239,6 +243,8 @@ export interface ReflectionProbe {
   cube: THREE.Texture | null;
   /** -1: the export's faces (Unity's axes); 1: rendered by the viewer (three's axes). */
   flip: number;
+  /** How to read its texels (PROBE_GLSL uEnvDecode): [x, w]; as stored when absent. */
+  decode?: [number, number];
   /** The probe's box (glTF space): centre and size. None for the skybox reflection. */
   position?: number[];
   boxSize?: number[];
@@ -282,12 +288,13 @@ export function readsProbe(src: THREE.Material): boolean {
   return /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
 }
 
-/** Point a material's probe uniforms (uEnv, uEnvIntensity, uEnvFlip) at a probe, and register it. */
+/** Point a material's probe uniforms (uEnv, uEnvIntensity, uEnvFlip, uEnvDecode) at a probe, and register it. */
 export function bindProbe(m: THREE.ShaderMaterial, probe: ReflectionProbe | undefined) {
   if (!m.uniforms.uEnv) return;
   m.uniforms.uEnv.value = probe?.cube ?? null;
   m.uniforms.uEnvIntensity.value = probe?.intensity ?? 0;
   m.uniforms.uEnvFlip = { value: probe?.flip ?? -1 };
+  m.uniforms.uEnvDecode = { value: new THREE.Vector2(...(probe?.decode ?? [1, 0])) };
   probe?.users.add(m);
 }
 
@@ -401,6 +408,7 @@ export function createGlassMaterial(src: THREE.Material): THREE.ShaderMaterial {
     uniforms: {
       uEnv: { value: null },
       uEnvIntensity: { value: 0 },
+      uEnvDecode: { value: new THREE.Vector2(1, 0) },
       uReflection: { value: u.floats._ReflectionStrength ?? 1 },
       uAlpha: { value: Math.min(1, Math.max(0, u.colors?._GlassColor?.[3] ?? 1)) },
     },
@@ -420,6 +428,7 @@ export function copyGlassMaterial(m: THREE.ShaderMaterial, probe: ReflectionProb
     uniforms: {
       uEnv: { value: null },
       uEnvIntensity: { value: 0 },
+      uEnvDecode: { value: new THREE.Vector2(1, 0) },
       uReflection: { value: m.uniforms.uReflection.value },
       uAlpha: { value: m.uniforms.uAlpha.value },
     },
@@ -610,6 +619,7 @@ export async function createOceanMaterial(
       uRippleTiling: { value: c._RippleTiling?.[0] ?? -2030 },
       uEnv: { value: null },
       uEnvIntensity: { value: 0 },
+      uEnvDecode: { value: new THREE.Vector2(1, 0) },
       uLightDir: { value: new THREE.Vector3(...((light?.direction ?? [0, 1, 0]) as [number, number, number])).normalize() },
       uLightColor: {
         value: light ? new THREE.Vector3(light.color[0], light.color[1], light.color[2]).multiplyScalar(light.intensity) : new THREE.Vector3(),
@@ -626,6 +636,7 @@ export function copyOceanMaterial(m: THREE.ShaderMaterial, probe: ReflectionProb
   const uniforms: Record<string, THREE.IUniform> = { ...m.uniforms }; // shares textures, colours and the clock
   uniforms.uEnv = { value: null };
   uniforms.uEnvIntensity = { value: 0 };
+  uniforms.uEnvDecode = { value: new THREE.Vector2(1, 0) };
   const c = new THREE.ShaderMaterial({
     name: m.name, vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, uniforms,
     defines: hasTangent ? { HAS_TANGENT: "" } : {}, side: m.side,
@@ -882,6 +893,7 @@ export async function createLightbakeMaterial(
       uEnv: { value: probe?.cube ?? null },
       uEnvIntensity: { value: probe?.intensity ?? 0 },
       uEnvFlip: { value: probe?.flip ?? -1 },
+      uEnvDecode: { value: new THREE.Vector2(...(probe?.decode ?? [1, 0])) },
       uMetalMap: { value: await raw(seal ? "_Mask" : "_MetallicMap", WHITE) },
       uMetalUv2: { value: seal ? 0 : 1 },
       uMetallic: { value: f._Metallic ?? 0 },

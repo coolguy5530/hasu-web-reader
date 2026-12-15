@@ -14,8 +14,9 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
   "<name> (batched)" with extras.renderer = the renderer's scene path. Renderers in LOD 1+ of a
   LODGroup are skipped; disabled renderers get extras.rendererEnabled = false.
 - Reflection probes: scenes[0].extras.reflectionProbes (position, box, intensity, importance, the six
-  cubemap faces as glTF images, or a realtime probe's capture settings), reflected by the URP Lit
-  variants; scenes[0].extras.skyboxReflection, what URP reflects where no probe covers a renderer.
+  cubemap faces as glTF images and "decode" (how to read them: cube_decode; since 2026-12-15), or a realtime
+  probe's capture settings), reflected by the URP Lit variants; scenes[0].extras.skyboxReflection, what URP
+  reflects where no probe covers a renderer.
 - Bloom: scenes[0].extras.bloom = the scene volume's InspixBloomVolume values, or false (rooms).
 - Main light: scenes[0].extras.mainLight = the directional light's colour, intensity, direction (towards
   the light, glTF space) and culling mask; node extras.layer = the GameObject's layer where it isn't 0.
@@ -102,6 +103,15 @@ def forward_discards(tt: dict) -> bool:
         if b"discard_fragment" not in chunks[chunk][off:off + length]:
             return False
     return True
+
+
+def cube_decode(cube_r) -> list[float]:
+    """How a shader decodes the cubemap's texels (unity_SpecCube0_HDR.x, .w: rgb × x × lerp(1, a, w)), from its
+    m_LightmapFormat (TextureUsageMode) in a gamma-space project: 5 RGBMEncoded -> range 5 times alpha (the baked
+    "reflectionHDR" probes, ASTC: alpha ~0.07 holds the scale), 7 DoubleLDR -> 2 (the generated skybox reflections,
+    RGB24), else as stored."""
+    mode = cube_r.read_typetree().get("m_LightmapFormat", 0)
+    return {5: [5.0, 1.0], 7: [2.0, 0.0]}.get(mode, [1.0, 0.0])
 
 
 class StageExporter:
@@ -429,7 +439,7 @@ class StageExporter:
             if faces is None:
                 return None
             return {"faces": faces, "intensity": float(tt.get("m_ReflectionIntensity", 1.0)),
-                    "cubemap": cube.read().m_Name or field}
+                    "cubemap": cube.read().m_Name or field, "decode": cube_decode(cube)}
         return None
 
     def probes(self, by_type) -> list[dict]:
@@ -483,6 +493,7 @@ class StageExporter:
             else:
                 entry["faces"] = faces
                 entry["cubemap"] = cube.read().m_Name
+                entry["decode"] = cube_decode(cube)
             out.append(entry)
         return out
 
