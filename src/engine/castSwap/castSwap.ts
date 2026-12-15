@@ -34,8 +34,15 @@ export interface CastSwap {
   /** The stand-in itself (the live viewer matches its visibility to the hidden member's). */
   model: THREE.Object3D;
   /** Copy pose and face from the hidden Hasu character (after its motion, look-at and emotion),
-   * then step the spring bones by `dt` seconds. */
+   * then step the spring bones by `dt` seconds: pose(), then finish(dt). */
   update(dt: number): void;
+  /** The body: the bone-by-bone copy, bodyPose, the hips' placement. The story reader runs every character's, then
+   * its contact hand IK (contactIk.ts), then each finish(). */
+  pose(): void;
+  /** After the body: the prefab's rig components, the face, the spring bones (by `dt` seconds), shader state. */
+  finish(dt: number): void;
+  /** The stand-in's bone for a mapped Hasu bone (pjskRetarget's BONE_MAP), or null. */
+  targetOf(bone: THREE.Object3D): THREE.Object3D | null;
   /**
    * Poses the stand-in's body after the bone-by-bone copy each frame, before its helper bones, face and springs: the
    * live viewer solves the stream's muscles on the stand-in's own Avatar instead (src/live/pjskHumanoid.ts).
@@ -394,10 +401,16 @@ export async function attachCastSwap(opts: {
         base.add(socket);
       }
       socket.name = `socket_${bone.name}`;
+      socket.updateWorldMatrix(false, false); // read at once by contactIk.ts
       sockets.set(bone, socket);
       return socket;
     },
     update(dt) {
+      swap.pose();
+      swap.finish(dt);
+    },
+    targetOf: (bone) => retarget.pairOf(bone)?.target ?? null,
+    pose() {
       retarget.update();
       swap.bodyPose?.(model);
       // The retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the source
@@ -407,6 +420,8 @@ export async function attachCastSwap(opts: {
       const k = model.scale.x / retarget.hipRatio;
       const hips = retarget.sourceHips;
       model.position.set(hips.x, opts.posedInWorld ? hips.y - retarget.sourceRestHipY : 0, hips.z).multiplyScalar(1 - k);
+    },
+    finish(dt) {
       sekaiRig();
       face?.();
       springs?.update(dt);
