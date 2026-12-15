@@ -360,7 +360,8 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
       return v.length ? (Math.sqrt(v.reduce((x, d) => x + d * d, 0) / v.length) * 100).toFixed(2) : "-";
     };
     const rows = [...chains.entries()].map(([k, a]) => [k, rms(a, 0, 1e9), ...Object.values(phases).map(([lo, hi]) => rms(a, lo, hi))]);
-    rows.sort((x, y) => Number(y[1]) - Number(x[1]));
+    const num = (v: unknown) => (v === "-" ? -1 : Number(v));
+    rows.sort((x, y) => num(y[1]) - num(x[1]));
     console.log(`  per chain (cm): all | ${Object.keys(phases).join(" | ")}`);
     for (const r of rows) console.log(`    ${String(r[0]).padEnd(22)} ${r.slice(1).join(" | ")}`);
   }

@@ -453,7 +453,8 @@ class PbdCollider {
       this.worldNormal.set(m.elements[4], m.elements[5], m.elements[6]).normalize();
     }
     // No history yet, or the body jumped (a stream teleport): nothing to interpolate from
-    if (!this.hasPrev || this.frameOldA.distanceToSquared(this.worldA) > 0.25 * s * s) {
+    // (or turned over 90°: a capsule's contact direction is carried by its turn, which would swing it through the cloth)
+    if (!this.hasPrev || this.frameOldA.distanceToSquared(this.worldA) > 0.25 * s * s || this.frameOldQ.angleTo(this.worldQ) > Math.PI / 2) {
       this.frameOldA.copy(this.worldA);
       this.frameOldB.copy(this.worldB);
       this.frameOldQ.copy(this.worldQ);
@@ -480,7 +481,13 @@ class PbdCollider {
     const oq = shift?.active ? _qCol.copy(this.frameOldQ).premultiply(shift.rot) : this.frameOldQ;
     this.prevQ.slerpQuaternions(oq, this.worldQ, fiPrev);
     this.curQ.slerpQuaternions(oq, this.worldQ, fi);
+    this.stepTurn.copy(this.prevQ).invert().premultiply(this.curQ);
+    this.curNormal.copy(this.worldNormal);
+    if (shift?.active) this.curNormal.applyQuaternion(shift.rot);
   }
+  /** The collider's turn from the previous step to this one; the plane's normal with the cloth's inertia shift. */
+  private readonly stepTurn = new THREE.Quaternion();
+  private readonly curNormal = new THREE.Vector3(0, 1, 0);
 
   /**
    * MagicaCloth's point detection (ColliderCollisionConstraint PointSphere / PointCapsule / PointPlaneColliderDetection):
@@ -492,7 +499,7 @@ class PbdCollider {
   detectPoint(px: number, py: number, pz: number, radius: number, out: THREE.Vector3, outN: THREE.Vector3): number {
     let cx: number, cy: number, cz: number;
     if (this.type === "plane") {
-      outN.copy(this.worldNormal);
+      outN.copy(this.curNormal);
       cx = this.curA.x + outN.x * radius; cy = this.curA.y + outN.y * radius; cz = this.curA.z + outN.z * radius;
     } else if (this.type === "sphere") {
       outN.set(px - this.prevA.x, py - this.prevA.y, pz - this.prevA.z);
@@ -508,7 +515,7 @@ class PbdCollider {
         px - (this.prevA.x + (this.prevB.x - this.prevA.x) * t),
         py - (this.prevA.y + (this.prevB.y - this.prevA.y) * t),
         pz - (this.prevA.z + (this.prevB.z - this.prevA.z) * t),
-      ).applyQuaternion(_qCol.copy(this.prevQ).invert()).applyQuaternion(this.curQ);
+      ).applyQuaternion(this.stepTurn);
       const l = outN.length();
       if (l < 1e-12) { out.set(px, py, pz); return Infinity; }
       outN.multiplyScalar(1 / l);
@@ -1003,13 +1010,7 @@ class PbdParticleSystem {
     this.hostNode.matrixWorld.decompose(this.compPos, this.compRot, _vE);
     this.computeCenter(this.centerFrame, this.centerRotFrame);
     this.centerOldFrame.copy(this.centerFrame); this.centerRotOldFrame.copy(this.centerRotFrame);
-    if (!this.gravityFrameSet) {
-      // Gravity's direction in the center's frame at the start (for gravityFalloff)
-      _vA.set(this.cfg.gravityDirection[0], this.cfg.gravityDirection[1], this.cfg.gravityDirection[2]);
-      if (_vA.lengthSq() < 1e-8) _vA.set(0, -1, 0);
-      this.initLocalGravity.copy(_vA.normalize()).applyQuaternion(_qA.copy(this.centerRotFrame).invert());
-      this.gravityFrameSet = true;
-    }
+    if (!this.gravityFrameSet) this.setGravityReference();
     this.centerNow.copy(this.centerFrame); this.centerRotNow.copy(this.centerRotFrame);
     this.time = this.oldTime = this.frameOldTime = this.nowUpdateTime = 0;
     this.velocityWeight = this.stabilizationTime() > 0 ? 0 : 1;
@@ -1122,12 +1123,18 @@ class PbdParticleSystem {
       _qB.set(R[q], R[q + 1], R[q + 2], R[q + 3]).premultiply(_qA);
       lr[q] = _qB.x; lr[q + 1] = _qB.y; lr[q + 2] = _qB.z; lr[q + 3] = _qB.w;
     }
-    // Gravity's starting direction in the center's frame, for gravityFalloff. MagicaCloth builds its starting center
-    // from the proxy's local (component-space) normals (InertiaConstraint initLocalGravityDirection) but the running
-    // one from world rotations times their local inverses (TeamManager centerWorldRot), which include the cloth
-    // component's world rotation: so its falloff starts from gravity turned by that rotation, not from gravity (a
-    // hair node turned 120° under the head starts horizontal, gravityDot 0.5). Our center starts at identity with
-    // fixed particles and is the host's world rotation without them.
+    this.setGravityReference();
+  }
+
+  /**
+   * Gravity's starting direction in the center's frame, for gravityFalloff. MagicaCloth builds its starting center from
+   * the proxy's local (component-space) normals (InertiaConstraint initLocalGravityDirection) but the running one from
+   * world rotations times their local inverses (TeamManager centerWorldRot), which include the cloth component's world
+   * rotation: so its falloff starts from gravity turned by that rotation, not from gravity (the costumes' `Extension_*`
+   * nodes lay it flat: gravityDot 0.5 at rest). Our center starts at identity with fixed particles and is the host's world
+   * rotation without them.
+   */
+  private setGravityReference(): void {
     _vB.set(this.cfg.gravityDirection[0], this.cfg.gravityDirection[1], this.cfg.gravityDirection[2]);
     if (_vB.lengthSq() < 1e-8) _vB.set(0, -1, 0);
     _vB.normalize();
@@ -1743,9 +1750,9 @@ class PbdParticleSystem {
           }
         }
         if (cnt > 0) {
-          const len = Math.hypot(anx, any, anz) / cnt;
+          const len = Math.hypot(anx, any, anz) / cnt; // the averaged normal's length (an average of unit normals: <= 1)
           if (len > 1e-8) {
-            const t = Math.min(len, 1) / cnt;
+            const t = len / cnt;
             pos[o] = px + ax * t; pos[o + 1] = py + ay * t; pos[o + 2] = pz + az * t;
           }
         }
