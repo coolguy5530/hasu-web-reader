@@ -235,7 +235,10 @@ docs/media/              old copy of docs media; the live copy is gs://hasu-arch
 ```
 
 `dump/` is where the raw game data comes from: download a `.7z`, extract it under
-`data-inspect/`, and run the exporters on it. `archive/` is the input for the live exports
+`data-inspect/`, and run the exporters on it. The `.7z` files are Coldline (`story_main_txt.zip` is Standard):
+reading one costs $0.02/GB (the 8 GB android dump: about $0.16), and replacing or deleting one within 90 days of its
+upload bills the rest of those 90 days. Download a dump once into `data-inspect/` and reuse it; upload a new one with
+`--storage-class=COLDLINE`. `archive/` is the input for the live exports
 (`alst/` → `live/<folder>/` motion via `alst_export.py`, `hls/` audio → `audio.m4a`). Before
 overwriting a served file by hand, copy the old one to `tools/backups/` the same way.
 

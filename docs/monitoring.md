@@ -79,7 +79,8 @@ is replaced, policies are patched. The share metric and alerts went with the sha
 
 - **Spend.** Billing data isn't exported, so neither the site nor the dashboard shows cost. The only cost
   signal is the budget "hasu-archive: $50/month" (since 2026-12-15, scoped to this project; the user picked the
-  amount, about 25% above the ~$40/month pace): emails at 50%, 90% and 100%, and when the month's forecast passes
+  amount, about 25% above the ~$40/month pace of December 2026, measured in the old project with `archive/` and
+  `dump/` already stored): emails at 50%, 90% and 100%, and when the month's forecast passes
   100%. It alerts only; nothing stops spending. Turning on billing export to BigQuery would let the site chart
   spend, from that day on.
 - The old project's signer, which keeps redirecting links signed before the move, is only watched
