@@ -2344,11 +2344,20 @@ export class LiveStage {
     this.probesCapturedAt = t;
   }
 
+  /**
+   * A concert whose song and MC timelines aren't in any dump (it lists timelines, but no renderers.json exists): the
+   * venue keeps its materials' own values. Not set for rooms (With×MEETS lists no timelines: the game lit them with
+   * their lightmaps alone) or when the download failed for another reason.
+   */
+  lightingMissing = false;
+
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
+    let status = 0;
     const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => ((status = r.status), r.ok ? r.json() : null))
       .catch(() => null);
+    this.lightingMissing = !data && status === 404 && !!this.index.timelines?.length;
     if (!data || this.disposed) return;
     this.renderersData = data;
     const paths = this.venuePaths;
