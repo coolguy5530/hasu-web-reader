@@ -1276,7 +1276,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": true,
-   "video": true
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20231102",
+    "songs": 0,
+    "members": 5
+   }
   },
   {
    "archiveId": "37bb60c5-d01f-4066-b64d-d3f5a9b813e4",
@@ -1368,7 +1375,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": true,
-   "video": true
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20231116",
+    "songs": 0,
+    "members": 6
+   }
   },
   {
    "archiveId": "b3e1e299-d0db-41a5-b55d-b62334ce892d",
@@ -1446,7 +1460,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": true,
-   "video": true
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20231130",
+    "songs": 0,
+    "members": 6
+   }
   },
   {
    "archiveId": "a5d6e3db-fa44-4918-90b1-e4fbe70cf2fd",
@@ -1595,7 +1616,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": false,
-   "video": true
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20231231",
+    "songs": 0,
+    "members": 6
+   }
   },
   {
    "archiveId": "68cc0865-7d5b-47f1-b41e-930da7802ecc",
@@ -1956,7 +1984,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": true,
-   "video": true
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20240302",
+    "songs": 0,
+    "members": 6
+   }
   },
   {
    "archiveId": "f4e9efec-c23d-4815-8b78-b98a2bc61977",
@@ -2118,7 +2153,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": true,
-   "video": true
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20240330",
+    "songs": 0,
+    "members": 6
+   }
   },
   {
    "archiveId": "ee0dbd08-eebb-4ab0-9a73-b95ebe605fa5",
@@ -2282,7 +2324,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": true,
-   "video": true
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20240427",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "8e6f3c5f-7e80-4dbf-be86-1ac797423933",
@@ -2326,7 +2375,14 @@
    "recording": "mrs",
    "liveType": 2,
    "hasAfter": true,
-   "video": true
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20240502",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "2d6c7c1d-514a-40e1-9b1e-9eb7d0acf8ea",
@@ -3554,7 +3610,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 9,
-   "venue": "さやか自室"
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20241102",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "91c340d5-f3dc-4a7a-8bfa-1069909567a2",
@@ -3570,7 +3631,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 12,
-   "venue": "慈自室"
+   "venue": "慈自室",
+   "viewer": {
+    "id": "wm-20241104",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "e77f7985-6a67-4a59-a689-d4870c96cf03",
@@ -3588,7 +3654,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 6,
-   "venue": "花帆自室"
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20241107",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "8d0bf47f-de89-4515-81c0-78a72fe7852f",
@@ -3639,7 +3710,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 11,
-   "venue": "梢自室"
+   "venue": "梢自室",
+   "viewer": {
+    "id": "wm-20241114",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "9c404d10-17e1-4664-8b47-11dfa40206a8",
@@ -3674,7 +3750,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 9,
-   "venue": "さやか自室"
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20241121",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "08db3ced-a8d9-4cb1-8c36-a11e8a8820d0",
@@ -3691,7 +3772,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 15,
-   "venue": "瑠璃乃自室"
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20241123",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "f3af0834-14e7-4a18-98ca-d01fdd6c8466",
@@ -3707,7 +3793,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 27,
-   "venue": "吟子自室"
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20241125",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "6b06eaa8-42d7-4d3a-82dc-09ee37b31a3c",
@@ -3726,7 +3817,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 31,
-   "venue": "八重咲ステージ_with用"
+   "venue": "八重咲ステージ_with用",
+   "viewer": {
+    "id": "wm-20241128",
+    "songs": 0,
+    "members": 4
+   }
   },
   {
    "archiveId": "6d15ef02-614b-4d53-a77d-4229d85bd14c",
@@ -3743,7 +3839,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 10,
-   "venue": "綴理自室"
+   "venue": "綴理自室",
+   "viewer": {
+    "id": "wm-20241130",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "c2034d3d-ce61-426c-aec0-781c65503fc7",
@@ -3795,7 +3896,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 27,
-   "venue": "吟子自室"
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20241207",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "6fcd8351-6f90-4604-8082-aec0e65d374f",
@@ -3812,7 +3918,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 28,
-   "venue": "姫芽自室"
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20241209",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "59025f5b-4904-4143-acee-ac93ceef0859",
@@ -3830,7 +3941,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 7,
-   "venue": "レッスンルーム"
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20241212",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "a0a678e2-6ea9-4edf-b7d2-5038ddf9e2b7",
@@ -3848,7 +3964,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 7,
-   "venue": "レッスンルーム"
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20241214",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "3e4333f4-6c84-47aa-b779-b4f985cb2f92",
@@ -3866,7 +3987,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 7,
-   "venue": "レッスンルーム"
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20241216",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "b3107f0d-daa0-4cf4-8628-3869fe43d7d1",
@@ -3926,7 +4052,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 24,
-   "venue": "撮影スタジオ"
+   "venue": "撮影スタジオ",
+   "viewer": {
+    "id": "wm-20241228",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "59ad56de-0ce2-4817-b44f-a0d2926fd0d6",
@@ -3944,7 +4075,12 @@
    "hasAfter": false,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20241230",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "7351931a-0f6c-4790-bcc4-255510cc4c33",
@@ -3962,7 +4098,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250113",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "d3e7dd5d-e70f-40cd-9d72-79f8e513daca",
@@ -3980,7 +4121,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250116",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "c3c5f998-8997-4973-a44b-92f84224b4d8",
@@ -3998,7 +4144,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250118",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "d33b01c9-b832-4351-b717-4b1297e6aada",
@@ -4014,7 +4165,12 @@
    "hasAfter": false,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250120",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "7799a8a1-a29f-40ed-be10-0b15fda9ca8c",
@@ -4032,7 +4188,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250124",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
@@ -4114,7 +4275,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250129",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "7ec98633-6919-4789-80af-271b1f136e8b",
@@ -4132,7 +4298,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250206",
+    "songs": 0,
+    "members": 4
+   }
   },
   {
    "archiveId": "a40783d3-fe06-4807-a690-ffa7da0c3d1b",
@@ -4149,7 +4320,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 10,
-   "venue": "綴理自室"
+   "venue": "綴理自室",
+   "viewer": {
+    "id": "wm-20250208",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "1cf1fae1-0290-4ba2-8ccb-778fa3b3e66b",
@@ -4167,7 +4343,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 7,
-   "venue": "レッスンルーム"
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20250210",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "ac8b3c62-a8b6-440c-9c54-156327b8aa23",
@@ -4201,7 +4382,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 11,
-   "venue": "梢自室"
+   "venue": "梢自室",
+   "viewer": {
+    "id": "wm-20250215",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "1f273f18-c1b7-43df-91a0-45b6ee7059f1",
@@ -4222,7 +4408,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250220",
+    "songs": 0,
+    "members": 6
+   }
   },
   {
    "archiveId": "4711e1f9-2841-46f7-93c9-d5ea6196d754",
@@ -4239,7 +4430,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 12,
-   "venue": "慈自室"
+   "venue": "慈自室",
+   "viewer": {
+    "id": "wm-20250222",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "5eaa2c23-ec30-4f50-bc45-be8ed68952af",
@@ -4273,7 +4469,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250228",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "4f88658b-6a52-4939-bdf6-953fe314741b",
@@ -4290,7 +4491,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 15,
-   "venue": "瑠璃乃自室"
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20250303",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "a480622e-a1cc-4430-951c-3abcbd11d6d5",
@@ -4326,7 +4532,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250308",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "aded6666-b8ef-4555-af05-ad4fdf4bffb1",
@@ -4347,7 +4558,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250310",
+    "songs": 0,
+    "members": 6
+   }
   },
   {
    "archiveId": "7d74201b-d247-4818-91b8-020583f70116",
@@ -4365,7 +4581,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250313",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "4dd2228a-37ba-4ff7-bfff-6a3027605979",
@@ -4383,7 +4604,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250317",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "331c599e-fe31-488c-bc01-f4f027212e9b",
@@ -4401,7 +4627,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250320",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "4a83443a-6788-4b48-b75d-2b342867f1dd",
@@ -4417,7 +4648,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 12,
-   "venue": "慈自室"
+   "venue": "慈自室",
+   "viewer": {
+    "id": "wm-20250322",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "37d67b8d-54d3-4c5c-93c5-afca2e5f6492",
@@ -4433,7 +4669,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 10,
-   "venue": "綴理自室"
+   "venue": "綴理自室",
+   "viewer": {
+    "id": "wm-20250324",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "5c38587f-88e6-461e-a527-c34f2476952a",
@@ -4495,7 +4736,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250403",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "58b3fea3-b27d-4bd6-9a65-b4b21b2dcd41",
@@ -4513,7 +4759,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250405",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "dfceeca7-b7b7-4e0f-b2f2-d7d566c617d2",
@@ -4529,7 +4780,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 27,
-   "venue": "吟子自室"
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20250407",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "c5ef1aa4-486b-4fe9-8648-df038292d92d",
@@ -4569,7 +4825,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 34,
-   "venue": "セラス自室"
+   "venue": "セラス自室",
+   "viewer": {
+    "id": "wm-20250412",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "0a59e87e-1c83-4787-a87a-04e5a4460ca8",
@@ -4586,7 +4847,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 32,
-   "venue": "泉自室"
+   "venue": "泉自室",
+   "viewer": {
+    "id": "wm-20250417",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "4d2c10bb-aad3-4052-988b-614e6a636e96",
@@ -4602,7 +4868,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 6,
-   "venue": "花帆自室"
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20250419",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "24077bfe-5133-490c-9ac0-290e0fe065b5",
@@ -4618,7 +4889,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 28,
-   "venue": "姫芽自室"
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20250421",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "362ffb69-48d5-4080-99db-68916898f956",
@@ -4635,7 +4911,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250423",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "8bd2ec46-5b88-4f15-b670-92e06d526db2",
@@ -4680,7 +4961,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 3,
-   "venue": "部室"
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250501",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "d3200340-d9af-451e-b3ba-3167ff90f606",
@@ -4696,7 +4982,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 29,
-   "venue": "小鈴自室"
+   "venue": "小鈴自室",
+   "viewer": {
+    "id": "wm-20250503",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "6eb69099-3b13-4f55-b776-27a090d18f1b",
@@ -4712,7 +5003,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 9,
-   "venue": "さやか自室"
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20250505",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "696b1223-95b0-4f11-901e-090c2a72810d",
@@ -4745,7 +5041,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 15,
-   "venue": "瑠璃乃自室"
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20250510",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "80cb2019-62ef-4943-881a-5526eabed0ca",
@@ -4761,7 +5062,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 34,
-   "venue": "セラス自室"
+   "venue": "セラス自室",
+   "viewer": {
+    "id": "wm-20250512",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "ca2daa8a-1a8b-449d-be5a-42fb1bd93487",
@@ -4778,7 +5084,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 9,
-   "venue": "さやか自室"
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20250515",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "9b794337-b0d8-44eb-91fd-4c8487199b85",
@@ -4795,7 +5106,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 29,
-   "venue": "小鈴自室"
+   "venue": "小鈴自室",
+   "viewer": {
+    "id": "wm-20250517",
+    "songs": 0,
+    "members": 2
+   }
   },
   {
    "archiveId": "46b0beff-25a3-4038-9ee8-807b2138d214",
@@ -4811,7 +5127,12 @@
    "hasAfter": true,
    "video": true,
    "stage": 32,
-   "venue": "泉自室"
+   "venue": "泉自室",
+   "viewer": {
+    "id": "wm-20250519",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "314fa767-b977-4025-9892-66b5a1cfea81",

@@ -350,11 +350,25 @@ streams too (below).
   `FootShadowManipulator` `[characterId]` with `ReceiveVisible` changes (`footShadow`), and two scene-level
   RPCs whose latest value is also buffered at the start of every segment: `SyncDynamicCamera` (byte[18]:
   u8 camera type, i32 id; the switcher, camera.json `switch`, e.g. 2024-12-14 cuts from fixed camera 9 to the
-  AFTER's camera 10) and `SyncCoverImage` (the still's name, `covers`). The `Cameraman`'s ReceivePacket
-  (position, rotation, fov at 30 Hz) isn't exported. Motion is 30 fps (the concerts' 15). The video offset
-  comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline = −539.56 s, against
-  `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks each export and
-  the batch re-exports once with the measured lag added past 0.08 s. 14 of the 61 are upright (`--portrait`).
+  AFTER's camera 10) and `SyncCoverImage` (the still's name, `covers`). The switcher's moving cameras are in
+  camera.json while they're on air: the cameraman (type 4, `Prefabs/Camera/Cameraman` ReceivePacket `[position,
+  rotation, fov, bool]` at 30 Hz) and the virtual camera (type 3), in one of two forms: `Prefabs/Camera/VirtualCamera`'s
+  ReceivePacket, same layout (wm-20231102, wm-20231116), or `VirtualCameraContainer.ReceiveTransform`, ALST's packed
+  position and rotation longs with no fov, so the viewer's 40° (wm-20231231 and the 2025 streams). 11 of the 61 cut to
+  the virtual camera. Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
+  about 18–20 samples a second (index.json fps 15 or 29). The video offset comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline =
+  −539.56 s, against `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks
+  each export and the batch re-exports once with the measured lag added past 0.08 s (not for the four 2023
+  SyncMotionData streams, whose lips are timed apart from the body). 14 of the 61 are upright (`--portrait`).
+  In the viewer since 2026-12-15, checked against the archive video (positions, poses, the fixed, cameraman and
+  virtual cameras at 6 streams). The 2023 recordings have no FootShadowManipulator spawn (their
+  `ReceiveFootShadowActive` only switches the shadows off at the end), so their shadows are on throughout, as the
+  video shows. Eight streams from 2023-11 to 2024-05 have no venue in their details (`live_location_id` 0), matched
+  by eye against the archive video (`STAGE_BY_EYE` in `withmeets_batch.py`; approved, CLAUDE.md): seven are the club
+  room (stage 03) and 2024-04-27's interview is Ginko's room (stage 27). The 2023 ones' seasonal decorations
+  (birthday, Halloween: props 112–129) aren't in the final game data, so they aren't drawn. The archive list's cast
+  (`characters`, from the details) can differ from who is in 3D: wm-20231102 lists Megumi, whom the recording doesn't
+  have, and wm-20250206 leaves out Ceras, who is there as a guest from 700 s.
 - **The archive video starts about 540 s into the recording.** The recording starts when the room
   opens (the archive list's `live_start_time`); the video when the stream went on air, the details'
   `unixtime_live_rec_started` (whole seconds; 535 to 540 s later for every With×MEETS, about 0 for the
