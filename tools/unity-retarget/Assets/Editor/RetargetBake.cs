@@ -46,7 +46,8 @@ public static class RetargetBake
 {
     [Serializable] class Model { public string id; public string glb; }
     [Serializable] class Motion { public string id; public string bundle; }
-    [Serializable] class Job { public float fps = 30; public string @out; public Model[] models; public Motion[] motions; }
+    [Serializable] class Rig { public string id; public string bundle; }
+    [Serializable] class Job { public float fps = 30; public string @out; public Model[] models; public Motion[] motions; public Rig[] rigs; }
 
     // Unity humanoid bone -> PJSK bone (the reader's pjskRetarget.ts BONE_MAP, through Hasu's Avatar)
     static readonly List<(string human, string bone)> Map = BuildMap();
@@ -138,6 +139,91 @@ public static class RetargetBake
         Debug.Log("[RetargetBake] done");
     }
 
+    // Hand props across rigs (env RB_JOB with "rigs": the Hasu body bundles, each with the game's own
+    // humanoid Avatar). A bone's rotation with its postQ applied is Unity's normalized humanoid frame,
+    // and at zero muscles every Avatar's normalized frames coincide, so posing a Hasu rig and a PJSK
+    // model with HumanPoseHandler into the zero human pose gives Q = (PJSK hand)^-1 * (Hasu hand) =
+    // postQ_pjsk * postQ_hasu^-1: a prop held at L in the Hasu hand sits at Q * L in the PJSK hand.
+    // Also measured over seeded random muscle poses (maxDevDeg, ~9 degrees: the frames drift apart away
+    // from zero; not yet explained, the zero pose is what's used). Writes <out>/hands.json
+    // {"<rig>": {"<model>": {"LeftHand": [x,y,z,w], "RightHand": [..], "maxDevDeg": ..}}} (Unity axes).
+    public static void HandFrames()
+    {
+        try { HandFramesInner(); }
+        catch (Exception e) { Debug.LogError("[RetargetBake] " + e); EditorApplication.Exit(1); }
+    }
+
+    static void HandFramesInner()
+    {
+        var job = JsonUtility.FromJson<Job>(File.ReadAllText(Environment.GetEnvironmentVariable("RB_JOB")));
+        AssetDatabase.Refresh();
+        var hands = new[] { HumanBodyBones.LeftHand, HumanBodyBones.RightHand };
+        var poses = new List<float[]> { new float[HumanTrait.MuscleCount] };
+        var rnd = new System.Random(1234);
+        for (int k = 0; k < 24; k++)
+        {
+            var m = new float[HumanTrait.MuscleCount];
+            for (int i = 0; i < m.Length; i++) m[i] = (float)(rnd.NextDouble() * 2 - 1) * 0.8f;
+            poses.Add(m);
+        }
+        var models = job.models.Select(BuildModel).ToArray();
+        var sb = new StringBuilder("{");
+        bool firstRig = true;
+        foreach (var rig in job.rigs)
+        {
+            var ab = AssetBundle.LoadFromFile(rig.bundle);
+            if (ab == null) throw new Exception($"can't load bundle {rig.bundle}");
+            var objs = ab.LoadAllAssets();
+            var avatar = objs.OfType<Avatar>().FirstOrDefault(a => a.isHuman) ?? throw new Exception($"{rig.id}: no humanoid Avatar");
+            var prefab = objs.OfType<GameObject>().FirstOrDefault(g => g.transform.parent == null) ?? throw new Exception($"{rig.id}: no model");
+            var hasu = UnityEngine.Object.Instantiate(prefab);
+            if (!hasu.TryGetComponent<Animator>(out var hasuAnim)) hasuAnim = hasu.AddComponent<Animator>();
+            hasuAnim.avatar = avatar;
+            var hasuHandler = new HumanPoseHandler(avatar, hasu.transform);
+            if (!firstRig) sb.Append(',');
+            firstRig = false;
+            sb.Append('"').Append(rig.id).Append("\":{");
+            for (int mi = 0; mi < models.Length; mi++)
+            {
+                var (go, anim, _, _) = models[mi];
+                var handler = new HumanPoseHandler(anim.avatar, go.transform);
+                if (mi > 0) sb.Append(',');
+                sb.Append('"').Append(job.models[mi].id).Append("\":{");
+                float maxDev = 0;
+                foreach (var hb in hands)
+                {
+                    var hasuBone = hasuAnim.GetBoneTransform(hb);
+                    var pjskBone = anim.GetBoneTransform(hb);
+                    Quaternion first = Quaternion.identity;
+                    for (int pi = 0; pi < poses.Count; pi++)
+                    {
+                        var pose = new HumanPose { bodyPosition = new Vector3(0, 1, 0), bodyRotation = Quaternion.identity, muscles = poses[pi] };
+                        hasuHandler.SetHumanPose(ref pose);
+                        var pose2 = new HumanPose { bodyPosition = new Vector3(0, 1, 0), bodyRotation = Quaternion.identity, muscles = poses[pi] };
+                        handler.SetHumanPose(ref pose2);
+                        var wh = Quaternion.Inverse(hasu.transform.rotation) * hasuBone.rotation;
+                        var wp = Quaternion.Inverse(go.transform.rotation) * pjskBone.rotation;
+                        var q = Quaternion.Inverse(wp) * wh;
+                        if (pi == 0) first = q;
+                        else maxDev = Mathf.Max(maxDev, Quaternion.Angle(first, q));
+                    }
+                    sb.Append('"').Append(hb).Append("\":[").Append(F(first.x)).Append(',').Append(F(first.y)).Append(',').Append(F(first.z)).Append(',').Append(F(first.w)).Append("],");
+                }
+                sb.Append("\"maxDevDeg\":").Append(F(maxDev)).Append('}');
+                Debug.Log($"[RetargetBake] {rig.id} -> {job.models[mi].id}: hand frames, max deviation {maxDev:F3} deg over {poses.Count} poses");
+                handler.Dispose();
+            }
+            sb.Append('}');
+            hasuHandler.Dispose();
+            UnityEngine.Object.DestroyImmediate(hasu);
+            ab.Unload(true);
+        }
+        sb.Append('}');
+        Directory.CreateDirectory(job.@out);
+        File.WriteAllText(Path.Combine(job.@out, "hands.json"), sb.ToString());
+        Debug.Log("[RetargetBake] hands done");
+    }
+
     static (GameObject, Animator, Transform[], Transform) BuildModel(Model model)
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(model.glb);
@@ -152,7 +238,11 @@ public static class RetargetBake
         {
             human = mapped.Select(m => new HumanBone { humanName = m.human, boneName = m.bone, limit = new HumanLimit { useDefaultValues = true } }).ToArray(),
             skeleton = all.Select(t => new SkeletonBone { name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale }).ToArray(),
-            upperArmTwist = 0.5f, lowerArmTwist = 0.5f, upperLegTwist = 0.5f, lowerLegTwist = 0.5f,
+            // the game's own Avatars' settings (every Hasu body Avatar checked: KahDeA/LbA/TrA, KozDeA,
+            // SayDeA, TsuDeA), so the stand-in's humanoid splits limb roll like the one the motions were
+            // made on; Unity's defaults (0.5) put part of the forearm roll on the hand and skew both
+            // the baked arms and the hand-prop frames by up to ~9 degrees
+            upperArmTwist = 1f, lowerArmTwist = 0f, upperLegTwist = 1f, lowerLegTwist = 0f,
             armStretch = 0.05f, legStretch = 0.05f, feetSpacing = 0f, hasTranslationDoF = false,
         };
         var avatar = AvatarBuilder.BuildHumanAvatar(go, desc);

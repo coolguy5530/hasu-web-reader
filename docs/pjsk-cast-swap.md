@@ -51,6 +51,19 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   motions x 2 stand-ins. Checked against the original at 10300101 0:37 (finger by the chin) and 7:50
   (fists on the collar): the plain rotation copy and Unity's retarget without IK both cross the
   hands or touch the face; with the clip IK goals both match the original.
+- The PJSK Avatars use the game's own Avatars' limb settings (`upperArmTwist 1, lowerArmTwist 0,
+  upperLegTwist 1, lowerLegTwist 0`, read from every Hasu body Avatar checked), not Unity's defaults
+  (0.5), so roll is split like the humanoid the motions were made on (`BAKE_VERSION` 2;
+  `<model>/bake.json` records each motion's version and older ones are baked again).
+- Hand props (`キャラ小物`, `ModelAttachItemHandler.Attach` on a humanoid hand) go in the stand-in's
+  hand: `castSwap.itemParent` puts them in a holder under the PJSK wrist, scaled back to the Hasu
+  bone's size and turned by Q = postQ_pjsk · postQ_hasu⁻¹ (Unity's normalized humanoid hand frames;
+  `RetargetBake.HandFrames` measures it per Hasu rig and stand-in with `HumanPoseHandler` in the
+  zero human pose, using the rig's game Avatar from its body FBX bundle, found through the costume
+  prefab's deps -> `<model>/hands.json`, glTF axes). Away from the zero pose the two frames drift
+  apart by up to ~9° under random muscle poses (not explained yet). Falls back to the retarget's
+  rest correction C⁻¹ for an unmeasured rig. Checked on 103-ep2-part2's phones, 103-ep2-part1's mic
+  and 103-ep1-part5's document.
 - In the reader, the stand-in is its own `MotionHost`: StageCanvas's `applyCharacterMotion` waits for
   the Hasu clips and the baked ones, then starts both on the same frame, so storyMotion.ts runs the
   same switches, blends and breathing on both. Look-at carries over as the model-space turn it adds
@@ -167,11 +180,9 @@ unlisted for this project's uploads on 2026-12-10).
 
 ## Known gaps
 
-- Hand props (`キャラ小物直接表示` / `表示`) stay on the hidden Hasu character's hand bones, so with a stand-in they
-  float near the Hasu hand, or are hidden if they were attached before the swap.
 - The same model cast for two characters shares one face-shadow / hair state (`PjskShaderState` is per loaded GLB),
   so one of them gets the other's face lighting.
 - In the live viewer: hand props stay on the hidden rig's hands; the concert's avatar lighting tracks and DMX don't
   reach PJSK materials; there is no cast picker (URL only); only the default `0001` outfits are exported.
-- The retarget copies root-space rotations; PJSK skeletons have shorter torsos, so poses that touch the body (hands on
+- The rotation copy (motions not baked yet, and the live viewer) copies root-space rotations; PJSK skeletons have shorter torsos, so poses that touch the body (hands on
   hips, arms crossed) can clip or float. The Hasu → PJSK expression table (`pjskFace.ts`) is hand-made.

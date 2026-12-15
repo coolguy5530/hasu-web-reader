@@ -200,8 +200,9 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 humanoid retargeting (`scripts/pjsk_bake_motions.py`, `tools/unity-retarget/`), ~230 KB each, one
 animation per clip named like the Hasu clips. The reader plays them on the stand-in
 (`src/engine/castSwap/castSwap.ts`) and falls back to copying the Hasu pose when one is missing.
-`scripts/pjsk_series.ts` uploads new ones with `gcloud storage cp -n -Z` (gzip, never overwriting);
-re-bake with `--force` and upload by hand to replace them.
+Beside them, `hands.json` (each Hasu rig's hand-frame relation to the stand-in, for hand props) and
+`bake.json` (each motion's bake version). `scripts/pjsk_series.ts` uploads what each run's bake
+wrote, plus those two files, with `gcloud storage cp -Z` (gzip, overwriting re-baked files).
 
 ### Source material (not served)
 

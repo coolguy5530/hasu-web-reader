@@ -18,7 +18,7 @@
  * the playlist step needs `scripts/youtube_playlist.py auth` once.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,7 +39,7 @@ const PRESET = CAST_PRESETS[0];
 const MAX_ATTEMPTS = 3;
 const PRIVACY = "unlisted"; // videos and the playlist (an unaudited API project may still lock uploads to private)
 // bump when the render pipeline changes: a part rendered by an older one is rendered again
-const RENDER_VERSION = "unity-retarget-2"; // 2: hand props in the stand-in's hand
+const RENDER_VERSION = "unity-retarget-3"; // 2: hand props in the stand-in's hand; 3: game Avatar twist, Unity hand frames
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def?: string) => {
@@ -283,6 +283,7 @@ const todo = order.filter((e) => {
 log(`${todo.length} parts to do; up to ${maxUploads} uploads this run${noUpload ? " (no upload)" : ""}${dryRun ? " (dry run)" : ""}`);
 
 let server: { url: string; proc: ChildProcess } | null = null;
+let bakeStarted = Date.now();
 let uploads = 0;
 syncPlaylist();
 try {
@@ -319,6 +320,7 @@ try {
       if (failed.length) log(`${e.slug}: ${failed.length} assets not in the bucket (first: ${failed[0]})`);
       if (mapped.length) {
         log(`${e.slug}: baking motions`);
+        bakeStarted = Date.now();
         const b = spawnSync("uv", ["run", "--script", "scripts/pjsk_bake_motions.py", "--parts", e.slug], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
         if (b.status !== 0) {
           manifest.parts[e.slug] = { status: "failed", attempts: (st.attempts ?? 0) + 1, reason: `bake: ${(b.stderr || b.stdout).trim().split("\n").slice(-2).join(" | ").slice(0, 400)}`, at: new Date().toISOString() };
@@ -373,13 +375,17 @@ try {
     log(`${e.slug}: uploaded https://youtu.be/${res.videoId}`);
     if (!keep) rmSync(mp4, { force: true });
     syncPlaylist();
-    // the site loads the same baked motions from the bucket (dev-key prefix pjsk/); never overwrite
+    // the site loads the same baked motions from the bucket (dev-key prefix pjsk/): copy what this
+    // run's bake wrote (new or re-baked by a newer BAKE_VERSION), with the model's hands.json / bake.json
     for (const [id] of mapped) {
       const model = PRESET.cast[id];
       const dir = join(ROOT, "public/assets/pjsk/3d/motions", model);
       if (!existsSync(dir)) continue;
-      const files = readdirSync(dir).filter((f) => f.endsWith(".glb")).map((f) => join(dir, f));
-      const up = spawnSync("gcloud", ["storage", "cp", "-q", "-n", "-Z", "--cache-control=public, max-age=604800", ...files, `${BUCKET}/pjsk/3d/motions/${model}/`], { encoding: "utf8" });
+      const files = readdirSync(dir)
+        .filter((f) => f.endsWith(".json") || (f.endsWith(".glb") && statSync(join(dir, f)).mtimeMs >= bakeStarted))
+        .map((f) => join(dir, f));
+      if (!files.length) continue;
+      const up = spawnSync("gcloud", ["storage", "cp", "-q", "-Z", "--cache-control=public, max-age=604800", ...files, `${BUCKET}/pjsk/3d/motions/${model}/`], { encoding: "utf8" });
       if (up.status !== 0) log(`${e.slug}: motion upload for ${model} failed: ${up.stderr.trim().split("\n").pop()}`);
     }
   }

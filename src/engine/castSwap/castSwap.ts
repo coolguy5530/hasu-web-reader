@@ -306,6 +306,11 @@ export async function attachCastSwap(opts: {
    */
   posedInWorld?: boolean;
 }): Promise<CastSwap | null> {
+  const handFramesP: Promise<Record<string, Record<string, [number, number, number, number]>>> = fetch(
+    assetUrl(`/assets/pjsk/3d/motions/${opts.entry.id}/hands.json`)
+  )
+    .then((r) => (r.ok ? r.json() : {}))
+    .catch(() => ({}));
   const gltf = await opts.loadGltf(opts.entry.glbUrl);
   // Materials are shared by every clone of the model, so their per-model state (_FaceFront) is too.
   const scene = gltf.scene as THREE.Object3D & { userData: { pjskShaders?: Promise<void>; pjskState?: PjskShaderState } };
@@ -342,6 +347,7 @@ export async function attachCastSwap(opts: {
     if (h && !hairOffset) hairOffset = new THREE.Vector3(...h.offset);
   });
   await opts.prepare?.(model);
+  const handFrames = await handFramesP;
 
   // The Hasu scene can be shared by overlapping syncs of the same character (a superseded load can finish
   // after the newer one), so the hidden meshes are recorded on the scene and shown again only when the
@@ -361,8 +367,11 @@ export async function attachCastSwap(opts: {
   let detached = false;
 
   // Hand props (キャラ小物, ModelAttachItemHandler.Attach on a humanoid bone): one holder per Hasu bone,
-  // under its PJSK counterpart, turned by C^-1 (Hasu rotation = PJSK rotation * C^-1) and scaled back
-  // to the Hasu bone's size, so the story's offsets and the prop's size carry over unchanged.
+  // under its PJSK counterpart, scaled back to the Hasu bone's size, and turned by Q from the model's
+  // hands.json (Unity's normalized hand frames: Q = postQ_pjsk * postQ_hasu^-1, measured by
+  // pjsk_bake_motions.py with each rig's game Avatar), so the story's offsets carry over in the hand's
+  // own humanoid frame; the rest-pose correction C^-1 (pjskRetarget) if the rig isn't measured.
+  // (fetched alongside the model, above: awaiting it here would show the stand-in in its rest pose meanwhile)
   const holders = new Map<THREE.Object3D, { holder: THREE.Group; target: THREE.Object3D }>();
   const _ws = new THREE.Vector3();
   const fitHolders = () => {
@@ -440,7 +449,11 @@ export async function attachCastSwap(opts: {
         if (!c) return hasuParent;
         const holder = new THREE.Group();
         holder.name = `pjsk_item_holder_${hasuParent.name}`;
-        holder.quaternion.copy(c.correction).invert();
+        // "<Rig>_LHand" -> hands.json[<Rig>].LeftHand
+        const m = /^(.+)_([LR])Hand$/.exec(hasuParent.name);
+        const q = m ? handFrames[m[1]]?.[m[2] === "L" ? "LeftHand" : "RightHand"] : undefined;
+        if (q) holder.quaternion.set(q[0], q[1], q[2], q[3]).normalize();
+        else holder.quaternion.copy(c.correction).invert();
         c.target.add(holder);
         h = { holder, target: c.target };
         holders.set(hasuParent, h);

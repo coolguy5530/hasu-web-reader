@@ -37,6 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "tools/unity-retarget"
 OUT = ROOT / "public/assets/pjsk/3d/motions"
 DEFAULT_UNITY = "/Applications/Unity/Unity.app/Contents/MacOS/Unity"
+# bump when the bake changes; pairs baked by an older one are baked again (<model>/bake.json)
+#   2: the PJSK Avatars split limb roll like the game's Avatars (upperArmTwist 1, lowerArmTwist 0)
+BAKE_VERSION = 2
 
 
 def main_checkout() -> Path:
@@ -49,6 +52,54 @@ def preset_models() -> dict[str, str]:
     text = (ROOT / "src/castPresets.ts").read_text()
     presets = text.split("export const CAST_PRESETS", 1)[1]
     return dict(re.findall(r'"(\d+)":\s*"(\w+)"', presets.split("cast:", 1)[1].split("}", 1)[0]))
+
+
+def part_item_rigs(slug: str, cast: dict[str, str]) -> set[tuple[str, str]]:
+    """(Hasu costume id, PJSK model) for every stand-in that holds a hand prop in the part."""
+    scenario = json.loads((ROOT / f"public/data/scenarios/{slug}.json").read_text())
+    out: set[tuple[str, str]] = set()
+
+    def visit(c):
+        if isinstance(c, dict) and c.get("items") and str(c.get("characterId")) in cast and c.get("costumeId"):
+            out.add((c["costumeId"], cast[str(c["characterId"])]))
+
+    for t in scenario["turns"]:
+        for c in t["stateBefore"]["characters"].values():
+            visit(c)
+        for e in t["intraEvents"]:
+            visit(e.get("characterState"))
+    return out
+
+
+def rig_of_costume(costume: str, index: Path, checkout: Path) -> tuple[str, Path] | None:
+    """The costume's body rig prefix (its `<Rig>_Hips` node, e.g. KahDeA) and the body FBX bundle that
+    holds the game's humanoid Avatar for it (one of the costume prefab bundle's dependencies)."""
+    glb = ROOT / f"public/assets/3d/costume/{costume}/{costume}.glb"
+    if not glb.exists():
+        return None
+    data = glb.read_bytes()
+    nodes = json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]])["nodes"]
+    hips = [n["name"] for n in nodes if n.get("name", "").endswith("_Hips") and "_Face" not in n.get("name", "")]
+    if not hips:
+        return None
+    prefix = hips[0][: -len("_Hips")]
+    by_cab: dict[str, dict] = {}
+    prefab = None
+    with index.open() as f:
+        for line in f:
+            d = json.loads(line)
+            for cab in d.get("cabs", []):
+                by_cab[cab.lower()] = d
+            if costume in d.get("containers", []):
+                prefab = d
+    if not prefab:
+        return None
+    for dep in prefab.get("deps", []):
+        d = by_cab.get(dep.lower())
+        if d and d.get("types", {}).get("Avatar") and any(c.endswith(".fbx") and "_face" not in c.lower() for c in d.get("containers", [])):
+            p = Path(d["file"])
+            return prefix, (p if p.is_absolute() else checkout / p)
+    return None
 
 
 def part_motions_and_models(slug: str, cast: dict[str, str]) -> tuple[set[str], set[str]]:
@@ -151,6 +202,52 @@ def to_glb(baked: dict, dest: Path) -> None:
     g.save_binary(str(dest))
 
 
+def bake_hands(pairs: set[tuple[str, str]], unity: str, index: Path, checkout: Path, force: bool) -> None:
+    """hands.json per stand-in: Unity's hand-frame relation Q to each Hasu rig that hands it a prop."""
+    jobs: dict[str, tuple[Path, set[str]]] = {}
+    for costume, model in pairs:
+        r = rig_of_costume(costume, index, checkout)
+        if not r:
+            print(f"no rig/Avatar bundle found for {costume}", file=sys.stderr)
+            continue
+        rig, bundle = r
+        have = OUT / model / "hands.json"
+        if not force and have.exists() and rig in json.loads(have.read_text()):
+            continue
+        jobs.setdefault(rig, (bundle, set()))[1].add(model)
+    if not jobs:
+        return
+    models = sorted({m for _, ms in jobs.values() for m in ms})
+    with tempfile.TemporaryDirectory(prefix="pjsk-hands-") as tmp:
+        tmpd = Path(tmp)
+        rigs = []
+        for rig, (bundle, _) in jobs.items():
+            raw = bundle.read_bytes()
+            (tmpd / f"{rig}.bundle").write_bytes(raw[raw.find(b"UnityFS"):])
+            rigs.append({"id": rig, "bundle": str(tmpd / f"{rig}.bundle")})
+        job = {"out": str(tmpd / "out"), "models": [{"id": m, "glb": skeleton_glb(m)} for m in models], "motions": [], "rigs": rigs}
+        (tmpd / "job.json").write_text(json.dumps(job))
+        log = tmpd / "unity.log"
+        r = subprocess.run(
+            [unity, "-batchmode", "-nographics", "-projectPath", str(PROJECT), "-executeMethod", "RetargetBake.HandFrames", "-quit", "-logFile", str(log)],
+            env={**__import__("os").environ, "RB_JOB": str(tmpd / "job.json")},
+        )
+        if r.returncode != 0:
+            shutil.copy(log, ROOT / ".inspect-tmp/unity-hands-failed.log")
+            sys.exit(f"Unity (HandFrames) exited {r.returncode} (log: .inspect-tmp/unity-hands-failed.log)")
+        result = json.loads((tmpd / "out/hands.json").read_text())
+    for rig, (_, ms) in jobs.items():
+        for m in ms:
+            q = result[rig][m]
+            dest = OUT / m / "hands.json"
+            cur = json.loads(dest.read_text()) if dest.exists() else {}
+            # Unity -> glTF axes, as the motion GLBs: (x, -y, -z, w)
+            cur[rig] = {h: [q[h][0], -q[h][1], -q[h][2], q[h][3]] for h in ("LeftHand", "RightHand")}
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(cur, indent=1) + "\n")
+            print(f"hands: {rig} -> {m}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--parts", default="", help="comma-separated part slugs: their motions and stand-ins")
@@ -173,8 +270,23 @@ def main() -> None:
             models |= pmodels
     if not motions or not models:
         sys.exit("nothing to bake (give --parts, or --motions and --models)")
+    pairs: set[tuple[str, str]] = set()
+    for slug in filter(None, args.parts.split(",")):
+        pairs |= part_item_rigs(slug, cast)
+    if pairs:
+        bake_hands(pairs, args.unity, args.index, checkout, args.force)
 
-    todo = {(mo, mi) for mo in models for mi in motions if args.force or not (OUT / mo / f"{mi}.glb").exists()}
+    def baked_version(mo: str) -> dict[str, int]:
+        f = OUT / mo / "bake.json"
+        return json.loads(f.read_text()) if f.exists() else {}
+
+    versions = {mo: baked_version(mo) for mo in models}
+    todo = {
+        (mo, mi)
+        for mo in models
+        for mi in motions
+        if args.force or not (OUT / mo / f"{mi}.glb").exists() or versions[mo].get(mi) != BAKE_VERSION
+    }
     if not todo:
         print(f"all {len(models) * len(motions)} pairs already baked")
         return
@@ -214,7 +326,11 @@ def main() -> None:
             if not src.exists():
                 continue
             to_glb(json.loads(src.read_text()), OUT / mo / f"{mi}.glb")
+            versions.setdefault(mo, baked_version(mo))[mi] = BAKE_VERSION
             done += 1
+        for mo, v in versions.items():
+            if v:
+                (OUT / mo / "bake.json").write_text(json.dumps(v, indent=0, sort_keys=True) + "\n")
         print(f"wrote {done} motion GLBs under {OUT.relative_to(ROOT)}")
 
 
