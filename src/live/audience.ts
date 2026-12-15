@@ -15,7 +15,7 @@
  *   the emission texture × _EmissionStrength. The list is the colours in order (initializePenlightColorIfNeeded
  *   ignores the weights).
  * - The body is Custom/IndirectUnlit/AudienceBody: texture × _BaseColor, which AudienceBodyColorTrack sets. The
- *   texture is the body material's atlas, or a base's own where its meshes were made for another (bases[].texture).
+ *   texture is the body material's atlas, or a base's meshes' own where they were made for another (bases[].ownTexture).
  * - AudienceAnimationTrack clips name triggers with weights and speeds: on each new clip the bases fire in a shuffled
  *   order spread over transitionFrameNoiseScale frames, each drawing its trigger from shuffled lottery values
  *   (stateAt); the controller crossfades from AnyState into that trigger's looping state. The operator's reactions
@@ -50,8 +50,8 @@ export interface AudienceStageJson {
   /** seats: [x, y, z, euler y, base, euler x, euler z] (Unity space, degrees; x and z absent when both are 0, and in older exports) */
   areas: { area: number; seats: [number, number, number, number, number, number?, number?][]; axisOffset: [number, number][]; penlightColors: number[][]; lookAt: boolean }[];
   lod: number[];
-  /** texture: the base's own atlas, where its meshes weren't made for the body material's (the play-off arena, the beach) */
-  bases: { root: string; lod0?: string; lod1?: string; handL?: string; handR?: string; penlightL?: number; penlightR?: number; texture?: string }[];
+  /** ownTexture: the base draws with its meshes' own GLB material maps, not the body material's atlas (the play-off arena, the beach) */
+  bases: { root: string; lod0?: string; lod1?: string; handL?: string; handR?: string; penlightL?: number; penlightR?: number; ownTexture?: boolean }[];
   body: AudienceMaterialJson;
   card: AudienceMaterialJson;
   penlightL: AudienceMaterialJson;
@@ -289,8 +289,8 @@ export class Audience {
   private bases: Base[] = [];
   private bodyMat: THREE.ShaderMaterial;
   private cardMat: THREE.ShaderMaterial;
-  /** body and card materials of the bases with their own atlas */
-  private ownMats: THREE.ShaderMaterial[] = [];
+  /** body and card materials on the bases' own atlases, one per material and texture */
+  private ownMats = new Map<string, THREE.ShaderMaterial>();
   private penMats: THREE.ShaderMaterial[] = [];
   private loader = new THREE.TextureLoader();
   private defaultBody: THREE.Vector4;
@@ -309,17 +309,14 @@ export class Audience {
     this.group.name = "audience";
     this.rig.visible = false; // posed for the bake only
     this.rig.updateMatrixWorld(true);
-    const textures = new Map<string, THREE.Texture>();
-    const load = (name: string) => {
-      let t = textures.get(name);
-      if (t) return t;
-      t = this.loader.load(`${this.textureBase}/${name}.png`, () => this.onLoad());
+    const tex = (m: AudienceMaterialJson, slot: string) => {
+      const name = m.textures[slot];
+      if (!name) return null;
+      const t = this.loader.load(`${this.textureBase}/${name}.png`, () => this.onLoad());
       t.flipY = false; // glTF-convention UVs, like the venue's
       t.colorSpace = THREE.NoColorSpace; // gamma-space project: sampled as stored
-      textures.set(name, t);
       return t;
     };
-    const tex = (m: AudienceMaterialJson, slot: string) => (m.textures[slot] ? load(m.textures[slot]) : null);
     const color = (m: AudienceMaterialJson, k: string, d = [1, 1, 1, 1]) => new THREE.Vector4(...((m.colors[k] ?? d) as [number, number, number, number]));
     this.defaultBody = FALLBACK_BODY.clone();
     this.bodyMat = new THREE.ShaderMaterial({
@@ -388,10 +385,10 @@ export class Audience {
         if (src.attributes.uv) geo.setAttribute("uv", src.attributes.uv);
         if (src.index) geo.setIndex(src.index);
         base.bodyGeo = geo;
-        base.body = this.instanced(geo, b.texture ? this.ownMaterial(this.bodyMat, load(b.texture)) : this.bodyMat, n, `audience-body-${i}`);
+        base.body = this.instanced(geo, b.ownTexture ? this.ownMaterial(this.bodyMat, base.skinned) : this.bodyMat, n, `audience-body-${i}`);
       }
       const card = findNamed(base.root, b.lod1);
-      if (card instanceof THREE.Mesh) base.card = this.instanced(card.geometry, b.texture ? this.ownMaterial(this.cardMat, load(b.texture)) : this.cardMat, n, `audience-card-${i}`);
+      if (card instanceof THREE.Mesh) base.card = this.instanced(card.geometry, b.ownTexture ? this.ownMaterial(this.cardMat, card) : this.cardMat, n, `audience-card-${i}`);
       for (const [side, name] of [["penlightL", b.handL], ["penlightR", b.handR]] as const) {
         const hand = findNamed(base.root, name);
         const src = penGeo[b[side] ?? -1];
@@ -420,15 +417,22 @@ export class Audience {
     return mesh;
   }
 
-  /** The body or card material with a base's own atlas; the body colour stays the one uniform. */
-  private ownMaterial(mat: THREE.ShaderMaterial, texture: THREE.Texture): THREE.ShaderMaterial {
-    const own = new THREE.ShaderMaterial({
-      name: mat.name,
-      vertexShader: mat.vertexShader,
-      fragmentShader: mat.fragmentShader,
-      uniforms: { _MainTex: { value: texture }, _BaseColor: mat.uniforms._BaseColor, uCutoff: mat.uniforms.uCutoff },
-    });
-    this.ownMats.push(own);
+  /** The body or card material on the atlas of the mesh's own GLB material (its map); the body colour stays one uniform. */
+  private ownMaterial(mat: THREE.ShaderMaterial, mesh: THREE.Mesh): THREE.ShaderMaterial {
+    const map = (mesh.material as THREE.MeshStandardMaterial).map;
+    if (!map) return mat;
+    const key = `${mat.name}:${map.uuid}`;
+    let own = this.ownMats.get(key);
+    if (!own) {
+      map.colorSpace = THREE.NoColorSpace; // sampled as stored, like the PNGs (the rig is never drawn, so not uploaded yet)
+      own = new THREE.ShaderMaterial({
+        name: mat.name,
+        vertexShader: mat.vertexShader,
+        fragmentShader: mat.fragmentShader,
+        uniforms: { _MainTex: { value: map }, _BaseColor: mat.uniforms._BaseColor, uCutoff: mat.uniforms.uCutoff },
+      });
+      this.ownMats.set(key, own);
+    }
     return own;
   }
 
@@ -654,7 +658,7 @@ export class Audience {
   }
 
   dispose() {
-    for (const m of [this.bodyMat, this.cardMat, ...this.ownMats, ...this.penMats]) m.dispose();
+    for (const m of [this.bodyMat, this.cardMat, ...this.ownMats.values(), ...this.penMats]) m.dispose();
     for (const base of this.bases) {
       base.bodyGeo?.dispose();
       for (const p of base.penlights) p.mesh.geometry.dispose();

@@ -1193,9 +1193,11 @@ rest of the quality). RVAs are 5.1.0.
   `TK_audience` (summer clothes). Their fbx materials point to those atlases. On `Hasu01_Audience` they came out as
   skin and faces on backs and torsos. The broadcasts show the meshes' own atlases: the play-off's close crowd at
   1303–1319 s wears green jackets, which only `AK_Audience_Selection` has. So the bundles live then must have
-  given those venues their own body materials, and the final dump doesn't have them. The exporter writes a base's
-  own material's texture as `bases[].texture` where it isn't the body material's (only 30 and 36; the halls' own
-  materials are `Hasu01_audience` or texture-less `Lit`), and the viewer draws that base's body and card with it.
+  given those venues their own body materials, and the final dump doesn't have them. The exporter marks a base
+  `ownTexture` where its LOD0 renderer's own material has another texture than the body material (only 30 and 36;
+  the halls' own materials are `Hasu01_audience` or texture-less `Lit`; it prints a note when it does), and the
+  viewer draws that base's body and card with their meshes' own GLB material maps (the GLB already carries those
+  atlases, 86–110 kB as WEBP, so no second download).
   The per-seat `_TextureIndicesBuffer` is `Random.Range(0, 16)` (`GetRandomTextureIndex` 0x50213C0,
   `TextureGridSize` 4) but changes nothing at `_GridSize` (1, 1) (below).
 - **Drawing**: every frame each base's skinned mesh is baked (`RenderLOD0`) and drawn at every LOD0 seat; LOD1
