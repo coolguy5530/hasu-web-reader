@@ -677,6 +677,16 @@ class PbdParticleSystem {
   private nVertical = new Uint8Array(0);
   /** Particles in chain order (every parent before its children), for the angle constraint. */
   private order = new Int32Array(0);
+  /** The game's base lines (each from its root down, as MagicaCloth walks them); none = `order` as one line. */
+  private baseLines: Int32Array[] | null = null;
+  /**
+   * Each particle's initial pose in its parent's frame (position unscaled), and the step's basic pose built from it:
+   * MagicaCloth's vertexLocalPositions / Rotations and stepBasicPosition / Rotation (see buildStepBasicPose).
+   */
+  private initLocalPos: Float32Array | null = null;
+  private initLocalRot: Float32Array | null = null;
+  readonly stepBasic: Float32Array;
+  readonly stepBasicRot: Float32Array;
   // Angle-limit scratch
   private readonly limLen: Float32Array;
   private readonly limLocalPos: Float32Array;
@@ -731,6 +741,7 @@ class PbdParticleSystem {
     this.stepStart = v3(); this.collisionNormal = v3(); this.limLocalPos = v3();
     const q4 = () => { const a = new Float32Array(count * 4); for (let i = 3; i < a.length; i += 4) a[i] = 1; return a; };
     this.animRot = q4(); this.baseRotPrev = q4(); this.stepRot = q4(); this.limLocalRot = q4(); this.rotBuf = q4();
+    this.stepBasic = v3(); this.stepBasicRot = q4();
     this.friction = new Float32Array(count);
     this.staticFriction = new Float32Array(count);
     this.limLen = new Float32Array(count);
@@ -844,12 +855,18 @@ class PbdParticleSystem {
     // Chain order: the base lines, each from its root down
     const order: number[] = [];
     const seen = new Uint8Array(n);
+    const lines: Int32Array[] = [];
     for (let b = 0; b < px.baseLine.start.length; b++) {
+      const line: number[] = [];
       for (let k = 0; k < px.baseLine.count[b]; k++) {
         const i = m(px.baseLine.data[px.baseLine.start[b] + k]);
-        if (i >= 0 && !seen[i]) { seen[i] = 1; order.push(i); }
+        if (i < 0) continue;
+        line.push(i);
+        if (!seen[i]) { seen[i] = 1; order.push(i); }
       }
+      lines.push(Int32Array.from(line));
     }
+    this.baseLines = lines;
     for (let i = 0; i < n; i++) if (!seen[i]) order.push(i);
     this.order = Int32Array.from(order);
     this.fromProxy = true;
@@ -1032,6 +1049,21 @@ class PbdParticleSystem {
   setInitialPose(buildScale: number): void {
     this.initScale = buildScale;
     this.firstRot = Float32Array.from(this.animRot);
+    // Each particle's pose in its parent's frame, as built (MagicaCloth's vertexLocalPositions / Rotations): the
+    // rest shape the step's basic pose is rebuilt from
+    const { animPos: P, animRot: R, parentIdx } = this;
+    const lp = (this.initLocalPos = new Float32Array(this.count * 3));
+    const lr = (this.initLocalRot = new Float32Array(this.count * 4));
+    const s0 = buildScale || 1; // the model's scale, the quantity frame() is given
+    for (let i = 0; i < this.count; i++) {
+      const p = parentIdx[i], o = i * 3, q = i * 4;
+      if (p < 0) { lr[q + 3] = 1; continue; }
+      _qA.set(R[p * 4], R[p * 4 + 1], R[p * 4 + 2], R[p * 4 + 3]).invert();
+      _vA.set(P[o] - P[p * 3], P[o + 1] - P[p * 3 + 1], P[o + 2] - P[p * 3 + 2]).applyQuaternion(_qA).multiplyScalar(1 / s0);
+      lp[o] = _vA.x; lp[o + 1] = _vA.y; lp[o + 2] = _vA.z;
+      _qB.set(R[q], R[q + 1], R[q + 2], R[q + 3]).premultiply(_qA);
+      lr[q] = _qB.x; lr[q + 1] = _qB.y; lr[q + 2] = _qB.z; lr[q + 3] = _qB.w;
+    }
     this.computeCenter(_vA, _qA);
     _vB.set(this.cfg.gravityDirection[0], this.cfg.gravityDirection[1], this.cfg.gravityDirection[2]);
     if (_vB.lengthSq() < 1e-8) _vB.set(0, -1, 0);
@@ -1197,6 +1229,7 @@ class PbdParticleSystem {
       pos[o] = wx + vx * dt; pos[o + 1] = wy + vy * dt; pos[o + 2] = wz + vz * dt;
     }
 
+    this.buildStepBasicPose(scale);
     this.solveTether();
     this.solveDistance(scale);
     this.solveAngle();
@@ -1271,8 +1304,49 @@ class PbdParticleSystem {
   }
 
   /** Keep each particle's distance from its root within (1 - compression .. 1.03) of the animated one. */
+  /**
+   * The pose the step's tether, distance and angle constraints aim at (MagicaCloth's stepBasicPosition / Rotation,
+   * SimulationManagerNormal's step basic posture job). Below an animationPoseRatio of 0.99, each base line is rebuilt
+   * from its root with every moving particle at its initial pose in its parent's frame (the rest shape, turned with
+   * the root), then blended towards the animated pose by the ratio, line by line as MagicaCloth walks them. So a
+   * skirt keeps hanging like its rest shape when the skinned pose bends it (a seated pose stretches the skinned skirt
+   * along the thighs). The motion constraint (backstop, max distance) keeps the animated pose.
+   */
+  private buildStepBasicPose(scale: number): void {
+    const { stepBase, stepRot, stepBasic, stepBasicRot, invMass, parentIdx } = this;
+    stepBasic.set(stepBase);
+    stepBasicRot.set(stepRot);
+    const ratio = Math.max(0, Math.min(1, this.cfg.animationPoseRatio));
+    const lp = this.initLocalPos, lr = this.initLocalRot;
+    if (ratio > 0.99 || !lp || !lr) return;
+    const s = scale; // offsets are stored unscaled; MagicaCloth multiplies by the team's current scale
+    const lines = this.baseLines ?? [this.order];
+    for (const line of lines) {
+      for (let k = 0; k < line.length; k++) {
+        const i = line[k], p = parentIdx[i];
+        if (invMass[i] === 0 || p < 0) continue;
+        const o = i * 3, q = i * 4, po = p * 3, pq = p * 4;
+        _qA.set(stepBasicRot[pq], stepBasicRot[pq + 1], stepBasicRot[pq + 2], stepBasicRot[pq + 3]);
+        _vA.set(lp[o] * s, lp[o + 1] * s, lp[o + 2] * s).applyQuaternion(_qA);
+        stepBasic[o] = _vA.x + stepBasic[po]; stepBasic[o + 1] = _vA.y + stepBasic[po + 1]; stepBasic[o + 2] = _vA.z + stepBasic[po + 2];
+        _qA.multiply(_qB.set(lr[q], lr[q + 1], lr[q + 2], lr[q + 3]));
+        stepBasicRot[q] = _qA.x; stepBasicRot[q + 1] = _qA.y; stepBasicRot[q + 2] = _qA.z; stepBasicRot[q + 3] = _qA.w;
+      }
+      if (ratio <= 1e-6) continue;
+      for (let k = 0; k < line.length; k++) {
+        const i = line[k], o = i * 3, q = i * 4;
+        stepBasic[o] += (stepBase[o] - stepBasic[o]) * ratio;
+        stepBasic[o + 1] += (stepBase[o + 1] - stepBasic[o + 1]) * ratio;
+        stepBasic[o + 2] += (stepBase[o + 2] - stepBasic[o + 2]) * ratio;
+        _qA.set(stepBasicRot[q], stepBasicRot[q + 1], stepBasicRot[q + 2], stepBasicRot[q + 3]);
+        _qA.slerp(_qB.set(stepRot[q], stepRot[q + 1], stepRot[q + 2], stepRot[q + 3]), ratio);
+        stepBasicRot[q] = _qA.x; stepBasicRot[q + 1] = _qA.y; stepBasicRot[q + 2] = _qA.z; stepBasicRot[q + 3] = _qA.w;
+      }
+    }
+  }
+
   private solveTether(): void {
-    const { pos, velPos, stepBase, invMass } = this;
+    const { pos, velPos, stepBasic: stepBase, invMass } = this; // the step's basic pose
     const compressionLimit = 1 - Math.max(0, Math.min(1, this.cfg.tether.compression));
     const stretchLimit = 1 + TETHER_STRETCH_LIMIT;
     for (let i = 0; i < this.count; i++) {
@@ -1303,7 +1377,7 @@ class PbdParticleSystem {
 
   /** Each particle moves by the mass-weighted average of its edges' corrections (chain links full stiffness). */
   private solveDistance(scale: number): void {
-    const { pos, velPos, stepBase, invMass } = this;
+    const { pos, velPos, stepBasic: stepBase, invMass } = this; // the step's basic pose
     const start = this.nStart!;
     const animRatio = Math.max(0, Math.min(1, this.cfg.animationPoseRatio));
     const inv = (j: number) => (invMass[j] === 0 ? 1 / FIXED_MASS : 1 / (1 / this.depthInvMass[j] + this.friction[j] * FRICTION_MASS));
@@ -1349,7 +1423,7 @@ class PbdParticleSystem {
    * pivot between the two ends, the ends moving by their (friction) mass.
    */
   private solveAngle(): void {
-    const { cfg, pos, velPos, stepBase, stepRot, invMass, order, parentIdx } = this;
+    const { cfg, pos, velPos, stepBasic: stepBase, stepBasicRot: stepRot, invMass, order, parentIdx } = this; // the step's basic pose
     const useLimit = cfg.angleLimit.enabled;
     const useRestore = cfg.angleRestoration.enabled;
     if (!useLimit && !useRestore) return;
@@ -2260,10 +2334,38 @@ class MeshClothSim {
       }
     }
 
+    // The proxy's vertex normals in the host's space, as MagicaCloth makes them for a mesh cloth without normal
+    // alignment (Proxy_CalcVertexNormalTangentFromTriangleJob): the sum of each vertex's triangle normals, the
+    // triangles already turned to the convex side by its OptimizeTriangleDirection (the exported `tri` is that
+    // build). Negated: our space is Unity's with x negated, which flips every cross product.
+    // (per proxy vertex, then handed to its particle through proxyMap)
+    let proxyNormals: (THREE.Vector3 | null)[] | null = null;
+    if (px?.tri && px.tri.length >= 3 && proxyMap) {
+      const nv = proxyMap.length;
+      const acc = Array.from({ length: nv }, () => new THREE.Vector3());
+      const p = (k: number) => _vA.set(px.pos[k * 3], px.pos[k * 3 + 1], px.pos[k * 3 + 2]);
+      for (let t = 0; t + 2 < px.tri.length; t += 3) {
+        const a = px.tri[t], b = px.tri[t + 1], c = px.tri[t + 2];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        const pa = p(a).clone(), e1 = p(b).clone().sub(pa), e2 = p(c).clone().sub(pa);
+        const tn = e1.cross(e2);
+        const len = tn.length();
+        if (len < 1e-12) continue;
+        tn.multiplyScalar(-1 / len);
+        acc[a].add(tn); acc[b].add(tn); acc[c].add(tn);
+      }
+      proxyNormals = Array.from({ length: n }, () => null);
+      for (let v = 0; v < nv; v++) {
+        const i = proxyMap[v];
+        if (i >= 0 && acc[v].lengthSq() > 1e-12) proxyNormals[i] = acc[v].normalize();
+      }
+    }
+
     // Bind each control particle to the nearest rest vertex on controlSourceMesh for exact LBS animation
     const sm = this.controlSourceMesh;
     sm.updateMatrixWorld(true);
     const smInv = _mA.copy(sm.matrixWorld).invert();
+    const hostToMesh = new THREE.Matrix4().copy(smInv).multiply(hostNode.matrixWorld);
     // its rest geometry: an insert's mesh can still hold the other performer's deformed cloth geometry here
     const smGeom = (sm.geometry.userData.clothRestGeometry as THREE.BufferGeometry | undefined) ?? sm.geometry;
     const smPos = smGeom.getAttribute("position") as THREE.BufferAttribute;
@@ -2288,7 +2390,11 @@ class MeshClothSim {
         if (d2 < bestD2) { bestD2 = d2; bestV = v; }
       }
       const localP = rw.clone().applyMatrix4(smInv);
-      const localN = smNorm ? new THREE.Vector3().fromBufferAttribute(smNorm, bestV).normalize() : new THREE.Vector3(0, 0, 1);
+      // The backstop's direction: the game's proxy normal where there is one (the render mesh's nearest vertex can
+      // sit on a skirt's inner lining, facing in, and the backstop then pins the cloth to the body)
+      const localN = proxyNormals?.[i]
+        ? proxyNormals[i]!.clone().transformDirection(hostToMesh)
+        : smNorm ? new THREE.Vector3().fromBufferAttribute(smNorm, bestV).normalize() : new THREE.Vector3(0, 0, 1);
       this.controlBinds.push({
         j0: smJI.getX(bestV), j1: smJI.getY(bestV), j2: smJI.getZ(bestV), j3: smJI.getW(bestV),
         w0: smJW.getX(bestV), w1: smJW.getY(bestV), w2: smJW.getZ(bestV), w3: smJW.getW(bestV),
@@ -2430,7 +2536,18 @@ class MeshClothSim {
       animPos[o + 1] = m10 * lx + m11 * ly + m12 * lz + ty;
       animPos[o + 2] = m20 * lx + m21 * ly + m22 * lz + tz;
 
-      _mA.set(m00, m01, m02, 0, m10, m11, m12, 0, m20, m21, m22, 0, 0, 0, 0, 1);
+      // The blend of its bones' matrices is no rotation where they disagree (a seated skirt between hips and
+      // thighs), and setFromRotationMatrix then gives a turn that depends on which way she faces: orthonormalize
+      // it first (Gram-Schmidt on its x and y axes, which turns with the world)
+      let ax = m00, ay = m10, az = m20;
+      const al = Math.hypot(ax, ay, az) || 1;
+      ax /= al; ay /= al; az /= al;
+      const ab = ax * m01 + ay * m11 + az * m21;
+      let bx = m01 - ab * ax, by = m11 - ab * ay, bz = m21 - ab * az;
+      const bl = Math.hypot(bx, by, bz) || 1;
+      bx /= bl; by /= bl; bz /= bl;
+      const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+      _mA.set(ax, bx, cx, 0, ay, by, cy, 0, az, bz, cz, 0, 0, 0, 0, 1);
       _qA.setFromRotationMatrix(_mA);
       const q4 = i * 4;
       this.sys.animRot[q4] = _qA.x; this.sys.animRot[q4 + 1] = _qA.y; this.sys.animRot[q4 + 2] = _qA.z; this.sys.animRot[q4 + 3] = _qA.w;
