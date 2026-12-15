@@ -61,6 +61,9 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
     character per frame on an M-series Mac. Seated motions (着座) are checked against the game's MagicaCloth running the
     same motion in Unity (`ClothMotionOracleProbe`, "Costume cloth" in `docs/live-viewer.md`): the held seated skirt
     lands within about 1 cm of Unity's and holds still, where it used to flutter and stay pinned to its skinned pose.
+    Live costumes worn in the story whose skirt is a bone cloth (Ceras's, Kaho's ライブ衣装23) follow the thighs as in
+    the game: custom skinning, the prefab's RotationConstraints and the triangle-based bone rotations, within about 1 cm
+    of Unity seated.
 - **Twist / bend / slide helper bones (`Inspix.SubBoneController` & `SubBoneReference`):**
   The non-humanoid helper bones (`*BendHalf`, `*Roll`, `*RollHalf`, `*Slide`, `*ElbowSub*`,
   `*UpLegSub*`, `*KneeSub*`) are driven procedurally at runtime from the primary limb bones using

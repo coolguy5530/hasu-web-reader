@@ -3019,10 +3019,13 @@ export class LiveStage {
                 rig.cloth.update(0);
                 if (!Number.isFinite(rig.lastClothT)) rig.lastClothT = t;
               }
-            } else if (Number.isFinite(rig.lastClothT)) {
-              rig.cloth.reset();
-              rig.cloth.update(0);
-              rig.lastClothT = NaN;
+            } else {
+              if (Number.isFinite(rig.lastClothT)) {
+                rig.cloth.reset();
+                rig.cloth.update(0);
+                rig.lastClothT = NaN;
+              }
+              rig.cloth.pose();
             }
           }
           if (rig.face && this.photoExpr.has(m.cid)) {

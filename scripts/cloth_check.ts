@@ -334,11 +334,21 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
       prevSkF = f;
     }
     skPer[f] = sk;
+    // ORACLE_DUMP_PARTICLES=<file> [ORACLE_DUMP_FRAME=f]: every cloth's particles, ours and Unity's, at that frame
+    if (process.env.ORACLE_DUMP_PARTICLES && (process.env.ORACLE_DUMP_FRAME ? f === Number(process.env.ORACLE_DUMP_FRAME) : fr === oracle.frames[oracle.frames.length - 1])) {
+      const ours = (cloth.particles?.() ?? []).map((c) => ({ cloth: c.cloth, pos: Array.from(c.pos), base: Array.from(c.base), baseRot: Array.from(c.baseRot), baseNormal: Array.from(c.baseNormal), fixed: Array.from(c.fixed), bones: c.bones }));
+      const spOurs = spNodes.map((n) => (n ? new THREE.Vector3().setFromMatrixPosition(n.matrixWorld).toArray() : null));
+      const spRotOurs = spNodes.map((n) => (n ? n.getWorldQuaternion(new THREE.Quaternion()).toArray() : null));
+      fs.writeFileSync(process.env.ORACLE_DUMP_PARTICLES, JSON.stringify({ f, ours, unity: fr.particles ?? null, spNames: oracle.spNames, spOurs, spUnity: fr.spPos, spRotOurs, spRotUnity: fr.spRot ?? null }));
+    }
     if (process.env.ORACLE_DUMP_LAST && (process.env.ORACLE_DUMP_FRAME ? f === Number(process.env.ORACLE_DUMP_FRAME) : fr === oracle.frames[oracle.frames.length - 1]) && skirtSm && fr.skirtVerts) {
       const ours: number[] = [];
       for (let k = 0; k < fr.skirtVerts.length; k++) { evalSkinnedWorld(skirtSm, k * skirtStride, sv); ours.push(sv.x, sv.y, sv.z); }
       const spOurs = spNodes.map((n) => (n ? new THREE.Vector3().setFromMatrixPosition(n.matrixWorld).toArray() : null));
-      fs.writeFileSync(process.env.ORACLE_DUMP_LAST, JSON.stringify({ f, ours, unity: fr.skirtVerts.flat(), spOurs, spUnity: fr.spPos, spNames: oracle.spNames }));
+      const sk = skirtSm as THREE.SkinnedMesh;
+      const si = sk.geometry.getAttribute("skinIndex"), sw = sk.geometry.getAttribute("skinWeight");
+      const skin = fr.skirtVerts.map((_: unknown, k: number) => [0, 1, 2, 3].filter((j) => sw.getComponent(k * skirtStride, j) > 0.01).map((j) => [(sk.skeleton.bones[si.getComponent(k * skirtStride, j)].userData.__origName as string) ?? sk.skeleton.bones[si.getComponent(k * skirtStride, j)].name, +sw.getComponent(k * skirtStride, j).toFixed(2)]));
+      fs.writeFileSync(process.env.ORACLE_DUMP_LAST, JSON.stringify({ f, ours, unity: fr.skirtVerts.flat(), spOurs, spUnity: fr.spPos, spNames: oracle.spNames, skin }));
     }
   }
   // Version 1 captures: 20 rest, 40 motion, 30 settle frames; version 2 names its phases
@@ -366,8 +376,10 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
     for (const r of rows) console.log(`    ${String(r[0]).padEnd(22)} ${r.slice(1).join(" | ")}`);
   }
   if (skirtSm) {
+    // Unity's skirt vertices are baked at the start of the next frame, after MagicaCloth has put bone cloth
+    // transforms back to their initial local poses: only a mesh cloth's are comparable
     console.log(skirtCount === unityCount
-      ? `  Skirt vrts ${fmt(skPer)}` +
+      ? `  Skirt vrts ${fmt(skPer)}${cloth.stats.meshes === 0 ? " (bone cloth: Unity's are its restored pose, not comparable)" : ""}` +
         (flutUnity.length ? `\n  Flutter (mean skirt vertex motion per frame) ours ${fmt(flutOurs)}\n                                        Unity ${fmt(flutUnity)}` : "")
       : `  Skirt vrts not compared: ${skirtCount} vertices here, ${unityCount} in Unity`);
   }
