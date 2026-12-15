@@ -33,9 +33,9 @@ import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../eng
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
 import {
-  createCostumeCloth, tagGltfOrigNames,
+  createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
   type CostumeCloth, type CostumeClothJson,
-} from "./cloth";
+} from "../engine/cloth";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
@@ -1269,12 +1269,7 @@ export class LiveStage {
   private clothJson(costume: string): Promise<CostumeClothJson | null> {
     let p = this.clothJsons.get(costume);
     if (!p) {
-      p = fetch(`${this.assetBase}/cloth/${costume}_cloth.json`)
-        .then((r) => {
-          if (r.ok) return r.json() as Promise<CostumeClothJson>;
-          if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
-          return null;
-        })
+      p = fetchCostumeClothJson(`${this.assetBase}/cloth/${costume}_cloth.json`)
         .catch(() => {
           setTimeout(() => this.clothJsons.delete(costume), RETRY_MS);
           return null;
