@@ -643,7 +643,11 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   RC2503_Overture until it has faded to black at 118.2 s (the broadcast's screen is gone by 730 s, the organ showing
   where it hung); 撫子祭's MC3 `3d_timeline_0031036356` (3525.68 s) shows the Bloom Garden Party announcement
   (clip 5.5 s white→sky = broadcast 3531 s, 20 s flowers + title = 3546 s), holding its last frame to the segment's end
-  (3778.57 s; gone at 3780 s).
+  (3778.57 s; gone at 3780 s). Over the held frame the broadcast shows hand-drawn stars, notes, flowers and
+  hearts drifting across the screen (seen at 3690–3710 s): they aren't in `RC2506_Gardenparty` (sky, flowers and the
+  title only), and no asset named for 2506 is such art (the 2506 assets are the hall's confetti, gobo, neon star
+  lights, hall model and this clip), so they came with the missing MC3 timeline and the viewer leaves them out
+  (checked 2026-12-15).
 - **Venue activations** (`src/live/venueActivations.ts`; renderers.json `activations`, export_live_lighting.py;
   2026-12-15). The timelines' ActivationTracks on venue objects, bound by name (the track name is the scene path).
   Timeline 1.7.7 (`ActivationTrack.cs`, `ActivationMixerPlayable.cs`): while its sub-timeline plays the object is
