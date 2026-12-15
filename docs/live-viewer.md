@@ -153,6 +153,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
+  The solved hips are in the costume root's space (the Animator's): `LiveStage.applyPose` places them through
+  the rest transform of the nodes above them, which it leaves alone, as Unity does. Of the 475 live costumes only
+  Tsuzuri's 3月度 `3d_costume_3018102201` has those nodes off the origin (Reference (0, -0.849, 0.056) under Model
+  (0, 0.849, -0.056), cancelling); the viewer used to zero Reference alone and drew her 0.85 m up (fixed
+  2026-12-15).
 - **Hand props (mics, fans) are in the stream too.** Each one is a `CharacterItemManipulator`
   spawn whose InitData (9-byte header, `u8, i32 count`, then `(u8 rpc, i32 len, value)`) holds
   `ItemManipulator`'s SyncProperties: RpcId 0 CharacterId, 1 ItemId (i32), 2 IsVisible (bool, also
