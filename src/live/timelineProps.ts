@@ -60,8 +60,10 @@ interface Prop {
   obj: THREE.Object3D;
   rest: THREE.Matrix4;
   parent: THREE.Matrix4;
-  /** the nodes under it by path (itself included), with their own local transform */
-  nodes: Map<string, { o: THREE.Object3D; rest: { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 } }>;
+  /** the nodes under it by path (itself included), with their own local transform and materials */
+  nodes: Map<string, { o: THREE.Object3D; rest: { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }; mats: THREE.Material[] }>;
+  /** the materials under it that reflect a probe (its probe curves set their intensity) */
+  reflecting: THREE.ShaderMaterial[];
 }
 
 const mat4 = (a: number[]) => new THREE.Matrix4().fromArray(a);
@@ -134,12 +136,19 @@ export class TimelineProps {
           const name = glbNames.get(o);
           if (name === undefined) return;
           const path = o === obj ? p.path : name.includes("|") ? name.slice(name.indexOf("|") + 1) : name;
-          nodes.set(path, { o, rest: { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() } });
-          if (o !== obj && p.curves?.[path]) o.matrixAutoUpdate = false;
           const mats = materialsOf(o);
+          // the nodes under the object are posed by place() (they're shared between timelines: each poses them)
+          if (o !== obj) o.matrixAutoUpdate = false;
+          nodes.set(path, { o, rest: { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() }, mats });
           if (mats.length) this.materials.set(`${tl}|${path}`, mats);
         });
-        const prop = { json: p, obj, rest: mat4(p.rest), parent: mat4(p.parent), nodes };
+        const reflecting: THREE.ShaderMaterial[] = [];
+        obj.traverse((o) => {
+          for (const m of [(o as THREE.Mesh).material ?? []].flat() as THREE.Material[]) {
+            if ((m as THREE.ShaderMaterial).uniforms?.uEnvIntensity) reflecting.push(m as THREE.ShaderMaterial);
+          }
+        });
+        const prop = { json: p, obj, rest: mat4(p.rest), parent: mat4(p.parent), nodes, reflecting };
         if (p.venue && !this.venue.has(p.path)) this.venue.set(p.path, prop);
         props.push(prop);
       }
@@ -189,20 +198,20 @@ export class TimelineProps {
           p.obj.matrix.compose(TMP.p, TMP.q, TMP.s).premultiply(p.parent);
         }
         p.obj.matrixWorldNeedsUpdate = true;
-      } else if (c) {
+      } else {
         TMP.p.copy(n.rest.p);
         TMP.q.copy(n.rest.q);
         TMP.s.copy(n.rest.s);
-        this.sample(c, local, TMP.p, TMP.q, TMP.s);
+        if (c) this.sample(c, local, TMP.p, TMP.q, TMP.s);
         n.o.matrix.compose(TMP.p, TMP.q, TMP.s);
         n.o.matrixWorldNeedsUpdate = true;
       }
       const w = p.json.nodeWindows?.[path];
-      if (w) n.o.visible = inside(w, local);
+      n.o.visible = n.o === p.obj || !w || inside(w, local);
     }
     if (!animate) return;
     for (const [path, props] of Object.entries(p.json.materialCurves ?? {})) {
-      const mats = p.nodes.get(path) ? this.materialsOfNode(p.nodes.get(path)!.o) : [];
+      const mats = p.nodes.get(path)?.mats ?? [];
       for (const [name, mc] of Object.entries(props)) {
         const [i, k] = at(mc.times, local);
         const a = mc.values[i], b = mc.values[i + 1];
@@ -216,20 +225,8 @@ export class TimelineProps {
     for (const pc of Object.values(p.json.probeCurves ?? {})) {
       const [i, k] = at(pc.times, local);
       const v = pc.intensity[i] + ((pc.intensity[i + 1] ?? pc.intensity[i]) - pc.intensity[i]) * k;
-      p.obj.traverse((o) => {
-        for (const m of [(o as THREE.Mesh).material ?? []].flat() as THREE.Material[]) {
-          const u = (m as THREE.ShaderMaterial).uniforms?.uEnvIntensity;
-          if (u) u.value = v;
-        }
-      });
+      for (const m of p.reflecting) m.uniforms.uEnvIntensity.value = v;
     }
-  }
-
-  private materialsOfNode(o: THREE.Object3D): THREE.Material[] {
-    const out: THREE.Material[] = [];
-    if ((o as THREE.Mesh).isMesh) out.push(...[(o as THREE.Mesh).material].flat());
-    else for (const c of o.children) if ((c as THREE.Mesh).isMesh && !c.name.includes("|")) out.push(...[(c as THREE.Mesh).material].flat());
-    return out;
   }
 
   /** Overwrite what the curve animates at `local` (position lerped, rotation slerped, scale lerped). */

@@ -44,7 +44,7 @@ Writes, under <live dir>:
                        material pipeline): per object under Root/UniqueRoot a node tree named "<path>" (at its rest
                        place in the world) with "<path>|<child path>" below, under a root "timeline-props"; the
                        prefabs' reflection probes in scenes[0].extras.reflectionProbes (as the stage GLBs')
-  timeline-props.json  {"format": "live-timeline-props/1",
+  timeline-props.json  {"format": "live-timeline-props/2" (2026-12-15: node trees and "curves"; /1 had "curve"),
                         "timelines": {timeline: [{"node", "path" (under the prefab; renderers.json targets),
                           "windows": [[start, end | null]] (seconds from the segment start), "nodeWindows": {renderer
                           path: windows}? (its own, when narrower), "parent" (world matrix of the parent), "rest"
@@ -107,10 +107,10 @@ def channels(ct: dict) -> list[tuple[int, int, int]]:
 
 
 def anim_tracks(rd: TimelineReader, env) -> tuple[dict, dict]:
-    """Prefab GameObject pid, or a venue object's scene path (a track bound by name) -> its AnimationTracks' clips
-    [(root time of the clip's start, end, clip asset typetree, clip typetree, timeScale, clipIn)] when they drive only
-    what the viewer plays: the object's own Transform (localPosition, rotation, scale), its renderer's material
-    colours, or a reflection probe's intensity; and the same keys -> why an object's animation isn't played."""
+    """Prefab GameObject pid, or a venue object's scene path (a track bound by name) -> its AnimationTracks, each a
+    list of clips [(root time of the clip's start, end, clip asset typetree, clip typetree, timeScale, clipIn)], when
+    they drive only what the viewer plays: the object's own Transform (localPosition, rotation, scale), its renderer's
+    material colours, or a reflection probe's intensity; and the same keys -> why an object's animation isn't played."""
     bind = {}
     for d in (o for o in env.objects if o.type.name == "PlayableDirector"):
         for b in d.read_typetree().get("m_SceneBindings", []):
@@ -130,6 +130,7 @@ def anim_tracks(rd: TimelineReader, env) -> tuple[dict, dict]:
             if tt.get("m_InfiniteClip", {}).get("m_PathID"):
                 bad[go] = "infinite clip (recorded on the track)"
                 continue
+            track = []
             for c in tt.get("m_Clips", []):
                 at = rd.get(c["m_Asset"]).read_typetree()
                 clip = rd.get(at["m_Clip"])
@@ -140,15 +141,25 @@ def anim_tracks(rd: TimelineReader, env) -> tuple[dict, dict]:
                     bad[go] = f"clip bindings {binds} (the viewer plays the object's own Transform, material colours, probe intensity)"
                     continue
                 s = off + c["m_Start"]
-                ok.setdefault(go, []).append((s, min(s + c["m_Duration"], end), at, ct, c.get("m_TimeScale", 1.0),
-                                              c.get("m_ClipIn", 0.0)))
+                track.append((s, min(s + c["m_Duration"], end), at, ct, c.get("m_TimeScale", 1.0), c.get("m_ClipIn", 0.0)))
+            if track:
+                ok.setdefault(go, []).append(track)
     return ok, bad
+
+
+def one_track(tracks: list, kind: int, what: str) -> list:
+    """The clips of the track that animates bindings of typeID `kind` (the last such track when several do: a later
+    track overrides an earlier one where both play)."""
+    found = [t for t in tracks if any(ch[0] == kind for c in t for ch in channels(c[3]))]
+    if len(found) > 1:
+        print(f"    {what}: {len(found)} tracks animate it, the last one played")
+    return found[-1] if found else []
 
 
 def sample(clips: list) -> list[tuple[float, dict, dict, bool]]:
     """(segment time, {(typeID, attribute, component): value}, the clip asset, whether the clip moves the root
-    transform) at each clip's frames within its span and both its ends, held (extrapolation Hold) until the next
-    clip starts. Where clips overlap the later one is taken (Timeline would blend them over the overlap)."""
+    transform) at each of one track's clips' frames within its span and both its ends, held (extrapolation Hold) until
+    the next clip starts. Where clips overlap the later one is taken (Timeline would blend them over the overlap)."""
     clips = sorted(clips, key=lambda c: c[0])
     out = []
     for i, (s, e, at, ct, scale, clip_in) in enumerate(clips):
@@ -352,11 +363,14 @@ def export_venue_objects(env, rd: TimelineReader, venue: Venue, anims: dict, unp
         if path in unplayed:
             print(f"    {path}: {unplayed[path]}, left out")
             continue
+        if any(ch[0] != TRANSFORM for t in anims.get(path, []) for c in t for ch in channels(c[3])):
+            print(f"    {path}: its tracks animate more than its Transform (not played on venue objects), left out")
+            continue
         rends = venue.renderers(top)
         entry = {"path": path, "venue": True,
                  "parent": gltf_matrix(pf.world(pf.parent(top)) if pf.parent(top) in pf.tr else np.eye(4)),
                  "rest": gltf_matrix(pf.local(top))}
-        if path in anims and (c := curve(anims[path])):
+        if path in anims and (c := curve(one_track(anims[path], TRANSFORM, path))):
             entry["curves"] = {path: c}
         key = ("venue", path)
         if key not in seen:
@@ -426,6 +440,9 @@ def export_timeline(env, exporter: StageExporter, nodes: list, seen: dict, venue
             print(f"    {path}: {why}, left out")
             continue
         top = next(t for t in chain if pf.path(t).count("/") == 2)  # the object right under Root/UniqueRoot
+        if any(pf.gid(t) in anims for t in chain[chain.index(top) + 1:]):
+            print(f"    {path}: Root or UniqueRoot is animated (not played), left out")
+            continue
         tops.setdefault(top, []).append(tp)
     for top, rends in tops.items():
         tpath = pf.path(top)
@@ -441,16 +458,16 @@ def export_timeline(env, exporter: StageExporter, nodes: list, seen: dict, venue
         for t in keep:
             g = pf.gid(t)
             if g in anims:
-                c = transform_curve(anims[g], pf.tr[t])
+                c = transform_curve(one_track(anims[g], TRANSFORM, pf.path(t)), pf.tr[t])
                 if c:
                     curves[pf.path(t)] = c
                 if t in rends:
-                    m = material_curves(anims[g], [pf.by_pid.get(x.get("m_PathID")) for x in
-                                                   pf.components(g)["MeshRenderer"].read_typetree().get("m_Materials", [])])
+                    m = material_curves(one_track(anims[g], RENDERER, pf.path(t)), [pf.by_pid.get(x.get("m_PathID")) for x in
+                                        pf.components(g)["MeshRenderer"].read_typetree().get("m_Materials", [])])
                     if m:
                         mcurves[pf.path(t)] = m
                 if g in probes:
-                    c = probe_curve(anims[g])
+                    c = probe_curve(one_track(anims[g], PROBE, pf.path(t)))
                     if c:
                         pcurves[pf.path(t)] = c
             w, _ = windows_of(pf, acts, t)
@@ -465,7 +482,10 @@ def export_timeline(env, exporter: StageExporter, nodes: list, seen: dict, venue
         if nwin:
             entry["nodeWindows"] = nwin
         # one node tree per distinct object: the same flowers in three timelines are one mesh in the GLB
-        key = (tpath, tuple(sorted((pf.path(r), filters[pf.gid(r)].read().m_Mesh.read().m_Name) for r in rends)))
+        key = (tpath, tuple(sorted((pf.path(r), filters[pf.gid(r)].read().m_Mesh.read().m_Name,
+                                    tuple((m.read().m_Name if (m := pf.by_pid.get(x.get("m_PathID"))) else "")
+                                          for x in pf.components(pf.gid(r))["MeshRenderer"].read_typetree().get("m_Materials", [])))
+                                   for r in rends)))
         if key not in seen:
             name = tpath if tpath not in {k[0] for k in seen} else f"{tpath} ({len(seen)})"
             built: dict[int, int] = {}
@@ -521,7 +541,7 @@ def main():
     g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
     nodes = [G.Node(name="timeline-props", children=[])]
     seen: dict = {}
-    out: dict = {"format": "live-timeline-props/1", "timelines": {}}
+    out: dict = {"format": "live-timeline-props/2", "timelines": {}}
     loaded: list = []
 
     def venue():

@@ -3223,6 +3223,7 @@ export class LiveStage {
       this.lighting?.update(t);
       this.captureProbes(t);
       if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
+      this.dmxRender?.setTime(t); // the mirror ball's dots (timeline props) run on it with the lights off too
       if (this.movingLights === "off") this.dmxRender?.hide();
       else {
         this.dmx?.update(t);

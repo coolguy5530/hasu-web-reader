@@ -899,12 +899,7 @@ export interface MirrorBallDecalSource {
 export function createMirrorBallDecalMaterial(src: MirrorBallDecalSource, tex: THREE.Texture | null): THREE.ShaderMaterial {
   const f = src.floats, c = src.colors;
   const st = src.st ?? [1, 1, 0, 0];
-  // the program samples (u, 1 - v), as for the pools' textures (loaded flipped): a glTF texture isn't
-  if (tex && !tex.flipY) {
-    tex = tex.clone();
-    tex.flipY = true;
-    tex.needsUpdate = true;
-  }
+  // the glTF texture (flipY false, rows top-down as UnityPy writes them) takes Unity's uv as (u, 1 - v), as sampled
   const mat = new THREE.ShaderMaterial({
     name: src.name,
     vertexShader: DECAL_VERT,
@@ -1519,13 +1514,18 @@ export class DmxRenderer {
 
   /** Without pools, free their depth targets (tens of MB at 4K) until they're needed again. */
   private freeUnusedDepth() {
-    if (this.stats.flares || this.stats.vlbs) return;
+    if (this.stats.flares || this.stats.vlbs || this.adopted.some((m) => shown(m))) return;
     this.occTarget?.dispose();
     this.occTarget = null;
     if (this.pools || !this.depthTarget) return;
     this.depthTarget.dispose();
     this.depthTarget = null;
     this.depthKey = null;
+  }
+
+  /** The live's clock for the shaders (update() sets it too): the adopted decals' spin and strobe run on it. */
+  setTime(t: number) {
+    this.shared.uTime.value = t;
   }
 
   /** Hide every light (the viewer's "moving lights off"). */
