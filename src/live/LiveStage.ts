@@ -433,6 +433,16 @@ export class LiveStage {
   audience = new THREE.Vector3(0, 0, 1);
   /** Mirror the view left-right (a dance mirror). */
   mirror = false;
+  /** The free camera glides on after a drag (OrbitControls damping); off, it stops where the pointer lets go. */
+  set cameraGlide(on: boolean) {
+    if (!on) {
+      // a glide under way stops here: undamped, update() would apply all that's left of it in one frame
+      const c = this.controls as unknown as { _sphericalDelta: THREE.Spherical; _panOffset: THREE.Vector3 };
+      c._sphericalDelta.set(0, 0, 0);
+      c._panOffset.set(0, 0, 0);
+    }
+    this.controls.enableDamping = on;
+  }
   /** Time (s) of the last update. */
   time = 0;
 

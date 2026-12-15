@@ -1150,7 +1150,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   // off: the view stops where the pointer lets go (each move is applied whole), for lining up a screenshot
   useEffect(() => {
-    if (stageRef.current) stageRef.current.controls.enableDamping = glide;
+    if (stageRef.current) stageRef.current.cameraGlide = glide;
   }, [glide, index]);
 
   useEffect(() => {
@@ -2440,12 +2440,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {index?.stage && !audioOnly && showStage && unlit && (
             <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
           )}
-          <LabeledCheckbox
-            label="Camera glide"
-            title="The view keeps moving a little after you let go. Off: it stops right where you let go"
-            checked={glide}
-            onChange={setGlide}
-          />
+          {!audioOnly && (
+            <LabeledCheckbox
+              label="Camera glide"
+              title="The view keeps moving a little after you let go. Off: it stops right where you let go"
+              checked={glide}
+              onChange={setGlide}
+            />
+          )}
           <LabeledSelect
             label="Quality"
             title="How much of the game's detail to draw"
