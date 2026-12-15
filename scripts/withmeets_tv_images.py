@@ -37,7 +37,7 @@ import pygltflib
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
-from fetch_archive_video import fetch_stream, store  # noqa: E402
+from fetch_archive_video import COMPLETE, store  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "public" / "assets" / "live"
@@ -153,10 +153,12 @@ class Video:
 
     def __init__(self, hls_dir: str, tmp: Path, audio: bool = False):
         self.local = store() / "archive" / "hls" / hls_dir
-        if not (self.local / "index.m3u8").is_file():  # written last: a complete stream
+        if not (self.local / COMPLETE).is_file():  # written last: a complete stream
             print(f"  archive/hls/{hls_dir} isn't in the local store: downloading it from MEGA (once) …",
                   file=sys.stderr, flush=True)
-            fetch_stream(hls_dir)
+            subprocess.run(["uv", "run", "--with", "pycryptodomex", "python", "-I",
+                            str(Path(__file__).resolve().parent / "fetch_archive_video.py"), "--stream", hls_dir],
+                           check=True)
         self.tmp = tmp
         self.cache: dict[float, Image.Image | None] = {}
         index = self.cat("index.m3u8")
@@ -428,7 +430,7 @@ def covers(a) -> None:
                     d = Path(tmp) / live
                     d.mkdir()
                     videos[live] = Video(hls, d)
-                except (KeyError, IndexError, subprocess.CalledProcessError, StopIteration) as e:
+                except (KeyError, IndexError, OSError, subprocess.CalledProcessError, StopIteration) as e:
                     print(f"{live}: no archive video ({type(e).__name__}); skipped for covers")
                     videos[live] = None
             return videos[live]
@@ -458,7 +460,7 @@ def covers(a) -> None:
                 for t in times:
                     try:
                         f = video.native_frame(t)
-                    except subprocess.CalledProcessError:
+                    except (OSError, subprocess.CalledProcessError):
                         f = None
                     if f is not None:
                         scale = COVER_LONG / max(f.size)

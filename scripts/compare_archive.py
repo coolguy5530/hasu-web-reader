@@ -28,8 +28,8 @@ Usage (sandbox off: Chrome and gcloud):
 from __future__ import annotations
 
 import argparse
-import gzip
-import json
+import base64
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -39,7 +39,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fetch_archive_video import store  # noqa: E402
+from fetch_archive_video import index_json, store, stream_of  # noqa: E402
 from withmeets_tv_images import BUCKET, ROOT, Video  # noqa: E402
 
 SITE = "https://coolguy5530.github.io/hasu-web-reader/"
@@ -50,13 +50,18 @@ CELL_W = 640
 MIN_CORRELATION = 0.8  # below this the best lag is noise (silence, an MC pause)
 
 
-def gcat(path: str) -> bytes:
-    return subprocess.run(["gcloud", "storage", "cat", path], capture_output=True, check=True).stdout
-
-
-def read_json(path: str) -> dict:
-    raw = gcat(path)
-    return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)  # JSON is stored gzip-encoded
+def same_as_bucket(local: Path, url: str) -> bool:
+    """Whether a local copy is the bucket object (its MD5: a metadata read, no download)."""
+    try:
+        md5 = subprocess.run(["gcloud", "storage", "objects", "describe", url, "--format=value(md5_hash)"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    except subprocess.CalledProcessError:
+        return False
+    h = hashlib.md5()
+    with open(local, "rb") as f:
+        while chunk := f.read(1 << 24):
+            h.update(chunk)
+    return base64.b64encode(h.digest()).decode() == md5
 
 
 def decode(src: Path, start: float, seconds: float) -> np.ndarray:
@@ -85,8 +90,8 @@ def archive_clip(audio: Video, start: float, end: float, dest: Path) -> float:
 
 def measure_offset(live: str, hls_dir: str, t: float, tmp: Path) -> tuple[float, float]:
     """(viewer time − video time of the same sound, correlation) around t."""
-    local = store() / "live" / live / "audio.m4a"  # the local store's copy, else one from the bucket (once)
-    if not local.is_file():
+    local = store() / "live" / live / "audio.m4a"  # the local store's copy if it's the bucket's, else one cached once
+    if not local.is_file() or not same_as_bucket(local, f"{BUCKET}/live/{live}/audio.m4a"):
         local = CACHE / live / "audio.m4a"
     if not local.exists():
         local.parent.mkdir(parents=True, exist_ok=True)
@@ -145,12 +150,12 @@ def main() -> None:
     out = a.out or Path(tempfile.mkdtemp(prefix=f"compare-{a.live}-"))
     out.mkdir(parents=True, exist_ok=True)
 
-    local_index = store() / "live" / a.live / "index.json"
-    index = json.loads(local_index.read_text()) if local_index.is_file() else read_json(f"{BUCKET}/live/{a.live}/index.json")
-    path = index.get("video") or ""
-    if "archive/hls/" not in path:
+    index = index_json(a.live)
+    if index is None:
+        sys.exit(f"{a.live}: no index.json in the bucket")
+    hls_dir = stream_of(index)
+    if hls_dir is None:
         sys.exit(f"{a.live}: index.json has no archive video")
-    hls_dir = path.split("archive/hls/")[1].rsplit("/", 1)[0]
 
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
