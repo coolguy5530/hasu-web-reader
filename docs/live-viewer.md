@@ -1226,7 +1226,8 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
   and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half
-  stiffness; collider pushes add no velocity. Before these, damping was 5× too strong and the cloth hung dead after a move.
+  stiffness; edge-mode collider pushes add no velocity (point-mode ones do, as in MagicaCloth: see below). Before these,
+  damping was 5× too strong and the cloth hung dead after a move.
 - **The game's topology** (`proxy` in each cloth's JSON): `scripts/unity_cloth_export/ClothTopologyProbe.cs` dumps what
   MagicaCloth builds from the prebuilt data: proxy vertices, fixed / simulated, parents, depths (path length to the
   nearest fixed ancestor over the cloth's longest), roots, base lines, distance links and triangle-bending pairs.
@@ -1284,14 +1285,40 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   2.5–5 for no simulation at all. Not ported yet: the normal axis for bone cloths and proxy-less cloths (the skinned
   normal, or a radial one for bones), wind, springs, local speed limits (unused by these costumes), and MagicaCloth's
   proxy-to-render mapping (our kernel above).
+- **Gravity falloff starts from gravity turned by the cloth component's world rotation.** MagicaCloth builds its starting
+  center frame from the proxy's local (component-space) normals (InertiaConstraint `initLocalGravityDirection`) but the
+  running one from world rotations times their local inverses (TeamManager `centerWorldRot`, `vertexBindPoseRotations`
+  = the inverse local rotation), which include the component's own world rotation. Every costume's `Extension_*` nodes
+  are turned (0.5, −0.5, −0.5, 0.5) in Unity, a turn that lays gravity flat in that frame, so MagicaCloth starts every cloth at
+  `gravityDot` 0.5 (logged from its team data: all 8 cloths on Hime `1002104301`, all 12 on Ceras `3024105201`), not
+  1: a hair chain with `gravityFalloff` 0.6 gets 70% gravity at rest, not 40%. Ours took gravity itself, so hair hung too
+  light against its angle restoration (Hime's back hair and ribbons 2–3 cm off Unity seated).
+- **Point-mode collisions (mode 1) resolve like MagicaCloth's `SolverPointConstraint`**: every collider's push is measured
+  from the same position, from the collider's previous step pose (a capsule's closest point carried by its turn since) to
+  a contact plane at its current pose, and their average applied, scaled by the averaged normal's length (at most 1).
+  Contacts within one particle radius set friction `1 − distance / radius`, and the push stays in the velocity. Ours pushed
+  collider after collider and took the push out of the velocity: hair resting on several colliders sat too far out.
+  Edge mode (2, skirts) is still our own (point plus filtered edges; MagicaCloth's `SolverEdgeConstraint` averages edge
+  pushes per particle and runs no point test).
 - **Motion oracle**: `scripts/unity_cloth_export/ClothMotionOracleProbe.cs` plays one of the game's own motions on the
   costume in Unity (Unity's Animator retargets it onto the costume's Avatar; manifest from `make_probe_manifest.py
   <out.json> <outDir> <costume> <motion>`, costume group first) and records, per frame, the animated pose MagicaCloth
   simulated from (every non-SP node, in `OnPreSimulation`), the SP bones, every 5th skirt vertex and the skirt's proxy
   particles (MagicaCloth's base and simulated positions, in its own particle order: match them to ours by rest position).
   `HASU_ORACLE_BREATHING=0.2` adds the story's additive breathing layer; `HASU_ORACLE_ABLATE=restore,limit,bend,collide,
-  backstop` switches constraints off on the skirt, for paired comparisons. `cloth_check.ts oracle` replays the recorded
-  pose (helper bones stay at rest there, a missing script in Unity, so both solvers see the same body). Seated captures
-  (2026-12-15, `mot_00_20911` / `20910`): skirt vertices 0.6–0.9 cm RMS off Unity in the held pose (Tsuzuri `1002102201`
-  0.66, Kaho `1001103101` 0.58, Hime `1002104301` 0.90); on the seven scripted captures above the skirts improved or
-  stayed (Kaho's 2.17 → 1.04 cm) and the bones didn't change.
+  backstop,gravity` switches constraints off on one cloth (`HASU_ORACLE_ABLATE_TARGET`, default the skirt), paired with
+  `cloth_check.ts`'s `ORACLE_ABLATE`: switching the same constraint off on both sides found the step basic pose, the
+  falloff reference and the point collisions when reading the formulas didn't. It also logs each cloth's `gravityDot` /
+  `gravityRatio`. `cloth_check.ts oracle` replays the recorded pose (helper bones stay at rest there, a missing script in
+  Unity, so both solvers see the same body). Results (2026-12-15), RMS off Unity:
+  - Seated (`mot_00_20911` / `20910`, held pose): skirt vertices 0.6–0.9 cm (Tsuzuri `1002102201` 0.66, Kaho `1001103101`
+    0.58, Hime `1002104301` 0.90); SP bones 0.02–0.12 cm (Hime's 1.39 before the falloff and collision fixes).
+  - Sayaka `3001103209` in 慌てる (`mot_00_06660`): SP bones 0.26 cm (0.88 before); her back hair 0.01 cm in the loop.
+  - The seven scripted captures above, on current cloth files (#19's numbers were measured on a local copy from before the
+    topology export): bones 1.3–2.0 cm (1.5–2.3 before); MeshCloth skirts unchanged.
+  - **Open: mesh-connected bone-cloth skirts** (`connectionMode` 1, e.g. Ceras `3024105201`, `3027103108`,
+    `3027104106`). In the seated capture they're 10–30 cm off on `main` and here, already with only distance, tether
+    and gravity running. MagicaCloth's bones there don't sit on its own particles (its post-simulation pose comes from
+    the base lines and proxy triangles, `SimulationPostProxyMeshUpdateLine` / `Triangle`), and its particles hang
+    straight down under the body where ours swing back. With gravity now right (dot 0.5), their scripted captures
+    measure 1.8–2.6 cm against 1.6–2.2 before. Not ported yet.

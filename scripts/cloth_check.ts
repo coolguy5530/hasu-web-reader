@@ -13,7 +13,11 @@
  *                         flutter: positions are then off by the placement; ORACLE_ROOT_FIRST=1 places it before the build)
  *       ORACLE_POSE_OVERRIDE=<file, json {pose: {name: [p, q]}}> [ORACLE_OVERRIDE_FILTER=regex]  hold that pose from the
  *                         motion's first frame (bisecting pose differences)
- *       ORACLE_DUMP_LAST=<file> [ORACLE_DUMP_FRAME=f]  write our and Unity's skirt vertices at the last (or f-th) frame
+ *       ORACLE_DUMP_LAST=<file> [ORACLE_DUMP_FRAME=f]  write our and Unity's skirt vertices and SP bones at the last (or
+ *                         f-th) frame
+ *       ORACLE_SP_DETAIL=1  RMS per SP chain and phase
+ *       ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity [ORACLE_ABLATE_TARGET=<cloth>]  switch those off on
+ *                         one cloth (`Skirt` or a full `Extension_*` name), paired with the probe's HASU_ORACLE_ABLATE
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
  *
  * Run:
@@ -163,7 +167,8 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   // MagicaCloth cloth, paired with ClothMotionOracleProbe's HASU_ORACLE_ABLATE captures
   if (process.env.ORACLE_ABLATE && clothJson.system === "magica2") {
     const ab = new Set(process.env.ORACLE_ABLATE.split(","));
-    const target = "Extension_MagicaCloth_" + (process.env.ORACLE_ABLATE_TARGET ?? "Skirt");
+    const t0 = process.env.ORACLE_ABLATE_TARGET ?? "Skirt";
+    const target = t0.startsWith("Extension_") ? t0 : "Extension_MagicaCloth_" + t0;
     for (const cl of clothJson.cloths) {
       if (cl.path.split("/").pop() !== target) continue;
       if (ab.has("restore")) cl.angleRestoration.enabled = false;
@@ -172,7 +177,6 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
       if (ab.has("collide")) cl.collision.mode = 0;
       if (ab.has("backstop")) cl.motion.useBackstop = false;
       if (ab.has("gravity")) cl.gravity = 0;
-      if (process.env.ORACLE_GRAVITY_SCALE) cl.gravity *= Number(process.env.ORACLE_GRAVITY_SCALE); // probing only
     }
   }
   const oracle = JSON.parse(fs.readFileSync(oraclePath, "utf8"));
@@ -333,7 +337,8 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
     if (process.env.ORACLE_DUMP_LAST && (process.env.ORACLE_DUMP_FRAME ? f === Number(process.env.ORACLE_DUMP_FRAME) : fr === oracle.frames[oracle.frames.length - 1]) && skirtSm && fr.skirtVerts) {
       const ours: number[] = [];
       for (let k = 0; k < fr.skirtVerts.length; k++) { evalSkinnedWorld(skirtSm, k * skirtStride, sv); ours.push(sv.x, sv.y, sv.z); }
-      fs.writeFileSync(process.env.ORACLE_DUMP_LAST, JSON.stringify({ f, ours, unity: fr.skirtVerts.flat() }));
+      const spOurs = spNodes.map((n) => (n ? new THREE.Vector3().setFromMatrixPosition(n.matrixWorld).toArray() : null));
+      fs.writeFileSync(process.env.ORACLE_DUMP_LAST, JSON.stringify({ f, ours, unity: fr.skirtVerts.flat(), spOurs, spUnity: fr.spPos, spNames: oracle.spNames }));
     }
   }
   // Version 1 captures: 20 rest, 40 motion, 30 settle frames; version 2 names its phases

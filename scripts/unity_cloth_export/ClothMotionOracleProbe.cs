@@ -110,7 +110,9 @@ public class ClothMotionOracleProbe
         // HASU_ORACLE_ABLATE=restore,limit,bend,collide,backstop: switch those constraints off on the skirt (paired with
         // cloth_check's CLOTH_* knobs, to find which one our solver does differently)
         var ablate = (Environment.GetEnvironmentVariable("HASU_ORACLE_ABLATE") ?? "").Split(',').Where(x => x.Length > 0).ToHashSet();
-        foreach (var cl in cloths.Where(c => c.gameObject.name.Contains("Skirt")))
+        var ablateTargetEnv = Environment.GetEnvironmentVariable("HASU_ORACLE_ABLATE_TARGET") ?? "Skirt";
+        var ablateTarget = ablateTargetEnv.StartsWith("Extension_") ? ablateTargetEnv : "Extension_MagicaCloth_" + ablateTargetEnv;
+        foreach (var cl in cloths.Where(c => c.gameObject.name == ablateTarget))
         {
             var sd = cl.GetType().GetProperty("SerializeData")?.GetValue(cl);
             object Sub(string n) => sd.GetType().GetField(n).GetValue(sd);
@@ -120,8 +122,9 @@ public class ClothMotionOracleProbe
             if (ablate.Contains("bend")) Set(Sub("triangleBendingConstraint"), "stiffness", 0f);
             if (ablate.Contains("collide")) Set(Sub("colliderCollisionConstraint"), "mode", 0);
             if (ablate.Contains("backstop")) Set(Sub("motionConstraint"), "useBackstop", false);
+            if (ablate.Contains("gravity")) sd.GetType().GetField("gravity").SetValue(sd, 0f);
         }
-        Probe.Log("ablate: " + string.Join(",", ablate));
+        Probe.Log("ablate: " + string.Join(",", ablate) + " on " + ablateTarget);
         float deadline = Time.realtimeSinceStartup + 20f;
         int validCount = 0;
         while (Time.realtimeSinceStartup < deadline)
@@ -228,8 +231,26 @@ public class ClothMotionOracleProbe
             b.Append(']');
             return b.ToString();
         };
+        // MagicaCloth's gravity falloff per cloth (TeamData.gravityDot / gravityRatio), logged at a few frames
+        int dotFrame = 0;
+        Action logGravity = () =>
+        {
+            dotFrame++;
+            if (dotFrame != 2 && dotFrame != 60 && dotFrame != 300) return;
+            var team = Prop(mmT, "Team");
+            var tdArr = Native(Fld(team, "teamDataArray"));
+            foreach (var cl in cloths)
+            {
+                var proc = Prop(cl, "Process");
+                int teamId = (int)Prop(proc, "TeamId");
+                if (teamId <= 0) continue;
+                var td = Item(tdArr, teamId);
+                Probe.Log($"gravity f{dotFrame} {cl.gameObject.name}: dot {(float)Fld(td, "gravityDot"):F3} ratio {(float)Fld(td, "gravityRatio"):F3} compWorldQ {cl.transform.rotation}");
+            }
+        };
         Action captureBones = () =>
         {
+            try { logGravity(); } catch (Exception e) { Probe.Log("gravity log failed: " + e.Message); }
             pendingBones = ",\"spPos\":[" + string.Join(",", spBones.Select(b => V3Gltf(b.position))) + "]";
             try { pendingBones += captureParticles(); } catch (Exception e) { Probe.Log("particle capture failed: " + e.Message); }
         };
@@ -277,7 +298,7 @@ public class ClothMotionOracleProbe
         preSim.SetValue(null, Delegate.Remove((Delegate)preSim.GetValue(null), capturePose));
         postSim.SetValue(null, Delegate.Remove((Delegate)postSim.GetValue(null), captureBones));
         sb.Append("]}");
-        var outFile = Path.Combine(man.outDir, $"{g.name}_{motionName}{(pb.IsValid() ? "_b" + breathing.ToString(Inv) : "")}{(ablate.Count > 0 ? "_no-" + string.Join("-", ablate.OrderBy(x => x)) : "")}_oracle.json");
+        var outFile = Path.Combine(man.outDir, $"{g.name}_{motionName}{(pb.IsValid() ? "_b" + breathing.ToString(Inv) : "")}{(ablate.Count > 0 ? "_" + ablateTarget.Replace("Extension_MagicaCloth_", "") + "-no-" + string.Join("-", ablate.OrderBy(x => x)) : "")}_oracle.json");
         File.WriteAllText(outFile, sb.ToString());
         Probe.Log($"motion oracle {g.name} {motionName}: {simFrames}/{total} frames simulated, {spBones.Length} SP bones, {poseBones.Length} pose bones, skirt={(skirtSmr != null)} -> {outFile}");
 

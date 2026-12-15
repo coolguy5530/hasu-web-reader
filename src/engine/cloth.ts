@@ -719,7 +719,6 @@ class PbdParticleSystem {
   readonly edges: EdgeConstraint[] = [];
   readonly colliders: PbdCollider[];
   needsReset = true;
-  dbgN?: number; // TEMP DEBUG
 
   /** Bending pairs (four particles each), rest angle / volume and sign, from the game's proxy mesh. */
   private bendPairs = new Int32Array(0);
@@ -1257,7 +1256,6 @@ class PbdParticleSystem {
     const falloff = Math.max(0, Math.min(1, cfg.gravityFalloff));
     const gravityRatio = cfg.gravity > 1e-6 && falloff > 1e-6 ? (1 - falloff) + (1 - (1 - falloff)) * (1 - gravityDot) : 1;
     const gs = cfg.gravity * gravityRatio * scale / this.initScale;
-    if (typeof process !== "undefined" && (process as any).env?.CLOTH_DEBUG_GRAV && (this.dbgN = (this.dbgN ?? 0) + 1) === 3) console.log(`[grav] ${this.hostNode.name} fixed ${this.invMass.some((w) => w === 0)} dot ${gravityDot.toFixed(3)} ratio ${gravityRatio.toFixed(3)} hostQ ${this.hostNode.getWorldQuaternion(new THREE.Quaternion()).toArray().map((v) => v.toFixed(2))}`); // TEMP DEBUG
     const gx = gravDir.x * gs, gy = gravDir.y * gs, gz = gravDir.z * gs;
     if (this.velocityWeight < 1) {
       const st = this.stabilizationTime();
