@@ -118,6 +118,8 @@ choreo viewer, `live.html`), the way the game showed them.
   next to the archive video (`scripts/compare_archive.py`).
 - `docs/followups.md`: work asked for or put off that isn't on `main` yet; check it before starting
   something new, and keep it current.
+- `docs/data-not-from-the-dump.md`: every place the site shows something the dump doesn't give directly (stand-ins,
+  archive-picked versions, composed lists), with whether it's approved; add a row whenever you add one.
 - `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no
   dump has), `docs/unity-crash-course.md` (Unity concepts for newcomers).
 
