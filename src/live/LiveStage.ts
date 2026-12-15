@@ -219,6 +219,8 @@ interface Rig {
    * on the frame she comes into view.
    */
   warm?: boolean;
+  /** The inverse of the hips' parents' rest transform (applyPose), null when it's the identity; undefined until measured. */
+  hipsParentInv?: THREE.Matrix4 | null;
   /** A Project Sekai stand-in drawn in her place (setPjskCast), the model it was asked for, and the stream time of
    * its last spring-bone step. */
   pjsk?: CastSwap | null;
@@ -2648,7 +2650,7 @@ export class LiveStage {
   private memberBounds(m: Member, rig: Rig, pose: Pose, model: THREE.Object3D) {
     TMP_BOX.makeEmpty();
     rig.solver.globalPositions(pose).forEach((p, i) => {
-      // the hips' ancestors (the avatar root) sit at the stage origin, not on her
+      // the hips' ancestors (the avatar root) sit at the costume root in the solver's frame, not on her
       if (!rig.solver.hipsAncestors.has(i)) TMP_BOX.expandByPoint(TMP_V.set(-p[0], p[1], p[2])); // toGltfT
     });
     TMP_BOX.getBoundingSphere(m.bounds);
@@ -2752,24 +2754,30 @@ export class LiveStage {
    */
   private applyPose(rig: Rig, pose: Pose) {
     const { solver, nodes } = rig;
-    for (const i of solver.hipsAncestors) {
-      const n = nodes[i];
-      if (n) {
-        n.position.set(0, 0, 0);
-        n.quaternion.identity();
-      }
-    }
     const hips = solver.av.hips;
     pose.localR.forEach((q, i) => {
       const n = nodes[i];
-      if (!n || solver.hipsAncestors.has(i)) return;
+      if (!n || solver.hipsAncestors.has(i) || i === hips) return;
       const g = toGltfQ(q);
       n.quaternion.set(g[0], g[1], g[2], g[3]);
     });
     const hn = nodes[hips];
     if (hn) {
+      // The solved hips are in the costume root's space (the Animator's). Unity places them there whatever the nodes
+      // above them hold, and leaves those nodes as they are: undo their rest transforms instead of zeroing them
+      // (Tsuzuri's 3d_costume_3018102201 has Reference at (0, -0.849, 0.056) under Model at (0, 0.849, -0.056);
+      // zeroing Reference alone lifted her 0.85 m).
       const t = toGltfT(pose.hipsT);
-      hn.position.set(t[0], t[1], t[2]);
+      const g = toGltfQ(pose.localR[hips]);
+      if (rig.hipsParentInv === undefined) rig.hipsParentInv = hipsParentInverse(hn, rig.model);
+      if (rig.hipsParentInv) {
+        _mat.compose(_pos.set(t[0], t[1], t[2]), _quat.set(g[0], g[1], g[2], g[3]), _one)
+          .premultiply(rig.hipsParentInv)
+          .decompose(hn.position, hn.quaternion, _scale);
+      } else {
+        hn.position.set(t[0], t[1], t[2]);
+        hn.quaternion.set(g[0], g[1], g[2], g[3]);
+      }
     }
     // the game's FaceBonesCopier: the face rig takes the body's spine, neck, head and eyes
     rig.copyFaceBones?.();
@@ -3399,4 +3407,21 @@ export class LiveStage {
       this.camera.updateProjectionMatrix();
     }
   }
+}
+
+
+/**
+ * The inverse of the hips' parents' rest transform in the costume root's space, or null when it's the identity. Measured
+ * once per rig: nothing moves those nodes. Every live costume's are translations (2026-12-15: only 3d_costume_3018102201
+ * isn't the identity), so the hips' local transform decomposes exactly; a parent with rotation and non-uniform scale
+ * would shear it.
+ */
+function hipsParentInverse(hips: THREE.Object3D, root: THREE.Object3D | null): THREE.Matrix4 | null {
+  const m = new THREE.Matrix4();
+  for (let n = hips.parent; n && n !== root; n = n.parent) {
+    n.updateMatrix();
+    m.premultiply(n.matrix);
+  }
+  const identity = m.elements.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-6);
+  return identity ? null : m.invert();
 }
