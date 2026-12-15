@@ -1,0 +1,86 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "google-api-python-client>=2.0",
+#   "google-auth-oauthlib>=1.0",
+#   "google-auth-httplib2>=0.2",
+# ]
+# ///
+"""YouTube playlist helper for scripts/pjsk_series.ts.
+
+Uploads go through an external `$YOUTUBE_UPLOADER_DIR/scripts/youtube_upload.py` (private), whose token
+only has the `youtube.upload` scope. Playlists need the `youtube` scope, so this keeps its own token
+(same OAuth client), created once with a browser consent:
+
+  uv run --script scripts/youtube_playlist.py auth
+
+  uv run --script scripts/youtube_playlist.py create --title "..." --description "..."   # prints the id
+  uv run --script scripts/youtube_playlist.py add --playlist PLxxxx --video VIDEO_ID
+"""
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
+from googleapiclient.discovery import build
+
+SCOPES = ["https://www.googleapis.com/auth/youtube"]
+DEFAULT_CLIENT_SECRETS = Path(os.environ.get("YOUTUBE_UPLOADER_DIR", ".")) / "scripts/client_secret.json"
+DEFAULT_TOKEN = Path.home() / ".config/hasu-pjsk/youtube_playlist_token.json"
+
+
+def credentials(client_secrets: Path, token: Path, interactive: bool) -> Credentials:
+    creds = Credentials.from_authorized_user_file(str(token), SCOPES) if token.exists() else None
+    if creds and creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+    if not creds or not creds.valid:
+        if not interactive:
+            sys.exit(f"ERROR: no valid playlist token at {token}; run `{sys.argv[0]} auth` once.")
+        flow = InstalledAppFlow.from_client_secrets_file(str(client_secrets), SCOPES)
+        creds = flow.run_local_server(port=0)
+    token.parent.mkdir(parents=True, exist_ok=True)
+    token.write_text(creds.to_json(), encoding="utf-8")
+    token.chmod(0o600)
+    return creds
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", choices=["auth", "create", "add"])
+    ap.add_argument("--title")
+    ap.add_argument("--description", default="")
+    ap.add_argument("--playlist")
+    ap.add_argument("--video")
+    ap.add_argument("--client-secrets", type=Path, default=DEFAULT_CLIENT_SECRETS)
+    ap.add_argument("--token", type=Path, default=DEFAULT_TOKEN)
+    args = ap.parse_args()
+
+    creds = credentials(args.client_secrets, args.token, interactive=args.command == "auth")
+    if args.command == "auth":
+        print(f"Playlist token saved to {args.token}")
+        return
+    yt = build("youtube", "v3", credentials=creds)
+    if args.command == "create":
+        if not args.title:
+            sys.exit("ERROR: --title is required")
+        res = yt.playlists().insert(
+            part="snippet,status",
+            body={"snippet": {"title": args.title, "description": args.description}, "status": {"privacyStatus": "private"}},
+        ).execute()
+        print(res["id"])
+    elif args.command == "add":
+        if not (args.playlist and args.video):
+            sys.exit("ERROR: --playlist and --video are required")
+        yt.playlistItems().insert(
+            part="snippet",
+            body={"snippet": {"playlistId": args.playlist, "resourceId": {"kind": "youtube#video", "videoId": args.video}}},
+        ).execute()
+        print(f"added {args.video} to {args.playlist}")
+
+
+if __name__ == "__main__":
+    main()

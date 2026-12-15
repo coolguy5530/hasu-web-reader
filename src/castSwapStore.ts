@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { PjskModelEntry } from "./engine/castSwap/castSwap";
 import { assetUrl, rewriteAssetUrls } from "./remoteAssets";
+export { CAST_PRESETS } from "./castPresets";
 
 /**
  * The user's PJSK cast (which Project Sekai model stands in for which Hasu character), kept in
@@ -10,14 +11,6 @@ export interface CastState {
   /** Hasu character id (1031 Kaho, …) -> PJSK model id; missing = the original character */
   cast: Record<string, string>;
 }
-
-/** Fixed one-to-one casts, so every part uses the same stand-ins. Add members as parts need them. */
-export const CAST_PRESETS: { name: string; state: CastState }[] = [
-  {
-    name: "Hasu × MORE MORE JUMP!",
-    state: { cast: { "1031": "05minori", "1032": "06haruka", "1043": "07airi" } },
-  },
-];
 
 // not the old /pjsk/ build's "hasu-reader.pjskCast", which saved every ?cast= link (the front page's stamp)
 const KEY = "hasu-reader.cast";

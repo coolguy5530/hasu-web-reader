@@ -38,18 +38,31 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   original. The height scale is the game's: `CharacterModel.Setup` (JP 7.1.1 RVA 0x5443744) sets the
   model's `Position` node to `localScale = height * 0.01` (`ModelUtility.CreateCharacterModel` 0x508DCD8),
   i.e. the native ~0.98-unit model times 1.58, not scaled to 1.58 m tall (so ~1.55 m).
-- Hands: the rotation copy moves PJSK hands (narrower shoulders, shorter torso, longer arms), so
-  hands on the chest or together crossed. `pjskRetarget.ts` adds a two-bone arm IK (analytic,
-  user-approved for this feature) while a source hand is within 0.35–0.65 arm lengths of the chest
-  or the other hand: the hand goes to the source's chest offset scaled by the torso ratio, and two
-  close hands keep their real separation around their scaled midpoint (PJSK hands are Hasu-sized).
-  Neither game has code for this (Hasu applies no IK; PJSK never retargets), so it's not lifted.
+- **Body motion is Unity's humanoid retargeting** (user-approved after a hand-written arm IK pushed
+  fingers into faces): `scripts/pjsk_bake_motions.py` runs `tools/unity-retarget/` (headless Unity
+  2022.3.62f2, the Hasu bundles' version; needs a Personal license signed in through Unity Hub).
+  `RetargetBake.cs` builds a humanoid Avatar per PJSK model with `AvatarBuilder` (Hasu -> PJSK bone
+  map, skeleton from a skeleton-only copy of the GLB, since glTFast fails on its morph targets),
+  loads the motion's clips from the game's own iOS bundle (through its AnimatorController; prefix
+  stripped), plays them through a PlayableGraph with Unity's humanoid IK on the clip's recorded hand
+  goals (`HandGoalsIK`: goal weights 1, `SolveIK`; `SetApplyPlayableIK` alone does nothing), and
+  records the 52 humanoid bones + hip at 30 fps -> `pjsk/3d/motions/<model>/<motion>.glb`. Breathing
+  is baked without IK; grip layers aren't baked. ~0.3 s per model x motion; 46 MB for part 1's 100
+  motions x 2 stand-ins. Checked against the original at 10300101 0:37 (finger by the chin) and 7:50
+  (fists on the collar): the plain rotation copy and Unity's retarget without IK both cross the
+  hands or touch the face; with the clip IK goals both match the original.
+- In the reader, the stand-in is its own `MotionHost`: StageCanvas's `applyCharacterMotion` waits for
+  the Hasu clips and the baked ones, then starts both on the same frame, so storyMotion.ts runs the
+  same switches, blends and breathing on both. Look-at carries over as the model-space turn it adds
+  to each spine/neck/head bone on the Hasu rig (`StoryLookAt.lookBones`), undone before each mixer
+  update like `StoryLookAt.restore`. The bone-by-bone rotation copy (`pjskRetarget.ts`) only covers
+  motions that aren't baked, and the live viewer, which plays no baked motions.
 - Outline: checked against the JP 7.1.1 client (`SekaiCharacterOutlinePass.UpdateOutline`
   0xABD49F8, `SekaiCharacterAmbientLight` .ctor 0x543749C and its one `Core/Common/Light/` prefab):
   width min/max, distance range, FOV curve, black outline colour and blending 0.5 all match; the
   distance is world metres and the width object space (scaled with the model), as the reader does.
-- `CAST_PRESETS` (`castSwapStore.ts`) pins the one-to-one cast, "Hasu × MORE MORE JUMP!"
-  (Kaho → Minori, Sayaka → Haruka, Megumi → Airi).
+- `CAST_PRESETS` (`src/castPresets.ts`, plain data shared with the batch below) pins the one-to-one
+  cast, "Hasu × Project Sekai": all 12 members and Sachi (Kaho → Minori, Sayaka → Haruka, Megumi → Airi, …).
 - Eyes: PJSK has no eye bones; `pjskFace.ts` reads the Hasu eye bones' angle as Unity eye muscle
   values (the Hasu Avatar's limits, In-Out ±20°, Down-Up −10°…+15°) onto `BS_look.*`.
 - **Shaders**: the Android `shader/live` bundle keeps every variant as GLSL ES 3.0 (HLSLcc), so
@@ -136,6 +149,19 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   0.40625), the Eyelash pass, the heel offset (`Position/OffsetValue`).
 - Export gotcha (fixed in `export_costume.py`): lossless WebP drops RGB under alpha 0 unless saved
   with `exact=True`; PJSK's `_ValueTex` (and possibly Hasu control maps) store data there.
+
+## Project Sekai series batch (`scripts/pjsk_series.ts`)
+
+Every part with the fixed cast (`src/castPresets.ts`, all 12 members + Sachi; NPCs share character
+id 0 and stay as they are), in story order from 103-ep1-part1: fetch the part's assets from the
+bucket, bake its motions (above), render (`render_story.ts`, docs/story-reader.md), upload to YouTube as
+private with an external uploader (`$YOUTUBE_UPLOADER_DIR/scripts/youtube_upload.py`), add to the series
+playlist (`scripts/youtube_playlist.py`, its own token with the `youtube` scope: run `auth` once), copy
+new baked motions to the bucket, delete the MP4. State in `.inspect-tmp/pjsk-series/manifest.json`
+(failed parts retried 3 times; the 8 parts without English are skipped). `--max` uploads per run:
+YouTube's default API quota is ~6 uploads a day. `scripts/launchd/install.sh` installs a daily 03:00
+LaunchAgent for the checkout it's in (`run_pjsk_series.sh` sets PATH; logs in
+`.inspect-tmp/pjsk-series/logs/`). Uploads from an unaudited API project stay private.
 
 ## Known gaps
 

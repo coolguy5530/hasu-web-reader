@@ -56,7 +56,7 @@ export function CastPanel({ scenario }: { scenario: ScenarioData | null }) {
           <button
             key={p.name}
             type="button"
-            onClick={() => setCastState(() => ({ cast: { ...p.state.cast } }))}
+            onClick={() => setCastState(() => ({ cast: { ...p.cast } }))}
             className="rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 text-slate-100 font-medium hover:border-slate-500"
           >
             {p.name}

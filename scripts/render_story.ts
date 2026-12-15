@@ -6,7 +6,7 @@
  *
  *   NO_HMR=1 npx vite --port 5287 --host 127.0.0.1   # a dev server for this checkout (no hot reload)
  *   node --experimental-strip-types scripts/render_story.ts 103-ep1-part1 \
- *     --cast 1031:05minori,1032:06haruka [--height replaced|pjsk] [--fps 60] [--from 30 --to 60] [--still 12.5,40] \
+ *     --cast 1031:05minori,1032:06haruka [--fps 60] [--from 30 --to 60] [--still 12.5,40] \
  *     [--url http://127.0.0.1:5287] [--out .inspect-tmp/renders] [--no-subs] [--reuse]
  *
  * Output: <out>/<tag>.mp4, from <tag>.h264 + <tag>.wav (the stage and its mix) and <tag>_subs/ (one
@@ -28,8 +28,6 @@ const opt = (name: string, def?: string) => {
   return i >= 0 ? argv[i + 1] : def;
 };
 const cast = opt("cast", "")!;
-/** the cast swap's height mode: "replaced" (the replaced character's hip height) or "pjsk" (the model's own height) */
-const castHeight = opt("height", "replaced")!;
 const fps = Number(opt("fps", "60"));
 const url = opt("url", "http://127.0.0.1:5287")!;
 const outDir = resolve(opt("out", ".inspect-tmp/renders")!);
@@ -42,7 +40,7 @@ const WIDTH = 1920;
 const HEIGHT = 1080;
 
 mkdirSync(outDir, { recursive: true });
-const tag = `${slug}${cast ? "_" + cast.replace(/\d+:/g, "").replace(/,/g, "-") : ""}${castHeight !== "replaced" ? "_h" + castHeight : ""}${fromSec !== undefined || toSec !== undefined ? `_${fromSec ?? 0}-${toSec ?? "end"}` : ""}`;
+const tag = `${slug}${cast ? "_" + cast.replace(/\d+:/g, "").replace(/,/g, "-") : ""}${fromSec !== undefined || toSec !== undefined ? `_${fromSec ?? 0}-${toSec ?? "end"}` : ""}`;
 const videoPath = join(outDir, `${tag}.h264`);
 const audioPath = join(outDir, `${tag}.wav`);
 const haveStage = reuse && existsSync(videoPath) && existsSync(audioPath);
@@ -82,7 +80,7 @@ async function openPage(mode: "stage" | "subs"): Promise<Page> {
       console.log(file);
     }
   });
-  const q = new URLSearchParams({ slug, cast, castHeight, w: String(WIDTH), h: String(HEIGHT), ...(mode === "subs" ? { mode } : {}) });
+  const q = new URLSearchParams({ slug, cast, w: String(WIDTH), h: String(HEIGHT), ...(mode === "subs" ? { mode } : {}) });
   await page.goto(`${url}/render.html?${q}`);
   await page.waitForFunction(() => Boolean(window.__render));
   const info = await page.evaluate(() => window.__render.prepare());
