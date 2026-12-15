@@ -39,6 +39,7 @@ import {
 } from "./components/StageCanvas";
 import { StoryDiagnostics } from "./components/StoryDiagnostics";
 import { JapaneseLookupText } from "./components/JapaneseLookupText";
+import { DialogueGrid, TYPEWRITER_TICK_SEC } from "./components/DialogueOverlay";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
@@ -822,7 +823,7 @@ export default function App() {
         }
         return c + charsPerTick;
       });
-    }, 26);
+    }, TYPEWRITER_TICK_SEC * 1000);
     return () => window.clearInterval(interval);
   }, [currentTurn, stageReady, tabHiddenPaused, awaitingStart, settings.textSpeed]);
 
@@ -1126,61 +1127,15 @@ export default function App() {
 
   // the stage subtitles, with the first `chars` characters of the line shown
   const subtitleGrid = (chars: number) => (
-    <div
-      className={`cleista-dialogue-grid ${
-        showDualCanvasSubtitles && settings.subtitleLayout === "side-by-side"
-          ? "is-dual"
-          : ""
-      }`}
-    >
-      {/* Left: Primary Language (Translation) with Speaker Underline Accent */}
-      <div>
-        {(activeTranslation.speaker || currentTurn.speakerEn) && (
-          <div>
-            <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
-              {activeTranslation.speaker || currentTurn.speakerEn}
-            </span>
-            <div
-              className="cleista-speaker-underline shadow-sm"
-              style={{
-                backgroundColor: currentTurn.characterColor || "#94a3b8",
-              }}
-            />
-          </div>
-        )}
-        <p className="cleista-line-text font-semibold text-white whitespace-pre-wrap cleista-stroke">
-          {activeTranslation.text.slice(0, chars)}
-        </p>
-      </div>
-
-      {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup */}
-      {showDualCanvasSubtitles && (
-        <div className="font-jp">
-          {currentTurn.speakerJp && (
-            <div>
-              <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
-                {currentTurn.speakerJp}
-              </span>
-              <div
-                className="cleista-speaker-underline shadow-sm"
-                style={{
-                  backgroundColor: currentTurn.characterColor || "#94a3b8",
-                }}
-              />
-            </div>
-          )}
-          <JapaneseLookupText
-            tokens={currentTurn.tokensJp}
-            text={currentTurn.textJp}
-            lexicon={scenario.lexicon ?? {}}
-            tags={scenario.lexTags ?? {}}
-            showFurigana={settings.showFurigana}
-            maxChars={chars}
-            className="cleista-line-text block font-semibold text-white cleista-stroke"
-          />
-        </div>
-      )}
-    </div>
+    <DialogueGrid
+      turn={currentTurn}
+      scenario={scenario}
+      translation={activeTranslation}
+      revealedChars={chars}
+      dual={showDualCanvasSubtitles}
+      sideBySide={settings.subtitleLayout === "side-by-side"}
+      showFurigana={settings.showFurigana}
+    />
   );
 
   const showDualCanvasSubtitles =

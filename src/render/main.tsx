@@ -5,6 +5,7 @@ import { StageCanvas, startTieredEpisodePreloader, type OfflineStage } from "../
 import { dataUrl, installRemoteAssets, rewriteAssetUrls } from "../remoteAssets";
 import { computeStorySchedule, sharesVoiceWithNext, type ScheduledLine } from "../storySchedule";
 import type { DialogueTurn, ScenarioData } from "../types/scenario";
+import { DialogueOverlay, revealedCharsAt, TYPEWRITER_TICK_SEC } from "../components/DialogueOverlay";
 import { OfflineStoryAudio, encodeWav } from "./offlineAudio";
 
 /**
@@ -19,6 +20,11 @@ import { OfflineStoryAudio, encodeWav } from "./offlineAudio";
  *
  * The page exposes `window.__render` (prepare, run) and sends its output through
  * `window.__sink(kind, base64)`, a function the driver exposes.
+ *
+ * Subtitles: with &mode=subs the page shows only the reader's own subtitle overlay
+ * (DialogueOverlay) on a transparent page, and the driver screenshots every typewriter state
+ * (`subtitleStates`, `showSubtitle`), then overlays them on the video with ffmpeg: the reader's
+ * fonts, furigana and typing, timed to the same frames.
  */
 
 declare global {
@@ -31,6 +37,17 @@ declare global {
 interface RenderApi {
   prepare(): Promise<{ totalSec: number; lines: number; undecoded: string[] }>;
   run(opts: RunOptions): Promise<RunResult>;
+  /** every typewriter state of every line, with the video frame it appears on */
+  subtitleStates(fps: number): SubtitleStates;
+  /** show one state (subs mode); resolves once it's painted */
+  showSubtitle(turnIndex: number | null, revealed: number): Promise<void>;
+}
+
+interface SubtitleStates {
+  states: { turnIndex: number; revealed: number; frame: number }[];
+  /** the frame after the last line ends */
+  endFrame: number;
+  translation: { id: string; attribution: string } | null;
 }
 
 interface RunOptions {
@@ -66,6 +83,24 @@ const WIDTH = Number(params.get("w") || 1920);
 const HEIGHT = Number(params.get("h") || 1080);
 // the reader's default (App.tsx DEFAULT_TRANSLATION_ORDER): the first one the part has
 const TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
+const SUBS_MODE = params.get("mode") === "subs";
+// the reader's defaults (App.tsx settings): side-by-side with the Japanese, furigana, text speed 3
+const TEXT_SPEED = 3;
+
+function translationOf(sc: ScenarioData) {
+  const id = TRANSLATION_ORDER.find((t) => sc.translationSources.some((s) => s.id === t)) ?? null;
+  return id ? sc.translationSources.find((s) => s.id === id)! : null;
+}
+
+function lineTranslation(t: DialogueTurn, id: string | null) {
+  return (
+    (id && t.translations[id]) ||
+    Object.values(t.translations)[0] || { speaker: t.speakerEn, text: "(Translation unavailable for this line)" }
+  );
+}
+
+/** two animation frames: React has committed and the browser has painted */
+const painted = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
 function audioUrls(scenario: ScenarioData): string[] {
   const out = new Set<string>();
@@ -98,6 +133,7 @@ const RenderPage: React.FC = () => {
   const [scenario, setScenario] = useState<ScenarioData | null>(null);
   const [turn, setTurn] = useState<DialogueTurn | null>(null);
   const [obscured, setObscured] = useState(false);
+  const [subtitle, setSubtitle] = useState<{ turn: DialogueTurn; revealed: number } | null>(null);
   const offline = useRef<OfflineStage>({}).current;
   const readyWaiters = useRef(new Map<DialogueTurn, () => void>());
   const readyTurns = useRef(new WeakSet<DialogueTurn>());
@@ -137,13 +173,47 @@ const RenderPage: React.FC = () => {
         audioProxy.current = audio;
         state.current = { scenario: sc, schedule, audio, totalSec };
         // every model, motion, prop and background before the first frame (mid-line motions load async)
-        await new Promise<void>((resolve) => {
+        if (!SUBS_MODE) await new Promise<void>((resolve) => {
           startTieredEpisodePreloader(sc, 0, "all", true, (p) => {
             if (p.tier === "done") resolve();
           });
         });
         setScenario(sc);
         return { totalSec, lines: schedule.length, undecoded: urls.filter((u) => !buffers.has(u)) };
+      },
+
+      subtitleStates(fps) {
+        const st = state.current;
+        if (!st) throw new Error("prepare() first");
+        const tr = translationOf(st.scenario);
+        const states: SubtitleStates["states"] = [];
+        for (const line of st.schedule) {
+          const t = st.scenario.turns[line.turnIndex];
+          const len = Math.max(lineTranslation(t, tr?.id ?? null).text.length, t.textJp.length);
+          // the render loop starts a line on the first frame at or after its scheduled start, and the
+          // reader's typewriter starts with it (stage ready = line start)
+          const startSec = Math.ceil(line.start * fps - 1e-9) / fps;
+          for (let k = 0; ; k++) {
+            const revealed = revealedCharsAt(k * TYPEWRITER_TICK_SEC, TEXT_SPEED);
+            states.push({ turnIndex: t.index, revealed, frame: Math.round((startSec + k * TYPEWRITER_TICK_SEC) * fps) });
+            if (revealed >= len) break;
+          }
+        }
+        // a state that another replaces on the same frame never shows
+        const shown = states.filter((s, i) => i === states.length - 1 || states[i + 1].frame > s.frame);
+        return {
+          states: shown,
+          endFrame: Math.ceil(st.totalSec * fps),
+          translation: tr ? { id: tr.id, attribution: tr.attribution } : null,
+        };
+      },
+
+      async showSubtitle(turnIndex, revealed) {
+        const st = state.current;
+        if (!st) throw new Error("prepare() first");
+        setSubtitle(turnIndex === null ? null : { turn: st.scenario.turns[turnIndex], revealed });
+        await document.fonts.ready;
+        await painted();
       },
 
       async run(opts) {
@@ -310,6 +380,24 @@ const RenderPage: React.FC = () => {
     setObscured(v);
   };
 
+  if (SUBS_MODE) {
+    const tr = scenario ? translationOf(scenario) : null;
+    return (
+      <div className="cleista-stage" style={{ position: "relative", width: WIDTH, height: HEIGHT }}>
+        {scenario && subtitle && (
+          <DialogueOverlay
+            turn={subtitle.turn}
+            scenario={scenario}
+            translation={lineTranslation(subtitle.turn, tr?.id ?? null)}
+            revealedChars={subtitle.revealed}
+            dual
+            sideBySide
+            showFurigana
+          />
+        )}
+      </div>
+    );
+  }
   if (!scenario || !turn) return <div style={{ width: WIDTH, height: HEIGHT }} />;
   return (
     <div style={{ width: WIDTH, height: HEIGHT, position: "relative" }}>
@@ -333,4 +421,5 @@ const RenderPage: React.FC = () => {
 };
 
 installRemoteAssets();
+if (SUBS_MODE) document.documentElement.style.background = document.body.style.background = "transparent";
 ReactDOM.createRoot(document.getElementById("root")!).render(<RenderPage />);

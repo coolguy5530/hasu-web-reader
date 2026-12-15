@@ -1,13 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <title>Offline story render</title>
+    <!-- the reader's fonts (index.html): the captured subtitles use them -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <style>
       html, body { margin: 0; background: #000; overflow: hidden; }
     </style>
   </head>
-  <body>
+  <body class="text-slate-100 antialiased">
     <!-- dev only: scripts/render_story.ts drives this page (see src/render/main.tsx) -->
     <div id="root"></div>
     <script type="module" src="/src/render/main.tsx"></script>
