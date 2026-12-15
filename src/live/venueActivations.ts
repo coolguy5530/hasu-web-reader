@@ -1,7 +1,7 @@
 /**
  * The show timelines' ActivationTracks on venue objects (renderers.json "activations", export_live_lighting.py):
  * bound by name, the track name being the object's scene path. BGP's Overture keeps the venue's neon flowers
- * (Sc_bg039_props/Densyoku_Flower) off and brings its own; the curtain shadow walls, the back screens (monita),
+ * (Sc_bg039_props/Densyoku_Flower) off and brings its own (timelineProps.ts); the curtain shadow walls, the back screens (monita),
  * The Buds' clouds and the mirror ball are switched per segment. Timeline 1.7.7: while its sub-timeline plays the
  * object is active only inside the track's clips (ActivationMixerPlayable.ProcessFrame: SetActive(hasInput)), a
  * track without clips keeping it off throughout (ActivationTrack.CanCompileClips); when the timeline stops,

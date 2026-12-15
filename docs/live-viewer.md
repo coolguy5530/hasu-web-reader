@@ -618,6 +618,16 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   switched by their renderer path, and the venue particle systems (stage-fx, matched below the scene root, whose
   name their paths leave out) stop and restart from the moment they're switched on. Not shown, because the venue
   exports skip objects inactive in the scene: `monita`, the per-song `pt_Snow` systems and `FireWorks_2508`.
+- **Timeline props** (`src/live/timelineProps.ts`; `timeline-props.json` + `.glb`, export_live_timeline_props.py;
+  2026-12-15). Plain meshes the timeline prefabs carry under `Root/UniqueRoot` besides screens and effects. In the
+  5.1.0 dump only BGP's neon flowers, `Densyoku_2603_merge` (URP Unlit, opaque, `_BaseMap` × `_BaseColor`; 13,893
+  vertices), in 3d_timeline_0031049391, _0031049392 and _0031098391, where they stand in for the venue's. Their colour
+  is the RendererTrack "Wire_Densyoku (1)" (dark blue, 0.198/0.204/0.435, the whole segment) and their height an
+  AnimationTrack on their Animator (generic binding path 0, attribute 1 = `m_LocalPosition`): 3.5 m up through the two
+  pre-show segments; in the Overture eased from 5 m to 3.5 m over 104.8 s, then down to their place by 111 s, as the
+  screen goes (BGP 704/707/715 s match the archive: high and faint behind the screen, then in place over the organ).
+  Drawn with the venue's material conversion (prepareVenue). The mirror ball of 3d_timeline_0050092371 (rotation and
+  scale curves, RS_LightBake_Ref, MirrorBallDecal) is left out.
 - **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).

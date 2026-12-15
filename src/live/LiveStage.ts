@@ -51,6 +51,7 @@ import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } 
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
+import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
 import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
 import { AvatarGobos } from "./avatarGobos";
@@ -549,6 +550,8 @@ export class LiveStage {
   private venueFx: VenueEffects | null = null;
   /** The timelines' ActivationTracks on venue objects (venueActivations.ts), once the venue and its lighting are in. */
   private venueActs: VenueActivations | null = null;
+  /** The timeline prefabs' own meshes (timelineProps.ts: BGP's neon flowers), once loaded. */
+  private timelineProps: TimelineProps | null = null;
   /** renderers.json, kept for the activations (built after batching). */
   private renderersData: RenderersJson | null = null;
   /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
@@ -749,6 +752,7 @@ export class LiveStage {
       for (const rig of m.ready.values()) rig.cloth?.dispose();
     }
     this.timed?.dispose();
+    this.timelineProps?.dispose();
     this.effects?.dispose();
     this.screens?.dispose();
     this.venueFx?.dispose();
@@ -2018,6 +2022,7 @@ export class LiveStage {
           void this.loadTimed(id);
           void this.loadEffects();
           void this.loadScreens();
+          void this.loadTimelineProps();
           void this.loadVenueEffects(id);
           void this.loadAudience(id);
         })
@@ -2370,6 +2375,26 @@ export class LiveStage {
     screens.hide();
     if (this.disposed) return screens.dispose();
     this.screens = screens;
+    this.invalidate();
+  }
+
+  /**
+   * The timeline prefabs' own meshes (timeline-props.json + .glb, scripts/export_live_timeline_props.py), drawn
+   * with the venue's materials; part of the venue, shown with it.
+   */
+  private async loadTimelineProps() {
+    if (!this.index.timelines?.length) return;
+    const json: TimelinePropsJson | null = await fetch(`${this.liveBase}/timeline-props.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!json || this.disposed) return;
+    const glb = await this.loader.loadAsync(`${this.liveBase}/timeline-props.glb`).catch(() => null);
+    if (!glb || this.disposed) return;
+    await this.prepareVenue(glb, true);
+    const props = new TimelineProps(json, glb, this.index.timelines);
+    if (this.disposed) return props.dispose();
+    this.scene.add(props.group);
+    this.timelineProps = props;
     this.invalidate();
   }
 
@@ -3088,6 +3113,7 @@ export class LiveStage {
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
+    if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
     if (this.venue?.visible) {
       this.venueClock.value = t;
       this.venueActs?.update(t);
@@ -3095,6 +3121,8 @@ export class LiveStage {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }
+      const lighting = this.lighting;
+      this.timelineProps?.update(t, (path, prop) => lighting?.rendererValue(path, prop, t) ?? null);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
