@@ -124,8 +124,8 @@ live/
       meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330,
       and broadcast-timed fes-20250330, fes-20250629)
       timeline-props.json + timeline-props.glb (the timeline prefabs' own meshes and the venue objects stored
-      inactive that timelines switch on: BGP's neon flowers and the hall's screen frame, with their windows and
-      localPosition curves; export_live_timeline_props.py; fes-20260330)
+      inactive that timelines switch on: BGP's neon flowers and the hall's screen frame, 竜胆祭's mirror ball and its
+      dots, with their windows and curves; export_live_timeline_props.py; fes-20260330, fes-20251031)
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
     audience.json + audience/<timeline>.json (the timelines' crowd tracks: body colour, penlight colours,
       animation triggers; export_live_audience.py --live): the lives with timeline bundles (fes-20241028-2,

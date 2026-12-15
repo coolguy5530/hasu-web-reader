@@ -217,13 +217,23 @@ uniform float _AlphaCoefficient;
 uniform float _SrcBlend;
 uniform float _DstBlend;
 uniform float global_GoboIntensity;
+#ifdef MIRROR_BALL
+uniform sampler2D uOccDepth;
+uniform float uStrobe;
+#endif
 varying vec3 vViewPos;
 void main() {
   // BeamDecal fragment program (the _IS_ANDROID variant: Fixture.UpdateDefaultOnlyValues, 0x4FAF3CC,
   // enables that keyword in this client). The scene position comes from the depth buffer as the game
   // reconstructs it from _LowResolutionDepthTex, then goes to Unity object space.
+  // MIRROR_BALL: Inspix/InGame/Light/MirrorBallDecal's, the same program but for the strobe its vertex stage
+  // passes (TEXCOORD0.z = uStrobe), no _IS_ANDROID dimming, and the members in the depth (it draws on them).
   vec2 suv = (gl_FragCoord.xy - uViewport.xy) / uViewport.zw;
+#ifdef MIRROR_BALL
+  float depth = min(texture2D(uDepth, suv).x, texture2D(uOccDepth, suv).x);
+#else
   float depth = texture2D(uDepth, suv).x;
+#endif
   float viewZ = perspectiveDepthToViewZ(depth, uNearFar.x, uNearFar.y);
   vec3 sceneView = vViewPos * (viewZ / vViewPos.z);
   vec3 o3 = (uWorldToObject * (uInvView * vec4(sceneView, 1.0))).xyz;
@@ -242,7 +252,11 @@ void main() {
   float atten = clamp((-dist * dist + lr2) / (-near * near + lr2), 0.0, 1.0);
   float a = clamp(tex.w * _AlphaRemap.x + _AlphaRemap.y, 0.0, 1.0) * _Color.w * _AlphaCoefficient;
   float k = (a - 1.0) * _MulAlphaToRGB + 1.0;
+#ifdef MIRROR_BALL
+  vec3 c = uStrobe * k * tex.xyz;
+#else
   vec3 c = k * tex.xyz;
+#endif
   // black texels: the game's normalize(0) is NaN, which its clamp turns into 0
   if (dot(c, c) <= 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, a); return; }
   vec3 s = 1.0 - c * inversesqrt(dot(c, c));
@@ -253,8 +267,10 @@ void main() {
   vec3 ov = vec3(q.x > 0.5 ? hi.x : lo.x, q.y > 0.5 ? hi.y : lo.y, q.z > 0.5 ? hi.z : lo.z);
   float f = max(global_GoboIntensity * _BaseMapFactor + _BaseMapFactor, 0.0);
   vec3 rgb = clamp(atten * f * ov, 0.0, 1.0);
+#ifndef MIRROR_BALL
   float both = (_SrcBlend >= 1.0 ? 1.0 : 0.0) * (_DstBlend >= 1.0 ? 1.0 : 0.0);
   rgb *= both * -0.100000024 + 1.0;
+#endif
   gl_FragColor = vec4(rgb * k, a);
 }`;
 
@@ -863,7 +879,84 @@ function setAngleAxis(node: THREE.Object3D, deg: number, axisU: THREE.Vector3) {
   node.quaternion.set(TMP_Q.x, -TMP_Q.y, -TMP_Q.z, TMP_Q.w);
 }
 
+/** A timeline prop's MirrorBallDecal material (timeline-props.glb extras): its values, for adoptDecals. */
+export interface MirrorBallDecalSource {
+  name: string;
+  floats: Record<string, number>;
+  colors: Record<string, number[]>;
+  /** _MainTex's scale and offset (Unity's tiling: the material's 3 × 3.5) */
+  st?: number[];
+}
+
+/**
+ * Inspix/InGame/Light/MirrorBallDecal (竜胆祭's mirror ball, 3d_timeline_0050092371): a projector box like the
+ * pools' BeamDecal, its dot texture tiled over the box's cone cross-section, drawn by the "IgnoreStageDecal"
+ * LowResolutionRenderFeature (APK resources.assets: LightMode MirrorBall, event 450 BeforeRenderingTransparents,
+ * scale 0.5, stencil NotEqual 2, which nothing in the hall writes: the dots land on the members too). Blend
+ * DstAlpha One into the game's B10G11R11 target, which has no alpha (DstAlpha reads 1): One One. The scene depth
+ * and the view come from the DmxRenderer that adopts it (adoptDecals).
+ */
+export function createMirrorBallDecalMaterial(src: MirrorBallDecalSource, tex: THREE.Texture | null): THREE.ShaderMaterial {
+  const f = src.floats, c = src.colors;
+  const st = src.st ?? [1, 1, 0, 0];
+  // the program samples (u, 1 - v), as for the pools' textures (loaded flipped): a glTF texture isn't
+  if (tex && !tex.flipY) {
+    tex = tex.clone();
+    tex.flipY = true;
+    tex.needsUpdate = true;
+  }
+  const mat = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: DECAL_VERT,
+    fragmentShader: DECAL_FRAG,
+    defines: { MIRROR_BALL: "" },
+    uniforms: {
+      uWorldToObject: { value: new THREE.Matrix4() },
+      _MainTex: { value: tex },
+      _MainTex_ST: { value: new THREE.Vector4(st[0], st[1], st[2], st[3]) },
+      _BaseMapFactor: { value: f._BaseMapFactor ?? 1 },
+      _BaseScroll: { value: 0 }, // the angle: _Time.y × _BaseScroll × -0.3 (the vertex program), per frame
+      _SourceDiameter: { value: f._SourceDiameter ?? 0.2 },
+      _GoboMin: { value: f._GoboMin ?? 0 },
+      _GoboMax: { value: f._GoboMax ?? 17 },
+      _LightRange: { value: f._LightRange ?? 17 },
+      _NearAtten: { value: f._NearAtten ?? 0.4 },
+      _Color: { value: new THREE.Vector4(...((c._Color ?? [1, 1, 1, 1]) as [number, number, number, number])) },
+      _AlphaRemap: { value: new THREE.Vector2(...((c._AlphaRemap ?? [1, 0]).slice(0, 2) as [number, number])) },
+      _MulAlphaToRGB: { value: f._MulAlphaToRGB ?? 1 },
+      _AlphaCoefficient: { value: f._AlphaCoefficient ?? 1 },
+      _SrcBlend: { value: f._SrcBlend ?? 1 },
+      _DstBlend: { value: f._DstBlend ?? 1 },
+      uStrobe: { value: 1 },
+      // shared with the DmxRenderer once adopted
+      global_GoboIntensity: { value: 0 },
+      uDepth: { value: null },
+      uOccDepth: { value: null },
+      uViewport: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uNearFar: { value: new THREE.Vector2(0.05, 200) },
+      uInvView: { value: new THREE.Matrix4() },
+    },
+    transparent: true,
+    depthWrite: false,
+    depthTest: false, // ZTest Off
+    side: THREE.DoubleSide, // Cull Off
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+  });
+  mat.userData.mirrorBallDecal = { baseScroll: f._BaseScroll ?? 0, strobeSwitch: f._StrobeSwitch ?? 0, strobeSpeed: f._StrobeSpeed ?? 0 };
+  return mat;
+}
+
+/** Whether an object and every ancestor are visible. */
+function shown(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+
 export class DmxRenderer {
+  /** Decals of other drawables (the mirror ball's dots, timeline props) that read this renderer's depth. */
+  private adopted: THREE.Mesh[] = [];
   private bound: BoundFixture[] = [];
   private textures = new Map<string, THREE.Texture>();
   private loader = new THREE.TextureLoader();
@@ -1609,8 +1702,9 @@ export class DmxRenderer {
   beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4) {
     if (this.stats.vlbs) this.vlbCamera(camera);
     this.shared.uHasDepth.value = 0;
-    // the pools, the flares' occlusion test and the VLBs' depth blend read it
-    if (!this.stats.flares && !this.stats.vlbs && (!this.hasDecals || !this.bound.some((b) => b.gobo?.mesh.visible))) return;
+    // the pools, the flares' occlusion test, the VLBs' depth blend and the adopted decals read it
+    const adopted = this.adopted.filter((m) => shown(m));
+    if (!this.stats.flares && !this.stats.vlbs && !adopted.length && (!this.hasDecals || !this.bound.some((b) => b.gobo?.mesh.visible))) return;
     const pr = renderer.getPixelRatio();
     const w = Math.max(1, Math.floor(viewport.z * pr)), h = Math.max(1, Math.floor(viewport.w * pr));
     let target = this.depthTarget;
@@ -1634,7 +1728,7 @@ export class DmxRenderer {
     }
     this.shared.uDepth.value = target.depthTexture;
     this.shared.uOccDepth.value = target.depthTexture; // min(receivers, receivers) without the occluders' pass
-    if (this.stats.flares || this.stats.vlbs) {
+    if (this.stats.flares || this.stats.vlbs || adopted.length) {
       let occ = this.occTarget;
       if (!occ || occ.width !== w || occ.height !== h) {
         occ?.dispose();
@@ -1651,6 +1745,31 @@ export class DmxRenderer {
     this.shared.uInvView.value.copy(cam.matrixWorld);
     for (const b of this.bound) {
       if (b.gobo?.mesh.visible) b.gobo.mat.uniforms.uWorldToObject.value.copy(b.gobo.mesh.matrixWorld).invert();
+    }
+    const time = this.shared.uTime.value;
+    for (const m of adopted) {
+      const mat = m.material as THREE.ShaderMaterial;
+      const mb = mat.userData.mirrorBallDecal as { baseScroll: number; strobeSwitch: number; strobeSpeed: number };
+      m.updateWorldMatrix(true, false);
+      mat.uniforms.uWorldToObject.value.copy(m.matrixWorld).invert();
+      mat.uniforms._BaseScroll.value = time * mb.baseScroll * -0.3;
+      mat.uniforms.uStrobe.value = mb.strobeSwitch * (Math.cos(time * mb.strobeSpeed * 2 * Math.PI) * 0.5 - 0.5) + 1;
+    }
+  }
+
+  /**
+   * Draw these meshes' MirrorBallDecal materials (createMirrorBallDecalMaterial) with this renderer's scene depth:
+   * the receivers' and the members' (they land on both), redrawn while one shows.
+   */
+  adoptDecals(meshes: THREE.Mesh[]) {
+    for (const m of meshes) {
+      const mat = m.material as THREE.ShaderMaterial;
+      if (!mat.userData?.mirrorBallDecal || this.adopted.includes(m)) continue;
+      for (const k of ["global_GoboIntensity", "uDepth", "uOccDepth", "uViewport", "uNearFar", "uInvView"] as const) {
+        mat.uniforms[k] = this.shared[k];
+      }
+      m.renderOrder = 4500; // event 450, BeforeRenderingTransparents: after the members, before the particles
+      this.adopted.push(m);
     }
   }
 

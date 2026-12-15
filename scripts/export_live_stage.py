@@ -161,11 +161,14 @@ class StageExporter:
             # unity_builtin_extra 10752 = Unlit/Texture); named as export_costume.py does
             ext = mat_reader.assets_file.externals[m.m_Shader.m_FileID - 1].path.split("/")[-1]
             shader = f"{ext}:{m.m_Shader.m_PathID}"
-        slots = {}
+        slots, st = {}, {}
         for name, env in m.m_SavedProperties.m_TexEnvs:
             tr = try_deref(env.m_Texture)
             if tr is not None and tr.type.name == "Texture2D":
                 slots[name] = tr
+                sc, of = env.m_Scale, env.m_Offset
+                if (sc.x, sc.y, of.x, of.y) != (1, 1, 0, 0):
+                    st[name] = [round(float(v), 6) for v in (sc.x, sc.y, of.x, of.y)]
         base_slot = next((s for s in BASE_SLOTS if s in slots), None)
         tex = {s: self.texture(slots[s]) for s in (base_slot, *LIGHTBAKE_SLOTS) if s in slots}
         # Blending from the shader's forward pass (a property name when the pass binds one).
@@ -212,7 +215,8 @@ class StageExporter:
         gm.extras = {"unityShader": shader, "additive": bool(additive),
                      "unity": {"floats": floats, "colors": colors,
                                "textures": {s: i for s, i in tex.items() if i is not None},
-                               "textureNames": {s: t.read().m_Name for s, t in slots.items()}}}
+                               "textureNames": {s: t.read().m_Name for s, t in slots.items()},
+                               **({"textureST": st} if st else {})}}
         if tex.get("_Default_LightMap") is not None:
             gm.extras["lightMap"] = tex["_Default_LightMap"]
         self.out.g.materials.append(gm)

@@ -651,8 +651,24 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   pre-show segments; in the Overture eased from 5 m to 3.5 m over 104.8 s, then down to their place by 111 s, as the
   screen goes (BGP 704/707/715 s match the archive: high and faint behind the screen, then in place over the organ).
   Drawn with the venue's material conversion (prepareVenue); the renderer tracks reach the props' materials through
-  StageLighting's `materialsAt` (TimelineProps.materialsAt, then `rebind()` once they load). The mirror ball of
-  3d_timeline_0050092371 (rotation and scale curves, RS_LightBake_Ref, MirrorBallDecal) is left out.
+  StageLighting's `materialsAt` (TimelineProps.materialsAt, then `rebind()` once they load).
+  竜胆祭's mirror ball (BLAST!!, 3d_timeline_0050092371, 2026-12-15; the venue's own `MirrorBall` is held off by a clipless
+  track): `MirrorBall_anm` comes down from 7.2 m to 4.2 m over the segment's first 5 s (its wire `Ball_Wirer`
+  stretching up to the ceiling: scale y 10 → -1150), spins once (-360° about y) from 157.4 s to 194.5 s and goes back
+  up. Its RS_LightBake_Ref ball reflects its own custom probe (`Reflection Probe_MirrorBall`, cubemap
+  `Sc_bg0023_Reflection Probe-reflectionHDR_MirrorBall`, box 0.15 m) at the intensity a track sets (0.001, 1.5 while
+  it hangs, 8 for the dots), and the "MirrorBall" renderer track colours it. For those 37 s `GameObject_Wall_A` spins
+  five `Inspix/InGame/Light/MirrorBallDecal` boxes around it that throw the dots on the hall: BeamDecal's program
+  (scene position from the depth, the dot texture tiled 3 × 3.5 over the box's cone cross-section, `_LightRange`
+  falloff) with a strobe its vertex stage passes and without `_IS_ANDROID`'s dimming, their `_Color` fading in and
+  out (0.688, 0.819, 1; alpha 0 → 1 → 0 over ~30 s). The game draws them with the "IgnoreStageDecal"
+  `LowResolutionRenderFeature` (APK `resources.assets` MonoBehaviour 100437: LightMode MirrorBall, event 450, scale
+  0.5, stencil NotEqual 2, which nothing in the hall writes), so unlike the pools they land on the members too; Blend
+  DstAlpha One into a target without alpha is One One. The viewer draws them at renderOrder 4500 with the
+  DmxRenderer's depth, the receivers' and the members' (`adoptDecals`; createMirrorBallDecalMaterial). 竜胆祭
+  4300/4312 s match the archive: dots across the stage floor and the curtain (main had none). Transform curves
+  (position, rotation, scale), material colour curves and probe-intensity curves are general (TimelineProps); a
+  clip overlap takes the later clip where Timeline blends.
   The same file carries the venue objects the scene stores inactive that a name-bound ActivationTrack switches on
   (`"venue": true`, a group of the object's renderers by scene path; 2026-12-15): the hall's screen frame
   `Sc_bg026_Hall_2/monita` (2 renderers drawn, `Screen_Base` and `Screen`, RS_LightBake_Add with the truss material;
