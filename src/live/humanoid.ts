@@ -141,7 +141,8 @@ export class HumanoidSolver {
   /** Limb bones that hand part of their roll to their child (unity_assets.distribute_twist). */
   private twist: { b: number; c: number; pass: number; axis: Vec3; muscle: number }[] = [];
   private zeroed: Set<number>;
-  /** Human nodes whose transforms are forced to identity (the hips' ancestors). */
+  /** The hips' ancestors: identity in the solver's maths (the hips come out in the costume root's space); a rig keeps
+   *  their rest transforms and places the hips through them (LiveStage.applyPose). */
   readonly hipsAncestors: ReadonlySet<number>;
   /** Per bone with mass: its weight and the joints (node, share) its mass point mixes. */
   private massBones: { m: number; ends: [number, number][] }[] = [];
