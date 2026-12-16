@@ -1,0 +1,56 @@
+# The site's look (front page, lists, menus)
+
+On 2026-12-16 the user rejected the old look as "vibe-coded" and asked for it to be redone, not polished (the `/trash`
+workflow: a new direction, every existing function kept). This is the direction and the reasons. The players
+(`live.html`'s viewer, the story reader) keep their YouTube-style behaviour (CLAUDE.md); only their colours and radii
+follow this.
+
+## What was wrong
+
+The same `bg-slate-900/80 ring-1 ring-slate-800 rounded-xl` box around everything; two equal image-top cards as the
+front page's navigation; a carousel of 20 identical teal archive title cards; one cyan→violet gradient on every
+active control; pills everywhere; glowing selection and unselected items dimmed to 70%; eyebrow labels; backdrop blur
+behind menus with nothing moving under them. No colour tokens: hex values copied from file to file.
+
+## Direction
+
+- **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`); nothing else moves while
+  idle. The entrance (the game's home wallpaper lifted off the page, at most once a day, skippable) is the one
+  page-wide animation, and only under `motion-safe`.
+- **The game is the identity.** Only the game's own pictures and colours: member colours
+  (`src/live/memberColors.ts`), live and story art, the home wallpaper; Japanese names first, English beside them. No
+  new illustration, no glow, no added gradients (the entrance's scrim, under its title, is the one exception).
+- **Things sit on the page,** separated by space and `line` dividers, not boxed. A uniform grid only where the items
+  are records of one kind (lives, series).
+- **Selection** is an outline or underline in `action`, never glow or dimming. Blur only where text sits over moving
+  video (the players' controls).
+- **Copy** is short and concrete ("Open … at 1:07:10", "Continue reading"); no em dashes in UI text.
+- **Touch targets** are at least 44 px; nothing runs off a 320 px screen.
+
+## Tokens (`tailwind.config.js`)
+
+| token | value | use | contrast on `ink` |
+|---|---|---|---|
+| `ink` | `#0b0e14` | the page (dark: video and 3D sit on it) | |
+| `surface` | `#131a26` | menus, dialogs, image placeholders | |
+| `line` | `#232c3b` | dividers (decorative only) | 1.4:1 |
+| `fg` | `#edf0f5` | text | 16.9:1 |
+| `muted` | `#98a2b3` | secondary text | 7.5:1 |
+| `action` | `#65defc` | links, focus, selection, the one accent | 12.3:1 (`ink` on it: 12.3:1) |
+
+`action` is the first stop of the game's own accent: every `GradientColor` in its archive list and popups runs
+`#65defc` to `#938aff` (`src/live/LiveBrowser.tsx`, `GAME_GRADIENT`). Radii: 6 px controls (`rounded-md`), 8 px
+images (`rounded-lg`), 12 px dialogs (`rounded-xl`).
+
+## Front page (`src/Home.tsx`)
+
+Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
+focus a Fes×LIVE row with a clip), and small true facts are drawn as instruments (the live's setlist as a ribbon with
+the moment marked; the members on stage as their colours). Order on a phone: title, the Fes×LIVE montage, Continue
+reading, Story (the main story's monthly cards, fanned), today's With×MEETS line (one a day, JST), On this day (a live
+or stream on today's date in Japan, when there is one), the concerts as a dated list, the footer. On a wide screen the
+middle four sit beside the montage and the list.
+
+Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
+Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
+note with a reload link when a data file fails to load (the old page stayed blank).
