@@ -9,6 +9,8 @@ import * as THREE from "three";
 import { StoryLookAt } from "../src/engine/storyLookAt";
 
 const [file, mode = "target"] = process.argv.slice(2);
+// angle mode's targets are positions the game derives from an angle; the probe's are points
+if (mode === "angle") throw new Error("angle mode isn't replayable here: use a target-mode sample set (target, game)");
 const d = JSON.parse(readFileSync(file, "utf8"));
 const names: string[] = d.bones;
 const idx = new Map(names.map((n, i) => [n, i]));
@@ -70,8 +72,6 @@ for (const s of d.samples.slice(1)) {
   const [m, label] = s.label.split(":");
   if (m !== mode) continue;
   pose(bones, modelScene, (n) => [offPos(n), offRot(n)]);
-  // angle mode targets are positions the game derives from an angle; the probe's are points
-  if (mode === "angle") continue;
   look.setLookAtTarget({ kind: "point", point: v(s.target) }, false, 0);
   look.apply(0);
   const got = gaze(eye.getWorldQuaternion(new THREE.Quaternion()));
@@ -80,5 +80,6 @@ for (const s of d.samples.slice(1)) {
   errs.push(err);
   if (label === "extra" || err > 2) console.log(`${label.padEnd(16)} gaze error ${err.toFixed(2)}°`);
 }
+if (!errs.length) throw new Error(`no "${mode}" samples in ${file}`);
 errs.sort((a, b) => a - b);
 console.log(`${mode}: n=${errs.length} mean ${(errs.reduce((a, b) => a + b, 0) / errs.length).toFixed(2)}° median ${errs[errs.length >> 1].toFixed(2)}° max ${errs[errs.length - 1].toFixed(2)}°`);

@@ -155,6 +155,6 @@ public class LookAtOracleProbe
         sb.Append("],\"muscleNames\":[").Append(string.Join(",", HumanTrait.MuscleName.Select(n => $"\"{n}\""))).Append("]}");
         var path = Path.Combine(man.outDir, Environment.GetEnvironmentVariable("HASU_ORACLE_OUT") ?? "lookat_oracle.json");
         File.WriteAllText(path, sb.ToString());
-        Probe.Log("wrote " + path + $" ({targets.Count * 2 + 1} samples)");
+        Probe.Log("wrote " + path + $" ({targets.Count * modes.Length + 1} samples)");
     }
 }
