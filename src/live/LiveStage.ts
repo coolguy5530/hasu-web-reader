@@ -21,7 +21,7 @@ import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
   bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
-  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, type MainLight, type ReflectionProbe, type RendererTrack,
+  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
@@ -73,9 +73,9 @@ export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 /**
  * Materials (one per submesh) of each renderer in a venue GLB, by scene path (export_live_stage.py):
  * paths from the glTF node names (GLTFLoader renames duplicates, so they come from parser.json),
- * static-batched renderers from their extras.renderer.
+ * static-batched renderers from their extras.renderer. `nodes`, if given, gets each renderer node's path.
  */
-function venuePaths(gltf: GLTF): Map<string, THREE.Material[]> {
+function venuePaths(gltf: GLTF, nodes?: Map<THREE.Object3D, string>): Map<string, THREE.Material[]> {
   const json = gltf.parser.json as { nodes: { name?: string }[] };
   const assoc = gltf.parser.associations;
   const nodeName = (o: THREE.Object3D): string | null => {
@@ -97,6 +97,7 @@ function venuePaths(gltf: GLTF): Map<string, THREE.Material[]> {
       const m = materials(c);
       if (c.userData.renderer) out.set(c.userData.renderer, m);
       else if (m.length) out.set(p, m);
+      nodes?.set(c, c.userData.renderer ? c.userData.renderer : p);
       visit(c, p);
     }
   };
@@ -2209,6 +2210,11 @@ export class LiveStage {
       this.realtimeProbes = realtime;
       this.probesDirty = true;
     } else for (const r of realtime) r.dispose(); // only the main venue's probes are rendered
+    // the venue's own renderers only: UNITY_PROBES comes from the stage scenes, not the timed objects or props
+    const unityProbes = timed ? undefined : UNITY_PROBES[this.index.stage ?? ""];
+    const nodePaths = new Map<THREE.Object3D, string>();
+    if (unityProbes) venuePaths(gltf, nodePaths);
+    const unityMatched = new Set<string>();
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
@@ -2281,8 +2287,13 @@ export class LiveStage {
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const lit = lightReaches(light, layerOf(mesh));
-        // the reflection URP gives this renderer (the URP Lit variants read it)
-        const probe = probeFor(probes, bounds(mesh), sky);
+        // the reflection URP gives this renderer (the URP Lit variants read it): Unity's own pick where
+        // it sits in two probes (UNITY_PROBES), else probeFor's rule
+        const path = unityProbes && (nodePaths.get(mesh) ?? (mesh.parent ? nodePaths.get(mesh.parent) : undefined));
+        const named = path ? unityProbes[path] : undefined;
+        const unityProbe = named !== undefined ? probes.find((p) => p.name === named) : undefined;
+        if (unityProbe) unityMatched.add(path!);
+        const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
         const mats = await Promise.all(
           srcs.map(async (s) => {
             // one conversion per material, light state and (for the materials that reflect one) probe:
@@ -2316,6 +2327,10 @@ export class LiveStage {
         }
       }),
     );
+    // a re-export that renames a listed renderer or drops its probe would quietly fall back to probeFor
+    for (const path of Object.keys(unityProbes ?? {})) {
+      if (!unityMatched.has(path)) console.warn(`UNITY_PROBES: ${this.index.stage} has no renderer ${path} or no probe ${unityProbes![path]}`);
+    }
     if (!timed) {
       this.venueMeshes = meshes;
       this.venueByGltfMaterial.clear();

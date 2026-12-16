@@ -258,9 +258,10 @@ export interface ReflectionProbe {
 /**
  * The probe Unity gives a renderer with these world bounds: of the probes whose boxes its bounds touch,
  * the most important, then the one with the most overlap (ties by order). URP's forward programs
- * sample one cube (unity_SpecCube0; no _REFLECTION_PROBE_BLENDING variant). Where no probe touches,
- * the scene's skybox reflection (skyboxReflection); exports from before it (2026-12-10) have none, and
- * there the nearest probe stands in.
+ * sample one cube (unity_SpecCube0, the first of GetClosestReflectionProbes; no
+ * _REFLECTION_PROBE_BLENDING variant). Right for every renderer in one probe; UNITY_PROBES has the
+ * 5 that sit in two. Where no probe touches, the scene's skybox reflection (skyboxReflection);
+ * exports from before it (2026-12-10) have none, and there the nearest probe stands in.
  */
 export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3, sky?: ReflectionProbe): ReflectionProbe | undefined {
   const box = (r: ReflectionProbe) =>
@@ -280,6 +281,25 @@ export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3, sky?: Re
   return probes.reduce<ReflectionProbe | undefined>((a, r) =>
     !a || box(r).distanceToPoint(centre) < box(a).distanceToPoint(centre) ? r : a, undefined);
 }
+
+/**
+ * The probe Unity gives the venue renderers that sit in more than one probe's box, by stage and scene
+ * path: the first of Renderer.GetClosestReflectionProbes (Unity 2022.3.62f2, every 3d_stage scene as the
+ * game opens it, 2026-12-15), which is the one a renderer reflects without blending (rendered: the
+ * seal, its probes made white or black in turn, shows _Seal alone). Only these 5 renderers in the 37
+ * stages sit in two probes, and no rule fits Unity's order for all of them: the most overlap
+ * (probeFor) for 38's three and 18's floor, but 39's flower seal gets _Seal (0.1 × 0.005 × 0.1 m,
+ * overlapping it by 0.2 mm) before _LIVE. 18's floor is left to probeFor, which agrees, as its two
+ * probes share a name.
+ */
+export const UNITY_PROBES: Record<string, Record<string, string>> = {
+  "3d_stage_38": {
+    "Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00/kousya/kousya_base_1F": "Reflection Probe_Glass",
+    "Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00/kousya/kousya_base_1F_Pillar": "Reflection Probe_Glass",
+    "Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00/kousya/kousya_base_1F_under": "Reflection Probe_Glass",
+  },
+  "3d_stage_39": { "Sc_bg039_props/Sc_bg039_Props_Seal": "Reflection Probe_Seal" },
+};
 
 /**
  * Does this exported venue material reflect a probe? The URP Lit variants: RS_LightBake_Ref (and
