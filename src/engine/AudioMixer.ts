@@ -29,21 +29,33 @@ interface Fade {
   onDone?: () => void;
 }
 
-/** One HTMLAudioElement playing a sound effect: a looping ambience bed or a one-shot. */
+/** One HTMLAudioElement playing a sound effect (a looping ambience bed or a one-shot), or a voice the
+ * script plays outside a message line ([ボイス再生]). */
 interface SeTrack {
   el: HTMLAudioElement;
   id: string;
-  kind: "bed" | "oneshot";
+  kind: "bed" | "oneshot" | "voice";
   scriptVol: number;
-  /** fade multiplier 0..1 */
+  /** fade multiplier 0..1 (a start's fade-in, a stop's fade-out) */
   gain: number;
   fade: Fade | null;
+  /** [SEボリューム変更]: scriptVol fading to a new level */
+  volFade: Fade | null;
+  /** a voice's own gain, into the voice gain (Web Audio: iOS ignores an element's volume) */
+  out: GainNode | null;
+  source: MediaElementAudioSourceNode | null;
+  /** a voice's: called when it plays to its end (the line it took over from finishes then) */
+  onEnded: (() => void) | null;
 }
 
 const FADE_TICK_MS = 30; // setInterval, not rAF: fades must keep running in background tabs
 const SEGMENT_TICK_MS = 25;
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/** A linear fade from `from` to `to` over `durSec` starting at `start` (ms), or null when it's instant. */
+const makeFade = (from: number, to: number, durSec: number, start: number, onDone?: () => void): Fade | null =>
+  durSec <= 0.01 ? null : { from, to, start, dur: durSec * 1000, onDone };
 
 /** Decoded BGM kept in memory: the current track plus one prefetched (~35 MB each). */
 const BGM_BUFFER_CACHE = 2;
@@ -93,6 +105,8 @@ export class AudioMixer {
   private bgmToken = 0;
   private currentBgmUrl: string | null = null;
   private scriptBgmVol = 1.0;
+  /** [BGMボリューム変更]: scriptBgmVol fading to a new level */
+  private bgmFade: Fade | null = null;
   /** every live SE element, including ones that are fading out */
   private tracks = new Set<SeTrack>();
   /** active ambience beds by id */
@@ -163,13 +177,29 @@ export class AudioMixer {
     } else {
       this.voiceAudio.volume = clamp01(master * this.voiceVolume);
     }
-    this.bgmAudio.volume = clamp01(master * this.bgmVolume * this.scriptBgmVol);
-    if (this.bgmLoop) this.bgmLoop.volume = master * this.bgmVolume * this.scriptBgmVol;
+    this.applyBgmVolume();
     for (const t of this.tracks) this.applySeVolume(t);
   }
 
+  private applyBgmVolume() {
+    const v = this.effMaster * this.bgmVolume * this.scriptBgmVol;
+    this.bgmAudio.volume = clamp01(v);
+    if (this.bgmLoop) this.bgmLoop.volume = v;
+  }
+
   private applySeVolume(t: SeTrack) {
-    t.el.volume = clamp01(this.effMaster * this.seVolume * t.scriptVol * t.gain);
+    if (t.out) {
+      t.el.volume = 1;
+      t.out.gain.value = t.scriptVol * t.gain; // the voice gain after it applies master × voice volume
+      return;
+    }
+    const user = t.kind === "voice" ? this.voiceVolume : this.seVolume;
+    t.el.volume = clamp01(this.effMaster * user * t.scriptVol * t.gain);
+  }
+
+  /** When a fade started now begins (held at the hidden-tab pause's start while that's on). */
+  private get fadeNow(): number {
+    return this.hiddenPausedState?.pausedAt ?? performance.now();
   }
 
   private ensureContext() {
@@ -229,6 +259,8 @@ export class AudioMixer {
       return;
     }
 
+    // the game plays every voice on one source: a message's voice cuts a [ボイス再生] one
+    this.stopScriptVoice();
     this.ensureContext();
     this.applyVolumes();
 
@@ -323,6 +355,35 @@ export class AudioMixer {
 
   public isVoicePlaying(): boolean {
     return !this.voiceAudio.paused && !this.voiceAudio.ended && this.voiceAudio.currentTime > 0;
+  }
+
+  /**
+   * [ボイス再生]: a voice outside a message line (VoicePlayCommand -> StorySoundManager.PlayVoice with
+   * isLipSync false). It goes on its own element, outside the lip-sync analysis, so no mouth moves; like the
+   * game's single voice source, it cuts the line's voice, and the next line's voice cuts it. A line voice it cuts
+   * finishes when this one ends (its onEnded moves over), not at the cut.
+   */
+  public playScriptVoice(id: string, url: string, scriptVol = 1.0, fadeSec = 0) {
+    let lineEnded: (() => void) | null = null;
+    if (!this.voiceAudio.paused) {
+      lineEnded = this.onVoiceEnded;
+      this.onVoiceEnded = null;
+      this.voiceToken++;
+      this.clearSegmentMonitor();
+      this.voiceAudio.pause();
+    }
+    for (const t of this.tracks) if (t.kind === "voice" && t.onEnded) lineEnded ??= t.onEnded;
+    this.stopScriptVoice();
+    const t = this.createTrack(id, url, "voice", scriptVol, fadeSec > 0 ? 0 : 1);
+    t.onEnded = lineEnded;
+    if (fadeSec > 0) this.fadeTrack(t, 1, fadeSec);
+  }
+
+
+  public stopScriptVoice() {
+    for (const t of Array.from(this.tracks)) {
+      if (t.kind === "voice") this.disposeTrack(t);
+    }
   }
 
   private fireVoiceEnded() {
@@ -422,9 +483,16 @@ export class AudioMixer {
     url: string | null,
     scriptVolume = 1.0,
     loop: [number, number] | null = null,
-    fallbackUrl: string | null = null
+    fallbackUrl: string | null = null,
+    /** reading on to the next line: a [BGMボリューム変更] fade heading for this level runs on (the game's fade
+     * outlasts a tap to the next message); a jump lands on the line's own level */
+    keepFade = false
   ) {
-    this.scriptBgmVol = scriptVolume;
+    if (!(keepFade && this.bgmFade && url === this.currentBgmUrl && this.bgmFade.to === scriptVolume)) {
+      this.bgmFade = null;
+      this.bgmPausedAt = null;
+      this.scriptBgmVol = scriptVolume;
+    }
     this.applyVolumes();
     if (url === this.currentBgmUrl) {
       if (url && !this.bgmUserPaused && !this.hiddenPausedState) this.startBgm();
@@ -437,6 +505,24 @@ export class AudioMixer {
     this.bgmUserPaused = false;
     if (url) this.attachBgm(this.bgmToken);
   }
+
+  /**
+   * [BGMボリューム変更]: the BGM's volume to `to` over `durSec`, linearly from where it is (SoundManager.DOFade, 5.1.0
+   * RVA 0x41967DC), or at once for 0 s. Absolute, like [BGM再生]'s volume.
+   */
+  public fadeBgmVolume(to: number, durSec: number) {
+    this.bgmFade = makeFade(this.scriptBgmVol, to, durSec, this.fadeNow);
+    if (this.bgmFade) {
+      this.bgmPausedAt = this.bgmUserPaused ? performance.now() : null;
+      this.ensureFadeTimer();
+    } else {
+      this.scriptBgmVol = to;
+      this.applyBgmVolume();
+    }
+  }
+
+  /** when the reader paused the BGM, while a volume fade runs: the fade holds (DOFade waits while its source is paused) */
+  private bgmPausedAt: number | null = null;
 
   private detachBgm() {
     this.bgmToken++;
@@ -535,10 +621,13 @@ export class AudioMixer {
     if (!this.currentBgmUrl) return false;
     if (this.isBgmPlaying()) {
       this.bgmUserPaused = true;
+      if (this.bgmFade) this.bgmPausedAt = performance.now();
       this.pauseBgm();
       return false;
     }
     this.bgmUserPaused = false;
+    if (this.bgmFade && this.bgmPausedAt !== null) this.bgmFade.start += performance.now() - this.bgmPausedAt;
+    this.bgmPausedAt = null;
     this.startBgm();
     return true;
   }
@@ -578,7 +667,7 @@ export class AudioMixer {
       }
     }
     for (const t of this.tracks) {
-      if (t.kind === "oneshot" && !t.el.paused && !t.el.ended) {
+      if (t.kind !== "bed" && !t.el.paused && !t.el.ended) {
         t.el.pause();
         oneShotTracks.push(t);
       }
@@ -597,10 +686,10 @@ export class AudioMixer {
     this.hiddenPausedState = null;
     const pausedMs = Math.max(0, performance.now() - st.pausedAt);
     for (const t of this.tracks) {
-      if (t.fade) {
-        t.fade.start += pausedMs;
-      }
+      if (t.fade) t.fade.start += pausedMs;
+      if (t.volFade) t.volFade.start += pausedMs;
     }
+    if (this.bgmFade) this.bgmFade.start += pausedMs;
     if (st.voice && this.currentVoiceUrl) {
       this.voiceAudio.play().catch(() => {});
     }
@@ -627,21 +716,41 @@ export class AudioMixer {
     el.src = url;
     el.loop = kind === "bed";
     el.preload = "auto";
-    const track: SeTrack = { el, id, kind, scriptVol, gain: startGain, fade: null };
+    const track: SeTrack = { el, id, kind, scriptVol, gain: startGain, fade: null, volFade: null, out: null, source: null, onEnded: null };
+    if (kind === "voice" && this.ctx && this.voiceGain) {
+      // into the voice gain (master × voice volume), after the lip-sync analyser, so no mouth reads it
+      try {
+        track.source = this.ctx.createMediaElementSource(el);
+        track.out = this.ctx.createGain();
+        track.source.connect(track.out);
+        track.out.connect(this.voiceGain);
+      } catch {
+        track.source = null;
+        track.out = null;
+      }
+    }
     this.tracks.add(track);
     this.applySeVolume(track);
-    if (kind === "oneshot") {
-      el.addEventListener("ended", () => this.disposeTrack(track));
+    if (kind !== "bed") {
+      el.addEventListener("ended", () => {
+        const cb = track.onEnded;
+        this.disposeTrack(track);
+        cb?.();
+      });
     }
     el.play().catch(() => {
       // Autoplay blocked: beds are retried on the next user gesture, one-shots are dropped
-      if (kind === "oneshot") this.disposeTrack(track);
+      if (kind !== "bed") this.disposeTrack(track);
     });
     return track;
   }
 
   private disposeTrack(t: SeTrack) {
     t.fade = null;
+    t.volFade = null;
+    t.onEnded = null;
+    t.source?.disconnect();
+    t.out?.disconnect();
     t.el.pause();
     t.el.removeAttribute("src");
     t.el.load();
@@ -650,39 +759,78 @@ export class AudioMixer {
   }
 
   private fadeTrack(t: SeTrack, to: number, durSec: number, onDone?: () => void) {
-    if (durSec <= 0.01) {
-      t.fade = null;
-      t.gain = to;
-      this.applySeVolume(t);
-      onDone?.();
+    t.fade = makeFade(t.gain, to, durSec, this.fadeNow, onDone);
+    if (t.fade) {
+      this.ensureFadeTimer();
       return;
     }
-    const start = this.hiddenPausedState?.pausedAt ?? performance.now();
-    t.fade = { from: t.gain, to, start, dur: durSec * 1000, onDone };
+    t.gain = to;
+    this.applySeVolume(t);
+    onDone?.();
+  }
+
+  /** Steps every running fade (SE gains, SE and BGM volume changes) until none is left. */
+  private ensureFadeTimer() {
     if (this.fadeTimer !== null) return;
     this.fadeTimer = window.setInterval(() => {
       // Fades hold while the tab-hidden pause is on; resumeFromHiddenTab shifts their start.
       if (this.hiddenPausedState) return;
       const now = performance.now();
       let active = 0;
+      /** the fade's value now (linear), and whether it's still running */
+      const step = (f: Fade): [number, boolean] => {
+        const k = Math.min(1, (now - f.start) / f.dur);
+        return [f.from + (f.to - f.from) * k, k < 1];
+      };
       for (const track of Array.from(this.tracks)) {
         const f = track.fade;
-        if (!f) continue;
-        const k = Math.min(1, (now - f.start) / f.dur);
-        track.gain = f.from + (f.to - f.from) * k;
-        this.applySeVolume(track);
-        if (k >= 1) {
-          track.fade = null;
-          f.onDone?.();
-        } else {
-          active++;
+        const vf = track.volFade;
+        if (!f && !vf) continue;
+        if (vf) {
+          const [v, running] = step(vf);
+          track.scriptVol = v;
+          if (running) active++;
+          else track.volFade = null;
         }
+        if (f) {
+          const [g, running] = step(f);
+          track.gain = g;
+          if (running) active++;
+          else track.fade = null;
+        }
+        this.applySeVolume(track);
+        if (f && !track.fade) f.onDone?.();
+      }
+      if (this.bgmFade && this.bgmPausedAt !== null) active++;
+      else if (this.bgmFade) {
+        const [v, running] = step(this.bgmFade);
+        this.scriptBgmVol = v;
+        this.applyBgmVolume();
+        if (running) active++;
+        else this.bgmFade = null;
       }
       if (!active && this.fadeTimer !== null) {
         window.clearInterval(this.fadeTimer);
         this.fadeTimer = null;
       }
     }, FADE_TICK_MS);
+  }
+
+  /**
+   * [SEボリューム変更]: that SE's volume to `to` over `durSec`, linearly from where it is (StorySoundManager.ChangeVolume
+   * -> SoundManager.DOFade, as for the BGM), or at once for 0 s.
+   */
+  public fadeSeVolume(id: string, to: number, durSec: number) {
+    for (const t of this.tracks) {
+      if (t.id !== id || t.kind === "voice") continue;
+      t.volFade = makeFade(t.scriptVol, to, durSec, this.fadeNow);
+      if (t.volFade) {
+        this.ensureFadeTimer();
+      } else {
+        t.scriptVol = to;
+        this.applySeVolume(t);
+      }
+    }
   }
 
   /** Play a non-looping effect. `id` lets a later SE停止 stop it. */
@@ -702,6 +850,7 @@ export class AudioMixer {
     const existing = this.ambience.get(bed.id);
     if (existing) {
       existing.scriptVol = bed.volume;
+      existing.volFade = null;
       this.fadeTrack(existing, 1, fadeSec);
       if (existing.el.paused) existing.el.play().catch(() => {});
       return;
@@ -724,7 +873,7 @@ export class AudioMixer {
   }
 
   /** Make the playing ambience beds match a line's snapshot (seek / new line), except `skipIds`. */
-  public syncAmbience(beds: AmbienceBed[], fadeSec = 0.35, skipIds?: Set<string>) {
+  public syncAmbience(beds: AmbienceBed[], fadeSec = 0.35, skipIds?: Set<string>, keepFades = false) {
     const wanted = new Map(beds.map((b) => [b.id, b]));
     for (const id of Array.from(this.ambience.keys())) {
       if (!wanted.has(id) && !skipIds?.has(id)) this.stopAmbience(id, fadeSec);
@@ -734,8 +883,10 @@ export class AudioMixer {
       const existing = this.ambience.get(bed.id);
       if (!existing) {
         this.startAmbience(bed, fadeSec);
-      } else if (existing.scriptVol !== bed.volume) {
+      } else if (!(keepFades && existing.volFade?.to === bed.volume)) {
+        // reading on, a [SEボリューム変更] fade heading for this level runs on; otherwise the line's own level
         existing.scriptVol = bed.volume;
+        existing.volFade = null;
         this.applySeVolume(existing);
       }
     }
@@ -745,6 +896,7 @@ export class AudioMixer {
     this.stopVoice();
     this.detachBgm();
     this.currentBgmUrl = null;
+    this.bgmFade = null;
     for (const t of Array.from(this.tracks)) this.disposeTrack(t);
     this.ambience.clear();
   }

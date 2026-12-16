@@ -255,7 +255,7 @@ Commands `scripts/build_scenarios.py` handles:
   `TransitionBlackOutXFromLeftIn/OutCommand.DoExecute`, 5.1.0 RVAs 0x41456F8 / 0x4145E00; drawn as the black fade; unhandled until 2026-12-16,
   its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
-  `SE停止 <id> <fadeOutSec>`
+  `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below)
 - **Timing**: `待機 秒数指定 <sec>`
 - **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示 <speaker> <text> [viewSec]`,
   `ノベルテキスト追加`. An unvoiced message (`MessageOnlyCommand`) holds the timeline for its `viewSec` (ViewTime =
@@ -277,6 +277,44 @@ opening. Instant ones fold into its `stateBefore`; timed ones (pans, moves, fade
 at offset 0 from their start value. They used to fire at the end of the previous line while its
 text was still up. One voice file can span several consecutive lines; the build splits it into
 sub-clips by those cumulative waits (`voiceStartSec`/`voiceEndSec`).
+
+**Audio commands** (5.1.0 RVAs). A sound command's numbers and names are separate operand lists (`rValues`, `sValues`;
+`Operands.GetRValue` 0x4146A88 reads 0 past the end), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume
+0.3 over 3 s. None of these holds the timeline (`IsWaitPlayEnd` false).
+- `[ボイス再生 <cue> [volume] [fadeIn] [fadeOut]]` (`VoicePlayCommand.DoExecute` 0x41484A4; 39 uses in 28 parts,
+  all with the cue only): `StorySoundManager.PlayVoice(cue, volume, fadeIn, fadeOut, playedTime)` (0x416640C), volume
+  `rValues[0]` or 1 when there are none (`SoundPlayCommand.Volume` 0x412EEE4). That overload passes characterName `""`,
+  messageVoice false and **isLipSync false**: no mouth moves (the scripts add `[キャラ口パク開始]` where one should,
+  10301703). It plays on the voice source a message's voice uses, and `PlayVoiceInternal` (0x4166E10) stops that
+  source first: a new voice of either kind cuts the one playing. 34 come right before an unvoiced message with the
+  same text (often a `#[メッセージ表示 …]` commented out under it), whose `viewSec` paces the line; 5 play mid-line after
+  a wait (103 Episode 9 Part 3 line 94, 104 Episode 1 Part 11 line 2, three in a row in 104 Episode 3 Part 9.1 line 138). The clips are the part's own
+  `vo_adv_<scriptId>_*` waves, already in the store. The build emits `voice_play` events (a line's opening ones at
+  offset 0; one with line 1's message goes on line 1, not the opening, or a jump to line 1 would lose it); the reader
+  plays them on their own element (`AudioMixer.playScriptVoice`, into the voice gain after the lip-sync analyser),
+  cutting and cut by the line voice; a line voice it cuts counts as finished when it ends. Replay on an unvoiced line
+  plays its `ボイス再生` again. Measured against the YouTube recordings on 2026-12-16 (each clip's envelope cross-correlated with the
+  video's audio near its line, `compare_story_youtube.py --sync-only` for the line times): 11 clips in 7 parts start
+  within 0.12 s of where the reader plays them (103 Ep6 Pt4 22, 103 Ep12 Pt8 1, 103 Ep14 Pt3 15, 103 Ep18 Pt6 24 / 62,
+  104 Ep3 Pt9.1 138 ×3, 104 Ep10 Pt1 2, 105 Ep4 Pt7 74 / 75; correlation 0.60–0.88).
+- `[BGMボリューム変更 <acb> <cue> <volume> <sec>]` (`BgmVolumeChangeCommand.DoExecute` 0x412F8C8; 34 uses):
+  `ChangeVolumeBgm` (0x4164D40) → `SoundManager.SetVolume(BGM, cue, volume, sec)` (0x418F454), which fades each
+  playback of that cue **linearly** from its volume to `volume` over `sec` (`SoundManager.DOFade`'s coroutine,
+  0x41967DC: `Time.deltaTime` steps, held while the source is paused), or sets it at once for 0 s. The volume is
+  absolute, like `BGM再生`'s. A cue that isn't playing is left alone (the build warns and skips it).
+- `[SEボリューム変更 <cue> <volume> <sec>]` (`SeVolumeChangeCommand.DoExecute` 0x4140AB8; 4 uses, all ambience beds):
+  `ChangeVolume(SE, cue, volume, sec, playedTime)` (0x4164EEC), the same fade.
+  The build keeps both as timed fields (`audio.bgmVolume`, a bed's volume): a line opening with a fade starts from the
+  old volume and fades at offset 0. `AudioMixer.fadeBgmVolume` / `fadeSeVolume` step them linearly on the fade timer;
+  reading on, a fade still running into the next line runs on (a jump lands on the line's level), and the BGM's holds
+  while the reader pauses the BGM.
+- `[SE環境設定 <group> <cue>]` (`SeEnvCommand.DoExecute` 0x413FB54; 15 parts, e.g. `dirt_step wood_step`):
+  `StorySoundManager.SetSeEnvironment` (0x4166694) finds the `SoundEnvironment` asset's group named `<group>` and its cue
+  named `<cue>`, and maps the group's `SeName` to that cue's `CueName` in `SeEnvironmentDictionary`. Only motion
+  animation events read it (`CharaShowCommand.<SetupPlaySEEvent>b__0`, 0x4136A3C: a `PlaySe$<cue>` event plays the
+  mapped cue instead), i.e. which footsteps a walk plays. The reader plays no motion sound effects yet, so it's still
+  dropped (`docs/followups.md`). `SE再生` doesn't read it (`PlaySe` 0x4165B3C only turns a numeric cue into a name,
+  `ConvertSeCueName` 0x4165CAC).
 
 The compiled `public/data/scenarios/<slug>.json` has, per line, a full `stateBefore` stage
 snapshot (so any line can be jumped to), timed `intraEvents`, aligned translations, `tokensJp`

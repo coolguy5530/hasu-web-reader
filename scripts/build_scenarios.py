@@ -182,6 +182,19 @@ def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     return strings, vectors
 
 
+def sound_operands(args: list[str]) -> tuple[list[str], list[float]]:
+    """A sound command's names and numbers, apart: the game reads them from the StoryMnemonic's separate sValues /
+    rValues lists (GetSValue / GetRValue), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume 0.3 over 3 s.
+    (How the game's parser files an all-digit name isn't in the client dump; no sound command in the scripts has one.)"""
+    number = r"-?(\d+(\.\d*)?|\.\d+)"
+    return [a for a in args if not re.fullmatch(number, a)], [float(a) for a in args if re.fullmatch(number, a)]
+
+
+def rvalue(nums: list[float], i: int) -> float:
+    """Operands.GetRValue (5.1.0 RVA 0x4146A88): the i-th number, 0 past the end."""
+    return nums[i] if len(nums) > i else 0.0
+
+
 def clean_text(raw_text: str) -> str:
     return (
         raw_text.replace("[r]", "\n")
@@ -530,6 +543,9 @@ def compile_script(
             "lighting.dof": s["lighting"]["dof"],
             **{f"characters.{n}.position": c["position"] for n, c in s["characters"].items()},
             **({"still.position": s["still"]["position"], "still.scale": s["still"]["scale"]} if s["still"] else {}),
+            # volume fades ([BGMボリューム変更], [SEボリューム変更] on an ambience bed)
+            "audio.bgmVolume": s["audio"]["bgmVolume"],
+            **{f"audio.ambience.{a['id']}": a["volume"] for a in s["audio"]["ambience"]},
         })
 
     def anim_field_of(ev: dict[str, Any]) -> str | None:
@@ -552,6 +568,10 @@ def compile_script(
             return "still.position"
         if t == "still_zoom":
             return "still.scale"
+        if t == "bgm_volume":
+            return "audio.bgmVolume"
+        if t == "se_volume":
+            return f"audio.ambience.{ev['seId']}"
         return None
 
     def is_timed(ev: dict[str, Any]) -> bool:
@@ -565,10 +585,20 @@ def compile_script(
             return [f"characters.{ev['character']}.position"]
         if ev["type"] in ("still_show", "still_hide"):
             return ["still.position", "still.scale"]
+        if ev["type"] == "bgm_play":
+            return ["audio.bgmVolume"]
+        if ev["type"] in ("se_play", "se_stop"):
+            return [f"audio.ambience.{ev['seId']}"]
         field = anim_field_of(ev)
         return [field] if field else []
 
     def set_field(s: dict[str, Any], field: str, value: Any) -> None:
+        if field.startswith("audio.ambience."):  # a bed's volume (the beds are a list)
+            bed_id = field[len("audio.ambience."):]
+            for bed in s["audio"]["ambience"]:
+                if bed["id"] == bed_id:
+                    bed["volume"] = value
+            return
         *path, leaf = field.split(".")
         node = s
         for key in path:
@@ -606,7 +636,7 @@ def compile_script(
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
-        if ev["type"] in ("se_play", "se_stop", "char_lip"):
+        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play"):
             turn["intraEvents"].append(ev)
 
     def refresh_opening(turn: dict[str, Any]) -> None:
@@ -1260,6 +1290,52 @@ def compile_script(
             attach_event({"type": "se_stop", "seId": se_id, "fadeSec": fade_sec})
             continue
 
+        sound_names, sound_nums = sound_operands(args) if cmd in ("ボイス再生", "BGMボリューム変更", "SEボリューム変更") else ([], [])
+
+        # [ボイス再生 <cue> [volume] [fadeIn] [fadeOut]] (VoicePlayCommand.DoExecute, 5.1.0 RVA 0x41484A4): a voice
+        # outside a message line, mostly with an unvoiced message (28 parts). StorySoundManager.PlayVoice(cue, volume
+        # (rValues[0], 1 when there are none: SoundPlayCommand.Volume 0x412EEE4), fadeIn, fadeOut, playedTime), whose
+        # overload (0x416640C) passes characterName "", messageVoice false and isLipSync false: no mouth moves (the
+        # scripts add [キャラ口パク開始] where one should). It plays on the voice source like a message's voice
+        # (PlayVoiceInternal stops whatever that source plays first), and doesn't hold the timeline (IsWaitPlayEnd
+        # false, 0x4140D9C).
+        if cmd == "ボイス再生" and sound_names:
+            voice_id = sound_names[0]
+            voice_rel = f"story/voice/{voice_id}.webm"
+            voice_url = asset_url(voice_rel, script_id) if asset_in_store(voice_rel) else None
+            if voice_url is None:
+                MISSING_ASSETS.setdefault(voice_rel, script_id)
+            attach_event({"type": "voice_play", "voiceId": voice_id, "voiceUrl": voice_url,
+                          "volume": sound_nums[0] if sound_nums else 1.0, "fadeSec": rvalue(sound_nums, 1)})
+            continue
+
+        # [BGMボリューム変更 <acb> <cue> <volume> <sec>] (BgmVolumeChangeCommand.DoExecute, 0x412F8C8):
+        # StorySoundManager.ChangeVolumeBgm (0x4164D40) -> SoundManager.SetVolume(BGM, cue, volume, sec), which fades
+        # each playback of that cue linearly from its volume to `volume` over `sec` (SoundManager.DOFade's coroutine,
+        # 0x41967DC: Time.deltaTime steps, held while the source is paused), or sets it at once for 0 s. Absolute, like
+        # [BGM再生]'s volume; a cue that isn't playing is left alone. It doesn't hold the timeline (IsWaitPlayEnd false).
+        if cmd == "BGMボリューム変更" and sound_names:
+            cue = sound_names[1] if len(sound_names) > 1 else sound_names[0]
+            bgm_id = normalize_bgm_id(cue if cue.startswith("bgm_") else sound_names[0])
+            if state["audio"]["bgmId"] != bgm_id:
+                print(f"[WARN] {script_id}:{line_num} {cmd} {bgm_id}: not the BGM playing ({state['audio']['bgmId']}), skipped")
+                continue
+            vol, dur = rvalue(sound_nums, 0), rvalue(sound_nums, 1)
+            state["audio"]["bgmVolume"] = vol
+            attach_event({"type": "bgm_volume", "bgmId": bgm_id, "volume": vol, "duration": dur})
+            continue
+
+        # [SEボリューム変更 <cue> <volume> <sec>] (SeVolumeChangeCommand.DoExecute, 0x4140AB8): ChangeVolume(SE, cue,
+        # volume, sec) (0x4164EEC), the same linear fade on that SE's playbacks. All 4 uses fade an ambience bed.
+        if cmd == "SEボリューム変更" and sound_names:
+            se_id = sound_names[0]
+            vol, dur = rvalue(sound_nums, 0), rvalue(sound_nums, 1)
+            for bed in state["audio"]["ambience"]:
+                if bed["id"] == se_id:
+                    bed["volume"] = vol
+            attach_event({"type": "se_volume", "seId": se_id, "volume": vol, "duration": dur})
+            continue
+
         # 8. Wait
         if cmd == "待機" and len(args) >= 2 and args[0] == "秒数指定":
             advance_time(float(args[1]))
@@ -1362,6 +1438,13 @@ def compile_script(
             opening_timed.clear()
             opening = [*resumed_openers(turn_obj["preEvents"]), *tail]
             tail.clear()
+            if idx == 0:
+                # a [ボイス再生] with the first message (103-ep12-part8, 103-ep13-part5) starts line 1, not the opening
+                # before it, or a jump to line 1 (which skips the opening) would leave it out
+                with_message = [ev for ev in turn_obj["preEvents"]
+                                if ev["type"] == "voice_play" and ev["timestampSec"] == round(clock_sec, 3)]
+                turn_obj["preEvents"] = [ev for ev in turn_obj["preEvents"] if all(ev is not w for w in with_message)]
+                opening.extend(with_message)
             moved_cmds = {ev["motionCmd"] for ev in opening if ev.get("motionCmd")}
             for c in [*state["characters"].values(), *(ev["characterState"] for ev in opening if "characterState" in ev)]:
                 if c.get("motionCmd") in moved_cmds:
@@ -1629,6 +1712,10 @@ def build_asset_manifest(turns: list[dict[str, Any]], after: list[dict[str, Any]
                     "url": se_url,
                     "firstTurnIndex": idx,
                 }
+            # [ボイス再生]'s voice, played outside a message line
+            ev_voice = ev.get("voiceUrl") if ev.get("type") == "voice_play" else None
+            if ev_voice and ev_voice not in voices:
+                voices[ev_voice] = {"id": ev.get("voiceId"), "url": ev_voice, "firstTurnIndex": idx}
 
         v_url = turn.get("voiceUrl")
         if v_url and v_url not in voices:

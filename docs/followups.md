@@ -186,6 +186,12 @@ Other sessions have these. Check before starting something that overlaps.
   default three.js canvas: check the story camera's target format in the game's code, then do the same.
 - **`ブラックアウトフロムレフト_…`'s wipe** (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
+- **Motion sound effects and `SE環境設定`** (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`
+  animation events (claps, footsteps, a boat, cloth shakes: 170 `se_adv_clap_0001`, 280 footsteps), which the game plays
+  through `MotionEventDispatcher.PlaySe` (`CharaShowCommand.SetupPlaySEEvent`); the reader plays none of them, and the
+  motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
+  play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
+  motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
 - **Lightbake story props** (found 2026-12-15): 4 raw-data props use the venues' `RS_LightBake_*` shaders (texture in
   `_Base_color`, lightmap in `_Default_LightMap`), which `gamePropMaterial.ts` doesn't read, so they draw white:
   `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that
