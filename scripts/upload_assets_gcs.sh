@@ -63,10 +63,14 @@ for rel in "$@"; do
       gcloud storage objects update "$BUCKET/$rel" --content-type="$ctype" >/dev/null
     fi
   done
-  if [ -n "$MAIN" ] && [ "$(cd -P "$ROOT" && pwd)" != "$(cd -P "$STORE" 2>/dev/null && pwd)" ]; then
+  # Best effort: a failed copy mustn't stop the remaining uploads or the assetVersions refresh. Only
+  # for the production bucket (a trial upload elsewhere shouldn't replace the store's copy). cp -c
+  # clones on APFS (no extra disk) and -L copies a symlink's target, as gcloud uploaded it.
+  if [ "$BUCKET" = "gs://hasu-archive-assets" ] && [ -n "$MAIN" ] && [ -d "$STORE" ] \
+      && [ "$(cd -P "$ROOT" && pwd)" != "$(cd -P "$STORE" && pwd)" ]; then
     echo "    copying to the local store: $STORE/$rel"
-    mkdir -p "$STORE/$parent"
-    rsync -a "$src" "$STORE/$parent/"
+    { mkdir -p "$STORE/$parent" && cp -cRLp "$src" "$STORE/$parent/"; } \
+      || echo "WARNING: not copied to the local store; copy $src to $STORE/$rel yourself" >&2
   fi
 done
 

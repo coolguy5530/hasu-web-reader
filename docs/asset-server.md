@@ -323,9 +323,11 @@ scripts/update_store_manifest.sh
   versions and caching"). Every object under the six public prefixes was set to this on 2026-12-09;
 - fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`;
 - run from a worktree, copies what it uploaded into the main checkout's `public/assets/` (the shared
-  local store, `rsync -a`), so the store keeps up with the bucket. On 2026-12-16 the store was 18,909
-  files (13.5 GB) short of the bucket and 2,985 behind it, because worktree exports were uploaded
-  but never copied back, and the user had to download them again;
+  local store; `cp -cRLp`, an APFS clone), so the store keeps up with the bucket. It does this only
+  for the default bucket, and only if the store exists. A failed copy prints a warning and
+  doesn't stop the upload. On 2026-12-16 the store was 18,909 files (13.5 GB) short of the bucket and
+  2,985 files (4.6 GB) out of date, because worktree exports were uploaded but never copied back, and
+  the user had to download them again;
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
   "Asset versions" below).
 
