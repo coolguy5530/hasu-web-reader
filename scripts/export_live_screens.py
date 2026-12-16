@@ -16,9 +16,11 @@ Writes, under <live dir>:
                   "textures": {name: {"file": "screens/<name>.png", "wrap": [u, v] (0 repeat, 1 clamp, 2 mirror)}},
                   "timelines": {timeline: {
                      "videos": [{"clip", "start", "end", "clipIn"}]      seconds from the segment start
-                     "source": "broadcast" (BROADCAST: timed from the archive video, the timeline lost)
-                     "screens": [{"path" (under the prefab), "windows": [[start, end]], "matrix" (world, column-major,
-                                  Unity space), "mesh": {"position", "uv", "index": [[...] per submesh]},
+                     "source": "broadcast" (BROADCAST: timed from the archive video, the timeline lost; SCENE_SCREENS:
+                                the scene's own screens, shown as the broadcast shows them)
+                     "screens": [{"path" (under the prefab, or the scene path), "windows": [[start, end]], "matrix"
+                                  (world, column-major, Unity space), "mesh": {"position", "uv", "uv1" (where the
+                                  mesh has a second UV set), "index": [[...] per submesh]},
                                   "materials": [{"name", "shader", "floats", "colors", "movie": [texture slots that
                                   sample the video], "tex": {slot: [texture name, [sx, sy, ox, oy]]}} per submesh]}]}}}
   screens/<texture>.png  the screen materials' other textures (as stored: the project renders in gamma space)
@@ -47,7 +49,7 @@ import unity_assets as UA  # noqa: E402
 from export_live_effects import Prefab, activation_windows, mesh_ref, r6, windows_of  # noqa: E402
 from export_live_lighting import TimelineReader  # noqa: E402
 
-MOVIE_SHADERS = {"Shader Graphs/RS_LyricAdd", "Shader Graphs/RS_YaezakiDisplay"}
+MOVIE_SHADERS = {"Shader Graphs/RS_LyricAdd", "Shader Graphs/RS_YaezakiDisplay", "Shader Graphs/RS_DomeDisplay"}
 
 
 def video_tracks(rd: TimelineReader) -> list[tuple[dict, object, list]]:
@@ -73,8 +75,10 @@ def video_tracks(rd: TimelineReader) -> list[tuple[dict, object, list]]:
     return out
 
 
-def screen_material(mat_ref: dict, by_pid: dict, render_textures: set[int], textures: dict) -> dict | None:
-    """A material that samples a RenderTexture: its values, which slots take the video, and its other textures."""
+def screen_material(mat_ref: dict, by_pid: dict, render_textures: set[int], textures: dict,
+                    need_movie: bool = True) -> dict | None:
+    """A material that samples a RenderTexture: its values, which slots take the video, and its other textures.
+    need_movie False takes a screen material sampling none (stage 30's off screens show their own black _MainTex)."""
     mo = by_pid.get(mat_ref.get("m_PathID"))
     if mo is None:
         return None
@@ -93,7 +97,7 @@ def screen_material(mat_ref: dict, by_pid: dict, render_textures: set[int], text
             used[t.m_Name] = t
             s, o = te_tt["m_Scale"], te_tt["m_Offset"]
             tex[slot] = [t.m_Name, [r6(s["x"]), r6(s["y"]), r6(o["x"]), r6(o["y"])]]
-    if not movie:
+    if not movie and need_movie:
         return None
     for name, t in used.items():
         textures.setdefault(name, t)
@@ -107,13 +111,17 @@ def screen_material(mat_ref: dict, by_pid: dict, render_textures: set[int], text
 
 
 def mesh_arrays(mesh_obj) -> dict:
-    """Positions, first UV set and per-submesh triangles (Unity space, Unity's winding)."""
+    """Positions, the first UV set (and the second where the mesh has one: RS_DomeDisplay's reflection reads it) and
+    per-submesh triangles (Unity space, Unity's winding)."""
     from UnityPy.helpers.MeshHelper import MeshHandler
     h = MeshHandler(mesh_obj.read())
     h.process()
     pos = [r6(v) for p in h.m_Vertices for v in p[:3]]
     uv = [r6(v) for p in (h.m_UV0 or []) for v in p[:2]]
-    return {"position": pos, "uv": uv, "index": [[i for tri in sub for i in tri] for sub in h.get_triangles()]}
+    out = {"position": pos, "uv": uv, "index": [[i for tri in sub for i in tri] for sub in h.get_triangles()]}
+    if h.m_UV1:
+        out["uv1"] = [r6(v) for p in h.m_UV1 for v in p[:2]]
+    return out
 
 
 def export_timeline(env, textures: dict, clips: dict) -> dict | None:
@@ -233,6 +241,58 @@ def broadcast_timeline(index, spec: dict, live: dict, textures: dict, clips: dic
             "source": "broadcast"}
 
 
+# Venue screens in the stage scene that the broadcast shows though the scene keeps them inactive, the timelines that
+# switched them being in no dump (shown as the broadcast does; the user's go-ahead 2026-12-16, docs/live-viewer.md "Venue
+# screens"). 3d_stage_30's OffScreen_2501 (inactive; its 12 children active) is the dome's LED screens: the back wall's
+# circle, side walls, stairs, the two front cubes, the overhead ring, the stand ribbons and the gondolas, each 0.15-0.9 m
+# in front of Sc_bg030_AkibaDome's Display meshes (whose URP Unlit Main_display_test_02_2 is a placeholder), all with
+# Sc_bg030_OFFscreen (RS_DomeDisplay; _MainTex its own black Sc_bg030_OffScreen, not the VideoPlayer's
+# __2501rendertexture_screen, which no material samples). Dark stretches of both stage-30 broadcasts (2025-01-26
+# 1352 s, 300 s) show the wall navy with a lighter band down the circle's top, which is this material's reflection
+# (LTF2410_Display02 on uv1 × _RefColor) and not the near-black placeholder; no stage-30 movie survives, so the screens
+# stay off. They go with the show set (venueSets.ts): left out of the timelines that show another.
+SCENE_SCREENS = {
+    "3d_stage_30": {"root": "OffScreen_2501", "except": {"3d_timeline_0031039304"}},
+}
+
+
+def scene_screens(index, stage: str, root_name: str, textures: dict) -> list[dict]:
+    """The renderers under a root object of the stage scene, as screens shown for a whole segment."""
+    from export_live_costume import load_closure
+    env, scene, _, _ = load_closure(index, f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{stage}.unity")
+    pf = Prefab(env)
+    in_scene = {o.path_id for o in scene}  # the dependency bundles' prefabs have objects of the same names
+    root = next(tp for tp, t in pf.tr.items()
+                if tp in in_scene and not t["m_Father"]["m_PathID"] and pf.tt[pf.gid(tp)]["m_Name"] == root_name)
+    screens, stack = [], [(root, root_name)]
+    while stack:
+        tp, path = stack.pop()
+        go_pid = pf.gid(tp)
+        mr = pf.components(go_pid).get("MeshRenderer")
+        if mr is not None:
+            rtt = mr.read_typetree()
+            ref = mesh_ref(mr, pf.by_pid)
+            mats = [screen_material(m, pf.by_pid, set(), textures, need_movie=False) for m in rtt.get("m_Materials", [])]
+            if not pf.tt[go_pid]["m_IsActive"] or not rtt.get("m_Enabled", 1):
+                print(f"    {path}: inactive or renderer disabled, left out")
+            elif ref is None or ref["m_PathID"] not in pf.by_pid:
+                print(f"    {path}: no mesh in the bundles, left out")
+            else:
+                unported = sorted({m["shader"] for m in mats if m and m["shader"] not in MOVIE_SHADERS})
+                if unported:
+                    print(f"    {path}: unported screen shader {unported}")
+                for m in mats:
+                    if m:
+                        m.pop("_rts", None)
+                screens.append({"path": path, "windows": [[0.0, None]], "matrix": [r6(v) for v in pf.world(tp).T.flatten()],
+                                "mesh": mesh_arrays(pf.by_pid[ref["m_PathID"]]), "materials": mats})
+        for c in reversed(pf.tr[tp]["m_Children"]):
+            ctp = c["m_PathID"]
+            if ctp in pf.tr and pf.tt[pf.gid(ctp)]["m_IsActive"]:
+                stack.append((ctp, f"{path}/{pf.tt[pf.gid(ctp)]['m_Name']}"))
+    return screens
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("live_dir", type=Path, help="live folder with index.json (screens.json is written here)")
@@ -265,6 +325,15 @@ def main():
         spec = BROADCAST[a.live_dir.name]
         out["timelines"][spec["timeline"]] = broadcast_timeline(index, spec, live, textures, clip_objs)
         print(f"  {spec['timeline']}: {spec['stage']}'s own clip, timed from the broadcast (BROADCAST)")
+    if live.get("stage") in SCENE_SCREENS:
+        spec = SCENE_SCREENS[live["stage"]]
+        screens = scene_screens(index, live["stage"], spec["root"], textures)
+        shown = sorted({t["timeline"] for t in live["timelines"]} - spec["except"])
+        for tl in shown:
+            data = out["timelines"].setdefault(tl, {"videos": [], "screens": []})
+            data["screens"] += screens
+            data["source"] = "broadcast"
+        print(f"  {spec['root']} ({len(screens)} screens) in {len(shown)} segments' timelines (SCENE_SCREENS)")
     for name, clip in sorted(clip_objs.items()):
         out["clips"][name] = {"file": f"screen/{name}.mp4", **write_clip(clip, clips_dir / f"{name}.mp4")}
     tex_dir = a.live_dir / "screens"

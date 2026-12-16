@@ -16,6 +16,10 @@
  *   both maps are the video.
  * - Shader Graphs/RS_YaezakiDisplay: lerp(_MainTex, _StopMovieTex, _MovieSwitch) × _ScreenAOTex × sRGB(
  *   _DisplayOverlayColor) × _ScreenDotAlphaTexture(uv × _DotRepeat) × _MovieAlpha + _RefColor, opaque.
+ * - Shader Graphs/RS_DomeDisplay (stage 30): lerp(_MainTex, _StopMovieTex, _MovieSwitch) × _ScreenAOTex × overlay(
+ *   _ScreenDotAlphaTexture(uv × _DotRepeat) × _MovieAlpha, sRGB(_DisplayOverlayColor)) + _ReRrangeTex(uv1) ×
+ *   _RefColor, opaque; overlay(a, b) = a ≤ 0.5 ? 2ab : 1 − 2(1 − a)(1 − b), the dots the base.
+ * Stage 30's screens are the scene's own (OffScreen_2501), off: no stage-30 movie survives.
  * Shader Graph converts a colour property to sRGB before using it; the project renders in gamma space, so
  * textures are sampled as stored and the output written as is.
  */
@@ -38,7 +42,7 @@ interface ScreenJson {
   windows: [number, number | null][];
   /** world, column-major, Unity space */
   matrix: number[];
-  mesh: { position: number[]; uv: number[]; index: number[][] };
+  mesh: { position: number[]; uv: number[]; uv1?: number[]; index: number[][] };
   materials: (MaterialJson | null)[];
 }
 
@@ -94,6 +98,36 @@ void main() {
   vec3 overlay = uOverlay * texture2D(uDot, vUv * uDotRepeat).rgb * uMovieAlpha;
   vec3 movie = mix(texture2D(uMain, vUv).rgb, texture2D(uStop, vUv).rgb, uMovieSwitch) * texture2D(uAO, vUv).rgb;
   gl_FragColor = vec4(movie * overlay + uRef, 1.0);
+}`;
+
+const DOME_VERT = /* glsl */ `
+attribute vec2 uv1;
+varying vec2 vUv;
+varying vec2 vUv1;
+void main() {
+  vUv = uv;
+  vUv1 = uv1;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const DOME_FRAG = /* glsl */ `
+uniform sampler2D uMain;
+uniform sampler2D uDot;
+uniform sampler2D uAO;
+uniform sampler2D uStop;
+uniform sampler2D uReflection;
+uniform vec3 uOverlay;
+uniform vec3 uRef;
+uniform vec2 uDotRepeat;
+uniform float uMovieAlpha;
+uniform float uMovieSwitch;
+varying vec2 vUv;
+varying vec2 vUv1;
+void main() {
+  vec3 a = texture2D(uDot, vUv * uDotRepeat).rgb * uMovieAlpha;
+  vec3 overlay = mix(2.0 * a * uOverlay, 1.0 - 2.0 * (1.0 - a) * (1.0 - uOverlay), step(0.5, a));
+  vec3 movie = mix(texture2D(uMain, vUv).rgb, texture2D(uStop, vUv).rgb, uMovieSwitch) * texture2D(uAO, vUv).rgb;
+  gl_FragColor = vec4(movie * overlay + texture2D(uReflection, vUv1).rgb * uRef, 1.0);
 }`;
 
 const WRAP = [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping];
@@ -361,6 +395,7 @@ export class VenueScreens {
       for (let i = 0; i < p.length; i += 3) p[i] = -p[i]; // Unity's x
       geo.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
       if (json.mesh.uv.length) geo.setAttribute("uv", new THREE.Float32BufferAttribute(json.mesh.uv, 2));
+      if (json.mesh.uv1?.length) geo.setAttribute("uv1", new THREE.Float32BufferAttribute(json.mesh.uv1, 2));
       const index: number[] = [];
       json.mesh.index.forEach((sub, slot) => {
         const start = index.length;
@@ -412,6 +447,26 @@ export class VenueScreens {
     };
     const cull = m.floats._Cull ?? 2;
     const side = cull === 0 ? THREE.DoubleSide : cull === 1 ? THREE.BackSide : THREE.FrontSide;
+    if (m.shader === "Shader Graphs/RS_DomeDisplay") {
+      return new THREE.ShaderMaterial({
+        name: m.name,
+        vertexShader: DOME_VERT,
+        fragmentShader: DOME_FRAG,
+        side,
+        uniforms: {
+          uMain: slot("_MainTex"),
+          uDot: slot("_ScreenDotAlphaTexture"),
+          uAO: slot("_ScreenAOTex"),
+          uStop: slot("_StopMovieTex"),
+          uReflection: slot("_ReRrangeTex"),
+          uOverlay: color("_DisplayOverlayColor", [1, 1, 1, 1], true),
+          uRef: color("_RefColor", [0, 0, 0, 1], false),
+          uDotRepeat: { value: new THREE.Vector2(m.floats._DotRepeatX ?? 1, m.floats._DotRepeatY ?? 1) },
+          uMovieAlpha: float("_MovieAlpha", 1),
+          uMovieSwitch: float("_MovieSwitch", 0),
+        },
+      });
+    }
     if (m.shader === "Shader Graphs/RS_YaezakiDisplay") {
       return new THREE.ShaderMaterial({
         name: m.name,

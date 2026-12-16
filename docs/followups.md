@@ -16,6 +16,15 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Stage 30's screen movies from the broadcast** (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
+  "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
+  to bring them back from the archive video, both needing the user's go-ahead (pixels off the broadcast, not only timing):
+  stills of the best wide shots warped onto the 1280 × 720 screen layout (`Sc_bg030_displayAO` shows it) and faded on the
+  broadcast's timing (good for the opening's names and the results' logo, a slideshow for songs; days); or every frame,
+  which needs the broadcast camera solved against the stage (no MRS camera, no song timelines; ~500 shots), members masked
+  from the viewer's own render, the AO and dot mask divided out, and the gaps the camera never shows filled (weeks; the
+  solved cameras would also give both lives an On air view). 7 songs, about 33 min.
+
 - **はじまりの羽音's lasers** (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
