@@ -1,0 +1,521 @@
+{
+ "clips": [
+  {
+   "id": "fes-20251031-hajimarinohaoto",
+   "live": "fes-20251031",
+   "t": 5798,
+   "dur": 6,
+   "portrait": false,
+   "name": "105期 Fes×LIVE -竜胆祭-",
+   "liveStart": "2025-10-31T10:50:04.394Z",
+   "duration": 7116.46,
+   "members": [
+    1031,
+    1032,
+    1033,
+    1041,
+    1042,
+    1043,
+    1051,
+    1052
+   ],
+   "song": {
+    "ja": "はじまりの羽音",
+    "en": "Hajimari no Hane Oto"
+   },
+   "setlist": [
+    {
+     "start": 660.71,
+     "ja": "Dream Believers",
+     "en": "Dream Believers"
+    },
+    {
+     "start": 3341.45,
+     "ja": "Dream Believers",
+     "en": "Dream Believers"
+    },
+    {
+     "start": 4137.04,
+     "ja": "BLAST!!",
+     "en": "BLAST!!"
+    },
+    {
+     "start": 4373.95,
+     "ja": "Retrofuture",
+     "en": "Retrofuture"
+    },
+    {
+     "start": 4611.75,
+     "ja": "37.5℃のファンタジー",
+     "en": "37.5℃ no Fantasy"
+    },
+    {
+     "start": 4840.99,
+     "ja": "アンペア",
+     "en": "Ampere"
+    },
+    {
+     "start": 5747.93,
+     "ja": "はじまりの羽音",
+     "en": "Hajimari no Hane Oto"
+    }
+   ]
+  },
+  {
+   "id": "fes-20260330-aishii",
+   "live": "fes-20260330",
+   "t": 1448,
+   "dur": 6,
+   "portrait": false,
+   "name": "Bloom Garden Party Fes×LIVE STAGE",
+   "liveStart": "2026-03-30T10:50:00.489Z",
+   "duration": 4501.77,
+   "members": [
+    1022,
+    1032,
+    1042
+   ],
+   "song": {
+    "ja": "アイシイ",
+    "en": "Aishii"
+   },
+   "setlist": [
+    {
+     "start": 723.07,
+     "ja": "EdelinieN",
+     "en": "EdelinieN"
+    },
+    {
+     "start": 1100.29,
+     "ja": "トモダチになれる場所",
+     "en": "Tomodachi ni Nareru Basho"
+    },
+    {
+     "start": 1398.28,
+     "ja": "アイシイ",
+     "en": "Aishii"
+    },
+    {
+     "start": 1657.95,
+     "ja": "不思議と君とライブラリー",
+     "en": "Fushigi to Kimi to Library"
+    },
+    {
+     "start": 2873.62,
+     "ja": "今、過去、未来の三原色",
+     "en": "Ima, Kako, Mirai no Sangenshoku"
+    },
+    {
+     "start": 3958.49,
+     "ja": "Dream Believers",
+     "en": "Dream Believers"
+    }
+   ]
+  },
+  {
+   "id": "fes-20240429-onyourmark",
+   "live": "fes-20240429",
+   "t": 773,
+   "dur": 6,
+   "portrait": false,
+   "name": "104期OPENING！ Fes×LIVE",
+   "liveStart": "2024-04-29T11:00:05.379Z",
+   "duration": 4957.29,
+   "members": [
+    1021,
+    1022,
+    1023,
+    1031,
+    1032,
+    1033,
+    1041,
+    1042,
+    1043
+   ],
+   "song": {
+    "ja": "On your mark（104期Ver.）",
+    "en": "On your mark (104th Ver.)"
+   },
+   "setlist": [
+    {
+     "start": 723.24,
+     "ja": "On your mark（104期Ver.）",
+     "en": "On your mark (104th Ver.)"
+    },
+    {
+     "start": 1470.05,
+     "ja": "アイデンティティ（104期NEW Ver.）",
+     "en": "Identity (104th NEW Ver.)"
+    },
+    {
+     "start": 1695.09,
+     "ja": "Sparkly Spot（104期NEW Ver.）",
+     "en": "Sparkly Spot (104th NEW Ver.)"
+    },
+    {
+     "start": 1960.61,
+     "ja": "Reflection in the mirror（104期NEW Ver.）",
+     "en": "Reflection in the mirror (104th NEW Ver.)"
+    },
+    {
+     "start": 2978.78,
+     "ja": "Dream Believers（104期Ver.）",
+     "en": "Dream Believers (104th Ver.)"
+    }
+   ]
+  },
+  {
+   "id": "fes-20251031-fantasy",
+   "live": "fes-20251031",
+   "t": 4662,
+   "dur": 6,
+   "portrait": false,
+   "name": "105期 Fes×LIVE -竜胆祭-",
+   "liveStart": "2025-10-31T10:50:04.394Z",
+   "duration": 7116.46,
+   "members": [
+    1031,
+    1041
+   ],
+   "song": {
+    "ja": "37.5℃のファンタジー",
+    "en": "37.5℃ no Fantasy"
+   },
+   "setlist": [
+    {
+     "start": 660.71,
+     "ja": "Dream Believers",
+     "en": "Dream Believers"
+    },
+    {
+     "start": 3341.45,
+     "ja": "Dream Believers",
+     "en": "Dream Believers"
+    },
+    {
+     "start": 4137.04,
+     "ja": "BLAST!!",
+     "en": "BLAST!!"
+    },
+    {
+     "start": 4373.95,
+     "ja": "Retrofuture",
+     "en": "Retrofuture"
+    },
+    {
+     "start": 4611.75,
+     "ja": "37.5℃のファンタジー",
+     "en": "37.5℃ no Fantasy"
+    },
+    {
+     "start": 4840.99,
+     "ja": "アンペア",
+     "en": "Ampere"
+    },
+    {
+     "start": 5747.93,
+     "ja": "はじまりの羽音",
+     "en": "Hajimari no Hane Oto"
+    }
+   ]
+  },
+  {
+   "id": "fes-20251228-yukimausora",
+   "live": "fes-20251228",
+   "t": 2587,
+   "dur": 6,
+   "portrait": false,
+   "name": "105期 Fes×LIVE 〜The Buds after Snowmelt〜",
+   "liveStart": "2025-12-28T10:50:00.619Z",
+   "duration": 4203.53,
+   "members": [
+    1031,
+    1032,
+    1033,
+    1041,
+    1042,
+    1043,
+    1051,
+    1052
+   ],
+   "song": {
+    "ja": "雪舞う空と二秒の永遠",
+    "en": "Yuki Mau Sora to Nibyou no Eien"
+   },
+   "setlist": [
+    {
+     "start": 806.0,
+     "ja": "乙女詞華集",
+     "en": "Otome Anthology"
+    },
+    {
+     "start": 1053.32,
+     "ja": "バイタルサイン",
+     "en": "Vital Sign"
+    },
+    {
+     "start": 1289.99,
+     "ja": "ガランドFlash",
+     "en": "Garando Flash"
+    },
+    {
+     "start": 1525.78,
+     "ja": "シアター生き様",
+     "en": "Theater Ikizama"
+    },
+    {
+     "start": 2536.96,
+     "ja": "雪舞う空と二秒の永遠",
+     "en": "Yuki Mau Sora to Nibyou no Eien"
+    }
+   ]
+  },
+  {
+   "id": "fes-20240131-yupyupyup",
+   "live": "fes-20240131",
+   "t": 179,
+   "dur": 6,
+   "portrait": false,
+   "name": "103期1月度Fes×LIVE",
+   "liveStart": "2024-01-31T10:50:02.112Z",
+   "duration": 3466.75,
+   "members": [
+    1021,
+    1022,
+    1023,
+    1031,
+    1032,
+    1033
+   ],
+   "song": {
+    "ja": "Yup! Yup! Yup!",
+    "en": "Yup! Yup! Yup!"
+   },
+   "setlist": [
+    {
+     "start": 128.95,
+     "ja": "Yup! Yup! Yup!",
+     "en": "Yup! Yup! Yup!"
+    },
+    {
+     "start": 699.91,
+     "ja": "青とシャボン",
+     "en": "Ao to Shabon"
+    },
+    {
+     "start": 979.32,
+     "ja": "ミルク",
+     "en": "Milk"
+    },
+    {
+     "start": 1301.36,
+     "ja": "Special Thanks",
+     "en": "Special Thanks"
+    },
+    {
+     "start": 1898.92,
+     "ja": "永遠のEuphoria",
+     "en": "Eien no Euphoria"
+    }
+   ]
+  },
+  {
+   "id": "fes-20260330-sangenshoku",
+   "live": "fes-20260330",
+   "t": 2924,
+   "dur": 6,
+   "portrait": false,
+   "name": "Bloom Garden Party Fes×LIVE STAGE",
+   "liveStart": "2026-03-30T10:50:00.489Z",
+   "duration": 4501.77,
+   "members": [
+    1021,
+    1022,
+    1023,
+    1031,
+    1032,
+    1033,
+    1041,
+    1042,
+    1043,
+    1051,
+    1052
+   ],
+   "song": {
+    "ja": "今、過去、未来の三原色",
+    "en": "Ima, Kako, Mirai no Sangenshoku"
+   },
+   "setlist": [
+    {
+     "start": 723.07,
+     "ja": "EdelinieN",
+     "en": "EdelinieN"
+    },
+    {
+     "start": 1100.29,
+     "ja": "トモダチになれる場所",
+     "en": "Tomodachi ni Nareru Basho"
+    },
+    {
+     "start": 1398.28,
+     "ja": "アイシイ",
+     "en": "Aishii"
+    },
+    {
+     "start": 1657.95,
+     "ja": "不思議と君とライブラリー",
+     "en": "Fushigi to Kimi to Library"
+    },
+    {
+     "start": 2873.62,
+     "ja": "今、過去、未来の三原色",
+     "en": "Ima, Kako, Mirai no Sangenshoku"
+    },
+    {
+     "start": 3958.49,
+     "ja": "Dream Believers",
+     "en": "Dream Believers"
+    }
+   ]
+  },
+  {
+   "id": "fes-20250629-fantasy",
+   "live": "fes-20250629",
+   "t": 1849,
+   "dur": 6,
+   "portrait": false,
+   "name": "105期 Fes×LIVE -撫子祭-",
+   "liveStart": "2025-06-29T10:50:01.111Z",
+   "duration": 5317.97,
+   "members": [],
+   "song": {
+    "ja": "37.5℃のファンタジー",
+    "en": "37.5℃ no Fantasy"
+   },
+   "setlist": [
+    {
+     "start": 1180.76,
+     "ja": "十六夜セレーネ",
+     "en": "Izayoi Selene"
+    },
+    {
+     "start": 1799.12,
+     "ja": "37.5℃のファンタジー",
+     "en": "37.5℃ no Fantasy"
+    },
+    {
+     "start": 2029.79,
+     "ja": "アイマイメーデー",
+     "en": "I My Mayday"
+    },
+    {
+     "start": 2245.68,
+     "ja": "BLAST!!",
+     "en": "BLAST!!"
+    },
+    {
+     "start": 3092.78,
+     "ja": "アイドゥーミー！",
+     "en": "I Do Me!"
+    }
+   ]
+  },
+  {
+   "id": "wm-20260323-rurino",
+   "live": "wm-20260323",
+   "t": 1150.5,
+   "dur": 6,
+   "portrait": true,
+   "name": "大沢瑠璃乃！最後のWith×MEETS！",
+   "liveStart": "2026-03-23T11:20:01.065Z",
+   "duration": 1920.33,
+   "members": [
+    1033
+   ],
+   "song": null,
+   "setlist": [],
+   "quote": [
+    {
+     "c": 1033,
+     "ja": "さ、ルリは想った。",
+     "en": "Okay! Ruri thinks,"
+    },
+    {
+     "c": 1033,
+     "ja": "ゆえにルリあり。",
+     "en": "therefore Ruri is."
+    }
+   ]
+  },
+  {
+   "id": "wm-20260328-kaho",
+   "live": "wm-20260328",
+   "t": 1428.2,
+   "dur": 5,
+   "portrait": true,
+   "name": "日野下花帆、最後のWith×MEETSだよ！",
+   "liveStart": "2026-03-28T11:20:00.88Z",
+   "duration": 2460.6,
+   "members": [
+    1031
+   ],
+   "song": null,
+   "setlist": [],
+   "quote": [
+    {
+     "c": 1031,
+     "ja": "ショッピングモールの誘致は諦めてないよ。",
+     "en": "I haven't given up on bringing a shopping mall here."
+    }
+   ]
+  },
+  {
+   "id": "wm-20260326-sayaka",
+   "live": "wm-20260326",
+   "t": 1358.6,
+   "dur": 6,
+   "portrait": true,
+   "name": "村野さやか、最後のWith×MEETSになります",
+   "liveStart": "2026-03-26T11:20:01.015Z",
+   "duration": 2220.52,
+   "members": [
+    1032
+   ],
+   "song": null,
+   "setlist": [],
+   "quote": [
+    {
+     "c": 1032,
+     "ja": "皆さんのおかげで、配信が大好きになりました！",
+     "en": "Thanks to all of you, I've come to love streaming!"
+    }
+   ]
+  },
+  {
+   "id": "wm-20251020-hime",
+   "live": "wm-20251020",
+   "t": 941.7,
+   "dur": 5,
+   "portrait": false,
+   "name": "百生吟子生誕祭 ~17歳編~",
+   "liveStart": "2025-10-20T11:19:59.99Z",
+   "duration": 2220.57,
+   "members": [
+    1031,
+    1041,
+    1042,
+    1043,
+    1051
+   ],
+   "song": null,
+   "setlist": [],
+   "quote": [
+    {
+     "c": 1043,
+     "ja": "素敵だった！",
+     "en": "It was lovely!"
+    }
+   ]
+  }
+ ]
+}

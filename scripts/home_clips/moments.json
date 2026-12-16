@@ -1,0 +1,16 @@
+{
+  "moments": [
+    { "id": "fes-20251031-hajimarinohaoto", "live": "fes-20251031", "t": 5798, "dur": 6, "view": "onair" },
+    { "id": "fes-20260330-aishii", "live": "fes-20260330", "t": 1448, "dur": 6, "view": "onair" },
+    { "id": "fes-20240429-onyourmark", "live": "fes-20240429", "t": 773, "dur": 6, "view": "onair" },
+    { "id": "fes-20251031-fantasy", "live": "fes-20251031", "t": 4662, "dur": 6, "view": "onair" },
+    { "id": "fes-20251228-yukimausora", "live": "fes-20251228", "t": 2587, "dur": 6, "view": "onair" },
+    { "id": "fes-20240131-yupyupyup", "live": "fes-20240131", "t": 179, "dur": 6, "view": "onair" },
+    { "id": "fes-20260330-sangenshoku", "live": "fes-20260330", "t": 2924, "dur": 6, "view": "onair" },
+    { "id": "fes-20250629-fantasy", "live": "fes-20250629", "t": 1849, "dur": 6, "view": "onair" },
+    { "id": "wm-20260323-rurino", "live": "wm-20260323", "t": 1150.5, "dur": 6, "quote": [1151, 1154] },
+    { "id": "wm-20260328-kaho", "live": "wm-20260328", "t": 1428.2, "dur": 5, "quote": [1428, 1429] },
+    { "id": "wm-20260326-sayaka", "live": "wm-20260326", "t": 1358.6, "dur": 6, "quote": [1359, 1360] },
+    { "id": "wm-20251020-hime", "live": "wm-20251020", "t": 941.7, "dur": 5, "quote": [942.5, 943] }
+  ]
+}
