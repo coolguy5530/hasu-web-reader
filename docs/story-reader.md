@@ -545,6 +545,13 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
   it on (in the line's loading gate). Not done: a timed `被写界深度変更` among a line's opening commands (9 in the data)
   jumps to its end value, like the other opening tweens except camera pans. Cost, measured headless on this
   Mac (readPixels-synced): 1.15 → 1.85 ms a frame at a phone-sized 734×412 canvas, 1.46 → 2.06 ms at 982×552.
+- The scene target is half-float (4× MSAA), so unlike the 8-bit canvas it keeps NaN, Inf and values over 1. URP's
+  prefilter only ever sees finite LDR values; here one NaN texel reaches every bokeh tap that covers it and the
+  composite draws a black disc up to maxRadius (14 px) across. The Project SEKAI stand-ins' shaders wrote such texels
+  at edge pixels (100–350 a frame in 105-ep4-part3's opening, 2026-12-16; pjsk-cast-swap.md, "Edge pixels write NaN
+  under MSAA"). Both ends now hold canvas values: those programs clamp their output as an 8-bit target would, and the
+  prefilter and composite read the scene through `canvasValue` (NaN → 0 by a bit test, like URP's `AnyIsNaN`, which
+  fast maths can't drop; then clamped to [0, 1]).
 - Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
   behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).
 

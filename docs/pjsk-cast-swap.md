@@ -48,6 +48,17 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   12-byte (offset, length, segment) entries; each pass's `m_PlayerSubPrograms` maps keyword sets to
   blob indices. `pjskMaterial.ts` feeds material values from `extras.unity` and neutral `_Sekai*`
   stage globals (the story light is shared with the Hasu toon shader).
+- **Edge pixels write NaN under MSAA** (found 2026-12-16): HLSLcc declares the varyings without `centroid`, so with 4×
+  MSAA an edge pixel whose centre is outside the triangle runs the Toon-v3 programs on varyings extrapolated there,
+  and the game's maths gives NaN, ±Inf or values up to a few hundred: the hair and face materials have
+  `_SpecularPower` 0 (`10 / 0` = Inf as the exponent of `N·H`), and Inf − Inf in the ambient overlay makes NaN. In
+  105-ep4-part3's opening (`?cast=1032:18mafuyu,1042:10an`, 960×540) 100–350 texels a frame came out NaN (hair,
+  face, their outlines) and up to 21 over 4 (body, accessories, up to 443); the same render without MSAA had none,
+  and making the exponent finite (`_SpecularPower` 1e-3) still left 261. The 8-bit canvas stores them as 0 or 1 per
+  sample, so without depth of field nothing shows; the DOF's half-float scene target kept them and its bokeh spread
+  each into a 14 px black (or white) disc over the stand-ins (deployed site, 2026-12-16). `pjskMaterial.ts`'s
+  `unormOutput` now stores each program's output as an 8-bit target would (NaN → 0, clamped to [0, 1]); the DOF's
+  prefilter and composite do the same with what they read (story-reader.md, "Depth of field").
 - Each pass's `m_PlayerSubPrograms` mixes GLES3 (`m_GpuProgramType` 4) and SPIR-V (25)
   subprograms; a SPIR-V one's blob index points into the Vulkan blob (platform 18). Toon-v3's
   **Outline pass is Vulkan-only**: `scripts/pjsk_spirv.py` decodes Unity's SMOL-V streams (a port

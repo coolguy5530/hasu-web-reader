@@ -17,7 +17,28 @@ interface Program {
   frag: string;
   uniforms: Record<string, [string, number | null]>;
 }
-const program = (vert: string, frag: string, uniforms: Program["uniforms"]): Program => ({ vert, frag, uniforms });
+/**
+ * The fragment output as an 8-bit target stores it: NaN as 0, the rest clamped to [0, 1], before blending. Under
+ * MSAA (the canvas and the depth of field's scene target both take 4 samples) an edge pixel whose centre lies outside
+ * the triangle still runs the shader, with its varyings extrapolated to that centre (HLSLcc declares them without
+ * `centroid`). There the game's own maths (the normals' inversesqrt, `exp2(log2(N·H) * 10 / _SpecularPower)` with the
+ * hair and face materials' _SpecularPower 0, the ambient overlay's Inf − Inf) gives NaN, ±Inf or values in the
+ * hundreds. The 8-bit canvas turns those into 0 or 1 per sample, so the edge pixel's average hardly changes; the
+ * half-float scene target of the depth of field (storyDof.ts) kept them, the resolve made the whole pixel NaN and the
+ * bokeh spread it into a black disc. Clamping here makes both hold the same (docs/pjsk-cast-swap.md, "Edge pixels
+ * write NaN under MSAA").
+ */
+function unormOutput(frag: string): string {
+  if (!frag.includes("void main()")) throw new Error("PJSK fragment shader without main()");
+  return `${frag.replace("void main()", "void pjskMain()")}
+void main() {
+  pjskMain();
+  highp vec4 c = SV_Target0;
+  bvec4 nan = greaterThan(floatBitsToUint(c) & 0x7FFFFFFFu, uvec4(0x7F800000u));
+  SV_Target0 = clamp(mix(c, vec4(0.0), nan), 0.0, 1.0);
+}`;
+}
+const program = (vert: string, frag: string, uniforms: Program["uniforms"]): Program => ({ vert, frag: unormOutput(frag), uniforms });
 const TOON = program(P.TOON_VERT, P.TOON_FRAG, P.TOON_UNIFORMS);
 const FACE = program(P.FACE_VERT, P.FACE_FRAG, P.FACE_UNIFORMS);
 const HAIR = program(P.HAIR_VERT, P.HAIR_FRAG, P.HAIR_UNIFORMS);
