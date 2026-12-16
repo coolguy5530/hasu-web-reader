@@ -200,10 +200,11 @@ export interface LightingState {
   rotation: [number, number, number];
   color: [number, number, number];
   postEffect: string | null;
+  /** URP DepthOfField (Bokeh): focus distance in metres, focal length in mm, aperture as an f-stop */
   dof: {
     enabled: boolean;
-    focalLength: number;
     focusDistance: number;
+    focalLength: number;
     aperture: number;
   };
   sepia: boolean;
