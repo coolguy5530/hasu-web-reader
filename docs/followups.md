@@ -86,7 +86,7 @@ Other sessions have these. Check before starting something that overlaps.
   `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
 - **103期3月度's crowd, what's left** (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
-  since #71): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
+  since #75): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
   in seven).
 - **Yellow and orange penlights in wide shots (check)** (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
