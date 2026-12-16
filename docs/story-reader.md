@@ -551,7 +551,8 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
   (100–350 a frame in 105-ep4-part3's opening, 2026-12-16; fixed at the source, pjsk-cast-swap.md, "Edge pixels under
   MSAA"). As a guard, the prefilter and composite read the scene through `finiteColor`, which works like URP's Stop NaN
   pass (`StopNaN.shader`: a texel with a NaN or ±Inf channel turns black, tested on the bits like `Common.hlsl`'s
-  `IsNaN` / `IsInf`, which fast maths can't drop). Finite values, including those over 1, pass through unchanged.
+  `IsNaN` / `IsInf`, which fast maths can't drop). Negative channels become 0 (srgbToLinear's `pow` would make them
+  NaN), and finite values over 1 pass through unchanged.
 - Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
   behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).
 

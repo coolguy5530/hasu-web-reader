@@ -27,13 +27,16 @@ interface Program {
  * target kept them and its bokeh spread each into a black or white disc (docs/pjsk-cast-swap.md, "Edge pixels under
  * MSAA"). With centroid every sample is shaded with values from its own triangle, as without MSAA.
  */
-const centroid = (src: string, storage: "in" | "out") =>
-  src.replace(new RegExp(`^${storage} (?=(?:highp|mediump|lowp) )`, "gm"), `centroid ${storage} `);
-const program = (vert: string, frag: string, uniforms: Program["uniforms"]): Program => ({
-  vert: centroid(vert, "out"),
-  frag: centroid(frag, "in"),
-  uniforms,
-});
+function program(vert: string, frag: string, uniforms: Program["uniforms"]): Program {
+  const v = vert.replace(/^out (?=(?:highp|mediump|lowp) )/gm, "centroid out ");
+  const f = frag.replace(/^in (?=(?:highp|mediump|lowp) )/gm, "centroid in ");
+  // all varyings or none: GLSL ES 3.00 links an output to an input only if both or neither are centroid
+  if (/^\s*out\s/m.test(v) || /^\s*in\s/m.test(f)) {
+    console.warn("PJSK shader: varyings in an unexpected form, left without centroid");
+    return { vert, frag, uniforms };
+  }
+  return { vert: v, frag: f, uniforms };
+}
 const TOON = program(P.TOON_VERT, P.TOON_FRAG, P.TOON_UNIFORMS);
 const FACE = program(P.FACE_VERT, P.FACE_FRAG, P.FACE_UNIFORMS);
 const HAIR = program(P.HAIR_VERT, P.HAIR_FRAG, P.HAIR_UNIFORMS);

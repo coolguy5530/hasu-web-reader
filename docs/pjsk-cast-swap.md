@@ -58,7 +58,8 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   them as 0 or 1 per sample, so without depth of field nothing showed. The DOF's half-float scene target kept them,
   and its bokeh spread each into a 14 px black (or white) disc over the stand-ins (deployed site, 2026-12-16).
   `pjskMaterial.ts` now declares the converted programs' varyings `centroid`: 0 bad texels over about 3,700 frames.
-  The DOF also blacks out non-finite texels before blurring (story-reader.md, "Depth of field").
+  Inside a triangle `N·H` could still round to exactly 1, which makes the specular `0 × Inf` = NaN; that wasn't seen
+  in those frames. The DOF also blacks out non-finite texels before blurring (story-reader.md, "Depth of field").
 - Each pass's `m_PlayerSubPrograms` mixes GLES3 (`m_GpuProgramType` 4) and SPIR-V (25)
   subprograms; a SPIR-V one's blob index points into the Vulkan blob (platform 18). Toon-v3's
   **Outline pass is Vulkan-only**: `scripts/pjsk_spirv.py` decodes Unity's SMOL-V streams (a port
