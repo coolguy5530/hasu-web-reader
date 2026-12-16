@@ -171,6 +171,12 @@ Other sessions have these. Check before starting something that overlaps.
   blurring, as URP's Stop NaN pass does (#79). `src/live/bloom.ts`'s prefilter has no such guard, and its float MSAA
   source keeps them, so one bad texel would bloom into a blob. #79 removed the one known source (the PJSK
   stand-ins' edge pixels, now `centroid`). The live viewer with `?pjsk=` and bloom on hasn't been checked for it.
+- **Fisheye lens in Photo Studio** (raised 2026-12-16 with #62, which took the lens slider to 8–400 mm; not decided as a
+  priority). 8 mm is a very wide rectilinear lens (`THREE.PerspectiveCamera`: straight lines stay straight, the edges
+  stretch), not a fisheye (shapes kept, straight lines bow). three.js has no fisheye camera. A remap pass over a wide
+  rectilinear render is cheap but only holds up to about 140°; a full 180° fisheye needs a cube-map render (six views) per
+  frame, too heavy for phones. The suggested shape: a Fisheye option applied only to Save PNG, so playback pays nothing.
+  Not something the game does, so a toy, not a fidelity fix.
 
 ## Story reader (`index.html`)
 
