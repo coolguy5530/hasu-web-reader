@@ -26,6 +26,7 @@ import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
 import { StoryLookAt } from "../engine/storyLookAt";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
+import { StoryDof } from "../engine/storyDof";
 import { solveContactIk } from "../engine/castSwap/contactIk";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
@@ -861,6 +862,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camFromQuatRef = useRef(new THREE.Quaternion());
   const camToQuatRef = useRef(new THREE.Quaternion());
   const camAnimStartRef = useRef(0);
+  const storyDofRef = useRef<StoryDof | null>(null);
   const camAnimDurRef = useRef(0);
   // [カメラズーム] field-of-view tween (CameraZoomCommand.DoZoom -> Camera.DOFieldOfView)
   const camFovRef = useRef({ from: STORY_CAMERA_FOV, to: STORY_CAMERA_FOV, start: 0, dur: 0, linear: false });
@@ -911,6 +913,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     rendererRef.current = renderer;
+    storyDofRef.current = new StoryDof(renderer);
     gpuPreparedRef.current = new WeakMap();
     // a restored context has none of the programs and textures: warm models up again
     const onContextRestored = () => {
@@ -1051,7 +1054,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const char of charactersRef.current.values()) char.swap?.finish(dt);
       }
 
-      if (!skipRenderRef.current) renderer.render(scene, camera);
+      if (!skipRenderRef.current) {
+        // the story's depth of field, on the story camera only (a free orbit view isn't the shot it was set for)
+        const dof = cameraModeRef.current === "adv" ? storyDofRef.current : null;
+        if (!dof?.render(renderer, scene, camera, now)) renderer.render(scene, camera);
+      }
     };
 
     // frame timings for the diagnostics panel: a frame's work is renderFrame on the main thread
@@ -1165,6 +1172,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       io.disconnect();
       resizeObs.disconnect();
       renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
+      storyDofRef.current?.dispose();
+      storyDofRef.current = null;
       renderer.dispose();
       rendererRef.current = null;
     };
@@ -1942,6 +1951,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     // 1. Background & Lighting
     applyLighting(snap.lighting);
+    storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
     applyBackgroundState(
       snap.background.url,
       snap.background.position,
@@ -2187,6 +2197,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               resolveCharEye
             );
           }
+          break;
+        case "light_dof":
+          // 被写界深度開始 / 終了 at once, 被写界深度変更 over its time
+          storyDofRef.current?.set(ev.lighting?.dof, Number(ev.duration || 0), stageNowSecRef.current);
           break;
         case "light_rotate":
         case "light_color":

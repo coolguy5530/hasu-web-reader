@@ -218,7 +218,7 @@ Commands `scripts/build_scenarios.py` handles:
   `キャラモーション再生 / 即時再生` (motion id), `顔紅潮操作`, hand props
   `キャラ小物直接表示 / 表示 / 非表示` (see "Props and hand props" below)
 - **Stage**: `3Dオブジェクト表示/非表示` (props), `背景表示/移動/回転`, `カメラ移動/回転`,
-  `被写界深度開始/終了`, `プリセットポストエフェクト開始/終了`, `セピア…`, `モノクロ…`,
+  `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了`, `セピア…`, `モノクロ…`,
   fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
   `SE停止 <id> <fadeOutSec>`
@@ -434,6 +434,31 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
     `SetLookAtPosition(Lerp(lastLookAtPosition, setLookAtPosition, lookAtRatioForTarget))`.
 - In `StageCanvas.tsx`, `char.lookAt.restore()` runs before `updateStoryMotion(char, dt)`, and
   `char.lookAt.apply(dt)` runs after `updateStoryMotion(char, dt)` and before `char.copyFaceBones?.()`.
+
+## Depth of field (`被写界深度開始 / 変更 / 終了`, `src/engine/storyDof.ts`)
+
+The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15, 5.1.0 RVAs):
+
+- `DepthOfFieldStartCommand` (0x4138A64) instantiates the Resources prefab `Story/PostProcessDepthOfFieldVolume`
+  (`PrefabPath`, 0x4138A6C; in the APK's `data.unity3d`): a global Volume, weight 1, profile `DepthOfField Volume
+  Profile` with mode **Bokeh**, 5 blades, curvature 1, rotation 0 (defaults focus 11.75 m, 33 mm, f/1, all overridden).
+  `Set` (0x4138AAC) writes operand 0 to `focusDistance` (m), 1 to `focalLength` (mm), 2 to `aperture` (f-stop):
+  `[被写界深度開始 3.6 30 1]` = focus 3.6 m, a 30 mm lens, f/1. **Until 2026-12-15 `build_scenarios.py` swapped the first
+  two** (the scenario JSONs called 3.6 the focal length); the committed JSONs were migrated, DOF fields only.
+- `[被写界深度変更 sec focus focal aperture]` (431 uses; `DepthOfFieldChangeCommand`, getters 0x4137C38/C70/CA8 read
+  operands 1–3, `TweenSet` 0x4138234) `DOTween.To`s each over `sec` with no `SetEase` (DOTween's default, OutQuad).
+  The build ignored it before; it now updates the state and emits a `light_dof` event (with the duration) like start
+  and end (`被写界深度終了`, 606 uses, removes the volume). 19,907 starts across the scripts.
+- The reader ports URP 14.0.12 (Unity 2022.3.62) `PostProcessPass.DoBokehDepthOfField` / `PrepareBokehKernel` and
+  `BokehDepthOfField.shader` pass for pass: maxCoC = (A F) / (P − F) with F = focal / 1000, A = focal / aperture;
+  CoC = (1 − P / eye depth) × maxCoC clamped to ±1, × maxRadius = min(0.05, 14 px / height) (so at most 14 px at any
+  resolution); CoC (full size), prefilter (half size), 42-tap bokeh, tent, composite. The game renders in gamma space,
+  so the shader's `UNITY_COLORSPACE_GAMMA` branches apply (blur in linear, composite back to gamma). For focus 2.6 m /
+  30 mm / f/1 the background sprite (≈50 m) gets ≈ 3.5 px, characters at 2–4 m stay sharp.
+- Only in the story camera view (the free orbit view isn't the shot it was set for). Cost, measured headless on this
+  Mac (readPixels-synced): 1.15 → 1.85 ms a frame at a phone-sized 734×412 canvas, 1.46 → 2.06 ms at 982×552.
+- Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
+  behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

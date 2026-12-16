@@ -463,7 +463,7 @@ def compile_script(
             "rotation": [0.0, 0.0, 0.0],
             "color": [1.0, 1.0, 1.0],
             "postEffect": None,
-            "dof": {"enabled": False, "focalLength": 3.1, "focusDistance": 30.0, "aperture": 1.0},
+            "dof": {"enabled": False, "focusDistance": 3.1, "focalLength": 30.0, "aperture": 1.0},
             "sepia": False,
             "monochrome": False,
         },
@@ -529,6 +529,7 @@ def compile_script(
             "camera.fov": s["camera"]["fov"],
             "background.position": s["background"]["position"],
             "fade": s["fade"],
+            "lighting.dof": s["lighting"]["dof"],
             **{f"characters.{n}.position": c["position"] for n, c in s["characters"].items()},
         })
 
@@ -544,6 +545,8 @@ def compile_script(
             return "background.position"
         if t == "fade":
             return "fade"
+        if t == "light_dof":
+            return "lighting.dof"
         if t == "char_move":
             return f"characters.{ev['character']}.position"
         return None
@@ -1066,16 +1069,30 @@ def compile_script(
             continue
 
         if cmd == "被写界深度開始" and len(args) >= 3:
+            # DepthOfFieldStartCommand.Set (5.1.0 RVA 0x4138AAC) writes operand 0 to URP DepthOfField.focusDistance,
+            # 1 to focalLength, 2 to aperture (DepthOfFieldChangeCommand's getters, 0x4137C38.., read them at 1-3
+            # after its time): [被写界深度開始 3.6 30 1] is focus 3.6 m, a 30 mm lens, f/1. Until 2026-12-15 the first two
+            # were swapped here.
             state["lighting"]["dof"] = {
                 "enabled": True,
-                "focalLength": float(args[0]),
-                "focusDistance": float(args[1]),
+                "focusDistance": float(args[0]),
+                "focalLength": float(args[1]),
                 "aperture": float(args[2]),
             }
+            attach_event({"type": "light_dof", "duration": 0.0})
+            continue
+
+        # [被写界深度変更 sec focusDistance focalLength aperture]: DepthOfFieldChangeCommand.TweenSet (0x4138234)
+        # DOTween.To's each of the three over `sec` (no SetEase: DOTween's default, OutQuad); the volume stays on
+        if cmd == "被写界深度変更" and len(args) >= 4:
+            dof = state["lighting"]["dof"]
+            dof.update(focusDistance=float(args[1]), focalLength=float(args[2]), aperture=float(args[3]))
+            attach_event({"type": "light_dof", "duration": float(args[0])})
             continue
 
         if cmd == "被写界深度終了":
             state["lighting"]["dof"]["enabled"] = False
+            attach_event({"type": "light_dof", "duration": 0.0})
             continue
 
         if cmd == "プリセットポストエフェクト開始" and args:
