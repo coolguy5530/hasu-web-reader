@@ -285,7 +285,7 @@ No recording of any kind is known for this period, including the six 2023-05 to 
 
 ## Recordings with missing segments (5)
 
-Exported lives whose recording on chocoie lacks segments. The viewer shows these as red gaps on the timeline.
+Exported lives whose recording on chocoie lacks segments. The viewer shows these as red gaps on the timeline and says so when the live opens; the archive list marks them (`viewer.notes`, docs/live-viewer.md).
 
 | Date | Title | Viewer id | Missing |
 | --- | --- | --- | --- |

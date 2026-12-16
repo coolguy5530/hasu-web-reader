@@ -193,12 +193,56 @@ def bucket_thumbnails() -> set[str]:
     return {u.rsplit("/", 1)[-1] for u in gcloud_ls(f"{BUCKET}/{THUMB_REL}/") or []}
 
 
-def viewer_summary(live_id: str, ix: dict) -> dict:
-    return {
+def lighting_files(lives: dict[str, dict], local: bool, with_local: bool) -> dict[str, dict]:
+    """Live id -> its renderers.json (the venue lighting), for the lives that list timelines and have one
+    (with_local: the local file over the bucket's)."""
+    wanted = {live_id for live_id, ix in lives.items() if ix.get("timelines")}
+    out: dict[str, dict] = {}
+    if not local:
+        ls = subprocess.run(
+            ["gcloud", "storage", "ls", f"{BUCKET}/live/*/renderers.json"], capture_output=True, text=True, check=True
+        ).stdout.split()
+        for url in sorted(ls):
+            live_id = url.split("/")[-2]
+            if live_id in wanted:
+                raw = subprocess.run(["gcloud", "storage", "cat", url], capture_output=True, check=True).stdout
+                out[live_id] = read_json_bytes(raw)
+    if local or with_local:
+        for live_id in wanted:
+            p = LOCAL_LIVE / live_id / "renderers.json"
+            if p.exists():
+                out[live_id] = read_json_bytes(p.read_bytes())
+    return out
+
+
+def data_notes(ix: dict, lighting: dict | None) -> list[str]:
+    """What a live in the viewer is missing from the game data, as the viewer's note on opening it says
+    (LiveViewer.tsx `dataNotes`): no song lighting; some segments on stand-in or fallback lighting
+    (LiveStage.lightingPartial); stretches without motion (`gaps`); nobody in 3D (an audio-only With×MEETS)."""
+    notes = []
+    timelines = [t["timeline"] for t in ix.get("timelines", [])]
+    if timelines and lighting is None:
+        notes.append("unlit")
+    elif lighting is not None and any(
+        t not in lighting["timelines"] or lighting["timelines"][t].get("standIn") for t in timelines
+    ):
+        notes.append("partlyLit")
+    if not ix.get("members"):
+        notes.append("noAvatars")
+    elif ix.get("gaps"):
+        notes.append("motionGaps")
+    return notes
+
+
+def viewer_summary(live_id: str, ix: dict, lighting: dict | None) -> dict:
+    out = {
         "id": live_id,
         "songs": sum(1 for t in ix.get("timelines", []) if t.get("kind") == "song"),
         "members": len(ix.get("members", [])),
     }
+    if notes := data_notes(ix, lighting):
+        out["notes"] = notes
+    return out
 
 
 def jst_day(a: dict) -> str:
@@ -258,6 +302,7 @@ def main() -> None:
     archives = [a for a in json.loads(ARCHIVE_LIST.read_text(encoding="utf-8")) if a["live_type"] in (FES_LIVE, WITH_MEETS)]
     venues = venue_names()
     lives = exported_lives(args.local, args.with_local)
+    lighting = lighting_files(lives, args.local, args.with_local)
     n_fes = sum(a["live_type"] == FES_LIVE for a in archives)
     print(f"{n_fes} Fes×LIVE and {len(archives) - n_fes} With×MEETS archives, {len(lives)} exported lives")
 
@@ -340,7 +385,8 @@ def main() -> None:
             if loc in venues:
                 entry["venue"] = venues[loc]
         if a["archives_id"] in viewer_for:
-            entry["viewer"] = viewer_summary(*viewer_for[a["archives_id"]])
+            live_id, ix = viewer_for[a["archives_id"]]
+            entry["viewer"] = viewer_summary(live_id, ix, lighting.get(live_id))
         if a["archives_id"] in slots:
             entry["slots"] = slots[a["archives_id"]]
         entries.append(entry)
@@ -357,7 +403,7 @@ def main() -> None:
             "thumbnail": None,
             "characters": [m["characterId"] for m in ix.get("members", [])],
             "recording": None,
-            "viewer": viewer_summary(live_id, ix),
+            "viewer": viewer_summary(live_id, ix, lighting.get(live_id)),
         })
 
     out = {

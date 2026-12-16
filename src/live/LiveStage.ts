@@ -2441,6 +2441,11 @@ export class LiveStage {
    * their lightmaps alone) or when the download failed for another reason.
    */
   lightingMissing = false;
+  /**
+   * The concert has lighting, but some segments' timelines aren't in any dump: they play another hall stage's
+   * version (`standIn`) or the export's `fallback` house lights, or stay unlit.
+   */
+  lightingPartial = false;
 
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
@@ -2449,6 +2454,7 @@ export class LiveStage {
       .then((r) => ((status = r.status), r.ok ? r.json() : null))
       .catch(() => null);
     this.lightingMissing = !data && status === 404 && !!this.index.timelines?.length;
+    this.lightingPartial = !!data && (this.index.timelines ?? []).some((s) => !data.timelines[s.timeline] || !!data.timelines[s.timeline].standIn);
     if (!data || this.disposed) return;
     this.renderersData = data;
     const paths = this.venuePaths;

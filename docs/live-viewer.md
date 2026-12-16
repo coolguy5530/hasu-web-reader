@@ -79,7 +79,8 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   beach 36) draw their venue with the materials' own values: stage 18's floor (`RS_LightBake_Ref`, `_BaseColor`
   white, no texture) comes out white where the archive shows it dark under the songs' lights. The viewer says so
   under the 3D stage switch ("Song lighting for this live isn't in the game data": `LiveStage.lightingMissing`,
-  set when a live lists timelines and its renderers.json is a 404, so not for With×MEETS rooms).
+  set when a live lists timelines and its renderers.json is a 404, so not for With×MEETS rooms), and in the
+  note shown when a live opens (below).
   A Day in Summer Light (beach, 36) has no stand-in. Segments still without data use `--fallback
   3d_timeline_0031049371` (both exporters): the hall's pre-show house lights, venue only (the members keep
   their default lighting), named as `fallback` in renderers.json / dmx.json; the stage floor's look comes
@@ -88,6 +89,16 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
   after each chapter starts). Then `live_song_titles.py` gives the song timelines their official titles
   (`titleEn` / `titleJa` from a song database, `song-info.json`), which the viewer's setlist shows.
+- **Missing-data note.** When a live opens, a dismissible card in the notice stack (`dataNotes` in
+  LiveViewer.tsx; dismissed per live in localStorage) says what it's missing from the game data: no song
+  lighting (`lightingMissing`); some segments on stand-in or fallback lighting (`LiveStage.lightingPartial`:
+  a timeline in `index.timelines` missing from renderers.json's or with a `standIn`); motion `gaps` (with members); nobody
+  in 3D (`members: []`, the audio-only With×MEETS). It waits for the venue and its lighting (`stageReady`),
+  so it doesn't grow a line later. `build_live_index.py` writes the same four as `viewer.notes` (`unlit`,
+  `partlyLit`, `motionGaps`, `noAvatars`) and the archive list adds a warning icon to the "3D" badge, with
+  a line in its tooltip for each. As of 2026-12-16: 14 Fes×LIVE `unlit`, 3 `partlyLit` (103期3月度, ALC
+  第2部, 撫子祭), 4 with `motionGaps`, 13 `noAvatars`. Lip sync isn't a separate case: every stream with 3D
+  members has lip chunks for each of them.
 - **BGP extras.** The viewer doesn't read `lighting/` (the older per-timeline format), `live/cloth/` or
   `beats.json` / `keyposes.json` (no committed producer; rhythm-game chart beats, then key poses), but keep
   them: about 20 MB, and older branches read `lighting/`.
