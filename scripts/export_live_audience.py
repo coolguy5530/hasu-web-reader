@@ -416,6 +416,14 @@ DEFAULT_LIST_MEMBERS = {
 # from member_colours_map.
 UNSHOWN_DEFAULTS = {"3d_stage_30"}
 HALL = "3d_stage_37"
+# A colour a live's crowd shows for someone outside the club's roster, by the live's folder: character, and the member
+# whose dump colour stands in for it. 103期3月度 (2024-03-28) is Sachi's graduation show (the story's
+# 103期 episode 18: she builds the hall, stage 26, for 蓮華祭), and its broadcast crowd holds a cyan no colour of the six
+# members gives (median RGB 0.13, 1.0, 0.96 in every section where the crowd is lit, about 16% of the sticks: one
+# entry among seven). The dump has no colour for Sachi (characters.tsv's #77805e is a grey olive; no penlight stamp);
+# Izumi's (0.15, 1.50, 1.23) is the one that reproduces it (mid-stick (0.12, 1.0, 0.98)). Approved by the user
+# (2026-12-15, docs/data-not-from-the-dump.md).
+LIVE_EXTRA_PENLIGHTS = {"fes-20240328": ((1011, 1051),)}
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
 # Its unit MCs pick from it (mcmirapa_2603: Rurino, Hime, Megumi; mcdollche_2603: Sayaka, Kosuzu, Tsuzuri;
 # mcceribou_2603: Kaho, Ginko, Kozue) and its Overture lights Ceras and Izumi together.
@@ -423,7 +431,8 @@ MEMBER_LIST = ("3d_timeline_0031016391", (1032, 1031, 1033, 1041, 1042, 1043, 10
 SCENE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/{}.unity"
 # A segment whose timeline the dump lacks gets one clip at its start (derived_clips): a song its singers' colours
 # (masterdata livemusic.tsv, keyed by the timeline's program id: 3d_timeline_<7-digit program><stage><variant>) when
-# they're all in the live's roster, any other segment the live's whole list, as every song and MC of the three concerts whose timelines survive does: 40 of
+# they're all in the live's roster but not all of it, any other segment (and a song the whole roster sings) the live's
+# whole list (LIVE_EXTRA_PENLIGHTS included), as every song and MC of the three concerts whose timelines survive does: 40 of
 # their 48 first clips are exactly that (colours and order); the 8 others are BGP's own (its Overture lighting its
 # guest graduates, its unit MCs and opening declaration, whose programs list all 11). Their changes take the surviving
 # clips' typical transitionFrameNoiseScale: songs' median 150 frames, talk segments' 200 (24 of 28).
@@ -499,13 +508,16 @@ def member_colours_map(index: UA.BundleIndex) -> dict[int, list]:
             **dict(paired(DEFAULT_LIST_MEMBERS[HALL], hall, HALL))}
 
 
-def composed_list(index: UA.BundleIndex, own: list, stage: str, order) -> tuple[list, list] | None:
-    """-> (black entry + the members' colours in `order`, [(member, colour)]), None if a member has no colour or the
-    venue's list doesn't start with its black entry."""
+def composed_list(index: UA.BundleIndex, own: list, stage: str, order, extras=()) -> tuple[list, list] | None:
+    """-> (black entry + the members' colours in `order`, then each extra (character, member whose colour it takes),
+    [(member, colour)]), None if a member has no colour or the venue's list doesn't start with its black entry."""
     colours = member_colours_map(index)
     if own[0][:3] != [0.0, 0.0, 0.0] or any(m not in colours for m in order):
         return None
-    palette = [(m, colours[m]) for m in order]
+    for who, like in extras:
+        if like not in colours:
+            raise SystemExit(f"LIVE_EXTRA_PENLIGHTS: no colour for {like}, which {who} takes")
+    palette = [(m, colours[m]) for m in order] + [(who, colours[like]) for who, like in extras]
     return [own[0], *(c for _m, c in palette)], palette
 
 
@@ -528,7 +540,35 @@ def paired(members: tuple[int, ...], venue: list, stage: str) -> list:
     return list(zip(members, venue[1:], strict=True))
 
 
-def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
+def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path, live_id: str = ""
+                   ) -> tuple[list | None, bool, frozenset[int], list | None, str]:
+    """base_penlights, then the live's LIVE_EXTRA_PENLIGHTS entries after its members (whichever list it gets)."""
+    penlights, other, members, palette, why = base_penlights(index, live, masterdata)
+    extras = LIVE_EXTRA_PENLIGHTS.get(live_id, ())
+    if not extras or palette is None:
+        if extras:
+            print(f"  note: {live_id}'s LIVE_EXTRA_PENLIGHTS not applied: no list for its members")
+        return penlights, other, members, palette, why
+    own = venue_list(index, live.get("stage"))
+    built = composed_list(index, own, live.get("stage"), [m for m, _c in palette], extras)
+    if built is None:
+        raise SystemExit(f"{live_id}: can't put LIVE_EXTRA_PENLIGHTS into its list")
+    names = character_names(masterdata)
+    why += " + " + ", ".join(f"{names.get(who, who)} at {names.get(like, like)}'s colour" for who, like in extras)
+    return built[0], other, members, built[1], why
+
+
+def character_names(masterdata: Path) -> dict[int, str]:
+    """masterdata characters.tsv: id (column 0) -> romanized given name (column 4)."""
+    out = {}
+    for row in (masterdata / "characters.tsv").read_text(encoding="utf-8").splitlines()[1:]:
+        f = row.split("\t")
+        if len(f) > 4 and f[0].isdigit() and f[4]:
+            out[int(f[0])] = f[4]
+    return out
+
+
+def base_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
                    ) -> tuple[list | None, bool, frozenset[int], list | None, str]:
     """-> (the list replacing the venue's default, or None to keep it; whether the venue's default is another roster's;
     the club's members at the live; the live's whole list as [(member, colour)] without the black entry, None if
@@ -600,7 +640,8 @@ def derived_clips(live: dict, palette: list, members: frozenset[int], programs: 
         singers = programs.get(int(prog)) if song and prog.isdigit() else None
         # a program made for another roster (105期OPENING's "Overture(104期)", cast the 104th's nine) is a reuse: like
         # the MC programs, the whole list
-        picked = [c for m, c in palette if m in singers] if singers and singers <= members else []
+        # a song the whole roster sings takes the whole list (LIVE_EXTRA_PENLIGHTS included)
+        picked = [c for m, c in palette if m in singers] if singers and singers <= members and singers != members else []
         colours = picked or [c for _m, c in palette]
         nxt = segs[k + 1]["start"] if k + 1 < len(segs) else max(live.get("duration") or 0, t["start"] + 1)
         end = r5(nxt - t["start"])
@@ -619,7 +660,7 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, m
     live = json.loads((live_dir / "index.json").read_text())
     out_dir = live_dir / "audience"
     out_dir.mkdir(parents=True, exist_ok=True)
-    penlights, other_roster, members, palette, why = live_penlights(index, live, masterdata)
+    penlights, other_roster, members, palette, why = live_penlights(index, live, masterdata, live_dir.resolve().name)
     print(f"  penlights: {why}")
     derived = derived_clips(live, palette, members, program_members(masterdata)) if palette else {}
     timelines, stand_ins = {}, {}

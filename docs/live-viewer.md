@@ -1294,9 +1294,15 @@ rest of the quality). RVAs are 5.1.0.
   (Kozue (0, 0.24, 0.04), Ginko (0, 0.14, 0.38), Hime (0.07, 0, 1)). As in the three concerts with timelines, the
   segments played their own clips, so the default wasn't what showed. With the colour data certain (BGP, its own clips), the viewer's sticks match the broadcast
   within a few hundredths (2300 s: blue (0.22, 0.40, 1.0) against (0.24, 0.42, 0.95), magenta (1.0, 0.20, 0.96) against
-  (0.91, 0.22, 0.80); the broadcast's floors sit higher from video compression and bloom). 103期3月度's broadcast has
-  a large cyan group (0.13, 1.0, 0.96) that no dump value of its six members gives (Izumi's and Ginko's come near):
-  not reproduced. The per-section colours of the 103rd and 104th lives (each MC's and
+  (0.91, 0.22, 0.80); the broadcast's floors sit higher from video compression and bloom).
+- **Sachi's colour in 103期3月度** (2026-12-15, approved by the user): the live is Sachi's graduation show (the story's
+  103期 episode 18: she builds the hall, stage 26, for 蓮華祭), and its broadcast crowd holds a cyan (median RGB 0.13,
+  1.0, 0.96) that no colour of the six members gives, in every section where the crowd is lit (before the show 60 s,
+  the Overture 70 s, ツバサ・ラ・リベルテ 1015 s, 抱きしめる花びら 1620 s, Legato 2235 s): about 16% of the sticks
+  counted, one entry among seven. The dump has no colour for her (`characters.tsv` 1011 is `#77805e`, a grey olive;
+  no `penlight_sachi` stamp; the archive keeps 3 chat messages). `LIVE_EXTRA_PENLIGHTS` adds her after the six at
+  Izumi's value (0.15, 1.50, 1.23), the dump colour that reproduces the cyan (mid-stick (0.12, 1.0, 0.98)), to the
+  live's list and every whole-roster clip (a song the whole roster sings takes the whole list: here every segment). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
@@ -1317,7 +1323,8 @@ rest of the quality). RVAs are 5.1.0.
   `transitionFrameNoiseScale` the surviving clips' typical 150 frames for songs (median) and 200 for talk (24 of 28).
   `AudienceTimeline.penlightAt` uses it where a timeline has no clips of its own; the timeline files stay the dump's.
   As of 2026-12-15: 9 lives (103期3月度, AUTUMN 第1部/第2部, the play-offs, 蓮華祭, 105期OPENING, 撫子祭's 7 missing,
-  A Day in Summer Light), 73 timelines, 34 of them by their singers. Checked on 蓮華祭 (`compare_archive.py --view
+  A Day in Summer Light), 73 timelines, 17 of them by their singers (the unit songs; a song the whole roster sings
+  takes the whole list). Checked on 蓮華祭 (`compare_archive.py --view
   stand`; with #66's colours): 全方位キュン magenta, near-white and violet (850 s: violet (0.35, 0.23, 0.98) against
   the broadcast's (0.45, 0.25, 0.88), magenta (1.0, 0.13, 0.76) against (0.89, 0.09, 0.86)), ユメワズライ Cerise only
   (1495 s: green (0, 1, 0.36), light blue (0.27, 0.91, 1) against (0.10, 0.99, 0.43), (0.36, 1, 0.91)), MC1 the
