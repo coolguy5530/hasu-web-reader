@@ -728,6 +728,11 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   program, 5.1.0 iOS bundles). Every BGP timeline sets its `_BaseColor` alpha to 0 (HDR blues up to 80 in the rgb) and the
   songs swap `_Mask` (`Sc_bg039_Seal_Mask_01`–`14`, soft spots). Until 2026-12-15 the viewer multiplied by that alpha
   and ignored the swaps, so the seal never showed: the archive's blue flowers on the floor (BGP 1478–1486 s) were missing.
+  It reflects `Reflection Probe_Seal` (cubemap `Sc_bg0037_ReflectionProbe_Byoubu`, grey; the timelines hold it at 0.5–1.9,
+  0.001–1.9 in EdelinieN), not `_LIVE` (a flat orange cube the MCs set to 4.0): until 2026-12-16 the viewer gave it `_LIVE`,
+  and in the MCs (BGP 2000 s, 3300 s) the floor showed a hot orange speckle where the archive's is smooth brown. Drawn
+  alone with a white probe, the viewer's seal matches Unity's render of the game's shader to 0.0001 in mean RGB; with
+  its own cube it comes out 14% darker (0.0267 against 0.0309; Unity's GGX mips against the viewer's box filter).
 - **Main light per stage** (`scenes[0].extras.mainLight`, node `extras.layer`): ChLight's culling mask
   is layer 21 (the members) on 02, 04, 19, 21-23, 25, 26, 30, 33, 35, 37-39 (the halls among them), and **every layer**
   on 01, 03, 06, 07, 09, 15, 18, 27-29, 32, 34, 36, 40, 41 (most rooms, the beach). There it lights
@@ -746,7 +751,13 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   (`decodeProbeCube`, three's axes, mips filtered from the decoded values; 8-bit and clamped at 1 without half-float
   targets). The export writes the values on each probe and the skybox reflection (`decode`, export_live_stage.py
   `cube_decode`); for the GLBs from before, `live/stage/probe-decode.json` (scripts/export_probe_decode.py: stage →
-  cubemap → decode, 36 stages). Unity's own mips are GGX-convolved; the viewer's are a box filter. Per renderer: of the probes whose boxes its bounds touch, the
+  cubemap → decode, 36 stages). Unity's own mips are GGX-convolved; the viewer's are a box filter. Per renderer: the first of `Renderer.GetClosestReflectionProbes`,
+  which is the one the shader samples without blending (Unity 2022.3.62f2, rendered 2026-12-16: a URP Lit
+  quad shows the first listed probe even at weight 0, and 39's seal with its two probes made white or black
+  in turn shows only the first). Unity's order isn't one rule we could pin down, but only 5 reflecting renderers
+  in the 37 stage scenes sit in two probes; `UNITY_PROBES` holds Unity's pick for them (38's three building
+  pieces: `_Glass`; 39's seal: `_Seal`, a 0.1 × 0.005 × 0.1 m box overlapping it by 0.2 mm, before `_LIVE`),
+  and `probeFor` handles the rest (all in one probe, or none): of the probes whose boxes its bounds touch, the
   highest `m_Importance`, then the most overlap; where none touch, the scene's **generated skybox
   reflection** (`RenderSettings.m_GeneratedSkyboxReflection`, a 128 px cubemap Unity bakes from its
   `Default-Skybox`: RGB24 on 01 and 39, ASTC on 18; × `m_ReflectionIntensity`). 02 and 04 have no skybox
