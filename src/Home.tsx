@@ -5,6 +5,7 @@ import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/story
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, QuoteClip, clipPoster, type HomeClip } from "./home/clips";
 import { fmtClock, jstDate } from "./live/format";
+import GameHome, { HOME_UI } from "./home/GameHome";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
@@ -13,8 +14,6 @@ import { fmtClock, jstDate } from "./live/format";
  * exports. docs/ui.md has the reasons for the layout.
  */
 const BASE = import.meta.env.BASE_URL;
-/** The front page's pictures from the game (and the easter egg's stamp). */
-const HOME_UI = "/assets/live/ui/home";
 /**
  * The easter egg's cast (the reader's `?cast=` link, castSwapStore.ts: Hasu character id : Project SEKAI model id), one
  * stand-in each, by role: the newcomer idol Minori for Kaho, Miku for Sachi the adviser, ...
@@ -33,30 +32,8 @@ const PJSK_CAST = [
   "1052:02saki", // Ceras
   "1011:21miku", // Sachi
 ].join(",");
-/** When the entrance last played (localStorage, ms): at most once a day. */
-const INTRO_KEY = "home:intro-at";
-const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
 /** Text links in running text (the footer, a section's "all" link). */
 const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
-
-/**
- * Whether the entrance plays: for an arrival from outside the site (a typed address, a shared link, a bookmark), at
- * most once a day; not on a reload, Back or Forward, nor coming back from the reader or the lives. `?intro=1` forces it.
- */
-function shouldPlayIntro(): boolean {
-  try {
-    if (new URLSearchParams(location.search).get("intro") === "1") return true;
-    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    if (nav && nav.type !== "navigate") return false;
-    if (document.referrer && new URL(document.referrer).origin === location.origin) return false;
-    return Date.now() - Number(localStorage.getItem(INTRO_KEY) ?? 0) > INTRO_COOLDOWN_MS;
-  } catch {
-    return false; // storage or the APIs unavailable: no entrance
-  }
-}
-/** The page's items rise in as the wallpaper lifts away (intro-curtain: held to 1 s, gone at 2 s). */
-const RISE_FROM_MS = 1100;
-const RISE_STEP_MS = 110;
 
 /** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
 function useData<T>(file: string): T | null | "failed" {
@@ -91,40 +68,8 @@ export default function Home() {
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   const [resume] = useState<PartProgress | null>(() => lastRead());
-  const [intro, setIntro] = useState(shouldPlayIntro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
-  useEffect(() => {
-    if (!intro) return;
-    try {
-      localStorage.setItem(INTRO_KEY, String(Date.now()));
-    } catch {
-      // storage blocked
-    }
-    // a tap, a key or a scroll skips to the finished page (dropping the animations, also those of a section that
-    // hasn't arrived yet). A tap on `click`, not pointerdown: the curtain must still be there to take the click, or it
-    // would land on the montage's link underneath
-    const skip = () => {
-      setIntro(false);
-      stop();
-    };
-    const events = ["click", "keydown", "wheel", "touchmove"] as const;
-    const stop = () => events.forEach((e) => window.removeEventListener(e, skip));
-    events.forEach((e) => window.addEventListener(e, skip, { passive: true }));
-    // after the entrance, nothing is left to skip
-    const done = window.setTimeout(() => {
-      stop();
-      setIntro(false);
-    }, 3000);
-    return () => {
-      window.clearTimeout(done);
-      stop();
-    };
-  }, [intro]);
-  /** The i-th item's rise in the entrance (motion-safe: nothing moves with reduced motion). */
-  const rise = (i: number) =>
-    intro ? { className: "motion-safe:animate-intro-rise", style: { animationDelay: `${RISE_FROM_MS + i * RISE_STEP_MS}ms` } } : { className: "", style: undefined };
-
   const all = story?.series.flatMap((s) => s.parts.map((p) => ({ s, p }))) ?? [];
   const parts = all.filter(({ p }) => p.available);
   const terms = story ? [...new Set(story.series.map((s) => s.yearText).filter(Boolean))] : [];
@@ -149,25 +94,22 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
-      {intro && (
-        // the entrance: the game's home wallpaper over the page with the title, lifted away (a tap skips it)
-        <div className="fixed inset-0 z-50 motion-safe:animate-intro-curtain motion-reduce:hidden" aria-hidden>
-          <img src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
-          <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-bold text-white">Hasunosora Archive</p>
-        </div>
-      )}
-
-      <div className="mx-auto max-w-5xl md:px-6">
-        <header className={`px-5 pb-4 pt-6 md:px-0 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
-          <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Hasunosora Archive</h1>
-          {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
-          <p className="mt-1 max-w-2xl text-[15px] leading-snug">
-            If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
-          </p>
-          <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
+      {/* the first screen: the game's home, the wallpaper with its footer; MENU opens the game's menu (src/home/GameHome.tsx) */}
+      <GameHome>
+        {/* the site's name over the wallpaper's top, on a scrim so it reads over any art */}
+        <header className="bg-gradient-to-b from-ink/80 to-transparent px-5 pb-16 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-6 md:pt-10">
+          <div className="mx-auto max-w-5xl">
+            <h1 className="text-2xl font-bold tracking-tight text-white md:text-3xl">Hasunosora Archive</h1>
+            {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
+            <p className="mt-1 max-w-2xl text-[15px] leading-snug text-white">
+              If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
+            </p>
+            <p className="mt-1 max-w-2xl text-sm leading-snug text-white/80">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
+          </div>
         </header>
+      </GameHome>
 
+      <div className="mx-auto max-w-5xl pt-8 md:px-6 md:pt-10">
         {missing && (
           <p role="status" className="mx-5 mb-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
             Part of the list didn’t load. Check your connection and{" "}
@@ -179,7 +121,7 @@ export default function Home() {
         )}
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
-          <div className={`-mx-5 md:col-start-1 md:row-start-1 md:mx-0 ${rise(1).className}`} style={rise(1).style}>
+          <div className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
             <ClipStage
               clips={stageClips}
               preview={preview}
@@ -198,7 +140,7 @@ export default function Home() {
             {/* not for a part the index no longer has */}
             {resume && (!story || resumedPart) && (
               // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
-              <a href={`${BASE}?resume=1`} className={`group flex items-center gap-3 ${rise(2).className}`} style={rise(2).style}>
+              <a href={`${BASE}?resume=1`} className="group flex items-center gap-3">
                 {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface" />}
                 <span className="min-w-0">
                   <span className="block text-xs text-muted">Continue reading</span>
@@ -210,7 +152,7 @@ export default function Home() {
               </a>
             )}
 
-            <section className={rise(3).className} style={rise(3).style}>
+            <section>
               <a href={`${BASE}?menu=1`} className="group block">
                 <h2 className="flex items-baseline gap-2">
                   <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Story</span>
@@ -236,14 +178,14 @@ export default function Home() {
             </section>
 
             {quote && (
-              <section className={rise(4).className} style={rise(4).style}>
+              <section>
                 <h2 className="mb-3 text-lg font-semibold">With×MEETS</h2>
                 <QuoteClip clip={quote} />
               </section>
             )}
 
             {onThisDay && (
-              <section className={rise(5).className} style={rise(5).style}>
+              <section>
                 <h2 className="text-sm text-muted">On this day, {jstDate(onThisDay.liveStart).slice(0, 4)}</h2>
                 <a href={`${BASE}live.html?live=${encodeURIComponent(onThisDay.viewer!.id)}`} className="mt-1 block font-jp font-medium hover:underline hover:underline-offset-4">
                   {onThisDay.name}
@@ -252,9 +194,8 @@ export default function Home() {
             )}
           </aside>
 
-          {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
-              only once the concerts are in */}
-          <section className={`md:col-start-1 md:row-start-2 ${rise(6).className}`} style={rise(6).style} onPointerLeave={() => setPreview(null)}>
+          {/* the list only once the concerts are in */}
+          <section className="md:col-start-1 md:row-start-2" onPointerLeave={() => setPreview(null)}>
             {concerts.length > 0 && (
               <>
                 <h2 className="flex items-baseline gap-2">
@@ -310,7 +251,7 @@ export default function Home() {
           </section>
         </div>
 
-        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(7).className}`} style={rise(7).style}>
+        <footer className="mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0">
           <p className="flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
