@@ -1268,6 +1268,7 @@ def compile_script(
         # 9. Dialogue / Narration Turns
         if cmd in ("メッセージ表示", "ボイス無しメッセージ表示", "ノベルテキスト追加"):
             turn_elapsed_sec = 0.0
+            view_sec = 0.0
             if cmd == "メッセージ表示" and len(args) >= 3:
                 speaker_jp = args[0]
                 voice_ref = args[1]
@@ -1280,6 +1281,12 @@ def compile_script(
                 voice_ref = "なし"
                 m_dlg = re.match(r"^(\S+)\s+(.+)$", arg_str)
                 raw_text = m_dlg.group(2) if m_dlg else " ".join(args[1:])
+                # MessageOnlyCommand: its number is ViewTime (GetRValue 0; 5.1.0 RVA 0x413BCEC, DoGetPlayTime), and unlike a
+                # voiced message it holds the timeline that long (IsWaitPlayEnd true, RVA 0x413BCD4). Until 2026-12-16 the
+                # number was shown as text ("～♪ 5") and the line didn't wait (44 of 71 such messages have one).
+                m_view = re.match(r"^(.*?)\s+(\d+(?:\.\d+)?)$", raw_text, re.S)
+                if m_view:
+                    raw_text, view_sec = m_view.group(1), float(m_view.group(2))
                 turn_type = "unvoiced_dialogue"
             else:
                 speaker_jp = "NARRATION"
@@ -1358,6 +1365,8 @@ def compile_script(
             for ev in opening:
                 add_line_start_event(turn_obj, ev)
             refresh_opening(turn_obj)
+            if view_sec > 0:
+                advance_time(view_sec)
             continue
 
         # no handler took it: reported after the build (a dropped _アウト leaves the black on, 103-ep17-part8 until 2026-12-16)

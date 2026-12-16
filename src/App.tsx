@@ -753,7 +753,10 @@ export default function App() {
     };
     const finishAfterReading = () => {
       const jpChars = currentTurn.textJp.replace(/\s/g, "").length;
-      const readingMs = Math.min(9000, 1400 + jpChars * 90);
+      // an unvoiced message stays up for its own time (MessageOnlyCommand's ViewTime and the waits after it: the line's
+      // durationSec); otherwise a reading time by length
+      const ownMs = currentTurn.type === "unvoiced_dialogue" ? currentTurn.durationSec * 1000 : 0;
+      const readingMs = ownMs > 0 ? ownMs : Math.min(9000, 1400 + jpChars * 90);
       readingTimerRef.current.remainingMs = readingMs;
       readingTimerRef.current.active = true;
       if (!document.hidden || !settings.pauseWhenHidden) {
