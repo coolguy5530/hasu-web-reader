@@ -38,6 +38,7 @@ import {
 } from "../engine/cloth";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
+import { EYE_LIMITS, eyeLookRotation, inFrontOfFace } from "./eyeLookAt";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
 import { VenueSetSwitch } from "./venueSets";
@@ -939,42 +940,42 @@ export class LiveStage {
     const { mode, cid } = this.photoGaze;
     if (mode === "recorded") return;
     const camPos = this.camera.position;
-    const tmpWorld = new THREE.Vector3();
-    const tmpLocal = new THREE.Vector3();
-    const tmpQ = new THREE.Quaternion();
-    const tmpEuler = new THREE.Euler(0, 0, 0, "YXZ");
-    const tmpInv = new THREE.Matrix4();
+    const local = new THREE.Vector3();
+    const head = new THREE.Vector3();
+    const forward = new THREE.Vector3();
+    const inv = new THREE.Matrix4();
     for (const m of this.members.values()) {
       if (!m.visible || !m.present || !m.active?.model) continue;
       if (cid !== null && m.cid !== cid) continue;
       const rig = m.active;
       if (!rig.model) continue;
       rig.model.updateWorldMatrix(true, true);
-      for (const boneKey of ["LeftEye", "RightEye"] as const) {
-        const idx = rig.solver.av.bones[boneKey];
-        if (idx === undefined) continue;
-        const eye = rig.nodes[idx];
-        if (!eye?.parent) continue;
-        if (mode === "front") {
-          const rest = rig.solver.av.nodes[idx];
-          if (rest) eye.quaternion.set(rest.r[0], -rest.r[1], -rest.r[2], rest.r[3]);
+      const { av } = rig.solver;
+      const eyes = (["LeftEye", "RightEye"] as const).map((k) => ({ idx: av.bones[k], node: rig.nodes[av.bones[k] ?? -1] }));
+      // "camera": the game's CharacterEyeController aimed at the camera (eyeLookAt.ts), which leaves the eyes
+      // at rest while the camera is behind her face, and for a character it has no limits for (its zero default)
+      const limits = EYE_LIMITS[characterOf(rig.faceCostume)];
+      const headNode = rig.nodes[av.bones.Head ?? -1];
+      let look = false;
+      if (mode === "camera" && limits && headNode && eyes.every((e) => e.node?.parent)) {
+        // the dummyHead: between the eyes' parents, facing the Head's +Y (the same in three's mirrored frames)
+        head.setFromMatrixPosition(eyes[0].node!.parent!.matrixWorld);
+        head.add(local.setFromMatrixPosition(eyes[1].node!.parent!.matrixWorld)).multiplyScalar(0.5);
+        forward.setFromMatrixColumn(headNode.matrixWorld, 1).normalize();
+        local.subVectors(camPos, head);
+        look = inFrontOfFace([local.x, local.y, local.z], [forward.x, forward.y, forward.z]);
+      }
+      for (const [i, { idx, node: eye }] of eyes.entries()) {
+        if (idx === undefined || !eye?.parent) continue;
+        if (!look) {
+          const rest = av.nodes[idx];
+          if (rest) eye.quaternion.set(...toGltfQ(rest.r));
           continue;
         }
-        // Aim eye toward camera, clamped to natural range
-        eye.parent.updateWorldMatrix(true, false);
-        tmpInv.copy(eye.parent.matrixWorld).invert();
-        tmpWorld.copy(camPos);
-        tmpLocal.copy(tmpWorld).applyMatrix4(tmpInv).sub(eye.position);
-        const len = tmpLocal.length();
-        if (len < 1e-4) continue;
-        tmpLocal.divideScalar(len);
-        const yaw = Math.max(-0.35, Math.min(0.35, Math.atan2(tmpLocal.x, Math.max(0.05, tmpLocal.z))));
-        const pitch = Math.max(-0.24, Math.min(0.24, -Math.asin(Math.max(-1, Math.min(1, tmpLocal.y)))));
-        tmpEuler.set(pitch, yaw, 0, "YXZ");
-        tmpQ.setFromEuler(tmpEuler);
-        const rest = rig.solver.av.nodes[idx];
-        if (rest) eye.quaternion.set(rest.r[0], -rest.r[1], -rest.r[2], rest.r[3]).multiply(tmpQ);
-        else eye.quaternion.copy(tmpQ);
+        // the camera in the eye's parent's frame (in Unity's: toGltfT is its own inverse), where the game's dummy
+        // eye sits at the origin
+        local.copy(camPos).applyMatrix4(inv.copy(eye.parent.matrixWorld).invert());
+        eye.quaternion.set(...toGltfQ(eyeLookRotation(toGltfT([local.x, local.y, local.z]), limits!, i === 0)));
       }
       rig.copyFaceBones?.();
     }
