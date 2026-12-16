@@ -948,8 +948,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     programmer) × w), flush, and the shader globals `global_BeamIntensity`/`global_GoboIntensity` = Σ
     cue intensity × clip weight. Both tracks run every frame; in fes-20260330 FixtureSequence carries the
     value layers and ManualFixtureSequence the intensities plus more effects, so the viewer evaluates
-    them in Root track order (FS, then MFS: the globals end up from MFS). That order is an inference;
-    the game's sub-director update order isn't in the data. `FixtureCue.Prepare` (0x4FB243C) resets the
+    them in Root track order (FS, then MFS: the globals end up from MFS). That order was measured in Unity 2022.3.62f2 (`ControlOrderProbe.cs`, the game's own 3d_timeline_0050158371: MFS's director updates after FS's on every frame; docs/followups.md). `FixtureCue.Prepare` (0x4FB243C) resets the
     programmer values at a segment's first frame; `FixtureCue.Stop` at graph stop flushes effect
     properties back to programmer values; the fixtures otherwise keep their state into the next
     segment.
