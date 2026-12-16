@@ -75,9 +75,10 @@ function loadBookmarks(): CameraBookmark[] {
 }
 
 /** Approximate 35 mm equivalent focal length from vertical FOV (24 mm sensor height). */
-const fovToMmExact = (fovDeg: number) => 12 / Math.tan(((fovDeg * Math.PI) / 180) / 2);
-const fovToMm = (fovDeg: number) => Math.round(fovToMmExact(fovDeg));
+const fovToMm = (fovDeg: number) => 12 / Math.tan(((fovDeg * Math.PI) / 180) / 2);
 const mmToFov = (mm: number) => (2 * Math.atan(12 / mm) * 180) / Math.PI;
+/** One decimal below 10 mm, where a slider step is under 0.1 mm; whole mm above. */
+const formatMm = (mm: number) => (mm < 9.95 ? mm.toFixed(1) : String(Math.round(mm)));
 
 /** Lens slider: log scale, so each doubling of focal length gets the same width of track. */
 const LENS_MM_MIN = 8;
@@ -183,6 +184,8 @@ export default function PhotoStudio({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, tiles]);
+
+  const lensMm = fovToMm(fov);
 
   const applyFov = (nextFov: number) => {
     setFov(nextFov);
@@ -404,14 +407,14 @@ export default function PhotoStudio({
             </label>
 
             <label className="flex items-center justify-between gap-2">
-              <span className="text-slate-300">Lens ({fovToMm(fov)} mm)</span>
+              <span className="text-slate-300">Lens ({formatMm(lensMm)} mm)</span>
               <input
                 type="range"
                 min={0}
                 max={LENS_STEPS}
                 step={1}
-                value={mmToLensStep(fovToMmExact(fov))}
-                aria-valuetext={`${fovToMm(fov)} mm`}
+                value={mmToLensStep(lensMm)}
+                aria-valuetext={`${formatMm(lensMm)} mm`}
                 onChange={(e) => applyFov(mmToFov(lensStepToMm(Number(e.target.value))))}
                 className="w-40 accent-amber-500"
               />
@@ -456,7 +459,7 @@ export default function PhotoStudio({
                 <option value="">Camera bookmarks ({bookmarks.length})</option>
                 {bookmarks.map((b, i) => (
                   <option key={i} value={String(i)}>
-                    Shot {i + 1} · {fovToMm(b.fov)} mm
+                    Shot {i + 1} · {formatMm(fovToMm(b.fov))} mm
                   </option>
                 ))}
               </select>
