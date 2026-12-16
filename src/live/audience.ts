@@ -13,8 +13,9 @@
  *   character and its rotation, no scale; the penlight objects under the hands play no part), the colour a hash of the seat index into the
  *   area's colour list (Custom/IndirectUnlit/AudiencePenlightLeft/Right, converted from its Metal program), ×
  *   the emission texture × _EmissionStrength. The list is the colours in order (initializePenlightColorIfNeeded
- *   ignores the weights): the clip's, else the venue's default, or the live's own (audience.json penlights) where the
- *   venue's is for another roster (the hall's is the 105th's, 103期3月度 the 102nd and 103rd's).
+ *   ignores the weights): the clip's (the timeline's own, or for a timeline the dump lacks the exporter's derived one,
+ *   audience.json derivedPenlight: a song's singers' colours, else the whole list), else the venue's default, or the
+ *   live's own (audience.json penlights) where the venue's is for another roster (the hall's is the 105th's).
  * - The body is Custom/IndirectUnlit/AudienceBody: texture × _BaseColor, which AudienceBodyColorTrack sets. The
  *   texture is the body material's atlas, or a base's meshes' own where they were made for another (bases[].ownTexture).
  * - AudienceAnimationTrack clips name triggers with weights and speeds: on each new clip the bases fire in a shuffled
@@ -88,7 +89,14 @@ export interface AudienceAt {
   animation: { transitions: Transition[]; local: number } | null;
 }
 
-type PenlightClip = { colors: number[][]; noise: number; areaMode: boolean; areas: { area: number; colors: number[][] }[] };
+type PenlightClip = {
+  colors: number[][];
+  noise: number;
+  areaMode: boolean;
+  areas: { area: number; colors: number[][] }[];
+  /** made by the exporter where the dump lacks the timeline: "singers" (a song's) or "whole list" (export_live_audience.py derived_clips) */
+  derived?: "singers" | "whole list";
+};
 /**
  * The penlights' colours at a moment (AudienceRenderingAreaManager): the list being left (`from`), the latest clip's
  * (`to`; null = the venue's defaults) and how far the change has got (0..1, already cubed).
@@ -110,6 +118,9 @@ export interface AudienceJson {
   penlights?: number[][];
   /** where `penlights` came from (the exporter's note; not read) */
   penlightsFrom?: string;
+  /** timeline -> its one derived clip, for timelines the dump lacks: a song its singers' colours, else the whole list
+   * (export_live_audience.py derived_clips); used where the timeline has no clips of its own */
+  derivedPenlight?: Record<string, [number, number, PenlightClip][]>;
 }
 
 const MAX_COLORS = 96; // penlight colours over every area's list (uniform array; identical lists are shared)
@@ -851,10 +862,11 @@ export class AudienceTimeline {
       const seg = this.segments[j];
       const tl = this.timeline(seg.timeline);
       if (this.files.get(seg.timeline) === "loading") return null;
-      if (!tl) continue;
+      // the timeline's own clips, else the exporter's derived one where the dump lacks the timeline
+      const clips = tl?.penlight.length ? tl.penlight : (this.data.derivedPenlight?.[seg.timeline] ?? []);
       const segEnd = this.segments[j + 1]?.start ?? Infinity;
-      for (let i = tl.penlight.length - 1; i >= 0 && found.length < 2; i--) {
-        const [s0, s1, clip] = tl.penlight[i];
+      for (let i = clips.length - 1; i >= 0 && found.length < 2; i--) {
+        const [s0, s1, clip] = clips[i];
         const start = seg.start + s0;
         if (start > t || start >= segEnd) continue;
         found.push({ start, end: Math.min(seg.start + s1, segEnd), clip });
