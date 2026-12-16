@@ -83,5 +83,3 @@ is replaced, policies are patched. The share metric and alerts went with the sha
   `dump/` already stored): emails at 50%, 90% and 100%, and when the month's forecast passes
   100%. It alerts only; nothing stops spending. Turning on billing export to BigQuery would let the site chart
   spend, from that day on.
-- The old project's signer, which keeps redirecting links signed before the move, is only watched
-  by the old project's own dashboard and alert.

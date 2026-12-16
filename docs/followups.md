@@ -213,9 +213,8 @@ Other sessions have these. Check before starting something that overlaps.
 - **Retire the old project's hasu stack**: the site moved to project `hasu-archive` on 2026-12-15 and every
   folder was copied (`docs/asset-server.md`). The share leftovers, `hasu-archive-mover`, and the old bucket's
   `archive/` and `dump/` (557 GB) were deleted that day.
-  Still in `future-name-201021`: the old signer and admin (delete once the old signer's traffic is about zero;
-  10k requests per 30 min right after the switch, from pages cached before it), then 7 days later
-  (signed URLs stay valid that long) the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
+  The old signer and admin were deleted on 2026-12-16. Still in `future-name-201021`, to delete on or after
+  2026-12-23 (the last link the old signer handed out expires then): the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
   `hasu-admin` service accounts, their two secrets, `hasu_live_opens`, the signer-5xx alert, the dashboard and the
   old "Hasu Admin" OAuth client (console only). Leave the old project's budget and its non-hasu services alone.
 

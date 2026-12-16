@@ -30,9 +30,9 @@ Everything was copied to `hasu-archive` with matching object counts and sizes (t
 on 2026-12-15, `archive/` and `dump/` the same evening, checked by size and hash), and agents stopped writing to the
 old buckets that day. The old buckets are frozen and nothing in the repo reads them. `archive/` and `dump/` were deleted
 from the old bucket that evening (restorable until 2026-12-22 from soft delete), leaving its 36 GB of served folders,
-`docs/` and `tools/`. The old signer stays up so pages cached from before the move keep
-loading; it can go once its traffic is about zero, and the old buckets and service accounts 7 days after that (signed
-URLs stay valid that long). Don't upload to the old buckets.
+`docs/` and `tools/`. The old signer and admin were deleted on 2026-12-16 (no requests for 2.5 h; the last ones came
+from tabs opened before the switch and a pre-switch clone's dev server); the old buckets and service accounts can go
+on 2026-12-23, when the last link it signed expires. Don't upload to the old buckets.
 
 The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
 audio with `crossOrigin="anonymous"` so offline MP4 export (`src/live/videoExport.ts`) can fetch and decode
