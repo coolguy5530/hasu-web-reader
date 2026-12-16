@@ -1,0 +1,21 @@
+# Data not taken straight from the dump
+
+CLAUDE.md's first rule: everything comes from the dump and the game's code, and what isn't there is left out
+and said so. This is the running list of where the site shows something the dump doesn't give directly for
+that live. Add a row in the same change that adds one, with whether the user approved it. "Borrowed" means
+real game data from another live or venue; "picked by the archive" means the video chose between versions
+the dump has; "outside the game" and "composed" are the strongest departures.
+
+| What | Where it shows | How it's made | Kind | Approved |
+| --- | --- | --- | --- | --- |
+| Which of stage 30's two stage dressings each segment shows | play-offs (`fes-20250126`, `-2`) | read off the archive video (`src/live/venueSets.ts`) | picked by the archive | yes (CLAUDE.md) |
+| When the venue clips play on the hall's screen | 蓮華祭, 撫子祭 | read off the archive video (`export_live_screens.py` BROADCAST) | picked by the archive | yes (CLAUDE.md) |
+| The venue of lives whose details have `live_location_id` 0 | the 2023 Fes×LIVEs, 8 early With×MEETS | matched against the archive video (`mrs_export.py --stage`, `STAGE_BY_EYE`); since 2026-12-15 the Fes×LIVEs' timeline ids confirm all but 第2部 | picked by the archive | yes (CLAUDE.md) |
+| Show lighting for lives whose timelines the dump lacks | 撫子祭 (10 of 17), AUTUMN 第2部 (3 MCs), 103期3月度 (2 talks) | the same program made for another hall stage (`--stand-in-stages`); 103期3月度's stage 38 chosen by the archive's warm house lights | borrowed (+ picked by the archive) | yes (CLAUDE.md, for 103期3月度's pick) |
+| House lights where no stand-in exists | the hall lives' remaining segments | `--fallback 3d_timeline_0031049371` (the hall's pre-show) | borrowed | — |
+| Crowd body colour and animation from stand-in timelines | 撫子祭, AUTUMN 第2部 | as the lighting stand-ins | borrowed | — |
+| The crowd's `Wait` clip between operator reactions | MRS-era lives with reactions | `STAND_IN_CLIP` (the MC timelines' Wait over 90 frames) | borrowed | — |
+| The crowd atlas of the play-off arena and the beach | `fes-20250126`, `-2`, `fes-20250829` | their mob meshes drawn with their own fbx materials' atlases, as the broadcast shows, not the one body material the final dump gives every venue (#45) | picked by the archive | yes (CLAUDE.md) |
+| Crowd penlights of the 104th lives in the hall | AUTUMN 第1部/第2部, 蓮華祭 | stage 30's default list (the 104th's) in place of the hall's (the 105th's), for every section: the lives' own per-section clips are in no source (#46) | borrowed | yes (user, 2026-12-15, #56) |
+| Crowd penlights of 103期3月度 | 103期3月度 | the black entry + the 102nd and 103rd's colours from BGP's 11-colour list, for every section; roster from masterdata `characters.tsv` (#46). No 103rd list and none of the live's per-section clips exist in any source (`docs/live-viewer.md`, "Whose colours") | composed | yes (user, 2026-12-15, #56) |
+| Maika's and Aoi's colours and charasymbol icons | cast editor picks (`l`, `m`) | the official site's member icons (masterdata has a placeholder grey) | outside the game | — |

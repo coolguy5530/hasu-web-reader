@@ -1215,8 +1215,12 @@ rest of the quality). RVAs are 5.1.0.
   global-metadata): `TRS(P⁻¹·hand − P⁻¹·character, (P⁻¹·hand rot)(P⁻¹·character rot)⁻¹, 1)` with P the
   character's parent. The penlight objects under the hands, with their own offsets, play no part: using them
   pointed every stick sideways and hid them behind the heads. The colour is a hash of the seat index (its place
-  among its area's seats of its base) + 0xc8a into the area's colour list (the clip's, or the venue's default;
-  weights ignored, at most 20) × the emission texture × 2.
+  among its area's seats of its base) + the hand's salt into the area's colour list (the clip's, or the venue's
+  default; weights ignored, at most 20) × the emission texture × 2. The salt is the only difference between the two
+  programs: `AudiencePenlightLeft` 0xc8a (3210), `AudiencePenlightRight` 0x4d2 (1234), and
+  `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
+  seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
+  hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
 - **Colour changes** are seat by seat. `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348) hands the current
   clip's colours (per area in area mode, the clip's own for areas it doesn't list) and `clamp01(clip time /
   (transitionFrameNoiseScale / 60))` to `UpdatePenlightColorWithTransition` (0x501EAB4); a new list makes the
@@ -1224,6 +1228,27 @@ rest of the quality). RVAs are 5.1.0.
   reference) and sets `_TransitionRate` to rate³. The shader shows the new list once `_TransitionRate` passes a
   hash of the seat index. The managers last as long as the venue, so a segment starts from the colours the last
   one left (`AudienceTimeline.penlightAt`). The Overture's cues (26–60 frames each) are where it shows.
+- **Whose colours** (#46, 2026-12-15): every list is one colour per member. A venue's default holds the club as
+  it was when the venue was made, and a song's clips pick its singers' colours from the same set (竜胆祭's
+  ダンスバトル: Sayaka and Kosuzu; BGP's unit MCs: three each). The dump has two defaults, the same in every version
+  of every scene: the 104th's nine (the play-off arena, 30: blue, red, orange, green, magenta, white, light blue,
+  yellow, violet) and the 105th's eight (the halls 26, 33, 35, 37–39 and the beach 36). The hall 26 was first used
+  for 103期3月度 (2024-03-28), then AUTUMN LINKED CARNIVAL and 蓮華祭 (104th), so its 105th default was wrong
+  for all three. `export_live_audience.py --live` takes the club at the live's date from masterdata
+  `characters.tsv` (members, column 13, whose window, columns 11–12, holds it) and, when the venue's default is
+  another roster's, writes `audience.json` `penlights`, the list every area uses where no clip plays (`Audience`'s
+  last argument): the default made for that roster (30's for the 104th), else, for the 103rd (Kozue, Tsuzuri,
+  Megumi, Kaho, Sayaka, Rurino; no list in the dump), the black entry and those members' colours from BGP's full
+  eleven (`3d_timeline_0031016391`'s first clip, the only list with the 102nd in it). It also drops a stand-in's
+  penlight clips there (they come from 105th lives: AUTUMN 第2部's three MCs). The archive agrees: 103期3月度's
+  crowd shows yellow, light blue, magenta, teal, salmon and white; AUTUMN 第1部's (1350 s) and 蓮華祭's Overture
+  (640 s) the 104th's saturated set with green and violet. The per-section colours of those lives (each MC's and
+  song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
+  timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
+  timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
+  timelines); the MRS recording has no crowd RPCs (motion, lips, expressions, cameras, items, audio only); and only
+  the two MC programs survive for other hall stages, in 105th versions. So the roster default plays throughout
+  (approved by the user, 2026-12-15; `docs/data-not-from-the-dump.md`).
 - **Timeline tracks** (`export_live_audience.py --live <dir>` → `<live>/audience.json` + `audience/<tl>.json`;
   stand-ins as for the lighting): `AudienceBodyColorTrack` sets the bodies' colour (0.149 in songs),
   `AudiencePenlightTrack` the colour lists (one, or per area), `AudienceAnimationTrack` the triggers.

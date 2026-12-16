@@ -13,7 +13,8 @@
  *   character and its rotation, no scale; the penlight objects under the hands play no part), the colour a hash of the seat index into the
  *   area's colour list (Custom/IndirectUnlit/AudiencePenlightLeft/Right, converted from its Metal program), ×
  *   the emission texture × _EmissionStrength. The list is the colours in order (initializePenlightColorIfNeeded
- *   ignores the weights).
+ *   ignores the weights): the clip's, else the venue's default, or the live's own (audience.json penlights) where the
+ *   venue's is for another roster (the hall's is the 105th's, 103期3月度 the 102nd and 103rd's).
  * - The body is Custom/IndirectUnlit/AudienceBody: texture × _BaseColor, which AudienceBodyColorTrack sets. The
  *   texture is the body material's atlas, or a base's meshes' own where they were made for another (bases[].ownTexture).
  * - AudienceAnimationTrack clips name triggers with weights and speeds: on each new clip the bases fire in a shuffled
@@ -105,6 +106,10 @@ export interface AudienceJson {
   stage: string | null;
   timelines: Record<string, string | null>;
   standIns?: Record<string, string>;
+  /** every area's list where no clip plays, when the venue's default is another roster's (live_penlights) */
+  penlights?: number[][];
+  /** where `penlights` came from (the exporter's note; not read) */
+  penlightsFrom?: string;
 }
 
 const MAX_COLORS = 96; // penlight colours over every area's list (uniform array; identical lists are shared)
@@ -165,11 +170,15 @@ void main() {
 
 // Custom/IndirectUnlit/AudiencePenlight{Left,Right}'s fragment program: the seat index hashed (0xa3c59ac3, three
 // rounds of × 0x9e3779b9 and a 16-bit xor-shift) against _TransitionRate chooses between the current and the next
-// list, a second hash of index + 0xc8a picks the colour in it (here two lists per area, packed into one array)
+// list, a second hash of index + the hand's salt picks the colour in it: Left 0xc8a, Right 0x4d2, the only difference
+// between the two programs (RenderPenlightMeshIndirect, 0x501D784, draws the right-hand mesh with the Right material),
+// so a seat's two sticks pick independently. r × length goes through half precision before the uint conversion, as
+// the program does. Here two lists per area, packed into one array.
 const PENLIGHT_FRAG = /* glsl */ `
 precision highp int;
 uniform sampler2D _EmissionTexture;
 uniform float _EmissionStrength;
+uniform uint uSalt;
 uniform vec4 uColors[${MAX_COLORS}];
 uniform int uOffset[${MAX_AREAS}];
 uniform int uLength[${MAX_AREAS}];
@@ -186,12 +195,19 @@ float hash01(uint x) {
   h = ((h >> 16u) ^ h) * 0x9e3779b9u;
   return fract(float(h) * 2.32830644e-10);
 }
+// float -> half, round to nearest even, as Metal's half() (packHalf2x16's rounding is left to the driver): the 13
+// low mantissa bits go. Exact for x >= 6.1e-5 (half's normal range); below it the index is 0 either way
+float toHalf(float x) {
+  uint b = floatBitsToUint(x);
+  b += 0xfffu + ((b >> 13u) & 1u);
+  return uintBitsToFloat(b & ~0x1fffu);
+}
 void main() {
   int a = clamp(vArea, 0, ${MAX_AREAS - 1});
   bool next = hash01(vSeat) < _TransitionRate;
   int n = next ? uNextLength[a] : uLength[a];
   if (n <= 0) discard;
-  int i = min(int(hash01(vSeat + 3210u) * float(n)), n - 1);
+  int i = min(int(toHalf(hash01(vSeat + uSalt) * float(n))), n - 1);
   vec4 c = uColors[(next ? uNextOffset[a] : uOffset[a]) + i];
   outColor = c * texture(_EmissionTexture, vUv) * _EmissionStrength;
 }`;
@@ -305,6 +321,8 @@ export class Audience {
     private readonly data: AudienceStageJson,
     private readonly textureBase: string,
     private readonly onLoad: () => void,
+    /** the live's own default list (audience.json penlights), in place of the venue's */
+    penlights?: number[][],
   ) {
     this.group.name = "audience";
     this.rig.visible = false; // posed for the bake only
@@ -335,7 +353,7 @@ export class Audience {
         uCutoff: { value: data.card.floats._Cutoff ?? 0.5 },
       },
     });
-    this.areaColors = data.areas.map((a) => a.penlightColors.map((c) => c.slice(0, 4)));
+    this.areaColors = data.areas.map((a) => (penlights ?? a.penlightColors).map((c) => c.slice(0, 4)));
     const penGeo = data.penlightMeshes.map(penlightGeometry);
     const areaIndex = new Map(data.areas.map((a, i) => [a.area, i]));
     let seatNo = 0;
@@ -393,7 +411,7 @@ export class Audience {
         const hand = findNamed(base.root, name);
         const src = penGeo[b[side] ?? -1];
         if (!hand || !src) continue;
-        const mat = this.penlightMaterial(data[side], tex(data[side], "_EmissionTexture"));
+        const mat = this.penlightMaterial(data[side], tex(data[side], "_EmissionTexture"), side === "penlightR" ? 0x4d2 : 0xc8a);
         const geo = src.clone();
         geo.setAttribute("aSeat", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.index)), 1));
         geo.setAttribute("aArea", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.area)), 1));
@@ -436,7 +454,8 @@ export class Audience {
     return own;
   }
 
-  private penlightMaterial(m: AudienceMaterialJson, emission: THREE.Texture | null): THREE.ShaderMaterial {
+  /** salt: the hand's colour-pick salt (AudiencePenlightLeft 0xc8a, AudiencePenlightRight 0x4d2) */
+  private penlightMaterial(m: AudienceMaterialJson, emission: THREE.Texture | null, salt: number): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       name: "audience-penlight",
       vertexShader: PENLIGHT_VERT,
@@ -446,6 +465,7 @@ export class Audience {
         uRelative: { value: new THREE.Matrix4() },
         _EmissionTexture: { value: emission },
         _EmissionStrength: { value: m.floats._EmissionStrength ?? 1 },
+        uSalt: { value: salt },
         uColors: { value: Array.from({ length: MAX_COLORS }, () => new THREE.Vector4()) },
         uOffset: { value: new Array(MAX_AREAS).fill(0) },
         uLength: { value: new Array(MAX_AREAS).fill(0) },

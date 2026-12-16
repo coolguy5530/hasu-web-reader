@@ -132,7 +132,9 @@ live/
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
     audience.json + audience/<timeline>.json (the timelines' crowd tracks: body colour, penlight colours,
       animation triggers; export_live_audience.py --live): the lives with timeline bundles (fes-20241028-2,
-      fes-20250629, fes-20251031, fes-20251228, fes-20260330)
+      fes-20250629, fes-20251031, fes-20251228, fes-20260330); audience.json alone (its `penlights`, the live's
+      own default penlight list) for the 103rd and 104th lives in the hall (fes-20240328, fes-20241028, fes-20250330;
+      fes-20241028-2 has both)
     With×MEETS only: props.json (room props, screen pictures)
     subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named by index.json subs):
       the With×MEETS, and fes-20260330 (Bloom Garden Party, since 2026-12-15)
