@@ -1268,6 +1268,7 @@ def compile_script(
         # 9. Dialogue / Narration Turns
         if cmd in ("メッセージ表示", "ボイス無しメッセージ表示", "ノベルテキスト追加"):
             turn_elapsed_sec = 0.0
+            view_sec = 0.0
             if cmd == "メッセージ表示" and len(args) >= 3:
                 speaker_jp = args[0]
                 voice_ref = args[1]
@@ -1276,10 +1277,20 @@ def compile_script(
                 raw_text = m_dlg.group(3) if m_dlg else " ".join(args[2:])
                 turn_type = "dialogue"
             elif cmd == "ボイス無しメッセージ表示" and len(args) >= 2:
-                speaker_jp = args[0]
+                # MessageOnlyCommand: <speaker> <text> <viewSec>, single-space separated (an empty speaker leaves two
+                # spaces: 10300401). viewSec is ViewTime (GetRValue 0; 5.1.0 RVA 0x413BCEC, DoGetPlayTime), and unlike a
+                # voiced message it holds the timeline that long (IsWaitPlayEnd true, RVA 0x413BCD4). Every one of the 71
+                # (55 live) has one; until 2026-12-16 it was shown as text ("～♪ 5") and nothing waited.
+                m_raw = re.match(r"^\[ボイス無しメッセージ表示 (.*?)\s*\](?:\s*#.*|[^\[\]#]*(?:#.*)?)$", line, re.S)
+                raw_args = m_raw.group(1) if m_raw else arg_str
+                speaker_jp, _, rest = raw_args.partition(" ")
+                body, _, last = rest.rpartition(" ")
+                if body and re.match(r"^\d+(?:\.\d+)?$", last):
+                    raw_text, view_sec = body, float(last)
+                else:
+                    raw_text = rest
+                speaker_jp = speaker_jp or "NARRATION"
                 voice_ref = "なし"
-                m_dlg = re.match(r"^(\S+)\s+(.+)$", arg_str)
-                raw_text = m_dlg.group(2) if m_dlg else " ".join(args[1:])
                 turn_type = "unvoiced_dialogue"
             else:
                 speaker_jp = "NARRATION"
@@ -1358,6 +1369,8 @@ def compile_script(
             for ev in opening:
                 add_line_start_event(turn_obj, ev)
             refresh_opening(turn_obj)
+            if view_sec > 0:
+                advance_time(view_sec)
             continue
 
         # no handler took it: reported after the build (a dropped _アウト leaves the black on, 103-ep17-part8 until 2026-12-16)

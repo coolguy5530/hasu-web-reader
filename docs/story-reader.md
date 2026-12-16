@@ -257,7 +257,13 @@ Commands `scripts/build_scenarios.py` handles:
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
   `SE停止 <id> <fadeOutSec>`
 - **Timing**: `待機 秒数指定 <sec>`
-- **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示`, `ノベルテキスト追加`
+- **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示 <speaker> <text> [viewSec]`,
+  `ノベルテキスト追加`. An unvoiced message (`MessageOnlyCommand`) holds the timeline for its `viewSec` (ViewTime =
+  `GetRValue(0)`, 5.1.0 RVA 0x413BCEC; `IsWaitPlayEnd` true, RVA 0x413BCD4), unlike a voiced one: the build waits that
+  long after it, so the line's `durationSec` (which auto mode waits out) and the commands after it follow the game. The
+  arguments are single-space separated (an empty speaker leaves two spaces, 10300401). All 71 (55 live) have a
+  `viewSec`; until 2026-12-16 it was shown as text (`～♪ 5`) and nothing waited, so the montage shots after it ran at once
+  (103 Episode 15 Part 6 lines 10–13).
 
 The game's story is one timeline. Voiced messages don't block (`MessageCommand.IsWaitPlayEnd`,
 RVA 0x413A9C0, returns false); only `待機` (`WaitCommand`) and fades with `完了待ち`
