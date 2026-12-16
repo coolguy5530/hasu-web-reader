@@ -108,7 +108,9 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   on 2026-12-15: the stage stays paused behind it until a click), waits for the new line's stage (where the reader starts the line's voice and motions; opened at line 1, a part
   first plays its opening, which line 1 captures wait out and later lines skip with Next, the Next button carrying
   `data-opening` while it plays) plus `--delay`, hides the HTML over
-  the canvas (controls, subtitles; not the fade layer) and captures the canvas. The video frame is the line's video
+  the canvas (controls, subtitles; not the fade layer) and captures the canvas. A frame that fails or comes out
+  nearly empty (under 0.025 bytes per pixel: the stage still loading on a cold load, 2026-12-16) is captured once
+  more; one still nearly empty is a warning (a black fade, or a stage that never loaded). The video frame is the line's video
   time plus the same delay. The game's text box stays in the video's frames.
 - The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.
 
