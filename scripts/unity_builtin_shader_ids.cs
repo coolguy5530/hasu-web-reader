@@ -1,8 +1,9 @@
 using UnityEditor;
 using UnityEngine;
 
-// Which built-in shader is unity_builtin_extra:<fileID>? Prints the local file id of candidate built-in shaders, and each
-// one's pass culling state (from its ShaderData). Run: -batchmode -executeMethod BuiltinShaderIds.Run -quit
+// Which built-in shader is unity_builtin_extra:<fileID>? Prints the local file id and GUID of candidate built-in shaders
+// (unity_builtin_extra is GUID 0000000000000000f000000000000000; 2026-12-16: 10752 = Unlit/Texture). Copy into a project's
+// Assets/Editor (e.g. .inspect-tmp/unity-bundles/BundleProbe) and run: -batchmode -executeMethod BuiltinShaderIds.Run -quit
 public static class BuiltinShaderIds
 {
     public static void Run()

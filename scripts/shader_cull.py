@@ -1,5 +1,6 @@
 """Print the culling each game shader's passes use (m_State.culling): the material property it reads (`_Cull`,
-`_CullMode`) or a constant (0 off, 1 front, 2 back). Source of PROP_SHADER_CULL in src/engine/gamePropMaterial.ts.
+`_CullMode`) or a constant (0 off, 1 front, 2 back). Source of PROP_SHADER_CULL in src/engine/gamePropMaterial.ts (the
+built-in Unlit/Texture, which no bundle carries, is BUILTIN_UNLIT_TEXTURE there: keep it when refreshing the table).
 
     uv run --with UnityPy python -I scripts/shader_cull.py [name prefix ...]
 
