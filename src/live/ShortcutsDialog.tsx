@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { Keycap } from "../components/Keycap";
 
 /** One shortcut: what it does and its keys (each alternative a combination, e.g. [["Shift", "←"], ["Shift", "→"]]). */
 export interface Shortcut {
@@ -19,12 +20,6 @@ export interface MouseHint {
   view: string;
   gestures: string;
 }
-
-const Key = ({ k }: { k: string }) => (
-  <kbd className="inline-block min-w-[1.6rem] rounded-md border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-center font-mono text-[11px] leading-4 text-slate-100 shadow-[0_1px_0_#475569]">
-    {k}
-  </kbd>
-);
 
 /**
  * The choreo viewer's keyboard shortcuts (? or the keyboard button), laid out like YouTube's: a card of
@@ -93,7 +88,7 @@ export function ShortcutsDialog({ groups, mouse, onClose }: {
                         {combo.map((k, j) => (
                           <Fragment key={k}>
                             {j > 0 && <span>+</span>}
-                            <Key k={k} />
+                            <Keycap k={k} />
                           </Fragment>
                         ))}
                       </Fragment>
