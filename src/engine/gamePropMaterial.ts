@@ -6,8 +6,8 @@ import { unityCullSide } from "./gameToonMaterial";
  * scripts/shader_cull.py, 5.1.0 iOS bundles, 2026-12-15): the material property it reads, or a constant (0 off,
  * 1 front, 2 back). A material keeps properties of shaders it no longer uses, so `_Cull` counts only where the
  * shader reads it: RS_LightBake_Add_Both is Cull Off with `_Cull` 2 stored. Drawn from both sides, the lesson room's
- * back-culled walls (`_Cull` 2) hid the cast from 105-ep4-part3 line 1's camera outside them. Shaders not listed
- * (built-ins exported as `unity_builtin_extra:<id>`) stay double-sided.
+ * back-culled walls (`_Cull` 2) hid the cast from 105-ep4-part3 line 1's camera outside them. Shaders not listed stay
+ * double-sided.
  */
 const PROP_SHADER_CULL: Record<string, string | number> = {
   "Universal Render Pipeline/Lit": "_Cull",
@@ -38,6 +38,10 @@ const PROP_SHADER_CULL: Record<string, string | number> = {
   "Unlit/Color": 2,
   "Unlit/Transparent": 2,
   "Unlit/Transparent Cutout": 2,
+  // a built-in shader the props reference by id, not carried in their bundles: Unlit/Texture (fileID 10752, asked of
+  // Unity 2022.3.62f2's editor, 2026-12-16), which culls back faces like the built-in Unlit copies above. 530 materials
+  // in 199 props, rooms' walls among them (Ginko's and Hime's rooms showed only a wall until 2026-12-16)
+  "unity_builtin_extra:10752": 2,
 };
 
 function propSide(shader: string, floats: Record<string, number>): THREE.Side {

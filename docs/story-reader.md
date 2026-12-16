@@ -465,8 +465,9 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   materials keep properties of shaders they no longer use, so `_Cull` counts only where the shader reads it: URP
   Lit/Unlit/Particles, `Ip0013/BG/unlit_lightmap_uv2_cull`, `RS_Ocean` (`_Cull`), MELPOT's toon (`_CullMode`). The
   rest are constant: e.g. `RS_LightBake_Add_Both` is Cull Off with `_Cull` 2 stored, `RS_LightBake_Add` and the
-  built-in Unlit copies cull back faces. Shaders the props' bundles don't carry (`unity_builtin_extra:10752`, 399
-  materials) stay double-sided. Drawn from both sides, a set's walls hide the cast from a camera outside them: 105
+  built-in Unlit copies cull back faces. The one built-in the props reference by id, `unity_builtin_extra:10752`,
+  is `Unlit/Texture` (asked of Unity 2022.3.62f2's editor, 2026-12-16; 530 materials in 199 props) and culls back faces;
+  until then it was drawn double-sided and room walls hid the cast (Ginko's and Hime's rooms, 104 Episodes 1, 6, 7). Drawn from both sides, a set's walls hide the cast from a camera outside them: 105
   Episode 4 Part 3 line 1 looks into `ppadv131_lessonroom` from 6 m out and showed only its wall.
 - **Hand props** are parented to a bone of the character, by key:
   - `[キャラ小物直接表示 <char> <HumanBodyBones> <prop> <key> pos rot scale]`
