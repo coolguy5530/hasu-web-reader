@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Clock, Film, Filter, Lock, Play, X } from "lucide-react";
+import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Clock, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
@@ -34,6 +34,7 @@ type Casting = 0 | 1 | 2; // FilterCharacterCasting: None, Casting, NotCasting
 type LiveType = 0 | 1 | 2; // FilterLiveType: None, FesLive, WithMeets
 type AfterExist = 0 | 1 | 2; // FilterAfterExist: None, AfterExist, AfterNothing
 type Have = 0 | 1 | 2; // the data filters, laid out like FilterAfterExist: any, has it, lacks it
+type DataNote = "unlit" | "partlyLit" | "motionGaps" | "noAvatars";
 
 export interface LiveIndexEntry {
   archiveId: string | null;
@@ -52,7 +53,8 @@ export interface LiveIndexEntry {
   video?: boolean;
   stage?: number;
   venue?: string;
-  viewer?: { id: string; songs: number; members: number };
+  /** notes: what the viewer's copy is missing from the game data (build_live_index.py `data_notes`) */
+  viewer?: { id: string; songs: number; members: number; notes?: DataNote[] };
   /** One Fes×LIVE held as several lives that evening (枠, 第N部): every slot's archiveId, in start order */
   slots?: string[];
 }
@@ -129,6 +131,8 @@ const STRINGS = {
     tipVideo: "映像のみ（モーション記録なし）",
     tipNone: "視聴不可（モーション記録・映像なし）",
     tipUnknown: "3Dビューア未対応（モーション記録なし・映像の有無は不明）",
+    // noAvatars: tipViewer already says so
+    noteTip: { unlit: "ライブの照明データなし", partlyLit: "一部の照明は別ステージのもの", motionGaps: "モーション記録の一部が欠落", noAvatars: "" },
     dialog: "アーカイブ",
     switchLang: "EN",
     switchLangTip: "Switch to English",
@@ -183,6 +187,12 @@ const STRINGS = {
     tipVideo: "Video only: the stream video survives, but no motion recording",
     tipNone: "Not available: no motion recording or video",
     tipUnknown: "Not in the viewer (no motion recording; whether the video survives isn't known)",
+    noteTip: {
+      unlit: "No song lighting in the game data",
+      partlyLit: "Some lighting comes from another stage",
+      motionGaps: "Parts of the motion recording are missing",
+      noAvatars: "",
+    },
     dialog: "Live archive",
     switchLang: "日本語",
     switchLangTip: "日本語に切り替え",
@@ -396,7 +406,7 @@ const STATUS_BADGE: Record<LiveStatus, { className: string; Icon: typeof Play }>
   unknown: { className: "bg-black/70 text-slate-300 ring-1 ring-inset ring-slate-500/70", Icon: CircleHelp },
 };
 
-function StatusBadge({ status, t }: { status: LiveStatus; t: Strings }) {
+function StatusBadge({ status, notes, t }: { status: LiveStatus; notes?: DataNote[]; t: Strings }) {
   const { className, Icon } = STATUS_BADGE[status];
   return (
     <span
@@ -404,6 +414,7 @@ function StatusBadge({ status, t }: { status: LiveStatus; t: Strings }) {
     >
       <Icon className="h-2.5 w-2.5" />
       {t.badge[status]}
+      {status === "viewer" && !!notes?.length && <TriangleAlert className="h-2.5 w-2.5" />}
     </span>
   );
 }
@@ -411,7 +422,9 @@ function StatusBadge({ status, t }: { status: LiveStatus; t: Strings }) {
 function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string {
   switch (status) {
     case "viewer":
-      return t.tipViewer(live.viewer!.songs, live.viewer!.members);
+      return [t.tipViewer(live.viewer!.songs, live.viewer!.members), ...(live.viewer!.notes ?? []).map((n) => t.noteTip[n])]
+        .filter(Boolean)
+        .join("\n");
     case "motion":
       return t.tipMotion(live.recording === "alst" ? "ALST" : "MRS", live.video);
     case "video":
@@ -462,7 +475,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
             {t.nowViewing}
           </span>
         )}
-        <StatusBadge status={status} t={t} />
+        <StatusBadge status={status} notes={live.viewer?.notes} t={t} />
       </div>
       <MarqueeText
         text={live.name}

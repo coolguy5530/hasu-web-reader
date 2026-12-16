@@ -1223,7 +1223,11 @@
    "viewer": {
     "id": "fes-20231030",
     "songs": 5,
-    "members": 6
+    "members": 6,
+    "notes": [
+     "unlit",
+     "motionGaps"
+    ]
    },
    "slots": [
     "025816e3-0c7b-4fa3-b552-423a770730a7",
@@ -1252,7 +1256,11 @@
    "viewer": {
     "id": "fes-20231030-2",
     "songs": 3,
-    "members": 6
+    "members": 6,
+    "notes": [
+     "unlit",
+     "motionGaps"
+    ]
    },
    "slots": [
     "025816e3-0c7b-4fa3-b552-423a770730a7",
@@ -1440,7 +1448,10 @@
    "viewer": {
     "id": "fes-20231129",
     "songs": 5,
-    "members": 6
+    "members": 6,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -1596,7 +1607,10 @@
    "viewer": {
     "id": "fes-20231228",
     "songs": 4,
-    "members": 6
+    "members": 6,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -1782,7 +1796,10 @@
    "viewer": {
     "id": "fes-20240131",
     "songs": 6,
-    "members": 6
+    "members": 6,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -1964,7 +1981,10 @@
    "viewer": {
     "id": "fes-20240229",
     "songs": 5,
-    "members": 6
+    "members": 6,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -2133,7 +2153,10 @@
    "viewer": {
     "id": "fes-20240328",
     "songs": 4,
-    "members": 6
+    "members": 6,
+    "notes": [
+     "partlyLit"
+    ]
    }
   },
   {
@@ -2358,7 +2381,10 @@
    "viewer": {
     "id": "fes-20240429",
     "songs": 6,
-    "members": 9
+    "members": 9,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -2955,7 +2981,10 @@
    "viewer": {
     "id": "fes-20240731",
     "songs": 8,
-    "members": 9
+    "members": 9,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -3539,7 +3568,10 @@
    "viewer": {
     "id": "fes-20241028",
     "songs": 5,
-    "members": 9
+    "members": 9,
+    "notes": [
+     "unlit"
+    ]
    },
    "slots": [
     "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
@@ -3571,7 +3603,10 @@
    "viewer": {
     "id": "fes-20241028-2",
     "songs": 1,
-    "members": 9
+    "members": 9,
+    "notes": [
+     "partlyLit"
+    ]
    },
    "slots": [
     "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
@@ -4220,7 +4255,10 @@
    "viewer": {
     "id": "fes-20250126",
     "songs": 2,
-    "members": 11
+    "members": 11,
+    "notes": [
+     "unlit"
+    ]
    },
    "slots": [
     "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
@@ -4252,7 +4290,10 @@
    "viewer": {
     "id": "fes-20250126-2",
     "songs": 5,
-    "members": 9
+    "members": 9,
+    "notes": [
+     "unlit"
+    ]
    },
    "slots": [
     "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
@@ -4717,7 +4758,10 @@
    "viewer": {
     "id": "fes-20250330",
     "songs": 7,
-    "members": 9
+    "members": 9,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -4942,7 +4986,10 @@
    "viewer": {
     "id": "fes-20250430",
     "songs": 6,
-    "members": 8
+    "members": 8,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -5292,7 +5339,10 @@
    "viewer": {
     "id": "wm-20250616",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -5425,7 +5475,10 @@
    "viewer": {
     "id": "fes-20250629",
     "songs": 6,
-    "members": 8
+    "members": 8,
+    "notes": [
+     "partlyLit"
+    ]
    }
   },
   {
@@ -5526,7 +5579,10 @@
    "viewer": {
     "id": "wm-20250712",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -5742,7 +5798,10 @@
    "viewer": {
     "id": "wm-20250804",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -5784,7 +5843,10 @@
    "viewer": {
     "id": "wm-20250809",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -5812,7 +5874,10 @@
    "viewer": {
     "id": "wm-20250811",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -5967,7 +6032,10 @@
    "viewer": {
     "id": "fes-20250829",
     "songs": 6,
-    "members": 8
+    "members": 8,
+    "notes": [
+     "unlit"
+    ]
    }
   },
   {
@@ -6331,7 +6399,10 @@
    "viewer": {
     "id": "wm-20251009",
     "songs": 0,
-    "members": 2
+    "members": 2,
+    "notes": [
+     "motionGaps"
+    ]
    }
   },
   {
@@ -6391,7 +6462,10 @@
    "viewer": {
     "id": "wm-20251016",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -6603,7 +6677,10 @@
    "viewer": {
     "id": "wm-20251113",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -6769,7 +6846,10 @@
    "viewer": {
     "id": "wm-20251211",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -6925,7 +7005,10 @@
    "viewer": {
     "id": "wm-20251229",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -7120,7 +7203,10 @@
    "viewer": {
     "id": "wm-20260122",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -7144,7 +7230,10 @@
    "viewer": {
     "id": "wm-20260124",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -7274,7 +7363,10 @@
    "viewer": {
     "id": "wm-20260209",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {
@@ -7319,7 +7411,10 @@
    "viewer": {
     "id": "wm-20260214",
     "songs": 0,
-    "members": 1
+    "members": 1,
+    "notes": [
+     "motionGaps"
+    ]
    }
   },
   {
@@ -7340,7 +7435,10 @@
    "viewer": {
     "id": "wm-20260216",
     "songs": 0,
-    "members": 0
+    "members": 0,
+    "notes": [
+     "noAvatars"
+    ]
    }
   },
   {

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
   ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
-  RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, Users, Video, Volume2, VolumeX, X,
+  RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, TriangleAlert, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
@@ -232,6 +232,16 @@ function save(key: string, value: string | null) {
 
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
+/** The lines of the note on what this live is missing from the game data that were dismissed (per live, JSON). */
+const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liveId}`;
+/** The note's lines, as build_live_index.py names them in live_index.json (`viewer.notes`). */
+const DATA_NOTES = {
+  unlit: "Song lighting isn't in the game data.",
+  partlyLit: "Some lighting comes from another stage.",
+  noAvatars: "Nobody was in 3D in this stream.",
+  motionGaps: "Parts of the motion recording are missing.",
+};
+type DataNote = keyof typeof DATA_NOTES;
 const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
@@ -285,6 +295,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [loadingVenue, setLoadingVenue] = useState(false);
   /** The live has no show lighting data (LiveStage.lightingMissing): a note under the 3D stage switch. */
   const [unlit, setUnlit] = useState(false);
+  /** Some segments play stand-in or fallback lighting (LiveStage.lightingPartial). */
+  const [partlyLit, setPartlyLit] = useState(false);
+  /** The venue and its lighting have loaded, failed or are off (LiveStage.stageReady): the lighting notes are known. */
+  const [stageSettled, setStageSettled] = useState(false);
   const [onStage, setOnStage] = useState<Set<number>>(new Set());
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
@@ -365,6 +379,25 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // all there is to see, over black between them; its room (livelocation 3 in the archive record) was
   // loaded by the game but never on air, so it isn't downloaded or drawn
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
+  /** What this live is missing from the game data, said once when it opens (CLAUDE.md: leave it out and say so). */
+  const [dataNotesDismissed, setDataNotesDismissed] = useState<DataNote[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(dataNotesKey(liveId)) ?? "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  // the lines not dismissed yet: one learnt later (the lighting, once the 3D stage is turned on) still shows
+  const dataNotes = useMemo(() => {
+    if (!index) return [];
+    const notes: DataNote[] = [];
+    if (unlit) notes.push("unlit");
+    if (partlyLit) notes.push("partlyLit");
+    if (index.members.length === 0) notes.push("noAvatars");
+    else if (index.gaps?.length) notes.push("motionGaps");
+    return notes.filter((n) => !dataNotesDismissed.includes(n));
+  }, [index, unlit, partlyLit, dataNotesDismissed]);
   /** The 3D stage switched on or off for this visit (T); null: it follows the quality. */
   const [stageChoice, setStageChoice] = useState<boolean | null>(null);
   // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a Fes×LIVE on
@@ -623,6 +656,33 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   };
   // the controls stay up while the gear panel is open
   const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen;
+  // once the gate is gone and the lighting is known (so the note doesn't grow a line later)
+  const dataNotesOpen = dataNotes.length > 0 && stageSettled && gatePhase === "done";
+  // a phone shows it under the picture (over it, it covers the play and skip buttons); elsewhere over the picture, away
+  // with the chrome
+  const notesUnder = phone && !fs;
+  const showDataNotes = dataNotesOpen && !notesUnder && !cleanView && !chromeHidden;
+  const dataNotesBody = (
+    <>
+      <TriangleAlert size={13} className="mt-[3px] shrink-0 text-amber-300" />
+      <div className="py-0.5">
+        {dataNotes.map((n) => (
+          <p key={n}>{DATA_NOTES[n]}</p>
+        ))}
+      </div>
+      <button
+        onClick={() => {
+          const dismissed = [...dataNotesDismissed, ...dataNotes];
+          setDataNotesDismissed(dismissed);
+          save(dataNotesKey(liveId), JSON.stringify(dismissed));
+        }}
+        className="ml-auto p-1.5 text-slate-500 hover:text-slate-200"
+        aria-label="Dismiss"
+      >
+        <X size={13} />
+      </button>
+    </>
+  );
   // the gear panel closes on a tap or click anywhere outside it (a tap on the stage closes it through
   // tapRef, without also toggling the controls) and on Escape
   useEffect(() => {
@@ -1025,6 +1085,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           );
           setLoadingVenue(stage.stageLoading);
           setUnlit(stage.lightingMissing);
+          setPartlyLit(stage.lightingPartial);
+          setStageSettled(stage.stageReady);
           const g = gateRef.current;
           if (g.open) {
             g.startedAt ||= now;
@@ -2023,7 +2085,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onClose={() => setShowDiag(false)}
             />
           )}
-          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake")) && (
+          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes) && (
             <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
@@ -2078,6 +2140,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   <button onClick={() => setAutoNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
                     <X size={13} />
                   </button>
+                </div>
+              )}
+              {showDataNotes && (
+                <div className="flex items-start gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  {dataNotesBody}
                 </div>
               )}
               {homeTip && fs === "fake" && (
@@ -2322,6 +2389,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
       <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
         {/* the sidebar under the picture (phones, portrait tablets): its first row, as the camera presets fill the picture's top */}
+        {dataNotesOpen && notesUnder && (
+          <div className="flex items-start gap-2 border-b border-slate-800 bg-slate-900 py-1.5 pl-3 pr-1 text-xs text-slate-200">{dataNotesBody}</div>
+        )}
         {showUpNext && upNextLink("flex wide:hidden border-b border-slate-800 bg-slate-900 hover:bg-slate-800")}
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="relative mb-1 flex items-center font-medium text-slate-300">
