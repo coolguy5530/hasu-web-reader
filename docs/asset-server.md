@@ -92,6 +92,7 @@ has to be added there and redeployed.
 story/
   voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
   backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
+  stills/<name>.webp                                          66 still pictures ([一枚絵口パク開始 <name>], scripts/export_stills.py)
   activity_record/series/<seriesId>.webp, parts/<scriptId>.webp
                                   catalog artwork (scripts/build_story_index.py)
 sound/effects/se_adv_<name>_NNNN.webm      SEs
@@ -324,7 +325,7 @@ scripts/update_store_manifest.sh
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
   "Asset versions" below).
 
-`update_store_manifest.sh` lists `story/voice`, `assets/charaicon`, `3d/motions`, `3d/ppadv` and
+`update_store_manifest.sh` lists `story/voice`, `story/stills`, `assets/charaicon`, `3d/motions`, `3d/ppadv` and
 `bgm` into `data_cache/asset_store_manifest.txt`, then also refreshes `src/assetVersions.ts`.
 `npm run build-scenarios` checks references against the manifest, not against your local cache, so
 **re-run it after every upload** or the build will report assets as missing.

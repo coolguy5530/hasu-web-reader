@@ -28,6 +28,7 @@ import { StoryLookAt } from "../engine/storyLookAt";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { StoryDof } from "../engine/storyDof";
 import { solveContactIk } from "../engine/castSwap/contactIk";
+import { StoryStill, storyEase } from "../engine/storyStill";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
 import { AudioMixer } from "../engine/AudioMixer";
@@ -231,10 +232,6 @@ function findItemParent(modelScene: THREE.Object3D, item: CharacterItemState): T
   return (reference as THREE.Object3D).getObjectByName(`${prefix}${suffix}`) ?? null;
 }
 
-/** The DOTween ease of the story's camera and background tweens (CameraMoveCommand / CameraRotateCommand /
- * BackgroundMoveCommand.TweenEase, 5.1.0 RVAs 0x413004C / 0x4130740 / 0x412D618): the command's easing 1 is Linear;
- * 0 is OutQuad, and anything else Ease.Unset, DOTween's default, OutQuad. */
-const storyEase = (t: number, easing?: number) => (easing === 1 ? t : 1 - (1 - t) * (1 - t));
 
 /** SetParent(bone, false) + localPosition / localEulerAngles / localScale, in glTF's mirrored
  * frame like the costume GLBs: position (-x, y, z), rotation (x, -y, -z, w). Quaternion.Euler
@@ -602,6 +599,12 @@ export function startTieredEpisodePreloader(
           await prewarmTextureAsync(bgUrl, true);
         });
       }
+      if (t.stateBefore.still?.url) {
+        const stillUrl = t.stateBefore.still.url;
+        enqueue(`still:${stillUrl}`, "backbone", async () => {
+          await prewarmTextureAsync(stillUrl, true);
+        });
+      }
       if (enable3D) {
         for (const c of Object.values(t.stateBefore.characters)) {
           const entry = charByCostume.get(c.costumeId);
@@ -618,6 +621,12 @@ export function startTieredEpisodePreloader(
         }
       }
       for (const ev of [...t.preEvents, ...t.intraEvents]) {
+        if (ev.still?.url) {
+          const stillUrl = String(ev.still.url);
+          enqueue(`still:${stillUrl}`, "backbone", async () => {
+            await prewarmTextureAsync(stillUrl, true);
+          });
+        }
         if (ev.background?.url) {
           const bgUrl = String(ev.background.url);
           enqueue(`bg:${bgUrl}`, "backbone", async () => {
@@ -908,6 +917,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
   const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
   const storyDofRef = useRef<StoryDof | null>(null);
+  const storyStillRef = useRef<StoryStill | null>(null);
   // [カメラズーム] field-of-view tween (CameraZoomCommand.DoZoom -> Camera.DOFieldOfView)
   const camFovRef = useRef({ from: STORY_CAMERA_FOV, to: STORY_CAMERA_FOV, start: 0, dur: 0, linear: false });
 
@@ -1002,6 +1012,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     scene.add(bgMesh);
     bgMeshRef.current = bgMesh;
     bgMatRef.current = bgMat;
+    // the still pictures ([一枚絵口パク開始]): UI over the 3D view
+    storyStillRef.current = new StoryStill((url) => loadTextureCached(texLoaderRef.current, url, true));
 
     const clock = new THREE.Clock();
     let frameId = 0;
@@ -1097,6 +1109,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // the story's depth of field, on the story camera only (a free orbit view isn't the shot it was set for)
         const dof = cameraModeRef.current === "adv" ? storyDofRef.current : null;
         if (!dof?.render(renderer, scene, camera, now)) renderer.render(scene, camera);
+        storyStillRef.current?.render(renderer, camera.aspect, now);
       }
     };
 
@@ -1213,6 +1226,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
       storyDofRef.current?.dispose();
       storyDofRef.current = null;
+      storyStillRef.current?.dispose();
+      storyStillRef.current = null;
       renderer.dispose();
       rendererRef.current = null;
     };
@@ -2046,6 +2061,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         applyFade(snap.fade, 0);
       }
 
+      storyStillRef.current?.set(snap.still ?? null, arrivedInOrder);
+      if (snap.still?.url) {
+        track(
+          assetBasename(snap.still.url, "still"),
+          prewarmTextureAsync(snap.still.url, true).then((tex) => rendererRef.current?.initTexture(tex))
+        );
+      }
       if (snap.background.url) {
         // uploaded here too, not by the first frame that draws it (prepareGpu)
         track(
@@ -2224,6 +2246,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               from: ev.from,
             });
           break;
+        case "still_show":
+          storyStillRef.current?.set(ev.still ?? null);
+          break;
+        case "still_hide":
+          storyStillRef.current?.set(null);
+          break;
+        case "still_move":
+        case "still_zoom":
+          if (Array.isArray(ev.position) || Array.isArray(ev.scale)) {
+            storyStillRef.current?.tween(
+              ev.type === "still_move" ? "position" : "scale",
+              ev.type === "still_move" ? ev.position : ev.scale,
+              Number(ev.duration || 0),
+              Number(ev.easing || 0),
+              stageNowSecRef.current
+            );
+          }
+          break;
         case "bg_show":
         case "bg_move":
         case "bg_rotate":
@@ -2354,6 +2394,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       setCameraTarget([0, 0, -10], [0, 0, 0], 0);
       for (const loaded of charactersRef.current.values()) loaded.rootGroup.visible = false;
       for (const prop of propsRef.current.values()) prop.group.visible = false;
+      storyStillRef.current?.set(null);
       renderOnceRef.current?.();
       if (openingSkipRef) openingSkipRef.current = () => endOpening(true);
       onOpeningChangeRef.current?.(true, false);

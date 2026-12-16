@@ -153,10 +153,6 @@ Other sessions have these. Check before starting something that overlaps.
   canvas (r170 always asks for alpha) shows as see-through specks. The live viewer's frame has no alpha now, like
   the game's B10G11R11 target (#30). The story reader (`StageCanvas`) draws the same toon and outline shaders on a
   default three.js canvas: check the story camera's target format in the game's code, then do the same.
-- **Still pictures with lip flaps (`一枚絵口パク開始/移動/ズーム/終了`)** (found 2026-12-15 with
-  `compare_story_youtube.py`): 124 starts in 63 scripts, none handled by `build_scenarios.py`. 104 Episode 2 Part 8
-  line 1 shows Sayaka and Kosuzu as a still (`104-2-1`) on the stage background; the reader shows the empty stage.
-  Needs the stills exported from the dump, the command's code read (`dump.cs`), and a layer for them.
 - **Lightbake story props** (found 2026-12-15): 4 raw-data props use the venues' `RS_LightBake_*` shaders (texture in
   `_Base_color`, lightmap in `_Default_LightMap`), which `gamePropMaterial.ts` doesn't read, so they draw white:
   `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that
