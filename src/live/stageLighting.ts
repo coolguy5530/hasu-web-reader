@@ -181,7 +181,7 @@ void main() {
   }
   core = env * (1.0 / (r * r + 1.0)) * mix(f0, vec3(grazing), fresnel) + lit;
 #endif
-  gl_FragColor = vec4(core, uBlend > 0.5 ? base.a * uBaseColor.a : 1.0);
+  gl_FragColor = vec4(core, uBlend > 1.5 ? base.a : uBlend > 0.5 ? base.a * uBaseColor.a : 1.0);
 }`;
 
 const CHANNELS = ["R", "G", "B", "A"] as const;
@@ -945,7 +945,9 @@ export async function createLightbakeMaterial(
       uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
       uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },
       uAlphaTest: { value: src.alphaTest }, // the export's alphaCutoff (export_live_stage.py picks the shader's threshold)
-      uBlend: { value: src.transparent ? 1 : 0 },
+      // RS_FlowerSeal_2603's alpha is the base map's alone (its forward program), and every BGP timeline
+      // sets its _BaseColor alpha to 0: through base.a × _BaseColor.a the seal disappeared
+      uBlend: { value: !src.transparent ? 0 : seal ? 2 : 1 },
     },
     transparent: src.transparent,
     side: src.side,
@@ -1094,6 +1096,11 @@ function bindProperty(m: THREE.Material, prop: string): Slot | null {
     if (prop === "_A_Lightmap") {
       const d = un.uALm.value as THREE.Texture;
       return { reset: () => (un.uALm.value = d), color: () => {}, float: () => {}, texture: (t) => (un.uALm.value = t ?? d) };
+    }
+    if (prop === "_Mask" && m.userData.unityShader?.includes("RS_FlowerSeal")) {
+      // the seal's metallic/smoothness mask (uMetalMap): BGP's songs swap it for spots of light
+      const d = un.uMetalMap.value as THREE.Texture;
+      return { reset: () => (un.uMetalMap.value = d), color: () => {}, float: () => {}, texture: (t) => (un.uMetalMap.value = t ?? d) };
     }
     return null;
   }

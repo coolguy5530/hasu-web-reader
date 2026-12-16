@@ -719,6 +719,11 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   (URP's `unity_LightData.z`, read by the forward program). **The scene has no other Light** (ChLight
   is its only `Light`, and no code creates one): the light pools on the floor are the fixtures'
   `BeamDecal` projector meshes drawn over it (see "Moving lights" below), not additional lights.
+  Stage 39's flower seal (`Sc_bg039_Props_Seal`, `RS_FlowerSeal_2603`: flower stickers over the stage floor,
+  transparent) takes its alpha from `_Base` alone, not `× _BaseColor.a` (its forward program, 5.1.0 iOS bundles),
+  and its metallic/smoothness from `_Mask` (uv1); every BGP timeline sets its `_BaseColor` alpha to 0 and the songs
+  swap `_Mask` (`Sc_bg039_Seal_Mask_01`–`14`, soft spots). Until 2026-12-15 the viewer multiplied by that alpha and
+  ignored the swaps, so the seal never showed: the archive's blue flowers on the floor (BGP 1478–1486 s) were missing.
   Every lightbake shader defaults an unassigned `_Default_LightMap` or `_A_Lightmap` to **white**
   (the hall's stage floor and flower seal have no `_A_Lightmap`; RS_LightMap_Unlit* and
   `_Add_Both_Simple` have no layers at all), so the viewer routes them by shader name.
