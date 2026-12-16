@@ -15,7 +15,10 @@ choreo viewer, `live.html`), the way the game showed them.
   for 103期3月度's missing ones (stage 38's, the warm house lights the video shows): the video picks between
   versions the dump has and never supplies a value; `docs/live-viewer.md`, "Show lighting". And the venue of a live
   whose archive details have none (`live_location_id` 0): the 2023 Fes×LIVEs (`mrs_export.py --stage`) and eight early
-  With×MEETS (`STAGE_BY_EYE` in `scripts/withmeets_batch.py`), matched against the archive video.)
+  With×MEETS (`STAGE_BY_EYE` in `scripts/withmeets_batch.py`), matched against the archive video. And the crowd
+  atlas of the play-off arena (30) and the beach (36): their mob meshes draw with their own fbx materials' atlases,
+  as the broadcast shows, not the one body material the final dump gives every venue (#45; `docs/live-viewer.md`,
+  "Which texture").)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double

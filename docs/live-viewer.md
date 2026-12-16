@@ -1192,7 +1192,10 @@ rest of the quality). RVAs are 5.1.0.
   mapped to `AK_Audience_Selection` (a 3×3 grid of nine outfits), and the beach's (36: `TM_audience_A`–`G`) to
   `TK_audience` (summer clothes). Their fbx materials point to those atlases. On `Hasu01_Audience` they came out as
   skin and faces on backs and torsos. The broadcasts show the meshes' own atlases: the play-off's close crowd at
-  1303–1319 s wears green jackets, which only `AK_Audience_Selection` has. So the bundles live then must have
+  1303–1319 s wears green jackets, which only `AK_Audience_Selection` has (the beach's brightened frames fit
+  `TK_audience`'s light summer clothes, but are too compressed to be sure). By the 5.1.0 code and the final data, a
+  final client replaying those two archives would draw them swapped (not seen: the client can't be run here). The
+  user approved drawing them as broadcast (2026-12-15; CLAUDE.md). So the bundles live then must have
   given those venues their own body materials, and the final dump doesn't have them. The exporter marks a base
   `ownTexture` where its LOD0 renderer's own material has another texture than the body material (only 30 and 36;
   the halls' own materials are `Hasu01_audience` or texture-less `Lit`; it prints a note when it does), and the
