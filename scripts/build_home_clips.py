@@ -5,7 +5,7 @@ The moments are picked by hand in scripts/home_clips/moments.json (`render_home_
 from the live's own files (its index.json and, for a With×MEETS quote, subs.json):
   - the song playing at the moment (the timeline it falls in, with its Japanese and English titles);
   - the members on stage then (each member's `visibility` track; none for a live without those tracks);
-  - the live's setlist (its song timelines' starts) and length, for the page's setlist ribbon;
+  - the live's setlist (its song timelines, each to the next timeline's start) and length, for the page's setlist ribbon;
   - the quote: the subtitle cues that start within the moment's `quote` range [start, end];
 and from public/data/live_index.json the archive's name and start time.
 
@@ -73,7 +73,13 @@ def main() -> None:
             if x["start"] <= m["t"] < end:
                 current = x
         is_song = lambda x: x.get("kind") == "song" and x.get("titleJa")  # noqa: E731
-        songs = [{"start": round(x["start"], 2), "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"]} for x in timelines if is_song(x)]
+        # each song to the next timeline's start (the talk that follows is a timeline of its own) or the live's end
+        songs = [
+            {"start": round(x["start"], 2), "end": round(timelines[i + 1]["start"] if i + 1 < len(timelines) else ix["duration"], 2),
+             "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"]}
+            for i, x in enumerate(timelines)
+            if is_song(x)
+        ]
         song = {"ja": current["titleJa"], "en": current.get("titleEn") or current["titleJa"]} if current and is_song(current) else None
         clip = {
             "id": m["id"],
