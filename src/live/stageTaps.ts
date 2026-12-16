@@ -11,11 +11,17 @@
  * drag that came back) is reported to onClick. Listens in the capture phase on the canvas's container, so it
  * runs before OrbitControls' own listeners on the canvas in every browser. A tap's events aren't
  * stopped (the page's "tap elsewhere to close" listeners, like the share menu's, still see them); the
- * controls are switched off for its pointerdown instead, which they ignore while disabled.
+ * controls are switched off for its pointerdown instead, which they ignore while disabled. Only the
+ * click the browser sends after a tap (or a mouse or pen click) is swallowed: onTap / onClick have
+ * already brought the player's controls up under the finger, and it landed on whichever was there (a
+ * tap in the middle that showed them also paused). Caught on the window by where and when it comes,
+ * so it doesn't matter whether the browser also sends touch events, or in which order.
  */
 const TAP_SLOP_PX = 10;
 /** Held longer than this without moving: a press, not a tap. */
 const TAP_MAX_MS = 500;
+/** A tap's click comes this soon after it lifts (no 300 ms delay with a device-width viewport). */
+const GHOST_CLICK_MS = 600;
 
 export class StageTaps {
   /** The touch that might still be a tap, with where it went down and where it is now. */
@@ -24,6 +30,8 @@ export class StageTaps {
   private handed = new Set<number>();
   /** Set while replaying a pointerdown for the controls, so it isn't filtered again. */
   private replaying = false;
+  /** The click that follows a tap or click on the stage, to swallow: where it lifted, and until when. */
+  private ghost: { x: number; y: number; until: number } | null = null;
   /** The mouse or pen press that might still be a click. */
   private press: { id: number; x0: number; y0: number; t0: number } | null = null;
 
@@ -42,6 +50,7 @@ export class StageTaps {
     container.addEventListener("pointermove", this.move, true);
     container.addEventListener("pointerup", this.up, true);
     container.addEventListener("pointercancel", this.up, true);
+    window.addEventListener("click", this.click, true);
   }
 
   dispose() {
@@ -49,6 +58,7 @@ export class StageTaps {
     this.container.removeEventListener("pointermove", this.move, true);
     this.container.removeEventListener("pointerup", this.up, true);
     this.container.removeEventListener("pointercancel", this.up, true);
+    window.removeEventListener("click", this.click, true);
   }
 
   private down = (e: PointerEvent) => {
@@ -91,13 +101,32 @@ export class StageTaps {
     const m = this.press;
     if (m && e.pointerId === m.id) {
       this.press = null;
-      if (e.type === "pointerup" && e.timeStamp - m.t0 <= TAP_MAX_MS) this.onClick();
+      if (e.type === "pointerup" && e.timeStamp - m.t0 <= TAP_MAX_MS) {
+        this.swallowClick(e);
+        this.onClick();
+      }
     }
     this.handed.delete(e.pointerId);
     const p = this.pending;
     if (!p || e.pointerId !== p.id) return;
     this.pending = null;
-    if (e.type === "pointerup" && e.timeStamp - p.t0 <= TAP_MAX_MS) this.onTap(e.clientX, e.clientY, e.timeStamp);
+    if (e.type === "pointerup" && e.timeStamp - p.t0 <= TAP_MAX_MS) {
+      this.swallowClick(e);
+      this.onTap(e.clientX, e.clientY, e.timeStamp);
+    }
+  };
+
+  private swallowClick(e: PointerEvent) {
+    this.ghost = { x: e.clientX, y: e.clientY, until: performance.now() + GHOST_CLICK_MS };
+  }
+
+  private click = (e: MouseEvent) => {
+    const g = this.ghost;
+    if (!g) return;
+    this.ghost = null;
+    if (performance.now() > g.until || Math.hypot(e.clientX - g.x, e.clientY - g.y) >= TAP_SLOP_PX) return;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   /** The pending touch is a drag: replay its pointerdown where the finger is now, so the controls start
