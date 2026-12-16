@@ -83,8 +83,8 @@ has to be added there and redeployed.
                                     (export_astc.py), loaded where WebGL has ASTC
     <costumeId>_materials.json      toon material values
     SCSch0NN<Chr>_Eye_highlightmain.png
-  ppadv/<propId>/                 571 story props and sets: <propId>.glb, plus extra GLBs and
-                                  .webp textures for the older hamproductions-derived props
+  ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
+                                  folders still hold unreferenced hamproductions GLBs/textures)
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
   emotions/emotion_<name>.json    per-character EmotionData (scripts/export_emotions.py)
   metadata/motions.json           motion id -> Japanese description

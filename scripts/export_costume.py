@@ -536,9 +536,6 @@ def main() -> None:
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--no-astc", action="store_true",
                     help="don't write <id>_astc.glb for costumes (the game's ASTC textures, export_astc.py)")
-    ap.add_argument("--replace", action="store_true",
-                    help="write into a folder that holds hamproductions' GLBs (their extra GLBs stay; "
-                         "see CLAUDE.md before using this for a prop)")
     args = ap.parse_args()
     index = UA.BundleIndex(args.index)
     failed = []
@@ -553,14 +550,6 @@ def main() -> None:
 
 
 def export_one(cid: str, args, index) -> None:
-    # A few early props are hamproductions files (main GLB + extra GLBs + textures) that the
-    # build uses as their index describes while every file is in the store. Writing our
-    # self-contained GLB over their main file would make the reader load both.
-    others = [p.name for p in (Path(args.out) / cid).glob("*.glb") if p.name not in (f"{cid}.glb", f"{cid}_astc.glb")]
-    if others and not args.replace:
-        print(f"[skip] {cid}: {Path(args.out) / cid} holds other GLBs ({', '.join(others[:3])}); "
-              "pass --replace to export alongside them")
-        return
     env, costume_file = index.load_closure(cid)
     glb = Glb()
     ex = CostumeExporter(env, costume_file, glb)

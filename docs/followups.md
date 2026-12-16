@@ -171,9 +171,8 @@ Other sessions have these. Check before starting something that overlaps.
   (`mrs_smd.py`) were baked with the old midpoint rule (hips up to 3 mm off; `docs/story-reader.md`). The
   user agreed (2026-12-11) to fold this into the next motion export rather than re-export for it alone.
 - **Known gaps** in `docs/story-reader.md`: Tsukasa's extra Eye submesh, motions in an episode's opening
-  fade-in, cloth for the 8 NPC costumes without a `live/cloth/` file (`export_live_cloth.py --ids`), a
-  fallback for Sachi's missing mini icon, and the last 10 props still from hamproductions' files (replace
-  them with raw-data exports, CLAUDE.md "Ground rules").
+  fade-in, cloth for the 8 NPC costumes without a `live/cloth/` file (`export_live_cloth.py --ids`), and a
+  fallback for Sachi's missing mini icon.
 - **Project SEKAI cast** (`docs/pjsk-cast-swap.md`): the stage light's shadow colour/threshold, the
   Eyelash pass, helper bones; hand props stay on the hidden rig's hands in the live viewer (the story reader moves them since #49); two characters cast as
   the same model share one face-shadow state.

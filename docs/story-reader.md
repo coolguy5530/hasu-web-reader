@@ -281,8 +281,8 @@ idol.st's wiki is the public GitHub wiki `MagiCircles/IdolStoryWiki.wiki`, cache
 that idol.st merges or splits are re-cut using Hasu-KO's English as the reference. Every
 contributor on the page's credit line goes into the source's `credits` (shown in the Credits panel). From 103 Episode 9 to the end of the 105th term, and for the bonus chapters 200001/200002, there is also Riimuda's English (`en_riimuda`, `scripts/riimuda_en.py`): one Pastebin transcript per episode (`pastebin.com/u/kahokozusaikou`). **Pastebin is blocked on this Mac**, so the pastes are cached verbatim in `data_cache/riimuda/` (fetched elsewhere; `NOTES.md` there) and that cache is the source of truth. `uv run scripts/riimuda_en.py index` cuts each episode into our parts against the compiled scenarios (speaker alignment over the whole episode, cuts snapped to its part markers: `PART n`, or a stand-alone all-caps title such as `ABYSS`, `ED 1`, `S.R.K 2`, `CODA 3`, which until 2026-12-15 was read as a line of the last speaker and put 195 lines of 34 parts one row off, all of 105 Ep5 ABYSS included; a speaker doesn't carry over a marker, so ABYSS's unnamed narration has no name, like the game's) into `data_cache/riimuda_index.json`; the build aligns each part's rows like Idol Story's. Both share `idolst_en._norm_speaker`, which maps the scripts' Japanese-only NPC names and variants (`(慈)`, `慈・配信`, `広実` → Hiromi) to the translations' English ones. Afterwards set the index's `available` flags to the compiled files (rerunning
 `build_story_index.py` also refreshes its Hasu-KO titles, a separate change). Assets must be in
-the store manifest first (export, upload, `scripts/update_store_manifest.sh`); props whose
-hamproductions index entry isn't complete in the store use our self-contained export. The files
+the store manifest first (export, upload, `scripts/update_store_manifest.sh`); every prop is our
+self-contained export, `ppadv/<id>/<id>.glb`. The files
 are ~1.3 MB each (median gzip ~135 KB); over half is the per-line `stateBefore` snapshot.
 
 **Converting motions** (`uv run scripts/export_motions.py --scripts 10300101 10300102 --check`,
@@ -588,14 +588,14 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   the MagicaCloth ones; see "Costume cloth" in `docs/live-viewer.md`).
 - Sachi's mini icon (`charamini_icon_face_sd_1011_01`): the game has none (`icon_face_sd_*`
   exists only for 1021–1052), so it needs a reader fallback
-- props and backgrounds beyond hamproductions' index are exported from the raw data
-  (`export_costume.py <ppadvId> --out public/assets/3d/ppadv`, which also generates Unity's
-  built-in Quad for picture boards; `scripts/export_backgrounds.py`). The 10 early props from
-  hamproductions (`ppadv002/004/014/026/027/028/061/101/141/201`) are still their files: the build
-  uses an index entry only while its main GLB, extra GLBs and texture-map files are all in the
-  store. To replace one with a raw-data export, delete its extra GLBs and textures from the
-  bucket as well (`export_costume.py` refuses to write beside them without `--replace`), or the
-  reader loads both. Not exportable as meshes:
+- props and backgrounds are exported from the raw data (`export_costume.py <ppadvId> --out
+  public/assets/3d/ppadv`, which also generates Unity's built-in Quad for picture boards;
+  `scripts/export_backgrounds.py`). The last 10 props from hamproductions' files
+  (`ppadv002/004/014/026/027/028/061/101/141/201`: main GLB + extra GLBs + texture map, no Unity
+  material data) were re-exported on 2026-12-15, and the build no longer reads their index for props.
+  Without material data they were drawn double-sided with guessed textures: a wall of Kaho's room hid
+  her (103 Episode 1 Part 4 line 97) and the club room's whiteboard was pink (103 Episode 1 Part 5).
+  Their old extra GLBs and textures are still in the bucket, unreferenced. Not exportable as meshes:
   particle-only props (rain, confetti, cherry blossoms) and parts on Unity's other built-in
   meshes (e.g. drink straws on the Cylinder). A background exported without its
   `data_cache/background_sizes.json` entry is drawn at the standard 19.4 x 11.0 m (the build
