@@ -79,6 +79,18 @@ Other sessions have these. Check before starting something that overlaps.
   path, fed the timeline data the viewer plays, gives the viewer's front: what makes the broadcast's front about a third as
   bright isn't in the timeline data or the pool rendering. Not checked: live-stream inputs in the ALST recording that could
   override cues, and the flowerbed's look in the broadcast client (foliage density, LOD).
+  **Live inputs and the flowerbed, checked** (2026-12-16): no stream input touches the lights. The client's receivers
+  (`AlstCameraman`, `CameraSwitchCommand`, `CharacterPose`, `Motion`, `LipSync`, `TimelineCommand`, …) have none for DMX,
+  cues or a master, and `TimelineCommandPacket` is only `SetListId` + `StartTimeSec`, so the lights are the timeline's, on
+  the clock the song cameras (which match cut for cut) run on. The flowerbed: the game's scene rendered in Unity from the
+  viewer's camera has the same cards, foliage density and gypsophila as the viewer; no LODGroup or quality switch sits on
+  the flowerbed, foam or seal (the scene's 36 LODGroups are elsewhere). Also verified: spots 24/25's pool nodes at rest match
+  the scene (world (2.80, −39.32, −6.87), scale (1.39, 52, 1.39); the fixtures hang upside down on the back riser),
+  `RangedFloat` is (value, min, length) so `SetBeamZoom`'s factor is 1.139, and `InternalSetColor` gives cone and pool the
+  same (r, g, b, dim) with only the strobe fade on the dimmer (`LateUpdate`). Every frame with these spots lit fits the
+  archive's front at about a third of the viewer's pool light, which a constant factor explains as well as a falloff; no
+  such factor is in the 5.1.0 code or the dumped data. Untested: whether the broadcast (2026-03-30) ran older venue/timeline
+  bundles or an older client than the 5.1.0 dump (no older bundles are at hand).
   Segment start (checked 2026-12-16): `InitializeFixtureCueObjects` (first frame only) → `FixtureCue.Prepare` for every cue →
   for each fixture in the cue's value entities (also `ClearLayersInitializedFlags`) and effect entities:
   `ResetProgrammerValues` (`InitAllProgrammerValues` + `UpdateDefaultValues(0x3FFFFFFF)` + `UpdateDefaultOnlyValues`) and
