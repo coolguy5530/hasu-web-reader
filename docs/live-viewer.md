@@ -1183,6 +1183,26 @@ rest of the quality). RVAs are 5.1.0.
   lean back about 2.3° (x ≈ 357.6°); 51 seats of the 1,819-seat halls (26, 33, 35, 37, 39) tilt by under 0.2°, and
   36 and 38 are level. The JSON writes x and z after the base index only where either isn't 0 (exports before
   2026-12-14 have y only).
+- **Which texture** (#45, checked 2026-12-15): the 5.1.0 code draws every base with copies of the config's two LOD
+  materials (`InstantiateLODMaterials` 0x501C518: `new Material(lodData[i].material)`; `SetMaterialBuffers`
+  0x5020D90 and `RenderLOD0`/`RenderLOD1` set buffers only, never a texture), and the dump has one pair of them
+  (`__custom_rendermeshindirect.mat`, `…lod1.mat`), both on the `Hasu01_Audience` atlas, which every venue uses.
+  The hall venues' meshes (`Hasu01_Audience_A`–`J`: 26, 33, 35, 37, 39, 38) are UV-mapped to that atlas. The
+  play-off arena's (30: `AK_audience_A`–`I`, seven meshes under roots all named `audience_001_Lod3_OneAnimator`) are
+  mapped to `AK_Audience_Selection` (a 3×3 grid of nine outfits), and the beach's (36: `TM_audience_A`–`G`) to
+  `TK_audience` (summer clothes). Their fbx materials point to those atlases. On `Hasu01_Audience` they came out as
+  skin and faces on backs and torsos. The broadcasts show the meshes' own atlases: the play-off's close crowd at
+  1303–1319 s wears green jackets, which only `AK_Audience_Selection` has (the beach's brightened frames fit
+  `TK_audience`'s light summer clothes, but are too compressed to be sure). By the 5.1.0 code and the final data, a
+  final client replaying those two archives would draw them swapped (not seen: the client can't be run here). The
+  user approved drawing them as broadcast (2026-12-15; CLAUDE.md). So the bundles live then must have
+  given those venues their own body materials, and the final dump doesn't have them. The exporter marks a base
+  `ownTexture` where its LOD0 renderer's own material has another texture than the body material (only 30 and 36;
+  the halls' own materials are `Hasu01_audience` or texture-less `Lit`; it prints a note when it does), and the
+  viewer draws that base's body and card with their meshes' own GLB material maps (the GLB already carries those
+  atlases, 86–110 kB as WEBP, so no second download).
+  The per-seat `_TextureIndicesBuffer` is `Random.Range(0, 16)` (`GetRandomTextureIndex` 0x50213C0,
+  `TextureGridSize` 4) but changes nothing at `_GridSize` (1, 1) (below).
 - **Drawing**: every frame each base's skinned mesh is baked (`RenderLOD0`) and drawn at every LOD0 seat; LOD1
   seats draw the card (cutout); farther seats only their penlights. `AudienceCullingAndLODComputeShader` (Metal
   source in its bundle) culls a ±0.5 × ±1.8 × ±0.5 m box per seat against both cameras' frustums and picks LOD0
@@ -1234,7 +1254,7 @@ rest of the quality). RVAs are 5.1.0.
   default `Wait` between reactions). The crowd's three shaders (`AudienceBody`, `_Cutout`, `AudiencePenlight*`) are
   opaque in the game (Blend One Zero, ZWrite On, read from the bundles' pass state 2026-12-15) and write the
   texture's alpha, which the game's opaque screen never shows; the body atlas's alpha is 0 on about 16% of its
-  texels (the same 1024² atlas in all 8 venues). three.js (r170) asks for an alpha canvas whatever its `alpha`
+  texels (the same 1024² atlas in all 8 venues' body material; the own atlases of 30 and 36, above, have 5–8%). three.js (r170) asks for an alpha canvas whatever its `alpha`
   option says, so those parts of the bodies let the page show through (white in captures; 55,465 see-through
   pixels in a 1280×720 frame of the arena). The game never sees it, though: its Fes view renders into
   `B10G11R11_UFloatPack32` (the bloom notes above), a format with no alpha, so the alpha is dropped and blending that reads

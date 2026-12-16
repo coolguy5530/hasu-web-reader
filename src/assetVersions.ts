@@ -1524,7 +1524,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "live/costume/3d_costume_3033105103": "4cec911c",
   "live/costume/3d_costume_3033105204": "02cb24a4",
   "live/cover": "c0e363cb",
-  "live/crowd": "73566a44",
+  "live/crowd": "b5a8c94b",
   "live/face": "f99bc7d3",
   "live/fes-20231030": "c601234a",
   "live/fes-20231030-2": "d8c657cd",

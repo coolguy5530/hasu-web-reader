@@ -14,7 +14,8 @@
  *   area's colour list (Custom/IndirectUnlit/AudiencePenlightLeft/Right, converted from its Metal program), ×
  *   the emission texture × _EmissionStrength. The list is the colours in order (initializePenlightColorIfNeeded
  *   ignores the weights).
- * - The body is Custom/IndirectUnlit/AudienceBody: texture × _BaseColor, which AudienceBodyColorTrack sets.
+ * - The body is Custom/IndirectUnlit/AudienceBody: texture × _BaseColor, which AudienceBodyColorTrack sets. The
+ *   texture is the body material's atlas, or a base's meshes' own where they were made for another (bases[].ownTexture).
  * - AudienceAnimationTrack clips name triggers with weights and speeds: on each new clip the bases fire in a shuffled
  *   order spread over transitionFrameNoiseScale frames, each drawing its trigger from shuffled lottery values
  *   (stateAt); the controller crossfades from AnyState into that trigger's looping state. The operator's reactions
@@ -49,7 +50,8 @@ export interface AudienceStageJson {
   /** seats: [x, y, z, euler y, base, euler x, euler z] (Unity space, degrees; x and z absent when both are 0, and in older exports) */
   areas: { area: number; seats: [number, number, number, number, number, number?, number?][]; axisOffset: [number, number][]; penlightColors: number[][]; lookAt: boolean }[];
   lod: number[];
-  bases: { root: string; lod0?: string; lod1?: string; handL?: string; handR?: string; penlightL?: number; penlightR?: number }[];
+  /** ownTexture: the base draws with its meshes' own GLB material maps, not the body material's atlas (the play-off arena, the beach) */
+  bases: { root: string; lod0?: string; lod1?: string; handL?: string; handR?: string; penlightL?: number; penlightR?: number; ownTexture?: boolean }[];
   body: AudienceMaterialJson;
   card: AudienceMaterialJson;
   penlightL: AudienceMaterialJson;
@@ -287,6 +289,8 @@ export class Audience {
   private bases: Base[] = [];
   private bodyMat: THREE.ShaderMaterial;
   private cardMat: THREE.ShaderMaterial;
+  /** body and card materials on the bases' own atlases, one per material and texture */
+  private ownMats = new Map<string, THREE.ShaderMaterial>();
   private penMats: THREE.ShaderMaterial[] = [];
   private loader = new THREE.TextureLoader();
   private defaultBody: THREE.Vector4;
@@ -381,10 +385,10 @@ export class Audience {
         if (src.attributes.uv) geo.setAttribute("uv", src.attributes.uv);
         if (src.index) geo.setIndex(src.index);
         base.bodyGeo = geo;
-        base.body = this.instanced(geo, this.bodyMat, n, `audience-body-${i}`);
+        base.body = this.instanced(geo, b.ownTexture ? this.ownMaterial(this.bodyMat, base.skinned) : this.bodyMat, n, `audience-body-${i}`);
       }
       const card = findNamed(base.root, b.lod1);
-      if (card instanceof THREE.Mesh) base.card = this.instanced(card.geometry, this.cardMat, n, `audience-card-${i}`);
+      if (card instanceof THREE.Mesh) base.card = this.instanced(card.geometry, b.ownTexture ? this.ownMaterial(this.cardMat, card) : this.cardMat, n, `audience-card-${i}`);
       for (const [side, name] of [["penlightL", b.handL], ["penlightR", b.handR]] as const) {
         const hand = findNamed(base.root, name);
         const src = penGeo[b[side] ?? -1];
@@ -411,6 +415,25 @@ export class Audience {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(mesh);
     return mesh;
+  }
+
+  /** The body or card material on the atlas of the mesh's own GLB material (its map); the body colour stays one uniform. */
+  private ownMaterial(mat: THREE.ShaderMaterial, mesh: THREE.Mesh): THREE.ShaderMaterial {
+    const map = (mesh.material as THREE.MeshStandardMaterial).map;
+    if (!map) return mat;
+    const key = `${mat.name}:${map.uuid}`;
+    let own = this.ownMats.get(key);
+    if (!own) {
+      map.colorSpace = THREE.NoColorSpace; // sampled as stored, like the PNGs (the rig is never drawn, so not uploaded yet)
+      own = new THREE.ShaderMaterial({
+        name: mat.name,
+        vertexShader: mat.vertexShader,
+        fragmentShader: mat.fragmentShader,
+        uniforms: { _MainTex: { value: map }, _BaseColor: mat.uniforms._BaseColor, uCutoff: mat.uniforms.uCutoff },
+      });
+      this.ownMats.set(key, own);
+    }
+    return own;
   }
 
   private penlightMaterial(m: AudienceMaterialJson, emission: THREE.Texture | null): THREE.ShaderMaterial {
@@ -635,7 +658,7 @@ export class Audience {
   }
 
   dispose() {
-    for (const m of [this.bodyMat, this.cardMat, ...this.penMats]) m.dispose();
+    for (const m of [this.bodyMat, this.cardMat, ...this.ownMats.values(), ...this.penMats]) m.dispose();
     for (const base of this.bases) {
       base.bodyGeo?.dispose();
       for (const p of base.penlights) p.mesh.geometry.dispose();

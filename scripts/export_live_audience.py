@@ -15,7 +15,9 @@ Metal source is in the bundle) culls a ±0.5 × ±1.8 × ±0.5 m box per seat ag
 when 1.6 / (2 × _FoVScale × distance) >= lodData[0].screenProjectedSize, else LOD1 when >= lodData[1]'s, else none.
 The body shader Custom/IndirectUnlit/AudienceBody is the baked position × the seat matrix, and _MainTex × _BaseColor,
 which AudienceBodyColorTrack sets (its per-seat atlas cell divides the UVs by _GridSize, (1, 1) in every venue: no
-effect).
+effect). The dump's one body material has the Hasu01_Audience atlas, but the play-off arena's and the beach's meshes
+were made for their own atlases (AK_Audience_Selection, TK_audience), which their fbx materials hold and the
+broadcasts show: those bases are marked ownTexture and draw with their GLB material's map.
 
 Writes, for a stage (positional argument):
   <out>/<stage>_audience.glb    the base characters (their hierarchies, the LOD0 skinned mesh, the LOD1 card), as
@@ -23,7 +25,8 @@ Writes, for a stage (positional argument):
   <out>/<stage>_audience.json   {"format": "live-audience-stage/1", "areas": [{"area", "seats": [[x, y, z, ry, base
                                 (, rx, rz)], ...], "axisOffset": [[xmin, xmax], [ymin, ymax], [zmin, zmax]], "penlightColors":
                                 [[r, g, b, a, weight], ...]}], "lod": [size0, size1], "bases": [{"root", "lod0",
-                                "lod1", "handL", "handR"} node names, "penlightL", "penlightR" mesh indexes], "body":
+                                "lod1", "handL", "handR"} node names, "penlightL", "penlightR" mesh indexes, "ownTexture"
+                                where the base's own material has another atlas than the body's], "body":
                                 {"texture", "grid", "color", "cutoff"}, "penlightL"/"penlightR": {material values},
                                 "penlightMeshes": [{"position", "uv", "index"}] (Unity space, the hand bone's), "clips":
                                 {name: clip},
@@ -170,6 +173,18 @@ class StageAudience:
             out["textures"][slot] = name
         return out
 
+    def main_texture(self, owner, pptr) -> object | None:
+        """A material's _MainTex / _BaseMap Texture2D (None for a material without one, like the hall's Lit)."""
+        m_obj = self.resolve(owner, pptr)
+        if m_obj is None:
+            return None
+        for slot, t in m_obj.read_typetree()["m_SavedProperties"]["m_TexEnvs"]:
+            if slot in ("_MainTex", "_BaseMap"):
+                tex = self.resolve(m_obj, t["m_Texture"])
+                if tex is not None and tex.type.name == "Texture2D":
+                    return tex
+        return None
+
     def clip(self, clip_obj, paths: dict[int, str]) -> dict:
         ct = clip_obj.read_typetree()
         times, values, _ = UA.decode_clip(ct)
@@ -232,7 +247,7 @@ class StageAudience:
         for m, tt in mtts[1:]:
             if [b["animator"]["m_PathID"] for b in tt["baseAudienceData"]] != [b["animator"]["m_PathID"] for b in bases_tt]:
                 print(f"  note: area {tt['areaIndex']} has other base characters; area {t0['areaIndex']}'s are used")
-        roots, renderers, bases = [], [], []
+        roots, renderers, bases, base_tex = [], [], [], []  # base_tex: each base's own texture (or None)
         penlight_meshes: list[dict] = []  # unique meshes; bases name theirs by index
         for b in bases_tt:
             animator = self.resolve(m0, b["animator"])
@@ -242,6 +257,7 @@ class StageAudience:
             skinned = next((self.resolve(m0, l["skinnedMeshRenderer"]) for l in lods if l["type"] == 1 and l["skinnedMeshRenderer"]["m_PathID"]), None)
             card = next((self.resolve(m0, l["meshFilter"]) for l in lods if l["type"] == 0 and l["meshFilter"]["m_PathID"]), None)
             entry = {"root": self.name_of(animator)}
+            own = None  # the texture of the LOD0 renderer's own (fbx) material, which the GLB carries
             for key, comp in (("lod0", skinned), ("lod1", card)):
                 if comp is None:
                     continue
@@ -249,6 +265,9 @@ class StageAudience:
                 r = self.renderer_of(comp)
                 if r is not None:
                     renderers.append(r)
+                    if key == "lod0":
+                        own = next((t for t in (self.main_texture(r, m) for m in r.read_typetree()["m_Materials"]) if t is not None), None)
+            base_tex.append(own)
             if skinned is not None:
                 # FindHandBoneReference (0x5020A50): the hands are bones of the LOD0 skinned mesh, found by name
                 bone_names = [self.name_of(t) for t in (self.resolve(skinned, p) for p in skinned.read_typetree()["m_Bones"]) if t is not None]
@@ -276,6 +295,18 @@ class StageAudience:
         card = self.material_values(m0, cfg["lodData"][1]["material"], f"{stage}_audience")
         pen_l = self.material_values(m0, cfg["penlightLeftMaterial"], f"{stage}_audience")
         pen_r = self.material_values(m0, cfg["penlightRightMaterial"], f"{stage}_audience")
+        # a base whose meshes were made for another atlas than the config's (the play-off arena's AK_audience_*, the
+        # beach's TM_audience_*) draws with its own material's, in the GLB (docs/live-viewer.md, the crowd)
+        body_tex = self.main_texture(m0, cfg["lodData"][0]["material"])
+        key = (lambda t: (t.assets_file.name, t.path_id) if t is not None else None)
+        own_names = set()
+        for entry, tex in zip(bases, base_tex):
+            if tex is not None and key(tex) != key(body_tex):
+                entry["ownTexture"] = True
+                own_names.add(tex.read_typetree()["m_Name"])
+        if own_names:
+            n_own = sum(1 for e in bases if e.get("ownTexture"))
+            print(f"  note: {n_own} bases draw with their own atlas ({', '.join(sorted(own_names))}), not the body material's")
         # the clips: the base characters' shared controller
         animator0 = self.resolve(m0, bases_tt[0]["animator"])
         ctrl_obj = self.resolve(animator0, animator0.read_typetree()["m_Controller"])
