@@ -14,7 +14,8 @@
  *   area's colour list (Custom/IndirectUnlit/AudiencePenlightLeft/Right, converted from its Metal program), ×
  *   the emission texture × _EmissionStrength. The list is the colours in order (initializePenlightColorIfNeeded
  *   ignores the weights): the clip's (the timeline's own, or for a timeline the dump lacks the exporter's derived one,
- *   audience.json derivedPenlight: a unit song's singers' colours, else the whole list), else the venue's default, or the
+ *   audience.json derivedPenlight: a unit song's singers' colours, else the whole list, plus one-colour clips timed
+ *   from the broadcast), else the venue's default, or the
  *   live's own (audience.json penlights) where the venue's is for another roster (the hall's is the 105th's).
  * - The body is Custom/IndirectUnlit/AudienceBody: texture × _BaseColor, which AudienceBodyColorTrack sets. The
  *   texture is the body material's atlas, or a base's meshes' own where they were made for another (bases[].ownTexture).
@@ -119,8 +120,9 @@ export interface AudienceJson {
   penlights?: number[][];
   /** where `penlights` came from (the exporter's note; not read) */
   penlightsFrom?: string;
-  /** timeline -> its one derived clip, for timelines the dump lacks: a song its singers' colours, else the whole list
-   * (export_live_audience.py derived_clips); used where the timeline has no clips of its own */
+  /** timeline -> its derived clips, for timelines the dump lacks: one at its start (a unit song its singers' colours,
+   * else the whole list), then any one-colour clips timed from the broadcast (export_live_audience.py derived_clips,
+   * LIVE_EXTRA_CLIPS); used where the timeline has no clips of its own */
   derivedPenlight?: Record<string, [number, number, PenlightClip][]>;
 }
 
