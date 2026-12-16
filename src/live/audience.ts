@@ -94,8 +94,9 @@ type PenlightClip = {
   noise: number;
   areaMode: boolean;
   areas: { area: number; colors: number[][] }[];
-  /** made by the exporter where the dump lacks the timeline: "singers" (a unit song's) or "whole list" (export_live_audience.py derived_clips) */
-  derived?: "singers" | "whole list";
+  /** made by the exporter where the dump lacks the timeline: "singers" (a unit song's), "whole list", or "broadcast" (a
+   * one-colour clip timed from the broadcast, LIVE_EXTRA_CLIPS) (export_live_audience.py derived_clips) */
+  derived?: "singers" | "whole list" | "broadcast";
 };
 /**
  * The penlights' colours at a moment (AudienceRenderingAreaManager): the list being left (`from`), the latest clip's

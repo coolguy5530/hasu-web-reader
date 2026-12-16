@@ -1550,7 +1550,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "live/fes-20240229/lip": "640d94ab",
   "live/fes-20240229/motion": "8b6ba7bb",
   "live/fes-20240229/sub": "9954c875",
-  "live/fes-20240328": "03d0d965",
+  "live/fes-20240328": "2aad8e42",
   "live/fes-20240328/dmx": "92ed713a",
   "live/fes-20240328/lip": "a5c9671d",
   "live/fes-20240328/motion": "1c492e4b",
