@@ -1650,8 +1650,9 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   backstop and max distance measure from and what a cloth fades from: before, a seated skirt's base hung straight down
   from the hips while the game's lay on the thighs, 13–57 cm apart.
 - **A chain whose root particle moves keeps its root bone animated** (`SimulationPostProxyMeshUpdateLocalTransform`
-  computes no local pose for a particle without a proxy parent), and its children's local poses come from the root
-  *particle's* shown position and line-pass rotation, written under the animated root bone. The display prediction
+  computes no local pose for a particle without a proxy parent), and every simulated bone's local pose comes from its
+  parent's *particle* (shown position, line-pass rotation), so a moving root's children are written under its
+  animated bone. The display prediction
   clamps a particle to its root's vmesh position, which for a moving root is its shown position, not its animated one
   (`SimulationCalcDisplayPosition`). Five bone cloths' prebuilt proxies have chain roots that move (2026-12-15: the
   `FootRbn` ankle ribbons of Hime, Ginko and Izumi's live costume 26, `3030104302` / `3030104105` / `3030105105`;
