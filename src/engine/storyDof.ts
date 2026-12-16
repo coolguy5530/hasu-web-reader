@@ -50,12 +50,11 @@ float max3(float a, float b, float c) { return max(a, max(b, c)); }
 vec3 srgbToLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 linearToSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 float min3(float a, float b, float c) { return min(a, min(b, c)); }
-// what the canvas would show for a texel of the scene target: NaN as 0 (a bit test, like URP's AnyIsNaN, which fast
-// maths can't fold away), the rest clamped to [0, 1]. URP's prefilter only ever sees finite LDR values; here one bad
-// texel would otherwise reach every bokeh tap that covers it (up to maxRadius around) and draw a black disc.
-vec3 canvasValue(vec3 c) {
-  bvec3 nan = greaterThan(floatBitsToUint(c) & 0x7FFFFFFFu, uvec3(0x7F800000u));
-  return clamp(mix(c, vec3(0.0), nan), 0.0, 1.0);
+// URP's Stop NaN pass (StopNaN.shader): a texel with a NaN or ±Inf channel turns black. The bit test is Common.hlsl's
+// IsNaN / IsInf, which fast maths can't fold away. Without it one bad texel of the scene target reaches every bokeh tap
+// that covers it, up to maxRadius around, and the composite draws a black disc.
+vec3 finiteColor(vec3 c) {
+  return any(greaterThanEqual(floatBitsToUint(c) & 0x7FFFFFFFu, uvec3(0x7F800000u))) ? vec3(0.0) : c;
 }
 `;
 
@@ -81,8 +80,8 @@ uniform sampler2D tCoC;
 void main() {
   vec3 duv = uSourceSize.zwz * vec3(0.5, 0.5, -0.5);
   vec2 uv0 = vUv - duv.xy, uv1 = vUv - duv.zy, uv2 = vUv + duv.zy, uv3 = vUv + duv.xy;
-  vec3 c0 = canvasValue(texture2D(tColor, uv0).rgb), c1 = canvasValue(texture2D(tColor, uv1).rgb);
-  vec3 c2 = canvasValue(texture2D(tColor, uv2).rgb), c3 = canvasValue(texture2D(tColor, uv3).rgb);
+  vec3 c0 = finiteColor(texture2D(tColor, uv0).rgb), c1 = finiteColor(texture2D(tColor, uv1).rgb);
+  vec3 c2 = finiteColor(texture2D(tColor, uv2).rgb), c3 = finiteColor(texture2D(tColor, uv3).rgb);
   float coc0 = texture2D(tCoC, uv0).r * 2.0 - 1.0, coc1 = texture2D(tCoC, uv1).r * 2.0 - 1.0;
   float coc2 = texture2D(tCoC, uv2).r * 2.0 - 1.0, coc3 = texture2D(tCoC, uv3).r * 2.0 - 1.0;
   vec3 avg = (c0 + c1 + c2 + c3) / 4.0; // COC_LUMA_WEIGHTING 0
@@ -145,7 +144,7 @@ void main() {
   float coc = (texture2D(tCoC, vUv).r - 0.5) * 2.0 * MaxRadius;
   float ffa = smoothstep(uSourceSize.w * 2.0, uSourceSize.w * 4.0, coc);
   vec4 color = texture2D(tColor, vUv);
-  color.rgb = srgbToLinear(canvasValue(color.rgb)); // UNITY_COLORSPACE_GAMMA
+  color.rgb = srgbToLinear(finiteColor(color.rgb)); // UNITY_COLORSPACE_GAMMA
   float alpha = max3(dof.r, dof.g, dof.b);
   color = mix(color, vec4(dof.rgb, alpha), ffa + dof.a - ffa * dof.a);
   gl_FragColor = vec4(linearToSrgb(color.rgb), color.a); // gamma values, written as they are (no output encoding)
