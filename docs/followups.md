@@ -66,10 +66,10 @@ Other sessions have these. Check before starting something that overlaps.
   0, and the 24 washes whose `DecalRoot` the 5.1.0 scene stores inactive (`Wash_fr_1`–`12`, `Wash_55`–`60`,
   `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
-- **103期3月度's cyan penlights** (2026-12-15): its broadcast crowd has a large cyan group (median RGB 0.13, 1.0,
-  0.96) that no dump colour of its six members gives (Izumi's and Ginko's come near, neither in the club then); the
-  viewer shows the hall's and BGP's colours for the six. Which member it was, and in what colour version, isn't in
-  the dump.
+- **103期3月度's crowd, what's left** (2026-12-15; Sachi's cyan is in since #69): Sayaka's blue is rare in the
+  broadcast (about 2% of the sticks counted, against about 14% for one entry in seven), and 抱きしめる花びら's finale
+  (about 1630–1655 s) turns the whole crowd green (97% of the lit sticks at 1640 s), a one-colour clip like The Buds'
+  雪舞う空 white section. Neither is in the dump; the finale would need its timing from the broadcast.
 - **Yellow and orange penlights in wide shots (check)** (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
   (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).

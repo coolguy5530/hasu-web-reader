@@ -20,7 +20,8 @@ choreo viewer, `live.html`), the way the game showed them.
   as the broadcast shows, not the one body material the final dump gives every venue (#45; `docs/live-viewer.md`,
   "Which texture"). And the 104th lives' penlight colours: the hall list's and BGP's values for each member, which
   the broadcasts measure as, not the play-off arena's own default list (#66; `docs/live-viewer.md`, "A venue's
-  default isn't what the crowd showed"). Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  default isn't what the crowd showed"). And Sachi's penlight colour in 103期3月度, her graduation show: one entry at
+  Izumi's value, the cyan the broadcast crowd shows (#69). Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double

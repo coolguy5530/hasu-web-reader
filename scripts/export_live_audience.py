@@ -416,6 +416,14 @@ DEFAULT_LIST_MEMBERS = {
 # from member_colours_map.
 UNSHOWN_DEFAULTS = {"3d_stage_30"}
 HALL = "3d_stage_37"
+# A colour a live's crowd shows for someone outside the club's roster, by the live's date (liveStart, UTC): character,
+# and the member whose dump colour stands in for it. 103期3月度 (2024-03-28) is Sachi's graduation show (the story's
+# 103期 episode 18: she builds the hall, stage 26, for 蓮華祭), and its broadcast crowd holds a cyan no colour of the six
+# members gives (median RGB 0.13, 1.0, 0.96 in every section where the crowd is lit, about 16% of the sticks: one
+# entry among seven). The dump has no colour for Sachi (characters.tsv's #77805e is a grey olive; no penlight stamp);
+# Izumi's (0.15, 1.50, 1.23) is the one that reproduces it (mid-stick (0.12, 1.0, 0.98)). Approved by the user
+# (2026-12-15, docs/data-not-from-the-dump.md).
+LIVE_EXTRA_PENLIGHTS = {"2024-03-28": ((1011, 1051),)}
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
 # Its unit MCs pick from it (mcmirapa_2603: Rurino, Hime, Megumi; mcdollche_2603: Sayaka, Kosuzu, Tsuzuri;
 # mcceribou_2603: Kaho, Ginko, Kozue) and its Overture lights Ceras and Izumi together.
@@ -571,7 +579,13 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
     built = composed_list(index, own, stage, [m for m in order if m in members]) if members <= set(order) else None
     if built is None:
         return None, True, members, None, f"the venue's own: no list for these {len(members)} members"
-    return built[0], True, members, built[1], f"black + the {len(members)} members in {tl}'s order, the hall's and its colours"
+    extras = LIVE_EXTRA_PENLIGHTS.get(live["liveStart"][:10], ())
+    colours = member_colours_map(index)
+    palette = built[1] + [(who, colours[like]) for who, like in extras]
+    why = f"black + the {len(members)} members in {tl}'s order, the hall's and its colours"
+    if extras:
+        why += " + " + ", ".join(f"{who} at {like}'s colour" for who, like in extras)
+    return [own[0], *(c for _m, c in palette)], True, members, palette, why
 
 
 def program_members(masterdata: Path) -> dict[int, frozenset[int]]:
@@ -600,7 +614,8 @@ def derived_clips(live: dict, palette: list, members: frozenset[int], programs: 
         singers = programs.get(int(prog)) if song and prog.isdigit() else None
         # a program made for another roster (105期OPENING's "Overture(104期)", cast the 104th's nine) is a reuse: like
         # the MC programs, the whole list
-        picked = [c for m, c in palette if m in singers] if singers and singers <= members else []
+        # a song the whole roster sings takes the whole list (LIVE_EXTRA_PENLIGHTS included)
+        picked = [c for m, c in palette if m in singers] if singers and singers <= members and singers != members else []
         colours = picked or [c for _m, c in palette]
         nxt = segs[k + 1]["start"] if k + 1 < len(segs) else max(live.get("duration") or 0, t["start"] + 1)
         end = r5(nxt - t["start"])
