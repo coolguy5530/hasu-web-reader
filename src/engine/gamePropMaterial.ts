@@ -6,8 +6,8 @@ import { unityCullSide } from "./gameToonMaterial";
  * scripts/shader_cull.py, 5.1.0 iOS bundles, 2026-12-15): the material property it reads, or a constant (0 off,
  * 1 front, 2 back). A material keeps properties of shaders it no longer uses, so `_Cull` counts only where the
  * shader reads it: RS_LightBake_Add_Both is Cull Off with `_Cull` 2 stored. Drawn from both sides, the lesson room's
- * back-culled walls (`_Cull` 2) hid the cast from 105-ep4-part3 line 1's camera outside them. Shaders not listed
- * (built-ins exported as `unity_builtin_extra:<id>`) stay double-sided.
+ * back-culled walls (`_Cull` 2) hid the cast from 105-ep4-part3 line 1's camera outside them. Shaders not listed stay
+ * double-sided.
  */
 const PROP_SHADER_CULL: Record<string, string | number> = {
   "Universal Render Pipeline/Lit": "_Cull",
@@ -40,8 +40,17 @@ const PROP_SHADER_CULL: Record<string, string | number> = {
   "Unlit/Transparent Cutout": 2,
 };
 
+/**
+ * Unity's built-in Unlit/Texture, which the exports reference by id (unity_builtin_extra, fileID 10752; confirmed in
+ * Unity 2022.3.62f2's editor, 2026-12-16): its texture alone, opaque, back faces culled like the built-in Unlit copies
+ * above, whatever colour, surface or cull values its materials kept from other shaders. 530 materials in 199 story
+ * props: drawn double-sided until 2026-12-16, Ginko's and Hime's room walls hid the cast; a stale black _Color left
+ * ppadv767_noise black and a stale _Surface made the drinks transparent.
+ */
+export const BUILTIN_UNLIT_TEXTURE = /^unity_builtin_extra:10752$/;
+
 function propSide(shader: string, floats: Record<string, number>): THREE.Side {
-  const cull = PROP_SHADER_CULL[shader];
+  const cull = BUILTIN_UNLIT_TEXTURE.test(shader) ? 2 : PROP_SHADER_CULL[shader];
   return unityCullSide(typeof cull === "string" ? floats[cull] : cull, THREE.DoubleSide);
 }
 
@@ -70,6 +79,7 @@ export async function gamePropMaterial(mat: THREE.Material, parser: any): Promis
   const shader: string = unity?.shader ?? "";
   const color = unity?.colors?._BaseColor ?? unity?.colors?._Color;
   const out = new THREE.MeshBasicMaterial({ map, side: propSide(shader, floats) });
+  if (BUILTIN_UNLIT_TEXTURE.test(shader)) return out; // tex2D(_MainTex) alone, opaque
   if (color) out.color.setRGB(color[0], color[1], color[2], THREE.SRGBColorSpace);
   if (floats._Surface === 1 || /Transparent(?! Cutout)|Particles/.test(shader)) {
     out.transparent = true;

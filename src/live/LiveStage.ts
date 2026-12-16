@@ -2264,8 +2264,10 @@ export class LiveStage {
         const c = unlitColor ? (src.userData.unity?.colors?._Color ?? [1, 1, 1, 1]) : builtin ? [1, 1, 1] : src.color.toArray();
         const m = new THREE.MeshBasicMaterial({
           name: src.name, map: unlitColor ? null : src.map, color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace),
-          transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
-          depthWrite: src.depthWrite,
+          // the built-in Unlit/Texture is opaque and culls back faces whatever its material kept from other shaders
+          transparent: builtin ? false : src.transparent, opacity: builtin ? 1 : src.opacity,
+          alphaTest: builtin ? 0 : src.alphaTest, side: builtin ? THREE.FrontSide : src.side,
+          depthWrite: builtin ? true : src.depthWrite,
         });
         // Unity alpha-tests the texture alone; the factor's alpha would cut it all.
         if (src.alphaTest > 0) m.opacity = 1;

@@ -31,8 +31,7 @@ export interface PropsJson {
   props: PropEntry[];
 }
 
-/** Unity's built-in Unlit/Texture (unity_builtin_extra in the APK's data.unity3d, path id 10752). */
-export const BUILTIN_UNLIT_TEXTURE = /^unity_builtin_extra:10752$/;
+export { BUILTIN_UNLIT_TEXTURE } from "../engine/gamePropMaterial";
 
 export const propAssetId = (prop: number) => `3d_prop_${String(prop).padStart(3, "0")}`;
 
@@ -163,8 +162,7 @@ export async function prepareProp(gltf: GLTF): Promise<THREE.Object3D> {
           base ? [base.scale[0], base.scale[1], base.offset[0], base.offset[1]] : [1, 1, 0, 0],
         );
       } else {
-        const m = (mesh.material = await gamePropMaterial(src, gltf.parser)) as THREE.MeshBasicMaterial;
-        if (BUILTIN_UNLIT_TEXTURE.test(unity?.shader ?? "")) m.color.setRGB(1, 1, 1); // tex2D(_MainTex) alone
+        mesh.material = await gamePropMaterial(src, gltf.parser); // (Unity's built-in Unlit/Texture: its texture alone)
       }
       if (mesh.userData.rendererEnabled === false) mesh.visible = false;
     }),
