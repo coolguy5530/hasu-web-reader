@@ -672,13 +672,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setDataNotesDismissed(dismissed);
     save(dataNotesKey(liveId), JSON.stringify(dismissed));
   };
-  // Twitch's muted-audio box: near the picture's bottom, where the transport is when it's drawn over the picture
-  // (phones, full screen), so there it takes turns with the controls (a phone's play and skip buttons leave no
-  // room for it while they're up)
-  const showGapsNote = gapsNote && gatePhase === "done" && !cleanView && (!overlay || chromeHidden);
+  // Twitch's muted-audio box, near the picture's bottom and lifted over the controls drawn there (subLift, as the
+  // subtitles are); on phones it takes turns with the controls, as their play and skip buttons leave no room for it
+  const gapsNoteOn = gapsNote && gatePhase === "done" && !cleanView;
+  const gapsNoteShown = gapsNoteOn && !(phone && !chromeHidden);
+  const gapsNoteBox = (
+    <div
+      // a press here mustn't bring the controls back (they'd hide this box on a phone before the click lands)
+      onPointerDown={(e) => e.stopPropagation()}
+      className="pointer-events-auto flex max-w-[280px] items-start border border-[rgba(173,173,184,0.35)] bg-black/60 px-1 text-sm leading-[1.4] text-white"
+    >
+      <p className="py-2 pl-2">{GAPS_NOTE}</p>
+      <button
+        onClick={() => dismissDataNotes(["motionGaps"])}
+        className="m-1 shrink-0 p-1 text-white hover:bg-white/15"
+        aria-label="Dismiss missing motion notice"
+      >
+        <X size={20} />
+      </button>
+    </div>
+  );
   const dataNotesBody = (
     <>
-      <TriangleAlert size={13} className="mt-[3px] shrink-0 text-amber-300" />
+      <TriangleAlert size={13} className="shrink-0 text-amber-300" />
       <div className="py-0.5">
         {dataNotes.map((n) => (
           <p key={n}>{DATA_NOTES[n]}</p>
@@ -2130,27 +2146,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onClose={() => setShowDiag(false)}
             />
           )}
-          {showGapsNote && (
+          {gapsNoteOn && !(subs && subMode !== "off") && (
             <div
-              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3 ${fs ? "bottom-[calc(env(safe-area-inset-bottom)+1.25rem)]" : "bottom-5"}`}
+              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3 transition-opacity duration-300 ${gapsNoteShown ? "" : "opacity-0 [&_*]:!pointer-events-none"}`}
+              style={{ bottom: fs ? `calc(env(safe-area-inset-bottom) + ${20 + subLift}px)` : 20 + subLift }}
             >
-              <div
-                // a press here mustn't bring the controls back (they'd hide this box before the click lands)
-                onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto flex max-w-[280px] items-start border border-[rgba(173,173,184,0.35)] bg-black/60 px-1 text-sm leading-[1.4] text-white"
-              >
-                <p className="py-2 pl-2">{GAPS_NOTE}</p>
-                <button
-                  onClick={() => dismissDataNotes(["motionGaps"])}
-                  className="m-1 shrink-0 p-1 text-white hover:bg-white/15"
-                  aria-label="Dismiss missing motion notice"
-                >
-                  <X size={20} />
-                </button>
-              </div>
+              {gapsNoteBox}
             </div>
           )}
-          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes) && (
+          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes || (gapsNoteOn && subs && subMode !== "off")) && (
             <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
@@ -2207,8 +2211,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </button>
                 </div>
               )}
+              {gapsNoteOn && subs && subMode !== "off" && (
+                // with subtitles on, the box joins the notices at the top rather than cover them
+                <div className={`transition-opacity duration-300 ${gapsNoteShown ? "" : "opacity-0 [&_*]:!pointer-events-none"}`}>{gapsNoteBox}</div>
+              )}
               {showDataNotes && (
-                <div className="flex items-start gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   {dataNotesBody}
                 </div>
               )}
@@ -2455,7 +2463,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
         {/* the sidebar under the picture (phones, portrait tablets): its first row, as the camera presets fill the picture's top */}
         {dataNotesOpen && notesUnder && (
-          <div className="flex items-start gap-2 border-b border-slate-800 bg-slate-900 py-1.5 pl-3 pr-1 text-xs text-slate-200">{dataNotesBody}</div>
+          <div className="flex items-center gap-2 border-b border-slate-800 bg-slate-900 py-1.5 pl-3 pr-1 text-xs text-slate-200">{dataNotesBody}</div>
         )}
         {showUpNext && upNextLink("flex wide:hidden border-b border-slate-800 bg-slate-900 hover:bg-slate-800")}
         <section className="border-b border-slate-800 px-3 py-2">
