@@ -1453,6 +1453,35 @@ viewer lists a live's parts in the sidebar and offers the next part over the sta
 (under the picture on phones), as the プレーオフ's own end card sent viewers on ("この後、… Exhibition
 開演！ ※Fes×LIVEロビーへ移動し、開場をお待ちください。").
 
+## Front page clips (`render_home_clips.mjs`, `build_home_clips.py`)
+
+The front page plays short silent clips of the viewer itself, at moments picked by hand in
+`scripts/home_clips/moments.json` (`{id, live, t, dur, view?, quote?}`; `quote` = `[start, end]`, the subtitle
+cues of a With×MEETS that start in it). They are renders of the game's own data, like the viewer, not the archive
+video (which the site doesn't serve). Before a Fes×LIVE moment goes in, `compare_archive.py` should show the viewer
+already matching the broadcast there. With×MEETS subtitles are machine-made (speakers can be wrong: 徒町小鈴生誕祭
+credits Izumi with 「徒町小鈴です！」 at 54 s), so a quote is checked against the stream before it's used.
+
+- `node scripts/render_home_clips.mjs --site <url>` opens `live.html?live=…&stage=1&view=…&t=…` per moment in
+  headless Chrome (`scripts/headless_live.mjs`, shared with `live_capture.mjs`) and renders it through
+  `window.__liveExport`: the Export dialog's offline render (`videoExport.ts`), H.264 at 1280×720 (720×1280 for
+  a With×MEETS streamed upright, `index.json` `portrait`; 銀子生誕祭 2025-10-20, for one, was landscape). ffmpeg then scales it to 960×540
+  (540×960) at x264 CRF 32 with `+faststart`, and cwebp writes the first frame as the poster. 2026-12-16: about
+  10 s a clip on the M5 Max; a lit Bloom Garden Party shot is 1.85 MB at CRF 27 and 0.97 MB at CRF 32.
+  `--site` needs a build with `__liveExport` (a dev server of this code).
+- `stage=1` matters: a fresh browser profile starts with the venue off (it's a download of its own), and the
+  stage turns it on from an effect after it exists, so until then `stageReady` reads true; `openLiveAt` waits for
+  `showStage` when the link asks for the venue.
+- Rendering from the local store: some files there are still gzip-encoded as the bucket stores them (gcloud
+  saved them as-is; e.g. `live/stage/3d_stage_39.glb` began `1f 8b` on 2026-12-16), and a plain static server
+  sends those bytes raw, so the venue's GLB fails to parse and the viewer draws the members on black. Serve
+  the store with `Content-Encoding: gzip` for such files (or through the signer).
+- `uv run scripts/build_home_clips.py` writes `public/data/home_clips.json`: per moment the archive's name and
+  start, the song playing (its timeline's titles), the members on stage (their `visibility` tracks), the live's
+  setlist and length (for the page's setlist ribbon) and the quote's cues. It reads each live's files from the
+  bucket (`--local`: the local store).
+- The clips go to `live/clips/` (docs/asset-server.md), under the signer's existing `live/` prefix.
+
 ## Cast editor: any costume or character for a member (`src/live/wardrobe.ts`, `CastEditor.tsx`)
 
 Each Members row has a member menu (draw her slot as another character) and a costume picker (a modal

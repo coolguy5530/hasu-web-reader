@@ -10,6 +10,7 @@ import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
 import PhotoStudio from "./PhotoStudio";
 import VideoExportDialog from "./VideoExportDialog";
+import { exportLiveVideo } from "./videoExport";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./ShortcutsDialog";
 import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
@@ -1472,6 +1473,31 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.needsUpdate(t);
     return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage) && stage.screensReady(t);
   }, []);
+
+  // the Export dialog's render without the dialog, for scripts/render_home_clips.mjs (headless): a silent H.264 MP4
+  // of [start, end] as base64, so it crosses DevTools as a string
+  useEffect(() => {
+    const w = window as unknown as { __liveExport?: (o: { start: number; end: number; width: number; height: number; fps: number }) => Promise<string> };
+    w.__liveExport = async (o) => {
+      const stage = stageRef.current;
+      if (!stage) throw new Error("no stage yet");
+      clockRef.current?.pause();
+      clipRenderRef.current = true;
+      try {
+        const res = await exportLiveVideo(stage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: exportReady });
+        const bytes = new Uint8Array(await res.blob!.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(bin);
+      } finally {
+        clipRenderRef.current = false;
+        stageRef.current?.invalidate();
+      }
+    };
+    return () => {
+      delete w.__liveExport;
+    };
+  }, [exportReady]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
