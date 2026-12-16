@@ -367,20 +367,6 @@ def bgm_source(bgm_id: str, script_id: str) -> tuple[str, list[float] | None, st
     return asset_url(mp3_rel, script_id), None, None
 
 
-def hamproductions_prop_complete(pinfo: dict[str, Any]) -> bool:
-    """Whether the store holds a hamproductions prop as their index describes it (main GLB, extra
-    GLBs, texture-map files). Only a few early props are; the others are our exports from the raw
-    data, written to the index's main path but self-contained."""
-    tex_dir = pinfo.get("textureDir") or ""
-    if tex_dir and not tex_dir.endswith("/"):
-        tex_dir += "/"
-    files = [pinfo["glbPath"], *(pinfo.get("extraGlbs") or [])]
-    for entry in (pinfo.get("textureMap") or {}).values():
-        if isinstance(entry, dict):
-            files += [f"{tex_dir}{t}" for t in entry.values() if isinstance(t, str)]
-    return all(asset_in_store(f"3d/{f}") for f in files)
-
-
 # The story camera (resources.assets StoryCamera prefab): vertical field of view 10.
 STORY_CAMERA_FOV = 10.0
 # A background is a SpriteRenderer (StoryModelSpace.SetBackgroundSprite): its size is the sprite's
@@ -631,25 +617,19 @@ def compile_script(
     def prop_model(prop_id: str) -> dict[str, Any] | None:
         """Where a prop's model is in our store (set props and hand props alike), or None if it
         isn't: then it's left off the stage rather than shipping a reference that can only 404."""
-        # props missing from hamproductions' index (ppadv006_pamphlet) are exported from the raw
-        # data by scripts/export_costume.py to the same layout: ppadv/<id>/<id>.glb
-        pinfo = assets_by_id.get(prop_id) or {}
-        if pinfo and not hamproductions_prop_complete(pinfo):
-            # our export from the raw data: one self-contained GLB at the same path, with none of
-            # the index's extra GLBs or texture map
-            pinfo = {}
-        glb_rel = f"3d/{pinfo.get('glbPath', f'ppadv/{prop_id}/{prop_id}.glb')}"
+        # every prop is our export from the raw data (scripts/export_costume.py): one self-contained GLB,
+        # ppadv/<id>/<id>.glb, with the Unity materials in extras.unity. The last 9 that used hamproductions'
+        # files (main GLB + extra GLBs + texture map, no material data: Kaho's room drew double-sided over her)
+        # were re-exported on 2026-12-16.
+        glb_rel = f"3d/ppadv/{prop_id}/{prop_id}.glb"
         if not asset_in_store(glb_rel):
             MISSING_ASSETS.setdefault(glb_rel, script_id)
             return None
-        tex_dir = pinfo.get("textureDir") or f"ppadv/{prop_id}/"
-        if not tex_dir.endswith("/"):
-            tex_dir += "/"
         return {
             "glbUrl": asset_url(glb_rel, script_id),
-            "extraGlbUrls": [asset_url(f"3d/{e}", script_id) for e in (pinfo.get("extraGlbs") or [])],
-            "textureDir": f"/assets/3d/{tex_dir}",
-            "textureMap": pinfo.get("textureMap") or {},
+            "extraGlbUrls": [],
+            "textureDir": f"/assets/3d/ppadv/{prop_id}/",
+            "textureMap": {},
         }
 
     def resumed_openers(pre_events: list[dict[str, Any]]) -> list[dict[str, Any]]:

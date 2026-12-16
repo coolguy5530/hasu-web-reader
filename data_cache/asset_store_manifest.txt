@@ -2537,6 +2537,7 @@
 3d/ppadv/ppadv002_clubroomtable/ppadv002_clubroomtable.glb
 3d/ppadv/ppadv003_mic/ppadv003_mic.glb
 3d/ppadv/ppadv004_lumber/PpAdv004_Lumber.glb
+3d/ppadv/ppadv004_lumber/ppadv004_lumber.glb
 3d/ppadv/ppadv004_lumber/ppadv004_lumber_0.glb
 3d/ppadv/ppadv004_lumber/tex_PpAdv004_Lumber.webp
 3d/ppadv/ppadv005_japaneseteacup/ppadv005_japaneseteacup.glb
@@ -2549,6 +2550,7 @@
 3d/ppadv/ppadv012_manyprint/ppadv012_manyprint.glb
 3d/ppadv/ppadv013_transferdocument/ppadv013_transferdocument.glb
 3d/ppadv/ppadv014_teacup/PpAdv014_Teacup.glb
+3d/ppadv/ppadv014_teacup/ppadv014_teacup.glb
 3d/ppadv/ppadv014_teacup/ppadv014_teacup_0.glb
 3d/ppadv/ppadv014_teacup/tex_PpAdv014_Teacup.webp
 3d/ppadv/ppadv015_udon/ppadv015_udon.glb
