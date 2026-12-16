@@ -66,7 +66,7 @@ Other sessions have these. Check before starting something that overlaps.
   0, and the 24 washes whose `DecalRoot` the 5.1.0 scene stores inactive (`Wash_fr_1`–`12`, `Wash_55`–`60`,
   `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
-- **103期3月度's crowd, what's left** (2026-12-15; Sachi's cyan is in since #69): Sayaka's blue is rare in the
+- **103期3月度's crowd, what's left** (2026-12-15; Sachi's cyan is in since #70): Sayaka's blue is rare in the
   broadcast (about 2% of the sticks counted, against about 14% for one entry in seven), and 抱きしめる花びら's finale
   (about 1630–1655 s) turns the whole crowd green (97% of the lit sticks at 1640 s), a one-colour clip like The Buds'
   雪舞う空 white section. Neither is in the dump; the finale would need its timing from the broadcast.
