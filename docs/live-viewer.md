@@ -722,6 +722,12 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   Every lightbake shader defaults an unassigned `_Default_LightMap` or `_A_Lightmap` to **white**
   (the hall's stage floor and flower seal have no `_A_Lightmap`; RS_LightMap_Unlit* and
   `_Add_Both_Simple` have no layers at all), so the viewer routes them by shader name.
+- **Stage 39's flower seal** (`Sc_bg039_Props_Seal`, `RS_FlowerSeal_2603`: flower stickers over the stage floor,
+  transparent, the URP Lit variant above) takes its alpha from `_Base` alone, not `× _BaseColor.a`, discards only
+  below 1e-4, and reads metallic and smoothness both from `_Mask.r` (uv1) × `_Metallic` / `_Smoothness` (its forward
+  program, 5.1.0 iOS bundles). Every BGP timeline sets its `_BaseColor` alpha to 0 (HDR blues up to 80 in the rgb) and the
+  songs swap `_Mask` (`Sc_bg039_Seal_Mask_01`–`14`, soft spots). Until 2026-12-15 the viewer multiplied by that alpha
+  and ignored the swaps, so the seal never showed: the archive's blue flowers on the floor (BGP 1478–1486 s) were missing.
 - **Main light per stage** (`scenes[0].extras.mainLight`, node `extras.layer`): ChLight's culling mask
   is layer 21 (the members) on 02, 04, 19, 21-23, 25, 26, 30, 33, 35, 37-39 (the halls among them), and **every layer**
   on 01, 03, 06, 07, 09, 15, 18, 27-29, 32, 34, 36, 40, 41 (most rooms, the beach). There it lights
