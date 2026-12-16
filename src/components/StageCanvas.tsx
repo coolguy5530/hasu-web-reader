@@ -101,6 +101,15 @@ interface StageCanvasProps {
   onLoadProgress?: (progress: StageLoadProgress | null) => void;
   /** Set to a function that reads the stage's counters, for the diagnostics panel (StoryDiagnostics). */
   diagnosticsRef?: React.MutableRefObject<(() => StoryStageDiagnostics) | null>;
+  /**
+   * Play the part's opening (turn 0's preEvents: fades, establishing shots, walk-ons) before line 1, as the game does
+   * when a part starts; otherwise line 1 opens at its message, as the game's SkipLine. Read when the turn is applied.
+   */
+  playOpening?: boolean;
+  /** The opening started playing (true) or ended (false; `skipped` when cut short by skipOpening). */
+  onOpeningChange?: (playing: boolean, skipped: boolean) => void;
+  /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
+  openingSkipRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
@@ -283,6 +292,28 @@ const sharedGltfLoader = new GLTFLoader();
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
  */
+/** A timeline's events grouped by the moment they run at (the sum of the waits before them, seconds). */
+function groupMoments(events: IntraEvent[]): { atSec: number; events: IntraEvent[] }[] {
+  const moments: { atSec: number; events: IntraEvent[] }[] = [];
+  let at = 0;
+  for (const ev of events) {
+    if (ev.type === "wait") {
+      at += Number(ev.seconds || 0);
+      continue;
+    }
+    const last = moments[moments.length - 1];
+    if (last && last.atSec === at) last.events.push(ev);
+    else moments.push({ atSec: at, events: [ev] });
+  }
+  return moments;
+}
+
+/** How long a part's opening runs (turn 0's preEvents: the sum of their waits); 0 for any other turn. */
+export function openingSeconds(turn: DialogueTurn): number {
+  if (turn.index !== 0) return 0;
+  return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
+}
+
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl);
   loader.setKTX2Loader(costumeKtx2Loader());
@@ -811,9 +842,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onStageReady,
   onLoadProgress,
   diagnosticsRef,
+  playOpening = false,
+  onOpeningChange,
+  openingSkipRef,
 }) => {
   const onStageReadyRef = useRef(onStageReady);
   onStageReadyRef.current = onStageReady;
+  const playOpeningRef = useRef(playOpening);
+  playOpeningRef.current = playOpening;
+  const onOpeningChangeRef = useRef(onOpeningChange);
+  onOpeningChangeRef.current = onOpeningChange;
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
   const mountRef = useRef<HTMLDivElement>(null);
@@ -1964,31 +2002,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     };
 
-    // 1. Background & Lighting
-    applyLighting(snap.lighting);
-    storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
-    applyBackgroundState(
-      snap.background.url,
-      snap.background.position,
-      snap.background.scale,
-      snap.background.rotation,
-      0,
-      snap.background.size
-    );
-    applyCameraFov(snap.background.size ? snap.camera.fov : LEGACY_CAMERA_FOV, 0);
-
     // 2. Camera & Fade
     const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
     prevTurnIndexRef.current = turn.index;
     const initialFadeDur = arrivedInOrder ? Number(snap.fade?.duration ?? 0) : 0;
 
-    // The line's camera at once (its timed moves are among its events, armed once the stage gate settles, so loading
-    // never eats into them); a part's first line opens with the camera where its opening's still-running moves
-    // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
-    setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
-    if (initialFadeDur <= 0.001) {
-      applyFade(snap.fade, 0);
-    }
+    // A part started from its beginning plays its opening before line 1 (build_scenarios.py keeps it as turn 0's
+    // preEvents; 11 s of fades and shots in 105-ep4-part3, up to 48 s): the line's snapshot loads under a black cover,
+    // then the stage goes back to where the part starts (black, empty) and the opening plays as a timeline.
+    const openingSec = playOpeningRef.current ? openingSeconds(turn) : 0;
+    const opening = openingSec > 0 ? turn.preEvents : [];
+    const playsOpening = enable3D && openingSec > 0;
 
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
     // holds the line (voice, typewriter, timeline, Next) until the stage is ready.
@@ -1997,32 +2021,81 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       trackedTasks.push({ name, promise });
     };
 
-    if (snap.background.url) {
-      // uploaded here too, not by the first frame that draws it (prepareGpu)
-      addLoad(
-        assetBasename(snap.background.url, "background"),
-        prewarmTextureAsync(snap.background.url, true).then((tex) => rendererRef.current?.initTexture(tex))
+    // The line's state at once (its first frame; again when an opening is cut short)
+    const applySnapshot = (track: (name: string, promise: Promise<unknown>) => void) => {
+      // 1. Background & Lighting
+      applyLighting(snap.lighting);
+      storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
+      applyBackgroundState(
+        snap.background.url,
+        snap.background.position,
+        snap.background.scale,
+        snap.background.rotation,
+        0,
+        snap.background.size
       );
-    }
-    for (const cState of Object.values(snap.characters)) {
-      const label = assetBasename(cState.glbUrl, cState.costumeId || cState.name);
-      addLoad(label, syncCharacter(cState, turn.index, arrivedInOrder));
-    }
-    // Hide characters not present in snapshot
-    for (const [name, loaded] of charactersRef.current.entries()) {
-      if (!snap.characters[name]) {
-        loaded.rootGroup.visible = false;
+      applyCameraFov(snap.background.size ? snap.camera.fov : LEGACY_CAMERA_FOV, 0);
+
+      // The line's camera at once (its timed moves are among its events, armed once the stage gate settles, so loading
+      // never eats into them); a part's first line opens with the camera where its opening's still-running moves
+      // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
+      setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
+      if (initialFadeDur <= 0.001) {
+        applyFade(snap.fade, 0);
       }
-    }
-    const propKeys = Object.keys(snap.props);
-    if (propKeys.length > 0) {
-      const firstProp = snap.props[propKeys[0]];
-      addLoad(
-        assetBasename(firstProp?.glbUrl, "props"),
-        syncProps(snap.props)
-      );
-    } else {
-      void syncProps(snap.props);
+
+      if (snap.background.url) {
+        // uploaded here too, not by the first frame that draws it (prepareGpu)
+        track(
+          assetBasename(snap.background.url, "background"),
+          prewarmTextureAsync(snap.background.url, true).then((tex) => rendererRef.current?.initTexture(tex))
+        );
+      }
+      for (const cState of Object.values(snap.characters)) {
+        const label = assetBasename(cState.glbUrl, cState.costumeId || cState.name);
+        track(label, syncCharacter(cState, turn.index, arrivedInOrder));
+      }
+      // Hide characters not present in snapshot
+      for (const [name, loaded] of charactersRef.current.entries()) {
+        if (!snap.characters[name]) {
+          loaded.rootGroup.visible = false;
+        }
+      }
+      const propKeys = Object.keys(snap.props);
+      if (propKeys.length > 0) {
+        const firstProp = snap.props[propKeys[0]];
+        track(
+          assetBasename(firstProp?.glbUrl, "props"),
+          syncProps(snap.props)
+        );
+      } else {
+        void syncProps(snap.props);
+      }
+    };
+    applySnapshot(addLoad);
+
+    if (playsOpening) {
+      applyFade({ active: true, color: "#000000", duration: 0 }, 0);
+      // what the opening shows that line 1 doesn't (backgrounds and props it shows on the way), loaded with the line
+      for (const ev of opening) {
+        if (ev.type === "bg_show" && ev.background?.url) {
+          addLoad(
+            assetBasename(ev.background.url, "background"),
+            prewarmTextureAsync(ev.background.url, true).then((tex) => rendererRef.current?.initTexture(tex))
+          );
+        } else if (ev.type === "char_spawn" && ev.characterState?.glbUrl) {
+          const c = ev.characterState as CharacterState;
+          if (snap.characters[c.name]?.costumeId !== c.costumeId) {
+            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadCostumeGltfCached(gltfLoaderRef.current, c.glbUrl).catch(() => null));
+          }
+        } else if (ev.type === "prop_show") {
+          for (const p of Object.values((ev.props ?? {}) as Record<string, PropState>)) {
+            for (const url of [p.glbUrl, ...(p.extraGlbUrls ?? [])]) {
+              if (url) addLoad(assetBasename(url, "props"), loadGltfCached(gltfLoaderRef.current, url).catch(() => null));
+            }
+          }
+        }
+      }
     }
 
     // Report per-asset loading progress for Cleista's top-center status pill
@@ -2055,12 +2128,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // 4. Play the line's timeline once the stage gate settles (or times out: 15s on first load,
     // 5s on subsequent turns, matching Cleista's FIRST_PAINT_WARM_TIMEOUT_MS / WARM_GATE_TIMEOUT_MS).
     const pendingSpawns = new Map<string, Promise<void>>();
-    const applyEvent = (ev: IntraEvent) => {
+    const applyEvent = (ev: IntraEvent, alive: () => boolean = () => true) => {
       const spawning =
         ev.character && ev.type !== "char_spawn" ? pendingSpawns.get(ev.character) : undefined;
       if (spawning) {
         void spawning.then(() => {
-          if (!cancelled) applyEventNow(ev);
+          if (!cancelled && alive()) applyEventNow(ev);
         });
         return;
       }
@@ -2231,25 +2304,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     };
 
-    const moments: { atSec: number; events: IntraEvent[] }[] = [];
-    let delaySec = 0;
-    for (const ev of turn.intraEvents) {
-      if (ev.type === "wait") {
-        delaySec += Number(ev.seconds || 0);
-        continue;
-      }
-      const last = moments[moments.length - 1];
-      if (last && last.atSec === delaySec) last.events.push(ev);
-      else moments.push({ atSec: delaySec, events: [ev] });
-    }
+    const moments = groupMoments(turn.intraEvents);
 
-    let gateSettled = false;
-    const onGateReady = () => {
-      if (cancelled || gateSettled) return;
-      gateSettled = true;
-      firstGateDoneRef.current = true;
-      onLoadProgressRef.current?.(null);
-
+    // The line's beat: its voice and text (App, on onStageReady) and its timed events
+    const startLine = () => {
       // Start a timed line-start fade now that the stage is ready
       if (initialFadeDur > 0.001) {
         applyFade(snap.fade, initialFadeDur);
@@ -2261,19 +2319,83 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // Arm the line's timed intraEvents now that the beat is starting
       for (const { atSec, events } of moments) {
-        scheduleIntraTimer(() => events.forEach(applyEvent), Math.max(0, atSec * 1000));
+        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev)), Math.max(0, atSec * 1000));
+      }
+    };
+
+    // The part's opening: from where the part starts (the builder's initial stage: nothing shown, the camera at
+    // (0, 0, -10); black, as the game comes in from its loading screen) its commands run on the stage clock, then
+    // line 1 starts. A tap ends it early at line 1's state (the game's tap also skips to the message).
+    let openingStarted = false;
+    let openingDone = false;
+    const endOpening = (skipped: boolean) => {
+      if (cancelled || openingDone) return;
+      openingDone = true;
+      if (openingSkipRef) openingSkipRef.current = null;
+      if (skipped) {
+        for (const task of intraTimersRef.current) {
+          if (task.id !== null) window.clearTimeout(task.id);
+        }
+        intraTimersRef.current = [];
+        applySnapshot(() => {});
+      }
+      onOpeningChangeRef.current?.(false, skipped);
+      startLine();
+    };
+    const startOpening = () => {
+      openingStarted = true;
+      applyFade({ active: true, color: "#000000", duration: 0 }, 0);
+      applyLighting({ ...snap.lighting, rotation: [0, 0, 0], color: [1, 1, 1] });
+      storyDofRef.current?.set({ ...snap.lighting.dof, enabled: false }, 0, stageNowSecRef.current);
+      applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
+      applyCameraFov(STORY_CAMERA_FOV, 0);
+      setCameraTarget([0, 0, -10], [0, 0, 0], 0);
+      for (const loaded of charactersRef.current.values()) loaded.rootGroup.visible = false;
+      for (const prop of propsRef.current.values()) prop.group.visible = false;
+      renderOnceRef.current?.();
+      if (openingSkipRef) openingSkipRef.current = () => endOpening(true);
+      onOpeningChangeRef.current?.(true, false);
+      // (an event waiting on a character still loading is dropped if the opening has ended by then)
+      const alive = () => !openingDone;
+      for (const { atSec, events } of groupMoments(opening)) {
+        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev, alive)), atSec * 1000);
+      }
+      scheduleIntraTimer(() => endOpening(false), openingSec * 1000);
+    };
+
+    let gateSettled = false;
+    const onGateReady = (timedOut: boolean) => {
+      if (cancelled || gateSettled) return;
+      gateSettled = true;
+      firstGateDoneRef.current = true;
+      onLoadProgressRef.current?.(null);
+      if (playsOpening && !timedOut) startOpening();
+      else {
+        // an opening over a stage still loading would show nothing: line 1 opens at its message instead (App puts
+        // back the line's sound, which it held for the opening)
+        if (playsOpening) {
+          applyFade(snap.fade, 0);
+          onOpeningChangeRef.current?.(false, true);
+        }
+        startLine();
       }
     };
 
     const gateTimeoutMs = firstGateDoneRef.current ? 5000 : 15000;
-    const gateSafetyTimer = window.setTimeout(onGateReady, gateTimeoutMs);
+    const gateSafetyTimer = window.setTimeout(() => onGateReady(true), gateTimeoutMs);
     void Promise.allSettled(trackedTasks.map((t) => t.promise)).then(() => {
       window.clearTimeout(gateSafetyTimer);
-      onGateReady();
+      onGateReady(false);
     });
 
     return () => {
       cancelled = true;
+      // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
+      if (openingStarted && !openingDone) {
+        openingDone = true;
+        if (openingSkipRef) openingSkipRef.current = null;
+        onOpeningChangeRef.current?.(false, false);
+      }
       window.clearTimeout(gateSafetyTimer);
       for (const task of intraTimersRef.current) {
         if (task.id !== null) window.clearTimeout(task.id);

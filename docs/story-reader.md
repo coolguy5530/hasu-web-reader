@@ -223,6 +223,21 @@ as `from`, and the line's snapshot at the sought value, so the first frame match
 openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its end) and 87 timed moves are superseded
 by a later command. The renderer used to guess an opening pan from `preEvents` instead: the last timed move over at
 most 2.5 s, from wherever the camera was (on a first load the default, outside the set), even after later cuts.
+That seek is what a jump to line 1 does (Prev from line 2, the slider). **A part started from its beginning plays its
+opening** (2026-12-15; `playOpening`, App + StageCanvas): its first line (a part picked, the next part, a link with no
+`line` or `line=1`) loads its snapshot under a black cover, then the stage goes back to where the part starts (the
+build's initial stage: nothing shown, the camera at (0, 0, −10), black, as the game comes in from its loading screen)
+and turn 0's `preEvents` run on the stage clock (median 6 s, up to 48 s), before line 1's voice and text. The
+backgrounds and props the opening shows on the way load with the line. Next or a tap skips to line 1's state (the
+game's tap skips to the message too); App holds the loading pill and the text and silences the BGM until the opening's
+own commands bring the sound in. If the stage gate times out (15 s on a first load), the opening is skipped: over a
+stage still loading it showed nothing. Checked against the recordings (`compare_story_youtube.py`'s videos): 104
+Episode 2 Part 5 (black, the platform fades in, Kaho runs on), 105 Episode 4 Part 3 (the sky pan, the fade, the lesson
+room), 103 Episode 1 Part 1 (the pan up the station gate) play in step with the game.
+A command line runs whatever follows its `]` and with an empty argument: 27 lines in the scripts have stray text after
+it (10400205's `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows; 10500208's `... 2 0] 0#…`, Hime's
+handshake) and 30 are `[セピア開始 ]` / `[セピア終了 ]`. The build dropped them until 2026-12-15, among them a 5 s wait
+and a message, so 105 Episode 5 Part 5 gained line 96 and its later lines moved down by one (34 parts rebuilt).
 Commands `scripts/build_scenarios.py` handles:
 
 - **Characters**: `キャラ表示` (name, costume, expression controller, pos, rot), `キャラ非表示`,

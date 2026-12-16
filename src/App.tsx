@@ -33,6 +33,7 @@ import {
   PreloadProgress,
   prewarmEpisodeCast,
   StageCanvas,
+  openingSeconds,
   StageLoadProgress,
   startTieredEpisodePreloader,
   type StoryStageDiagnostics,
@@ -138,6 +139,8 @@ export default function App() {
   );
   // A line to open once its part has loaded (a bookmark, a saved position); wins over `?line=`.
   const pendingLineRef = useRef<LineRef | null>(initialResume);
+  /** The part was just started from its first line: its opening plays (cleared once line 1 is applied). */
+  const openingRequestRef = useRef(false);
   // a resumed part that fails to load (no longer in the reader) falls back to the first part
   const resumeFallbackRef = useRef(initialResume !== null);
   const [scenario, setScenario] = useState<ScenarioData | null>(null);
@@ -352,14 +355,16 @@ export default function App() {
         const pending = pendingLineRef.current;
         const params = new URLSearchParams(window.location.search);
         const paramLine = parseInt(params.get("line") || "1", 10);
+        let start = 0;
         if (pending?.scriptId === data.scriptId) {
           pendingLineRef.current = null;
-          setCurrentTurnIndex(resolveLine(pending, data.turns));
+          start = resolveLine(pending, data.turns);
         } else if (scriptIdFromUrl() === data.scriptId && !Number.isNaN(paramLine)) {
-          setCurrentTurnIndex(Math.min(data.turns.length - 1, Math.max(0, paramLine - 1)));
-        } else {
-          setCurrentTurnIndex(0);
+          start = Math.min(data.turns.length - 1, Math.max(0, paramLine - 1));
         }
+        // starting the part (its first line, a ?line=1 link included) plays its opening, as the game does
+        openingRequestRef.current = start === 0;
+        setCurrentTurnIndex(start);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -562,7 +567,19 @@ export default function App() {
   // voice, typewriter, and timed events are held (matching Cleista's warmStepAssets -> runBeat).
   // (The turn object, not its index: line 0 of a newly picked episode must not count as ready.)
   const [stageReadyTurn, setStageReadyTurn] = useState<DialogueTurn | null>(null);
+  // A part started from its beginning plays its opening (turn 0's preEvents: fades, establishing shots, walk-ons)
+  // before line 1, as the game does; a jump to a line, Prev and the slider open lines at their message (SkipLine).
+  // While it plays the stage counts as loaded (the cover lifts, Next skips it) but line 1 hasn't started.
+  const [openingPlaying, setOpeningPlaying] = useState(false);
+  const openingSkipRef = useRef<(() => void) | null>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
+  const playOpening =
+    settings.enable3DStage &&
+    openingRequestRef.current &&
+    currentTurn !== null &&
+    openingSeconds(currentTurn) > 0;
+  const playOpeningRef = useRef(playOpening);
+  playOpeningRef.current = playOpening;
 
   useEffect(() => {
     if (stageReady && currentTurn) {
@@ -575,14 +592,14 @@ export default function App() {
     if (scenarioLoadingSlug) {
       return `Loading ${scenarioLoadingSlug}…`;
     }
-    if (!stageReady && currentTurn && scenario) {
+    if (!stageReady && !openingPlaying && currentTurn && scenario) {
       if (stageLoadProgress && stageLoadProgress.total > 0) {
         return `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total} · ${stageLoadProgress.assetName}…`;
       }
       return `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…`;
     }
     return null;
-  }, [scenarioLoadingSlug, stageReady, currentTurn, scenario, stageLoadProgress]);
+  }, [scenarioLoadingSlug, stageReady, openingPlaying, currentTurn, scenario, stageLoadProgress]);
 
   useEffect(() => {
     if (rawStatusText) {
@@ -604,6 +621,10 @@ export default function App() {
 
   /** Step to the next line immediately (Next button, auto mode). */
   const handleNext = useCallback(() => {
+    if (openingPlaying) {
+      openingSkipRef.current?.();
+      return;
+    }
     if (!scenario || !stageReady) return;
     if (currentTurnIndex < scenario.turns.length - 1) {
       navKindRef.current = "advance";
@@ -611,7 +632,7 @@ export default function App() {
     } else {
       setAutoPlay(false);
     }
-  }, [scenario, currentTurnIndex, stageReady]);
+  }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
   const toggleSubtitles = useCallback(() => {
     setSettings((s) => ({ ...s, showSubtitles: !s.showSubtitles }));
@@ -625,13 +646,17 @@ export default function App() {
    */
   const handleStageOrKeyAdvance = useCallback(() => {
     // (awaitingStart: the click or key that releases the start hold doesn't also skip the text)
+    if (openingPlaying && !awaitingStart) {
+      openingSkipRef.current?.();
+      return;
+    }
     if (!stageReady || !firstTurnReady || awaitingStart) return;
     if (settings.showSubtitles && !isTypewriterDone) {
       setRevealedChars(9999);
       return;
     }
     handleNext();
-  }, [isTypewriterDone, handleNext, stageReady, firstTurnReady, awaitingStart, settings.showSubtitles]);
+  }, [isTypewriterDone, handleNext, stageReady, firstTurnReady, awaitingStart, settings.showSubtitles, openingPlaying]);
 
   const handlePrev = useCallback(() => {
     if (currentTurnIndex > 0) {
@@ -648,6 +673,28 @@ export default function App() {
     },
     [scenario]
   );
+
+  /** The line's BGM and ambience beds, as its snapshot has them. */
+  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string) => {
+    const snap = turn.stateBefore;
+    AudioMixer.syncBgm(
+      snap.audio.bgmUrl,
+      snap.audio.bgmVolume,
+      snap.audio.bgmLoop ?? null,
+      snap.audio.bgmFallbackUrl ?? null
+    );
+    // Reading in order, beds the line's opening starts or stops are left to those SE commands
+    // (scheduled at offset 0), which carry the script's fade times.
+    const openingBeds =
+      kind === "advance"
+        ? new Set(
+            turn.intraEvents
+              .filter((e) => e.turnOffsetSec === 0 && (e.type === "se_stop" || (e.type === "se_play" && e.loop)))
+              .map((e) => String(e.seId))
+          )
+        : undefined;
+    AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds);
+  }, []);
 
   // Immediate turn change setup: sync BGM/ambience and stop previous voice / one-shot SEs.
   // Voice playback and reading timers are held until stageReady fires (matching Cleista's runBeat).
@@ -670,25 +717,29 @@ export default function App() {
       AudioMixer.stopVoice();
     }
 
-    const snap = currentTurn.stateBefore;
-    AudioMixer.syncBgm(
-      snap.audio.bgmUrl,
-      snap.audio.bgmVolume,
-      snap.audio.bgmLoop ?? null,
-      snap.audio.bgmFallbackUrl ?? null
-    );
-    // Reading in order, beds the line's opening starts or stops are left to those SE commands
-    // (scheduled at offset 0), which carry the script's fade times.
-    const openingBeds =
-      kind === "advance"
-        ? new Set(
-            currentTurn.intraEvents
-              .filter((e) => e.turnOffsetSec === 0 && (e.type === "se_stop" || (e.type === "se_play" && e.loop)))
-              .map((e) => String(e.seId))
-          )
-        : undefined;
-    AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds);
-  }, [currentTurn, scenario, sharesVoiceWithNext]);
+    // The opening starts in silence: its own BGM / SE commands bring the sound in (StageCanvas)
+    if (playOpeningRef.current) {
+      openingRequestRef.current = false;
+      AudioMixer.syncBgm(null);
+      AudioMixer.syncAmbience([]);
+      return;
+    }
+    openingRequestRef.current = false;
+    syncTurnAudio(currentTurn, kind);
+  }, [currentTurn, scenario, sharesVoiceWithNext, syncTurnAudio]);
+
+  /** The opening ended: cut short, the stage jumped to line 1, so its sound jumps there too. */
+  const handleOpeningChange = useCallback(
+    (playing: boolean, skipped: boolean) => {
+      setOpeningPlaying(playing);
+      if (playing) setFirstTurnReady(true);
+      else if (skipped && currentTurn?.index === 0) {
+        AudioMixer.stopOneShotSes(); // the opening's one-shot SEs don't play on under line 1
+        syncTurnAudio(currentTurn, "seek");
+      }
+    },
+    [currentTurn, syncTurnAudio]
+  );
 
   // Start the line's voice (or unvoiced reading timer) once the stage gate settles (stageReady).
   useEffect(() => {
@@ -1704,6 +1755,9 @@ export default function App() {
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
                 onLoadProgress={setStageLoadProgress}
+                playOpening={playOpening}
+                onOpeningChange={handleOpeningChange}
+                openingSkipRef={openingSkipRef}
                 diagnosticsRef={stageDiagnosticsRef}
               />
               </div>
@@ -1966,14 +2020,15 @@ export default function App() {
                     id="stageNext"
                     type="button"
                     aria-label="Next line"
-                    disabled={!stageReady || currentTurnIndex >= scenario.turns.length - 1}
-                    aria-busy={!stageReady}
+                    disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                    aria-busy={!stageReady && !openingPlaying}
+                    data-opening={openingPlaying || undefined}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleNext();
                     }}
                     className="cleista-stage-nav-btn cleista-stage-nav-next"
-                    title={stageReady ? "Next line" : "Loading this line's stage…"}
+                    title={openingPlaying ? "Skip the opening" : stageReady ? "Next line" : "Loading this line's stage…"}
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
@@ -2167,7 +2222,7 @@ export default function App() {
                     onClick={handleStageOrKeyAdvance}
                     style={{
                       visibility:
-                        !firstTurnReady || (!stageReady && lastTurnNavKindRef.current === "seek")
+                        !firstTurnReady || openingPlaying || (!stageReady && lastTurnNavKindRef.current === "seek")
                           ? "hidden"
                           : "visible",
                       ["--sub-scale" as string]: subScale,
@@ -2211,9 +2266,10 @@ export default function App() {
                   type="button"
                   aria-label="Next line"
                   onClick={handleNext}
-                  disabled={!stageReady || currentTurnIndex >= scenario.turns.length - 1}
-                  aria-busy={!stageReady}
-                  title={stageReady ? undefined : "Loading this line's stage…"}
+                  disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                  aria-busy={!stageReady && !openingPlaying}
+                  data-opening={openingPlaying || undefined}
+                  title={openingPlaying ? "Skip the opening" : stageReady ? undefined : "Loading this line's stage…"}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#7c9ff5] hover:bg-[#91b0fa] px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-[0_0_22px_rgba(124,159,245,0.45)] disabled:opacity-40 transition"
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
