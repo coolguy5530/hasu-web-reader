@@ -182,6 +182,19 @@ def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     return strings, vectors
 
 
+def sound_operands(args: list[str]) -> tuple[list[str], list[float]]:
+    """A sound command's names and numbers, apart: the game reads them from the StoryMnemonic's separate sValues /
+    rValues lists (GetSValue / GetRValue), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume 0.3 over 3 s.
+    (How the game's parser files an all-digit name isn't in the client dump; no sound command in the scripts has one.)"""
+    number = r"-?(\d+(\.\d*)?|\.\d+)"
+    return [a for a in args if not re.fullmatch(number, a)], [float(a) for a in args if re.fullmatch(number, a)]
+
+
+def rvalue(nums: list[float], i: int) -> float:
+    """Operands.GetRValue (5.1.0 RVA 0x4146A88): the i-th number, 0 past the end."""
+    return nums[i] if len(nums) > i else 0.0
+
+
 def clean_text(raw_text: str) -> str:
     return (
         raw_text.replace("[r]", "\n")
@@ -1277,12 +1290,7 @@ def compile_script(
             attach_event({"type": "se_stop", "seId": se_id, "fadeSec": fade_sec})
             continue
 
-        # Numbers and names of a sound command, apart: the game reads them from the StoryMnemonic's separate
-        # rValues / sValues lists (GetRValue / GetSValue; a missing number reads as 0, Operands.GetRValue 5.1.0 RVA
-        # 0x4146A88), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume 0.3 over 3 s.
-        sound_names = [a for a in args if not re.fullmatch(r"-?(\d+(\.\d*)?|\.\d+)", a)]
-        sound_nums = [float(a) for a in args if re.fullmatch(r"-?(\d+(\.\d*)?|\.\d+)", a)]
-        rvalue = lambda i: sound_nums[i] if len(sound_nums) > i else 0.0
+        sound_names, sound_nums = sound_operands(args) if cmd in ("ボイス再生", "BGMボリューム変更", "SEボリューム変更") else ([], [])
 
         # [ボイス再生 <cue> [volume] [fadeIn] [fadeOut]] (VoicePlayCommand.DoExecute, 5.1.0 RVA 0x41484A4): a voice
         # outside a message line, mostly with an unvoiced message (28 parts). StorySoundManager.PlayVoice(cue, volume
@@ -1298,7 +1306,7 @@ def compile_script(
             if voice_url is None:
                 MISSING_ASSETS.setdefault(voice_rel, script_id)
             attach_event({"type": "voice_play", "voiceId": voice_id, "voiceUrl": voice_url,
-                          "volume": sound_nums[0] if sound_nums else 1.0, "fadeSec": rvalue(1)})
+                          "volume": sound_nums[0] if sound_nums else 1.0, "fadeSec": rvalue(sound_nums, 1)})
             continue
 
         # [BGMボリューム変更 <acb> <cue> <volume> <sec>] (BgmVolumeChangeCommand.DoExecute, 0x412F8C8):
@@ -1312,7 +1320,7 @@ def compile_script(
             if state["audio"]["bgmId"] != bgm_id:
                 print(f"[WARN] {script_id}:{line_num} {cmd} {bgm_id}: not the BGM playing ({state['audio']['bgmId']}), skipped")
                 continue
-            vol, dur = rvalue(0), rvalue(1)
+            vol, dur = rvalue(sound_nums, 0), rvalue(sound_nums, 1)
             state["audio"]["bgmVolume"] = vol
             attach_event({"type": "bgm_volume", "bgmId": bgm_id, "volume": vol, "duration": dur})
             continue
@@ -1321,7 +1329,7 @@ def compile_script(
         # volume, sec) (0x4164EEC), the same linear fade on that SE's playbacks. All 4 uses fade an ambience bed.
         if cmd == "SEボリューム変更" and sound_names:
             se_id = sound_names[0]
-            vol, dur = rvalue(0), rvalue(1)
+            vol, dur = rvalue(sound_nums, 0), rvalue(sound_nums, 1)
             for bed in state["audio"]["ambience"]:
                 if bed["id"] == se_id:
                     bed["volume"] = vol

@@ -674,26 +674,35 @@ export default function App() {
     [scenario]
   );
 
+  // An unvoiced line whose voice is a [ボイス再生] with its message: Replay plays that
+  const lineScriptVoice = useMemo(
+    () => currentTurn?.intraEvents.find((e) => e.type === "voice_play" && e.turnOffsetSec === 0 && e.voiceUrl) ?? null,
+    [currentTurn]
+  );
+
   /** The line's BGM and ambience beds, as its snapshot has them. */
   const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string) => {
     const snap = turn.stateBefore;
+    // reading on, a volume fade still running from the line before runs on; a jump lands on the line's levels
+    const readingOn = kind === "advance";
     AudioMixer.syncBgm(
       snap.audio.bgmUrl,
       snap.audio.bgmVolume,
       snap.audio.bgmLoop ?? null,
-      snap.audio.bgmFallbackUrl ?? null
+      snap.audio.bgmFallbackUrl ?? null,
+      readingOn
     );
     // Reading in order, beds the line's opening starts or stops are left to those SE commands
     // (scheduled at offset 0), which carry the script's fade times.
     const openingBeds =
-      kind === "advance"
+      readingOn
         ? new Set(
             turn.intraEvents
               .filter((e) => e.turnOffsetSec === 0 && (e.type === "se_stop" || (e.type === "se_play" && e.loop)))
               .map((e) => String(e.seId))
           )
         : undefined;
-    AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds);
+    AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds, readingOn);
   }, []);
 
   // Immediate turn change setup: sync BGM/ambience and stop previous voice / one-shot SEs.
@@ -2298,8 +2307,12 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => AudioMixer.replayVoice()}
-                  disabled={!currentTurn.voiceUrl}
+                  onClick={() => {
+                    if (currentTurn.voiceUrl) AudioMixer.replayVoice();
+                    else if (lineScriptVoice)
+                      AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
+                  }}
+                  disabled={!currentTurn.voiceUrl && !lineScriptVoice}
                   className="inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition"
                   title="Replay current character voice line"
                 >

@@ -291,8 +291,9 @@ sub-clips by those cumulative waits (`voiceStartSec`/`voiceEndSec`).
   a wait (103 Episode 9 Part 3 line 94, 104 Episode 1 Part 11 line 2, three in a row in 104 Episode 3 Part 9.1 line 138). The clips are the part's own
   `vo_adv_<scriptId>_*` waves, already in the store. The build emits `voice_play` events (a line's opening ones at
   offset 0; one with line 1's message goes on line 1, not the opening, or a jump to line 1 would lose it); the reader
-  plays them on their own element (`AudioMixer.playScriptVoice`), outside the lip-sync analysis, cutting and cut by the
-  line voice. Measured against the YouTube recordings on 2026-12-16 (each clip's envelope cross-correlated with the
+  plays them on their own element (`AudioMixer.playScriptVoice`, into the voice gain after the lip-sync analyser),
+  cutting and cut by the line voice; a line voice it cuts counts as finished when it ends. Replay on an unvoiced line
+  plays its `ボイス再生` again. Measured against the YouTube recordings on 2026-12-16 (each clip's envelope cross-correlated with the
   video's audio near its line, `compare_story_youtube.py --sync-only` for the line times): 11 clips in 7 parts start
   within 0.12 s of where the reader plays them (103 Ep6 Pt4 22, 103 Ep12 Pt8 1, 103 Ep14 Pt3 15, 103 Ep18 Pt6 24 / 62,
   104 Ep3 Pt9.1 138 ×3, 104 Ep10 Pt1 2, 105 Ep4 Pt7 74 / 75; correlation 0.60–0.88).
@@ -305,7 +306,8 @@ sub-clips by those cumulative waits (`voiceStartSec`/`voiceEndSec`).
   `ChangeVolume(SE, cue, volume, sec, playedTime)` (0x4164EEC), the same fade.
   The build keeps both as timed fields (`audio.bgmVolume`, a bed's volume): a line opening with a fade starts from the
   old volume and fades at offset 0. `AudioMixer.fadeBgmVolume` / `fadeSeVolume` step them linearly on the fade timer;
-  a fade still running into the next line runs on.
+  reading on, a fade still running into the next line runs on (a jump lands on the line's level), and the BGM's holds
+  while the reader pauses the BGM.
 - `[SE環境設定 <group> <cue>]` (`SeEnvCommand.DoExecute` 0x413FB54; 15 parts, e.g. `dirt_step wood_step`):
   `StorySoundManager.SetSeEnvironment` (0x4166694) finds the `SoundEnvironment` asset's group named `<group>` and its cue
   named `<cue>`, and maps the group's `SeName` to that cue's `CueName` in `SeEnvironmentDictionary`. Only motion
