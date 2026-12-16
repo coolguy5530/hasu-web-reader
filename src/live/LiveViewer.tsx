@@ -232,8 +232,16 @@ function save(key: string, value: string | null) {
 
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
-/** The note on what this live is missing from the game data, once dismissed (per live). */
+/** The lines of the note on what this live is missing from the game data that were dismissed (per live, JSON). */
 const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liveId}`;
+/** The note's lines, as build_live_index.py names them in live_index.json (`viewer.notes`). */
+const DATA_NOTES = {
+  unlit: "Song lighting isn't in the game data.",
+  partlyLit: "Some lighting comes from another stage.",
+  noAvatars: "Nobody was in 3D in this stream.",
+  motionGaps: "Parts of the motion recording are missing.",
+};
+type DataNote = keyof typeof DATA_NOTES;
 const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
@@ -372,22 +380,24 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // loaded by the game but never on air, so it isn't downloaded or drawn
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
   /** What this live is missing from the game data, said once when it opens (CLAUDE.md: leave it out and say so). */
-  const dataNotes = useMemo(() => {
-    if (!index) return [];
-    const notes: string[] = [];
-    if (unlit) notes.push("Song lighting isn't in the game data.");
-    if (partlyLit) notes.push("Some lighting comes from another stage.");
-    if (index.members.length === 0) notes.push("Nobody was in 3D in this stream.");
-    else if (index.gaps?.length) notes.push("Parts of the motion recording are missing.");
-    return notes;
-  }, [index, unlit, partlyLit]);
-  const [dataNotesDismissed, setDataNotesDismissed] = useState(() => {
+  const [dataNotesDismissed, setDataNotesDismissed] = useState<DataNote[]>(() => {
     try {
-      return !!localStorage.getItem(dataNotesKey(liveId));
+      const saved = JSON.parse(localStorage.getItem(dataNotesKey(liveId)) ?? "[]");
+      return Array.isArray(saved) ? saved : [];
     } catch {
-      return false;
+      return [];
     }
   });
+  // the lines not dismissed yet: one learnt later (the lighting, once the 3D stage is turned on) still shows
+  const dataNotes = useMemo(() => {
+    if (!index) return [];
+    const notes: DataNote[] = [];
+    if (unlit) notes.push("unlit");
+    if (partlyLit) notes.push("partlyLit");
+    if (index.members.length === 0) notes.push("noAvatars");
+    else if (index.gaps?.length) notes.push("motionGaps");
+    return notes.filter((n) => !dataNotesDismissed.includes(n));
+  }, [index, unlit, partlyLit, dataNotesDismissed]);
   /** The 3D stage switched on or off for this visit (T); null: it follows the quality. */
   const [stageChoice, setStageChoice] = useState<boolean | null>(null);
   // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a Fes×LIVE on
@@ -647,7 +657,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // the controls stay up while the gear panel is open
   const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen;
   // once the gate is gone and the lighting is known (so the note doesn't grow a line later)
-  const dataNotesOpen = dataNotes.length > 0 && !dataNotesDismissed && stageSettled && gatePhase === "done";
+  const dataNotesOpen = dataNotes.length > 0 && stageSettled && gatePhase === "done";
   // a phone shows it under the picture (over it, it covers the play and skip buttons); elsewhere over the picture, away
   // with the chrome
   const notesUnder = phone && !fs;
@@ -657,13 +667,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       <TriangleAlert size={13} className="mt-[3px] shrink-0 text-amber-300" />
       <div className="py-0.5">
         {dataNotes.map((n) => (
-          <p key={n}>{n}</p>
+          <p key={n}>{DATA_NOTES[n]}</p>
         ))}
       </div>
       <button
         onClick={() => {
-          setDataNotesDismissed(true);
-          save(dataNotesKey(liveId), "1");
+          const dismissed = [...dataNotesDismissed, ...dataNotes];
+          setDataNotesDismissed(dismissed);
+          save(dataNotesKey(liveId), JSON.stringify(dismissed));
         }}
         className="ml-auto p-1.5 text-slate-500 hover:text-slate-200"
         aria-label="Dismiss"

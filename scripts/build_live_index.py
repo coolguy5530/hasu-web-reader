@@ -95,27 +95,32 @@ def read_json_bytes(raw: bytes):
     return json.loads(raw)
 
 
-def exported_lives(local: bool, with_local: bool = False) -> dict[str, dict]:
-    """Live id -> its index.json, for every exported live (with_local: the bucket's, then the local
-    folder's over them, to preview exports that aren't uploaded yet)."""
+def live_files(name: str, local: bool, with_local: bool = False, only: set[str] | None = None) -> dict[str, dict]:
+    """Live id -> its live/<id>/<name> (only: just these lives), from the bucket, or public/assets/live
+    (local), or both with the local file over the bucket's (with_local: a preview of exports that aren't
+    uploaded yet; the bucket's copy isn't downloaded then)."""
     out: dict[str, dict] = {}
-    if with_local:
-        out = exported_lives(False)
-        out.update(exported_lives(True))
-        return out
+    if local or with_local:
+        for p in sorted(LOCAL_LIVE.glob(f"*/{name}")):
+            if only is None or p.parent.name in only:
+                out[p.parent.name] = read_json_bytes(p.read_bytes())
     if local:
-        for p in sorted(LOCAL_LIVE.glob("*/index.json")):
-            out[p.parent.name] = read_json_bytes(p.read_bytes())
         return out
     ls = subprocess.run(
-        ["gcloud", "storage", "ls", f"{BUCKET}/live/*/index.json"], capture_output=True, text=True, check=True
+        ["gcloud", "storage", "ls", f"{BUCKET}/live/*/{name}"], capture_output=True, text=True, check=True
     ).stdout.split()
     for url in sorted(ls):
         live_id = url.rstrip("/").split("/")[-2]
+        if live_id in out or (only is not None and live_id not in only):
+            continue
         raw = subprocess.run(["gcloud", "storage", "cat", url], capture_output=True, check=True).stdout
         out[live_id] = read_json_bytes(raw)
     return out
 
+
+def exported_lives(local: bool, with_local: bool = False) -> dict[str, dict]:
+    """Live id -> its index.json, for every exported live."""
+    return live_files("index.json", local, with_local)
 
 def venue_names() -> dict[int, str]:
     if not LOCATIONS.exists():
@@ -193,35 +198,15 @@ def bucket_thumbnails() -> set[str]:
     return {u.rsplit("/", 1)[-1] for u in gcloud_ls(f"{BUCKET}/{THUMB_REL}/") or []}
 
 
-def lighting_files(lives: dict[str, dict], local: bool, with_local: bool) -> dict[str, dict]:
-    """Live id -> its renderers.json (the venue lighting), for the lives that list timelines and have one
-    (with_local: the local file over the bucket's)."""
-    wanted = {live_id for live_id, ix in lives.items() if ix.get("timelines")}
-    out: dict[str, dict] = {}
-    if not local:
-        ls = subprocess.run(
-            ["gcloud", "storage", "ls", f"{BUCKET}/live/*/renderers.json"], capture_output=True, text=True, check=True
-        ).stdout.split()
-        for url in sorted(ls):
-            live_id = url.split("/")[-2]
-            if live_id in wanted:
-                raw = subprocess.run(["gcloud", "storage", "cat", url], capture_output=True, check=True).stdout
-                out[live_id] = read_json_bytes(raw)
-    if local or with_local:
-        for live_id in wanted:
-            p = LOCAL_LIVE / live_id / "renderers.json"
-            if p.exists():
-                out[live_id] = read_json_bytes(p.read_bytes())
-    return out
-
-
-def data_notes(ix: dict, lighting: dict | None) -> list[str]:
+def data_notes(ix: dict, lighting: dict | None, lighting_known: bool) -> list[str]:
     """What a live in the viewer is missing from the game data, as the viewer's note on opening it says
     (LiveViewer.tsx `dataNotes`): no song lighting; some segments on stand-in or fallback lighting
-    (LiveStage.lightingPartial); stretches without motion (`gaps`); nobody in 3D (an audio-only With×MEETS)."""
+    (LiveStage.lightingPartial); stretches without motion (`gaps`); nobody in 3D (an audio-only With×MEETS).
+    lighting_known: a missing renderers.json means the live has none (the bucket was listed), not just
+    that the local store lacks it."""
     notes = []
     timelines = [t["timeline"] for t in ix.get("timelines", [])]
-    if timelines and lighting is None:
+    if timelines and lighting is None and lighting_known:
         notes.append("unlit")
     elif lighting is not None and any(
         t not in lighting["timelines"] or lighting["timelines"][t].get("standIn") for t in timelines
@@ -234,13 +219,13 @@ def data_notes(ix: dict, lighting: dict | None) -> list[str]:
     return notes
 
 
-def viewer_summary(live_id: str, ix: dict, lighting: dict | None) -> dict:
+def viewer_summary(live_id: str, ix: dict, lighting: dict | None, lighting_known: bool) -> dict:
     out = {
         "id": live_id,
         "songs": sum(1 for t in ix.get("timelines", []) if t.get("kind") == "song"),
         "members": len(ix.get("members", [])),
     }
-    if notes := data_notes(ix, lighting):
+    if notes := data_notes(ix, lighting, lighting_known):
         out["notes"] = notes
     return out
 
@@ -302,7 +287,11 @@ def main() -> None:
     archives = [a for a in json.loads(ARCHIVE_LIST.read_text(encoding="utf-8")) if a["live_type"] in (FES_LIVE, WITH_MEETS)]
     venues = venue_names()
     lives = exported_lives(args.local, args.with_local)
-    lighting = lighting_files(lives, args.local, args.with_local)
+    # the venue lighting, for the viewer notes (data_notes)
+    lighting = live_files("renderers.json", args.local, args.with_local, {k for k, ix in lives.items() if ix.get("timelines")})
+    if args.local:
+        print("warning: --local: a live without a local renderers.json isn't marked unlit (the store may lack it)",
+              file=sys.stderr)
     n_fes = sum(a["live_type"] == FES_LIVE for a in archives)
     print(f"{n_fes} Fes×LIVE and {len(archives) - n_fes} With×MEETS archives, {len(lives)} exported lives")
 
@@ -386,7 +375,7 @@ def main() -> None:
                 entry["venue"] = venues[loc]
         if a["archives_id"] in viewer_for:
             live_id, ix = viewer_for[a["archives_id"]]
-            entry["viewer"] = viewer_summary(live_id, ix, lighting.get(live_id))
+            entry["viewer"] = viewer_summary(live_id, ix, lighting.get(live_id), not args.local)
         if a["archives_id"] in slots:
             entry["slots"] = slots[a["archives_id"]]
         entries.append(entry)
@@ -403,7 +392,7 @@ def main() -> None:
             "thumbnail": None,
             "characters": [m["characterId"] for m in ix.get("members", [])],
             "recording": None,
-            "viewer": viewer_summary(live_id, ix, lighting.get(live_id)),
+            "viewer": viewer_summary(live_id, ix, lighting.get(live_id), not args.local),
         })
 
     out = {
