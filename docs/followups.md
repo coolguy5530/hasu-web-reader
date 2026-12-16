@@ -158,6 +158,10 @@ Other sessions have these. Check before starting something that overlaps.
   limb-level checks. What no dump has is in `docs/missing-archive-data.md`; asking on Discord for someone's
   old game cache (撫子祭's and A Day in Summer Light's stage timelines, the missing motion) was suggested and
   not decided.
+- **Bloom and non-finite texels** (2026-12-16): the story's depth of field now blacks out NaN / Inf texels before
+  blurring, as URP's Stop NaN pass does (#79). `src/live/bloom.ts`'s prefilter has no such guard, and its float MSAA
+  source keeps them, so one bad texel would bloom into a blob. #79 removed the one known source (the PJSK
+  stand-ins' edge pixels, now `centroid`). The live viewer with `?pjsk=` and bloom on hasn't been checked for it.
 
 ## Story reader (`index.html`)
 
