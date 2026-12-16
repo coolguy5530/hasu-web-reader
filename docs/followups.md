@@ -179,13 +179,13 @@ Other sessions have these. Check before starting something that overlaps.
   Not something the game does, so a toy, not a fidelity fix.
 - **Photo Studio: ideas from Cleista's viewers, in our own interface** (raised 2026-12-16; looked at pjsk.cleista.cc/3d
   and uma.cleista.cc that day, not built). Ours closely matches uma.cleista.cc's Photo Studio (`js/uma/photo-studio.js`:
-  frame ratio, guides, light presets, bookmarks, before/after, the six-expression sheet), but Cleista puts the camera
-  work around it, which ours lacks:
-  - **Framing on a member** (pjsk Framing panel): Full body / Upper body / Face move the camera onto the chosen member,
-    centred (not on a third); "Whole group" fits everyone. uma has the same as a Focus button (F) that frames the
-    active character, and in a live switches to the free camera first. Our Subject never moves the camera: it only picks
-    whose gaze is overridden and whose face the expression sheet renders. The pieces exist (the bone positions
-    "Follow with the camera" uses); distance from the lens's FOV and the shot height (about 1.7 / 0.8 / 0.3 m).
+  frame ratio, guides, light presets, bookmarks, before/after, the six-expression sheet), but Cleista puts more camera
+  work around it:
+  - **Shot sizes on the Subject** (pjsk Framing panel: Full body / Upper body / Face, centred, not on a third). Picking a
+    Subject now frames her whole body, or everyone for All visible (`LiveStage.frameMembers`, uma's Focus button merged
+    into the Subject menu); Upper body and Face would fit the box from the hips or the neck up instead. Re-picking the
+    same Subject doesn't fire a change, so there's no way to re-frame her after orbiting away short of picking another.
+    On a phone the open panel covers the top third of the frame (fold it to see her).
   - **Camera angles** relative to the member's facing: Front, three-quarter left / right, Side, Back, From above, From below.
   - **Lens**: named stops (14–300 mm), a line on what a short and a long lens do to a face, and "Keep the character the
     same size" (dolly zoom: move the camera as the lens changes).
@@ -198,8 +198,6 @@ Other sessions have these. Check before starting something that overlaps.
     costume is about 10 MB (ASTC) or 16 MB (plain) and the picker's preview loads it too; worn while paused, its cloth
     starts settled (`cloth.reset()`, as after a seek), so a still would want ~0.5 s of cloth run first; Reset / Before
     would leave the cast alone.
-  - Our Subject list is built once when Photo Studio opens (`useMemo` on the stage, sorted by distance), so it goes
-    stale as members move or come on and off stage.
 
 ## Story reader (`index.html`)
 

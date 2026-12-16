@@ -309,6 +309,9 @@ const MEMBER_MARGIN = 0.4;
 const OUTLINE_MIN_PX = 60;
 /** The top of the head above the head joint (m), for a member's height on screen. */
 const HEAD_TOP = 0.15;
+/** frameMembers: room round the joints (m) for hair, a skirt and fingertips, and the share of the frame they fill. */
+const FRAME_MARGIN = 0.12;
+const FRAME_FILL = 0.9;
 const TMP_FRUSTUM = new THREE.Frustum();
 const TMP_PROJ = new THREE.Matrix4();
 const TMP_BOX = new THREE.Box3();
@@ -891,6 +894,46 @@ export class LiveStage {
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.invalidate();
+  }
+
+  /**
+   * Photo Studio's Subject: aim the free camera at members `cids` (every visible one when empty) as posed this frame,
+   * looking from where it looks now and as close as fits them in `frame`, the part of the canvas the shot keeps (its
+   * crop, as fractions of the width and height). False when none of them is drawn.
+   */
+  frameMembers(cids: number[], frame = { w: 1, h: 1 }): boolean {
+    const box = new THREE.Box3();
+    for (const m of this.members.values()) {
+      const rig = m.active;
+      if (!m.visible || !m.present || !rig?.model || !m.pose) continue;
+      if (cids.length && !cids.includes(m.cid)) continue;
+      rig.solver.globalPositions(m.pose).forEach((p, i) => {
+        // as memberBounds: world space through toGltfT, without the avatar root the solver leaves at the costume root
+        if (!rig.solver.hipsAncestors.has(i)) box.expandByPoint(TMP_V.set(-p[0], p[1], p[2]));
+      });
+    }
+    if (box.isEmpty()) return false;
+    box.max.y += HEAD_TOP;
+    box.expandByScalar(FRAME_MARGIN);
+    const center = box.getCenter(new THREE.Vector3());
+    const forward = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+    if (right.lengthSq() < 1e-8) right.set(1, 0, 0); // looking straight down
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(right, forward);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * frame.h * FRAME_FILL;
+    const tanH = (tanV / frame.h) * this.camera.aspect * frame.w;
+    // the distance from the centre that keeps every corner of the box inside the frame (a corner nearer the camera
+    // than the centre needs more room)
+    let dist = 0.5;
+    for (let i = 0; i < 8; i++) {
+      TMP_V.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center);
+      const depth = TMP_V.dot(forward);
+      dist = Math.max(dist, Math.abs(TMP_V.dot(right)) / tanH - depth, Math.abs(TMP_V.dot(up)) / tanV - depth);
+    }
+    const position = center.clone().addScaledVector(forward, -dist);
+    this.setCameraSnapshot({ position: position.toArray(), target: center.toArray(), fov: this.camera.fov });
+    return true;
   }
 
   /** Override toon main light direction & tint (Photo Studio presets); null restores live lighting. */

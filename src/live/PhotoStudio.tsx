@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookmarkPlus, ChevronDown, ChevronUp, Download, Grid, RotateCcw, Trash2, X } from "lucide-react";
 import type { LiveStage } from "./LiveStage";
 import {
@@ -106,7 +106,9 @@ export default function PhotoStudio({
   onClose: () => void;
   onStatus: (msg: string, isError?: boolean) => void;
 }) {
-  const visibleMembers = useMemo(() => stage.getVisibleMembers(), [stage]);
+  // who's on stage changes as the live plays: read again whenever the Subject menu is opened
+  const [visibleMembers, setVisibleMembers] = useState(() => stage.getVisibleMembers());
+  const refreshMembers = () => setVisibleMembers(stage.getVisibleMembers());
   const [ratio, setRatio] = useState(0);
   const [guides, setGuides] = useState<GuideMode>("thirds");
   const [light, setLight] = useState("");
@@ -125,7 +127,7 @@ export default function PhotoStudio({
   const originalRef = useRef<StudioSnapshot | null>(null);
   const afterRef = useRef<StudioSnapshot | null>(null);
 
-  // Snapshot initial state on mount; clean up overrides on unmount
+  // Snapshot initial state on mount (with the members of the first render); clean up overrides on unmount
   useEffect(() => {
     const cam = stage.getCameraSnapshot();
     originalRef.current = {
@@ -140,7 +142,8 @@ export default function PhotoStudio({
       stage.setPhotoLighting(null);
       stage.setPhotoGaze("recorded", null);
     };
-  }, [stage, visibleMembers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per Photo Studio, not per refreshed member list
+  }, [stage]);
 
   // Track canvas size & position for the framing guide overlay
   const updateCrop = useCallback(() => {
@@ -171,6 +174,14 @@ export default function PhotoStudio({
   useEffect(() => {
     stage.setPhotoGaze(gaze, targetCid);
   }, [stage, gaze, targetCid]);
+
+  /** The subject is who the gaze and the expression sheet act on, and the camera turns to frame her (or everyone). */
+  const chooseSubject = (cid: number | null) => {
+    setTargetCid(cid);
+    const el = stage.renderer.domElement;
+    const crop = ratio > 0 && el.clientWidth > 0 && el.clientHeight > 0 ? { w: cropRect.w / el.clientWidth, h: cropRect.h / el.clientHeight } : undefined;
+    stage.frameMembers(cid === null ? [] : [cid], crop);
+  };
 
   // Esc closes expression sheet first, then Photo Studio
   useEffect(() => {
@@ -425,7 +436,9 @@ export default function PhotoStudio({
                 <span className="text-slate-400">Subject</span>
                 <select
                   value={targetCid ?? ""}
-                  onChange={(e) => setTargetCid(e.target.value ? Number(e.target.value) : null)}
+                  onPointerDown={refreshMembers}
+                  onFocus={refreshMembers}
+                  onChange={(e) => chooseSubject(e.target.value ? Number(e.target.value) : null)}
                   className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200"
                 >
                   <option value="">All visible</option>
