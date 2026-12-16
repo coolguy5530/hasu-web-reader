@@ -713,6 +713,7 @@ export default function App() {
     if (kind === "seek") {
       AudioMixer.stopOneShotSes();
       AudioMixer.stopVoice();
+      AudioMixer.stopScriptVoice();
     } else if (!sharesVoiceWithNext(scenario?.turns[currentTurn.index - 1] ?? null)) {
       AudioMixer.stopVoice();
     }
@@ -734,7 +735,8 @@ export default function App() {
       setOpeningPlaying(playing);
       if (playing) setFirstTurnReady(true);
       else if (skipped && currentTurn?.index === 0) {
-        AudioMixer.stopOneShotSes(); // the opening's one-shot SEs don't play on under line 1
+        AudioMixer.stopOneShotSes(); // the opening's one-shot SEs and voices don't play on under line 1
+        AudioMixer.stopScriptVoice();
         syncTurnAudio(currentTurn, "seek");
       }
     },

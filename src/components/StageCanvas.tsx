@@ -2317,6 +2317,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "se_stop":
           audioMixer.stopAmbience(ev.seId, ev.fadeSec ?? 0);
           break;
+        case "se_volume":
+          audioMixer.fadeSeVolume(ev.seId, ev.volume ?? 1, Number(ev.duration || 0));
+          break;
+        case "bgm_volume":
+          audioMixer.fadeBgmVolume(ev.volume ?? 1, Number(ev.duration || 0));
+          break;
+        case "voice_play":
+          // [ボイス再生]: no lip-sync (isLipSync false), so it stays out of the speaker's mouth flap
+          if (ev.voiceUrl) audioMixer.playScriptVoice(ev.voiceId, ev.voiceUrl, ev.volume ?? 1, ev.fadeSec ?? 0);
+          break;
         case "char_lookat":
           if (c) {
             c.lookAt.applyCommand(
