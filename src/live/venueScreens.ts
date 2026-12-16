@@ -18,8 +18,10 @@
  *   _DisplayOverlayColor) × _ScreenDotAlphaTexture(uv × _DotRepeat) × _MovieAlpha + _RefColor, opaque.
  * - Shader Graphs/RS_DomeDisplay (stage 30): lerp(_MainTex, _StopMovieTex, _MovieSwitch) × _ScreenAOTex × overlay(
  *   _ScreenDotAlphaTexture(uv × _DotRepeat) × _MovieAlpha, sRGB(_DisplayOverlayColor)) + _ReRrangeTex(uv1) ×
- *   _RefColor, opaque; overlay(a, b) = a ≤ 0.5 ? 2ab : 1 − 2(1 − a)(1 − b), the dots the base.
- * Stage 30's screens are the scene's own (OffScreen_2501), off: no stage-30 movie survives.
+ *   _RefColor, opaque; overlay(a, b) = a ≤ 0.5 ? 2ab : 1 − 2(1 − a)(1 − b), the dots the base (_Threshold,
+ *   _repeatX/Y and _X/_Y are leftovers the program doesn't read).
+ * Screens of the stage scene itself (screens.json "venue": stage 30's OffScreen_2501, off, no stage-30 movie surviving)
+ * are part of the venue: drawn with it and its stage dressing (showVenue), not per segment.
  * Shader Graph converts a colour property to sRGB before using it; the project renders in gamma space, so
  * textures are sampled as stored and the output written as is.
  */
@@ -56,6 +58,8 @@ export interface ScreensJson {
   clips: Record<string, { file: string; duration: number; width: number; height: number }>;
   textures: Record<string, { file: string; wrap: number[] }>;
   timelines: Record<string, TimelineJson>;
+  /** the stage scene's own screens, drawn with the venue */
+  venue?: { source?: string; screens: ScreenJson[] };
 }
 
 /** Shader Graph's linear-to-sRGB conversion of a colour property, as the programs compute it. */
@@ -232,6 +236,9 @@ interface Built {
 
 export class VenueScreens {
   readonly group = new THREE.Group();
+  /** the venue's own screens (screens.json "venue"); LiveStage shows them with the venue */
+  readonly venueGroup = new THREE.Group();
+  private venue: Built | null = null;
   private built = new Map<string, Built>();
   private players = new Map<string, ClipPlayer>();
   private textures = new Map<string, THREE.Texture>();
@@ -248,6 +255,8 @@ export class VenueScreens {
     private invalidate: () => void,
   ) {
     this.group.name = "venueScreens";
+    this.venueGroup.name = "venueOwnScreens";
+    this.venueGroup.visible = false;
     this.black.needsUpdate = this.white.needsUpdate = true;
     for (const tl of Object.values(data.timelines)) tl.videos.sort((a, b) => a.start - b.start); // at() takes the last started
   }
@@ -255,6 +264,17 @@ export class VenueScreens {
   /** Build every segment's screens and show them (to compile their programs before playback reaches them); hide() after. */
   buildAll() {
     for (const [key, tl] of Object.entries(this.data.timelines)) this.build(key, tl).root.visible = true;
+    if (this.data.venue) {
+      this.venue ??= this.buildScreens("venue", this.data.venue.screens, this.venueGroup);
+      this.venue.root.visible = this.venueGroup.visible = true;
+    }
+  }
+
+  /** The venue's own screens: shown with the venue, each where `shows` says its top-level object is (venueSets.ts). */
+  showVenue(venueShown: boolean, shows: (name: string) => boolean) {
+    this.venueGroup.visible = venueShown && !!this.venue;
+    if (!this.venue || !venueShown) return;
+    for (const { json, mesh } of this.venue.screens) mesh.visible = shows(json.path.split("/")[0]);
   }
 
   /**
@@ -328,7 +348,7 @@ export class VenueScreens {
   dispose() {
     for (const p of this.players.values()) p.dispose();
     for (const t of this.textures.values()) t.dispose();
-    for (const b of this.built.values()) {
+    for (const b of [...this.built.values(), ...(this.venue ? [this.venue] : [])]) {
       b.root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh) {
@@ -337,6 +357,7 @@ export class VenueScreens {
         }
       });
     }
+    this.venueGroup.removeFromParent();
     this.black.dispose();
     this.white.dispose();
     this.group.removeFromParent();
@@ -386,10 +407,16 @@ export class VenueScreens {
   private build(key: string, tl: TimelineJson): Built {
     let b = this.built.get(key);
     if (b) return b;
+    b = this.buildScreens(key, tl.screens, this.group);
+    this.built.set(key, b);
+    return b;
+  }
+
+  private buildScreens(name: string, list: ScreenJson[], parent: THREE.Group): Built {
     const root = new THREE.Group();
-    root.name = key;
+    root.name = name;
     const movieUniforms: THREE.IUniform<THREE.Texture>[] = [];
-    const screens = tl.screens.map((json) => {
+    const screens = list.map((json) => {
       const geo = new THREE.BufferGeometry();
       const p = json.mesh.position.slice();
       for (let i = 0; i < p.length; i += 3) p[i] = -p[i]; // Unity's x
@@ -414,10 +441,8 @@ export class VenueScreens {
       return { json, mesh, bindings };
     });
     root.visible = false;
-    this.group.add(root);
-    b = { root, screens, movieUniforms };
-    this.built.set(key, b);
-    return b;
+    parent.add(root);
+    return { root, screens, movieUniforms };
   }
 
   private material(m: MaterialJson | null, movieUniforms: THREE.IUniform<THREE.Texture>[], bindings: Binding[]): THREE.Material {

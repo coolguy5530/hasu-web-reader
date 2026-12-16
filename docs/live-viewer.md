@@ -668,9 +668,10 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   dark walls (2025-01-26 playoff 1352 s, exhibition 300 and 620 s) show that look: down the circle's middle (12, 19, 47)
   at the top to (0, 7, 21), against the viewer's (6, 11, 17) to 0 (stand view, 620 s) and the placeholder's 1–3. The
   rest of the broadcast's navy lift is in its whole frame (pillars too), so it's the house light, not the screen. So
-  the viewer shows `OffScreen_2501` for the whole of each show-set segment (SCENE_SCREENS in
-  `export_live_screens.py`, `"source": "broadcast"`; the user's go-ahead 2026-12-16), not in the AFTER set's
-  `3d_timeline_0031039304`, whose broadcast is backstage with no screens. In the broadcast's songs, opening (the
+  the viewer shows `OffScreen_2501` (SCENE_SCREENS in `export_live_screens.py`: screens.json `"venue"`, written once,
+  `"source": "broadcast"`; the user's go-ahead 2026-12-16) as part of the venue, with the show set (`venueSets.ts`), so
+  not in the AFTER set's `3d_timeline_0031039304`, whose broadcast is backstage with no screens. Before the first
+  segment the broadcast shows the まもなく開演 card, so whether the game had them on then can't be seen. In the broadcast's songs, opening (the
   schools' names) and results (the プレーオフ logo, 審査中) the screens play movies, a different one per song even
   where four songs share `3d_timeline_0031019302`; none survives, so the viewer keeps them off. Stage 30 (2501) has
   no screen playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only), and

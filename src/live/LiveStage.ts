@@ -2522,10 +2522,12 @@ export class LiveStage {
       .catch(() => null);
     if (!data || this.disposed) return;
     const screens = new VenueScreens(data, this.index.timelines, this.liveBase, this.assetBase, () => this.invalidate());
-    this.scene.add(screens.group);
+    this.scene.add(screens.group, screens.venueGroup);
     screens.buildAll();
     await this.warm(screens.group); // their programs compile now, not on a song's first frame
+    await this.warm(screens.venueGroup);
     screens.hide();
+    screens.showVenue(false, () => false); // until the frame loop shows them with the venue
     if (this.disposed) return screens.dispose();
     this.screens = screens;
     this.invalidate();
@@ -3290,6 +3292,7 @@ export class LiveStage {
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
     if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
+    if (!this.venue?.visible) this.screens?.showVenue(false, () => false); // so are the scene's own screens
     if (this.venue?.visible) {
       this.venueClock.value = t;
       // switched objects change what the DMX pools land on and what the realtime probes see, like the sets
@@ -3298,6 +3301,7 @@ export class LiveStage {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }
+      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true); // the scene's own screens
       this.timelineProps?.update(t);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);

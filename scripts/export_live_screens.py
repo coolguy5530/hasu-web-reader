@@ -16,13 +16,14 @@ Writes, under <live dir>:
                   "textures": {name: {"file": "screens/<name>.png", "wrap": [u, v] (0 repeat, 1 clamp, 2 mirror)}},
                   "timelines": {timeline: {
                      "videos": [{"clip", "start", "end", "clipIn"}]      seconds from the segment start
-                     "source": "broadcast" (BROADCAST: timed from the archive video, the timeline lost; SCENE_SCREENS:
-                                the scene's own screens, shown as the broadcast shows them)
-                     "screens": [{"path" (under the prefab, or the scene path), "windows": [[start, end]], "matrix"
-                                  (world, column-major, Unity space), "mesh": {"position", "uv", "uv1" (where the
-                                  mesh has a second UV set), "index": [[...] per submesh]},
+                     "source": "broadcast" (BROADCAST: timed from the archive video, the timeline lost)
+                     "screens": [{"path" (under the prefab), "windows": [[start, end]], "matrix" (world, column-major,
+                                  Unity space), "mesh": {"position", "uv", "uv1" (where the mesh has a second UV set),
+                                  "index": [[...] per submesh]},
                                   "materials": [{"name", "shader", "floats", "colors", "movie": [texture slots that
-                                  sample the video], "tex": {slot: [texture name, [sx, sy, ox, oy]]}} per submesh]}]}}}
+                                  sample the video], "tex": {slot: [texture name, [sx, sy, ox, oy]]}} per submesh]}]}},
+                  "venue": {"source": "broadcast", "screens": [...]}   (SCENE_SCREENS: the stage scene's own screens,
+                                  drawn with the venue; path = the scene path, windows [[0, null]])}
   screens/<texture>.png  the screen materials' other textures (as stored: the project renders in gamma space)
 and the clips to <clips dir> (default: the live folder's sibling `screen/`, live/screen/ in the bucket, shared
 between lives: BGP's EdelinieN plays 竜胆祭's RC2510_Retrofuture_lyric), remuxed with ffmpeg (stream copy,
@@ -241,51 +242,62 @@ def broadcast_timeline(index, spec: dict, live: dict, textures: dict, clips: dic
             "source": "broadcast"}
 
 
-# Venue screens in the stage scene that the broadcast shows though the scene keeps them inactive, the timelines that
-# switched them being in no dump (shown as the broadcast does; the user's go-ahead 2026-12-16, docs/live-viewer.md "Venue
-# screens"). 3d_stage_30's OffScreen_2501 (inactive; its 12 children active) is the dome's LED screens: the back wall's
-# circle, side walls, stairs, the two front cubes, the overhead ring, the stand ribbons and the gondolas, each 0.15-0.9 m
-# in front of Sc_bg030_AkibaDome's Display meshes (whose URP Unlit Main_display_test_02_2 is a placeholder), all with
+# Screens of the stage scene itself that the broadcast shows though the scene keeps them inactive, the timelines that
+# switched them being in no dump (the user's go-ahead 2026-12-16; docs/live-viewer.md, "Venue screens"). 3d_stage_30's
+# OffScreen_2501 (inactive; its 12 children active) is the dome's LED screens: the back wall's circle, side walls,
+# stairs, the two front cubes, the overhead ring, the stand ribbons and the gondolas, each 0.15-0.9 m in front of
+# Sc_bg030_AkibaDome's Display meshes (whose URP Unlit Main_display_test_02_2 is a placeholder), all with
 # Sc_bg030_OFFscreen (RS_DomeDisplay; _MainTex its own black Sc_bg030_OffScreen, not the VideoPlayer's
 # __2501rendertexture_screen, which no material samples). Dark stretches of both stage-30 broadcasts (2025-01-26
-# 1352 s, 300 s) show the wall navy with a lighter band down the circle's top, which is this material's reflection
-# (LTF2410_Display02 on uv1 × _RefColor) and not the near-black placeholder; no stage-30 movie survives, so the screens
-# stay off. They go with the show set (venueSets.ts): left out of the timelines that show another.
-SCENE_SCREENS = {
-    "3d_stage_30": {"root": "OffScreen_2501", "except": {"3d_timeline_0031039304"}},
-}
+# 1352 s, 620 s) show the wall navy with a lighter band down the circle's top, which is this material's reflection
+# (LTF2410_Display02 on uv1 x _RefColor) and not the near-black placeholder; no stage-30 movie survives, so the screens
+# stay off. They're written once, as screens.json "venue": the viewer draws them with the venue and its show set
+# (venueSets.ts), not per segment.
+SCENE_SCREENS = {"3d_stage_30": "OffScreen_2501"}
 
 
 def scene_screens(index, stage: str, root_name: str, textures: dict) -> list[dict]:
-    """The renderers under a root object of the stage scene, as screens shown for a whole segment."""
+    """The renderers under a root object of the stage scene, as screens drawn with the venue (path = the scene path)."""
     from export_live_costume import load_closure
     env, scene, _, _ = load_closure(index, f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{stage}.unity")
     pf = Prefab(env)
     in_scene = {o.path_id for o in scene}  # the dependency bundles' prefabs have objects of the same names
-    root = next(tp for tp, t in pf.tr.items()
-                if tp in in_scene and not t["m_Father"]["m_PathID"] and pf.tt[pf.gid(tp)]["m_Name"] == root_name)
+    root = next((tp for tp, t in pf.tr.items()
+                 if tp in in_scene and not t["m_Father"]["m_PathID"] and pf.tt[pf.gid(tp)]["m_Name"] == root_name), None)
+    if root is None:
+        raise SystemExit(f"{stage}: no root object {root_name} in the scene (SCENE_SCREENS)")
     screens, stack = [], [(root, root_name)]
     while stack:
         tp, path = stack.pop()
-        go_pid = pf.gid(tp)
-        mr = pf.components(go_pid).get("MeshRenderer")
+        mr = pf.components(pf.gid(tp)).get("MeshRenderer")
         if mr is not None:
             rtt = mr.read_typetree()
             ref = mesh_ref(mr, pf.by_pid)
-            mats = [screen_material(m, pf.by_pid, set(), textures, need_movie=False) for m in rtt.get("m_Materials", [])]
-            if not pf.tt[go_pid]["m_IsActive"] or not rtt.get("m_Enabled", 1):
-                print(f"    {path}: inactive or renderer disabled, left out")
+            if not rtt.get("m_Enabled", 1):
+                print(f"    {path}: renderer disabled, left out")
+            elif rtt.get("m_StaticBatchInfo", {}).get("subMeshCount", 0):
+                print(f"    {path}: static-batched, left out")
             elif ref is None or ref["m_PathID"] not in pf.by_pid:
                 print(f"    {path}: no mesh in the bundles, left out")
             else:
-                unported = sorted({m["shader"] for m in mats if m and m["shader"] not in MOVIE_SHADERS})
-                if unported:
-                    print(f"    {path}: unported screen shader {unported}")
-                for m in mats:
-                    if m:
-                        m.pop("_rts", None)
-                screens.append({"path": path, "windows": [[0.0, None]], "matrix": [r6(v) for v in pf.world(tp).T.flatten()],
-                                "mesh": mesh_arrays(pf.by_pid[ref["m_PathID"]]), "materials": mats})
+                mats = []
+                for m in rtt.get("m_Materials", []):
+                    used: dict = {}  # its textures, kept only if the submesh is
+                    mat = screen_material(m, pf.by_pid, set(), used, need_movie=False)
+                    if mat and mat["shader"] not in MOVIE_SHADERS:
+                        print(f"    {path}: {mat['name']} ({mat['shader']}) isn't a screen shader, that submesh left out")
+                        mat = None
+                    if mat:
+                        mat.pop("_rts", None)
+                        for name, t in used.items():
+                            textures.setdefault(name, t)
+                    mats.append(mat)
+                mesh = mesh_arrays(pf.by_pid[ref["m_PathID"]])
+                if any(m and m["shader"] == "Shader Graphs/RS_DomeDisplay" for m in mats) and "uv1" not in mesh:
+                    print(f"    {path}: RS_DomeDisplay reads uv1, which the mesh hasn't")
+                if any(mats):
+                    screens.append({"path": path, "windows": [[0.0, None]], "matrix": [r6(v) for v in pf.world(tp).T.flatten()],
+                                    "mesh": mesh, "materials": mats})
         for c in reversed(pf.tr[tp]["m_Children"]):
             ctp = c["m_PathID"]
             if ctp in pf.tr and pf.tt[pf.gid(ctp)]["m_IsActive"]:
@@ -326,14 +338,9 @@ def main():
         out["timelines"][spec["timeline"]] = broadcast_timeline(index, spec, live, textures, clip_objs)
         print(f"  {spec['timeline']}: {spec['stage']}'s own clip, timed from the broadcast (BROADCAST)")
     if live.get("stage") in SCENE_SCREENS:
-        spec = SCENE_SCREENS[live["stage"]]
-        screens = scene_screens(index, live["stage"], spec["root"], textures)
-        shown = sorted({t["timeline"] for t in live["timelines"]} - spec["except"])
-        for tl in shown:
-            data = out["timelines"].setdefault(tl, {"videos": [], "screens": []})
-            data["screens"] += screens
-            data["source"] = "broadcast"
-        print(f"  {spec['root']} ({len(screens)} screens) in {len(shown)} segments' timelines (SCENE_SCREENS)")
+        root = SCENE_SCREENS[live["stage"]]
+        out["venue"] = {"source": "broadcast", "screens": scene_screens(index, live["stage"], root, textures)}
+        print(f"  {root}: {len(out['venue']['screens'])} screens drawn with the venue (SCENE_SCREENS)")
     for name, clip in sorted(clip_objs.items()):
         out["clips"][name] = {"file": f"screen/{name}.mp4", **write_clip(clip, clips_dir / f"{name}.mp4")}
     tex_dir = a.live_dir / "screens"
@@ -344,13 +351,14 @@ def main():
         ts = t.m_TextureSettings
         out["textures"][name] = {"file": f"screens/{name}.png", "wrap": [ts.m_WrapU, ts.m_WrapV]}
     path = a.live_dir / "screens.json"
-    if not out["timelines"]:
-        print(f"{a.live_dir.name}: no segment plays a video")
+    if not out["timelines"] and not out.get("venue"):
+        print(f"{a.live_dir.name}: no segment plays a video and the venue has no screens")
         path.unlink(missing_ok=True)
         return
     path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
     print(f"wrote {path} ({path.stat().st_size / 1e3:.0f} kB): {len(out['timelines'])} segments, "
-          f"{len(out['clips'])} clips in {clips_dir}, {len(textures)} textures")
+          f"{len(out['venue']['screens']) if 'venue' in out else 0} venue screens, {len(out['clips'])} clips in {clips_dir}, "
+          f"{len(textures)} textures")
 
 
 if __name__ == "__main__":
