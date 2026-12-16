@@ -408,6 +408,37 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   The shipped iOS UberToon programs never sample `_SecondaryTex`, so nothing is drawn (Android's
   shader is unchecked).
 
+## Still pictures (`一枚絵口パク開始/移動/ズーム/終了`, `OnePictureLipSync*Command`)
+
+124 starts in 63 scripts (2026-12-15), all handled since then. From the 5.1.0 code and data:
+
+- **What a still is.** A UI prefab bundle `<name>` (`104-2-1`, `1-3`, `kawauso`, `cinemascope`...): a root
+  RectTransform with `Tecotec.StoryUILipSync`, and one child `Image` of a fixed size (canvas units, centred, white)
+  drawing a Sprite from a dependency bundle (usually `__<name>.png`). `StoryTransitionWindow.OnePicturePrepareLipSync`
+  (RVA 0x416B568) parents it under the window's `OnePictureLipSync` node, the centre of the window's 1920 x 1080 rect
+  over the 3D view (resources.assets), so it's UI drawn over the scene. `StoryUILipSync` has `lipSyncs` / `eyePatchs`
+  lists (sprite-sheet UV cycles for mouths and blinks), but all 66 stills the scripts use ship them empty: despite the
+  name nothing animates inside the picture. `1-1` isn't in the dump. Exported by `scripts/export_stills.py` to
+  `story/stills/<name>.webp` with the Image sizes in `data_cache/still_layouts.json`.
+- **開始 <name>**: `OnePictureLipSyncStartCommand.DoExecute` (RVA 0x413DA98) → `OnePictureStartLipSync` (RVA
+  0x416B6E8): hides the still on screen (`SetActive(false)`), then shows the new one at `StoryUILipSync.Reset`'s
+  position 0, scale 1 (RVA 0x4971E64). One slot: a second 開始 without 終了 replaces the first (`cinemascope`'s bars,
+  then `105-7-2`, in 105 Episode 7).
+- **移動 x,y[,z] [sec] [ease]**: `OnePictureLipSyncMoveCommand.Move` (RVA 0x413D6A4) passes the vector's x, y (z
+  unused), the command's first number as the duration and the second as the ease (1 Linear, else OutQuad, as the
+  camera's `TweenEase`) to `StoryUILipSync.LipSyncMove` (RVA 0x497222C): `DOAnchorPos` on the root, in canvas units.
+  `[一枚絵口パク移動 10000,-10000 0]` parks it off-screen (103 Episode 1 Part 5).
+- **ズーム x,y[,z] [sec] [ease]**: the same through `LipSyncZoom` (RVA 0x49724B8): `DOScale` about the centre.
+- **終了**: `OnePictureEndLipSync` (RVA 0x416B804): `Reset`, then hidden.
+- None of them plays in the middle on a jump (`CanPlayInTheMiddle` false; the move/zoom `DoSkip` completes the
+  tween), so a line jumped to shows the still at its end state, and timed moves among a line's opening commands play
+  from the line's start like the reader's other opening tweens.
+- The reader (`src/engine/storyStill.ts`) draws it after the 3D view and its depth of field, in canvas units matched
+  to the view's height (like the story camera's vertical field of view); the fade layer stays over it. A line reached
+  in order keeps a move or zoom that's still on its way (a line's snapshot holds its end value; 10301204 pans 30 s
+  across lines). `export_stills.py` checks what the reader assumes: each Sprite is its whole texture (`10-2`'s rect
+  is 2047.9999 wide) and every Image is Simple without preserveAspect.
+
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 
 - **The command's transform replaces the prefab root's own.** `[3Dオブジェクト表示 <prop> <alias>

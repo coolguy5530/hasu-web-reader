@@ -376,6 +376,12 @@ BACKGROUND_SIZES: dict[str, list[float]] = (
     json.loads(BACKGROUND_SIZES_PATH.read_text(encoding="utf-8")) if BACKGROUND_SIZES_PATH.exists() else {}
 )
 STANDARD_BG_SIZE = (19.4, 11.0)
+# Still pictures ([一枚絵口パク開始 <name>]): each prefab's Image size in canvas units (a 1920 x 1080 rect over the
+# 3D view), from scripts/export_stills.py.
+STILL_LAYOUTS_PATH = DATA_CACHE_DIR / "still_layouts.json"
+STILL_LAYOUTS: dict[str, dict[str, Any]] = (
+    json.loads(STILL_LAYOUTS_PATH.read_text(encoding="utf-8")) if STILL_LAYOUTS_PATH.exists() else {}
+)
 
 
 def background_size(bg_id: str, script_id: str) -> list[float]:
@@ -471,6 +477,8 @@ def compile_script(
         "novelMode": False,
         "characters": {},
         "props": {},
+        # the still picture on screen ([一枚絵口パク開始]): name, url, size, position, scale; None when hidden
+        "still": None,
     }
 
     turns: list[dict[str, Any]] = []
@@ -495,6 +503,8 @@ def compile_script(
             return {"props": copy.deepcopy(state["props"])}
         if t.startswith("light_") or t == "post_effect":
             return {"lighting": copy.deepcopy(state["lighting"])}
+        if t in ("still_show", "still_hide"):
+            return {"still": copy.deepcopy(state["still"])}
         if t in ("char_spawn", "char_move", "char_lookat", "char_item") and ev.get("character") in state["characters"]:
             return {"characterState": copy.deepcopy(state["characters"][ev["character"]])}
         return {}
@@ -517,6 +527,7 @@ def compile_script(
             "fade": s["fade"],
             "lighting.dof": s["lighting"]["dof"],
             **{f"characters.{n}.position": c["position"] for n, c in s["characters"].items()},
+            **({"still.position": s["still"]["position"], "still.scale": s["still"]["scale"]} if s["still"] else {}),
         })
 
     def anim_field_of(ev: dict[str, Any]) -> str | None:
@@ -535,6 +546,10 @@ def compile_script(
             return "lighting.dof"
         if t == "char_move":
             return f"characters.{ev['character']}.position"
+        if t == "still_move":
+            return "still.position"
+        if t == "still_zoom":
+            return "still.scale"
         return None
 
     def is_timed(ev: dict[str, Any]) -> bool:
@@ -546,6 +561,8 @@ def compile_script(
             return ["background.position"]
         if ev["type"] == "char_spawn":
             return [f"characters.{ev['character']}.position"]
+        if ev["type"] in ("still_show", "still_hide"):
+            return ["still.position", "still.scale"]
         field = anim_field_of(ev)
         return [field] if field else []
 
@@ -1082,6 +1099,48 @@ def compile_script(
             attach_event({"type": "light_color", "color": col})
             continue
 
+        # Still pictures (OnePictureLipSync*Command -> StoryTransitionWindow / StoryUILipSync, 5.1.0): a UI prefab
+        # centred on a 1920 x 1080 rect over the 3D view. 開始 <name> shows it (OnePictureStartLipSync, RVA 0x416B6E8;
+        # StoryUILipSync.Reset: position 0, scale 1), 移動 x,y[,z] [sec] [ease] tweens its anchoredPosition
+        # (LipSyncMove, RVA 0x497222C: DOAnchorPos; z unused) and ズーム x,y[,z] [sec] [ease] its localScale (LipSyncZoom,
+        # RVA 0x49724B8: DOScale); sec and ease are the command's numbers (GetRValue 0 / 1; ease 1 Linear, else
+        # OutQuad, OnePictureLipSyncMoveCommand.Move RVA 0x413D6A4). 終了 resets and hides it.
+        if cmd == "一枚絵口パク開始" and args:
+            name = args[0]
+            rel = f"story/stills/{name}.webp"
+            layout = STILL_LAYOUTS.get(name)
+            if layout and asset_in_store(rel):
+                state["still"] = {"name": name, "url": asset_url(rel, script_id), "size": layout["image"]["size"],
+                                  "position": [0.0, 0.0], "scale": [1.0, 1.0]}
+            else:
+                MISSING_ASSETS.setdefault(rel, script_id)
+                state["still"] = None
+            attach_event({"type": "still_show"})
+            continue
+
+        if cmd in ("一枚絵口パク移動", "一枚絵口パクズーム") and args:
+            number = r"^-?(\d+(\.\d*)?|\.\d+)$"
+            try:
+                vec = [float(x) for x in args[0].split(",")]
+            except ValueError:
+                print(f"[WARN] {script_id}:{line_num} {cmd}: not a vector in {args!r}, skipped")
+                continue
+            nums = [float(x) for x in args[1:] if re.match(number, x)]
+            dur = nums[0] if nums else 0.0
+            ease = int(nums[1]) if len(nums) > 1 else 0
+            key = "position" if cmd == "一枚絵口パク移動" else "scale"
+            value = [round(vec[0], 4), round(vec[1] if len(vec) > 1 else 0.0, 4)]
+            if state["still"]:
+                state["still"][key] = value
+            attach_event({"type": "still_move" if key == "position" else "still_zoom", key: value,
+                          "duration": dur, "easing": ease})
+            continue
+
+        if cmd == "一枚絵口パク終了":
+            state["still"] = None
+            attach_event({"type": "still_hide"})
+            continue
+
         if cmd == "被写界深度開始" and len(args) >= 3:
             # DepthOfFieldStartCommand.Set (5.1.0 RVA 0x4138AAC) writes operand 0 to URP DepthOfField.focusDistance,
             # 1 to focalLength, 2 to aperture (DepthOfFieldChangeCommand's getters, 0x4137C38.., read them at 1-3
@@ -1299,6 +1358,12 @@ def compile_script(
     for t in turns:
         for ev in t["preEvents"] + t["intraEvents"]:
             ev.pop("_animFrom", None)
+            if ev.get("still", 0) is None:
+                ev.pop("still")
+        # no still on screen: left out rather than null in every snapshot (the reader reads absent as none)
+        for snap in (t["stateBefore"], t.get("stateAfter")):
+            if snap is not None and snap.get("still", 0) is None:
+                snap.pop("still")
 
     # Compute sub-clip start/end offsets for consecutive turns sharing the same voiceId
     i = 0

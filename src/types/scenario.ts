@@ -1,3 +1,4 @@
+import type { StillState } from "../engine/storyStill";
 export interface TranslationSource {
   id: string;
   lang: string;
@@ -245,6 +246,8 @@ export interface StageSnapshot {
   novelMode: boolean;
   characters: Record<string, CharacterState>;
   props: Record<string, PropState>;
+  /** the still picture on screen ([一枚絵口パク開始]), src/engine/storyStill.ts; absent or null when none */
+  still?: StillState | null;
 }
 
 export interface IntraEvent {
