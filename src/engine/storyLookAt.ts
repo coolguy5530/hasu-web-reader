@@ -52,6 +52,52 @@ export const SIGHT_WEIGHT_SETTINGS = {
 
 export const LOOK_AT_MAX_ANGLE_DEG = 90.0;
 
+/*
+ * Unity's humanoid look-at (Animator.SetLookAtWeight / SetLookAtPosition in OnAnimatorIK), measured on a story costume
+ * (Kaho's 3d_costume_1001103101, its own Avatar) in Unity 2022.3.62f2 with the game's bundles: LookAtOracleProbe,
+ * 2026-12-15, 1,200 samples (targets all round the head at 0.5-4 m, a neutral and a leaning pose, weights varied one at
+ * a time). What it does, all of it reproduced here:
+ * - A chain, in order Spine, Chest, UpperChest, Neck, Head, then each eye. Each bone pivots on its own joint and turns
+ *   the Head's current forward (an eye: its own) toward the target, about the shortest-arc axis, by the tan law
+ *   tan(turn / 2) = stepWeight × tan(angle / 2) (the rotation's quaternion with its vector part scaled; `e50` and `ew50`
+ *   alike: weight × eyesWeight is what counts).
+ * - Step weights: Spine and Chest w·body / 2, UpperChest w·body, Neck w·head / 2, the eyes w·eyes; the Head bone's own is a
+ *   nonlinear function of w·head (headStepWeight), negative at the game's 0.125: it turns back a little against the neck.
+ * - clampWeight acts once, on the target seen from the head: the target moves onto the clamped direction
+ *   (clampedLookAngle), so a target straight behind gets no turn at all. The reader used to clamp each bone's own angle
+ *   at 90°, which tilted the eyes up or down by ~11° for targets behind (103-ep1-part1 line 55, looking at a point 2 m
+ *   behind Kaho: eye pitch +14.4° against Unity's +4.0°).
+ * Left out: Unity turns the spine about its own (muscle) axes, which tilt with the posture; the shortest-arc axis here
+ * leaves the gaze 0.4° off Unity's on average for targets in front (max 1.2°), 1.2° behind (max 2.1°), up to ~7° for
+ * targets 0.5 m from the face (2026-12-15, .inspect-tmp/unity-bundles/lookat_score.py).
+ */
+
+/** The game's clampWeight 0.5 (SIGHT_WEIGHT_SETTINGS, the only one it uses): the turned-to angle for a target `theta`
+ * (radians) off the head's forward (Unity, eyes alone at weight 1: full up to ~100°, ~103° at 110°, then down to 0
+ * straight behind). Other clamp weights weren't measured. */
+const CLAMP_05: [number, number][] = [
+  [0, 0], [90, 90], [101.15, 99.71], [110.99, 102.68], [120.8, 99.27], [130.58, 89.58], [140.35, 74.11],
+  [150.1, 54.55], [159.84, 33.94], [169.55, 15.44], [180, 0],
+];
+export function clampedLookAngle(theta: number): number {
+  const deg = THREE.MathUtils.radToDeg(theta);
+  for (let i = 1; i < CLAMP_05.length; i++) {
+    const [a0, e0] = CLAMP_05[i - 1], [a1, e1] = CLAMP_05[i];
+    if (deg <= a1) return THREE.MathUtils.degToRad(e0 + ((e1 - e0) * (deg - a0)) / (a1 - a0));
+  }
+  return 0;
+}
+
+/** The Head bone's own step weight for w × headWeight (Unity: 1 -> 1, 0.5 -> 0.432, 0.25 -> 0.058, 0.125 -> -0.019). */
+const HEAD_STEP: [number, number][] = [[0, 0], [0.125, -0.019], [0.25, 0.058], [0.5, 0.432], [1, 1]];
+export function headStepWeight(headWeight: number): number {
+  for (let i = 1; i < HEAD_STEP.length; i++) {
+    const [h0, w0] = HEAD_STEP[i - 1], [h1, w1] = HEAD_STEP[i];
+    if (headWeight <= h1) return w0 + ((w1 - w0) * (headWeight - h0)) / (h1 - h0);
+  }
+  return 1;
+}
+
 /** A character target is resolved by name every frame: it may load after the command runs, or be
  * re-spawned with a new costume (a new eye bone). */
 type LookTarget = { kind: "char"; name: string } | { kind: "point"; point: THREE.Vector3 };
@@ -62,7 +108,8 @@ interface LookBone {
   bone: THREE.Object3D;
   /** Rest forward direction (+Z in model space) expressed in this bone's local space */
   localForward: THREE.Vector3;
-  /** Share of its group's weight (spine shares sum to 1, head shares sum to 1, each eye is 1) */
+  /** Its step weight as a share of its part's weight (`w × bodyWeight`, `w × headWeight`, `w × eyesWeight`); the Head
+   * bone's own step is `headStepWeight` instead */
   share: number;
   /** Saved post-AnimationMixer rotation so look-at is layered cleanly each frame without accumulating */
   savedQuat: THREE.Quaternion;
@@ -72,6 +119,9 @@ interface LookBone {
 const _tmpVecA = new THREE.Vector3();
 const _tmpVecB = new THREE.Vector3();
 const _tmpVecC = new THREE.Vector3();
+const _tmpVecD = new THREE.Vector3();
+const _tmpVecE = new THREE.Vector3();
+const _tmpVecF = new THREE.Vector3();
 const _tmpQuatA = new THREE.Quaternion();
 const _tmpQuatB = new THREE.Quaternion();
 
@@ -96,6 +146,8 @@ export class StoryLookAt {
   private readonly restEyeHeight: number;
   private readonly spineBones: LookBone[] = [];
   private readonly headBones: LookBone[] = [];
+  /** the Head: the chain turns its forward toward the target (and takes its own step, headStepWeight) */
+  private readonly headBone: LookBone | null;
   private readonly eyeBones: LookBone[] = [];
 
   private target: LookTarget | null = null;
@@ -135,28 +187,23 @@ export class StoryLookAt {
       };
     };
 
-    // Humanoid Spine -> Chest -> UpperChest chain (shares sum to 1.0 of bodyWeight)
+    // Humanoid Spine -> Chest -> UpperChest: half, half and all of w × bodyWeight (measured, see apply)
     const spineSpecs: Array<[string, number]> = [
-      ["Spine_01", 0.25],
-      ["Spine_02", 0.35],
-      ["Spine_03", 0.4],
+      ["Spine_01", 0.5],
+      ["Spine_02", 0.5],
+      ["Spine_03", 1],
     ];
     for (const [suffix, share] of spineSpecs) {
       const lb = makeLookBone(suffix, share);
       if (lb) this.spineBones.push(lb);
     }
 
-    // Humanoid Neck -> Head chain (shares sum to 1.0 of headWeight)
-    const headSpecs: Array<[string, number]> = [
-      ["Neck", 0.35],
-      ["Head", 0.65],
-    ];
-    for (const [suffix, share] of headSpecs) {
-      const lb = makeLookBone(suffix, share);
-      if (lb) this.headBones.push(lb);
-    }
+    // Humanoid Neck (half of w × headWeight), then the Head (its own step, headStepWeight)
+    const neck = makeLookBone("Neck", 0.5);
+    if (neck) this.headBones.push(neck);
+    this.headBone = makeLookBone("Head", 1);
 
-    // Humanoid LeftEye & RightEye (each gets 1.0 of eyesWeight)
+    // Humanoid LeftEye & RightEye (each all of w × eyesWeight)
     for (const suffix of ["LEye", "REye"]) {
       const lb = makeLookBone(suffix, 1.0);
       if (lb) this.eyeBones.push(lb);
@@ -303,7 +350,7 @@ export class StoryLookAt {
    * blend against or accumulate previous frames' look-at offsets.
    */
   restore(): void {
-    for (const group of [this.spineBones, this.headBones, this.eyeBones]) {
+    for (const group of [this.spineBones, this.headBones, this.headBone ? [this.headBone] : [], this.eyeBones]) {
       for (const lb of group) {
         if (lb.hasSaved) {
           lb.bone.quaternion.copy(lb.savedQuat);
@@ -319,7 +366,7 @@ export class StoryLookAt {
    */
   apply(dt: number): void {
     // Save post-mixer bone rotations so next frame's restore() returns cleanly to the animated pose
-    for (const group of [this.spineBones, this.headBones, this.eyeBones]) {
+    for (const group of [this.spineBones, this.headBones, this.headBone ? [this.headBone] : [], this.eyeBones]) {
       for (const lb of group) {
         lb.savedQuat.copy(lb.bone.quaternion);
         lb.hasSaved = true;
@@ -358,60 +405,60 @@ export class StoryLookAt {
       );
     }
 
-    // Unity Animator.SetLookAtWeight: clampWeight=0.5 limits total deflection to 180° * (1 - 0.5) = 90°
-    const maxAngleRad = Math.PI * (1 - s.clampWeight);
-
     this.rootGroup.updateMatrixWorld(true);
-
-    if (bodyWeight > 0) {
-      for (const lb of this.spineBones) {
-        this.rotateBoneToward(lb, targetWorldPos, s.weight * bodyWeight * lb.share, maxAngleRad);
-      }
+    // the reference the chain aims: the Head (a rig without one: the left eye, and only the eyes turn)
+    const ref = this.headBone ?? this.eyeBones[0];
+    if (!ref) return;
+    const clamped = this.clampTarget(ref, targetWorldPos, s.clampWeight, _tmpVecF);
+    if (!clamped) return;
+    const w = s.weight;
+    if (this.headBone) {
+      for (const lb of this.spineBones) this.lookStep(lb, w * bodyWeight * lb.share, this.headBone, clamped);
+      for (const lb of this.headBones) this.lookStep(lb, w * headWeight * lb.share, this.headBone, clamped);
+      this.lookStep(this.headBone, headStepWeight(w * headWeight), this.headBone, clamped);
     }
-    if (headWeight > 0) {
-      for (const lb of this.headBones) {
-        this.rotateBoneToward(lb, targetWorldPos, s.weight * headWeight * lb.share, maxAngleRad);
-      }
-    }
-    if (eyesWeight > 0) {
-      for (const lb of this.eyeBones) {
-        this.rotateBoneToward(lb, targetWorldPos, s.weight * eyesWeight * lb.share, maxAngleRad);
-      }
-    }
+    for (const lb of this.eyeBones) this.lookStep(lb, w * eyesWeight * lb.share, lb, clamped);
+    // the steps updated only the chain's own matrices; now everything under it (face rig, hair, props)
+    (this.spineBones[0] ?? this.headBones[0] ?? this.headBone ?? ref).bone.updateMatrixWorld(true);
   }
 
-  private rotateBoneToward(
-    lb: LookBone,
-    targetWorldPos: THREE.Vector3,
-    effectiveWeight: number,
-    maxAngleRad: number
-  ): void {
-    if (effectiveWeight <= 1e-5) return;
-    lb.bone.updateWorldMatrix(true, false);
+  /**
+   * clampWeight, once, on the target seen from `ref`: moved onto the clamped direction at its distance (out). Null when
+   * nothing should turn: the target on the reference itself, or straight behind it (the clamp leaves 0 and no axis).
+   */
+  private clampTarget(ref: LookBone, target: THREE.Vector3, clampWeight: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const refPos = ref.bone.getWorldPosition(_tmpVecA);
+    const refFwd = _tmpVecB.copy(ref.localForward).applyQuaternion(ref.bone.getWorldQuaternion(_tmpQuatA)).normalize();
+    const toTarget = _tmpVecD.subVectors(target, refPos);
+    const dist = toTarget.length();
+    if (dist < 1e-6) return null;
+    if (clampWeight <= 0) return out.copy(target);
+    const theta = refFwd.angleTo(toTarget);
+    const axis = _tmpVecE.crossVectors(refFwd, toTarget);
+    if (axis.lengthSq() < 1e-12 * dist * dist) return theta > Math.PI / 2 ? null : out.copy(target);
+    axis.normalize();
+    return out.copy(refFwd).applyAxisAngle(axis, clampedLookAngle(theta)).multiplyScalar(dist).add(refPos);
+  }
 
-    const boneWorldPos = lb.bone.getWorldPosition(_tmpVecA);
-    const desiredWorldDir = _tmpVecB.subVectors(targetWorldPos, boneWorldPos);
-    const distSq = desiredWorldDir.lengthSq();
-    if (distSq < 1e-8) return;
-    desiredWorldDir.divideScalar(Math.sqrt(distSq));
-
-    // Transform desired world direction into the bone's current local space
-    const boneWorldQuatInv = lb.bone.getWorldQuaternion(_tmpQuatA).invert();
-    const desiredLocalDir = desiredWorldDir.applyQuaternion(boneWorldQuatInv).normalize();
-
-    const angle = lb.localForward.angleTo(desiredLocalDir);
-    if (angle < 1e-5) return;
-
-    const clampedAngle = Math.min(angle, maxAngleRad);
-    const rotAngle = clampedAngle * effectiveWeight;
-
-    const axisLocal = _tmpVecA.crossVectors(lb.localForward, desiredLocalDir);
-    const axisLenSq = axisLocal.lengthSq();
-    if (axisLenSq < 1e-10) return;
-    axisLocal.divideScalar(Math.sqrt(axisLenSq));
-
-    const deltaLocal = _tmpQuatB.setFromAxisAngle(axisLocal, rotAngle);
-    lb.bone.quaternion.multiply(deltaLocal);
-    lb.bone.updateMatrixWorld(true);
+  /**
+   * One bone of Unity's look-at chain: it turns `aim` (the Head, or the eye itself) toward the target by the tan law,
+   * tan(turn / 2) = weight × tan(angle / 2), about the shortest-arc axis, pivoting on its own joint.
+   */
+  private lookStep(lb: LookBone, weight: number, aim: LookBone, target: THREE.Vector3): void {
+    if (Math.abs(weight) < 1e-6) return;
+    const aimPos = aim.bone.getWorldPosition(_tmpVecA);
+    const aimFwd = _tmpVecB.copy(aim.localForward).applyQuaternion(aim.bone.getWorldQuaternion(_tmpQuatA)).normalize();
+    const dir = _tmpVecC.subVectors(target, aimPos);
+    if (dir.lengthSq() < 1e-12) return;
+    const axis = _tmpVecD.crossVectors(aimFwd, dir);
+    if (axis.lengthSq() < 1e-12) return;
+    axis.normalize();
+    const turn = 2 * Math.atan(weight * Math.tan(aimFwd.angleTo(dir) / 2));
+    // world rotation about `axis`, applied to the bone: local = parentWorld⁻¹ · R · boneWorld
+    const world = lb.bone.getWorldQuaternion(_tmpQuatA);
+    world.premultiply(_tmpQuatB.setFromAxisAngle(axis, turn));
+    const parentWorld = lb.bone.parent ? lb.bone.parent.getWorldQuaternion(_tmpQuatB) : _tmpQuatB.identity();
+    lb.bone.quaternion.copy(parentWorld.invert().multiply(world));
+    lb.bone.updateWorldMatrix(false, false);
   }
 }

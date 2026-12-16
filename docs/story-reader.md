@@ -454,6 +454,25 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
     `SetLookAtPosition(Lerp(lastLookAtPosition, setLookAtPosition, lookAtRatioForTarget))`.
 - In `StageCanvas.tsx`, `char.lookAt.restore()` runs before `updateStoryMotion(char, dt)`, and
   `char.lookAt.apply(dt)` runs after `updateStoryMotion(char, dt)` and before `char.copyFaceBones?.()`.
+- **Unity's solver itself, measured** (2026-12-15): `SetLookAtWeight` / `SetLookAtPosition` are native, so
+  `scripts/unity_lookat/LookAtOracleProbe.cs` (copy it into the BundleProbe project's `Assets/Tests`; play mode, Unity 2022.3.62f2) drives
+  them from `OnAnimatorIK` on Kaho's `3d_costume_1001103101` with its own Avatar and records the bones for targets all
+  round the head (0.5–4 m, a neutral and a leaning pose, weights varied one at a time; about 1,200 samples):
+  - a chain, Spine, Chest, UpperChest, Neck, Head, then each eye; each bone pivots on its joint and turns the Head's
+    current forward (an eye: its own) toward the target about the shortest-arc axis by the tan law
+    `tan(turn/2) = stepWeight · tan(angle/2)` (exact, e.g. weight 0.1 at 169.6° → 95.1°, Unity 95.09°);
+  - step weights `w·body/2`, `w·body/2`, `w·body`, `w·head/2`, then the Head's own, a nonlinear function of `w·head`
+    (1 → 1, 0.5 → 0.432, 0.25 → 0.058, **0.125 → −0.019**: at the game's weights the head turns back a little against
+    the neck), and `w·eyes` for each eye;
+  - `clampWeight` acts once: the target moves onto a clamped direction seen from the head (0.5: full up to ~100°, ~103°
+    at 110°, 55° at 150°, 0 straight behind), so a target behind the character gets almost no turn.
+  The reader clamped each bone's own angle at 90° instead, which turned the eyes ~11° up or down for targets behind:
+  103 Episode 1 Part 1 line 55 (`座標指定 (0, 0.5, 0)`, 2 m behind Kaho) looked up where the game's eyes rest on the
+  lower lid. `storyLookAt.ts` now runs Unity's chain (`clampedLookAngle`, `headStepWeight` hold the measured curves).
+  `scripts/check_story_lookat.ts` replays it on the probe's data: left-eye gaze within 0.83° of Unity on average
+  (max 2.1°) on the leaning pose, 0.84° (max 2.2°) neutral, 1.64° over 0.5–4 m (max 7.8°, at 0.5 m), against
+  4.3° / 4.1° / 3.8° (max 26–28°) for the old solver; line 55's case 0.21° (was 13.1°). What's left is the axis: Unity
+  turns the spine about its own muscle axes, which tilt with the posture.
 
 ## Depth of field (`被写界深度開始 / 変更 / 終了`, `src/engine/storyDof.ts`)
 
