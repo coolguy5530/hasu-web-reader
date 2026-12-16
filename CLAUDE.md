@@ -98,7 +98,12 @@ choreo viewer, `live.html`), the way the game showed them.
 - **After writing to the bucket**, regenerate and commit `src/assetVersions.ts`
   (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
   run `uv run scripts/update_asset_versions.py`) and deploy, or browsers keep the old files for up
-  to 6 days. Upload only what changed.
+  to 6 days. Upload only what changed. **Everything you upload also goes into the local store** (the main
+  checkout's `public/assets/`, same path): `upload_assets_gcs.sh` copies it there when run from a worktree;
+  after a direct `gcloud storage cp` or an export written somewhere else, copy the files there yourself.
+  Don't leave your own uploads to be downloaded back later: that egress is the user's bill (2026-12-16:
+  worktree exports never copied back left the store 18,909 files (13.5 GB) short of the bucket and 2,985
+  files (4.6 GB) out of date).
 - **Keep the docs current in the same change**: `docs/asset-server.md` when bucket folders, the
   signer's config/IAM, the upload scripts or `src/remoteAssets.ts` change (a hook reminds you);
   `docs/monitoring.md` when the signer's log events or the admin site change; the topic doc below

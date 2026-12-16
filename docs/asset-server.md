@@ -322,6 +322,12 @@ scripts/update_store_manifest.sh
   because asset URLs are versioned and versioned signed links stay identical for 6 days (see "Asset
   versions and caching"). Every object under the six public prefixes was set to this on 2026-12-09;
 - fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`;
+- run from a worktree, copies what it uploaded into the main checkout's `public/assets/` (the shared
+  local store; `cp -cRLp`, an APFS clone), so the store keeps up with the bucket. It does this only
+  for the default bucket, and only if the store exists. A failed copy prints a warning and
+  doesn't stop the upload. On 2026-12-16 the store was 18,909 files (13.5 GB) short of the bucket and
+  2,985 files (4.6 GB) out of date, because worktree exports were uploaded but never copied back, and
+  the user had to download them again;
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
   "Asset versions" below).
 
@@ -335,7 +341,8 @@ can keep showing the old files for up to 6 days (a versioned link's window). Upl
 re-uploading unchanged GLB/JSON still bumps their directory's version (gcloud's gzip header holds a
 timestamp), and returning users then re-download that whole directory. Uploads made some other way (a direct
 `gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
-`uv run scripts/update_asset_versions.py` yourself.
+`uv run scripts/update_asset_versions.py` yourself. They don't copy into the local store either:
+copy the files you uploaded to the same path under the main checkout's `public/assets/`.
 
 Docs media goes to the other bucket: `scripts/upload_docs_media.sh [files…]` uploads
 `docs/media/` to `gs://hasu-archive-docs/docs/media/` and prints the public URLs to link.
