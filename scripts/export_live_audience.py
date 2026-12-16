@@ -53,6 +53,7 @@ The dump is untrusted input: always run with `python -I`.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import sys
@@ -398,12 +399,22 @@ DEFAULT_LIST_MEMBERS = {
     # DOLLCHESTRA's, スリーズブーケ's and みらくらぱーく！'s 103rd and 102nd members, then the 104th (identified by hue and
     # unit order; no surviving clip picks from it, but 蓮華祭's broadcast agrees: ユメワズライ's crowd shows exactly
     # the orange, green and light blue of Kaho, Kozue and Ginko)
-    "3d_stage_30": (1032, 1022, 1031, 1021, 1033, 1023, 1041, 1042, 1043),
+    "3d_stage_30": (1032, 1022, 1031, 1021, 1033, 1023, 1041, 1042, 1043),  # never shown: UNSHOWN_DEFAULTS
     # the 105th's eight (the halls 26, 33, 35, 37-39 and the beach 36); 竜胆祭's and The Buds' unit songs pick exactly
     # these entries (ダンスバトル: Sayaka and Kosuzu; Retrofuture: Ceras and Izumi; 37.5℃: Kaho and Ginko; BLAST!!: Rurino
     # and Hime)
     "3d_stage_37": (1032, 1031, 1033, 1041, 1042, 1043, 1052, 1051),
 }
+# Default lists whose colours no broadcast shows, so only their member order is used: the play-off arena's. Its blue and
+# green entries are dim (Sayaka (0, 0.05, 0.55), Kozue (0, 0.30, 0.05), Ginko (0, 0.18, 0.47)), but every 104th
+# broadcast shows the members' colours at the hall list's and BGP's values (measured 2026-12-15, median RGB of the
+# sticks: 蓮華祭 1510 s green (0.14, 1.0, 0.49), light blue (0.38, 0.98, 0.91), yellow (0.96, 0.91, 0.32), violet
+# (0.44, 0.25, 0.88), blue (0.06, 0.29, 0.90); the play-offs themselves, 2000 s, green (0.09, 1.0, 0.43), yellow
+# (0.96, 0.92, 0.29), violet (0.47, 0.29, 0.87)): every segment had its own clips, as in the three concerts whose
+# timelines survive, so a venue's default is never on screen. Its roster's list takes the members' colours from the
+# hall list, then MEMBER_LIST (member_colour).
+UNSHOWN_DEFAULTS = {"3d_stage_30"}
+HALL = "3d_stage_37"
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
 # Its unit MCs pick from it (mcmirapa_2603: Rurino, Hime, Megumi; mcdollche_2603: Sayaka, Kosuzu, Tsuzuri;
 # mcceribou_2603: Kaho, Ginko, Kozue) and its Overture lights Ceras and Izumi together.
@@ -459,6 +470,7 @@ def venue_list(index: UA.BundleIndex, stage: str | None) -> list | None:
     return _venue_lists[stage]
 
 
+@functools.cache
 def member_colours(index: UA.BundleIndex) -> list:
     """MEMBER_LIST's colours, in its order."""
     tl, order = MEMBER_LIST
@@ -469,6 +481,19 @@ def member_colours(index: UA.BundleIndex) -> list:
         if len(c["colors"]) == len(order):
             return c["colors"]
     raise SystemExit(f"{tl} has no penlight clip with {len(order)} colours (MEMBER_LIST)")
+
+
+def member_colour(index: UA.BundleIndex, member: int) -> list:
+    """A member's colour where a list is put together (UNSHOWN_DEFAULTS): the hall list's, else MEMBER_LIST's."""
+    hall = venue_list(index, HALL)
+    if hall is None:
+        raise SystemExit(f"{HALL} (the hall list) isn't in the bundle index")
+    if member in DEFAULT_LIST_MEMBERS[HALL]:
+        return dict(paired(DEFAULT_LIST_MEMBERS[HALL], hall, HALL))[member]
+    tl, order = MEMBER_LIST
+    if member not in order:
+        raise SystemExit(f"no penlight colour for character {member} in {HALL}'s list or {tl}")
+    return dict(zip(order, member_colours(index), strict=True))[member]
 
 
 def list_members(index: UA.BundleIndex, stage: str) -> tuple[int, ...] | None:
@@ -500,8 +525,8 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
     a song's clips pick its singers' colours from the same set. So a live on a venue made for a later roster (the hall,
     26, first used for 103期3月度, has the 105th's list) gets the list for its own roster: another venue's default where
     one is for it, else (the 103rd's has none in the dump) the black entry and each member's colour from MEMBER_LIST.
-    The archive agrees: 103期3月度's crowd shows yellow, light blue, magenta, teal, salmon and white (MEMBER_LIST's
-    103rd and 102nd), AUTUMN LINKED CARNIVAL's and 蓮華祭's the 3d_stage_30 list. Approved by the user (2026-12-15,
+    A default no broadcast shows (UNSHOWN_DEFAULTS: the 104th's) gives only its order, with the members' colours from
+    the hall list and MEMBER_LIST, which the 104th broadcasts measure as. Approved by the user (2026-12-15,
     docs/data-not-from-the-dump.md)."""
     stage = live.get("stage")
     own = venue_list(index, stage)
@@ -513,14 +538,22 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
     if not (masterdata / "characters.tsv").exists():
         raise SystemExit(f"{masterdata / 'characters.tsv'} is missing: the decoded masterdata gives the live's roster")
     members = roster(masterdata, datetime.fromisoformat(live["liveStart"].replace("Z", "+00:00")))
-    if frozenset(own_members) == members:
-        return None, False, members, paired(own_members, own, stage), f"the venue's own ({len(members)} members)"
+    other = frozenset(own_members) != members
     for s, m in DEFAULT_LIST_MEMBERS.items():
-        if frozenset(m) == members:
-            l = venue_list(index, s)
-            if l is None:
-                raise SystemExit(f"{s} (the {len(members)} members' default list) isn't in the bundle index")
-            return l, True, members, paired(m, l, s), f"{s}'s default ({len(members)} members)"
+        if frozenset(m) != members:
+            continue
+        if s in UNSHOWN_DEFAULTS:
+            if own[0][:3] != [0.0, 0.0, 0.0]:
+                raise SystemExit(f"{stage}'s list doesn't start with its black entry")
+            palette = [(x, member_colour(index, x)) for x in m]
+            return ([own[0], *(c for _x, c in palette)], other, members, palette,
+                    f"{s}'s order, the hall's and {MEMBER_LIST[0]}'s colours ({len(members)} members)")
+        if not other:
+            return None, False, members, paired(own_members, own, stage), f"the venue's own ({len(members)} members)"
+        l = venue_list(index, s)
+        if l is None:
+            raise SystemExit(f"{s} (the {len(members)} members' default list) isn't in the bundle index")
+        return l, True, members, paired(m, l, s), f"{s}'s default ({len(members)} members)"
     tl, order = MEMBER_LIST
     if not members <= set(order) or own[0][:3] != [0.0, 0.0, 0.0]:
         return None, True, members, None, f"the venue's own: no list for these {len(members)} members"

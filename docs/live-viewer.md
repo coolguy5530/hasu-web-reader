@@ -1247,17 +1247,31 @@ rest of the quality). RVAs are 5.1.0.
   it was when the venue was made, and a song's clips pick its singers' colours from the same set (竜胆祭's
   ダンスバトル: Sayaka and Kosuzu; BGP's unit MCs: three each). The dump has two defaults, the same in every version
   of every scene: the 104th's nine (the play-off arena, 30: blue, red, orange, green, magenta, white, light blue,
-  yellow, violet) and the 105th's eight (the halls 26, 33, 35, 37–39 and the beach 36). The hall 26 was first used
+  yellow, violet; never on screen, below) and the 105th's eight (the halls 26, 33, 35, 37–39 and the beach 36). The hall 26 was first used
   for 103期3月度 (2024-03-28), then AUTUMN LINKED CARNIVAL and 蓮華祭 (104th), so its 105th default was wrong
   for all three. `export_live_audience.py --live` takes the club at the live's date from masterdata
   `characters.tsv` (members, column 13, whose window, columns 11–12, holds it) and, when the venue's default is
   another roster's, writes `audience.json` `penlights`, the list every area uses where no clip plays (`Audience`'s
-  last argument): the default made for that roster (30's for the 104th), else, for the 103rd (Kozue, Tsuzuri,
-  Megumi, Kaho, Sayaka, Rurino; no list in the dump), the black entry and those members' colours from BGP's full
-  eleven (`3d_timeline_0031016391`'s first clip, the only list with the 102nd in it). It also drops a stand-in's
-  penlight clips there (they come from 105th lives: AUTUMN 第2部's three MCs). The archive agrees: 103期3月度's
-  crowd shows yellow, light blue, magenta, teal, salmon and white; AUTUMN 第1部's (1350 s) and 蓮華祭's Overture
-  (640 s) the 104th's saturated set with green and violet. The per-section colours of those lives (each MC's and
+  last argument). For the 104th it's stage 30's order with the members' colours from the hall list (Sayaka, Kaho,
+  Rurino, Ginko, Kosuzu, Hime) and BGP's (Tsuzuri, Kozue, Megumi): stage 30's own default is never on screen
+  (`UNSHOWN_DEFAULTS`; below). For the 103rd (Kozue, Tsuzuri, Megumi, Kaho, Sayaka, Rurino; no list in the dump),
+  the black entry and those members' colours from BGP's full eleven (`3d_timeline_0031016391`'s first clip, the only
+  list with the 102nd in it). It also drops a stand-in's penlight clips there (they come from 105th lives: AUTUMN
+  第2部's three MCs).
+- **A venue's default isn't what the crowd showed** (measured 2026-12-15, median RGB of the stick pixels in the
+  broadcast against the viewer's): stage 30's list has dim blue and green entries (Sayaka (0, 0.05, 0.55), Kozue
+  (0, 0.30, 0.05), Ginko (0, 0.18, 0.47); yellow and violet nearly without their third channel), and no 104th
+  broadcast shows them, the play-offs on stage 30 included. 蓮華祭 MC1 (1510 s): green (0.14, 1.0, 0.49), light blue
+  (0.38, 0.98, 0.91), yellow (0.96, 0.91, 0.32), violet (0.44, 0.25, 0.88), blue (0.06, 0.29, 0.90); the play-off's
+  Dream Believers (2000 s): green (0.09, 1.0, 0.43), yellow (0.96, 0.92, 0.29), violet (0.47, 0.29, 0.87). Those are
+  the hall list's and BGP's values for the same members through the shader (colour × emission texture, at most 0.78,
+  × 2, clipped): Kozue (0, 1.37, 0.49), Ginko (0.33, 1.17, 1.30), Kosuzu (1.50, 1.11, 0.31), Hime (0.52, 0.35, 1.52),
+  Sayaka (0, 0.38, 2.0). As in the three concerts with timelines, every segment played its own clips, so the
+  default never showed. With the colour data certain (BGP, its own clips), the viewer's sticks match the broadcast
+  within a few hundredths (2300 s: blue (0.22, 0.40, 1.0) against (0.24, 0.42, 0.95), magenta (1.0, 0.20, 0.96) against
+  (0.91, 0.22, 0.80); the broadcast's floors sit higher from video compression and bloom). 103期3月度's broadcast has
+  a large cyan group (0.13, 1.0, 0.96) that no dump value of its six members gives (Izumi's and Ginko's come near):
+  not reproduced. The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
