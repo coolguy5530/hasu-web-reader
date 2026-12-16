@@ -395,10 +395,10 @@ export default function PhotoStudio({
               <span className="text-slate-300">Lens ({fovToMm(fov)} mm)</span>
               <input
                 type="range"
-                min={18}
-                max={96}
+                min={8}
+                max={400}
                 step={1}
-                value={Math.min(96, Math.max(18, fovToMm(fov)))}
+                value={Math.min(400, Math.max(8, fovToMm(fov)))}
                 onChange={(e) => applyFov(mmToFov(Number(e.target.value)))}
                 className="w-40 accent-amber-500"
               />
