@@ -114,7 +114,15 @@ interface StageCanvasProps {
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
   /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
   onMovieChange?: (shown: boolean) => void;
+  /**
+   * The novel page's text, drawn on the novel view (the game's NovelView: under the fades, over the frozen picture).
+   * `cleared`: a [ノベルテキスト削除] has run in this line's lead-in, so the previous page is gone.
+   */
+  renderNovelPage?: (view: { cleared: boolean }) => React.ReactNode;
 }
+
+/** Stage commands a novel lead-in leaves to the line's snapshot: they change only what the frozen picture shows. */
+const STAGE_EVENT = /^(char_|camera_|bg_|prop_|light_|post_effect)/;
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
 export interface StoryStageDiagnostics {
@@ -308,9 +316,11 @@ function groupMoments(events: IntraEvent[]): { atSec: number; events: IntraEvent
   return moments;
 }
 
-/** How long a part's opening runs (turn 0's preEvents: the sum of their waits); 0 for any other turn. */
+/**
+ * How long a line's preEvents run (the sum of their waits): turn 0's opening, or a later line's lead-in after a novel
+ * text's tap; 0 when it has none.
+ */
 export function openingSeconds(turn: DialogueTurn): number {
-  if (turn.index !== 0) return 0;
   return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
 }
 
@@ -858,6 +868,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onOpeningChange,
   openingSkipRef,
   onMovieChange,
+  renderNovelPage,
 }) => {
   const onStageReadyRef = useRef(onStageReady);
   onStageReadyRef.current = onStageReady;
@@ -889,6 +900,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // Why the line's timers are on hold: the stage is paused ("stage"), a movie is buffering ("movie")
   const timerHoldsRef = useRef(new Set<string>());
   const firstGateDoneRef = useRef(false);
+  // Novel mode: NovelView.ShowAsync renders the story camera once and disables it (5.1.0 RVA 0x43F02C4) and only
+  // [ノベル背景更新] renders it again (UpdateBackground, 0x43F06F4), so the picture stays still (no blinks, no lip flap)
+  // under the novel view. The scripted camera only: a free orbit view keeps drawing.
+  const novelFrozenRef = useRef(false);
+  // a capture asked for while nothing could be drawn (covered, scrolled away): drawn as soon as the stage shows again
+  const novelCapturePendingRef = useRef(false);
+  // the stage behind the frozen picture is already a later line's (a lead-in before its capture): redraws wait for it
+  const novelStaleRef = useRef(false);
+  // draws the frozen picture again (a resize clears the canvas) unless the stage behind it has moved on
+  const redrawRef = useRef<(() => void) | null>(null);
+  const [novelView, setNovelView] = useState({ shown: false, fadeSec: 0, cleared: false });
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -1019,6 +1041,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     });
     const bgMesh = new THREE.Mesh(bgGeo, bgMat);
     bgMesh.position.set(0, 0, -50);
+    bgMesh.visible = false; // no background until one is shown (a bare quad drew a white screen: 105-ep5-part7 opened at line 7)
     bgMesh.renderOrder = 0;
     scene.add(bgMesh);
     bgMeshRef.current = bgMesh;
@@ -1030,8 +1053,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let frameId = 0;
     let resetDeltaOnNextFrame = false;
 
-    const renderFrame = (dt: number) => {
+    /** Steps the stage and draws it, unless covered or frozen by novel mode (`force`: draw anyway, a capture). */
+    const renderFrame = (dt: number, force = false): boolean => {
       stageNowSecRef.current += dt;
+      const frozen = novelFrozenRef.current && cameraModeRef.current === "adv";
       const now = stageNowSecRef.current;
       setToonTime(now);
 
@@ -1092,7 +1117,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           char.clothReset = true;
         }
         if (char.cloth) {
-          if (!char.rootGroup.visible || char.swap || char.modelScene.parent !== char.rootGroup) char.clothReset = true;
+          // (nor while a novel picture is frozen: it restarts hanging still at the next capture)
+          if (!char.rootGroup.visible || char.swap || char.modelScene.parent !== char.rootGroup || (frozen && !force))
+            char.clothReset = true;
           else {
             if (char.clothReset) {
               char.cloth.reset();
@@ -1116,12 +1143,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const char of charactersRef.current.values()) char.swap?.finish(dt);
       }
 
-      if (!skipRenderRef.current) {
+      if (force && skipRenderRef.current) novelCapturePendingRef.current = true;
+      const draw = !skipRenderRef.current && (force || !frozen || novelCapturePendingRef.current);
+      if (draw) {
+        novelCapturePendingRef.current = false;
+        novelStaleRef.current = false;
         // the story's depth of field, on the story camera only (a free orbit view isn't the shot it was set for)
         const dof = cameraModeRef.current === "adv" ? storyDofRef.current : null;
         if (!dof?.render(renderer, scene, camera, now)) renderer.render(scene, camera);
         storyStillRef.current?.render(renderer, camera.aspect, now);
       }
+      return draw;
     };
 
     // frame timings for the diagnostics panel: a frame's work is renderFrame on the main thread
@@ -1138,10 +1170,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const dt = resetDeltaOnNextFrame ? 0 : Math.min(rawDelta, 0.1);
       resetDeltaOnNextFrame = false;
       const t0 = performance.now();
-      renderFrame(dt);
+      const drewFrame = renderFrame(dt);
       const t1 = performance.now();
-      if (skipRenderRef.current) {
-        frameStats.gap(); // nothing drawn (covered or scrolled away)
+      if (!drewFrame) {
+        frameStats.gap(); // nothing drawn (covered, scrolled away, or a still novel picture)
       } else {
         drawn++;
         if (dt === 0) frameStats.gap(); // the first frame after a pause starts a new interval
@@ -1199,7 +1231,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     };
     renderOnceRef.current = () => {
-      renderFrame(0);
+      renderFrame(0, true);
+    };
+    redrawRef.current = () => {
+      if (!(novelFrozenRef.current && novelStaleRef.current)) renderFrame(0, true);
     };
 
     animate();
@@ -1211,6 +1246,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       cameraRef.current.aspect = w / h;
       cameraRef.current.updateProjectionMatrix();
       renderer.setSize(w, h);
+      // resizing clears the canvas: a frozen novel picture is drawn again (the stage behind it is the line's snapshot)
+      if (novelFrozenRef.current) redrawRef.current?.();
     };
 
     const resizeObs = new ResizeObserver(handleResize);
@@ -1231,6 +1268,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (frameId !== 0) cancelAnimationFrame(frameId);
       wakeLoopRef.current = null;
       renderOnceRef.current = null;
+      redrawRef.current = null;
       if (diagnosticsRef) diagnosticsRef.current = null;
       io.disconnect();
       resizeObs.disconnect();
@@ -1321,14 +1359,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
     renderer.setPixelRatio(ratioMap[resolution] ?? Math.min(dpr, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
+    if (novelFrozenRef.current) redrawRef.current?.();
   }, [resolution]);
 
   // PJSK cast swap: re-cast the characters on stage when the user changes the cast
   const castState = useCastState();
   useEffect(() => {
-    Promise.all([...charactersRef.current.values()].map((c) => syncCastSwap(c))).then(() =>
-      renderOnceRef.current?.()
-    );
+    Promise.all([...charactersRef.current.values()].map((c) => syncCastSwap(c))).then(() => redrawRef.current?.());
   }, [castState]);
 
   // Toggle OrbitControls when cameraMode changes
@@ -1342,6 +1379,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         2.0
       );
       controlsRef.current.update();
+    } else if (novelFrozenRef.current) {
+      redrawRef.current?.(); // back on the scripted camera: the novel picture from it, not the orbit view's
     }
   }, [cameraMode]);
 
@@ -2076,6 +2115,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // its first seconds are in by the time it plays; a line without one drops it
     const movieEvent = [...opening, ...turn.intraEvents].find((ev) => ev.type === "video_show" && ev.video);
     storyMovieRef.current?.preload(snap.video?.url ?? movieEvent?.video.url ?? null);
+    // A later line's preEvents are its lead-in after a novel text's tap (build_scenarios.py): played the same way, but
+    // from the stage on screen, and with the stage commands left to the line's snapshot, which is loaded behind the
+    // frozen picture and shown when the lead-in captures it ([ノベル背景更新]); fades, sound and the page play out.
+    const leadIn = playsOpening && turn.index > 0;
+    // Novel mode's frozen picture: a jump draws this line's; read in order, it's the one on screen until a capture
+    if (leadIn) {
+      setNovelView((v) => (v.cleared ? { ...v, cleared: false } : v));
+      // (only when the lead-in captures a new picture: else the snapshot is the picture on screen)
+      if (novelFrozenRef.current && opening.some((ev) => ev.type === "novel_bg")) novelStaleRef.current = true;
+    } else {
+      novelFrozenRef.current = Boolean(snap.novelMode);
+      setNovelView({ shown: Boolean(snap.novelMode), fadeSec: 0, cleared: false });
+    }
+    let needsCapture = !arrivedInOrder;
+    // (UpdateBackground renders on the next frame, NovelBackgroundCommand waiting UniTask.NextFrame; drawn at once here,
+    // so a hidden tab, which runs no animation frames, doesn't put it off until a later line's stage)
+    const captureNovelFrame = () => renderOnceRef.current?.();
 
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
     // holds the line (voice, typewriter, timeline, Next) until the stage is ready.
@@ -2103,7 +2159,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // never eats into them); a part's first line opens with the camera where its opening's still-running moves
       // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
       setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
-      if (initialFadeDur <= 0.001) {
+      // (a lead-in's own fades bring the cover to the line's)
+      if (initialFadeDur <= 0.001 && !leadIn) {
         applyFade(snap.fade, 0);
       }
 
@@ -2145,7 +2202,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
     applySnapshot(addLoad);
 
-    if (playsOpening) {
+    if (playsOpening && !leadIn) {
       applyFade({ active: true, color: "#000000", duration: 0 }, 0);
       // what the opening shows that line 1 doesn't (backgrounds and props it shows on the way), loaded with the line
       for (const ev of opening) {
@@ -2358,6 +2415,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "fade":
           applyFade(ev.fade ?? ev, Number(ev.duration || 0));
           break;
+        case "novel_begin":
+          // NovelView.ShowAsync: the camera renders once and stops, the view fades in
+          novelFrozenRef.current = true;
+          setNovelView((v) => ({ shown: true, fadeSec: Number(ev.fadeSec ?? 0), cleared: v.cleared }));
+          captureNovelFrame();
+          break;
+        case "novel_end":
+          // HideAsync: the camera runs again, the text is emptied, the view fades out
+          novelFrozenRef.current = false;
+          setNovelView({ shown: false, fadeSec: Number(ev.fadeSec ?? 0), cleared: true });
+          break;
+        case "novel_bg":
+          if (novelFrozenRef.current) captureNovelFrame();
+          break;
+        case "novel_clear":
+          setNovelView((v) => (v.cleared ? v : { ...v, cleared: true }));
+          break;
         case "bgm_play":
         case "bgm_stop":
           if (ev.audio)
@@ -2431,8 +2505,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         applyFade(snap.fade, initialFadeDur);
       }
 
-      // Draw one frame immediately so the loaded stage is painted before lifting any cover
-      renderOnceRef.current?.();
+      // Draw one frame immediately so the loaded stage is painted before lifting any cover (a frozen novel picture
+      // only on a jump: read in order it changes when the script captures it)
+      if (!novelFrozenRef.current || needsCapture) renderOnceRef.current?.();
       onStageReadyRef.current?.(turn);
 
       // Arm the line's timed intraEvents now that the beat is starting
@@ -2456,6 +2531,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         }
         intraTimersRef.current = [];
         applySnapshot(() => {});
+        if (leadIn) applyFade(snap.fade, 0);
+        novelFrozenRef.current = Boolean(snap.novelMode);
+        setNovelView({ shown: Boolean(snap.novelMode), fadeSec: 0, cleared: true });
+        needsCapture = true;
       } else if (Boolean(lastOpeningFade?.active) !== Boolean(snap.fade?.active)) {
         // only where the opening's own fades end elsewhere than line 1's state (a transition the build skips); a fade still
         // running into line 1 is left to finish
@@ -2466,28 +2545,34 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
     const startOpening = () => {
       openingStarted = true;
-      // covered (in its colour) where the opening's first fade reveals the stage (most open with 暗転_アウト, a few from
-      // white); clear where it has none, or first fades to black: 12 openings that play have no fade and open on their
-      // first shot (104-ep1-part15 was black under line 1 until 2026-12-16)
-      const firstFade = opening.find((ev) => ev.type === "fade");
-      const covered = Boolean(firstFade && !firstFade.active);
-      applyFade({ active: covered, color: covered ? firstFade!.color ?? "#000000" : "#000000", duration: 0 }, 0);
-      applyLighting({ ...snap.lighting, rotation: [0, 0, 0], color: [1, 1, 1] });
-      storyDofRef.current?.set({ ...snap.lighting.dof, enabled: false }, 0, stageNowSecRef.current);
-      applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
-      applyCameraFov(STORY_CAMERA_FOV, 0);
-      setCameraTarget([0, 0, -10], [0, 0, 0], 0);
-      for (const loaded of charactersRef.current.values()) loaded.rootGroup.visible = false;
-      for (const prop of propsRef.current.values()) prop.group.visible = false;
-      storyStillRef.current?.set(null);
-      storyMovieRef.current?.set(null);
-      renderOnceRef.current?.();
+      needsCapture = false;
+      if (!leadIn) {
+        // covered (in its colour) where the opening's first fade reveals the stage (most open with 暗転_アウト, a few from
+        // white); clear where it has none, or first fades to black: 12 openings that play have no fade and open on their
+        // first shot (104-ep1-part15 was black under line 1 until 2026-12-16)
+        const firstFade = opening.find((ev) => ev.type === "fade");
+        const covered = Boolean(firstFade && !firstFade.active);
+        applyFade({ active: covered, color: covered ? firstFade!.color ?? "#000000" : "#000000", duration: 0 }, 0);
+        applyLighting({ ...snap.lighting, rotation: [0, 0, 0], color: [1, 1, 1] });
+        storyDofRef.current?.set({ ...snap.lighting.dof, enabled: false }, 0, stageNowSecRef.current);
+        applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
+        applyCameraFov(STORY_CAMERA_FOV, 0);
+        setCameraTarget([0, 0, -10], [0, 0, 0], 0);
+        for (const loaded of charactersRef.current.values()) loaded.rootGroup.visible = false;
+        for (const prop of propsRef.current.values()) prop.group.visible = false;
+        storyStillRef.current?.set(null);
+        storyMovieRef.current?.set(null);
+        novelFrozenRef.current = false;
+        setNovelView({ shown: false, fadeSec: 0, cleared: false });
+        renderOnceRef.current?.();
+      }
       if (openingSkipRef) openingSkipRef.current = () => endOpening(true);
       onOpeningChangeRef.current?.(true, false);
       // (an event waiting on a character still loading is dropped if the opening has ended by then)
       const alive = () => !openingDone;
       for (const { atSec, events } of groupMoments(opening)) {
-        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev, alive)), atSec * 1000);
+        const run = leadIn ? events.filter((ev) => !STAGE_EVENT.test(ev.type)) : events;
+        if (run.length) scheduleIntraTimer(() => run.forEach((ev) => applyEvent(ev, alive)), atSec * 1000);
       }
       scheduleIntraTimer(() => endOpening(false), openingSec * 1000);
     };
@@ -2505,6 +2590,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (playsOpening) {
           applyFade(snap.fade, 0);
           onOpeningChangeRef.current?.(false, true);
+          needsCapture = true;
         }
         startLine();
       }
@@ -2559,6 +2645,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         className="pointer-events-none absolute inset-0 w-full h-full bg-black object-contain"
         style={{ display: "none" }}
       />
+      {/* the novel view (NovelView): a black Image at alpha 0.502 with the page on it, over the picture and under the
+          fades (StoryTransitionWindow draws TransitionLayer after Novel); ShowAsync / HideAsync fade it */}
+      {renderNovelPage && (
+        <div
+          aria-hidden={!novelView.shown}
+          className="novel-view pointer-events-none absolute inset-0"
+          style={{ opacity: novelView.shown ? 1 : 0, transition: `opacity ${novelView.fadeSec}s linear` }}
+        >
+          {renderNovelPage({ cleared: novelView.cleared })}
+        </div>
+      )}
       {/* fixed: the reader's stage (a size container, so the containing block) rather than this box, so a fade
           covers the letterbox bars round the picture in full screen too */}
       <div ref={fadeRef} aria-hidden="true" className="pointer-events-none fixed inset-0" style={{ opacity: 0 }} />

@@ -40,6 +40,7 @@ import {
 } from "./components/StageCanvas";
 import { StoryDiagnostics } from "./components/StoryDiagnostics";
 import { JapaneseLookupText } from "./components/JapaneseLookupText";
+import { NovelPage } from "./components/NovelPage";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
@@ -569,7 +570,9 @@ export default function App() {
   const [stageReadyTurn, setStageReadyTurn] = useState<DialogueTurn | null>(null);
   // A part started from its beginning plays its opening (turn 0's preEvents: fades, establishing shots, walk-ons)
   // before line 1, as the game does; a jump to a line, Prev and the slider open lines at their message (SkipLine).
-  // While it plays the stage counts as loaded (the cover lifts, Next skips it) but line 1 hasn't started.
+  // While it plays the stage counts as loaded (the cover lifts, Next skips it) but line 1 hasn't started. A line
+  // after a novel text plays its lead-in the same way when it's reached in order (the commands after the game's tap:
+  // the page cleared, fades, a new picture), from the stage on screen.
   const [openingPlaying, setOpeningPlaying] = useState(false);
   // A movie ([動画表示]) is up: it covers the message window, as the game's StoryTransitionWindow does
   const [movieShown, setMovieShown] = useState(false);
@@ -577,8 +580,8 @@ export default function App() {
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   const playOpening =
     settings.enable3DStage &&
-    openingRequestRef.current &&
     currentTurn !== null &&
+    (currentTurn.index === 0 ? openingRequestRef.current : navKindRef.current === "advance") &&
     openingSeconds(currentTurn) > 0;
   const playOpeningRef = useRef(playOpening);
   playOpeningRef.current = playOpening;
@@ -653,12 +656,12 @@ export default function App() {
       return;
     }
     if (!stageReady || !firstTurnReady || awaitingStart) return;
-    if (settings.showSubtitles && !isTypewriterDone) {
+    if ((settings.showSubtitles || currentTurn?.novel) && !isTypewriterDone) {
       setRevealedChars(9999);
       return;
     }
     handleNext();
-  }, [isTypewriterDone, handleNext, stageReady, firstTurnReady, awaitingStart, settings.showSubtitles, openingPlaying]);
+  }, [isTypewriterDone, handleNext, stageReady, firstTurnReady, awaitingStart, settings.showSubtitles, openingPlaying, currentTurn]);
 
   const handlePrev = useCallback(() => {
     if (currentTurnIndex > 0) {
@@ -729,11 +732,14 @@ export default function App() {
       AudioMixer.stopVoice();
     }
 
-    // The opening starts in silence: its own BGM / SE commands bring the sound in (StageCanvas)
+    // The opening starts in silence: its own BGM / SE commands bring the sound in (StageCanvas); a lead-in's go on
+    // from the line before
     if (playOpeningRef.current) {
       openingRequestRef.current = false;
-      AudioMixer.syncBgm(null);
-      AudioMixer.syncAmbience([]);
+      if (currentTurn.index === 0) {
+        AudioMixer.syncBgm(null);
+        AudioMixer.syncAmbience([]);
+      }
       return;
     }
     openingRequestRef.current = false;
@@ -745,8 +751,8 @@ export default function App() {
     (playing: boolean, skipped: boolean) => {
       setOpeningPlaying(playing);
       if (playing) setFirstTurnReady(true);
-      else if (skipped && currentTurn?.index === 0) {
-        AudioMixer.stopOneShotSes(); // the opening's one-shot SEs and voices don't play on under line 1
+      else if (skipped && currentTurn) {
+        AudioMixer.stopOneShotSes(); // the opening's one-shot SEs and voices don't play on under the line
         AudioMixer.stopScriptVoice();
         syncTurnAudio(currentTurn, "seek");
       }
@@ -766,7 +772,10 @@ export default function App() {
     };
     const finishAfterReading = () => {
       const jpChars = currentTurn.textJp.replace(/\s/g, "").length;
-      const readingMs = Math.min(9000, 1400 + jpChars * 90);
+      // a novel text without a voice types out at 0.06 s a character (AddNovelTextCommand.SHOW_CHAR_SECOND), then auto
+      // mode waits the line's durationSec, which adds NovelView's 1 s
+      const readingMs =
+        currentTurn.type === "novel" ? currentTurn.textJp.length * 60 : Math.min(9000, 1400 + jpChars * 90);
       readingTimerRef.current.remainingMs = readingMs;
       readingTimerRef.current.active = true;
       if (!document.hidden || !settings.pauseWhenHidden) {
@@ -879,10 +888,12 @@ export default function App() {
       setRevealedChars(9999);
       return;
     }
-    const charsPerTick = settings.textSpeed;
+    // a novel text types out as the game's does, over its voice (or 0.06 s a character): the count may be fractional
+    const novelSec = currentTurn.novel?.revealSec ?? 0;
+    const charsPerTick = novelSec > 0 ? (targetCharCount * 26) / (novelSec * 1000) : settings.textSpeed;
     const interval = window.setInterval(() => {
       setRevealedChars((c) => {
-        if (c >= 400) {
+        if (c >= 400 || (novelSec > 0 && c >= targetCharCount)) {
           window.clearInterval(interval);
           return 9999;
         }
@@ -890,7 +901,7 @@ export default function App() {
       });
     }, 26);
     return () => window.clearInterval(interval);
-  }, [currentTurn, stageReady, tabHiddenPaused, awaitingStart, settings.textSpeed]);
+  }, [currentTurn, stageReady, tabHiddenPaused, awaitingStart, settings.textSpeed, targetCharCount]);
 
   // Keep the active line in view in the script panel, scrolling as little as needed (like Cleista's
   // syncLineChrome): a line below the visible area ends up at the panel's bottom, one above at its
@@ -1194,7 +1205,7 @@ export default function App() {
   const subtitleGrid = (chars: number) => (
     <div
       className={`cleista-dialogue-grid ${
-        showDualCanvasSubtitles && settings.subtitleLayout === "side-by-side"
+        showDualCanvasSubtitles && !novelLine && settings.subtitleLayout === "side-by-side"
           ? "is-dual"
           : ""
       }`}
@@ -1219,8 +1230,8 @@ export default function App() {
         </p>
       </div>
 
-      {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup */}
-      {showDualCanvasSubtitles && (
+      {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
+      {showDualCanvasSubtitles && !novelLine && (
         <div className="font-jp">
           {currentTurn.speakerJp && (
             <div>
@@ -1253,6 +1264,28 @@ export default function App() {
     settings.showSecondaryLanguage &&
     settings.subtitleLayout !== "primary-only" &&
     !settings.hidePrimaryWhenTranslated;
+
+  // A novel line's Japanese is on the novel page over the picture (NovelPage); the subtitles carry only its translation,
+  // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists)
+  const novelLine = currentTurn.type === "novel";
+  const showSubtitleOverlay = !novelLine || Object.keys(currentTurn.translations).length > 0;
+  const novelPageLines = (turn: DialogueTurn | undefined) =>
+    turn?.novel ? scenario.turns.slice(turn.novel.pageStart, turn.index + 1) : [];
+  // (the page is the game's picture, not a subtitle: the subtitle toggle leaves it)
+  const renderNovelPage = ({ cleared }: { cleared: boolean }) => {
+    // the lead-in after the last text's tap (and its stage loading before it): that page stays until a
+    // [ノベルテキスト削除] runs
+    const leadInPending =
+      !stageReady && lastTurnNavKindRef.current === "advance" && openingSeconds(currentTurn) > 0;
+    if ((openingPlaying || leadInPending) && currentTurn.index > 0) {
+      const lines = cleared ? [] : novelPageLines(scenario.turns[currentTurn.index - 1]);
+      return lines.length ? <NovelPage lines={lines} revealedChars={9999} /> : null;
+    }
+    if (!currentTurn.novel || (!stageReady && lastTurnNavKindRef.current === "seek")) return null;
+    // (the typewriter counts the longer of the line and its translation: the page's share of it)
+    const jpChars = isTypewriterDone ? 9999 : Math.floor((revealedChars * currentTurn.textJp.length) / targetCharCount);
+    return <NovelPage lines={novelPageLines(currentTurn)} revealedChars={jpChars} />;
+  };
 
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
@@ -1773,6 +1806,7 @@ export default function App() {
                 openingSkipRef={openingSkipRef}
                 onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
+                renderNovelPage={renderNovelPage}
               />
               </div>
               {diagnosticsOpen && (
@@ -2042,7 +2076,7 @@ export default function App() {
                       handleNext();
                     }}
                     className="cleista-stage-nav-btn cleista-stage-nav-next"
-                    title={openingPlaying ? "Skip the opening" : stageReady ? "Next line" : "Loading this line's stage…"}
+                    title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? "Next line" : "Loading this line's stage…"}
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
@@ -2232,21 +2266,23 @@ export default function App() {
               {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling) */}
               {settings.showSubtitles && (
                 <>
-                  <div
-                    onClick={handleStageOrKeyAdvance}
-                    style={{
-                      visibility:
-                        !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
-                          ? "hidden"
-                          : "visible",
-                      ["--sub-scale" as string]: subScale,
-                    }}
-                    className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
-                      subFit.noRuby ? "subs-no-ruby" : ""
-                    } ${subFit.noJp ? "subs-no-jp" : ""}`}
-                  >
-                    {subtitleGrid(revealedChars)}
-                  </div>
+                  {showSubtitleOverlay && (
+                    <div
+                      onClick={handleStageOrKeyAdvance}
+                      style={{
+                        visibility:
+                          !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
+                            ? "hidden"
+                            : "visible",
+                        ["--sub-scale" as string]: subScale,
+                      }}
+                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
+                        subFit.noRuby ? "subs-no-ruby" : ""
+                      } ${subFit.noJp ? "subs-no-jp" : ""}`}
+                    >
+                      {subtitleGrid(revealedChars)}
+                    </div>
+                  )}
                   {/* the whole line, unseen, at full size: what the fit below measures (once per line, not
                       letter by letter as it types out) */}
                   <div
@@ -2283,7 +2319,7 @@ export default function App() {
                   disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
-                  title={openingPlaying ? "Skip the opening" : stageReady ? undefined : "Loading this line's stage…"}
+                  title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#7c9ff5] hover:bg-[#91b0fa] px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-[0_0_22px_rgba(124,159,245,0.45)] disabled:opacity-40 transition"
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
