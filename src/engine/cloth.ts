@@ -2531,31 +2531,24 @@ class BoneClothSim {
     }
     if (this.triRot) this.applyTriangleRotations(rot, blend);
     // Write parents first: simulated bones get local position and rotation, fixed ones only their world
-    // rotation (turned by rootRotation), like MagicaCloth's transform write flags. A simulated bone with no parent
-    // in the cloth keeps its animation (SimulationPostProxyMeshUpdateLocalTransform computes no local pose for it),
-    // and its children's local poses are taken from its particle (shown position, line-pass rotation), not from
-    // the bone, as MagicaCloth does
-    const shown = (j: number, out: THREE.Vector3) => {
-      out.set(disp[j * 3], disp[j * 3 + 1], disp[j * 3 + 2]);
-      // from the base pose (SimulationCalcDisplayPosition), which custom skinning moves off the bone's own place
-      if (blend < 1) out.lerp(_vB.fromArray(this.sys.animPos, j * 3), 1 - blend);
-      return out;
-    };
+    // rotation (turned by rootRotation), like MagicaCloth's transform write flags. A simulated bone's local pose
+    // is taken from its parent's particle, shown position and line-pass rotation, and a simulated bone with no
+    // parent in the proxy keeps its animation (SimulationPostProxyMeshUpdateLocalTransform): a chain whose root
+    // moves stays on its animated root bone however far the particles fall
     for (let i = 0; i < n; i++) {
       const e = this.entries[i];
       const parent = e.node.parent;
       if (!parent) continue;
       const moves = invMass[i] !== 0;
-      const p = this.boneParent[i];
-      if (moves && p < 0) continue;
+      if (moves && this.sys.parentIdx[i] < 0) continue;
       if (!moves && this.boneChildren![i].length === 0) continue;
-      if (moves && invMass[p] !== 0 && this.boneParent[p] < 0) {
-        // the parent is an unwritten simulated root: local pose in its particle's frame, at the parent bone's scale
+      const p = this.boneParent[i];
+      if (moves && p >= 0) {
         _qB.set(rot[p * 4], rot[p * 4 + 1], rot[p * 4 + 2], rot[p * 4 + 3]).invert();
         const sc = _vF.setFromMatrixScale(parent.matrixWorld).x || 1;
-        e.node.position.copy(shown(i, _vA).sub(shown(p, _vC)).applyQuaternion(_qB).divideScalar(sc));
+        e.node.position.copy(this.shownPos(i, blend, _vA).sub(this.shownPos(p, blend, _vC)).applyQuaternion(_qB).divideScalar(sc));
       } else {
-        if (moves) e.node.position.copy(shown(i, _vA).applyMatrix4(_mA.copy(parent.matrixWorld).invert()));
+        if (moves) e.node.position.copy(this.shownPos(i, blend, _vA).applyMatrix4(_mA.copy(parent.matrixWorld).invert()));
         _qB.setFromRotationMatrix(_mB.extractRotation(parent.matrixWorld)).invert();
       }
       e.node.quaternion.set(rot[i * 4], rot[i * 4 + 1], rot[i * 4 + 2], rot[i * 4 + 3]).premultiply(_qB);
@@ -2567,6 +2560,12 @@ class BoneClothSim {
       const p = this.boneParent[i];
       if (p < 0) this.entries[i].node.updateMatrixWorld(true);
     }
+  }
+  /** Particle j's shown position: faded from the base pose (SimulationCalcDisplayPosition), which custom skinning moves off the bone's own place. */
+  private shownPos(j: number, blend: number, out: THREE.Vector3): THREE.Vector3 {
+    out.fromArray(this.sys.disp, j * 3);
+    if (blend < 1) out.lerp(_vB.fromArray(this.sys.animPos, j * 3), 1 - blend);
+    return out;
   }
   private boneChildren: number[][] | null = null;
   private rotWork: Float32Array | null = null;

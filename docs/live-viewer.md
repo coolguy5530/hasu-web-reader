@@ -1653,11 +1653,11 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   computes no local pose for a particle without a proxy parent), and its children's local poses come from the root
   *particle's* shown position and line-pass rotation, written under the animated root bone. The display prediction
   clamps a particle to its root's vmesh position, which for a moving root is its shown position, not its animated one
-  (`SimulationCalcDisplayPosition`). Five bone cloths' prebuilt proxies have chain roots that move (2026-12-16: the
+  (`SimulationCalcDisplayPosition`). Five bone cloths' prebuilt proxies have chain roots that move (2026-12-15: the
   `FootRbn` ankle ribbons of Hime, Ginko and Izumi's live costume 26, `3030104302` / `3030104105` / `3030105105`;
   Hime's `3029104302` `Ribbon`; Kaho's `3027103108` `warmer`). The foot ribbons' particles fall away under gravity in
   Unity as in ours, but MagicaCloth's bones stay on the ankle at rest length. Ours wrote the fallen root's position and clamped the
-  tip to the animated ankle, stretching the ribbon up to a metre (#67). Hime `3030104302` in 慌てる (`mot_00_06660`),
+  tip to the animated ankle, stretching the ribbon up to 1.3 m (#67). Hime `3030104302` in 慌てる (`mot_00_06660`),
   RMS off Unity: SP bones 11.39 → 1.28 cm, the foot ribbons 54 → 6.5 cm (what is left is the 6.6 cm ribbon pointing
   another way: Unity's falling pair lies sideways, ours hangs). Every other capture is unchanged. `cloth_check.ts`
   only compared hair, skirt, tie and ribbon bones by name, so `*Rbn`, sleeves and headwear were never checked;
