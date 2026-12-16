@@ -83,6 +83,8 @@ function hideOverlays() {
   }
   const keep = [document.getElementById("stageFullcolor"), canvas.parentElement?.parentElement?.querySelector(":scope > .fixed.inset-0[aria-hidden='true']")];
   for (const el of keep) if (el) el.style.visibility = "visible";
+  // the novel view is the game's picture too (its page is drawn over the frozen 3D view, under the fades)
+  for (const el of document.querySelectorAll(".novel-view, .novel-view *")) el.style.visibility = "";
 }
 
 /** One line's capture in a fresh page; the PNG's size in bytes (0 when it failed). */
@@ -119,7 +121,8 @@ async function captureLine(i, line) {
       await page.waitForTimeout(2000);
       await next(page).click();
       await page.waitForTimeout(100);
-      if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
+      // a line after a novel text first plays its lead-in (fades, a new picture), the Next button marked as for an opening
+      if (!(await waitOpeningEnd(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
     }
     await page.waitForTimeout(Math.max(0, delaysMs[i] - lineStartedMs));
     await page.evaluate(hideOverlays); // just before the capture: the new line mounts its own subtitles and pills

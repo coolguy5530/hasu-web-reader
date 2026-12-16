@@ -243,6 +243,8 @@ export interface StageSnapshot {
   lighting: LightingState;
   fade: FadeState;
   audio: AudioState;
+  /** The novel view is up ([ノベル開始] to [ノベル終了]): the 3D picture is frozen, background/camera/lighting/cast/props
+   * here are the stage as of its last capture ([ノベル背景更新]) */
   novelMode: boolean;
   characters: Record<string, CharacterState>;
   props: Record<string, PropState>;
@@ -340,9 +342,18 @@ export interface DialogueTurn {
   /** Yomitan-style word segmentation of textJp (build-time, see scripts/jp_lexer.py) */
   tokensJp: JpToken[];
   translations: Record<string, TranslationEntry>;
+  /**
+   * Commands that run before the line's message when it's reached in order: turn 0's are the part's opening; a later
+   * line's are its lead-in after a novel text's tap (fades, waits, a new frozen picture), absent on other lines.
+   */
   preEvents: IntraEvent[];
   intraEvents: IntraEvent[];
   stateBefore: StageSnapshot;
+  /**
+   * A novel-mode line ([ノベルテキスト追加]): the page shows lines pageStart..this one (src/components/NovelPage.tsx),
+   * the newest typed out over revealSec (its voice's length, else 0.06 s a character: AddNovelTextCommand.GetDisplayTime)
+   */
+  novel?: { pageStart: number; revealSec: number };
 }
 
 export interface ScenarioData {

@@ -258,8 +258,10 @@ Commands `scripts/build_scenarios.py` handles:
   `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below)
 - **Timing**: `待機 秒数指定 <sec>`
 - **Movies**: `動画表示 <name>`, `動画非表示` (see "Movies" below)
-- **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示 <speaker> <text> [viewSec]`,
-  `ノベルテキスト追加`. An unvoiced message (`MessageOnlyCommand`) holds the timeline for its `viewSec` (ViewTime =
+- **Novel mode**: `ノベル開始`, `ノベル終了`, `ノベル背景更新`, `ノベルテキスト削除`, `ノベルテキスト追加 <text> [voiceId]`
+  (see "Novel mode" below)
+- **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示 <speaker> <text> [viewSec]`. An
+  unvoiced message (`MessageOnlyCommand`) holds the timeline for its `viewSec` (ViewTime =
   `GetRValue(0)`, 5.1.0 RVA 0x413BCEC; `IsWaitPlayEnd` true, RVA 0x413BCD4), unlike a voiced one: the build waits that
   long after it, so the line's `durationSec` (which auto mode waits out) and the commands after it follow the game. The
   arguments are single-space separated (an empty speaker leaves two spaces, 10300401). All 71 (55 live) have a
@@ -538,6 +540,75 @@ and the part ended on the black. From the 5.1.0 code (RVAs) and data:
   against the YouTube recording (`Gg1dDzcMSkU`): its audio matches the movie at 4046.34 s (correlation 0.91), 7.7 s
   after line 178 starts there (the reader: 8.0 s, the script's 1.5 + 1.5 + 1 + 4 s of waits). The recording cuts to
   an end card when the movie ends, so the fade after it isn't in there.
+
+## Novel mode (`ノベル開始` ... `ノベル終了`, `School.Story.NovelView`)
+
+Nine parts tell their story as pages of prose over a still picture instead of dialogue: all eight of 102期 *Shades of
+Stars* (`10250101`–`10250108`, Megumi's past; 3,073 texts) and 105 Episode 5 Part 7 (`10500507`, Izumi's ABYSS; 159).
+From the 5.1.0 code (2026-12-16):
+
+- **The view.** `NovelView` (on `StoryTransitionWindow`, built-in data: the APK's `data.unity3d`, resources.assets;
+  GameObject `Novel`) sits over the 3D view and the stills and under `TransitionLayer`, so the fades cover it. Its root
+  is an Image of colour (0, 0, 0, 0.502); `TextCanvas` is inset 30 units left and right and 100 from the top (of the
+  1920 x 1080 canvas) and stacks ten TextMeshPro texts (`novelTexts`, 1860 wide, a VerticalLayoutGroup with no spacing),
+  62 units, left and top aligned, in `KleeOne-SemiBold SDF` (Klee One's line height: 1.448 em). `latestTextColor` is
+  white, `oldTextColor` (0.5, 0.5, 0.5) on the same white material (the `NovelGray` material it also holds isn't used:
+  the old text in the recording is about 0.55, not 0.22).
+- **`ノベル開始 [fade]`** (`BeginNovelCommand`, DoExecute RVA 0x413C9FC) → `NovelView.ShowAsync` (0x43F02C4): renders the
+  story camera once (`Camera.Render`), **disables it**, and fades the view in over the argument (default 0.2 s, float at
+  0x1AFF81C). **`ノベル終了 [fade]`** (`FinishNovelCommand`, 0x413CDD4) → `HideAsync` (0x43F0204): the camera runs again,
+  the texts are emptied, the view fades out. Both hold the timeline for their fade (`DoExecute` returns `AllowNext`, false
+  while `ContinueBlock` counts an async step).
+- **`ノベル背景更新`** (`NovelBackgroundCommand`, 0x413CF80): on the next frame `UpdateBackground` (0x43F06F4) renders the
+  camera once more. So under the novel view **the picture is frozen**: nothing blinks or moves, and the stage changed
+  behind it (cuts, costumes, expressions, under a fade or not) shows only at the next `ノベル背景更新`.
+- **`ノベルテキスト追加 <text> [voice]`** (`AddNovelTextCommand`, 0x413C428): `AddTextAsync` (0x43F0384) turns the text in
+  the last slot to `oldTextColor` and puts this one in the next slot, revealed over `GetDisplayTime` (0x413C2A4: the
+  command's number if any, else the voice's length, else 0.06 s a character, `SHOW_CHAR_SECOND`), each character fading in
+  over 1/n of it (`AnimatableText.UpdateAlpha`, 0x43EE634; the whole text is laid out from the start). **It waits for a tap**
+  (`IsWaitPlayEnd` true; `StoryUIWindow.OnClickNovelTapArea`, 0x417354C, completes the text, then releases the wait, so the
+  commands after it, fades included, play out after the tap). Auto mode moves on after the text plus `NovelView`'s
+  `WaitInterval` (table at 0x1B0278C: Normal 1 s, HighSpeed 0.5, Immediate 0.1; `GetDisplayTime` 0x43F07C0).
+- **`ノベルテキスト削除 [fade]`** (`ClearNovelTextCommand`, 0x413CBE8) → `ClearTextAsync`: the text fades out over the argument
+  (default 0) and all ten slots are emptied. A page holds at most 8 texts in the scripts (10 rows of 30 characters).
+- None of them has arguments in the scripts, and none plays in the middle (`CanPlayInTheMiddle` false). A text added on
+  a skip goes in at once (`AddTextAsync(…, 0, shouldTapWait: false)`).
+
+**In the build** (`build_scenarios.py`): each text is a line (`type: "novel"`) with `novel.pageStart` (the first line on
+its page) and `novel.revealSec`; its `durationSec` is the auto wait (`revealSec` + 1 s), and the clock moves on by it. The
+voice lengths come from `data_cache/voice_durations.json` (`scripts/voice_durations.py`, ffprobe on the store's clips;
+one clip the script names, `vo_adv_10250105_0916_m1022_01@megumi`, isn't in the store). The commands between a text and
+the next are that line's **lead-in** (they run after the tap): with time in it (a fade, a wait) it becomes the next
+line's `preEvents`, timed from the tap; without, the commands open the line as usual. A novel line's snapshot carries the
+frozen picture: background, camera, lighting, cast and props as of the last capture (`ノベル開始` / `ノベル背景更新`), not
+the stage changed behind it since. A part's commands after its last text (102-ep501-part1's BGM stop and fade to black)
+wait for a tap the reader has no line to hold, so they're left out. Until 2026-12-16 the build kept the texts as
+narration lines with no time between them (every line of a part at one timestamp, so `compare_story_youtube.py` couldn't
+place 105-ep5-part7) and ran each line's lead-in at its start (a white flash and a scene change while the text was up).
+
+**In the reader**: `StageCanvas` draws the novel view (`.novel-view` in `index.css`, between the canvas and the fade
+layer) and stops drawing the 3D view while novel mode is on (the scripted camera only; a free orbit view keeps drawing),
+drawing it once on `ノベル開始`, on `ノベル背景更新` and when a line is jumped to (a capture asked for while the stage is
+covered or scrolled away is drawn when it shows again); a resize draws it again, except during a lead-in before its
+capture, when the stage behind is already the next picture. Cloth isn't stepped while the picture is frozen.
+`src/components/NovelPage.tsx` draws the page: the lines `pageStart`..current, the newest white and typing out over
+`revealSec` (the reader's typewriter, character by character, not the game's per-character fade; "instant" text speed
+shows it at once), the rest grey, in the game's font (`story/novel/KleeOne-SemiBold-novel.woff2`, `scripts/export_novel_font.py`),
+in units of the picture's height; on a small picture the page starts below the stage's top buttons (54 px) and is drawn
+small enough for a 10-row page to stay on the picture (a portrait phone's: 11 px instead of 12.6). The page is the game's
+picture, not a subtitle: the subtitle toggle leaves it, and a tap completes its typing either way. A lead-in
+plays like a part's opening when the line is reached in order (Next, auto mode): its fades, sounds, page clear and
+capture on the stage clock, the stage commands left to the line's snapshot (loaded behind the frozen picture and shown by
+the capture; the two lead-ins with two captures, in 10250102 and 10250104, show the second picture at both, the first
+under a fade-out for 1 s), then the text and voice; Next skips it to the text. The subtitles under a novel line carry
+only its translation (the Japanese is on the page), and nothing for 102-ep501, which has no translation (Hasu-KO has no
+page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 105-ep5-part7 has Riimuda's English. An
+unvoiced novel line's reading time is the game's 0.06 s a character.
+Checked against the recording (`compare_story_youtube.py 105-ep5-part7 --lines 7,9,31,63,95,140`): all of the part's 40 s
+chunks agree on one offset, lines drift 1.6 s over its 10 minutes (the build's auto timing matches the game's), and
+the pages, colours, layout and pictures match; the game's `セピア` / `モノクロ` and preset post effects aren't drawn
+by the reader in any part (line 95's sky is monochrome in the game, line 31's black background has the preset's glow).
+`story_capture.mjs` keeps the novel view in its frames and waits out a lead-in like an opening.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 

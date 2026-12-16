@@ -95,6 +95,9 @@ story/
   stills/<name>.webp                                          66 still pictures ([一枚絵口パク開始 <name>], scripts/export_stills.py)
   movies/<name>.mp4                                           the movie [動画表示 <name>] plays (1: the opening movie,
                                                               scripts/export_story_movies.py; H.264 720p + AAC, 26 MB)
+  novel/KleeOne-SemiBold-novel.woff2                          the novel page's font (scripts/export_novel_font.py): the client's
+                                                              Klee One SemiBold (OFL) cut to the novel texts' 1,620 characters,
+                                                              0.77 MB; loaded only once a novel page shows (2026-12-16)
   activity_record/series/<seriesId>.webp, parts/<scriptId>.webp
                                   catalog artwork (scripts/build_story_index.py)
 sound/effects/se_adv_<name>_NNNN.webm      SEs

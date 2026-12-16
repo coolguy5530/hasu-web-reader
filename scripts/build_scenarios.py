@@ -382,6 +382,22 @@ def bgm_source(bgm_id: str, script_id: str) -> tuple[str, list[float] | None, st
     return asset_url(mp3_rel, script_id), None, None
 
 
+# Novel mode (Tecotec.BeginNovelCommand ... AddNovelTextCommand; School.Story.NovelView, 5.1.0 RVAs in the handlers below).
+# A novel text types out over its voice's length (StorySoundManager.GetVoiceLength), or 0.06 s a character without one
+# (AddNovelTextCommand.SHOW_CHAR_SECOND; GetDisplayTime, RVA 0x413C2A4), then auto mode waits NovelView's Normal
+# WaitInterval, 1 s (table at 0x1B0278C: Normal 1, HighSpeed 0.5, Immediate 0.1). The voice lengths are
+# scripts/voice_durations.py's, from the store's clips.
+NOVEL_SEC_PER_CHAR = 0.06
+NOVEL_AUTO_WAIT_SEC = 1.0
+# BeginNovelCommand / FinishNovelCommand.DEFAULT_FADE_TIME (float at 0x1AFF81C): the novel view's fade in and out
+NOVEL_FADE_SEC = 0.2
+VOICE_DURATIONS_PATH = DATA_CACHE_DIR / "voice_durations.json"
+VOICE_DURATIONS: dict[str, float] = (
+    json.loads(VOICE_DURATIONS_PATH.read_text(encoding="utf-8")) if VOICE_DURATIONS_PATH.exists() else {}
+)
+# What the story camera draws, which novel mode freezes (NovelView.UpdateBackground renders it once, RVA 0x43F06F4)
+NOVEL_FRAME_KEYS = ("background", "camera", "lighting", "characters", "props")
+
 # The story camera (resources.assets StoryCamera prefab): vertical field of view 10.
 STORY_CAMERA_FOV = 10.0
 # A background is a SpriteRenderer (StoryModelSpace.SetBackgroundSprite): its size is the sprite's
@@ -507,6 +523,23 @@ def compile_script(
     pending_events: list[dict[str, Any]] = []
     clock_sec = 0.0
     turn_elapsed_sec = 0.0
+
+    # Novel mode. The story camera stops drawing while it's on: NovelView.ShowAsync (5.1.0 RVA 0x43F02C4) renders it
+    # once and disables it, and only [ノベル背景更新] renders it again, so what it shows is the stage as of then
+    # (`novel_frame`); a novel line's snapshot carries that frame, not the stage changed behind it since.
+    novel_frame: dict[str, Any] | None = None
+    # A novel text waits for a tap (AddNovelTextCommand.IsWaitPlayEnd, RVA 0x413BFB4, is true; the novel tap area only
+    # completes the text or releases the wait, StoryUIWindow.OnClickNovelTapArea, RVA 0x417354C), so the commands up
+    # to the next text run after the tap: its lead-in, timed from the tap. With time in it (fades, waits) it's the next
+    # line's preEvents, played when that line is reached in order (as a part's opening); without, they open the line.
+    novel_stop = False
+    lead_in: list[dict[str, Any]] = []
+    lead_in_sec = 0.0
+    # the first line on the novel page on screen ([ノベルテキスト削除] empties it); None when it's empty
+    novel_page_start: int | None = None
+
+    def novel_capture() -> dict[str, Any]:
+        return copy.deepcopy({k: state[k] for k in NOVEL_FRAME_KEYS})
 
     def event_state(ev: dict[str, Any]) -> dict[str, Any]:
         """The part of the stage an event leaves behind, so the player can apply a mid-line event
@@ -651,7 +684,9 @@ def compile_script(
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
-        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play"):
+        # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs)
+        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play",
+                          "novel_begin", "novel_end", "novel_bg", "novel_clear"):
             turn["intraEvents"].append(ev)
 
     def refresh_opening(turn: dict[str, Any]) -> None:
@@ -662,6 +697,8 @@ def compile_script(
         for field, value in line_start_overrides.items():
             if value is not None:
                 set_field(snap, field, value)
+        if state["novelMode"] and novel_frame is not None:
+            snap.update(copy.deepcopy(novel_frame))
         turn["stateBefore"] = snap
         turn["stateAfter"] = copy.deepcopy(state)
         for events in opening_timed.values():
@@ -732,7 +769,10 @@ def compile_script(
         if is_timed(ev):
             ev["_animFrom"] = prev_anim.get(anim_field_of(ev))
         prev_anim = anim_fields(state)
-        if not turns:
+        if novel_stop:
+            ev["turnOffsetSec"] = round(lead_in_sec, 3)
+            lead_in.append(ev)
+        elif not turns:
             pending_events.append(ev)
         elif turn_elapsed_sec == 0.0:
             add_line_start_event(turns[-1], ev)
@@ -749,7 +789,13 @@ def compile_script(
 
     def advance_time(sec: float) -> None:
         """`待機` or a `完了待ち` fade: the timeline moves on by `sec`."""
-        nonlocal clock_sec, turn_elapsed_sec
+        nonlocal clock_sec, turn_elapsed_sec, lead_in_sec
+        if novel_stop:
+            lead_in.append({"type": "wait", "seconds": sec, "timestampSec": round(clock_sec, 3),
+                            "turnOffsetSec": round(lead_in_sec, 3)})
+            clock_sec += sec
+            lead_in_sec += sec
+            return
         flush_tail()
         ev = {"type": "wait", "seconds": sec, "timestampSec": round(clock_sec, 3),
               "turnOffsetSec": round(turn_elapsed_sec, 3)}
@@ -1383,6 +1429,41 @@ def compile_script(
             attach_event({"type": "se_volume", "seId": se_id, "volume": vol, "duration": dur})
             continue
 
+        # Novel mode (School.Story.NovelView on StoryTransitionWindow, under its fades: TransitionLayer is drawn over it).
+        # Each command's optional number is GetRValue(0); each waits for its fade (DoExecute returns AllowNext, false
+        # while NovelView's ContinueBlock holds an async show/hide/clear).
+        if cmd in ("ノベル開始", "ノベル終了"):
+            # BeginNovelCommand (DoExecute RVA 0x413C9FC) -> NovelView.ShowAsync: the story camera renders once and
+            # stops, the view (a black Image at alpha 0.502 and the text) fades in. FinishNovelCommand (RVA 0x413CDD4)
+            # -> HideAsync (0x43F0204): the camera runs again, the text is emptied, the view fades out.
+            fade = float(args[0]) if args and re.match(r"^[\d.]+$", args[0]) else NOVEL_FADE_SEC
+            begin = cmd == "ノベル開始"
+            state["novelMode"] = begin
+            novel_frame = novel_capture() if begin else None
+            if not begin:
+                novel_page_start = None
+            attach_event({"type": "novel_begin" if begin else "novel_end", "fadeSec": fade})
+            if fade > 0:
+                advance_time(fade)
+            continue
+
+        if cmd == "ノベル背景更新":
+            # NovelBackgroundCommand (DoExecute RVA 0x413CF80): on the next frame NovelView.UpdateBackground renders the
+            # story camera once (Camera.Render), so the stage changed behind the frozen picture shows from here
+            novel_frame = novel_capture()
+            attach_event({"type": "novel_bg"})
+            continue
+
+        if cmd == "ノベルテキスト削除":
+            # ClearNovelTextCommand (DoExecute RVA 0x413CBE8) -> NovelView.ClearTextAsync: the text fades out over the
+            # argument (default 0, DEFAULT_CLEAR_TIME) and the page's ten slots are emptied (EmptyAllTexts)
+            fade = float(args[0]) if args and re.match(r"^[\d.]+$", args[0]) else 0.0
+            novel_page_start = None
+            attach_event({"type": "novel_clear", "fadeSec": fade})
+            if fade > 0:
+                advance_time(fade)
+            continue
+
         # 8. Wait
         if cmd == "待機" and len(args) >= 2 and args[0] == "秒数指定":
             advance_time(float(args[1]))
@@ -1392,6 +1473,14 @@ def compile_script(
         if cmd in ("メッセージ表示", "ボイス無しメッセージ表示", "ノベルテキスト追加"):
             turn_elapsed_sec = 0.0
             view_sec = 0.0
+            # the commands since a novel text's tap: with time in them, this line's lead-in; else its opening
+            line_lead_in: list[dict[str, Any]] = []
+            if novel_stop:
+                if lead_in_sec > 0:
+                    line_lead_in = lead_in
+                else:
+                    tail.extend(lead_in)
+                novel_stop, lead_in, lead_in_sec = False, [], 0.0
             if cmd == "メッセージ表示" and len(args) >= 3:
                 speaker_jp = args[0]
                 voice_ref = args[1]
@@ -1472,18 +1561,27 @@ def compile_script(
                 "textJp": text_jp,
                 "tokensJp": lexer.parse(text_jp) if lexer else [{"t": text_jp}],
                 "translations": translations,
-                "preEvents": pending_events,
+                "preEvents": pending_events or line_lead_in,
                 "intraEvents": [],
                 "stateBefore": copy.deepcopy(state),
                 "stateAfter": copy.deepcopy(state),
             }
+            if turn_type == "novel":
+                # NovelView.AddTextAsync (RVA 0x43F0384): the text goes in the page's next slot (the one before turns
+                # oldTextColor), typed out over GetDisplayTime; the page holds what's been added since the last clear
+                if novel_page_start is None:
+                    novel_page_start = idx
+                voice_sec = VOICE_DURATIONS.get(turn_obj["voiceId"] or "")
+                display_sec = voice_sec if voice_sec else len(text_jp) * NOVEL_SEC_PER_CHAR
+                turn_obj["novel"] = {"pageStart": novel_page_start, "revealSec": round(display_sec, 3)}
+                turn_obj["durationSec"] = round(display_sec + NOVEL_AUTO_WAIT_SEC, 3)
             pending_events = []
             turns.append(turn_obj)
             # The commands since the previous line's last wait run as this message appears: they
             # open this line (a motion among them starts on this line, not the one before).
             line_start_overrides.clear()
             opening_timed.clear()
-            opening = [*resumed_openers(turn_obj["preEvents"]), *tail]
+            opening = [*(resumed_openers(turn_obj["preEvents"]) if idx == 0 else []), *tail]
             tail.clear()
             if idx == 0:
                 # a [ボイス再生] with the first message (103-ep12-part8, 103-ep13-part5) starts line 1, not the opening
@@ -1501,12 +1599,18 @@ def compile_script(
             refresh_opening(turn_obj)
             if view_sec > 0:
                 advance_time(view_sec)
+            if turn_type == "novel":
+                # the game's clock moves on as auto mode would (the text, then the 1 s wait)
+                clock_sec += turn_obj["durationSec"]
+                novel_stop = True
             continue
 
         # no handler took it: reported after the build (a dropped _アウト leaves the black on, 103-ep17-part8 until 2026-12-16)
         UNHANDLED_COMMANDS.setdefault(cmd, set()).add(script_id)
 
     flush_tail()  # commands after the last line's final wait
+    # (after a part's last novel text, its closing commands, e.g. 10250101's BGM stop and fade to black, wait for a tap
+    # the reader has no line to hold: they're left out rather than covering the last page while it's read)
     for t in turns:
         for ev in t["preEvents"] + t["intraEvents"]:
             ev.pop("_animFrom", None)
