@@ -399,20 +399,21 @@ DEFAULT_LIST_MEMBERS = {
     # DOLLCHESTRA's, スリーズブーケ's and みらくらぱーく！'s 103rd and 102nd members, then the 104th (identified by hue and
     # unit order; no surviving clip picks from it, but 蓮華祭's broadcast agrees: ユメワズライ's crowd shows exactly
     # the orange, green and light blue of Kaho, Kozue and Ginko)
-    "3d_stage_30": (1032, 1022, 1031, 1021, 1033, 1023, 1041, 1042, 1043),  # never shown: UNSHOWN_DEFAULTS
+    "3d_stage_30": (1032, 1022, 1031, 1021, 1033, 1023, 1041, 1042, 1043),  # its colours unseen: UNSHOWN_DEFAULTS
     # the 105th's eight (the halls 26, 33, 35, 37-39 and the beach 36); 竜胆祭's and The Buds' unit songs pick exactly
     # these entries (ダンスバトル: Sayaka and Kosuzu; Retrofuture: Ceras and Izumi; 37.5℃: Kaho and Ginko; BLAST!!: Rurino
     # and Hime)
     "3d_stage_37": (1032, 1031, 1033, 1041, 1042, 1043, 1052, 1051),
 }
-# Default lists whose colours no broadcast shows, so only their member order is used: the play-off arena's. Its blue and
-# green entries are dim (Sayaka (0, 0.05, 0.55), Kozue (0, 0.30, 0.05), Ginko (0, 0.18, 0.47)), but every 104th
-# broadcast shows the members' colours at the hall list's and BGP's values (measured 2026-12-15, median RGB of the
-# sticks: 蓮華祭 1510 s green (0.14, 1.0, 0.49), light blue (0.38, 0.98, 0.91), yellow (0.96, 0.91, 0.32), violet
-# (0.44, 0.25, 0.88), blue (0.06, 0.29, 0.90); the play-offs themselves, 2000 s, green (0.09, 1.0, 0.43), yellow
-# (0.96, 0.92, 0.29), violet (0.47, 0.29, 0.87)): every segment had its own clips, as in the three concerts whose
-# timelines survive, so a venue's default is never on screen. Its roster's list takes the members' colours from the
-# hall list, then MEMBER_LIST (member_colour).
+# Default lists whose colours the broadcasts don't show, so only their member order is used: the play-off arena's. Its
+# blue and green entries are dim (Sayaka (0, 0.05, 0.55), Kozue (0, 0.30, 0.05), Ginko (0, 0.18, 0.47)); the 104th
+# broadcasts measured on 2026-12-15 (median RGB of the stick pixels: 蓮華祭 1510 s green (0.14, 1.0, 0.49), light blue
+# (0.38, 0.98, 0.91), violet (0.44, 0.25, 0.88), blue (0.06, 0.29, 0.90); the play-off's own 2000 s green (0.09, 1.0,
+# 0.43), violet (0.47, 0.29, 0.87)) fit the hall list's and BGP's values for those members at a mid-stick emission
+# (texture about 0.4, × 2: Kozue (0, 1, 0.40), Ginko (0.27, 0.94, 1), Hime (0.41, 0.28, 1), Sayaka (0, 0.30, 1)),
+# and stage 30's don't at any (Kozue (0, 0.24, 0.04), Ginko (0, 0.14, 0.38), Hime (0.07, 0, 1)). As in the three
+# concerts whose timelines survive, the segments played their own clips. Composed lists take the members' colours
+# from member_colours_map.
 UNSHOWN_DEFAULTS = {"3d_stage_30"}
 HALL = "3d_stage_37"
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
@@ -483,17 +484,29 @@ def member_colours(index: UA.BundleIndex) -> list:
     raise SystemExit(f"{tl} has no penlight clip with {len(order)} colours (MEMBER_LIST)")
 
 
-def member_colour(index: UA.BundleIndex, member: int) -> list:
-    """A member's colour where a list is put together (UNSHOWN_DEFAULTS): the hall list's, else MEMBER_LIST's."""
-    hall = venue_list(index, HALL)
+HALL_STAGES = ("3d_stage_37", "3d_stage_39", "3d_stage_38", "3d_stage_35", "3d_stage_33", "3d_stage_26")
+
+
+@functools.cache
+def member_colours_map(index: UA.BundleIndex) -> dict[int, list]:
+    """Each member's colour where a list is put together: the hall list's (any hall stage's; they're the same),
+    else MEMBER_LIST's (the 102nd)."""
+    hall = next((l for st in HALL_STAGES if (l := venue_list(index, st))), None)
     if hall is None:
-        raise SystemExit(f"{HALL} (the hall list) isn't in the bundle index")
-    if member in DEFAULT_LIST_MEMBERS[HALL]:
-        return dict(paired(DEFAULT_LIST_MEMBERS[HALL], hall, HALL))[member]
+        raise SystemExit(f"no hall stage ({', '.join(HALL_STAGES)}) in the bundle index")
     tl, order = MEMBER_LIST
-    if member not in order:
-        raise SystemExit(f"no penlight colour for character {member} in {HALL}'s list or {tl}")
-    return dict(zip(order, member_colours(index), strict=True))[member]
+    return {**dict(zip(order, member_colours(index), strict=True)),
+            **dict(paired(DEFAULT_LIST_MEMBERS[HALL], hall, HALL))}
+
+
+def composed_list(index: UA.BundleIndex, own: list, stage: str, order) -> tuple[list, list] | None:
+    """-> (black entry + the members' colours in `order`, [(member, colour)]), None if a member has no colour or the
+    venue's list doesn't start with its black entry."""
+    colours = member_colours_map(index)
+    if own[0][:3] != [0.0, 0.0, 0.0] or any(m not in colours for m in order):
+        return None
+    palette = [(m, colours[m]) for m in order]
+    return [own[0], *(c for _m, c in palette)], palette
 
 
 def list_members(index: UA.BundleIndex, stage: str) -> tuple[int, ...] | None:
@@ -524,9 +537,9 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
     The game's lists are a colour per member: the venue's default holds the club as it was when the venue was made, and
     a song's clips pick its singers' colours from the same set. So a live on a venue made for a later roster (the hall,
     26, first used for 103期3月度, has the 105th's list) gets the list for its own roster: another venue's default where
-    one is for it, else (the 103rd's has none in the dump) the black entry and each member's colour from MEMBER_LIST.
-    A default no broadcast shows (UNSHOWN_DEFAULTS: the 104th's) gives only its order, with the members' colours from
-    the hall list and MEMBER_LIST, which the 104th broadcasts measure as. Approved by the user (2026-12-15,
+    one is for it, else (the 103rd's has none in the dump) the black entry and the members in MEMBER_LIST's order.
+    A default the broadcasts don't show (UNSHOWN_DEFAULTS: the 104th's) gives only its order. Composed lists take each
+    member's colour from member_colours_map (the hall list, else MEMBER_LIST), which the 104th broadcasts measure as. Approved by the user (2026-12-15,
     docs/data-not-from-the-dump.md)."""
     stage = live.get("stage")
     own = venue_list(index, stage)
@@ -543,10 +556,10 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
         if frozenset(m) != members:
             continue
         if s in UNSHOWN_DEFAULTS:
-            if own[0][:3] != [0.0, 0.0, 0.0]:
-                raise SystemExit(f"{stage}'s list doesn't start with its black entry")
-            palette = [(x, member_colour(index, x)) for x in m]
-            return ([own[0], *(c for _x, c in palette)], other, members, palette,
+            built = composed_list(index, own, stage, m)
+            if built is None:
+                return None, other, members, None, f"the venue's own: no colours for {s}'s members"
+            return (*built[:1], other, members, built[1],
                     f"{s}'s order, the hall's and {MEMBER_LIST[0]}'s colours ({len(members)} members)")
         if not other:
             return None, False, members, paired(own_members, own, stage), f"the venue's own ({len(members)} members)"
@@ -555,10 +568,10 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
             raise SystemExit(f"{s} (the {len(members)} members' default list) isn't in the bundle index")
         return l, True, members, paired(m, l, s), f"{s}'s default ({len(members)} members)"
     tl, order = MEMBER_LIST
-    if not members <= set(order) or own[0][:3] != [0.0, 0.0, 0.0]:
+    built = composed_list(index, own, stage, [m for m in order if m in members]) if members <= set(order) else None
+    if built is None:
         return None, True, members, None, f"the venue's own: no list for these {len(members)} members"
-    palette = [(m, c) for m, c in zip(order, member_colours(index)) if m in members]
-    return [own[0], *(c for _m, c in palette)], True, members, palette, f"black + {tl}'s {len(members)} members"
+    return built[0], True, members, built[1], f"black + the {len(members)} members in {tl}'s order, the hall's and its colours"
 
 
 def program_members(masterdata: Path) -> dict[int, frozenset[int]]:

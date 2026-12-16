@@ -54,9 +54,14 @@ Other sessions have these. Check before starting something that overlaps.
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
 - **103期3月度's cyan penlights** (2026-12-15): its broadcast crowd has a large cyan group (median RGB 0.13, 1.0,
   0.96) that no dump colour of its six members gives (Izumi's and Ginko's come near, neither in the club then); the
-  viewer shows BGP's colours for the six. Which member it was, and in what colour version, isn't in the dump. (The
-  "too saturated" look reported in #46 was the 104th lives' data, fixed in #66; with certain data, BGP, the viewer's
-  sticks match the broadcast: `docs/live-viewer.md`, "A venue's default isn't what the crowd showed".)
+  viewer shows the hall's and BGP's colours for the six. Which member it was, and in what colour version, isn't in
+  the dump.
+- **Yellow and orange penlights in wide shots (check)** (2026-12-15): with the colour data certain (BGP, its own
+  clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
+  (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).
+  Distant sticks are a few pixels wide: the emission texture's mip level or the bloom on small bright objects are
+  the places to look. (The "too saturated" look reported after #56 was the 104th lives' colour data, fixed in #66:
+  `docs/live-viewer.md`, "A venue's default isn't what the crowd showed".)
 - **Game behaviour that isn't played yet** (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures; the
