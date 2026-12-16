@@ -228,12 +228,16 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
   );
 }
 
-/** A With×MEETS line: the room's clip, upright or landscape as it was streamed, with what was said. */
-export function QuoteClip({ clip }: { clip: HomeClip }) {
+/**
+ * The featured With×MEETS (the one whose anniversary is nearest: calendar.tsx featuredStream): its room's clip, upright
+ * or landscape as it was streamed, with a line from it when the subtitles have one the lip sync confirms, else its
+ * title and who was there.
+ */
+export function FeaturedStream({ clip, label, startLink }: { clip: HomeClip; label: string; startLink: string }) {
   const cues = clip.quote ?? [];
   const speaker = cues.find((c) => c.c)?.c ?? null;
   return (
-    // an upright stream's clip beside the line; a landscape one above it
+    // an upright stream's clip beside the text; a landscape one above it
     <figure className={clip.portrait ? "flex gap-4" : "flex flex-col gap-3"}>
       <ClipVideo clip={clip} loop className={clip.portrait ? "aspect-[9/16] w-28 shrink-0 rounded-lg md:w-32" : "aspect-video w-full rounded-lg"}>
         <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
@@ -241,20 +245,34 @@ export function QuoteClip({ clip }: { clip: HomeClip }) {
         </a>
       </ClipVideo>
       <div className="flex min-w-0 flex-col">
-        <blockquote className="border-l-2 pl-3" style={{ borderColor: speaker ? MEMBER_COLORS[speaker] : undefined }}>
+        <p className="mb-2 text-xs text-muted">{label}</p>
+        {cues.length > 0 ? (
+          <blockquote className="border-l-2 pl-3" style={{ borderColor: speaker ? MEMBER_COLORS[speaker] : undefined }}>
+            <p lang="ja" className="font-jp text-lg font-medium leading-snug text-fg">
+              {cues.map((c) => c.ja).join("")}
+            </p>
+            <p className="mt-1.5 text-sm leading-snug text-muted">{cues.map((c) => c.en.replace(/\n/g, " ")).join(" ")}</p>
+          </blockquote>
+        ) : (
           <p lang="ja" className="font-jp text-lg font-medium leading-snug text-fg">
-            {cues.map((c) => c.ja).join("")}
-          </p>
-          <p className="mt-1.5 text-sm leading-snug text-muted">{cues.map((c) => c.en.replace(/\n/g, " ")).join(" ")}</p>
-        </blockquote>
-        <figcaption className="mt-auto pt-3 text-xs leading-relaxed text-muted">
-          {speaker && <span className="font-medium text-fg">{MEMBER_NAMES_EN[speaker]}</span>}
-          {speaker && " · "}
-          <a href={clipLink(clip)} className="font-jp underline decoration-line underline-offset-2 hover:text-fg">
             {clip.name}
-          </a>
-          , {jstDate(clip.liveStart)}
-          <span className="block">Subtitles by machine, line checked by hand</span>
+          </p>
+        )}
+        <figcaption className="mt-auto pt-3 text-xs leading-relaxed text-muted">
+          {speaker ? <span className="font-medium text-fg">{MEMBER_NAMES_EN[speaker]}</span> : <MemberRow ids={clip.members} />}
+          {cues.length > 0 && (
+            <>
+              {" · "}
+              <span className="font-jp">{clip.name}</span>
+            </>
+          )}
+          <span className="block">
+            {jstDate(clip.liveStart)} ·{" "}
+            <a href={startLink} className="font-medium text-fg underline decoration-line underline-offset-2 hover:decoration-fg">
+              Watch from the start
+            </a>
+          </span>
+          {cues.length > 0 && <span className="block">Subtitles by machine; the speaker matches the lip sync</span>}
         </figcaption>
       </div>
     </figure>

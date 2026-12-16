@@ -38,10 +38,11 @@ export default {
           "0%, 100%": { opacity: "0" },
           "10%, 75%": { opacity: "1" },
         },
-        // the front page's entrance: the game's home wallpaper over the whole page, held a moment, then lifted away
-        "intro-curtain": {
-          "0%, 50%": { transform: "translateY(0)" },
-          "100%": { transform: "translateY(-100%)" },
+        // the front page's entrance: the game's home wallpaper full screen, drifting in (it then settles into the
+        // montage's frame, Home.tsx), the title rising over it
+        "hero-zoom": {
+          "0%": { transform: "scale(1.15)" },
+          "100%": { transform: "scale(1)" },
         },
         "intro-rise": {
           "0%": { transform: "translateY(28px)", opacity: "0" },
@@ -53,7 +54,7 @@ export default {
         "skip-pop": "skip-pop 0.25s ease-out",
         "look-swipe": "look-swipe 1.8s ease-in-out infinite",
         "hint-fade": "hint-fade 2.5s ease-in-out forwards",
-        "intro-curtain": "intro-curtain 2s cubic-bezier(0.65, 0, 0.35, 1) forwards",
+        "hero-zoom": "hero-zoom 1.4s cubic-bezier(0.16, 1, 0.3, 1)",
         "intro-rise": "intro-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards",
       },
       // the site's colours (docs/ui.md): the page, raised surfaces (menus, dialogs), dividers, text, secondary text,

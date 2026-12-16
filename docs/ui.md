@@ -15,7 +15,8 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 ## Direction
 
 - **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`); nothing else moves while
-  idle. The entrance (the game's home wallpaper lifted off the page, at most once a day, skippable) is the one
+  idle. The entrance (at most once a day, skippable; the user asked to keep it, 2026-12-17: the game's home wallpaper
+  full screen, drifting in with the title rising over it, then settling into the montage's frame) is the one
   page-wide animation, and only under `motion-safe`.
 - **The game is the identity.** Only the game's own pictures and colours: member colours
   (`src/live/memberColors.ts`), live and story art, the home wallpaper; Japanese names first, English beside them. No
@@ -47,8 +48,11 @@ images (`rounded-lg`), 12 px dialogs (`rounded-xl`).
 Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
 focus a Fes×LIVE row with a clip), and small true facts are drawn as instruments (the live's setlist as a ribbon with
 the moment marked; the members on stage as their colours). Order on a phone: title, the Fes×LIVE montage, Continue
-reading, Story (the main story's monthly cards, fanned), today's With×MEETS line (one a day, JST), On this day (a live
-or stream on today's date in Japan, when there is one), the concerts as a dated list, the footer. On a wide screen the
+reading, Story (the main story's monthly cards, fanned), the featured With×MEETS (the one whose anniversary is nearest,
+with its lip-checked line), This week (lives and streams within 3 days of today's date in earlier years, each opening
+past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
+`src/home/calendar.tsx`, `public/data/home_calendar.json` from `scripts/build_home_calendar.py`), the concerts as a
+dated list, the footer. On 2026-12-17, 304 of the year's 366 days have a live or stream within 3 days. On a wide screen the
 middle four sit beside the montage and the list.
 
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the

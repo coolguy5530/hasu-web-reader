@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The front page's clips: short silent loops of the choreo viewer at the moments in scripts/home_clips/moments.json,
+// The front page's clips: short silent loops of the choreo viewer at the moments in scripts/home_clips/moments.json
+// (picked by hand) and withmeets_lines.json (one per With×MEETS, pick_withmeets_lines.py),
 // rendered by the viewer's own MP4 export (window.__liveExport) in headless Chrome (scripts/headless_live.mjs), then
 // re-encoded small with ffmpeg (x264, faststart: it plays while it downloads) with a poster of the first frame:
 //   node scripts/render_home_clips.mjs --site http://localhost:5173/ [--only id1,id2] [--out dir] [--crf 32]
@@ -32,7 +33,9 @@ const site = args.site.endsWith("/") ? args.site : `${args.site}/`;
 const out = args.out ?? join(process.env.HOME, "github/hasu-web-reader/public/assets/live/clips");
 const crf = String(args.crf ?? 32);
 const only = args.only ? new Set(args.only.split(",")) : null;
-const moments = JSON.parse(readFileSync(join(here, "home_clips/moments.json"), "utf8")).moments.filter((m) => !only || only.has(m.id));
+const moments = ["moments.json", "withmeets_lines.json"]
+  .flatMap((f) => JSON.parse(readFileSync(join(here, "home_clips", f), "utf8")).moments)
+  .filter((m) => !only || only.has(m.id));
 if (!moments.length) {
   console.error("no moments to render");
   process.exit(1);

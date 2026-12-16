@@ -267,9 +267,9 @@ Other sessions have these. Check before starting something that overlaps.
   credits page (`StorySelector.tsx`, `App.tsx`, `CreditsPage.tsx`: an outline for the selected series instead of glow
   and 70% dimming, grouped credit lists instead of tinted tiles, no blur where nothing moves behind); then the players'
   overlays, tokens only (colours, radii, focus), their YouTube-style behaviour unchanged.
-- **More clips**: `scripts/home_clips/moments.json` is hand-picked (8 Fes×LIVE, 4 With×MEETS lines on 2026-12-16).
-  A With×MEETS line goes in only when the lip-sync data shows the credited speaker talking (docs/live-viewer.md,
-  "Front page clips"). The 61 MRS With×MEETS aren't in the bucket yet, so none of theirs.
+- **Lines for the older With×MEETS**: the 57 streams from 2023-11 to 2025-05 have no subtitles, so their front page
+  clip is the room without a line. Once they're subtitled (the batch in docs/live-viewer.md, "With×MEETS subtitles"),
+  re-run `pick_withmeets_lines.py`, render the new moments and upload `live/clips/` (ask).
 
 - **Gacha simulator** (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
   The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
