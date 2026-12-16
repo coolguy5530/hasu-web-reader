@@ -586,6 +586,28 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   device, `live-viewer:glide`), so the view stops where you let go, for lining up a screenshot (#43,
   2026-12-15). The fan cam's own easing (above) is the game's and stays either way.
 
+## Eyes on the camera (Photo Studio gaze, `src/live/eyeLookAt.ts`)
+
+Photo Studio's Gaze "Look at camera" is the game's `Inspix.CharacterAttention.CharacterEyeController` aimed at
+the free camera (#57, 2026-12-15; before that it assumed +Z forward and saturated its yaw clamp, so the eyes
+always looked to one side). The live timelines from 2025-10 on drive it through a `CharacterAttentionTrack`
+(`__<song>_<yymm>effect_copied_*.playable`, 15 timelines); the recordings' own eye rotations are "Recorded".
+- **Axes.** A Unity `AimConstraint` per eye on a dummy under the eye's parent (`<Chr>XxA_LEyeEmo` / `REyeEmo`,
+  at the eye's centre): aim +Y, up −X against the parent's −X, rotation about X and Z only. Every bone from the
+  hips to the eyes rests at identity on the game's rigs (checked on 2023–2026 costumes), so +Y is where the face
+  looks, −X up, +Z her left; the eyes rest at identity, and the clamped dummy rotation becomes the eye's.
+- **Limits.** The dummy's eulerAngles x (pan, + = her left) and z (tilt, + = up), wrapped to ±180°, clamped,
+  y dropped. `SetEyeAngleLimit(inner, outer, upper, lower)`: right eye x ∈ [−outer, inner], left eye x ∈
+  [−inner, outer], z ∈ [−lower, upper]. Per character (degrees, the same in all 15 timelines; `EYE_LIMITS`):
+  Kozue 6/6/5/4, Tsuzuri 6/7/5/5, Megumi 6/8/7/3, Kaho 6/6/9/2, Sayaka 7/8/8/4, Rurino 7/7/8/3, Ginko
+  11/12/11/8, Kosuzu 14/15/11/6, Hime 10/10/4/8, Izumi 13/15/6/10, Ceras 14/15/12/8. A character without
+  limits keeps her eyes at rest (the game's zero default).
+- **Behind her.** With the target less than sin 2.5° (`ForwardThreshold` 0.04361) in front of the face (from
+  between the eye parents along the Head's +Y), the game eases the eyes back to rest; so does the viewer.
+- **Easing.** The game eases towards the clamped rotation each frame (the clip's `dumpingValue`; ×15/s when
+  coming back from behind, ×10/s going to rest). A Photo Studio still shows where that settles, so the viewer
+  applies it at once.
+
 ## Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
