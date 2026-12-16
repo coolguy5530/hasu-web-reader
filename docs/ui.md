@@ -19,7 +19,7 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
   appears and goes without moving.
 - **The game is the identity.** Only the game's own pictures and colours: member colours
   (`src/live/memberColors.ts`), live and story art, the home wallpaper; Japanese names first, English beside them. No
-  new illustration, no glow, no added gradients (the entrance's scrim, under its title, is the one exception).
+  new illustration, no glow, no added gradients (the home screen's scrim, under the site's name, is the one exception).
 - **Things sit on the page,** separated by space and `line` dividers, not boxed. A uniform grid only where the items
   are records of one kind (lives, series).
 - **Selection** is an outline or underline in `action`, never glow or dimming. Blur only where text sits over moving

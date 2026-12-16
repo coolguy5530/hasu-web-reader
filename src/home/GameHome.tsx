@@ -9,7 +9,9 @@ import { assetUrl } from "../remoteAssets";
  * FooterMenuBtn_In / _Out clips (docs/ui.md, "The game's home"). Sprites: scripts/export_home_menu_ui.py.
  */
 const BASE = import.meta.env.BASE_URL;
-const UI = "/assets/live/ui/home";
+/** The front page's pictures from the game (and the easter egg's stamp): the bucket's live/ui/home/. */
+export const HOME_UI = "/assets/live/ui/home";
+const UI = HOME_UI;
 
 /**
  * The game's canvas is 1080 units wide (CanvasScaler: 1080×1920, matched on width), so one unit is the screen's width
@@ -83,6 +85,19 @@ const LINE_CROSS = { 1: lineTransform(0, 45), 2: lineTransform(0, -45) };
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
+ * Where an element's animated opacity and transform are now (or `rest` if nothing animates it yet), its animations then
+ * dropped: DOTween's tweens start from the current value, so a menu closed halfway through opening closes from there.
+ */
+function takeOver(el: Element, rest: { opacity: number; transform: string }) {
+  const running = el.getAnimations();
+  if (!running.length) return rest;
+  const cs = getComputedStyle(el);
+  const now = { opacity: Number(cs.opacity), transform: cs.transform === "none" ? "none" : cs.transform };
+  running.forEach((a) => a.cancel());
+  return now;
+}
+
+/**
  * Where an element of the footer panel sits: Unity's anchored position from the panel's centre (y up) and size, in
  * units.
  */
@@ -150,8 +165,12 @@ export default function GameHome({ children }: { children?: ReactNode }) {
     const still = reducedMotion();
     const hidden = `translateY(${u(PANEL_H)})`;
     if (open) {
-      // from below the screen, 20% wide and 80% tall at 10% opacity, up onto the footer in 0.3 s; the dimming in 0.3 s
-      bg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: still ? 0 : 300, easing: OUT_CIRC, fill: "both" });
+      // from below the screen, 20% wide and 80% tall at 10% opacity (the window always starts there: the open
+      // animation's first callback puts it there), up onto the footer in 0.3 s; the dimming from where it is in 0.3 s
+      const dim = takeOver(bg, { opacity: 0, transform: "none" });
+      takeOver(panel, { opacity: 0, transform: "none" });
+      takeOver(panel.firstElementChild!, { opacity: 1, transform: "none" });
+      bg.animate([{ opacity: dim.opacity }, { opacity: 1 }], { duration: still ? 0 : 300, easing: OUT_CIRC, fill: "both" });
       panel.animate([{ opacity: 0.1 }, { opacity: 1 }], { duration: still ? 0 : 200, easing: OUT_QUART, fill: "both" });
       panel.firstElementChild!.animate(
         [{ transform: `${hidden} scale(0.2, 0.8)` }, { transform: "translateY(0) scale(1, 1)" }],
@@ -161,19 +180,26 @@ export default function GameHome({ children }: { children?: ReactNode }) {
       const onKey = (e: KeyboardEvent) => e.key === "Escape" && toggle(false);
       document.addEventListener("keydown", onKey);
       const html = document.documentElement;
-      const overflow = html.style.overflow;
+      const { overflow, scrollbarGutter } = html.style;
       html.style.overflow = "hidden";
+      // keep the scrollbar's room, or the page (and the footer, centred on it) shifts sideways while the menu is open
+      html.style.scrollbarGutter = "stable";
       return () => {
         document.removeEventListener("keydown", onKey);
         html.style.overflow = overflow;
+        html.style.scrollbarGutter = scrollbarGutter;
       };
     }
-    // down off the screen, narrowing to 40%, fading, in 0.3 s; then gone
+    // from where it is: down off the screen, narrowing to 40%, fading, in 0.3 s; then gone
     const d = still ? 0 : 300;
-    bg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: d, easing: IN_CUBIC, fill: "both" });
-    panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: d, easing: IN_CUBIC, fill: "both" });
+    const rest = { opacity: 1, transform: "translateY(0) scale(1, 1)" };
+    const dim = takeOver(bg, rest);
+    const fade = takeOver(panel, rest);
+    const pose = takeOver(panel.firstElementChild!, rest);
+    bg.animate([{ opacity: dim.opacity }, { opacity: 0 }], { duration: d, easing: IN_CUBIC, fill: "both" });
+    panel.animate([{ opacity: fade.opacity }, { opacity: 0 }], { duration: d, easing: IN_CUBIC, fill: "both" });
     const fly = panel.firstElementChild!.animate(
-      [{ transform: "translateY(0) scale(1, 1)" }, { transform: `${hidden} scale(0.4, 1)` }],
+      [{ transform: pose.transform }, { transform: `${hidden} scale(0.4, 1)` }],
       { duration: d, easing: IN_CUBIC, fill: "both" },
     );
     fly.onfinish = () => setShown(false);
@@ -187,7 +213,7 @@ export default function GameHome({ children }: { children?: ReactNode }) {
 
   return (
     <section
-      className="relative flex h-[100svh] min-h-[480px] flex-col overflow-hidden bg-ink"
+      className="relative flex h-[100svh] flex-col overflow-hidden bg-ink"
       style={{ "--u": UNIT } as CSSProperties}
       aria-label="Home"
     >
@@ -199,7 +225,8 @@ export default function GameHome({ children }: { children?: ReactNode }) {
       <div className="relative flex-1">{children}</div>
 
       {shown && (
-        <div role="dialog" aria-modal="true" aria-label="Menu" className="fixed inset-0 z-10">
+        // not aria-modal: the footer's MENU button, which closes it, is outside the dialog and must stay reachable
+        <div role="dialog" aria-label="Menu" className="fixed inset-0 z-10">
           {/* HomeMenuBG: the dimming; a tap on it closes the menu (HomeMenu.OnClickHomemenuBg) */}
           <div ref={bgRef} className="absolute inset-0 touch-none bg-black/[0.149]" onClick={() => toggle(false)} />
           {/* HomeMenu is drawn at 95% about the screen's centre, inside the safe area */}
@@ -220,7 +247,7 @@ export default function GameHome({ children }: { children?: ReactNode }) {
         </div>
       )}
 
-      {/* FootPanel: drawn over the menu; its white bar runs down past the screen's edge (into the safe area) */}
+      {/* FootPanel: drawn over the menu; its white bar runs down to the screen's edge (past the safe area, where the page has one) */}
       <nav className="relative z-20 shrink-0" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Game menu">
         <div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ top: u(-FOOT_BG_TOP), ...sliced("ui_footer_bg", [80, 60, 0, 60]) }} />
         {/* the two dividers (#E4E7E7, 2×125, centred 179 left and 181 right), from 37 units under the bar's top */}
