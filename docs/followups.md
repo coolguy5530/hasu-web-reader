@@ -43,8 +43,19 @@ Other sessions have these. Check before starting something that overlaps.
   buffer, foam included), `InternalSetGoboScale` (0x4FC2120, the same volume and `_GoboMin`/`_GoboMax` as the port), `_LightRange`
   (the scene material has 30; `UpdateDefaultOnlyValues` 0x4FAF3CC and `FixturePropertySetter` never set it; the program
   doesn't read `_Attenuation`), cue position offsets (FixtureProperty 700–703, no BGP cue sets them), the pool objects being
-  inactive (they're active), the flower and foam render queues (AlphaTest/Geometry, before the pools). Next: render the scene
-  with these four decals in Unity 2022.3 (`docs/unity-crash-course.md`, the oracle) and measure the falloff along the cone.
+  inactive (they're active), the flower and foam render queues (AlphaTest/Geometry, before the pools). **The shader port is
+  right** (2026-12-16, Unity oracle): `DecalOracleProbe` (`.inspect-tmp/unity-bundles/BundleProbe-decal/Assets/DecalOracle`,
+  `run_decal.sh`, `.inspect-tmp/decal-oracle/compare.py`) loads 3d_stage_39 in 2022.3.62f2, puts spots 24/25's BeamDecal
+  renderers at the viewer's world matrices with the viewer's material values at 1477.2 s, binds the camera depth as
+  `_LowResolutionDepthTex` (full and half resolution) and draws them with the game's compiled program from the viewer's
+  camera. The pool light (on − off) matches the viewer's band by band within ±20% (rows 480–660 at 720p, no extra fade toward
+  the front); half-resolution depth changes nothing, the iOS variant is 0.8 vs 0.9. So the archive's weaker front comes from
+  the inputs (these spots' cue state then: dimmer, colour, `global_GoboIntensity`, tilt) or from a pipeline step the probe
+  leaves out (the low-resolution pass's scene copy and blend-back, MSAA). Next: check the inputs (e.g. the
+  FixtureSequence/ManualFixtureSequence order and `global_GoboIntensity` at 1476–1479 s) against the archive.
+  Oracle notes: the viewer's world is Unity's with x negated (fitted on 7 fixture roots, 0.0000 m), and with three.js's and
+  Unity's opposite handedness the camera frames line up unflipped; a new shader needs one Terminal.app run (the session
+  can't write the Metal cache), the BeamDecal one is cached since.
   Also found: `export_live_stage.py` treats any material with `_AlphaClip` 1 as URP Lit (`_Cutoff`), but Shader Graph
   materials carry stale `_AlphaClip` too: the flowerbed (`Sc_bg039_Props_Flower`, `RS_LightBake_Add_Both_Flower`) is
   exported at 0.5 where its program clips at `_Threshold` 0.3 (little visible difference at 1478 s; needs a stage re-export).
