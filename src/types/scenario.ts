@@ -235,6 +235,9 @@ export interface AudioState {
   bgmFallbackUrl?: string | null;
   /** Looping ambience beds active at this point of the script */
   ambience: AmbienceBed[];
+  /** The CRI DSP bus snapshot in effect ([スナップショット設定 bathroom|smallhall|largehall]: reverb on voices and
+   * SEs; src/engine/busSnapshot.ts). Absent: none. */
+  busSnapshot?: string | null;
 }
 
 export interface StageSnapshot {

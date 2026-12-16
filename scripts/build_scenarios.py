@@ -1468,6 +1468,22 @@ def compile_script(
                 advance_time(fade)
             continue
 
+        # [スナップショット設定 <name>] / [スナップショット解除]: a CRI DSP bus snapshot (BusSnapshotApplyCommand /
+        # BusSnapshotResetCommand; DoExecute 5.1.0 RVA 0x412FD4C -> StorySoundManager.SetSnapshot 0x416473C ->
+        # CriAtomEx.ApplyDspBusSnapshot(name, 0 ms)). The name is GetSValue(0); 解除 passes null. In the game's ACF
+        # bathroom / smallhall / largehall put reverb on the voices and SEs (not BGM): src/engine/busSnapshot.ts.
+        # It takes no time (DoGetPlayTime 0) and holds until the next one, so it's part of the line's state.
+        # SetSnapshot returns early when the name doesn't change, so no event then.
+        if cmd in ("スナップショット設定", "スナップショット解除"):
+            name = args[0] if cmd == "スナップショット設定" and args else None
+            if name != state["audio"].get("busSnapshot"):
+                if name:
+                    state["audio"]["busSnapshot"] = name
+                else:
+                    state["audio"].pop("busSnapshot", None)  # absent = none, so parts without one don't change
+                attach_event({"type": "bus_snapshot", "snapshot": name})
+            continue
+
         # 8. Wait
         if cmd == "待機" and len(args) >= 2 and args[0] == "秒数指定":
             advance_time(float(args[1]))

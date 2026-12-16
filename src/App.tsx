@@ -708,6 +708,7 @@ export default function App() {
           )
         : undefined;
     AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds, readingOn);
+    AudioMixer.setBusSnapshot(snap.audio.busSnapshot ?? null);
   }, []);
 
   // Immediate turn change setup: sync BGM/ambience and stop previous voice / one-shot SEs.
@@ -739,6 +740,7 @@ export default function App() {
       if (currentTurn.index === 0) {
         AudioMixer.syncBgm(null);
         AudioMixer.syncAmbience([]);
+        AudioMixer.setBusSnapshot(null);
       }
       return;
     }

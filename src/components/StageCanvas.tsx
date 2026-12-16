@@ -2483,6 +2483,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           // [ボイス再生]: no lip-sync (isLipSync false), so it stays out of the speaker's mouth flap
           if (ev.voiceUrl) audioMixer.playScriptVoice(ev.voiceId, ev.voiceUrl, ev.volume ?? 1, ev.fadeSec ?? 0);
           break;
+        case "bus_snapshot":
+          audioMixer.setBusSnapshot(ev.snapshot ?? null);
+          break;
         case "char_lookat":
           if (c) {
             c.lookAt.applyCommand(

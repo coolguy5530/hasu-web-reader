@@ -225,6 +225,12 @@ Other sessions have these. Check before starting something that overlaps.
   gone once the screen is black after line 178 (`Gg1dDzcMSkU` 4042 s), as it is under the movie that follows; the
   reader keeps the subtitles over its fade overlay. Find which window draws over which (the story UI's canvases) before
   hiding them under fades; the movie already hides them (`docs/story-reader.md`, "Movies").
+- **The bus snapshots' reverb shape** (2026-12-16; `docs/story-reader.md`, "Bus snapshots"): the reverb's parameters and
+  levels are the game's, but CRI's DSPs are played as impulse responses synthesized from them. Against the recordings,
+  the game's hall reverb builds up over ~60–100 ms (ours starts at 18 ms) and its bath reverb decays faster than its 2 s
+  setting after ~300 ms. The exact responses could come from CRI's own code: `libcri_ware_unity.so` (APK, arm64) run on
+  the `LLLL_alfa` emulator with a bus filter callback (`criAtomExAsr_SetBusFilterCallback`) feeding an impulse into the
+  reverb buses with `School_Sound.acf` registered.
 - **Lightbake story props** (found 2026-12-15): 4 raw-data props use the venues' `RS_LightBake_*` shaders (texture in
   `_Base_color`, lightmap in `_Default_LightMap`), which `gamePropMaterial.ts` doesn't read, so they draw white:
   `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that

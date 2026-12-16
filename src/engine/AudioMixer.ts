@@ -1,5 +1,6 @@
 import type { AmbienceBed } from "../types/scenario";
 import { BgmLoop } from "./bgmLoop";
+import { BusSnapshotFx } from "./busSnapshot";
 
 export type Vowel = "A" | "I" | "U" | "E" | "O";
 
@@ -43,6 +44,8 @@ interface SeTrack {
   volFade: Fade | null;
   /** a voice's own gain, into the voice gain (Web Audio: iOS ignores an element's volume) */
   out: GainNode | null;
+  /** the element routed through Web Audio (a voice into its gain; an SE into the SE bus, its volume still the
+   * element's), and from there into the bus snapshot's reverb send */
   source: MediaElementAudioSourceNode | null;
   /** a voice's: called when it plays to its end (the line it took over from finishes then) */
   onEnded: (() => void) | null;
@@ -114,6 +117,12 @@ export class AudioMixer {
   private fadeTimer: number | null = null;
   /** called when the AudioContext starts running (autoplay allowed, or the first gesture) */
   private audioStartListeners = new Set<() => void>();
+
+  // --- DSP bus snapshot (スナップショット設定: reverb on voices and SEs) ---
+  /** the SE elements' dry path into Web Audio (they're routed through it so the snapshot's reverb can take them) */
+  private seBus: GainNode | null = null;
+  private busFx: BusSnapshotFx | null = null;
+  private busSnapshot: string | null = null;
 
   private readonly unlock = () => {
     this.ensureContext();
@@ -225,12 +234,20 @@ export class AudioMixer {
         source.connect(analyser);
         analyser.connect(gain);
         gain.connect(ctx.destination);
+        const seBus = ctx.createGain();
+        seBus.connect(ctx.destination);
+        // the reverb returns into the voice gain and the SE bus, so the user's volumes scale it with the dry sound
+        const busFx = new BusSnapshotFx(ctx, gain, seBus);
+        source.connect(busFx.voiceInput);
+        busFx.apply(this.busSnapshot);
         ctx.addEventListener("statechange", () => {
           if (ctx.state === "running") for (const cb of this.audioStartListeners) cb();
         });
         this.ctx = ctx;
         this.analyser = analyser;
         this.voiceGain = gain;
+        this.seBus = seBus;
+        this.busFx = busFx;
         this.timeData = new Float32Array(analyser.fftSize);
         this.freqData = new Uint8Array(analyser.frequencyBinCount);
         this.applyVolumes();
@@ -239,6 +256,8 @@ export class AudioMixer {
         this.ctx = null;
         this.analyser = null;
         this.voiceGain = null;
+        this.seBus = null;
+        this.busFx = null;
         this.ctxFailed = true;
         if (this.currentBgmUrl && !this.bgmFallback) this.attachBgm(this.bgmToken);
       }
@@ -733,9 +752,18 @@ export class AudioMixer {
         track.out = this.ctx.createGain();
         track.source.connect(track.out);
         track.out.connect(this.voiceGain);
+        if (this.busFx) track.out.connect(this.busFx.voiceInput);
       } catch {
         track.source = null;
         track.out = null;
+      }
+    } else if (kind !== "voice" && this.ctx && this.seBus && this.busFx) {
+      try {
+        track.source = this.ctx.createMediaElementSource(el);
+        track.source.connect(this.seBus);
+        track.source.connect(this.busFx.seInput);
+      } catch {
+        track.source = null; // stays on the element's own output: no reverb for it
       }
     }
     this.tracks.add(track);
@@ -901,7 +929,20 @@ export class AudioMixer {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // DSP bus snapshot
+  // -------------------------------------------------------------------------
+
+  /** スナップショット設定 / 解除: the game's CRI bus snapshot by name (null: none), applied at once like the game's
+   * 0 ms fade (src/engine/busSnapshot.ts). */
+  public setBusSnapshot(name: string | null) {
+    if (name === this.busSnapshot) return;
+    this.busSnapshot = name;
+    this.busFx?.apply(name);
+  }
+
   public stopAll() {
+    this.setBusSnapshot(null);
     this.stopVoice();
     this.detachBgm();
     this.currentBgmUrl = null;
