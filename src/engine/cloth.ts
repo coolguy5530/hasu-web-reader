@@ -1938,6 +1938,7 @@ class PbdParticleSystem {
    */
   private predictDisplay(): void {
     const { pos, disp, realVel, animPos, invMass } = this;
+    const blend = this.shownWeight;
     const interval = this.nowUpdateTime + SIM_DT - this.oldTime;
     const t = interval > 0 ? (this.time - this.oldTime) / interval : 0;
     for (let i = 0; i < this.count; i++) {
@@ -1950,13 +1951,20 @@ class PbdParticleSystem {
       fx = disp[o] + (fx - disp[o]) * t; fy = disp[o + 1] + (fy - disp[o + 1]) * t; fz = disp[o + 2] + (fz - disp[o + 2]) * t;
       const r = this.rootIdx[i];
       if (r >= 0 && r !== i) {
-        const ro = r * 3;
-        const lim = Math.hypot(animPos[o] - animPos[ro], animPos[o + 1] - animPos[ro + 1], animPos[o + 2] - animPos[ro + 2]) * MAX_PREDICTION_RATIO;
-        const vx = fx - animPos[ro], vy = fy - animPos[ro + 1], vz = fz - animPos[ro + 2];
+        // MagicaCloth clamps to the root's vmesh position: its animated pose when fixed, but a moving root's shown
+        // position once the loop has passed it (all of Hime's 3030 foot ribbons move: clamped to the animated root,
+        // their tips stayed at the ankle while the roots fell, and the bones stretched a metre between them)
+        let rx = animPos[r * 3], ry = animPos[r * 3 + 1], rz = animPos[r * 3 + 2];
+        if (invMass[r] !== 0 && r < i) {
+          const ro = r * 3;
+          rx += (disp[ro] - rx) * blend; ry += (disp[ro + 1] - ry) * blend; rz += (disp[ro + 2] - rz) * blend;
+        }
+        const lim = Math.hypot(animPos[o] - rx, animPos[o + 1] - ry, animPos[o + 2] - rz) * MAX_PREDICTION_RATIO;
+        const vx = fx - rx, vy = fy - ry, vz = fz - rz;
         const l = Math.hypot(vx, vy, vz);
         if (l > lim && l > 1e-9) {
           const s = lim / l;
-          fx = animPos[ro] + vx * s; fy = animPos[ro + 1] + vy * s; fz = animPos[ro + 2] + vz * s;
+          fx = rx + vx * s; fy = ry + vy * s; fz = rz + vz * s;
         }
       }
       disp[o] = fx; disp[o + 1] = fy; disp[o + 2] = fz;
@@ -2523,21 +2531,33 @@ class BoneClothSim {
     }
     if (this.triRot) this.applyTriangleRotations(rot, blend);
     // Write parents first: simulated bones get local position and rotation, fixed ones only their world
-    // rotation (turned by rootRotation), like MagicaCloth's transform write flags
+    // rotation (turned by rootRotation), like MagicaCloth's transform write flags. A simulated bone with no parent
+    // in the cloth keeps its animation (SimulationPostProxyMeshUpdateLocalTransform computes no local pose for it),
+    // and its children's local poses are taken from its particle (shown position, line-pass rotation), not from
+    // the bone, as MagicaCloth does
+    const shown = (j: number, out: THREE.Vector3) => {
+      out.set(disp[j * 3], disp[j * 3 + 1], disp[j * 3 + 2]);
+      // from the base pose (SimulationCalcDisplayPosition), which custom skinning moves off the bone's own place
+      if (blend < 1) out.lerp(_vB.fromArray(this.sys.animPos, j * 3), 1 - blend);
+      return out;
+    };
     for (let i = 0; i < n; i++) {
       const e = this.entries[i];
       const parent = e.node.parent;
       if (!parent) continue;
       const moves = invMass[i] !== 0;
+      const p = this.boneParent[i];
+      if (moves && p < 0) continue;
       if (!moves && this.boneChildren![i].length === 0) continue;
-      if (moves) {
-        _mA.copy(parent.matrixWorld).invert();
-        _vA.set(disp[i * 3], disp[i * 3 + 1], disp[i * 3 + 2]);
-        // from the base pose (SimulationCalcDisplayPosition), which custom skinning moves off the bone's own place
-        if (blend < 1) _vA.lerp(_vB.fromArray(this.sys.animPos, i * 3), 1 - blend);
-        e.node.position.copy(_vA.applyMatrix4(_mA));
+      if (moves && invMass[p] !== 0 && this.boneParent[p] < 0) {
+        // the parent is an unwritten simulated root: local pose in its particle's frame, at the parent bone's scale
+        _qB.set(rot[p * 4], rot[p * 4 + 1], rot[p * 4 + 2], rot[p * 4 + 3]).invert();
+        const sc = _vF.setFromMatrixScale(parent.matrixWorld).x || 1;
+        e.node.position.copy(shown(i, _vA).sub(shown(p, _vC)).applyQuaternion(_qB).divideScalar(sc));
+      } else {
+        if (moves) e.node.position.copy(shown(i, _vA).applyMatrix4(_mA.copy(parent.matrixWorld).invert()));
+        _qB.setFromRotationMatrix(_mB.extractRotation(parent.matrixWorld)).invert();
       }
-      _qB.setFromRotationMatrix(_mB.extractRotation(parent.matrixWorld)).invert();
       e.node.quaternion.set(rot[i * 4], rot[i * 4 + 1], rot[i * 4 + 2], rot[i * 4 + 3]).premultiply(_qB);
       // This bone alone; the subtree is refreshed once below
       e.node.updateMatrix();

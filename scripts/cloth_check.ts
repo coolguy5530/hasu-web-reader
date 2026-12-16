@@ -16,6 +16,8 @@
  *       ORACLE_DUMP_LAST=<file> [ORACLE_DUMP_FRAME=f]  write our and Unity's skirt vertices and SP bones at the last (or
  *                         f-th) frame
  *       ORACLE_SP_DETAIL=1  RMS per SP chain and phase
+ *       ORACLE_SP_ALL=1     every SP bone the capture has, not just hair, skirts, ties and ribbons by name (foot ribbons `*Rbn`,
+ *                         sleeves, headwear)
  *       ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity [ORACLE_ABLATE_TARGET=<cloth>]  switch those off on
  *                         one cloth (`Skirt` or a full `Extension_*` name), paired with the probe's HASU_ORACLE_ABLATE
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
@@ -241,7 +243,7 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   const resetAt: number = oracle.phases?.action?.[0] ?? -1;
   let didReset = false;
   const spNodes = (oracle.spNames as string[]).map((n) => byOrig.get(n) ?? null);
-  const spMask = (oracle.spNames as string[]).map((n) => /Hair|Skirt|Tie|Necktie|Collar|Drape|Ribbon|Chain/.test(n));
+  const spMask = (oracle.spNames as string[]).map((n) => process.env.ORACLE_SP_ALL === "1" || /Hair|Skirt|Tie|Necktie|Collar|Drape|Ribbon|Chain/.test(n));
   const skirtCount = skirtSm ? (skirtSm as THREE.SkinnedMesh).geometry.getAttribute("position").count : 0;
   const unityCount = oracle.frames[0]?.skirtCount ?? 0;
 

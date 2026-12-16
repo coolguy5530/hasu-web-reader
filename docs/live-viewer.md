@@ -1649,6 +1649,19 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   under 0.1% dropped; they match Unity's proxy weights). The base pose is where a reset puts the particles, what the
   backstop and max distance measure from and what a cloth fades from: before, a seated skirt's base hung straight down
   from the hips while the game's lay on the thighs, 13–57 cm apart.
+- **A chain whose root particle moves keeps its root bone animated** (`SimulationPostProxyMeshUpdateLocalTransform`
+  computes no local pose for a particle without a proxy parent), and its children's local poses come from the root
+  *particle's* shown position and line-pass rotation, written under the animated root bone. The display prediction
+  clamps a particle to its root's vmesh position, which for a moving root is its shown position, not its animated one
+  (`SimulationCalcDisplayPosition`). Five bone cloths' prebuilt proxies have chain roots that move (2026-12-16: the
+  `FootRbn` ankle ribbons of Hime, Ginko and Izumi's live costume 26, `3030104302` / `3030104105` / `3030105105`;
+  Hime's `3029104302` `Ribbon`; Kaho's `3027103108` `warmer`). The foot ribbons' particles fall away under gravity in
+  Unity as in ours, but MagicaCloth's bones stay on the ankle at rest length. Ours wrote the fallen root's position and clamped the
+  tip to the animated ankle, stretching the ribbon up to a metre (#67). Hime `3030104302` in 慌てる (`mot_00_06660`),
+  RMS off Unity: SP bones 11.39 → 1.28 cm, the foot ribbons 54 → 6.5 cm (what is left is the 6.6 cm ribbon pointing
+  another way: Unity's falling pair lies sideways, ours hangs). Every other capture is unchanged. `cloth_check.ts`
+  only compared hair, skirt, tie and ribbon bones by name, so `*Rbn`, sleeves and headwear were never checked;
+  `ORACLE_SP_ALL=1` compares every SP bone.
 - **A prebuilt bone cloth's vertex frames and post-simulation rotations** (`proxy.v2t`, `nadj`, `uv`, `vtri`, read by
   `export_live_cloth.py` from the cloth's `PreBuildScriptableObject` in the `__magicaprebuild_*` bundle; 829 cloths):
   MagicaCloth works on proxy vertex frames, its bone's rotation times `vertexToTransformRotation`'s inverse. The base
