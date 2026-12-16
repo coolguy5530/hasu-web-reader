@@ -41,6 +41,10 @@ export interface RendererTrack {
   name: string;
   kind: "renderer" | "avatar";
   targets?: string[];
+  /** RendererTrack.useOriginalMaterial: the track writes to the renderers' shared material itself, so every renderer
+   *  using that material follows (RendererTrackCore.RegisterBoundMaterialIndex, 5.1.0 0x4FF636C); otherwise each target
+   *  gets its own copy. BGP's Flower track names one of the 29 flowerbed renderers and lights them all. */
+  shared?: boolean;
   characters?: number[];
   /** Avatar tracks: CharacterMeshCategory indexes (every slot of those renderers)... */
   parts?: number[];
@@ -1171,6 +1175,8 @@ export class StageLighting {
   private probesSet = new Set<string>();
   /** Set after construction (LiveStage): where probe tracks write. */
   probeTarget: ProbeTarget | null = null;
+  /** Set after construction (LiveStage): every venue material made from the same Unity material as this one. */
+  sharedWith: ((m: THREE.Material) => THREE.Material[]) | null = null;
 
   /**
    * @param materialsAt materials of the renderer at a scene path in a timeline's segment (one per submesh), or [] if the
@@ -1200,15 +1206,16 @@ export class StageLighting {
   drivenMaterials(): Set<THREE.Material> {
     const out = new Set<THREE.Material>();
     for (const [tl, { tracks }] of Object.entries(this.data.timelines)) {
-      for (const track of tracks) {
-        if (track.kind !== "renderer" || !track.targets) continue;
-        for (const p of track.targets) {
-          const m = this.materialsAt(p, tl)[track.materialIndex];
-          if (m) out.add(m);
-        }
-      }
+      for (const track of tracks) for (const m of this.targetMaterials(track, tl)) out.add(m);
     }
     return out;
+  }
+
+  /** The materials a renderer track writes to: its targets' slot, or with `shared` every renderer's sharing it. */
+  private targetMaterials(track: RendererTrack, timeline: string): THREE.Material[] {
+    if (track.kind !== "renderer" || !track.targets) return [];
+    const mats = track.targets.map((p) => this.materialsAt(p, timeline)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
+    return track.shared && this.sharedWith ? [...new Set(mats.flatMap((m) => this.sharedWith!(m)))] : mats;
   }
 
   private bind(timeline: string): BoundTrack[] {
@@ -1217,7 +1224,7 @@ export class StageLighting {
     b = [];
     for (const track of this.data.timelines[timeline]?.tracks ?? []) {
       if (track.kind !== "renderer" || !track.targets) continue;
-      const mats = track.targets.map((p) => this.materialsAt(p, timeline)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
+      const mats = this.targetMaterials(track, timeline);
       if (!mats.length) continue;
       const slots = (names: string[]) => names.map((p) => mats.map((m) => bindProperty(m, p)).filter((s): s is Slot => !!s));
       b.push({
