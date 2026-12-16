@@ -29,11 +29,25 @@ Other sessions have these. Check before starting something that overlaps.
   lightest preset, with a one-time prompt where the connection type can't be read (iPhones), and a notice
   whenever the viewer switches by itself. The plan is in `docs/choreo-viewer-performance.md` section 3;
   the preset it calls Minimal is now Practice in the Quality menu.
-- **Blue wash over BGP's flowerbed foam (check)** (2026-12-15): in アイシイ (1478 s) the archive's stage front under the
-  flowers (`Sc_bg039_Props_FloralFoam` and the lip) is dark navy, the viewer's saturated blue (front band (52, 90, 251)
-  vs (47, 60, 136)). It's the floor pools of spots 24–27 (blue, additive, tilt −89.1°, zoom 50, range 8): without them
-  that band is (13, 14, 20). The flowers themselves match since the shared Flower track (live-viewer.md, Per-segment
-  lighting). Not checked: whether those pools reach the foam in the game (volume range, half-resolution depth).
+- **Back spots' floor pools too strong at the stage front (check)** (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
+  the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
+  over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
+  (tilt −89.1°), so their pool volume is a horizontal cone reaching 12 m forward (`goboRangeMax`, to z ≈ 5.1; the foam is at
+  z 1.2–4.7). Measured against the archive (`compare_archive.py --picture-lead 0.24`, front band rows 600–640 and mid floor rows
+  470–500 at 720p): the mid floor (4–7 m from the spots) matches with the pools at full strength, the front (8–11.5 m) gets
+  about half of what the viewer adds there (1477.5 s: archive adds (82, 77, 76), viewer (163, 164, 140)). With only these four
+  pools' `_LightRange` set to 12 (= goboRangeMax) instead of the material's 30 the error over five frames drops from 401 to 148;
+  scaling them uniformly gets 163 at best (0.45) and hurts the mid floor. So the game's pools fade with distance faster than the
+  port, but the reason isn't found. Ruled out: `_ProjectionAngleDiscardEnable` (no decal material in stage 39 has the keyword,
+  no code sets it), the half-resolution depth (`LowResolution.OverrideRenderTarget`, 0x4FA9FE8, copies the camera's depth
+  buffer, foam included), `InternalSetGoboScale` (0x4FC2120, the same volume and `_GoboMin`/`_GoboMax` as the port), `_LightRange`
+  (the scene material has 30; `UpdateDefaultOnlyValues` 0x4FAF3CC and `FixturePropertySetter` never set it; the program
+  doesn't read `_Attenuation`), cue position offsets (FixtureProperty 700–703, no BGP cue sets them), the pool objects being
+  inactive (they're active), the flower and foam render queues (AlphaTest/Geometry, before the pools). Next: render the scene
+  with these four decals in Unity 2022.3 (`docs/unity-crash-course.md`, the oracle) and measure the falloff along the cone.
+  Also found: `export_live_stage.py` treats any material with `_AlphaClip` 1 as URP Lit (`_Cutoff`), but Shader Graph
+  materials carry stale `_AlphaClip` too: the flowerbed (`Sc_bg039_Props_Flower`, `RS_LightBake_Add_Both_Flower`) is
+  exported at 0.5 where its program clips at `_Threshold` 0.3 (little visible difference at 1478 s; needs a stage re-export).
 - **Light pools under the members too dim (check)** (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
   floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
   cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,
