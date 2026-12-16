@@ -483,7 +483,15 @@ def list_roster(index: UA.BundleIndex, stage: str) -> frozenset[int] | None:
     return frozenset(m) if m else None
 
 
-def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path):
+def paired(members: tuple[int, ...], venue: list, stage: str) -> list:
+    """A venue's list after its black entry, entry by entry with DEFAULT_LIST_MEMBERS (they must line up)."""
+    if len(venue) != len(members) + 1:
+        raise SystemExit(f"{stage}'s list has {len(venue)} entries, DEFAULT_LIST_MEMBERS {len(members)} + black")
+    return list(zip(members, venue[1:], strict=True))
+
+
+def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path
+                   ) -> tuple[list | None, bool, frozenset[int], list | None, str]:
     """-> (the list replacing the venue's default, or None to keep it; whether the venue's default is another roster's;
     the club's members at the live; the live's whole list as [(member, colour)] without the black entry, None if
     unknown; why).
@@ -506,13 +514,13 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path):
         raise SystemExit(f"{masterdata / 'characters.tsv'} is missing: the decoded masterdata gives the live's roster")
     members = roster(masterdata, datetime.fromisoformat(live["liveStart"].replace("Z", "+00:00")))
     if frozenset(own_members) == members:
-        return None, False, members, list(zip(own_members, own[1:])), f"the venue's own ({len(members)} members)"
+        return None, False, members, paired(own_members, own, stage), f"the venue's own ({len(members)} members)"
     for s, m in DEFAULT_LIST_MEMBERS.items():
         if frozenset(m) == members:
             l = venue_list(index, s)
             if l is None:
                 raise SystemExit(f"{s} (the {len(members)} members' default list) isn't in the bundle index")
-            return l, True, members, list(zip(m, l[1:])), f"{s}'s default ({len(members)} members)"
+            return l, True, members, paired(m, l, s), f"{s}'s default ({len(members)} members)"
     tl, order = MEMBER_LIST
     if not members <= set(order) or own[0][:3] != [0.0, 0.0, 0.0]:
         return None, True, members, None, f"the venue's own: no list for these {len(members)} members"
@@ -530,25 +538,34 @@ def program_members(masterdata: Path) -> dict[int, frozenset[int]]:
     return out
 
 
-def derived_clips(live: dict, palette: list, programs: dict[int, frozenset[int]]) -> dict[str, list]:
+def derived_clips(live: dict, palette: list, members: frozenset[int], programs: dict[int, frozenset[int]]
+                  ) -> dict[str, list]:
     """Timeline -> [[0, end, clip]]: the one clip a segment gets when its timeline isn't in the dump (see SONG_NOISE);
-    export_live keeps those of the timelines with no clips of their own (audience.json derivedPenlight)."""
-    starts = [t["start"] for t in live["timelines"]] + [live.get("duration") or 1e5]
+    export_live keeps those of the timelines with no clips of their own (audience.json derivedPenlight). A segment is a
+    song by its index.json kind, or by a 7-digit program (every one in livemusic.tsv is a song: 103期3月度's
+    DreamBelievers(103期), 1031016, is indexed as a talk)."""
+    segs = live["timelines"]
+    if any(b["start"] < a["start"] for a, b in zip(segs, segs[1:])):
+        raise SystemExit("index.json timelines aren't in start order")
     out: dict[str, list] = {}
-    for k, t in enumerate(live["timelines"]):
-        tl, song = t["timeline"], t.get("kind") == "song"
-        singers = programs.get(int(tl[12:19])) if song and tl[12:19].isdigit() else None
+    for k, t in enumerate(segs):
+        tl, prog = t["timeline"], t["timeline"][12:19]
+        song = t.get("kind") == "song" or (prog.isdigit() and int(prog) >= 1_000_000)
+        singers = programs.get(int(prog)) if song and prog.isdigit() else None
         # a program made for another roster (105期OPENING's "Overture(104期)", cast the 104th's nine) is a reuse: like
         # the MC programs, the whole list
-        roster_ = {m for m, _c in palette}
-        picked = [c for m, c in palette if m in singers] if singers and singers <= roster_ else []
+        picked = [c for m, c in palette if m in singers] if singers and singers <= members else []
         colours = picked or [c for _m, c in palette]
-        end = r5(starts[k + 1] - t["start"])
-        if tl in out:  # a timeline reused (the MCs): its longest use
+        nxt = segs[k + 1]["start"] if k + 1 < len(segs) else max(live.get("duration") or 0, t["start"] + 1)
+        end = r5(nxt - t["start"])
+        clip = {"colors": colours, "noise": SONG_NOISE if song else TALK_NOISE, "areaMode": False, "areas": [],
+                "derived": "singers" if picked else "whole list"}
+        if tl in out:  # a timeline reused (the MCs): its longest use; the same clip expected
+            if out[tl][0][2] != clip:
+                print(f"  note: {tl} reused as {t.get('label')!r} would derive another clip; its first use's is kept")
             out[tl][0][1] = max(out[tl][0][1], end)
             continue
-        out[tl] = [[0.0, end, {"colors": colours, "noise": SONG_NOISE if song else TALK_NOISE, "areaMode": False,
-                               "areas": [], "derived": "singers" if picked else "whole list"}]]
+        out[tl] = [[0.0, end, clip]]
     return out
 
 
@@ -558,7 +575,7 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, m
     out_dir.mkdir(parents=True, exist_ok=True)
     penlights, other_roster, members, palette, why = live_penlights(index, live, masterdata)
     print(f"  penlights: {why}")
-    derived = derived_clips(live, palette, program_members(masterdata)) if palette else {}
+    derived = derived_clips(live, palette, members, program_members(masterdata)) if palette else {}
     timelines, stand_ins = {}, {}
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
         src = stand_in(index, tl, stand_ins_stages)
