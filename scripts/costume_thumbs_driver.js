@@ -19,8 +19,6 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
   const todo = ids ?? catalog.costumes.filter((c) => c.exported).map((c) => c.id);
   for (const m of stage.members.values()) stage.setVisible(m.cid, m.cid === slot);
   stage.setStage(false); // the venue and its lighting: a plain backdrop, as the first 467 were rendered
-  stage.floor.visible = false;
-  stage.grid.visible = false;
   stage.scene.background.set("#1c2230");
   const crop = document.createElement("canvas");
   [crop.width, crop.height] = size;
@@ -40,6 +38,9 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
       failed.push(id);
       continue;
     }
+    // per costume: a venue load still in flight when the driver started shows the floor again when it settles
+    stage.floor.visible = false;
+    stage.grid.visible = false;
     for (let i = 0; i < 3; i++) {
       stage.update(t); // a few frames: textures upload, the camera's damping settles
       await new Promise((r) => requestAnimationFrame(r));
@@ -55,8 +56,9 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
     const sw = (sh * size[0]) / size[1];
     crop.getContext("2d").drawImage(src, (src.width - sw) / 2, 0, sw, sh, 0, 0, size[0], size[1]);
     const blob = await new Promise((r) => crop.toBlob(r, "image/webp", 0.85));
-    const res = await fetch(`${receiver}/thumb/${id}`, { method: "POST", body: blob, headers: { "Content-Type": "image/webp" } });
-    (res.ok ? done : failed).push(id);
+    const ok = await fetch(`${receiver}/thumb/${id}`, { method: "POST", body: blob, headers: { "Content-Type": "image/webp" } })
+      .then((r) => r.ok, () => false); // the receiver not running: this one fails, the rest still get their turn
+    (ok ? done : failed).push(id);
     stage.unloadRig(m, id, rig); // its GPU memory: 200 costumes would not fit
   }
   return { done: done.length, failed };
