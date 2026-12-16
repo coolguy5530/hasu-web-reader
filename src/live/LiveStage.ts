@@ -494,8 +494,10 @@ export class LiveStage {
   /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
   private venueMeshes: THREE.Mesh[] = [];
   private venueSources = new WeakMap<THREE.Material, THREE.Material>();
-  /** Each per-renderer copy's material in the GLB (one per Unity material), for the timelines' shared tracks. */
-  private venueGltf = new WeakMap<THREE.Material, THREE.Material>();
+  /** The venue's per-renderer copies by glTF material (one per Unity material: GLTFLoader may clone one for meshes
+   *  with other attributes), for the timelines' shared tracks (stageLighting.ts RendererTrack.shared). */
+  private venueByGltfMaterial = new Map<number, THREE.Material[]>();
+  private venueGltfMaterial = new WeakMap<THREE.Material, number>();
   /** Venue renderers drawn by batches, and how many batches. */
   private venueBatched = { batched: 0, batches: 0 };
   /** Which of the venue's stage dressings the playing timeline shows (venueSets.ts), for venues with two. */
@@ -2301,14 +2303,31 @@ export class LiveStage {
             if (m.userData.unlitGraph) (copy as THREE.ShaderMaterial).uniforms.uTime = this.venueClock;
             if (m.userData.lightbake && own) bindProbe(copy as THREE.ShaderMaterial, own);
             this.venueSources.set(copy, m);
-            this.venueGltf.set(copy, s);
             return copy;
           }),
         );
         mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
+        if (!timed) {
+          srcs.forEach((s, i) => {
+            const gi = (gltf.parser.associations.get(s) as { materials?: number } | undefined)?.materials;
+            if (gi !== undefined && mats[i] !== off) this.venueGltfMaterial.set(mats[i], gi);
+          });
+        }
       }),
     );
-    if (!timed) this.venueMeshes = meshes;
+    if (!timed) {
+      this.venueMeshes = meshes;
+      this.venueByGltfMaterial.clear();
+      for (const mesh of meshes) {
+        for (const c of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          const gi = this.venueGltfMaterial.get(c);
+          if (gi === undefined) continue;
+          const list = this.venueByGltfMaterial.get(gi);
+          if (list) list.push(c);
+          else this.venueByGltfMaterial.set(gi, [c]);
+        }
+      }
+    }
     // Renderers the game starts disabled (DMX beams, effects) stay hidden.
     gltf.scene.traverse((o) => {
       if (o.userData.rendererEnabled === false) o.visible = false;
@@ -2421,20 +2440,9 @@ export class LiveStage {
       () => this.invalidate(),
     );
     this.probesDirty = true; // the venue's look changed
-    let byGltf: Map<THREE.Material, THREE.Material[]> | null = null;
-    this.lighting.sharedWith = (m) => {
-      if (!byGltf) {
-        byGltf = new Map();
-        for (const mesh of this.venueMeshes) {
-          for (const c of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-            const s = this.venueGltf.get(c);
-            if (s) byGltf.set(s, [...(byGltf.get(s) ?? []), c]);
-          }
-        }
-      }
-      const s = this.venueGltf.get(m);
-      return (s && byGltf.get(s)) || [m];
-    };
+    // venue renderers only: timeline props (timeline-props.glb) aren't grouped, nor with the venue's (BGP's `Wire_Densyoku (1)`
+    // names the prop Densyoku_2603_merge, alone on its material there)
+    this.lighting.sharedWith = (m) => this.venueByGltfMaterial.get(this.venueGltfMaterial.get(m) ?? -1) ?? [m];
     this.lighting.probeTarget = {
       own: (name) => this.venueProbes.find((p) => p.name === name)?.intensity,
       // a track binds by name: every probe of that name (Unity's path binding can't tell them apart either)
