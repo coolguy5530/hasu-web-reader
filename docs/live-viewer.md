@@ -1263,7 +1263,7 @@ rest of the quality). RVAs are 5.1.0.
   `transitionFrameNoiseScale` the surviving clips' typical 150 frames for songs (median) and 200 for talk (24 of 28).
   `AudienceTimeline.penlightAt` uses it where a timeline has no clips of its own; the timeline files stay the dump's.
   As of 2026-12-15: 9 lives (103期3月度, AUTUMN 第1部/第2部, the play-offs, 蓮華祭, 105期OPENING, 撫子祭's 7 missing,
-  A Day in Summer Light), 73 timelines, 30 of them by their singers. Checked on 蓮華祭 (`compare_archive.py --view
+  A Day in Summer Light), 73 timelines, 33 of them by their singers. Checked on 蓮華祭 (`compare_archive.py --view
   stand`): 全方位キュン magenta, white and violet (850 s), ユメワズライ Cerise only (1495 s), MC1 the whole set (1512 s).
   Not reproduced: changes inside a song (ダンスバトル's solo parts, 雪舞う空's white, the Overtures' cue sequences)
   and each segment's own transition length.
