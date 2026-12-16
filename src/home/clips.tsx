@@ -100,7 +100,8 @@ function ClipVideo({ clip, loop, onEnded, className, children }: { clip: HomeCli
         muted
         playsInline
         loop={loop}
-        preload={want ? "auto" : "none"}
+        // only once it's on screen: the clips sit under the home screen, and must not hold up its wallpaper
+        preload={want && onScreen ? "auto" : "none"}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={onEnded}
