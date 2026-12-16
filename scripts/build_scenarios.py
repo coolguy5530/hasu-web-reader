@@ -1188,7 +1188,11 @@ def compile_script(
             continue
 
         # 6. Screen Fades
-        if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト"):
+        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand, 5.1.0 RVA 0x41456F8) is a wipe from the
+        # left played by TransitionAnimationManager; drawn as the black fade here (its wipe isn't ported). Unhandled until
+        # 2026-12-16, its _アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
+        if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト",
+                   "ブラックアウトフロムレフト_イン", "ブラックアウトフロムレフト_アウト"):
             is_in = cmd.endswith("_イン")
             dur = float(args[1]) if len(args) > 1 and re.match(r"^[\d.]+$", args[1]) else 0.0
             rgb = (

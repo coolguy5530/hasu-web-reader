@@ -2380,13 +2380,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         }
         intraTimersRef.current = [];
         applySnapshot(() => {});
+      } else {
+        // line 1 starts in its own fade state whatever the opening's commands left (a transition the build skips)
+        applyFade(snap.fade, 0);
       }
       onOpeningChangeRef.current?.(false, skipped);
       startLine();
     };
     const startOpening = () => {
       openingStarted = true;
-      applyFade({ active: true, color: "#000000", duration: 0 }, 0);
+      // black where the opening reveals the stage with a fade (most open with 暗転_アウト); 15 of 398 have no fade and open
+      // on their first shot (104-ep1-part15: black under line 1 until 2026-12-16)
+      applyFade({ active: opening.some((ev) => ev.type === "fade"), color: "#000000", duration: 0 }, 0);
       applyLighting({ ...snap.lighting, rotation: [0, 0, 0], color: [1, 1, 1] });
       storyDofRef.current?.set({ ...snap.lighting.dof, enabled: false }, 0, stageNowSecRef.current);
       applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);

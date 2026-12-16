@@ -233,7 +233,10 @@ game's tap skips to the message too); App holds the loading pill and the text an
 own commands bring the sound in. If the stage gate times out (15 s on a first load), the opening is skipped: over a
 stage still loading it showed nothing. Checked against the recordings (`compare_story_youtube.py`'s videos): 104
 Episode 2 Part 5 (black, the platform fades in, Kaho runs on), 105 Episode 4 Part 3 (the sky pan, the fade, the lesson
-room), 103 Episode 1 Part 1 (the pan up the station gate) play in step with the game.
+room), 103 Episode 1 Part 1 (the pan up the station gate) play in step with the game. The start is black only when the opening
+reveals the stage with a fade (most open with `暗転_アウト`); 15 of 398 openings have no fade and open on their first
+shot, and until 2026-12-16 stayed black under line 1 (104 Episode 1 Part 15, 103 Episode 11 Part 5). When the opening
+ends, line 1 takes its own fade state whatever the opening's commands left.
 A command line runs whatever follows its `]` and with an empty argument: 27 lines in the scripts have stray text after
 it (10400205's `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows; 10500208's `... 2 0] 0#…`, Hime's
 handshake) and 30 are `[セピア開始 ]` / `[セピア終了 ]`. The build dropped them until 2026-12-15, among them a 5 s wait
@@ -246,7 +249,9 @@ Commands `scripts/build_scenarios.py` handles:
   `キャラ小物直接表示 / 表示 / 非表示` (see "Props and hand props" below)
 - **Stage**: `3Dオブジェクト表示/非表示` (props), `背景表示/移動/回転`, `カメラ移動/回転`,
   `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了`, `セピア…`, `モノクロ…`,
-  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`
+  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (a wipe from the left in the game,
+  `TransitionBlackOutXFromLeftIn/OutCommand`, 5.1.0 RVA 0x41456F8; drawn as the black fade; unhandled until 2026-12-16,
+  its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
   `SE停止 <id> <fadeOutSec>`
 - **Timing**: `待機 秒数指定 <sec>`
