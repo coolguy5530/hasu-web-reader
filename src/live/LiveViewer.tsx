@@ -10,6 +10,7 @@ import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
 import PhotoStudio from "./PhotoStudio";
 import VideoExportDialog from "./VideoExportDialog";
+import { exportLiveVideo } from "./videoExport";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./ShortcutsDialog";
 import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
@@ -1532,8 +1533,43 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const stage = stageRef.current;
     if (!stage) return false;
     stage.needsUpdate(t);
-    return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage) && stage.screensReady(t);
+    return (
+      !!storeRef.current?.isReady(t) &&
+      stage.pendingStageModels(t).length === 0 &&
+      !stage.stageLoading &&
+      !modelsLoading(stage) &&
+      stage.screensReady(t) &&
+      stage.timedReady(t) // a clip running into the next chunk would draw mouths at rest until it lands
+    );
   }, []);
+
+  // the Export dialog's render without the dialog, for scripts/render_home_clips.mjs (headless): a silent H.264 MP4
+  // of [start, end] as base64, so it crosses DevTools as a string
+  useEffect(() => {
+    const w = window as unknown as { __liveExport?: (o: { start: number; end: number; width: number; height: number; fps: number }) => Promise<string> };
+    w.__liveExport = async (o) => {
+      const stage = stageRef.current;
+      if (!stage) throw new Error("no stage yet");
+      const restoreT = clockRef.current?.time ?? o.start;
+      clockRef.current?.pause();
+      clipRenderRef.current = true;
+      try {
+        const res = await exportLiveVideo(stage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: exportReady });
+        const bytes = new Uint8Array(await res.blob!.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(bin);
+      } finally {
+        // as the dialog's onEndExport: back to where the clock was, so cloth and eased cameras don't jump from the clip's end
+        clipRenderRef.current = false;
+        seek(restoreT);
+        stageRef.current?.invalidate();
+      }
+    };
+    return () => {
+      delete w.__liveExport;
+    };
+  }, [exportReady, seek]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

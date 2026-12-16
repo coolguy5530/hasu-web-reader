@@ -3124,6 +3124,11 @@ export class LiveStage {
     this.dirty = true;
   }
 
+  /** The lips and helper bones at t have arrived (or don't exist): what an offline render waits for besides motion. */
+  timedReady(t: number): boolean {
+    return this.lips.ready(t) && (!this.subBones || this.subs.ready(t));
+  }
+
   /** Whether update(t) would draw a different frame from the last one (see `dirty`). */
   needsUpdate(t: number): boolean {
     // the stores retry a failed chunk on a later prefetch, and while idle update() doesn't run
