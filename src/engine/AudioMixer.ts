@@ -167,7 +167,16 @@ export class AudioMixer {
     return this.muted ? 0 : this.masterVolume;
   }
 
+  private volumeListeners = new Set<() => void>();
+
+  /** Calls `cb` after every volume or mute change (applyVolumes); returns an unsubscribe function. */
+  public onVolumesChanged(cb: () => void): () => void {
+    this.volumeListeners.add(cb);
+    return () => this.volumeListeners.delete(cb);
+  }
+
   public applyVolumes() {
+    for (const cb of this.volumeListeners) cb();
     const master = this.effMaster;
     if (this.voiceGain) {
       // Routed through Web Audio: keep the element at full level so lip-sync analysis

@@ -1200,14 +1200,14 @@ def compile_script(
             name = args[0]
             nums = [float(x) for x in args[1:] if re.match(r"^\d+(\.\d+)?$", x)]
             movie = STORY_MOVIES.get(name)
+            state["audio"].update(bgmId=None, bgmUrl=None, bgmLoop=None, bgmFallbackUrl=None, bgmTitle=None,
+                                  ambience=[])
             if movie and asset_in_store(movie["file"]):
                 state["video"] = {"name": name, "url": asset_url(movie["file"], script_id),
                                   "durationSec": movie["durationSec"]}
-                state["audio"].update(bgmId=None, bgmUrl=None, bgmLoop=None, bgmFallbackUrl=None, bgmTitle=None,
-                                      ambience=[])
                 state["fade"] = {**state["fade"], "active": False, "duration": 0.0}
             else:
-                # not exported: nothing is shown (the stage stays as it is, black here)
+                # not exported: nothing is shown (the sound still stops; the fade stays as it is, black here)
                 MISSING_ASSETS.setdefault(movie["file"] if movie else f"story/movies/{name}.mp4", script_id)
                 state["video"] = None
             attach_event({"type": "video_show", "name": name, "soundFadeSec": nums[0] if nums else 0.0})

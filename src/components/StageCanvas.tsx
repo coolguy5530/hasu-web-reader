@@ -1279,11 +1279,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const movie = new StoryMovie(el, {
       onShow: (shown) => onMovieChangeRef.current?.(shown),
       onHold: (held) => setTimerHold("movie", held),
-      // its own bus in the game (CriManaMovieHelper's MOV_Design_Common_A); here the music level
-      volume: () => (audioMixer.muted ? 0 : audioMixer.masterVolume * audioMixer.bgmVolume),
+      // the master level: CriManaMovieHelper plays it on the bus MOV_Design_Common_A, which no sound setting sets
+      // (SoundSettingView.Initialize, RVA 0x40BE640, makes a slider per BusType, whose movie bus is _B)
+      volume: () => (audioMixer.muted ? 0 : audioMixer.masterVolume),
     });
     storyMovieRef.current = movie;
+    const unsubscribe = audioMixer.onVolumesChanged(() => movie.syncVolume());
     return () => {
+      unsubscribe();
       movie.dispose();
       storyMovieRef.current = null;
       setTimerHold("movie", false);
@@ -2296,19 +2299,21 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "still_hide":
           storyStillRef.current?.set(null);
           break;
-        case "video_show":
-          // ShowVideo: every story sound stops (StopAll over the command's fade), the transition image goes off and
-          // the movie plays from the start
+        case "video_show": {
+          // ShowVideo: every story sound stops (StopAll over the command's fade; the BGM is cut, syncBgm has no fade,
+          // and the one use fades over 0 s), the transition image goes off and the movie plays from the start. A movie
+          // not in the store shows nothing: the sound still stops, the fade stays as it was.
+          const soundFade = Number(ev.soundFadeSec || 0);
+          audioMixer.syncBgm(null);
+          audioMixer.syncAmbience([], soundFade);
+          audioMixer.stopOneShotSes(soundFade);
+          audioMixer.stopVoice();
           if (ev.video) {
-            const soundFade = Number(ev.soundFadeSec || 0);
-            audioMixer.syncBgm(null);
-            audioMixer.syncAmbience([], soundFade);
-            audioMixer.stopOneShotSes(soundFade);
-            audioMixer.stopVoice();
             if (ev.fade) applyFade(ev.fade, 0);
             storyMovieRef.current?.play(ev.video);
           }
           break;
+        }
         case "video_hide":
           storyMovieRef.current?.hide();
           break;

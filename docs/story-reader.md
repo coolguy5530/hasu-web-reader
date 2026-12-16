@@ -517,8 +517,10 @@ and the part ended on the black. From the 5.1.0 code (RVAs) and data:
   true (a seek lands inside it at the right time, `SetVideoTime`). The next `ブラックアウト_イン 1.0` turns the
   transition image back on and fades to black over the last frame; `動画非表示` (`HideVideo`, 0x416AB98: `Stop`,
   `SetEnabled(false)`; `CanPlayInTheMiddle` false) then hides it, and `ブラックアウト_アウト 0` shows the stage again.
-- **Sound bus**: `CriManaMovieHelper`'s default `MOV_Design_Common_A`; which of the game's volume settings applies
-  to it isn't in the code we read. The reader uses master x music.
+- **Sound bus**: `CriManaMovieHelper`'s default `MOV_Design_Common_A`. The sound settings make one slider per
+  `BusType` (`SoundSettingView.Initialize`, 0x40BE640, over `Enum.GetValues`) and `SoundManager.SetBusVolume`
+  (0x418E8F4) sets the CRI bus named by the enum (`CriAtomExAsr.SetBusVolume(type.ToString())`), whose movie bus is
+  `MOV_Design_Common_B`, so nothing sets `_A`: it plays at the master level, and the reader uses its master volume.
 - **In the build:** `video_show` (with `video`: name, url, durationSec; the fade off; the audio cleared) then a wait
   of the movie's length, `video_hide` after. The line's `durationSec` includes it (auto mode waits it out; it's the
   part's last line, so auto stops there anyway). A message can't appear while it plays (the wait), so no line
@@ -527,9 +529,11 @@ and the part ended on the black. From the 5.1.0 code (RVAs) and data:
 - **In the reader** (`src/engine/storyMovie.ts`): an HTML `<video>` between the canvas and the fade overlay
   (`object-contain` over the 16:9 picture), downloaded from the line's start (not in the part's preload: it's 26 MB
   for one line). While it buffers the line's timers hold, so the commands after it keep to the picture; a movie
-  that fails to load lets them go on. It pauses with the stage and hides the subtitles (the game's message window
-  is under it: the recording shows no text over the movie). Where sound needs a gesture (iOS) and isn't allowed, the
-  picture plays muted rather than not at all. Jumping to another line drops it.
+  that fails to load, or gets no data for 20 s, lets them go on. iOS plays media with sound only once the element
+  has played inside a gesture, and the movie starts from a timer, so the element is played and stopped on the
+  reader's first tap. It pauses with the stage and hides the subtitles (the game's message window
+  is under it: the recording shows no text over the movie). Where sound still isn't allowed, the picture plays
+  muted rather than not at all. Jumping to another line drops it.
 - **Checked** in headless Chrome (1280 x 800 and a 390 x 844 phone, the Project SEKAI cast, Prev during the movie) and
   against the YouTube recording (`Gg1dDzcMSkU`): its audio matches the movie at 4046.34 s (correlation 0.91), 7.7 s
   after line 178 starts there (the reader: 8.0 s, the script's 1.5 + 1.5 + 1 + 4 s of waits). The recording cuts to
