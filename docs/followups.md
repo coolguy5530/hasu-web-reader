@@ -55,17 +55,22 @@ Other sessions have these. Check before starting something that overlaps.
   (−0.85 at 1477.58–1478.45 s) comes from ManualFixtureSequence alone (FixtureSequence's cues all have gobo 0), so any track
   order but "FixtureSequence last" gives the same; cue 34.0 gives spots 24–27 exactly the viewer's dimmer 1, colour
   (0, 0.135, 1), tilt −89.1°, zoom 50; the zoom → `_BaseMapFactor` rule matches `FixturePropertyLayer.SetBeamZoom`
-  (0x4FC0154). **The blend mode doesn't**: 609 is set for spots 24/25 only by a "Stomp"-form effect in ManualFixtureSequence
-  cues 25.0 C (1456.41–1463.88 s), 49.0 C and 58.0 C, holding it at 1 (One/One); the fixture default is 2 (DstColor). The
-  viewer keeps the effect's 1 after the cue ends (no later cue flushes 609). Forcing 2 on spots 24–27 matches the archive far
-  better in the steady frames (1478.1 s front (47, 69, 148) vs archive (58, 75, 157), viewer (63, 104, 254); error over
-  1476.6–1478.4 s 452 → 225; the white flicker at 1477.2–1477.5 fits neither). So in the game the effect evidently ends with
-  its cue (the cues re-apply it each time, which hints the same), but the code read so far doesn't show what restores it:
-  `PlayCues` (0x4FB1850: Add/FlushValueLayer, Init/Add/FlushEffectLayer, the globals), `Fixture.FlushProgrammerValue`,
-  `AddEffectValue`/`InitEffectValue`/`FixturePropertyLayer.ResetValue`, `UpdateFrameChangesEffectProps` (a set swap + clear),
-  `SetGoboSrcColorBlendMode` (`Math.Round` → `Renderer.material.SetInt`), the gobo texture setters and
-  `EffectLayerData.GetValue` all match the viewer. Not read yet: `FixtureSequenceMixerBehaviour.ProcessFrame`'s two
-  `Array.Clear`s, `SetCueFadeInOutFlag`, `InitializeFixtureCueObjects`, `WeightData.IsFading`, `FixturePropertyLayer.FlushValue`.
+  (0x4FC0154). The blend mode (609) was a suspect and is cleared (2026-12-16): spots 24/25 get it only from a "Stomp"-form effect
+  in ManualFixtureSequence cues 25.0 C (1456.41 s), 49.0 C and 58.0 C (value 1, One/One; the fixture default is 2, DstColor), and
+  the game keeps that 1 after the cue just as the viewer does: the effect reaches the setter (`AddEffectValue` → effect layer
+  → `FixturePropertyLayer.FlushValue`, a delegate per property that `InitPropertySetters` registers for 609 on both layers),
+  `InternalSetGoboSrcColorBlendMode` applies it (`Math.Round` → `Renderer.material.SetInt`), the setter's cache is a plain
+  double buffer (`LateUpdate` 0x4FC3C30 ends with `PropertyCache.CopyFrom` and an index flip), and the only other writer of
+  609, `Fixture.UpdateDefaultValues` (0x4FAED2C), runs from `Start`, `ApplyAllDefaultValues` and `ResetProgrammerValues`
+  (called only by `FixtureCue.Prepare`, from `InitializeFixtureCueObjects` on a segment's first frame). Forcing DstColor on
+  spots 24–27 does lower the front (1476.6–1478.4 s error 401 → 208), but scaling them by 0.45 (163) or `_LightRange` 12 (148)
+  fits as well or better: the archive only says these four pools are about a third as strong at the stage front, not why.
+  `ProcessFrame`'s two `Array.Clear`s are `List.Clear` on its cue/play lists; `InitializeFixtureCueObjects` runs once per
+  segment (static `firstFrameHappened`).
+  Found on the way (a separate gap, not this one): `FixtureCue.Prepare` → `Fixture.ResetProgrammerValues` →
+  `UpdateDefaultValues(0x3FFFFFFF)` writes every default straight to the setter at a segment's first frame; the viewer's
+  `prepare()` resets only the programmer layer, so properties a segment never flushes (609, textures, …) carry over from the
+  previous segment's setter state.
   Oracle notes: the viewer's world is Unity's with x negated (fitted on 7 fixture roots, 0.0000 m), and with three.js's and
   Unity's opposite handedness the camera frames line up unflipped; a new shader needs one Terminal.app run (the session
   can't write the Metal cache), the BeamDecal one is cached since.
