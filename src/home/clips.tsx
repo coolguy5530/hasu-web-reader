@@ -28,7 +28,7 @@ export interface HomeClip {
   song: { ja: string; en: string } | null;
   setlist: { start: number; ja: string; en: string }[];
   /** a With×MEETS line: the subtitle cues of the moment (machine-made, picked and checked by hand) */
-  quote?: { c: number | null; ja: string; en: string }[];
+  quote?: { s: number; e: number; c: number | null; ja: string; en: string }[];
 }
 
 const BASE = import.meta.env.BASE_URL;
