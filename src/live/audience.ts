@@ -170,11 +170,15 @@ void main() {
 
 // Custom/IndirectUnlit/AudiencePenlight{Left,Right}'s fragment program: the seat index hashed (0xa3c59ac3, three
 // rounds of × 0x9e3779b9 and a 16-bit xor-shift) against _TransitionRate chooses between the current and the next
-// list, a second hash of index + 0xc8a picks the colour in it (here two lists per area, packed into one array)
+// list, a second hash of index + the hand's salt picks the colour in it: Left 0xc8a, Right 0x4d2, the only difference
+// between the two programs (RenderPenlightMeshIndirect, 0x501D784, draws the right-hand mesh with the Right material),
+// so a seat's two sticks pick independently. r × length goes through half precision before the uint conversion, as
+// the program does. Here two lists per area, packed into one array.
 const PENLIGHT_FRAG = /* glsl */ `
 precision highp int;
 uniform sampler2D _EmissionTexture;
 uniform float _EmissionStrength;
+uniform uint uSalt;
 uniform vec4 uColors[${MAX_COLORS}];
 uniform int uOffset[${MAX_AREAS}];
 uniform int uLength[${MAX_AREAS}];
@@ -196,7 +200,8 @@ void main() {
   bool next = hash01(vSeat) < _TransitionRate;
   int n = next ? uNextLength[a] : uLength[a];
   if (n <= 0) discard;
-  int i = min(int(hash01(vSeat + 3210u) * float(n)), n - 1);
+  float r = unpackHalf2x16(packHalf2x16(vec2(hash01(vSeat + uSalt) * float(n), 0.0))).x;
+  int i = min(int(r), n - 1);
   vec4 c = uColors[(next ? uNextOffset[a] : uOffset[a]) + i];
   outColor = c * texture(_EmissionTexture, vUv) * _EmissionStrength;
 }`;
@@ -400,7 +405,7 @@ export class Audience {
         const hand = findNamed(base.root, name);
         const src = penGeo[b[side] ?? -1];
         if (!hand || !src) continue;
-        const mat = this.penlightMaterial(data[side], tex(data[side], "_EmissionTexture"));
+        const mat = this.penlightMaterial(data[side], tex(data[side], "_EmissionTexture"), side === "penlightR" ? 0x4d2 : 0xc8a);
         const geo = src.clone();
         geo.setAttribute("aSeat", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.index)), 1));
         geo.setAttribute("aArea", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.area)), 1));
@@ -443,7 +448,8 @@ export class Audience {
     return own;
   }
 
-  private penlightMaterial(m: AudienceMaterialJson, emission: THREE.Texture | null): THREE.ShaderMaterial {
+  /** salt: the hand's colour-pick salt (AudiencePenlightLeft 0xc8a, AudiencePenlightRight 0x4d2) */
+  private penlightMaterial(m: AudienceMaterialJson, emission: THREE.Texture | null, salt: number): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       name: "audience-penlight",
       vertexShader: PENLIGHT_VERT,
@@ -453,6 +459,7 @@ export class Audience {
         uRelative: { value: new THREE.Matrix4() },
         _EmissionTexture: { value: emission },
         _EmissionStrength: { value: m.floats._EmissionStrength ?? 1 },
+        uSalt: { value: salt },
         uColors: { value: Array.from({ length: MAX_COLORS }, () => new THREE.Vector4()) },
         uOffset: { value: new Array(MAX_AREAS).fill(0) },
         uLength: { value: new Array(MAX_AREAS).fill(0) },

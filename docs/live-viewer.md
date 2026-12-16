@@ -1215,8 +1215,12 @@ rest of the quality). RVAs are 5.1.0.
   global-metadata): `TRS(P⁻¹·hand − P⁻¹·character, (P⁻¹·hand rot)(P⁻¹·character rot)⁻¹, 1)` with P the
   character's parent. The penlight objects under the hands, with their own offsets, play no part: using them
   pointed every stick sideways and hid them behind the heads. The colour is a hash of the seat index (its place
-  among its area's seats of its base) + 0xc8a into the area's colour list (the clip's, or the venue's default;
-  weights ignored, at most 20) × the emission texture × 2.
+  among its area's seats of its base) + the hand's salt into the area's colour list (the clip's, or the venue's
+  default; weights ignored, at most 20) × the emission texture × 2. The salt is the only difference between the two
+  programs: `AudiencePenlightLeft` 0xc8a (3210), `AudiencePenlightRight` 0x4d2 (1234), and
+  `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
+  seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
+  hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
 - **Colour changes** are seat by seat. `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348) hands the current
   clip's colours (per area in area mode, the clip's own for areas it doesn't list) and `clamp01(clip time /
   (transitionFrameNoiseScale / 60))` to `UpdatePenlightColorWithTransition` (0x501EAB4); a new list makes the
@@ -1238,8 +1242,13 @@ rest of the quality). RVAs are 5.1.0.
   eleven (`3d_timeline_0031016391`'s first clip, the only list with the 102nd in it). It also drops a stand-in's
   penlight clips there (they come from 105th lives: AUTUMN 第2部's three MCs). The archive agrees: 103期3月度's
   crowd shows yellow, light blue, magenta, teal, salmon and white; AUTUMN 第1部's (1350 s) and 蓮華祭's Overture
-  (640 s) the 104th's saturated set with green and violet. The game's own timelines for those lives aren't in the
-  dump, so per-song colours there (蓮華祭 2300 s: green, teal and pink only) aren't played.
+  (640 s) the 104th's saturated set with green and violet. The per-section colours of those lives (each MC's and
+  song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
+  timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
+  timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
+  timelines); the MRS recording has no crowd RPCs (motion, lips, expressions, cameras, items, audio only); and only
+  the two MC programs survive for other hall stages, in 105th versions. So the roster default plays throughout
+  (approved by the user, 2026-12-15; `docs/data-not-from-the-dump.md`).
 - **Timeline tracks** (`export_live_audience.py --live <dir>` → `<live>/audience.json` + `audience/<tl>.json`;
   stand-ins as for the lighting): `AudienceBodyColorTrack` sets the bodies' colour (0.149 in songs),
   `AudiencePenlightTrack` the colour lists (one, or per area), `AudienceAnimationTrack` the triggers.
