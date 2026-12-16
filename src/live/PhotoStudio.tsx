@@ -75,8 +75,21 @@ function loadBookmarks(): CameraBookmark[] {
 }
 
 /** Approximate 35 mm equivalent focal length from vertical FOV (24 mm sensor height). */
-const fovToMm = (fovDeg: number) => Math.round(12 / Math.tan(((fovDeg * Math.PI) / 180) / 2));
+const fovToMm = (fovDeg: number) => 12 / Math.tan(((fovDeg * Math.PI) / 180) / 2);
 const mmToFov = (mm: number) => (2 * Math.atan(12 / mm) * 180) / Math.PI;
+/** One decimal below 10 mm, where a slider step is under 0.1 mm; whole mm above. */
+const formatMm = (mm: number) => (mm < 9.95 ? mm.toFixed(1) : String(Math.round(mm)));
+
+/** Lens slider: log scale, so each doubling of focal length gets the same width of track. */
+const LENS_MM_MIN = 8;
+const LENS_MM_MAX = 400;
+const LENS_STEPS = 500;
+const LENS_LOG_RANGE = Math.log(LENS_MM_MAX / LENS_MM_MIN);
+const mmToLensStep = (mm: number) => {
+  const clamped = Math.min(LENS_MM_MAX, Math.max(LENS_MM_MIN, mm));
+  return Math.round((Math.log(clamped / LENS_MM_MIN) / LENS_LOG_RANGE) * LENS_STEPS);
+};
+const lensStepToMm = (step: number) => LENS_MM_MIN * Math.exp((step / LENS_STEPS) * LENS_LOG_RANGE);
 
 export default function PhotoStudio({
   stage,
@@ -99,7 +112,7 @@ export default function PhotoStudio({
   const [light, setLight] = useState("");
   const [gaze, setGaze] = useState<GazeMode>("recorded");
   const [targetCid, setTargetCid] = useState<number | null>(() => visibleMembers[0]?.cid ?? null);
-  const [fov, setFov] = useState(() => Math.round(stage.camera.fov));
+  const [fov, setFov] = useState(() => stage.camera.fov);
   const [folded, setFolded] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [bookmarks, setBookmarks] = useState<CameraBookmark[]>(loadBookmarks);
@@ -172,6 +185,8 @@ export default function PhotoStudio({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, tiles]);
 
+  const lensMm = fovToMm(fov);
+
   const applyFov = (nextFov: number) => {
     setFov(nextFov);
     stage.camera.fov = nextFov;
@@ -234,7 +249,7 @@ export default function PhotoStudio({
     if (!val || !Number.isInteger(i) || !bookmarks[i]) return;
     const b = bookmarks[i];
     stage.setCameraSnapshot({ position: b.position, target: b.target, fov: b.fov });
-    setFov(Math.round(b.fov));
+    setFov(b.fov);
     setRatio(b.ratio);
   };
 
@@ -392,14 +407,15 @@ export default function PhotoStudio({
             </label>
 
             <label className="flex items-center justify-between gap-2">
-              <span className="text-slate-300">Lens ({fovToMm(fov)} mm)</span>
+              <span className="text-slate-300">Lens ({formatMm(lensMm)} mm)</span>
               <input
                 type="range"
-                min={8}
-                max={400}
+                min={0}
+                max={LENS_STEPS}
                 step={1}
-                value={Math.min(400, Math.max(8, fovToMm(fov)))}
-                onChange={(e) => applyFov(mmToFov(Number(e.target.value)))}
+                value={mmToLensStep(lensMm)}
+                aria-valuetext={`${formatMm(lensMm)} mm`}
+                onChange={(e) => applyFov(mmToFov(lensStepToMm(Number(e.target.value))))}
                 className="w-40 accent-amber-500"
               />
             </label>
@@ -443,7 +459,7 @@ export default function PhotoStudio({
                 <option value="">Camera bookmarks ({bookmarks.length})</option>
                 {bookmarks.map((b, i) => (
                   <option key={i} value={String(i)}>
-                    Shot {i + 1} · {fovToMm(b.fov)} mm
+                    Shot {i + 1} · {formatMm(fovToMm(b.fov))} mm
                   </option>
                 ))}
               </select>
