@@ -11,6 +11,9 @@
 #   HASU_ASSET_CACHE_CONTROL  Cache-Control header (default "public, max-age=604800": 7 days, safe
 #                             because asset URLs are versioned; see update_asset_versions.py).
 #
+# Run from a worktree, it also copies what it uploaded into the main checkout's public/assets (the
+# shared local store), so that copy matches the bucket without downloading anything.
+#
 # Afterwards it refreshes src/assetVersions.ts (scripts/update_asset_versions.py): asset URLs carry
 # their directory's version, so commit and deploy that file for browsers to pick up the new files at
 # once (otherwise they can keep the old ones for up to 6 days). Upload only what changed: re-uploading
@@ -23,6 +26,10 @@ set -euo pipefail
 BUCKET="${HASU_ASSET_BUCKET:-gs://hasu-archive-assets}"
 CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=604800}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)/public/assets"
+# The shared local store is the main checkout's public/assets (CLAUDE.md, "Workflow"). Uploads from a
+# worktree are copied there too, so it doesn't fall behind the bucket and need a re-download.
+MAIN="$(git -C "$(dirname "$0")" worktree list --porcelain | sed -n '1s/^worktree //p' || true)"
+STORE="$MAIN/public/assets"
 
 if [ $# -eq 0 ]; then
   echo "usage: $0 <path-under-public/assets> [...]" >&2
@@ -56,6 +63,11 @@ for rel in "$@"; do
       gcloud storage objects update "$BUCKET/$rel" --content-type="$ctype" >/dev/null
     fi
   done
+  if [ -n "$MAIN" ] && [ "$(cd -P "$ROOT" && pwd)" != "$(cd -P "$STORE" 2>/dev/null && pwd)" ]; then
+    echo "    copying to the local store: $STORE/$rel"
+    mkdir -p "$STORE/$parent"
+    rsync -a "$src" "$STORE/$parent/"
+  fi
 done
 
 uv run "$(dirname "$0")/update_asset_versions.py"
