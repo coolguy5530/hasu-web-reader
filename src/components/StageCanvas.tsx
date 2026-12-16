@@ -2029,6 +2029,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // then the stage goes back to where the part starts (black, empty) and the opening plays as a timeline.
     const openingSec = playOpeningRef.current ? openingSeconds(turn) : 0;
     const opening = openingSec > 0 ? turn.preEvents : [];
+    const lastOpeningFade = [...opening].reverse().find((ev) => ev.type === "fade");
     const playsOpening = enable3D && openingSec > 0;
 
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
@@ -2380,8 +2381,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         }
         intraTimersRef.current = [];
         applySnapshot(() => {});
-      } else {
-        // line 1 starts in its own fade state whatever the opening's commands left (a transition the build skips)
+      } else if (Boolean(lastOpeningFade?.active) !== Boolean(snap.fade?.active)) {
+        // only where the opening's own fades end elsewhere than line 1's state (a transition the build skips); a fade still
+        // running into line 1 is left to finish
         applyFade(snap.fade, 0);
       }
       onOpeningChangeRef.current?.(false, skipped);
@@ -2389,9 +2391,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
     const startOpening = () => {
       openingStarted = true;
-      // black where the opening reveals the stage with a fade (most open with 暗転_アウト); 15 of 398 have no fade and open
-      // on their first shot (104-ep1-part15: black under line 1 until 2026-12-16)
-      applyFade({ active: opening.some((ev) => ev.type === "fade"), color: "#000000", duration: 0 }, 0);
+      // covered (in its colour) where the opening's first fade reveals the stage (most open with 暗転_アウト, a few from
+      // white); clear where it has none, or first fades to black: 12 openings that play have no fade and open on their
+      // first shot (104-ep1-part15 was black under line 1 until 2026-12-16)
+      const firstFade = opening.find((ev) => ev.type === "fade");
+      const covered = Boolean(firstFade && !firstFade.active);
+      applyFade({ active: covered, color: covered ? firstFade!.color ?? "#000000" : "#000000", duration: 0 }, 0);
       applyLighting({ ...snap.lighting, rotation: [0, 0, 0], color: [1, 1, 1] });
       storyDofRef.current?.set({ ...snap.lighting.dof, enabled: false }, 0, stageNowSecRef.current);
       applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);

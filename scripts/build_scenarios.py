@@ -327,6 +327,8 @@ def slug_for_script_id(script_id: str) -> str:
 
 # Asset paths referenced by the script but absent from public/assets (reported after the build).
 MISSING_ASSETS: dict[str, str] = {}
+# script commands no handler took, with the scripts using them (printed after the build)
+UNHANDLED_COMMANDS: dict[str, set[str]] = {}
 
 # What's in our asset store (bucket), from scripts/update_store_manifest.sh, so the compiled JSON
 # is the same whether or not public/assets/ is populated locally. Without the manifest, fall back
@@ -1188,7 +1190,7 @@ def compile_script(
             continue
 
         # 6. Screen Fades
-        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand, 5.1.0 RVA 0x41456F8) is a wipe from the
+        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand.DoExecute, 5.1.0 RVAs 0x41456F8 / 0x4145E00) is a wipe from the
         # left played by TransitionAnimationManager; drawn as the black fade here (its wipe isn't ported). Unhandled until
         # 2026-12-16, its _アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
         if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト",
@@ -1357,6 +1359,9 @@ def compile_script(
                 add_line_start_event(turn_obj, ev)
             refresh_opening(turn_obj)
             continue
+
+        # no handler took it: reported after the build (a dropped _アウト leaves the black on, 103-ep17-part8 until 2026-12-16)
+        UNHANDLED_COMMANDS.setdefault(cmd, set()).add(script_id)
 
     flush_tail()  # commands after the last line's final wait
     for t in turns:
@@ -1834,6 +1839,10 @@ def main() -> None:
         print(f"[WARN] {len(failed)} part(s) failed to compile: {' '.join(failed)}")
     print(f"Wrote catalog to {catalog_path.relative_to(ROOT_DIR)}")
 
+    if UNHANDLED_COMMANDS:
+        print(f"\n[INFO] {len(UNHANDLED_COMMANDS)} script command(s) no handler took (dropped from the scenarios):")
+        for name, sids in sorted(UNHANDLED_COMMANDS.items(), key=lambda kv: -len(kv[1])):
+            print(f"  {name}: {len(sids)} script(s), e.g. {min(sids)}")
     if MISSING_ASSETS:
         print(
             f"\n[WARN] {len(MISSING_ASSETS)} referenced asset(s) are not in public/assets "
