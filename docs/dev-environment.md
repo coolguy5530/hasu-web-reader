@@ -9,7 +9,9 @@ Setup is in the README. This is what trips agents up on the user's Mac.
   `src/live/shareRender.ts`).
 - `npm run dev` reads assets through the signer when `.env.local` sets `VITE_ASSET_BASE_URL`
   (copy `.env.local` from the main checkout; `localhost` and `127.0.0.1` are allowed origins). Unset
-  it to serve `public/assets/` locally (`docs/asset-server.md`, "How the app uses it").
+  it to serve `public/assets/` locally (`docs/asset-server.md`, "How the app uses it"). It must name the
+  signer in `.github/workflows/deploy-pages.yml`: on 2026-12-15 the main checkout's still named the old
+  project's (`…278890546984…`), which serves the old bucket, so new uploads didn't show.
 - uv's managed Python 3.12 gets SIGKILLed on this Mac (seen running `withmeets_subs.py`); if a
   `uv run` dies that way, prefix it with
   `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.

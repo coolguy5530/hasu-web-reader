@@ -1,16 +1,16 @@
 /**
  * Render the cast editor's costume thumbnails with the choreo viewer itself, in the browser.
  *
- * Open a live paused at a moment its members stand facing the audience, e.g.
- *   live.html?live=fes-20251031&t=900
+ * Open a live paused at a moment its members stand facing the audience, with the venue off, e.g.
+ *   live.html?live=fes-20251031&t=900&stage=0
  * start scripts/costume_thumbs_receiver.py, evaluate this file in the page (devtools console, or
  * Playwright's page.addScriptTag), then run
  *   await __renderCostumeThumbs({ slot: 1031, t: 900 })
  * It puts each exported costume of public/data/live_costumes.json on the slot through the cast
- * (LiveStage.setCast: the recorded pose on that costume's body), hides everyone else and the floor,
+ * (LiveStage.setCast: the recorded pose on that costume's body), hides everyone else, the venue and the floor,
  * frames her whole body from the audience side, and POSTs a 3:4 crop of the canvas to the receiver.
  * `ids` limits it to some costumes; each costume is freed again after its picture. Reload the page
- * afterwards: it leaves the stage set up for this.
+ * afterwards: it leaves the stage set up for this. scripts/render_costume_thumbs.mjs does all this in headless Chrome.
  */
 window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiver = "http://127.0.0.1:8799", size = [300, 400] } = {}) => {
   const stage = window.__liveStage;
@@ -18,6 +18,7 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
   const catalog = await fetch("/data/live_costumes.json").then((r) => r.json());
   const todo = ids ?? catalog.costumes.filter((c) => c.exported).map((c) => c.id);
   for (const m of stage.members.values()) stage.setVisible(m.cid, m.cid === slot);
+  stage.setStage(false); // the venue and its lighting: a plain backdrop, as the first 467 were rendered
   stage.floor.visible = false;
   stage.grid.visible = false;
   stage.scene.background.set("#1c2230");
