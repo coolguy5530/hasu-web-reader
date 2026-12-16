@@ -285,7 +285,7 @@ export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3, sky?: Re
 /**
  * The probe Unity gives the venue renderers that sit in more than one probe's box, by stage and scene
  * path: the first of Renderer.GetClosestReflectionProbes (Unity 2022.3.62f2, every 3d_stage scene as the
- * game opens it, 2026-12-16), which is the one a renderer reflects without blending (rendered: the
+ * game opens it, 2026-12-15), which is the one a renderer reflects without blending (rendered: the
  * seal, its probes made white or black in turn, shows _Seal alone). Only these 5 renderers in the 37
  * stages sit in two probes, and no rule fits Unity's order for all of them: the most overlap
  * (probeFor) for 38's three and 18's floor, but 39's flower seal gets _Seal (0.1 × 0.005 × 0.1 m,

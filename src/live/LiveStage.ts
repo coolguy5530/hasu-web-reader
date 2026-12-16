@@ -96,7 +96,7 @@ function venuePaths(gltf: GLTF, nodes?: Map<THREE.Object3D, string>): Map<string
       const m = materials(c);
       if (c.userData.renderer) out.set(c.userData.renderer, m);
       else if (m.length) out.set(p, m);
-      nodes?.set(c, c.userData.renderer ?? p);
+      nodes?.set(c, c.userData.renderer ? c.userData.renderer : p);
       visit(c, p);
     }
   };
@@ -2209,9 +2209,11 @@ export class LiveStage {
       this.realtimeProbes = realtime;
       this.probesDirty = true;
     } else for (const r of realtime) r.dispose(); // only the main venue's probes are rendered
-    const unityProbes = UNITY_PROBES[this.index.stage ?? ""];
+    // the venue's own renderers only: UNITY_PROBES comes from the stage scenes, not the timed objects or props
+    const unityProbes = timed ? undefined : UNITY_PROBES[this.index.stage ?? ""];
     const nodePaths = new Map<THREE.Object3D, string>();
     if (unityProbes) venuePaths(gltf, nodePaths);
+    const unityMatched = new Set<string>();
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
@@ -2286,8 +2288,11 @@ export class LiveStage {
         const lit = lightReaches(light, layerOf(mesh));
         // the reflection URP gives this renderer (the URP Lit variants read it): Unity's own pick where
         // it sits in two probes (UNITY_PROBES), else probeFor's rule
-        const named = unityProbes?.[nodePaths.get(mesh) ?? (mesh.parent ? nodePaths.get(mesh.parent) : undefined) ?? ""];
-        const probe = probes.find((p) => named !== undefined && p.name === named) ?? probeFor(probes, bounds(mesh), sky);
+        const path = unityProbes && (nodePaths.get(mesh) ?? (mesh.parent ? nodePaths.get(mesh.parent) : undefined));
+        const named = path ? unityProbes[path] : undefined;
+        const unityProbe = named !== undefined ? probes.find((p) => p.name === named) : undefined;
+        if (unityProbe) unityMatched.add(path!);
+        const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
         const mats = await Promise.all(
           srcs.map(async (s) => {
             // one conversion per material, light state and (for the materials that reflect one) probe:
@@ -2321,6 +2326,10 @@ export class LiveStage {
         }
       }),
     );
+    // a re-export that renames a listed renderer or drops its probe would quietly fall back to probeFor
+    for (const path of Object.keys(unityProbes ?? {})) {
+      if (!unityMatched.has(path)) console.warn(`UNITY_PROBES: ${this.index.stage} has no renderer ${path} or no probe ${unityProbes![path]}`);
+    }
     if (!timed) {
       this.venueMeshes = meshes;
       this.venueByGltfMaterial.clear();
