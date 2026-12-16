@@ -235,14 +235,17 @@ function save(key: string, value: string | null) {
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
 /** The lines of the note on what this live is missing from the game data that were dismissed (per live, JSON). */
 const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liveId}`;
-/** The note's lines, as build_live_index.py names them in live_index.json (`viewer.notes`). */
+/**
+ * The note's lines, as build_live_index.py names them in live_index.json (`viewer.notes`). `motionGaps` has its own
+ * box, after Twitch's muted-audio notice on a VOD (GAPS_NOTE).
+ */
 const DATA_NOTES = {
   unlit: "Song lighting isn't in the game data.",
   partlyLit: "Some lighting comes from another stage.",
   noAvatars: "Nobody was in 3D in this stream.",
-  motionGaps: "Parts of the motion recording are missing.",
 };
-type DataNote = keyof typeof DATA_NOTES;
+type DataNote = keyof typeof DATA_NOTES | "motionGaps";
+const GAPS_NOTE = "Motion for portions of this live is missing from the archive.";
 const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
@@ -392,13 +395,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // the lines not dismissed yet: one learnt later (the lighting, once the 3D stage is turned on) still shows
   const dataNotes = useMemo(() => {
     if (!index) return [];
-    const notes: DataNote[] = [];
+    const notes: (keyof typeof DATA_NOTES)[] = [];
     if (unlit) notes.push("unlit");
     if (partlyLit) notes.push("partlyLit");
     if (index.members.length === 0) notes.push("noAvatars");
-    else if (index.gaps?.length) notes.push("motionGaps");
     return notes.filter((n) => !dataNotesDismissed.includes(n));
   }, [index, unlit, partlyLit, dataNotesDismissed]);
+  /** The recording has stretches without motion (red on the timeline); a stream with nobody in 3D says that instead. */
+  const gapsNote = !!index?.gaps?.length && index.members.length > 0 && !dataNotesDismissed.includes("motionGaps");
   /** The 3D stage switched on or off for this visit (T); null: it follows the quality. */
   const [stageChoice, setStageChoice] = useState<boolean | null>(null);
   // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a Fes×LIVE on
@@ -663,6 +667,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // with the chrome
   const notesUnder = phone && !fs;
   const showDataNotes = dataNotesOpen && !notesUnder && !cleanView && !chromeHidden;
+  const dismissDataNotes = (notes: DataNote[]) => {
+    const dismissed = [...dataNotesDismissed, ...notes];
+    setDataNotesDismissed(dismissed);
+    save(dataNotesKey(liveId), JSON.stringify(dismissed));
+  };
+  // Twitch's muted-audio box: near the picture's bottom, where the transport is when it's drawn over the picture
+  // (phones, full screen), so there it takes turns with the controls (a phone's play and skip buttons leave no
+  // room for it while they're up)
+  const showGapsNote = gapsNote && gatePhase === "done" && !cleanView && (!overlay || chromeHidden);
   const dataNotesBody = (
     <>
       <TriangleAlert size={13} className="mt-[3px] shrink-0 text-amber-300" />
@@ -672,11 +685,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         ))}
       </div>
       <button
-        onClick={() => {
-          const dismissed = [...dataNotesDismissed, ...dataNotes];
-          setDataNotesDismissed(dismissed);
-          save(dataNotesKey(liveId), JSON.stringify(dismissed));
-        }}
+        onClick={() => dismissDataNotes(dataNotes)}
         className="ml-auto p-1.5 text-slate-500 hover:text-slate-200"
         aria-label="Dismiss"
       >
@@ -2120,6 +2129,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               report={() => reportRef.current()}
               onClose={() => setShowDiag(false)}
             />
+          )}
+          {showGapsNote && (
+            <div
+              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3 ${fs ? "bottom-[calc(env(safe-area-inset-bottom)+1.25rem)]" : "bottom-5"}`}
+            >
+              <div
+                // a press here mustn't bring the controls back (they'd hide this box before the click lands)
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto flex max-w-[280px] items-start border border-[rgba(173,173,184,0.35)] bg-black/60 px-1 text-sm leading-[1.4] text-white"
+              >
+                <p className="py-2 pl-2">{GAPS_NOTE}</p>
+                <button
+                  onClick={() => dismissDataNotes(["motionGaps"])}
+                  className="m-1 shrink-0 p-1 text-white hover:bg-white/15"
+                  aria-label="Dismiss missing motion notice"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
           )}
           {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes) && (
             <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>

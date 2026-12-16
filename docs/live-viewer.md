@@ -93,8 +93,12 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   LiveViewer.tsx; the lines dismissed are kept per live in localStorage, so one learnt later, such as the
   lighting once the 3D stage is turned on, still shows) says what it's missing from the game data: no song
   lighting (`lightingMissing`); some segments on stand-in or fallback lighting (`LiveStage.lightingPartial`:
-  a timeline in `index.timelines` missing from renderers.json's or with a `standIn`); motion `gaps` (with members); nobody
-  in 3D (`members: []`, the audio-only With×MEETS). It waits for the venue and its lighting (`stageReady`),
+  a timeline in `index.timelines` missing from renderers.json's or with a `standIn`); nobody in 3D (`members: []`,
+  the audio-only With×MEETS). Motion `gaps` (with members) get their own box instead, modelled on Twitch's
+  muted-audio notice on a VOD (as measured 2026-12-16: centred near the picture's bottom, `rgba(0,0,0,0.6)`, a 1px
+  `rgba(173,173,184,0.35)` border, square corners, 14px white text, 280 px wide at most, × top right): "Motion for
+  portions of this live is missing from the archive." Where the transport is drawn over the picture (phones, full
+  screen) it shows while the controls are faded, as a phone's play and skip buttons leave no room for it. The card waits for the venue and its lighting (`stageReady`),
   so it doesn't grow a line later. `build_live_index.py` writes the same four as `viewer.notes` (`unlit`,
   `partlyLit`, `motionGaps`, `noAvatars`) and the archive list adds a warning icon to the "3D" badge, with
   a line in its tooltip for each (with `--local` a live isn't marked `unlit`: the local store may just lack its
