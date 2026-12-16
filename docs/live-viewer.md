@@ -653,10 +653,28 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   plays 竜胆祭's `RC2510_Retrofuture_lyric` but has no screen for it (left out). The viewer plays a muted `<video>`
   per clip as a `THREE.VideoTexture`, re-seeking past 0.2 s of drift, and offline MP4 export waits for each frame's
   seek (`LiveStage.screensReady`). No render-texture (camera feed) track is in any of the three lives' timelines.
-  The scenes themselves carry only placeholders: stage 30's `VideoPlayer` has no clip or URL and writes to
-  `__2501rendertexture_screen`, which none of its 709 materials samples, and its screen meshes show
-  `Main_display_test_02_2` / `TX_LoveLive!_logo_test` (what the viewer draws). Stage 30 (2501) has no screen
-  playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only), and
+  Stage 30's `VideoPlayer` has no clip or URL and writes to `__2501rendertexture_screen`, which none of its 709
+  materials samples. Its active `Sc_bg030_AkibaDome/.../Display` meshes show placeholders (URP Unlit
+  `Main_display_test_02_2`, near black; `TX_LoveLive!_logo_test`). The real LED screens are `OffScreen_2501`
+  (`__screen_2501.fbx`), inactive in the scene with its 12 children active: the back wall's circle (`Screen_Cycle`,
+  23 × 23 m), side walls, stairs, the two front cubes, an overhead ring (`Screen_Center`), the stand ribbons and three
+  gondola panels, each 0.15–0.9 m in front of a placeholder, all with `Sc_bg030_OFFscreen`. Its shader,
+  `Shader Graphs/RS_DomeDisplay` (Metal program, 2026-12-16): lerp(`_MainTex`, `_StopMovieTex`, `_MovieSwitch`) ×
+  `_ScreenAOTex` × overlay(`_ScreenDotAlphaTexture`(uv × 100, 50) × `_MovieAlpha`, sRGB(`_DisplayOverlayColor`)) +
+  `_ReRrangeTex`(uv1) × `_RefColor`, opaque, Cull Back; overlay(a, b) = a ≤ 0.5 ? 2ab : 1 − 2(1 − a)(1 − b). Its
+  `_MainTex` is its own black 32 × 32 `Sc_bg030_OffScreen`, so it draws only the reflection term: AUTUMN LINKED
+  CARNIVAL's `LTF2410_Display02` on uv1 × `_RefColor` (0.034, 0.061, 0.099), navy, lightest at the top of the circle.
+  `Sc_bg030_displayAO` is laid out like the screens' uv0 (the 1280 × 720 movie spread over all 12). The broadcasts'
+  dark walls (2025-01-26 playoff 1352 s, exhibition 300 and 620 s) show that look: down the circle's middle (12, 19, 47)
+  at the top to (0, 7, 21), against the viewer's (6, 11, 17) to 0 (stand view, 620 s) and the placeholder's 1–3. The
+  rest of the broadcast's navy lift is in its whole frame (pillars too), so it's the house light, not the screen. So
+  the viewer shows `OffScreen_2501` (SCENE_SCREENS in `export_live_screens.py`: screens.json `"venue"`, written once,
+  `"source": "broadcast"`; the user's go-ahead 2026-12-16) as part of the venue, with the show set (`venueSets.ts`), so
+  not in the AFTER set's `3d_timeline_0031039304`, whose broadcast is backstage with no screens. Before the first
+  segment the broadcast shows the まもなく開演 card, so whether the game had them on then can't be seen. In the broadcast's songs, opening (the
+  schools' names) and results (the プレーオフ logo, 審査中) the screens play movies, a different one per song even
+  where four songs share `3d_timeline_0031019302`; none survives, so the viewer keeps them off. Stage 30 (2501) has
+  no screen playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only), and
   masterdata `livemovies` has only seven `RC2410_*` rows (AUTUMN LINKED CARNIVAL's per-song movies, FFR/LTF/PRF/
   TKK/MKM/MC/OVT), none of them in a bundle. The timelines' renderer tracks also drive the screen materials (The
   Buds' `_BaseColor` / `_EmitionMapColor` fades, BGP's `_DisplayOverlayColor`, `_RefColor`, `_MovieSwitch`,

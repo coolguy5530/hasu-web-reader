@@ -10,7 +10,8 @@
  * show set in every song, MC and the results of both lives; the After set in the エキシビション's
  * "Fes×LIVE AFTER 開場" segment (3d_timeline_0031039304, 2420 s). Animation_gimmick (the show set's lifts,
  * gondolas and roof) sits where After pieces are and goes with the show set; whether the game hid it or
- * lowered it out of sight isn't in the data, but the video shows a plain floor there.
+ * lowered it out of sight isn't in the data, but the video shows a plain floor there. OffScreen_2501, the show set's
+ * LED screens (screens.json "venue", venueScreens.ts), isn't in the GLB: LiveStage asks shows() for it.
  */
 import type * as THREE from "three";
 
@@ -25,7 +26,7 @@ interface VenueSets {
 
 const VENUE_SETS: Record<string, VenueSets> = {
   "3d_stage_30": {
-    sets: { show: ["Sc_bg030_AkibaDome", "Animation_gimmick"], after: ["Sc_bg030_AkibaDome_AfterMC"] },
+    sets: { show: ["Sc_bg030_AkibaDome", "Animation_gimmick", "OffScreen_2501"], after: ["Sc_bg030_AkibaDome_AfterMC"] },
     initial: "show",
     byTimeline: { "3d_timeline_0031039304": "after" },
   },
@@ -84,6 +85,12 @@ export class VenueSetSwitch {
     this.shown = set;
     this.apply();
     return true;
+  }
+
+  /** Whether a top-level venue object of this name is shown: in the shown set, or in none. */
+  shows(name: string): boolean {
+    const set = Object.entries(this.spec.sets).find(([, names]) => names.includes(name))?.[0];
+    return set === undefined || set === this.shown;
   }
 
   private apply() {
