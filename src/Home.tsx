@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { assetUrl, dataUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
-import { ClipStage, QuoteClip, clipPoster, jstDate, type HomeClip } from "./home/clips";
-import { fmtClock } from "./live/format";
+import { ClipStage, QuoteClip, clipPoster, type HomeClip } from "./home/clips";
+import { fmtClock, jstDate } from "./live/format";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
@@ -89,7 +89,7 @@ export default function Home() {
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json");
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
-  const clips = loaded(clipData)?.clips ?? [];
+  const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   const [resume] = useState<PartProgress | null>(() => lastRead());
   const [intro, setIntro] = useState(shouldPlayIntro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
@@ -102,12 +102,13 @@ export default function Home() {
       // storage blocked
     }
     // a tap, a key or a scroll skips to the finished page (dropping the animations, also those of a section that
-    // hasn't arrived yet)
+    // hasn't arrived yet). A tap on `click`, not pointerdown: the curtain must still be there to take the click, or it
+    // would land on the montage's link underneath
     const skip = () => {
       setIntro(false);
       stop();
     };
-    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    const events = ["click", "keydown", "wheel", "touchmove"] as const;
     const stop = () => events.forEach((e) => window.removeEventListener(e, skip));
     events.forEach((e) => window.addEventListener(e, skip, { passive: true }));
     // after the entrance, nothing is left to skip
@@ -133,11 +134,12 @@ export default function Home() {
   const streams = inViewer.filter((l) => l.liveType === 2);
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
-  // the main story's monthly cards, a few across its years, for the Story row
-  const covers = sample(story?.series.filter((s) => s.segment === 0 && s.cardShape === "portrait" && s.card) ?? [], 5);
+  // the main story's monthly cards (103期 on: the index starts with the 102nd term's side story), a few across its
+  // years, for the Story row
+  const covers = sample(story?.series.filter((s) => s.segment === 0 && s.id >= 103001 && s.cardShape === "portrait" && s.card) ?? [], 5);
   // the Fes×LIVE moments make the montage; the With×MEETS ones carry a line
-  const stageClips = clips.filter((c) => !c.quote?.length);
-  const quotes = clips.filter((c) => c.quote?.length);
+  const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
+  const quotes = useMemo(() => clips.filter((c) => c.quote?.length), [clips]);
   const quote = quotes.length ? quotes[jstDay() % quotes.length] : null;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
   // a live or stream from this day in an earlier year (in Japan), the most recent first
@@ -250,52 +252,58 @@ export default function Home() {
             )}
           </aside>
 
-          {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late */}
+          {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
+              only once the concerts are in */}
           <section className={`md:col-start-1 md:row-start-2 ${rise(6).className}`} style={rise(6).style} onPointerLeave={() => setPreview(null)}>
-            <h2 className="flex items-baseline gap-2">
-              <span className="text-lg font-semibold">Fes×LIVE</span>
-              <span className="text-sm text-muted">in 3D</span>
-            </h2>
-            <p className="mt-0.5 text-sm text-muted">
-              {lives ? `${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings` : " "}
-            </p>
-            <ol className="mt-3 divide-y divide-line border-y border-line">
-              {concerts.map((l) => {
-                const clip = posterOf(l.viewer!.id);
-                // fine pointers: pointing at a live with a clip shows it on the stage
-                const point = clip ? () => matchMedia("(pointer: fine)").matches && setPreview(l.viewer!.id) : undefined;
-                return (
-                  <li key={l.archiveId ?? l.name}>
-                    <a
-                      href={`${BASE}live.html?live=${encodeURIComponent(l.viewer!.id)}`}
-                      onPointerEnter={point}
-                      onFocus={clip ? () => setPreview(l.viewer!.id) : undefined}
-                      className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
-                    >
-                      {clip || l.thumbnail ? (
-                        <img
-                          src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
-                          alt=""
-                          loading="lazy"
-                          className="aspect-video w-24 shrink-0 rounded-md bg-surface object-cover md:w-28"
-                        />
-                      ) : (
-                        // the archive has no thumbnail for it (the 2023 lives)
-                        <span className="aspect-video w-24 shrink-0 rounded-md bg-surface md:w-28" />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
-                        <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
-                      </span>
-                      <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
-                        {l.viewer!.songs ? `${l.viewer!.songs} songs` : ""}
-                        <span className="block">{l.playingTime ? fmtClock(l.playingTime, l.playingTime) : ""}</span>
-                      </span>
-                    </a>
-                  </li>
-                );
-              })}
-            </ol>
+            {concerts.length > 0 && (
+              <>
+                <h2 className="flex items-baseline gap-2">
+                  <span className="text-lg font-semibold">Fes×LIVE</span>
+                  <span className="text-sm text-muted">in 3D</span>
+                </h2>
+                <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
+                <ol className="mt-3 divide-y divide-line border-y border-line">
+                  {concerts.map((l) => {
+                    const clip = posterOf(l.viewer!.id);
+                    // the stage shows what the list points at: a live's clip, or the montage again over a live without one.
+                    // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
+                    const id = clip ? l.viewer!.id : null;
+                    return (
+                      <li key={l.archiveId ?? l.name}>
+                        <a
+                          href={`${BASE}live.html?live=${encodeURIComponent(l.viewer!.id)}`}
+                          onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
+                          onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
+                          onBlur={() => setPreview(null)}
+                          className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                        >
+                          {clip || l.thumbnail ? (
+                            <img
+                              src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
+                              alt=""
+                              loading="lazy"
+                              className="aspect-video w-24 shrink-0 rounded-md bg-surface object-cover md:w-28"
+                            />
+                          ) : (
+                            // the archive has no thumbnail for it (the 2023 lives)
+                            <span className="aspect-video w-24 shrink-0 rounded-md bg-surface md:w-28" />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
+                            <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
+                          </span>
+                          <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
+                            {l.viewer!.songs ? `${l.viewer!.songs} songs` : ""}
+                            <span className="block">{l.playingTime ? fmtClock(l.playingTime, l.playingTime) : ""}</span>
+                          </span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            )}
+            {/* always there, so the lives stay reachable when the list doesn't load */}
             <a href={`${BASE}live.html`} className={`mt-3 inline-block py-2 text-sm ${TEXT_LINK}`}>
               {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
             </a>

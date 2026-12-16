@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
-import { fmtClock } from "../live/format";
+import { fmtClock, jstDate } from "../live/format";
 
 /**
  * The front page's clips: a few seconds of the choreo viewer at moments picked by hand, rendered silent ahead of time
@@ -26,7 +26,8 @@ export interface HomeClip {
   /** character ids on stage at the moment */
   members: number[];
   song: { ja: string; en: string } | null;
-  setlist: { start: number; ja: string; en: string }[];
+  /** the live's songs, each to the next timeline's start */
+  setlist: { start: number; end: number; ja: string; en: string }[];
   /** a With×MEETS line: the subtitle cues of the moment (machine-made, picked and checked by hand) */
   quote?: { s: number; e: number; c: number | null; ja: string; en: string }[];
 }
@@ -36,13 +37,6 @@ export const clipVideo = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.m
 export const clipPoster = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.webp`);
 /** The viewer at the clip's moment. */
 export const clipLink = (c: HomeClip) => `${BASE}live.html?live=${encodeURIComponent(c.live)}&t=${Math.floor(c.t)}`;
-
-/** "2026.03.30": a live's date in Japan, where it was streamed. */
-export function jstDate(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
-  return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${String(d.getUTCDate()).padStart(2, "0")}`;
-}
 
 /**
  * Whether clips start by themselves: not with reduced motion, nor on a connection that asks to save data or is too slow
@@ -86,7 +80,9 @@ function ClipVideo({ clip, loop, onEnded, className, children }: { clip: HomeCli
     const v = ref.current;
     if (!v) return;
     const sync = () => {
-      if (want && onScreen && !document.hidden) v.play().catch(() => setWant(false));
+      // only a refusal (NotAllowedError: Low Power Mode, no autoplay) means "ask"; an AbortError is a play cut short by
+      // the next clip or a pause, which says nothing about autoplay
+      if (want && onScreen && !document.hidden) v.play().catch((e: DOMException) => e.name === "NotAllowedError" && setWant(false));
       else v.pause();
     };
     sync();
@@ -143,15 +139,13 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
   const at = (t: number) => `${(Math.min(Math.max(t, 0), clip.duration) / clip.duration) * 100}%`;
   return (
     <div className="relative mt-3 h-1.5 w-full bg-line" aria-hidden>
-      {clip.setlist.map((s, i) => {
-        // a song runs to the next one, or for four minutes (the talk that follows isn't a song)
-        const end = Math.min(clip.setlist[i + 1]?.start ?? clip.duration, s.start + 240);
-        const current = clip.song?.ja === s.ja && clip.t >= s.start && clip.t < end;
+      {clip.setlist.map((s) => {
+        const current = clip.t >= s.start && clip.t < s.end;
         return (
           <span
             key={`${s.start}`}
             className={`absolute inset-y-0 ${current ? "bg-action" : "bg-muted/40"}`}
-            style={{ left: at(s.start), width: `calc(${at(end)} - ${at(s.start)})` }}
+            style={{ left: at(s.start), width: `calc(${at(s.end)} - ${at(s.start)})` }}
           />
         );
       })}
@@ -166,14 +160,19 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
  */
 export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; preview: string | null; fallback: ReactNode }) {
   const [index, setIndex] = useState(0);
+  // the counter is announced for the user's own moves, not each time the montage moves on by itself
+  const [announce, setAnnounce] = useState(false);
   const held = preview ? clips.find((c) => c.live === preview) : undefined;
   const clip = held ?? clips[index % Math.max(1, clips.length)];
-  const step = (d: number) => setIndex((i) => (i + d + clips.length) % clips.length);
+  const step = (d: number, byUser = true) => {
+    setAnnounce(byUser);
+    setIndex((i) => (i + d + clips.length) % clips.length);
+  };
   // the next poster, so the cut to it shows a frame at once
+  const next = clips[(index + 1) % Math.max(1, clips.length)];
   useEffect(() => {
-    const next = clips[(index + 1) % Math.max(1, clips.length)];
     if (next) new Image().src = clipPoster(next);
-  }, [clips, index]);
+  }, [next?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!clip) return <>{fallback}</>;
   const time = fmtClock(clip.t, clip.duration);
   return (
@@ -187,7 +186,7 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
         e.preventDefault();
       }}
     >
-      <ClipVideo clip={clip} loop={!!held || clips.length < 2} onEnded={() => step(1)} className="aspect-video w-full md:rounded-lg">
+      <ClipVideo clip={clip} loop={!!held || clips.length < 2} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg">
         <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
           <span className="sr-only">
             Open {clip.name} at {time}
@@ -210,7 +209,7 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
               <button type="button" onClick={() => step(-1)} aria-label="Previous moment" className="flex h-11 w-11 items-center justify-center rounded-md hover:text-fg">
                 <ChevronLeft size={20} />
               </button>
-              <span className="w-10 text-center text-xs tabular-nums" aria-live="polite">
+              <span className="w-10 text-center text-xs tabular-nums" aria-live={announce ? "polite" : "off"}>
                 {(index % clips.length) + 1} / {clips.length}
               </span>
               <button type="button" onClick={() => step(1)} aria-label="Next moment" className="flex h-11 w-11 items-center justify-center rounded-md hover:text-fg">

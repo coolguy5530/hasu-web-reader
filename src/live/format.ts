@@ -6,6 +6,13 @@ export function fmt(t: number | null): string {
   return `${m}:${((tenths - m * 600) / 10).toFixed(1).padStart(4, "0")}`;
 }
 
+/** "2026.03.30": a live's date in Japan, where it was streamed (the archive list, the front page). */
+export function jstDate(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
+  return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
 /** "m:ss" for whole seconds (rounded, so it agrees with `fmt`); minutes keep counting past an hour like the transport's. */
 export function fmtSec(t: number): string {
   const s = Math.round(Math.max(0, t));

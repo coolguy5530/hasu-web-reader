@@ -3,6 +3,7 @@ import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Clock, Fi
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
+import { jstDate } from "./format";
 
 /**
  * Fes×LIVE browser modelled on the game's archive list (スクールアイドルコネクト → アーカイブ;
@@ -265,12 +266,6 @@ function timeSpan(seconds: number): string {
   const hh = Math.floor(s / 3600);
   const mm = Math.floor((s % 3600) / 60);
   return hh >= 1 ? `${p(hh)}:${p(mm)}:${p(s % 60)}` : `${p(mm)}:${p(s % 60)}`;
-}
-
-function jstDate(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
-  return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
 function isFiltering(f: FilterState): boolean {
