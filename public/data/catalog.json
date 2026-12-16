@@ -13,7 +13,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 620,
-      "totalDurationSec": 111.0,
+      "totalDurationSec": 2701.141,
       "translationSources": [],
       "assetCounts": {
         "characters": 11,
@@ -74,7 +74,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_1001102301/3d_costume_1001102301_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_megumi.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 27
+          "firstTurnIndex": 28
         },
         {
           "name": "慈",
@@ -84,7 +84,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_2003102303/3d_costume_2003102303_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_megumi.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 430
+          "firstTurnIndex": 431
         },
         {
           "name": "綴理",
@@ -94,7 +94,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_2003102201/3d_costume_2003102201_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_tuzuri.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 430
+          "firstTurnIndex": 431
         },
         {
           "name": "梢",
@@ -104,7 +104,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_2003102104/3d_costume_2003102104_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_kozue.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 430
+          "firstTurnIndex": 431
         },
         {
           "name": "綴理",
@@ -114,7 +114,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_2004102201/3d_costume_2004102201_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_tuzuri.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 510
+          "firstTurnIndex": 511
         },
         {
           "name": "梢",
@@ -124,7 +124,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_2004102101/3d_costume_2004102101_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_kozue.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 510
+          "firstTurnIndex": 511
         },
         {
           "name": "慈",
@@ -134,7 +134,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_1006102301/3d_costume_1006102301_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_megumi.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 594
+          "firstTurnIndex": 595
         }
       ],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_001.webp"
@@ -152,7 +152,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 509,
-      "totalDurationSec": 39.4,
+      "totalDurationSec": 2369.058,
       "translationSources": [],
       "assetCounts": {
         "characters": 4,
@@ -193,7 +193,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_1001102113/3d_costume_1001102113_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_kozue.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 72
+          "firstTurnIndex": 73
         },
         {
           "name": "沙知",
@@ -203,7 +203,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_1008900701/3d_costume_1008900701_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_sachi.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 72
+          "firstTurnIndex": 73
         }
       ],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_007.webp"
@@ -221,7 +221,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 439,
-      "totalDurationSec": 87.0,
+      "totalDurationSec": 1993.857,
       "translationSources": [],
       "assetCounts": {
         "characters": 4,
@@ -290,7 +290,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 338,
-      "totalDurationSec": 35.0,
+      "totalDurationSec": 1448.76,
       "translationSources": [],
       "assetCounts": {
         "characters": 5,
@@ -351,7 +351,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_3001102301/3d_costume_3001102301_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_megumi.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 225
+          "firstTurnIndex": 226
         }
       ],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_001.webp"
@@ -369,7 +369,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 394,
-      "totalDurationSec": 73.0,
+      "totalDurationSec": 1943.934,
       "translationSources": [],
       "assetCounts": {
         "characters": 5,
@@ -430,7 +430,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_2004102301/3d_costume_2004102301_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_megumi.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 98
+          "firstTurnIndex": 99
         }
       ],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_004.webp"
@@ -448,7 +448,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 320,
-      "totalDurationSec": 22.0,
+      "totalDurationSec": 1669.383,
       "translationSources": [],
       "assetCounts": {
         "characters": 0,
@@ -476,7 +476,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 384,
-      "totalDurationSec": 31.2,
+      "totalDurationSec": 1718.792,
       "translationSources": [],
       "assetCounts": {
         "characters": 0,
@@ -504,7 +504,7 @@
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
       "descriptionEn": "",
       "totalTurns": 69,
-      "totalDurationSec": 11.0,
+      "totalDurationSec": 309.937,
       "translationSources": [],
       "assetCounts": {
         "characters": 0,
@@ -48048,7 +48048,7 @@
       "descriptionJp": "次のライブに向けて「最善最良」の歌詞を作ってきた泉に対し、セラスはもっと“桂城 泉”を前に出した歌詞を夏合宿で作ろうと提案するが……。",
       "descriptionEn": "Izumi has written the \"best and finest\" lyrics for their next live, but Ceras suggests using the summer training camp to write lyrics that bring more of \"Izumi Katsuragi\" to the forefront...",
       "totalTurns": 159,
-      "totalDurationSec": 77.0,
+      "totalDurationSec": 1229.814,
       "translationSources": [
         {
           "id": "en_riimuda",
@@ -48110,7 +48110,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_1001105201/3d_costume_1001105201_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_ceras.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 145
+          "firstTurnIndex": 146
         },
         {
           "name": "セラス",
@@ -48120,7 +48120,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_1002105201/3d_costume_1002105201_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_ceras.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 149
+          "firstTurnIndex": 150
         },
         {
           "name": "泉",
@@ -48130,7 +48130,7 @@
           "materialsUrl": "/assets/3d/costume/3d_costume_1002105101/3d_costume_1002105101_materials.json",
           "emotionDataUrl": "/assets/3d/emotions/emotion_izumi.json",
           "eyeHighlightUrl": null,
-          "firstTurnIndex": 154
+          "firstTurnIndex": 155
         }
       ],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_352.webp"
