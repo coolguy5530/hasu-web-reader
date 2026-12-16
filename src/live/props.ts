@@ -11,7 +11,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
 import { toGltfQ, toGltfT, type Quat, type Vec3 } from "./humanoid";
-import { ROOM_BG_SHADER, createRoomBgMaterial } from "./stageLighting";
+import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 
 /** One spawned prop, with its state changes (video seconds; Unity world space). */
 export interface PropEntry {
@@ -138,11 +138,10 @@ export function placeProp(root: THREE.Object3D, rest: { position: THREE.Vector3;
 
 /**
  * A prop's model with the game's shading: the rooms' background shader (base × its own lightmap,
- * stageLighting.ts) where the material uses it, else an unlit port (URP Unlit and Unity's built-in
+ * engine/roomBgMaterial.ts) where the material uses it, else an unlit port (URP Unlit and Unity's built-in
  * Unlit/Texture, unity_builtin_extra 10752, both texture × colour).
  */
 export async function prepareProp(gltf: GLTF): Promise<THREE.Object3D> {
-  const loadTexture = (i: number) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>;
   const meshes: THREE.Mesh[] = [];
   gltf.scene.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
@@ -150,20 +149,8 @@ export async function prepareProp(gltf: GLTF): Promise<THREE.Object3D> {
   await Promise.all(
     meshes.map(async (mesh) => {
       const src = mesh.material as THREE.Material;
-      const unity = src.userData?.unity;
-      if (unity?.shader === ROOM_BG_SHADER) {
-        // export_costume.py keeps each slot as {index, scale, offset}
-        const tex: Record<string, { index: number; scale: [number, number]; offset: [number, number] }> = unity.textures ?? {};
-        const base = tex._BaseMap;
-        mesh.material = await createRoomBgMaterial(
-          src.name,
-          { floats: unity.floats ?? {}, colors: unity.colors ?? {}, textures: Object.fromEntries(Object.entries(tex).map(([k, v]) => [k, v.index])) },
-          loadTexture,
-          base ? [base.scale[0], base.scale[1], base.offset[0], base.offset[1]] : [1, 1, 0, 0],
-        );
-      } else {
-        mesh.material = await gamePropMaterial(src, gltf.parser); // (Unity's built-in Unlit/Texture: its texture alone)
-      }
+      // (Unity's built-in Unlit/Texture in gamePropMaterial: its texture alone)
+      mesh.material = (await propRoomBgMaterial(src, gltf.parser)) ?? (await gamePropMaterial(src, gltf.parser));
       if (mesh.userData.rendererEnabled === false) mesh.visible = false;
     }),
   );

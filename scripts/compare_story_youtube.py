@@ -286,6 +286,7 @@ def main() -> None:
     ap.add_argument("--delay", type=float, default=1.5, help="seconds after the line starts to take both frames")
     ap.add_argument("--site", default=SITE, help="reader base URL (a dev server to check a branch)")
     ap.add_argument("--params", default="", help="extra query, e.g. cast=…")
+    ap.add_argument("--scale", type=float, default=1, help="device pixel ratio for the reader (2: a phone's or Retina canvas)")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--sync-only", action="store_true", help="measure the offsets, no frames")
     a = ap.parse_args()
@@ -326,7 +327,7 @@ def main() -> None:
     # (App, once the stage is in or the start button is clicked) and motions at once, so the delay runs from there,
     # as the video's from the voice (105-ep4-part3 line 1: waiting its 11 s of pre-events too put the reader 11 s late)
     r = subprocess.run(["node", str(ROOT / "scripts" / "story_capture.mjs"), "--url", url, "--lines", ",".join(map(str, lines)),
-                        "--delay", str(a.delay), "--out", str(cap)], text=True)
+                        "--delay", str(a.delay), "--scale", str(a.scale), "--out", str(cap)], text=True)
     if r.returncode:
         sys.exit("capture failed")
     ch = round(CELL_W * 9 / 16)

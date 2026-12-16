@@ -1295,6 +1295,9 @@ def compile_script(
             attach_event({"type": "light_dof", "duration": 0.0})
             continue
 
+        # PresetPostProcessStartCommand / EndCommand (5.1.0 RVAs 0x413E6D8 Set, 0x413EC00 end): a weight-1 global volume
+        # with the preset's profile, or none (src/engine/storyPost.ts). The end emitted no event until 2026-12-16, so a
+        # preset ended mid-line stayed on until the next line's snapshot.
         if cmd == "プリセットポストエフェクト開始" and args:
             state["lighting"]["postEffect"] = args[0]
             attach_event({"type": "post_effect", "preset": args[0]})
@@ -1302,6 +1305,7 @@ def compile_script(
 
         if cmd == "プリセットポストエフェクト終了":
             state["lighting"]["postEffect"] = None
+            attach_event({"type": "post_effect", "preset": None})
             continue
 
         if cmd in ("セピア開始", "セピア終了"):
