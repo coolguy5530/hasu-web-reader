@@ -148,7 +148,8 @@ live/
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
                              (export_astc.py), loaded where the GPU has ASTC
   costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer
-                                 (scripts/costume_thumbs_driver.js + costume_thumbs_receiver.py); a
+                                 (scripts/costume_thumbs_driver.js + costume_thumbs_receiver.py,
+                                 headless: render_costume_thumbs.mjs); a
                                  folder of their own so adding them doesn't re-version costume/<id>/
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   shadow/3d_texture_crossshadow.png the Fes×LIVE foot shadow's texture (export_live_shadow.py, from the client APK)

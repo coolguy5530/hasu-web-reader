@@ -1487,8 +1487,13 @@ work, and the traps:
   appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
-  (each costume on one slot at a standing MC moment, fes-20251031 t=900) POSTing to
-  `scripts/costume_thumbs_receiver.py`; upload with `upload_assets_gcs.sh live/costume-thumb`.
+  (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
+  `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
+  driver in headless Chrome (about 20 s a costume). Upload with `upload_assets_gcs.sh live/costume-thumb`, or
+  just the changed files with `gcloud storage cp` and `update_asset_versions.py`. They're pictures of the viewer
+  at the time: nothing re-renders them when the viewer's posing or a costume's export changes. The 467 were
+  rendered 2026-12-09 to 12-11; `3d_costume_3018102201` again on 2026-12-15 after the hips fix above (it showed
+  her 0.85 m up, #52). A re-render of 8 others then matched the old pictures (mean difference 2/255).
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client

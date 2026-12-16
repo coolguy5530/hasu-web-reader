@@ -48,6 +48,14 @@ Other sessions have these. Check before starting something that overlaps.
   Also found: `export_live_stage.py` treats any material with `_AlphaClip` 1 as URP Lit (`_Cutoff`), but Shader Graph
   materials carry stale `_AlphaClip` too: the flowerbed (`Sc_bg039_Props_Flower`, `RS_LightBake_Add_Both_Flower`) is
   exported at 0.5 where its program clips at `_Threshold` 0.3 (little visible difference at 1478 s; needs a stage re-export).
+- **Costume thumbnails go stale silently** (2026-12-15, #52): `live/costume-thumb/` holds pictures of the viewer
+  as it drew each costume on 2026-12-09 to 12-11, and nothing re-renders one when a viewer change moves or redraws
+  a costume (the hips fix #37 left Tsuzuri's 3018102201 floating in the picker until #52). After such a change,
+  re-render the costumes it touches (`scripts/render_costume_thumbs.mjs --ids`, about 20 s each, 2.5 h for all 467)
+  and diff against the bucket's copies before uploading **(ask)**. Not built: an automatic check (e.g. rendering a
+  handful in CI and diffing), since CI has no GPU and the costumes come through the signer. Comparing a thumbnail's
+  bucket time with its costume's doesn't work: all 467 costumes were re-uploaded after their thumbnails (most about an
+  hour later on 2026-12-10) without changing the picture, and a viewer change like #37 touches no costume file.
 - **Light pools under the members too dim (check)** (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
   floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
   cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,
