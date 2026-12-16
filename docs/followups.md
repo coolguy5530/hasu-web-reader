@@ -212,6 +212,17 @@ Other sessions have these. Check before starting something that overlaps.
   - The PJSK cast swap's RotationConstraint in `castSwap.ts` (#21) could reuse the oracle-checked
     `RotationConstraints` in `cloth.ts`, which also handles unaffected axes and weights from the rest pose.
 
+## Front page (`src/Home.tsx`)
+
+- **Gacha simulator** (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
+  The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
+  banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.
+  `rates` is a list of pull-slot tiers (`min`/`max`; e.g. 1050323 has pulls 1–9 at BR 3% / SR 18% / R 79%, and the
+  10th pull at BR 3% / SR 97%). Each tier has the cards with `rarity`, `name`, `description` (the member), `pickup`,
+  `limited` and `odds`, in units of 1/10,000,000 (each tier's cards add up to 10,000,000). Check with the user that this is
+  the dump they mean. Card art and the pull animation have to come from the game's bundles. It would sit in the
+  game-style menu, where the game's own Gacha banner was.
+
 ## Repo and infrastructure
 
 - **Old-history branches** in the main checkout (never push one: the local pre-push hook refuses them;
