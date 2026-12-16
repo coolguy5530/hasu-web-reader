@@ -51,8 +51,21 @@ Other sessions have these. Check before starting something that overlaps.
   camera. The pool light (on − off) matches the viewer's band by band within ±20% (rows 480–660 at 720p, no extra fade toward
   the front); half-resolution depth changes nothing, the iOS variant is 0.8 vs 0.9. So the archive's weaker front comes from
   the inputs (these spots' cue state then: dimmer, colour, `global_GoboIntensity`, tilt) or from a pipeline step the probe
-  leaves out (the low-resolution pass's scene copy and blend-back, MSAA). Next: check the inputs (e.g. the
-  FixtureSequence/ManualFixtureSequence order and `global_GoboIntensity` at 1476–1479 s) against the archive.
+  leaves out (the low-resolution pass's scene copy and blend-back, MSAA). **Inputs checked** (2026-12-16): the global
+  (−0.85 at 1477.58–1478.45 s) comes from ManualFixtureSequence alone (FixtureSequence's cues all have gobo 0), so any track
+  order but "FixtureSequence last" gives the same; cue 34.0 gives spots 24–27 exactly the viewer's dimmer 1, colour
+  (0, 0.135, 1), tilt −89.1°, zoom 50; the zoom → `_BaseMapFactor` rule matches `FixturePropertyLayer.SetBeamZoom`
+  (0x4FC0154). **The blend mode doesn't**: 609 is set for spots 24/25 only by a "Stomp"-form effect in ManualFixtureSequence
+  cues 25.0 C (1456.41–1463.88 s), 49.0 C and 58.0 C, holding it at 1 (One/One); the fixture default is 2 (DstColor). The
+  viewer keeps the effect's 1 after the cue ends (no later cue flushes 609). Forcing 2 on spots 24–27 matches the archive far
+  better in the steady frames (1478.1 s front (47, 69, 148) vs archive (58, 75, 157), viewer (63, 104, 254); error over
+  1476.6–1478.4 s 452 → 225; the white flicker at 1477.2–1477.5 fits neither). So in the game the effect evidently ends with
+  its cue (the cues re-apply it each time, which hints the same), but the code read so far doesn't show what restores it:
+  `PlayCues` (0x4FB1850: Add/FlushValueLayer, Init/Add/FlushEffectLayer, the globals), `Fixture.FlushProgrammerValue`,
+  `AddEffectValue`/`InitEffectValue`/`FixturePropertyLayer.ResetValue`, `UpdateFrameChangesEffectProps` (a set swap + clear),
+  `SetGoboSrcColorBlendMode` (`Math.Round` → `Renderer.material.SetInt`), the gobo texture setters and
+  `EffectLayerData.GetValue` all match the viewer. Not read yet: `FixtureSequenceMixerBehaviour.ProcessFrame`'s two
+  `Array.Clear`s, `SetCueFadeInOutFlag`, `InitializeFixtureCueObjects`, `WeightData.IsFading`, `FixturePropertyLayer.FlushValue`.
   Oracle notes: the viewer's world is Unity's with x negated (fitted on 7 fixture roots, 0.0000 m), and with three.js's and
   Unity's opposite handedness the camera frames line up unflipped; a new shader needs one Terminal.app run (the session
   can't write the Metal cache), the BeamDecal one is cached since.
