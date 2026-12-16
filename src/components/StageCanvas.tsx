@@ -2308,6 +2308,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           audioMixer.syncAmbience([], soundFade);
           audioMixer.stopOneShotSes(soundFade);
           audioMixer.stopVoice();
+          audioMixer.stopScriptVoice();
           if (ev.video) {
             if (ev.fade) applyFade(ev.fade, 0);
             storyMovieRef.current?.play(ev.video);
