@@ -67,10 +67,15 @@ Other sessions have these. Check before starting something that overlaps.
   fits as well or better: the archive only says these four pools are about a third as strong at the stage front, not why.
   `ProcessFrame`'s two `Array.Clear`s are `List.Clear` on its cue/play lists; `InitializeFixtureCueObjects` runs once per
   segment (static `firstFrameHappened`).
-  Found on the way (a separate gap, not this one): `FixtureCue.Prepare` → `Fixture.ResetProgrammerValues` →
-  `UpdateDefaultValues(0x3FFFFFFF)` writes every default straight to the setter at a segment's first frame; the viewer's
-  `prepare()` resets only the programmer layer, so properties a segment never flushes (609, textures, …) carry over from the
-  previous segment's setter state.
+  Segment start (checked 2026-12-16): `InitializeFixtureCueObjects` (first frame only) → `FixtureCue.Prepare` for every cue →
+  for each fixture in the cue's value entities (also `ClearLayersInitializedFlags`) and effect entities:
+  `ResetProgrammerValues` (`InitAllProgrammerValues` + `UpdateDefaultValues(0x3FFFFFFF)` + `UpdateDefaultOnlyValues`) and
+  `ClearFadeFromEffectCache`. The viewer's `SegmentPlayer.start` already does this (`resetSetter` + `prepare`), but for every
+  fixture, where the game only touches fixtures some cue of the segment lists (empty entities count: most cues list all
+  ~227; the exporter drops entities without data, so it'd need to export the lists). Left out per timeline: BGP only
+  `MB_1` (inactive, not drawn); 竜胆祭 `HASU_*`/`truss_58` (inactive), `plants_85_185` and `Laser_23_623`/`Laser_24_624`
+  (in 11 of 13 timelines). All of them are dark (dimmer 0) at every segment end of both lives, so keeping their state (the
+  game) or resetting it (the viewer) looks the same; not ported. The other four lives weren't checked.
   Oracle notes: the viewer's world is Unity's with x negated (fitted on 7 fixture roots, 0.0000 m), and with three.js's and
   Unity's opposite handedness the camera frames line up unflipped; a new shader needs one Terminal.app run (the session
   can't write the Metal cache), the BeamDecal one is cached since.
