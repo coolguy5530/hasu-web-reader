@@ -953,10 +953,11 @@ export class LiveStage {
       const { av } = rig.solver;
       const eyes = (["LeftEye", "RightEye"] as const).map((k) => ({ idx: av.bones[k], node: rig.nodes[av.bones[k] ?? -1] }));
       // "camera": the game's CharacterEyeController aimed at the camera (eyeLookAt.ts), which leaves the eyes
-      // at rest while the camera is behind her face
-      let look = mode === "camera";
+      // at rest while the camera is behind her face, and for a character it has no limits for (its zero default)
+      const limits = EYE_LIMITS[characterOf(rig.faceCostume)];
       const headNode = rig.nodes[av.bones.Head ?? -1];
-      if (look && headNode && eyes.every((e) => e.node?.parent)) {
+      let look = false;
+      if (mode === "camera" && limits && headNode && eyes.every((e) => e.node?.parent)) {
         // the dummyHead: between the eyes' parents, facing the Head's +Y (the same in three's mirrored frames)
         head.setFromMatrixPosition(eyes[0].node!.parent!.matrixWorld);
         head.add(local.setFromMatrixPosition(eyes[1].node!.parent!.matrixWorld)).multiplyScalar(0.5);
@@ -964,7 +965,6 @@ export class LiveStage {
         local.subVectors(camPos, head);
         look = inFrontOfFace([local.x, local.y, local.z], [forward.x, forward.y, forward.z]);
       }
-      const limits = EYE_LIMITS[characterOf(rig.faceCostume)];
       for (const [i, { idx, node: eye }] of eyes.entries()) {
         if (idx === undefined || !eye?.parent) continue;
         if (!look) {
@@ -975,7 +975,7 @@ export class LiveStage {
         // the camera in the eye's parent's frame (in Unity's: toGltfT is its own inverse), where the game's dummy
         // eye sits at the origin
         local.copy(camPos).applyMatrix4(inv.copy(eye.parent.matrixWorld).invert());
-        eye.quaternion.set(...toGltfQ(eyeLookRotation(toGltfT([local.x, local.y, local.z]), limits, i === 0)));
+        eye.quaternion.set(...toGltfQ(eyeLookRotation(toGltfT([local.x, local.y, local.z]), limits!, i === 0)));
       }
       rig.copyFaceBones?.();
     }

@@ -24,7 +24,7 @@
  *   face (the direction from the dummyHead · the Head's +Y < ForwardThreshold 0.04361) the eyes ease back to
  *   rest instead.
  */
-import { cross, type Quat, type Vec3 } from "./humanoid";
+import { cross, dot, normalize, scale, sub, type Quat, type Vec3 } from "./humanoid";
 
 /** CharacterAttentionTrack eyeLimitInner, Outer, Upper, Lower (degrees) per character id. */
 export const EYE_LIMITS: Record<number, [number, number, number, number]> = {
@@ -38,32 +38,23 @@ export const EYE_LIMITS: Record<number, [number, number, number, number]> = {
 const FORWARD_THRESHOLD = 0.04361;
 
 const DEG = Math.PI / 180;
-const norm = (v: Vec3): Vec3 => {
-  const l = Math.hypot(v[0], v[1], v[2]);
-  return l > 1e-5 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0];
-};
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** IsTargetInFrontOfFace: `toTarget` from the dummyHead, `faceForward` the Head's +Y, in one frame. */
 export function inFrontOfFace(toTarget: Vec3, faceForward: Vec3): boolean {
-  const d = norm(toTarget);
-  return d[0] * faceForward[0] + d[1] * faceForward[1] + d[2] * faceForward[2] >= FORWARD_THRESHOLD;
+  return dot(normalize(toTarget), faceForward) >= FORWARD_THRESHOLD;
 }
 
 /**
  * An eye's localRotation looking at a point `toTarget` away in its parent's frame, clamped to the
- * character's `limits` (EYE_LIMITS) for the left or right eye. Without limits the game's AngleLimit stays at
- * zero: the eye keeps its rest.
+ * character's `limits` (EYE_LIMITS) for the left or right eye.
  */
-export function eyeLookRotation(toTarget: Vec3, limits: readonly number[] | undefined, left: boolean): Quat {
-  if (!limits) return [0, 0, 0, 1];
+export function eyeLookRotation(toTarget: Vec3, limits: readonly number[], left: boolean): Quat {
   // the AimConstraint: local +Y on the target, local −X as near the parent's −X as it can be
-  const y = norm(toTarget);
-  if (y[0] === 0 && y[1] === 0 && y[2] === 0) return [0, 0, 0, 1];
+  const y = normalize(toTarget);
+  if (dot(y, y) === 0) return [0, 0, 0, 1];
   const up: Vec3 = [-1, 0, 0];
-  const k = up[0] * y[0] + up[1] * y[1] + up[2] * y[2];
-  const upPerp = norm([up[0] - k * y[0], up[1] - k * y[1], up[2] - k * y[2]]);
-  const x: Vec3 = [-upPerp[0], -upPerp[1], -upPerp[2]];
+  const x = scale(normalize(sub(up, scale(y, dot(up, y)))), -1);
   const z = cross(x, y);
   // Unity's eulerAngles (ZXY: q = Ry·Rx·Rz) of the matrix with columns x, y, z; y (the roll) is dropped
   const ex = Math.asin(clamp(-z[1], -1, 1)) / DEG;

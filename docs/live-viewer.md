@@ -589,8 +589,8 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
 ## Eyes on the camera (Photo Studio gaze, `src/live/eyeLookAt.ts`)
 
 Photo Studio's Gaze "Look at camera" is the game's `Inspix.CharacterAttention.CharacterEyeController` aimed at
-the free camera (#57, 2026-12-15; before that it assumed +Z forward and saturated its yaw clamp, so the eyes
-always looked to one side). The live timelines from 2025-10 on drive it through a `CharacterAttentionTrack`
+the free camera (#57, 2026-12-15; before that it assumed +Z forward, so with the camera in front its yaw sat
+at the ±0.35 rad clamp and the eyes looked to one side). The live timelines from 2025-10 on drive it through a `CharacterAttentionTrack`
 (`__<song>_<yymm>effect_copied_*.playable`, 15 timelines); the recordings' own eye rotations are "Recorded".
 - **Axes.** A Unity `AimConstraint` per eye on a dummy under the eye's parent (`<Chr>XxA_LEyeEmo` / `REyeEmo`,
   at the eye's centre): aim +Y, up −X against the parent's −X, rotation about X and Z only. Every bone from the
@@ -601,7 +601,8 @@ always looked to one side). The live timelines from 2025-10 on drive it through 
   [−inner, outer], z ∈ [−lower, upper]. Per character (degrees, the same in all 15 timelines; `EYE_LIMITS`):
   Kozue 6/6/5/4, Tsuzuri 6/7/5/5, Megumi 6/8/7/3, Kaho 6/6/9/2, Sayaka 7/8/8/4, Rurino 7/7/8/3, Ginko
   11/12/11/8, Kosuzu 14/15/11/6, Hime 10/10/4/8, Izumi 13/15/6/10, Ceras 14/15/12/8. A character without
-  limits keeps her eyes at rest (the game's zero default).
+  limits keeps her eyes at rest (the game's zero default): of the cast editor's choices, the 106th term (9012,
+  9013), who never performed in a recorded live.
 - **Behind her.** With the target less than sin 2.5° (`ForwardThreshold` 0.04361) in front of the face (from
   between the eye parents along the Head's +Y), the game eases the eyes back to rest; so does the viewer.
 - **Easing.** The game eases towards the clamped rotation each frame (the clip's `dumpingValue`; ×15/s when
