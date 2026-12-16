@@ -523,6 +523,8 @@ def compile_script(
     pending_events: list[dict[str, Any]] = []
     clock_sec = 0.0
     turn_elapsed_sec = 0.0
+    # the last timed `背景移動` (from, to, start, end, dur, ease), for a `背景表示` that kills it mid-way
+    bg_tween: dict[str, Any] | None = None
 
     # Novel mode. The story camera stops drawing while it's on: NovelView.ShowAsync (5.1.0 RVA 0x43F02C4) renders it
     # once and disables it, and only [ノベル背景更新] renders it again, so what it shows is the stage as of then
@@ -1141,10 +1143,27 @@ def compile_script(
             continue
 
         # 3. Background Display & Movement: [背景表示 story_bg_image_049 0.00,2.00,50.00 1.50,1.50]
+        # BackgroundShowCommand.DoExecute (5.1.0 RVA 0x412E594) takes position, scale and rotation from the command's
+        # vectors 0-2, each missing one from the background's transform as it is (localPosition / localScale /
+        # localEulerAngles), DOKills a background move still running and passes them to
+        # StoryModelSpace.SetBackgroundSprite (RVA 0x4153DBC). 2,736 of the 2,834 shows have no vector: the
+        # background stays where the `背景移動` before it put it (until 2026-12-16 the build reset it to 0,0,50).
         if cmd == "背景表示" and args:
             bg_id = args[0]
-            pos = parse_vec(args[1], [0.0, 0.0, 50.0]) if len(args) >= 2 else [0.0, 0.0, 50.0]
-            scale = parse_vec(args[2], [1.0, 1.0]) if len(args) >= 3 else [1.0, 1.0]
+            _, vecs = split_mnemonic(args[1:])
+            if len(vecs) >= 1 and len(vecs[0]) == 3:
+                pos = vecs[0]
+            elif bg_tween and clock_sec < bg_tween["end"]:
+                # a move still running is killed where it is (DOKill), and the show keeps that position
+                p = (clock_sec - bg_tween["start"]) / bg_tween["dur"]
+                e = p if bg_tween["ease"] == 1 else 1 - (1 - p) * (1 - p)  # TweenEase: 1 Linear, else OutQuad
+                pos = [round(a + (b - a) * e, 4) for a, b in zip(bg_tween["from"], bg_tween["to"])]
+            else:
+                pos = copy.deepcopy(state["background"]["position"])
+            scale = vecs[1][:2] if len(vecs) >= 2 and len(vecs[1]) >= 2 else copy.deepcopy(state["background"]["scale"])
+            if len(vecs) >= 3 and len(vecs[2]) == 3:
+                state["background"]["rotation"] = vecs[2]
+            bg_tween = None
             bg_url = None if bg_id == "story_bg_image_000" else asset_url(f"story/backgrounds/{bg_id}.webp", script_id)
             state["background"]["bgId"] = bg_id
             state["background"]["url"] = bg_url
@@ -1161,6 +1180,8 @@ def compile_script(
             pos = parse_vec(args[0], state["background"]["position"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
             ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
+            bg_tween = ({"from": copy.deepcopy(state["background"]["position"]), "to": pos, "start": clock_sec,
+                         "end": clock_sec + dur, "dur": dur, "ease": ease} if dur > 0 else None)
             state["background"]["position"] = pos
             attach_event({"type": "bg_move", "position": pos, "duration": dur, "easing": ease})
             continue
