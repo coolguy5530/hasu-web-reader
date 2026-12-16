@@ -60,6 +60,15 @@ async function waitForStage(page) {
   return false;
 }
 
+/** the part's opening playing (a part started from line 1 plays it before line 1; App marks the Next button) */
+const opening = async (page) => (await next(page).getAttribute("data-opening").catch(() => null)) === "true";
+
+/** until the opening has ended and line 1's stage is in (an opening runs up to 48 s), polled every 20 ms */
+async function waitOpeningEnd(page) {
+  for (let i = 0; i < 4000 && (await opening(page)); i++) await page.waitForTimeout(20);
+  return waitForStage(page);
+}
+
 /**
  * Hide what's drawn over the canvas (controls, subtitles, the speaker card, the loading pill), not the canvas's own
  * parents; the story's fade layer and the episode's black cover (#stageFullcolor) stay, so fades show as in the game.
@@ -92,7 +101,17 @@ for (const [i, line] of lines.entries()) {
       const t0 = Date.now();
       if (await start.waitFor({ timeout: 500 }).then(() => true, () => false)) await start.click();
       else lineStartedMs = Date.now() - t0;
+      // a part started from line 1 plays its opening first (as the game does): line 1 starts when it ends
+      if (await opening(page)) {
+        await waitOpeningEnd(page);
+        lineStartedMs = 0;
+      }
     } else {
+      // opened at line 1, the part plays its opening first: skip it (Next does, like a tap in the game)
+      if (await opening(page)) {
+        await next(page).click();
+        await waitOpeningEnd(page);
+      }
       // the line before settled (its motion, cloth and look-at), then Next: the delay runs from the new line's
       // stage being in (App holds the line's voice, motion and timers until then), not from the click
       await page.waitForTimeout(2000);

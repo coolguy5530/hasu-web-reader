@@ -729,7 +729,9 @@ def compile_script(
                     state["background"]["comment"] = loc
             continue
 
-        m = re.match(r"^\[([^\s\]]+)(?:\s+(.+?))?\](?:\s*#(.*))?$", line)
+        # the game runs a command whatever follows its `]` (26 lines have stray text there, e.g. 10400205's
+        # `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows); not novel text's nested `[Space]`
+        m = re.match(r"^\[([^\s\]]+)(?:\s+(.+?))?\](?:\s*#(.*)|[^\[\]#]*)$", line)
         if not m:
             continue
         cmd, arg_str, comment = m.groups()
