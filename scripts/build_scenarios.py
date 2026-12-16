@@ -1277,16 +1277,20 @@ def compile_script(
                 raw_text = m_dlg.group(3) if m_dlg else " ".join(args[2:])
                 turn_type = "dialogue"
             elif cmd == "ボイス無しメッセージ表示" and len(args) >= 2:
-                speaker_jp = args[0]
+                # MessageOnlyCommand: <speaker> <text> <viewSec>, single-space separated (an empty speaker leaves two
+                # spaces: 10300401). viewSec is ViewTime (GetRValue 0; 5.1.0 RVA 0x413BCEC, DoGetPlayTime), and unlike a
+                # voiced message it holds the timeline that long (IsWaitPlayEnd true, RVA 0x413BCD4). Every one of the 71
+                # (55 live) has one; until 2026-12-16 it was shown as text ("～♪ 5") and nothing waited.
+                m_raw = re.match(r"^\[ボイス無しメッセージ表示 (.*?)\s*\](?:\s*#.*|[^\[\]#]*(?:#.*)?)$", line, re.S)
+                raw_args = m_raw.group(1) if m_raw else arg_str
+                speaker_jp, _, rest = raw_args.partition(" ")
+                body, _, last = rest.rpartition(" ")
+                if body and re.match(r"^\d+(?:\.\d+)?$", last):
+                    raw_text, view_sec = body, float(last)
+                else:
+                    raw_text = rest
+                speaker_jp = speaker_jp or "NARRATION"
                 voice_ref = "なし"
-                m_dlg = re.match(r"^(\S+)\s+(.+)$", arg_str)
-                raw_text = m_dlg.group(2) if m_dlg else " ".join(args[1:])
-                # MessageOnlyCommand: its number is ViewTime (GetRValue 0; 5.1.0 RVA 0x413BCEC, DoGetPlayTime), and unlike a
-                # voiced message it holds the timeline that long (IsWaitPlayEnd true, RVA 0x413BCD4). Until 2026-12-16 the
-                # number was shown as text ("～♪ 5") and the line didn't wait (44 of 71 such messages have one).
-                m_view = re.match(r"^(.*?)\s+(\d+(?:\.\d+)?)$", raw_text, re.S)
-                if m_view:
-                    raw_text, view_sec = m_view.group(1), float(m_view.group(2))
                 turn_type = "unvoiced_dialogue"
             else:
                 speaker_jp = "NARRATION"
