@@ -1054,6 +1054,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "assets/charaicon": "b946e373",
   "bgm": "a4641565",
   "live": "13daa1fe",
+  "live/clips": "f3b463e4",
   "live/cloth": "b139a07c",
   "live/costume-thumb": "a31d1780",
   "live/costume/3d_costume_1001102101": "4c524301",

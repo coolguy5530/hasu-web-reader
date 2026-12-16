@@ -126,7 +126,7 @@ live/
       export_live_effects.py; fes-20260330, fes-20251031, fes-20251228, fes-20250629)
       screens.json + screens/ (the video the timelines play on the venue's screens: clip windows, the screen
       meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330,
-      broadcast-timed fes-20250330, fes-20250629, and the play-offs fes-20250126/-2, whose "venue" block is
+      broadcast-timed fes-20250330, fes-20250629, and the play-offs fes-20250126 and fes-20250126-2, whose "venue" block is
       stage 30's own LED screens, off)
       timeline-props.json + timeline-props.glb (the timeline prefabs' own meshes and the venue objects stored
       inactive that timelines switch on: BGP's neon flowers and the hall's screen frame, 竜胆祭's mirror ball and its
