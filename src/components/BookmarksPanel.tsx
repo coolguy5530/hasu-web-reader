@@ -137,8 +137,9 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
           <div>
             <h2 className="text-base font-semibold text-white">Bookmarks</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Saved in this browser. Press <Keycap k="B" /> to bookmark
-              the current line; use Export to move them to another device.
+              Saved in this browser.{" "}
+              <span className="touch:hidden">Press <Keycap k="B" className="-my-1" /> to bookmark the current line. </span>
+              Use Export to move them to another device.
             </p>
           </div>
           <button

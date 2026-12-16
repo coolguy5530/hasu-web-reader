@@ -2683,7 +2683,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             className="flex items-center gap-1.5 text-slate-400 hover:text-white touch:hidden"
           >
             <Keyboard size={13} />
-            Keyboard shortcuts <Keycap k="?" />
+            Keyboard shortcuts <Keycap k="?" aria-hidden="true" />
           </button>
           <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -3061,7 +3061,7 @@ function CcIcon({ on }: { on: boolean }) {
 }
 
 /** The key that toggles a View panel setting, as a key cap after its label; touch screens have no keyboard. */
-const ShortcutKey = ({ k }: { k?: string }) => (k ? <span aria-hidden="true" className="touch:hidden"><Keycap k={k} /></span> : null);
+const ShortcutKey = ({ k }: { k?: string }) => (k ? <Keycap k={k} aria-hidden="true" className="touch:hidden" /> : null);
 
 function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }: {
   label: string;
@@ -3097,7 +3097,7 @@ function LabeledSelect<T extends string | number>({ label, shortcut, title, help
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="flex w-24 shrink-0 items-center gap-1.5">{label}<ShortcutKey k={shortcut} /></span>
+        <span className="flex w-24 shrink-0 items-center gap-2">{label}<ShortcutKey k={shortcut} /></span>
         <select
           aria-keyshortcuts={shortcut}
           value={options.findIndex((o) => o.value === value)}
