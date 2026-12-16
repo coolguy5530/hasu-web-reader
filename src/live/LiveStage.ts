@@ -2891,7 +2891,8 @@ export class LiveStage {
    * with the prefab inside it keeping its root's grip offset. A prop belongs to the costume it was
    * spawned with (the game destroys and respawns them at each costume change), so it isn't carried
    * onto the next costume, which the viewer shows slightly early. A reassigned slot holds her source performer's props, and
-   * a cast costume holds those of the recorded costume it stands in for.
+   * a cast costume holds those of the recorded costume it stands in for. A PJSK stand-in holds them on its own bone, in
+   * her bone's frame (CastSwap.socket), so a mic stays in the stand-in's hand, not the hidden rig's.
    */
   private placeItems(m: Member, rig: Rig, t: number, show: boolean) {
     const model = rig.model;
@@ -2907,8 +2908,9 @@ export class LiveStage {
       if (!bone || !model) continue;
       const holder = this.itemHolder(m.cid, entry.item);
       if (holder.parent !== model) model.add(holder);
-      bone.updateWorldMatrix(true, false);
-      bone.matrixWorld.decompose(_pos, _quat, _scale);
+      const grip = rig.pjsk?.socket(bone) ?? bone; // rig.pjsk.update() has posed the stand-in
+      grip.updateWorldMatrix(true, false);
+      grip.matrixWorld.decompose(_pos, _quat, _scale);
       holder.matrix.copy(_inv.copy(model.matrixWorld).invert()).multiply(_mat.compose(_pos, _quat, _one));
       holder.matrixWorldNeedsUpdate = true;
       holder.visible = true;
@@ -3068,6 +3070,7 @@ export class LiveStage {
       h.name = `item:${key}`;
       h.matrixAutoUpdate = false;
       h.visible = false;
+      h.userData.castSwapKeep = true; // under her rig, but placeItems puts it on a PJSK stand-in's hand: not hidden with her
       holder = h;
       this.itemHolders.set(key, h);
       const id = itemAssetId(item);

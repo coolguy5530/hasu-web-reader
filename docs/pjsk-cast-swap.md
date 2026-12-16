@@ -123,7 +123,9 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
 - **Live viewer**: `live.html?…&pjsk=<charId>:<model>[,…]` (e.g. `1023:07airi`) runs the same swap
   in `LiveStage` (`setPjskCast` / `syncPjsk`): the stand-in is added to the scene, follows the
   hidden rig's visibility and per-view culling, hides lens flares (`markOccluder`), and updates
-  after the pose and face with the stream's time step. The hidden rig's outline shells stay off
+  after the pose and face with the stream's time step. Hand props (the fes mics, `items.json`) stay under the hidden
+  rig, marked `userData.castSwapKeep` so the swap doesn't hide them with her meshes (until 2026-12-16 it did: no
+  stand-in held a mic), and `placeItems` puts them on the stand-in's hand through `CastSwap.socket`. The hidden rig's outline shells stay off
   (`prepareView`), and so does its cloth. The member's model stays at the origin, with her stage
   position in the hips, so the swap runs with `posedInWorld`. The stand-in's hips follow hers 1:1
   across the floor, at its own rest hip height above the source's rest point (not k × her hip height: her stage
