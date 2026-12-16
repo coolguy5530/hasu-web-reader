@@ -455,7 +455,10 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
   resolution); CoC (full size), prefilter (half size), 42-tap bokeh, tent, composite. The game renders in gamma space,
   so the shader's `UNITY_COLORSPACE_GAMMA` branches apply (blur in linear, composite back to gamma). For focus 2.6 m /
   30 mm / f/1 the background sprite (≈50 m) gets ≈ 3.5 px, characters at 2–4 m stay sharp.
-- Only in the story camera view (the free orbit view isn't the shot it was set for). Cost, measured headless on this
+- Only in the story camera view (the free orbit view isn't the shot it was set for), and only where half-float
+  targets can be rendered to (`EXT_color_buffer_float` / `_half_float`); its programs compile when a story first turns
+  it on (in the line's loading gate). Not done: a timed `被写界深度変更` among a line's opening commands (9 in the data)
+  jumps to its end value, like the other opening tweens except camera pans. Cost, measured headless on this
   Mac (readPixels-synced): 1.15 → 1.85 ms a frame at a phone-sized 734×412 canvas, 1.46 → 2.06 ms at 982×552.
 - Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
   behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).

@@ -190,9 +190,14 @@ export class StoryDof {
   private current: DofParams = { focusDistance: 10, focalLength: 50, aperture: 5.6 };
   private tween: { from: DofParams; to: DofParams; start: number; dur: number } | null = null;
   /** the kernel's maxRadius / rcpAspect (PrepareBokehKernel reruns when they change) */
-  private kernelKey = "";
+  private kernelRadius = -1;
+  private kernelAspect = -1;
+  /** half-float colour targets can be rendered to (EXT_color_buffer_float / _half_float); without, no DOF */
+  private readonly supported: boolean;
+  private compiled = false;
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    this.supported = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");
     const samples = Math.min(4, renderer.capabilities.maxSamples);
     const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type);
     depthTexture.format = THREE.DepthStencilFormat; // the toon materials use stencil
@@ -234,9 +239,11 @@ export class StoryDof {
    * (被写界深度変更, OutQuad on the stage clock `now`); start/end and line snapshots apply at once.
    */
   set(dof: ({ enabled: boolean } & DofParams) | undefined, durationSec: number, now: number): void {
+    this.advance(now); // a tween in progress while no frame was drawn (orbit view, hidden tab) starts the next from where it is
     const to = dof ? { focusDistance: dof.focusDistance, focalLength: dof.focalLength, aperture: dof.aperture } : this.current;
     const wasOn = this.enabled;
-    this.enabled = Boolean(dof?.enabled);
+    this.enabled = Boolean(dof?.enabled) && this.supported;
+    if (this.enabled && !this.compiled) this.compile();
     if (durationSec > 0 && wasOn && this.enabled) {
       this.tween = { from: { ...this.current }, to, start: now, dur: durationSec };
     } else {
@@ -245,9 +252,21 @@ export class StoryDof {
     }
   }
 
-  /** Draw the frame with depth of field and return true, or false when it's off (draw normally then). */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number): boolean {
-    if (!this.enabled) return false;
+  /**
+   * The five programs, when the story first turns DOF on: set() runs from the line's snapshot or events, so a line that
+   * starts with DOF compiles them in its loading gate rather than on its first frame.
+   */
+  private compile(): void {
+    this.compiled = true;
+    const cam = new THREE.OrthographicCamera();
+    const quad = new THREE.PlaneGeometry(2, 2);
+    for (const p of [this.cocPass, this.prefilterPass, this.blurPass, this.postBlurPass, this.compositePass]) {
+      this.renderer.compile(new THREE.Mesh(quad, p.material as THREE.Material), cam);
+    }
+    quad.dispose();
+  }
+
+  private advance(now: number): void {
     if (this.tween) {
       const k = Math.min(1, (now - this.tween.start) / this.tween.dur);
       const e = 1 - (1 - k) * (1 - k); // DOTween OutQuad
@@ -259,6 +278,12 @@ export class StoryDof {
       };
       if (k >= 1) this.tween = null;
     }
+  }
+
+  /** Draw the frame with depth of field and return true, or false when it's off (draw normally then). */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number): boolean {
+    if (!this.enabled) return false;
+    this.advance(now);
     renderer.getDrawingBufferSize(this.size);
     const w = Math.max(1, Math.floor(this.size.x)), h = Math.max(1, Math.floor(this.size.y));
     const wh = Math.max(1, Math.floor(w / 2)), hh = Math.max(1, Math.floor(h / 2));
@@ -268,18 +293,23 @@ export class StoryDof {
       this.ping.setSize(wh, hh);
       this.pong.setSize(wh, hh);
     }
-    // PostProcessPass.DoBokehDepthOfField's constants
-    const { focusDistance: P, focalLength, aperture } = this.current;
+    // PostProcessPass.DoBokehDepthOfField's constants, from the parameters as DepthOfField clamps them (focusDistance
+    // MinFloatParameter 0.1, aperture ClampedFloatParameter 1-32, focalLength 1-300)
+    const P = Math.max(0.1, this.current.focusDistance);
+    const aperture = THREE.MathUtils.clamp(this.current.aperture, 1, 32);
+    const focalLength = THREE.MathUtils.clamp(this.current.focalLength, 1, 300);
     const F = focalLength / 1000;
     const A = focalLength / aperture;
     const maxCoC = (A * F) / (P - F);
     const maxRadius = Math.min(0.05, 14 / h);
     const rcpAspect = 1 / (wh / hh);
     this.common.uSourceSize.value.set(w, h, 1 / w, 1 / h);
+    // _CoCParams as URP sets it (its shader doesn't read .w either: the kernel carries the aspect)
     this.common.uCoCParams.value.set(P, maxCoC, maxRadius, rcpAspect);
     const blur = (this.blurPass.material as THREE.ShaderMaterial).uniforms;
-    if (this.kernelKey !== `${maxRadius}/${rcpAspect}`) {
-      this.kernelKey = `${maxRadius}/${rcpAspect}`;
+    if (this.kernelRadius !== maxRadius || this.kernelAspect !== rcpAspect) {
+      this.kernelRadius = maxRadius;
+      this.kernelAspect = rcpAspect;
       blur.uBokehKernel.value = bokehKernel(maxRadius, rcpAspect);
     }
     const uvMargin = (1 / h) * 2;
@@ -290,8 +320,9 @@ export class StoryDof {
 
     const prevTarget = renderer.getRenderTarget();
     renderer.setRenderTarget(this.scene);
-    renderer.clear();
-    renderer.render(scene, camera);
+    renderer.render(scene, camera); // autoClear clears it
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false; // every pass below covers its whole target
     renderer.setRenderTarget(this.coc);
     this.cocPass.render(renderer);
     renderer.setRenderTarget(this.ping);
@@ -302,6 +333,7 @@ export class StoryDof {
     this.postBlurPass.render(renderer);
     renderer.setRenderTarget(prevTarget);
     this.compositePass.render(renderer);
+    renderer.autoClear = autoClear;
     return true;
   }
 
