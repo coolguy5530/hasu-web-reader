@@ -404,7 +404,8 @@ streams too (below).
   others do). Their materials use `Ip0013/BG/unlit_lightmap_uv2_cull` (every room material enables
   `_IGNOREDIRECTIONALLIGHT_ON`, whose forward program is `base × _TintBaseColor × clamp(_LightMap(uv2) ×
   _TintLightMapColor + 1 - _LightMapBlend) × _EmissiveIntensity`; the lightmap is the material's own
-  texture, the scenes have no Unity lightmaps; `createRoomBgMaterial` in `src/live/stageLighting.ts`),
+  texture, the scenes have no Unity lightmaps; `createRoomBgMaterial` in `src/engine/roomBgMaterial.ts`, shared with the
+  story's sets),
   URP Unlit and Unity's built-in `Unlit/Texture` (`unity_builtin_extra` 10752 in the APK's
   `data.unity3d`: the texture alone). ChLight is the concerts' (white ×1 at (45, 180, 0), culling
   mask everything) and the ambient probe within 1%, but **rooms have no bloom volume**:

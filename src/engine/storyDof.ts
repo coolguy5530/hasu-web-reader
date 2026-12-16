@@ -18,7 +18,8 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
  * largest CoC, CoC-premultiplied colour), the 42-tap bokeh blur, a 4-tap tent, then the composite over the full-size
  * image. The game renders in gamma space, so the shader's UNITY_COLORSPACE_GAMMA branches apply: the prefilter turns
  * the (CoC-premultiplied) colour linear, the blur runs linear, and the composite turns the image linear, blends and
- * writes it back as gamma. The scene target holds what the canvas would (see the constructor).
+ * writes it back as gamma. Its input is StoryPost's scene image after soft focus and bloom (storyPost.ts), which grades
+ * its output.
  */
 
 export interface DofParams {

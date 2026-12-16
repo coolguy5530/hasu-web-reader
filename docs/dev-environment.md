@@ -86,7 +86,7 @@ recordings (one playlist per year, 103期–105期) on the left, the reader on t
 
 ```
 uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_youtube.py 105-ep4-part3 \
-    --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR] [--sync-only]
+    --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--scale 2] [--out DIR] [--sync-only]
 ```
 
 - One video per episode, every part back to back (some with that month's Fes×LIVE after it, 103期's 第14話 with 第15話),
@@ -113,6 +113,12 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   more; one still nearly empty is a warning (a black fade, or a stage that never loaded). The video frame is the line's video
   time plus the same delay. The game's text box stays in the video's frames.
 - The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.
+- `--scale` is the reader's device pixel ratio (default 1: a 982×552 canvas). The depth of field's blur is at most 14
+  drawing-buffer pixels, so at 1 it covers twice the share of the frame a 1080p recording's does; compare blur at
+  `--scale 2` (story-reader.md, "Depth of field").
+- The reader's line starts its motions and camera pans when it applies the line's state, a little before its gate opens
+  and the capture's delay starts (about 150 ms reading in order, 2026-12-16), and the capture adds its own latency: a
+  fast motion can look 0.3–0.5 s ahead of the game (103-ep15-part3 line 28: the reader at +1.0 s is the game at +1.4 s).
 
 ## Phones
 
