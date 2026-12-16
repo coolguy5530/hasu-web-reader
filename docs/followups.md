@@ -29,6 +29,11 @@ Other sessions have these. Check before starting something that overlaps.
   lightest preset, with a one-time prompt where the connection type can't be read (iPhones), and a notice
   whenever the viewer switches by itself. The plan is in `docs/choreo-viewer-performance.md` section 3;
   the preset it calls Minimal is now Practice in the Quality menu.
+- **Blue wash over BGP's flowerbed foam (check)** (2026-12-15): in アイシイ (1478 s) the archive's stage front under the
+  flowers (`Sc_bg039_Props_FloralFoam` and the lip) is dark navy, the viewer's saturated blue (front band (52, 90, 251)
+  vs (47, 60, 136)). It's the floor pools of spots 24–27 (blue, additive, tilt −89.1°, zoom 50, range 8): without them
+  that band is (13, 14, 20). The flowers themselves match since the shared Flower track (live-viewer.md, Per-segment
+  lighting). Not checked: whether those pools reach the foam in the game (volume range, half-resolution depth).
 - **Light pools under the members too dim (check)** (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
   floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
   cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,

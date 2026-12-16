@@ -814,6 +814,15 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   1.0 on face/body). Mixing (`RendererMixerBehaviour`, `IntegratedRendererClip.FindActiveClips`):
   first two clips containing t, w = EaseInOut(0,1,1,0)((t - b.start)/(a.end - b.start)), value =
   a·w + b·(1-w), w > 0.99 / < 0.01 snap; no clip -> the material's own value.
+  **Shared tracks**: `RendererTrack.useOriginalMaterial` (renderers.json `"shared"`) makes
+  `RendererTrackCore.RegisterBoundMaterialIndex` (5.1.0 0x4FF636C) write to the renderer's shared material
+  (`GetOrDefaultSharedMaterialByIndex`), so every renderer using that material follows; without it the track gives
+  its targets their own copy (`SetSharedMaterialByIndex`). BGP's Flower and LM_Flower tracks name one of the 29
+  flowerbed renderers (`Sc_bg039_Flower/C01`, all on `Sc_bg039_Props_Flower`), and the viewer lit only that one
+  until 2026-12-15: the other 28 kept the material's dim own values, so under the blue washes the flowerbed read
+  as dark blue where the archive's is pale (1478 s, 2000 s). 87 of BGP's 935 renderer tracks are shared (also
+  `Wire_Densyoku`, 11 string-light wires on one material, and `Light` on a `dammy_light_` that isn't in the scene),
+  17 of 竜胆祭's (its `den` neon), 13 of The Buds' (`Light` only), none in the other three lives.
   An `IntegratedRendererClip`'s sub-clips (`StartSec` / `EndSec`) are in the timeline's own time, not the
   clip's: they tile [m_Start, m_Start + m_Duration] exactly in every integrated clip of the 2026-03 timelines.
   Until 2026-12-12 the exporter added the clip start again; venue BG tracks start at 0, but the mid-song ones

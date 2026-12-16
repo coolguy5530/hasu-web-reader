@@ -494,6 +494,8 @@ export class LiveStage {
   /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
   private venueMeshes: THREE.Mesh[] = [];
   private venueSources = new WeakMap<THREE.Material, THREE.Material>();
+  /** Each per-renderer copy's material in the GLB (one per Unity material), for the timelines' shared tracks. */
+  private venueGltf = new WeakMap<THREE.Material, THREE.Material>();
   /** Venue renderers drawn by batches, and how many batches. */
   private venueBatched = { batched: 0, batches: 0 };
   /** Which of the venue's stage dressings the playing timeline shows (venueSets.ts), for venues with two. */
@@ -2299,6 +2301,7 @@ export class LiveStage {
             if (m.userData.unlitGraph) (copy as THREE.ShaderMaterial).uniforms.uTime = this.venueClock;
             if (m.userData.lightbake && own) bindProbe(copy as THREE.ShaderMaterial, own);
             this.venueSources.set(copy, m);
+            this.venueGltf.set(copy, s);
             return copy;
           }),
         );
@@ -2418,6 +2421,20 @@ export class LiveStage {
       () => this.invalidate(),
     );
     this.probesDirty = true; // the venue's look changed
+    let byGltf: Map<THREE.Material, THREE.Material[]> | null = null;
+    this.lighting.sharedWith = (m) => {
+      if (!byGltf) {
+        byGltf = new Map();
+        for (const mesh of this.venueMeshes) {
+          for (const c of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const s = this.venueGltf.get(c);
+            if (s) byGltf.set(s, [...(byGltf.get(s) ?? []), c]);
+          }
+        }
+      }
+      const s = this.venueGltf.get(m);
+      return (s && byGltf.get(s)) || [m];
+    };
     this.lighting.probeTarget = {
       own: (name) => this.venueProbes.find((p) => p.name === name)?.intensity,
       // a track binds by name: every probe of that name (Unity's path binding can't tell them apart either)
