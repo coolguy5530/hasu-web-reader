@@ -1247,8 +1247,26 @@ rest of the quality). RVAs are 5.1.0.
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
   timelines); the MRS recording has no crowd RPCs (motion, lips, expressions, cameras, items, audio only); and only
-  the two MC programs survive for other hall stages, in 105th versions. So the roster default plays throughout
-  (approved by the user, 2026-12-15; `docs/data-not-from-the-dump.md`).
+  the two MC programs survive for other hall stages, in 105th versions.
+- **Songs' colours where no clip survives** (2026-12-15, approved by the user; `docs/data-not-from-the-dump.md`): every
+  segment of the three concerts with timelines starts its own clip at 0 s, a song with its singers' colours (the
+  live's whole list filtered, in its order) and an MC with the whole list; 40 of their 48 first clips are exactly that.
+  The 8 others are BGP's own: its Overture lights the guest graduates, and its unit MCs and opening declaration use
+  programs whose cast is all 11. 蓮華祭's broadcast shows it: ユメワズライ (Cerise Bouquet) ends with only orange,
+  green and light blue sticks (1495 s), MC1 switches back over its first seconds (1503 s mostly Cerise, 1510 s the
+  whole set). The singers are in masterdata `livemusic.tsv`, keyed by the timeline's program id (column 0;
+  `3d_timeline_<7-digit program><stage><variant>`, e.g. `0031623261` = 31623 ユメワズライ, 1021/1031/1041; column 6 the
+  cast). So `export_live_audience.py --live` writes `audience.json` `derivedPenlight`: for each timeline the dump lacks
+  (and no same-roster stand-in gives clips for), one clip at its start, its singers' colours when the segment is a song
+  and they're all in the live's roster, else the whole list (talk programs like MC(6人) and 暗転(6人) are cast with the
+  103rd's six even in 105th lives, and 105期OPENING's Overture(104期) the 104th's nine: reuses, so the whole list);
+  `transitionFrameNoiseScale` the surviving clips' typical 150 frames for songs (median) and 200 for talk (24 of 28).
+  `AudienceTimeline.penlightAt` uses it where a timeline has no clips of its own; the timeline files stay the dump's.
+  As of 2026-12-15: 9 lives (103期3月度, AUTUMN 第1部/第2部, the play-offs, 蓮華祭, 105期OPENING, 撫子祭's 7 missing,
+  A Day in Summer Light), 73 timelines, 30 of them by their singers. Checked on 蓮華祭 (`compare_archive.py --view
+  stand`): 全方位キュン magenta, white and violet (850 s), ユメワズライ Cerise only (1495 s), MC1 the whole set (1512 s).
+  Not reproduced: changes inside a song (ダンスバトル's solo parts, 雪舞う空's white, the Overtures' cue sequences)
+  and each segment's own transition length.
 - **Timeline tracks** (`export_live_audience.py --live <dir>` → `<live>/audience.json` + `audience/<tl>.json`;
   stand-ins as for the lighting): `AudienceBodyColorTrack` sets the bodies' colour (0.149 in songs),
   `AudiencePenlightTrack` the colour lists (one, or per area), `AudienceAnimationTrack` the triggers.

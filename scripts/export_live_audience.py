@@ -39,7 +39,8 @@ And with --live <live dir> (the stage from its index.json):
   <live>/audience.json          {"format": "live-audience/1", "stage", "timelines": {name: "audience/<name>.json" |
                                 null}, "standIns": {name: source}, "penlights": [[r, g, b, a, weight], ...] (every
                                 area's list where no clip plays, when the venue's default is for another roster:
-                                live_penlights), "penlightsFrom"}
+                                live_penlights), "penlightsFrom", "derivedPenlight": {timeline: [[0, end, clip]]} (the one clip
+                                of a timeline the dump lacks: derived_clips)}
   <live>/audience/<tl>.json     {"window": [start, end], "body": [[start, end, [r, g, b, a]]], "penlight": [[start,
                                 end, {"colors", "noise", "areaMode", "areas"}]], "animation": [[start, end,
                                 {"triggers": [[name, speed, weight]], "noise"}]]} (segment seconds)
@@ -389,22 +390,32 @@ def timeline_audience(rd: TimelineReader) -> dict:
 # The live's penlight colours where no clip plays
 # ---------------------------------------------------------------------------------------------
 
-# The members a venue's default penlight list (AudienceRenderingAreaManager.defaultPenlightColorWithWeights) is for,
-# after its black entry. Every crowd venue has one of these two lists, the same in every version of its scene in the
-# dump (2026-12-15).
-DEFAULT_LIST_ROSTERS = {
+# The member each entry of a venue's default penlight list (AudienceRenderingAreaManager.defaultPenlightColorWithWeights)
+# is for, after its black entry. Every crowd venue has one of these two lists, the same in every version of its scene in
+# the dump (2026-12-15).
+DEFAULT_LIST_MEMBERS = {
     # the 104th's nine (the play-off arena's): blue, red, orange, green, magenta, white, light blue, yellow, violet:
-    # DOLLCHESTRA's, スリーズブーケ's and みらくらぱーく！'s 103rd and 102nd members, then the 104th
-    "3d_stage_30": frozenset({1032, 1022, 1031, 1021, 1033, 1023, 1041, 1042, 1043}),
-    # the 105th's eight (the halls 26, 33, 35, 37-39 and the beach 36); 竜胆祭's unit songs pick from it
-    # (ダンスバトル: Sayaka and Kosuzu; Retrofuture: Ceras and Izumi; 37.5℃: Kaho and Ginko; BLAST!!: Rurino and Hime)
-    "3d_stage_37": frozenset({1032, 1031, 1033, 1041, 1042, 1043, 1052, 1051}),
+    # DOLLCHESTRA's, スリーズブーケ's and みらくらぱーく！'s 103rd and 102nd members, then the 104th (identified by hue and
+    # unit order; no surviving clip picks from it, but 蓮華祭's broadcast agrees: ユメワズライ's crowd shows exactly
+    # the orange, green and light blue of Kaho, Kozue and Ginko)
+    "3d_stage_30": (1032, 1022, 1031, 1021, 1033, 1023, 1041, 1042, 1043),
+    # the 105th's eight (the halls 26, 33, 35, 37-39 and the beach 36); 竜胆祭's and The Buds' unit songs pick exactly
+    # these entries (ダンスバトル: Sayaka and Kosuzu; Retrofuture: Ceras and Izumi; 37.5℃: Kaho and Ginko; BLAST!!: Rurino
+    # and Hime)
+    "3d_stage_37": (1032, 1031, 1033, 1041, 1042, 1043, 1052, 1051),
 }
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
 # Its unit MCs pick from it (mcmirapa_2603: Rurino, Hime, Megumi; mcdollche_2603: Sayaka, Kosuzu, Tsuzuri;
 # mcceribou_2603: Kaho, Ginko, Kozue) and its Overture lights Ceras and Izumi together.
 MEMBER_LIST = ("3d_timeline_0031016391", (1032, 1031, 1033, 1041, 1042, 1043, 1052, 1051, 1023, 1021, 1022))
 SCENE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/{}.unity"
+# A segment whose timeline the dump lacks gets one clip at its start (derived_clips): a song its singers' colours
+# (masterdata livemusic.tsv, keyed by the timeline's program id: 3d_timeline_<7-digit program><stage><variant>) when
+# they're all in the live's roster, any other segment the live's whole list, as every song and MC of the three concerts whose timelines survive does: 40 of
+# their 48 first clips are exactly that (colours and order); the 8 others are BGP's own (its Overture lighting its
+# guest graduates, its unit MCs and opening declaration, whose programs list all 11). Their changes take the surviving
+# clips' typical transitionFrameNoiseScale: songs' median 150 frames, talk segments' 200 (24 of 28).
+SONG_NOISE, TALK_NOISE = 150, 200
 
 
 def roster(masterdata: Path, when: datetime) -> frozenset[int]:
@@ -460,15 +471,22 @@ def member_colours(index: UA.BundleIndex) -> list:
     raise SystemExit(f"{tl} has no penlight clip with {len(order)} colours (MEMBER_LIST)")
 
 
-def list_roster(index: UA.BundleIndex, stage: str) -> frozenset[int] | None:
-    """The members a venue's default list is for (DEFAULT_LIST_ROSTERS, matched by the list), None if unknown."""
+def list_members(index: UA.BundleIndex, stage: str) -> tuple[int, ...] | None:
+    """The members a venue's default list is for, in its order after the black entry (DEFAULT_LIST_MEMBERS, matched by
+    the list), None if unknown."""
     own = venue_list(index, stage)
-    return next((r for s, r in DEFAULT_LIST_ROSTERS.items() if own is not None and venue_list(index, s) == own), None)
+    return next((m for s, m in DEFAULT_LIST_MEMBERS.items() if own is not None and venue_list(index, s) == own), None)
 
 
-def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path) -> tuple[list | None, bool, frozenset[int], str]:
+def list_roster(index: UA.BundleIndex, stage: str) -> frozenset[int] | None:
+    m = list_members(index, stage)
+    return frozenset(m) if m else None
+
+
+def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path):
     """-> (the list replacing the venue's default, or None to keep it; whether the venue's default is another roster's;
-    the club's members at the live; why).
+    the club's members at the live; the live's whole list as [(member, colour)] without the black entry, None if
+    unknown; why).
 
     The game's lists are a colour per member: the venue's default holds the club as it was when the venue was made, and
     a song's clips pick its singers' colours from the same set. So a live on a venue made for a later roster (the hall,
@@ -480,34 +498,67 @@ def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path) -> tuple
     stage = live.get("stage")
     own = venue_list(index, stage)
     if own is None:
-        return None, False, frozenset(), "no crowd"
-    own_roster = list_roster(index, stage)
-    if own_roster is None:
-        return None, False, frozenset(), "the venue's own (a list DEFAULT_LIST_ROSTERS doesn't know)"
+        return None, False, frozenset(), None, "no crowd"
+    own_members = list_members(index, stage)
+    if own_members is None:
+        return None, False, frozenset(), None, "the venue's own (a list DEFAULT_LIST_MEMBERS doesn't know)"
     if not (masterdata / "characters.tsv").exists():
         raise SystemExit(f"{masterdata / 'characters.tsv'} is missing: the decoded masterdata gives the live's roster")
     members = roster(masterdata, datetime.fromisoformat(live["liveStart"].replace("Z", "+00:00")))
-    if own_roster == members:
-        return None, False, members, f"the venue's own ({len(members)} members)"
-    for s, r in DEFAULT_LIST_ROSTERS.items():
-        if r == members:
+    if frozenset(own_members) == members:
+        return None, False, members, list(zip(own_members, own[1:])), f"the venue's own ({len(members)} members)"
+    for s, m in DEFAULT_LIST_MEMBERS.items():
+        if frozenset(m) == members:
             l = venue_list(index, s)
             if l is None:
                 raise SystemExit(f"{s} (the {len(members)} members' default list) isn't in the bundle index")
-            return l, True, members, f"{s}'s default ({len(members)} members)"
+            return l, True, members, list(zip(m, l[1:])), f"{s}'s default ({len(members)} members)"
     tl, order = MEMBER_LIST
     if not members <= set(order) or own[0][:3] != [0.0, 0.0, 0.0]:
-        return None, True, members, f"the venue's own: no list for these {len(members)} members"
-    colours = member_colours(index)
-    return [own[0], *(c for m, c in zip(order, colours) if m in members)], True, members, f"black + {tl}'s {len(members)} members"
+        return None, True, members, None, f"the venue's own: no list for these {len(members)} members"
+    palette = [(m, c) for m, c in zip(order, member_colours(index)) if m in members]
+    return [own[0], *(c for _m, c in palette)], True, members, palette, f"black + {tl}'s {len(members)} members"
+
+
+def program_members(masterdata: Path) -> dict[int, frozenset[int]]:
+    """masterdata livemusic.tsv: a timeline program's performers (column 6) by program id (column 0)."""
+    out = {}
+    for row in (masterdata / "livemusic.tsv").read_text(encoding="utf-8").splitlines()[1:]:
+        f = row.split("\t")
+        if len(f) > 6 and f[0].isdigit() and f[6]:
+            out[int(f[0])] = frozenset(int(x) for x in f[6].split(","))
+    return out
+
+
+def derived_clips(live: dict, palette: list, programs: dict[int, frozenset[int]]) -> dict[str, list]:
+    """Timeline -> [[0, end, clip]]: the one clip a segment gets when its timeline isn't in the dump (see SONG_NOISE);
+    export_live keeps those of the timelines with no clips of their own (audience.json derivedPenlight)."""
+    starts = [t["start"] for t in live["timelines"]] + [live.get("duration") or 1e5]
+    out: dict[str, list] = {}
+    for k, t in enumerate(live["timelines"]):
+        tl, song = t["timeline"], t.get("kind") == "song"
+        singers = programs.get(int(tl[12:19])) if song and tl[12:19].isdigit() else None
+        # a program made for another roster (105期OPENING's "Overture(104期)", cast the 104th's nine) is a reuse: like
+        # the MC programs, the whole list
+        roster_ = {m for m, _c in palette}
+        picked = [c for m, c in palette if m in singers] if singers and singers <= roster_ else []
+        colours = picked or [c for _m, c in palette]
+        end = r5(starts[k + 1] - t["start"])
+        if tl in out:  # a timeline reused (the MCs): its longest use
+            out[tl][0][1] = max(out[tl][0][1], end)
+            continue
+        out[tl] = [[0.0, end, {"colors": colours, "noise": SONG_NOISE if song else TALK_NOISE, "areaMode": False,
+                               "areas": [], "derived": "singers" if picked else "whole list"}]]
+    return out
 
 
 def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, masterdata: Path) -> None:
     live = json.loads((live_dir / "index.json").read_text())
     out_dir = live_dir / "audience"
     out_dir.mkdir(parents=True, exist_ok=True)
-    penlights, other_roster, members, why = live_penlights(index, live, masterdata)
+    penlights, other_roster, members, palette, why = live_penlights(index, live, masterdata)
     print(f"  penlights: {why}")
+    derived = derived_clips(live, palette, program_members(masterdata)) if palette else {}
     timelines, stand_ins = {}, {}
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
         src = stand_in(index, tl, stand_ins_stages)
@@ -524,6 +575,8 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, m
             if not any(data[k] for k in ("body", "animation")):
                 print(f"  {tl}: nothing left from {src}, left out like a missing timeline")
                 continue
+        if src == tl or data["penlight"]:
+            derived.pop(tl, None)  # the dump's own clips, or a same-roster stand-in's
         if not any(data[k] for k in ("body", "penlight", "animation")):
             timelines[tl] = None
             continue
@@ -539,6 +592,10 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, m
     if penlights is not None:
         out["penlights"] = penlights
         out["penlightsFrom"] = why
+    if derived:
+        out["derivedPenlight"] = derived
+        print(f"  derived penlight clips for {len(derived)} timelines the dump lacks: "
+              f"{sum(1 for v in derived.values() if v[0][2]['derived'] == 'singers')} by their singers")
     (live_dir / "audience.json").write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print(f"wrote {live_dir / 'audience.json'}: {sum(1 for v in timelines.values() if v)} timelines with audience tracks")
 
