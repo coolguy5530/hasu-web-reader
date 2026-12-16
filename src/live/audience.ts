@@ -195,13 +195,19 @@ float hash01(uint x) {
   h = ((h >> 16u) ^ h) * 0x9e3779b9u;
   return fract(float(h) * 2.32830644e-10);
 }
+// float -> half, round to nearest even, as Metal's half() (packHalf2x16's rounding is left to the driver): the 13
+// low mantissa bits go. Exact for x >= 6.1e-5 (half's normal range); below it the index is 0 either way
+float toHalf(float x) {
+  uint b = floatBitsToUint(x);
+  b += 0xfffu + ((b >> 13u) & 1u);
+  return uintBitsToFloat(b & ~0x1fffu);
+}
 void main() {
   int a = clamp(vArea, 0, ${MAX_AREAS - 1});
   bool next = hash01(vSeat) < _TransitionRate;
   int n = next ? uNextLength[a] : uLength[a];
   if (n <= 0) discard;
-  float r = unpackHalf2x16(packHalf2x16(vec2(hash01(vSeat + uSalt) * float(n), 0.0))).x;
-  int i = min(int(r), n - 1);
+  int i = min(int(toHalf(hash01(vSeat + uSalt) * float(n))), n - 1);
   vec4 c = uColors[(next ? uNextOffset[a] : uOffset[a]) + i];
   outColor = c * texture(_EmissionTexture, vUv) * _EmissionStrength;
 }`;
