@@ -102,8 +102,9 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   interpolated from the lines around it. On nine parts across the three videos (2026-12-15) 67–100% of the chunks
   agreed and most lines matched at 0.5–0.87.
 - `scripts/story_capture.mjs` takes the reader's frames: headless Chrome opens the line before, waits for its stage
-  (the Next button's `aria-busy`), clicks Next, waits for the new line's stage, then the line's pre-event waits (its
-  voice comes after them: a part's first line plays 11 s of fades and camera moves) plus `--delay`, hides the HTML over
+  (the Next button's `aria-busy`), clicks Next (line 1: "Click to start with sound" when the browser blocks autoplay, as headless Chrome did
+  on 2026-12-15: the stage stays paused behind it until a click), waits for the new line's stage (where the reader starts the line's voice and motions; it doesn't replay
+  the line's pre-events, the game's 11 s of opening fades and camera moves before a part's first line) plus `--delay`, hides the HTML over
   the canvas (controls, subtitles; not the fade layer) and captures the canvas. The video frame is the line's video
   time plus the same delay. The game's text box stays in the video's frames.
 - The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.

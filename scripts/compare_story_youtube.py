@@ -13,7 +13,7 @@ around each requested line, searched ±SEARCH s around that (the game's pacing d
 line prints its offset and correlation; below MIN_CORRELATION it's interpolated from the confident lines around it.
 
 For each line the reader (scripts/story_capture.mjs: headless Chrome, the line before then Next, the canvas only) is
-captured --delay s after the line's voice starts (its stage in, plus its pre-event waits), and the video frame at the
+captured --delay s after the line's voice starts (its stage in), and the video frame at the
 line's video time + the same delay. Written to
 <out>/grid.png (video left, reader right) with each pair as L<line>_video.png / L<line>_reader.png.
 
@@ -322,13 +322,11 @@ def main() -> None:
     video = download(entry["id"], "video.mp4")
     url = f"{a.site.rstrip('/')}/?story={a.slug}" + (f"&{a.params}" if a.params else "")
     cap = out / "reader"
-    # the reader starts a line's pre-events (fades, camera moves, waits) when its stage is in; its voice, where the
-    # audio places it (timestampSec), comes after their waits
-    turn = {t["lineNumber"]: t for t in scenario["turns"]}
-    pre = {n: sum(float(e.get("seconds") or 0) for e in turn[n].get("preEvents", []) if e["type"] == "wait") for n in lines}
-    delays = ",".join(f"{pre[n] + a.delay:.3f}" for n in lines)
+    # the reader doesn't replay a line's pre-events as a timeline: it applies the line's state and starts its voice
+    # (App, once the stage is in or the start button is clicked) and motions at once, so the delay runs from there,
+    # as the video's from the voice (105-ep4-part3 line 1: waiting its 11 s of pre-events too put the reader 11 s late)
     r = subprocess.run(["node", str(ROOT / "scripts" / "story_capture.mjs"), "--url", url, "--lines", ",".join(map(str, lines)),
-                        "--delays", delays, "--out", str(cap)], text=True)
+                        "--delay", str(a.delay), "--out", str(cap)], text=True)
     if r.returncode:
         sys.exit("capture failed")
     ch = round(CELL_W * 9 / 16)

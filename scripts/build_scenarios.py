@@ -652,6 +652,34 @@ def compile_script(
             "textureMap": pinfo.get("textureMap") or {},
         }
 
+    def resumed_openers(pre_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """A part's first line: the camera moves, camera rotations and background moves of its opening (preEvents)
+        still running when its message appears and not superseded by a later command on the same field, as copies
+        to open the line with. The game seeks into them (CameraMoveCommand / CameraRotateCommand /
+        BackgroundMoveCommand.ReStart, 5.1.0 RVAs 0x41300F4 / 0x41307E8 / 0x412D6D8: the tween rebuilt from where
+        the commands before left the camera or background, then DOTween.Goto(elapsed)): each copy carries
+        `elapsedSec` and its start value `from`, and the line's snapshot holds the sought value (its `_animFrom`,
+        add_line_start_event). 105-ep4-part3 line 1: a cut to x -0.65, then 6 s to 0.24 from 3 s before the text.
+        Other timed commands (fades, character moves, zooms) aren't seeked here: the line opens at their end."""
+        out = []
+        for i, ev in enumerate(pre_events):
+            field = anim_field_of(ev)
+            if ev["type"] not in ("camera_move", "camera_rotate", "bg_move") or not is_timed(ev):
+                continue
+            dur = float(ev["duration"])
+            elapsed = clock_sec - ev["timestampSec"]
+            if elapsed >= dur - 1e-6 or any(field in fields_set_by(later) for later in pre_events[i + 1:]):
+                continue
+            start, end = ev["_animFrom"], ev["position" if ev["type"] != "camera_rotate" else "rotation"]
+            p = elapsed / dur
+            eased = p if ev.get("easing") == 1 else 1 - (1 - p) * (1 - p)  # TweenEase: 1 Linear, else OutQuad
+            resumed = copy.deepcopy(ev)
+            resumed["elapsedSec"] = round(elapsed, 3)
+            resumed["from"] = copy.deepcopy(start)
+            resumed["_animFrom"] = [round(a + (b - a) * eased, 4) for a, b in zip(start, end)]
+            out.append(resumed)
+        return out
+
     def attach_event(ev: dict[str, Any]) -> None:
         nonlocal prev_anim
         ev["timestampSec"] = round(clock_sec, 3)
@@ -1008,8 +1036,9 @@ def compile_script(
         if cmd == "背景移動" and args:
             pos = parse_vec(args[0], state["background"]["position"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
+            ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
             state["background"]["position"] = pos
-            attach_event({"type": "bg_move", "position": pos, "duration": dur})
+            attach_event({"type": "bg_move", "position": pos, "duration": dur, "easing": ease})
             continue
 
         if cmd == "背景回転" and args:
@@ -1038,7 +1067,7 @@ def compile_script(
         if cmd == "カメラ移動" and args:
             pos = parse_vec(args[0], state["camera"]["position"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
-            ease = int(args[2]) if len(args) >= 3 and re.match(r"^\d+$", args[2]) else 0
+            ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
             state["camera"]["position"] = pos
             state["camera"]["duration"] = dur
             state["camera"]["easing"] = ease
@@ -1048,8 +1077,9 @@ def compile_script(
         if cmd == "カメラ回転" and args:
             rot = parse_vec(args[0], state["camera"]["rotation"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
+            ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
             state["camera"]["rotation"] = rot
-            attach_event({"type": "camera_rotate", "rotation": rot, "duration": dur})
+            attach_event({"type": "camera_rotate", "rotation": rot, "duration": dur, "easing": ease})
             continue
 
         # 5. Lighting & Post Effects
@@ -1084,10 +1114,12 @@ def compile_script(
 
         # [被写界深度変更 sec focusDistance focalLength aperture]: DepthOfFieldChangeCommand.TweenSet (0x4138234)
         # DOTween.To's each of the three over `sec` (no SetEase: DOTween's default, OutQuad); the volume stays on
-        if cmd == "被写界深度変更" and len(args) >= 4:
+        # the operands are the command's numbers (StoryMnemonic.GetRValue): 10301101 writes `秒数  2 2.60 49.50 1.00`
+        dof_nums = [float(x) for x in args if re.match(r"^-?(\d+(\.\d*)?|\.\d+)$", x)] if cmd == "被写界深度変更" else []
+        if cmd == "被写界深度変更" and len(dof_nums) >= 4:
             dof = state["lighting"]["dof"]
-            dof.update(focusDistance=float(args[1]), focalLength=float(args[2]), aperture=float(args[3]))
-            attach_event({"type": "light_dof", "duration": float(args[0])})
+            dof.update(focusDistance=dof_nums[1], focalLength=dof_nums[2], aperture=dof_nums[3])
+            attach_event({"type": "light_dof", "duration": dof_nums[0]})
             continue
 
         if cmd == "被写界深度終了":
@@ -1268,7 +1300,7 @@ def compile_script(
             # open this line (a motion among them starts on this line, not the one before).
             line_start_overrides.clear()
             opening_timed.clear()
-            opening = list(tail)
+            opening = [*resumed_openers(turn_obj["preEvents"]), *tail]
             tail.clear()
             moved_cmds = {ev["motionCmd"] for ev in opening if ev.get("motionCmd")}
             for c in [*state["characters"].values(), *(ev["characterState"] for ev in opening if "characterState" in ev)]:

@@ -77,6 +77,9 @@ const ALPHA_TO_MASK_AVAILABLE = 1;
 
 // Unity enums -> three.js
 const CULL = [THREE.DoubleSide, THREE.BackSide, THREE.FrontSide]; // CullMode Off, Front, Back
+/** Unity's CullMode value (a material's _Cull / _CullMode float) as a three.js side, `fallback` when unset */
+export const unityCullSide = (cull: number | undefined, fallback: THREE.Side): THREE.Side =>
+  (cull === undefined ? undefined : CULL[cull]) ?? fallback;
 const DEPTH_FUNC = [
   THREE.AlwaysDepth, // Disabled
   THREE.NeverDepth,
@@ -442,7 +445,7 @@ export async function createGameToonPasses(
       withSamplerStates(textures, programs.forward.samplers),
       defaults
     ),
-    side: CULL[num("_CullMode")] ?? THREE.FrontSide,
+    side: unityCullSide(num("_CullMode"), THREE.FrontSide),
     depthWrite: num("_ZWriteMode") !== 0,
     depthFunc: DEPTH_FUNC[num("_ZTestMode")] ?? THREE.LessEqualDepth,
     blending: THREE.NoBlending,
@@ -527,7 +530,7 @@ async function singlePassMaterial(
     vertexShader: program.vert,
     fragmentShader: program.frag,
     uniforms: uniformsFor(program.uniforms, unity, textures, defaults),
-    side: CULL[num("_CullMode")] ?? THREE.FrontSide,
+    side: unityCullSide(num("_CullMode"), THREE.FrontSide),
     depthWrite: num("_ZWriteMode") !== 0,
     depthFunc: DEPTH_FUNC[num("_ZTestMode")] ?? THREE.LessEqualDepth,
     blending: opaque ? THREE.NoBlending : THREE.CustomBlending,
