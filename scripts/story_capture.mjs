@@ -9,7 +9,7 @@
 // and transitions start on the line), waits for the new line's stage, then --delay s, hides the page's controls and
 // subtitles over the canvas and writes <out>/L<line>.png from the canvas. Line 1 is opened directly, started (its
 // start button) and taken --delay s after its stage is ready. --delays gives each line its own. One browser context
-// for all lines, so assets download once.
+// for all lines, so assets download once. A failed or nearly empty frame is captured once more.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -85,8 +85,10 @@ function hideOverlays() {
   for (const el of keep) if (el) el.style.visibility = "visible";
 }
 
-for (const [i, line] of lines.entries()) {
+/** One line's capture in a fresh page; the PNG's size in bytes (0 when it failed). */
+async function captureLine(i, line) {
   const page = await context.newPage();
+  let bytes = 0;
   let lineStartedMs = 0; // how long the line has been playing before the delay starts
   try {
     const sep = args.url.includes("?") ? "&" : "?";
@@ -121,13 +123,28 @@ for (const [i, line] of lines.entries()) {
     }
     await page.waitForTimeout(Math.max(0, delaysMs[i] - lineStartedMs));
     await page.evaluate(hideOverlays); // just before the capture: the new line mounts its own subtitles and pills
-    await page.locator("canvas").first().screenshot({ path: join(out, `L${line}.png`) });
-    console.log(`line ${line} ok`);
+    bytes = (await page.locator("canvas").first().screenshot({ path: join(out, `L${line}.png`) })).length;
   } catch (e) {
-    failed = true;
     console.error(`line ${line}: ${String(e).slice(0, 200)}`);
+  } finally {
+    await page.close().catch(() => {});
   }
-  await page.close();
+  return bytes;
+}
+
+// An almost empty frame (the stage still loading when the reader's first-load wait ran out: a cold load over a slow
+// network, seen 2026-12-16) compresses to a few kB at 1600×1000, a real one to hundreds: capture it once more, the
+// assets now cached; a capture that failed outright too. A black fade frame costs one retry.
+const EMPTY_BYTES = 0.025 * width * height; // 40 kB at 1600×1000
+for (const [i, line] of lines.entries()) {
+  let bytes = await captureLine(i, line);
+  if (bytes < EMPTY_BYTES) {
+    console.warn(`line ${line}: ${bytes ? `the frame looks empty (${bytes} bytes)` : "failed"}, capturing again`);
+    bytes = (await captureLine(i, line)) || bytes; // a failed retry keeps the first frame
+  }
+  if (bytes === 0) failed = true;
+  else if (bytes < EMPTY_BYTES) console.warn(`line ${line}: still near empty (${bytes} bytes): a black frame, or the stage not loaded`);
+  else console.log(`line ${line} ok`);
 }
 await browser.close();
 process.exit(failed ? 1 : 0);
