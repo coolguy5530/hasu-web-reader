@@ -210,10 +210,11 @@ live/
   icons/icon_charasymbol_<charId>.png           member symbols, cast editor (9012 Maika and 9013 Aoi: made from the
                                                 official site's member icons, for the cast editor)
   thumbnails/<uuid>.webp                        archive thumbnails
-  clips/<id>.mp4 + <id>.webp                    the front page's clips: about 6 s of the viewer at a hand-picked
-                                                moment, silent H.264 (960×540, or 540×960 for a With×MEETS room;
-                                                about 1 MB) and its first frame (render_home_clips.mjs;
-                                                docs/live-viewer.md, "Front page clips")
+  clips/<id>.mp4 + <id>.webp                    the front page's clips: 4–7 s of the viewer, silent H.264 (960×540,
+                                                or 540×960 for an upright With×MEETS) and its first frame: the
+                                                hand-picked moments and one per With×MEETS with a 3D member (140
+                                                clips, 25 MB, 2026-12-17; render_home_clips.mjs; docs/live-viewer.md,
+                                                "Front page clips")
   effect_forms.json
 ```
 
