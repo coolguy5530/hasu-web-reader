@@ -1850,6 +1850,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // their parent) and hides what it has inactive or disabled. The "(Clone)" repositioning is
       // for hamproductions' files.
       const fromRawData = isGameCostume(clone);
+      // every story prop is a raw-data export since 2026-12-15: anything else gets guessed, double-sided materials
+      if (!fromRawData) console.warn(`[StageCanvas] prop ${name}: not a raw-data export, drawn with guessed materials`);
       const roots = new Set<THREE.Object3D>(fromRawData ? clone.children : []);
       for (const root of roots) {
         root.position.set(0, 0, 0);

@@ -618,9 +618,9 @@ def compile_script(
         """Where a prop's model is in our store (set props and hand props alike), or None if it
         isn't: then it's left off the stage rather than shipping a reference that can only 404."""
         # every prop is our export from the raw data (scripts/export_costume.py): one self-contained GLB,
-        # ppadv/<id>/<id>.glb, with the Unity materials in extras.unity. The last 9 that used hamproductions'
+        # ppadv/<id>/<id>.glb, with the Unity materials in extras.unity. The last 10 that used hamproductions'
         # files (main GLB + extra GLBs + texture map, no material data: Kaho's room drew double-sided over her)
-        # were re-exported on 2026-12-16.
+        # were re-exported on 2026-12-15.
         glb_rel = f"3d/ppadv/{prop_id}/{prop_id}.glb"
         if not asset_in_store(glb_rel):
             MISSING_ASSETS.setdefault(glb_rel, script_id)

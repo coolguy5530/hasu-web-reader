@@ -175,7 +175,9 @@ def cache_scripts(script_ids: list[str]) -> None:
 
     # 2. Costumes & Props (GLB + extraGlbs + textures + textureMap)
     for model_id in sorted(costumes | props):
-        info = assets_by_id.get(model_id)
+        # every prop is our self-contained export (build_scenarios.py prop_model); hamproductions' index still
+        # names the old files of 10 of them (extra GLBs, textures, PpAdv004_Lumber.glb), unreferenced since 2026-12-15
+        info = assets_by_id.get(model_id) if model_id in costumes else None
         if not info:
             # exported from the raw data by scripts/export_costume.py, same layout as the index
             folder, category = ("costume", "costume") if model_id in costumes else ("ppadv", "ppadv")

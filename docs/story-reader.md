@@ -592,7 +592,7 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   public/assets/3d/ppadv`, which also generates Unity's built-in Quad for picture boards;
   `scripts/export_backgrounds.py`). The last 10 props from hamproductions' files
   (`ppadv002/004/014/026/027/028/061/101/141/201`: main GLB + extra GLBs + texture map, no Unity
-  material data) were re-exported on 2026-12-16, and the build no longer reads their index for props.
+  material data) were re-exported on 2026-12-15, and the build no longer reads their index for props.
   Without material data they were drawn double-sided with guessed textures: a wall of Kaho's room hid
   her (103 Episode 1 Part 4 line 97) and the club room's whiteboard was pink (103 Episode 1 Part 5).
   Their old extra GLBs and textures are still in the bucket, unreferenced. Not exportable as meshes:
