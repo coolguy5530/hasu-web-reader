@@ -214,6 +214,17 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
+- **The rest of the redesign** (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
+  tokens in `docs/ui.md`). Same features, the new look, one PR each: the archive list (`src/live/LiveBrowser.tsx`:
+  columns that follow the width instead of 2 everywhere, flat status labels, small-radius tabs and filters, `action`
+  instead of `GAME_GRADIENT`, an outline for "Now viewing"); the story picker, the reader's header and popovers and the
+  credits page (`StorySelector.tsx`, `App.tsx`, `CreditsPage.tsx`: an outline for the selected series instead of glow
+  and 70% dimming, grouped credit lists instead of tinted tiles, no blur where nothing moves behind); then the players'
+  overlays, tokens only (colours, radii, focus), their YouTube-style behaviour unchanged.
+- **More clips**: `scripts/home_clips/moments.json` is hand-picked (8 Fes×LIVE, 4 With×MEETS lines on 2026-12-16).
+  A With×MEETS line goes in only when the lip-sync data shows the credited speaker talking (docs/live-viewer.md,
+  "Front page clips"). The 61 MRS With×MEETS aren't in the bucket yet, so none of theirs.
+
 - **Gacha simulator** (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
   The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
   banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.

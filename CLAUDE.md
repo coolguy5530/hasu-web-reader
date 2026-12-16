@@ -123,6 +123,7 @@ choreo viewer, `live.html`), the way the game showed them.
   and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
+- `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).
 - `docs/followups.md`: work asked for or put off that isn't on `main` yet; check it before starting

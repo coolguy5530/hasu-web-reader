@@ -1,0 +1,262 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { assetUrl } from "../remoteAssets";
+import { MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
+import { fmtClock, jstDate } from "../live/format";
+
+/**
+ * The front page's clips: a few seconds of the choreo viewer at moments picked by hand, rendered silent ahead of time
+ * (scripts/render_home_clips.mjs) and described by public/data/home_clips.json (scripts/build_home_clips.py).
+ * docs/live-viewer.md, "Front page clips".
+ */
+export interface HomeClip {
+  id: string;
+  /** the viewer's live id (live.html?live=) */
+  live: string;
+  /** the moment's start and length, live seconds */
+  t: number;
+  dur: number;
+  /** a With×MEETS room, streamed portrait (9:16) */
+  portrait: boolean;
+  /** the archive's name and start */
+  name: string;
+  liveStart: string;
+  /** the live's length, for the setlist ribbon */
+  duration: number;
+  /** character ids on stage at the moment */
+  members: number[];
+  song: { ja: string; en: string } | null;
+  /** the live's songs, each to the next timeline's start */
+  setlist: { start: number; end: number; ja: string; en: string }[];
+  /** a With×MEETS line: the subtitle cues of the moment (machine-made, picked and checked by hand) */
+  quote?: { s: number; e: number; c: number | null; ja: string; en: string }[];
+}
+
+const BASE = import.meta.env.BASE_URL;
+export const clipVideo = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.mp4`);
+export const clipPoster = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.webp`);
+/** The viewer at the clip's moment. */
+export const clipLink = (c: HomeClip) => `${BASE}live.html?live=${encodeURIComponent(c.live)}&t=${Math.floor(c.t)}`;
+
+/**
+ * Whether clips start by themselves: not with reduced motion, nor on a connection that asks to save data or is too slow
+ * for a megabyte (`navigator.connection`, Chrome on Android; iPhones don't say). Otherwise the poster and a play button.
+ */
+function useAutoplay(): boolean {
+  const query = "(prefers-reduced-motion: reduce)";
+  const read = () => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    return !matchMedia(query).matches && !conn?.saveData && !/(^|-)2g$/.test(conn?.effectiveType ?? "");
+  };
+  const [ok, setOk] = useState(read);
+  useEffect(() => {
+    const mq = matchMedia(query);
+    const on = () => setOk(read());
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return ok;
+}
+
+/**
+ * A muted clip that plays while it's on screen (and the tab is visible), from its poster (its first frame, so a new clip
+ * doesn't flash). `onEnded` with `loop` off moves a montage on. Play is refused by iPhones in Low Power Mode: then the
+ * play button, as without autoplay.
+ */
+function ClipVideo({ clip, loop, onEnded, className, children }: { clip: HomeClip; loop: boolean; onEnded?: () => void; className: string; children?: ReactNode }) {
+  const auto = useAutoplay();
+  const box = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLVideoElement>(null);
+  const [want, setWant] = useState(auto);
+  const [playing, setPlaying] = useState(false);
+  const [onScreen, setOnScreen] = useState(false);
+  useEffect(() => setWant(auto), [auto]);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting), { threshold: 0.25 });
+    io.observe(box.current!);
+    return () => io.disconnect();
+  }, []);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    const sync = () => {
+      // only a refusal (NotAllowedError: Low Power Mode, no autoplay) means "ask"; an AbortError is a play cut short by
+      // the next clip or a pause, which says nothing about autoplay
+      if (want && onScreen && !document.hidden) v.play().catch((e: DOMException) => e.name === "NotAllowedError" && setWant(false));
+      else v.pause();
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [want, onScreen, clip.id]);
+  return (
+    <div ref={box} className={`relative overflow-hidden bg-black ${className}`}>
+      <video
+        // a new element per clip: its poster shows at once, and the old one's frames can't linger
+        key={clip.id}
+        ref={ref}
+        src={clipVideo(clip)}
+        poster={clipPoster(clip)}
+        muted
+        playsInline
+        loop={loop}
+        preload={want ? "auto" : "none"}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={onEnded}
+        className="absolute inset-0 h-full w-full object-cover"
+        aria-hidden
+      />
+      {children}
+      <button
+        type="button"
+        onClick={() => setWant((w) => !w)}
+        aria-label={playing ? "Pause the clip" : "Play the clip"}
+        className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+      >
+        {playing ? <Pause size={18} /> : <Play size={18} />}
+      </button>
+    </div>
+  );
+}
+
+/** Each member on stage as her colour, with the names for a screen reader. */
+export function MemberRow({ ids }: { ids: number[] }) {
+  const named = ids.filter((id) => MEMBER_COLORS[id]);
+  if (!named.length) return null;
+  return (
+    <span className="flex items-center gap-1" role="img" aria-label={`On stage: ${named.map((id) => MEMBER_NAMES_EN[id] ?? id).join(", ")}`}>
+      {named.map((id) => (
+        <span key={id} className="h-2.5 w-2.5 rounded-full" style={{ background: MEMBER_COLORS[id] }} />
+      ))}
+    </span>
+  );
+}
+
+/** The live's songs along its length, the one playing lit and the clip's moment marked. */
+function SetlistRibbon({ clip }: { clip: HomeClip }) {
+  if (!clip.setlist.length || !(clip.duration > 0)) return null;
+  const at = (t: number) => `${(Math.min(Math.max(t, 0), clip.duration) / clip.duration) * 100}%`;
+  return (
+    <div className="relative mt-3 h-1.5 w-full bg-line" aria-hidden>
+      {clip.setlist.map((s) => {
+        const current = clip.t >= s.start && clip.t < s.end;
+        return (
+          <span
+            key={`${s.start}`}
+            className={`absolute inset-y-0 ${current ? "bg-action" : "bg-muted/40"}`}
+            style={{ left: at(s.start), width: `calc(${at(s.end)} - ${at(s.start)})` }}
+          />
+        );
+      })}
+      <span className="absolute -bottom-1 -top-1 w-0.5 bg-fg" style={{ left: at(clip.t) }} />
+    </div>
+  );
+}
+
+/**
+ * The montage at the top of the page: one Fes×LIVE moment after another, each linking to the viewer at that second.
+ * `preview` (a live the list is pointing at) holds the stage on that live's clip, looping.
+ */
+export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; preview: string | null; fallback: ReactNode }) {
+  const [index, setIndex] = useState(0);
+  // the counter is announced for the user's own moves, not each time the montage moves on by itself
+  const [announce, setAnnounce] = useState(false);
+  const held = preview ? clips.find((c) => c.live === preview) : undefined;
+  const clip = held ?? clips[index % Math.max(1, clips.length)];
+  const step = (d: number, byUser = true) => {
+    setAnnounce(byUser);
+    setIndex((i) => (i + d + clips.length) % clips.length);
+  };
+  // the next poster, so the cut to it shows a frame at once
+  const next = clips[(index + 1) % Math.max(1, clips.length)];
+  useEffect(() => {
+    if (next) new Image().src = clipPoster(next);
+  }, [next?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!clip) return <>{fallback}</>;
+  const time = fmtClock(clip.t, clip.duration);
+  return (
+    <section
+      aria-roledescription="carousel"
+      aria-label="Moments from the Fes×LIVE concerts"
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") step(-1);
+        else if (e.key === "ArrowRight") step(1);
+        else return;
+        e.preventDefault();
+      }}
+    >
+      <ClipVideo clip={clip} loop={!!held || clips.length < 2} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg">
+        <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
+          <span className="sr-only">
+            Open {clip.name} at {time}
+          </span>
+        </a>
+      </ClipVideo>
+      <div className="px-5 pt-3 md:px-0">
+        <div className="flex items-start gap-3">
+          <a href={clipLink(clip)} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
+            {clip.song && (
+              <span className="block truncate font-jp text-base font-semibold text-fg">
+                {clip.song.ja}
+                {clip.song.en !== clip.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip.song.en}</span>}
+              </span>
+            )}
+            <span className="block truncate font-jp text-sm text-muted">{clip.name}</span>
+          </a>
+          {!held && clips.length > 1 && (
+            <div className="-mr-2 -mt-2 flex shrink-0 items-center text-muted">
+              <button type="button" onClick={() => step(-1)} aria-label="Previous moment" className="flex h-11 w-11 items-center justify-center rounded-md hover:text-fg">
+                <ChevronLeft size={20} />
+              </button>
+              <span className="w-10 text-center text-xs tabular-nums" aria-live={announce ? "polite" : "off"}>
+                {(index % clips.length) + 1} / {clips.length}
+              </span>
+              <button type="button" onClick={() => step(1)} aria-label="Next moment" className="flex h-11 w-11 items-center justify-center rounded-md hover:text-fg">
+                <ChevronRight size={20} />
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="mt-1.5 flex items-center gap-3 text-xs text-muted">
+          <span className="tabular-nums">{jstDate(clip.liveStart)}</span>
+          <MemberRow ids={clip.members} />
+        </div>
+        <SetlistRibbon clip={clip} />
+      </div>
+    </section>
+  );
+}
+
+/** A With×MEETS line: the room's clip, upright or landscape as it was streamed, with what was said. */
+export function QuoteClip({ clip }: { clip: HomeClip }) {
+  const cues = clip.quote ?? [];
+  const speaker = cues.find((c) => c.c)?.c ?? null;
+  return (
+    // an upright stream's clip beside the line; a landscape one above it
+    <figure className={clip.portrait ? "flex gap-4" : "flex flex-col gap-3"}>
+      <ClipVideo clip={clip} loop className={clip.portrait ? "aspect-[9/16] w-28 shrink-0 rounded-lg md:w-32" : "aspect-video w-full rounded-lg"}>
+        <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
+          <span className="sr-only">Open {clip.name} at {fmtClock(clip.t, clip.duration)}</span>
+        </a>
+      </ClipVideo>
+      <div className="flex min-w-0 flex-col">
+        <blockquote className="border-l-2 pl-3" style={{ borderColor: speaker ? MEMBER_COLORS[speaker] : undefined }}>
+          <p lang="ja" className="font-jp text-lg font-medium leading-snug text-fg">
+            {cues.map((c) => c.ja).join("")}
+          </p>
+          <p className="mt-1.5 text-sm leading-snug text-muted">{cues.map((c) => c.en.replace(/\n/g, " ")).join(" ")}</p>
+        </blockquote>
+        <figcaption className="mt-auto pt-3 text-xs leading-relaxed text-muted">
+          {speaker && <span className="font-medium text-fg">{MEMBER_NAMES_EN[speaker]}</span>}
+          {speaker && " · "}
+          <a href={clipLink(clip)} className="font-jp underline decoration-line underline-offset-2 hover:text-fg">
+            {clip.name}
+          </a>
+          , {jstDate(clip.liveStart)}
+          <span className="block">Subtitles by machine, line checked by hand</span>
+        </figcaption>
+      </div>
+    </figure>
+  );
+}
