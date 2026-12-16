@@ -84,8 +84,10 @@ export async function launchChrome({ width, height, chrome = "/Applications/Goog
 /**
  * Opens `url` at live time `t` (`&t=`, so the viewer's own loop sits there: lights and eased cameras as a seek
  * leaves them) and waits for what the viewer's own "busy" waits for (motion, the costumes worn at t, the venue and
- * its lighting), then the lip and helper-bone chunks and the stream's camera data (camera.json, the song's camera
- * file). Those last are waited on `extraWaitMs` longer, then given up with a warning.
+ * its lighting, the screens), then for the late pieces: the venue switched on when the link asks for `stage=1`, the
+ * lip and helper-bone chunks (`timedReady`, which the Export dialog waits on too) and the stream's camera data
+ * (camera.json, the song's camera file). Those are waited on `extraWaitMs` longer, then given up with a warning.
+ * -> the late pieces that didn't come.
  */
 export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 30000 } = {}) {
   const u = new URL(url);
@@ -98,23 +100,25 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
       const s = window.__liveStage;
       // the new document's stage, not the last time's (navigation replaces it)
       if (!s || new URLSearchParams(location.search).get("t") !== ${JSON.stringify(String(t))}) return null;
-      const i = Math.floor(${t} / s.index.chunkSeconds);
       let seg = null;
       for (const x of s.index.timelines) if (x.start <= ${t}) seg = x;
       const songCam = seg && (s.index.timelineCameras || []).includes(seg.timeline);
       return {
-        // stage=1 turns the venue on from an effect after the stage exists: until then stageReady reads true
+        core: s.store.isReady(${t}) && !s.pendingStageModels(${t}).length && s.stageReady && !s.stageLoading
+          && s.rigsLoading() === 0 && s.screensReady(${t}),
+        // stage=1 turns the venue on from an effect after the stage exists (until then stageReady reads true); an
+        // audio-only live never turns it on
         venue: !s.index.stage || !${JSON.stringify(u.searchParams.get("stage") === "1")} || s.showStage,
-        core: s.store.isReady(${t}) && !s.pendingStageModels(${t}).length && s.stageReady && s.rigsLoading() === 0,
-        lips: !!s.lips.chunks.get(i), subs: !s.subBones || !!s.subs.chunks.get(i),
+        lips: s.timedReady(${t}),
         camera: !s.onAir || ((!s.index.camera || !!s.cameraTrack) && (!songCam || !!(s.timelineCams && s.timelineCams.ready.get(seg.timeline)))),
       };
     })()`, 10000).catch(() => null);
-    if (state?.venue && state.core && state.lips && state.subs && state.camera) return;
+    const late = state ? ["venue", "lips", "camera"].filter((k) => !state[k]) : [];
+    if (state?.core && !late.length) return [];
     const waited = Date.now() - started;
-    if (state?.venue && state.core && waited > extraWaitMs) {
-      console.warn(`t=${t}: going on without ${["lips", "subs", "camera"].filter((k) => !state[k]).join(", ")} (not loaded in time)`);
-      return;
+    if (state?.core && waited > extraWaitMs) {
+      console.warn(`t=${t}: going on without ${late.join(", ")} (not loaded in time)`);
+      return late;
     }
     if (waited > 300000) throw new Error(`t=${t}: timed out loading (${JSON.stringify(state)})`);
   }

@@ -17,10 +17,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import gzip
 import json
 import subprocess
 from pathlib import Path
+
+from build_live_index import read_json_bytes
 
 ROOT = Path(__file__).resolve().parent.parent
 MOMENTS = ROOT / "scripts" / "home_clips" / "moments.json"
@@ -35,9 +36,7 @@ def read_live_file(live: str, name: str, local: bool):
         raw = (LOCAL_LIVE / live / name).read_bytes()
     else:
         raw = subprocess.run(["gcloud", "storage", "cat", f"{BUCKET}/live/{live}/{name}"], capture_output=True, check=True).stdout
-    if raw[:2] == b"\x1f\x8b":  # the bucket stores JSON gzip-encoded; `gcloud storage cat` keeps it
-        raw = gzip.decompress(raw)
-    return json.loads(raw)
+    return read_json_bytes(raw)
 
 
 def visible_at(member: dict, t: float) -> bool:
@@ -57,25 +56,25 @@ def main() -> None:
 
     moments = json.loads(MOMENTS.read_text())["moments"]
     archives = {l["viewer"]["id"]: l for l in json.loads(LIVE_INDEX.read_text())["lives"] if l.get("viewer")}
-    cache: dict[str, dict] = {}
+    indexes: dict[str, dict] = {}
     clips = []
     for m in moments:
         live = m["live"]
         if live not in archives:
             raise SystemExit(f"{m['id']}: {live} isn't in live_index.json's viewer lives")
-        ix = cache.get(live) or cache.setdefault(live, read_live_file(live, "index.json", args.local))
+        if live not in indexes:
+            indexes[live] = read_live_file(live, "index.json", args.local)
+        ix = indexes[live]
         timelines = ix.get("timelines") or []
-        songs = [
-            {"start": round(x["start"], 2), "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"]}
-            for x in timelines
-            if x.get("kind") == "song" and x.get("titleJa")
-        ]
+        # the song playing: the timeline the moment falls in, when that's a song (a talk between songs isn't one)
         current = None
         for i, x in enumerate(timelines):
             end = timelines[i + 1]["start"] if i + 1 < len(timelines) else ix["duration"]
             if x["start"] <= m["t"] < end:
                 current = x
-        song = {"ja": current["titleJa"], "en": current.get("titleEn") or current["titleJa"]} if current and current.get("titleJa") else None
+        is_song = lambda x: x.get("kind") == "song" and x.get("titleJa")  # noqa: E731
+        songs = [{"start": round(x["start"], 2), "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"]} for x in timelines if is_song(x)]
+        song = {"ja": current["titleJa"], "en": current.get("titleEn") or current["titleJa"]} if current and is_song(current) else None
         clip = {
             "id": m["id"],
             "live": live,
@@ -93,7 +92,7 @@ def main() -> None:
         if "quote" in m:
             subs = read_live_file(live, "subs.json", args.local)["cues"]
             a, b = m["quote"]
-            cues = [{"c": c.get("c"), "ja": c["ja"], "en": c["en"]} for c in subs if a <= c["s"] <= b]
+            cues = [{"s": c["s"], "e": c["e"], "c": c.get("c"), "ja": c["ja"], "en": c["en"]} for c in subs if a <= c["s"] <= b]
             if not cues:
                 raise SystemExit(f"{m['id']}: no subtitle starts within {m['quote']}")
             clip["quote"] = cues

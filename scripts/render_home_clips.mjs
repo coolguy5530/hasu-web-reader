@@ -27,6 +27,8 @@ if (!args.site) {
   console.error("usage: render_home_clips.mjs --site <url of the site, with __liveExport> [--only id,id] [--out dir]");
   process.exit(1);
 }
+// a base URL: "…/hasu-web-reader" would resolve live.html against its parent
+const site = args.site.endsWith("/") ? args.site : `${args.site}/`;
 const out = args.out ?? join(process.env.HOME, "github/hasu-web-reader/public/assets/live/clips");
 const crf = String(args.crf ?? 32);
 const only = args.only ? new Set(args.only.split(",")) : null;
@@ -47,14 +49,19 @@ let browser = null;
 
 async function main() {
   const work = mkdtempSync(join(tmpdir(), "home-clips-"));
+  // on any exit, Ctrl-C too (launchChrome's handler exits without unwinding)
+  process.on("exit", () => rmSync(work, { recursive: true, force: true }));
   try {
     browser = await launchChrome({ width: 1280, height: 720 });
     for (const m of moments) {
-      const url = new URL("live.html", args.site);
+      const url = new URL("live.html", site);
       url.searchParams.set("live", m.live);
       url.searchParams.set("stage", "1"); // the venue: off by default in a fresh profile (a download of its own)
       if (m.view) url.searchParams.set("view", m.view);
       await openLiveAt(browser, url.toString(), m.t);
+      // a venue that failed to load (a GLB served without its gzip encoding, a 404) draws the members on black: no clip
+      if (await browser.evaluate("!!window.__liveStage.index.stage && !window.__liveStage.venue"))
+        throw new Error(`${m.id}: the venue didn't load (the page's warnings above say why)`);
       await sleep(settleMs); // the loading cover's fade, eased cameras, late textures
       const shape = (await browser.evaluate("!!window.__liveStage.index.portrait")) ? "portrait" : "landscape";
       const [w, h] = SIZES[shape].render;
@@ -78,7 +85,6 @@ async function main() {
   } finally {
     browser?.cleanup();
     browser = null;
-    rmSync(work, { recursive: true, force: true });
   }
 }
 

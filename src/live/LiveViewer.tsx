@@ -1471,7 +1471,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const stage = stageRef.current;
     if (!stage) return false;
     stage.needsUpdate(t);
-    return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage) && stage.screensReady(t);
+    return (
+      !!storeRef.current?.isReady(t) &&
+      stage.pendingStageModels(t).length === 0 &&
+      !stage.stageLoading &&
+      !modelsLoading(stage) &&
+      stage.screensReady(t) &&
+      stage.timedReady(t) // a clip running into the next chunk would draw mouths at rest until it lands
+    );
   }, []);
 
   // the Export dialog's render without the dialog, for scripts/render_home_clips.mjs (headless): a silent H.264 MP4
@@ -1481,6 +1488,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     w.__liveExport = async (o) => {
       const stage = stageRef.current;
       if (!stage) throw new Error("no stage yet");
+      const restoreT = clockRef.current?.time ?? o.start;
       clockRef.current?.pause();
       clipRenderRef.current = true;
       try {
@@ -1490,14 +1498,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         return btoa(bin);
       } finally {
+        // as the dialog's onEndExport: back to where the clock was, so cloth and eased cameras don't jump from the clip's end
         clipRenderRef.current = false;
+        seek(restoreT);
         stageRef.current?.invalidate();
       }
     };
     return () => {
       delete w.__liveExport;
     };
-  }, [exportReady]);
+  }, [exportReady, seek]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
