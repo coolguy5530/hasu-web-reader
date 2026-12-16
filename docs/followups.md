@@ -67,6 +67,18 @@ Other sessions have these. Check before starting something that overlaps.
   fits as well or better: the archive only says these four pools are about a third as strong at the stage front, not why.
   `ProcessFrame`'s two `Array.Clear`s are `List.Clear` on its cue/play lists; `InitializeFixtureCueObjects` runs once per
   segment (static `firstFrameHappened`).
+  **The half-resolution pass is cleared too** (2026-12-16). `IgnoreAvatarDecal` (APK resources.assets path id 100592,
+  decoded field by field): event 450, filter Opaque queue + layer 0 + LightMode `BeamDecal` (every stage-39 pool renderer is
+  on layer 0 with queue 2451), scale 0.5, copy depth `Hidden/Inspix/CustomCopyDepth` (one `_CameraDepthTexture` sample →
+  `gl_FragDepth`), `shouldUseRefTex`, blend-back `Unlit/One_One_Stencil` (Blend One One, `_LowResolutionTex − _RefTex`,
+  stencil Equal 0); `OverrideRenderTarget` gives the half-size colour the camera's own (HDR) format, clears colour and
+  depth, blits the camera colour into it and into the reference. Emulated in `DecalOracleProbe` (the game's decal program
+  into a half-size copy of the frame, blend-back and bilinear upsample on the read-back): the front bands (rows 580–660)
+  get exactly the full-resolution light (ratio 1.000), the nearer floor 3–14% more. Gobo culling (`FixtureRenderSettings`)
+  doesn't apply: all 235 setters in 3d_stage_39 have `renderSettings` null (`IsGoboCulled` → false). So the game's whole pool
+  path, fed the timeline data the viewer plays, gives the viewer's front: what makes the broadcast's front about a third as
+  bright isn't in the timeline data or the pool rendering. Not checked: live-stream inputs in the ALST recording that could
+  override cues, and the flowerbed's look in the broadcast client (foliage density, LOD).
   Segment start (checked 2026-12-16): `InitializeFixtureCueObjects` (first frame only) → `FixtureCue.Prepare` for every cue →
   for each fixture in the cue's value entities (also `ClearLayersInitializedFlags`) and effect entities:
   `ResetProgrammerValues` (`InitAllProgrammerValues` + `UpdateDefaultValues(0x3FFFFFFF)` + `UpdateDefaultOnlyValues`) and
