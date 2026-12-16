@@ -33,6 +33,7 @@ import {
   PreloadProgress,
   prewarmEpisodeCast,
   StageCanvas,
+  openingSeconds,
   StageLoadProgress,
   startTieredEpisodePreloader,
   type StoryStageDiagnostics,
@@ -575,8 +576,8 @@ export default function App() {
   const playOpening =
     settings.enable3DStage &&
     openingRequestRef.current &&
-    currentTurn?.index === 0 &&
-    currentTurn.preEvents.some((e) => e.type === "wait" && Number(e.seconds) > 0);
+    currentTurn !== null &&
+    openingSeconds(currentTurn) > 0;
   const playOpeningRef = useRef(playOpening);
   playOpeningRef.current = playOpening;
 
@@ -732,7 +733,10 @@ export default function App() {
     (playing: boolean, skipped: boolean) => {
       setOpeningPlaying(playing);
       if (playing) setFirstTurnReady(true);
-      else if (skipped && currentTurn?.index === 0) syncTurnAudio(currentTurn, "seek");
+      else if (skipped && currentTurn?.index === 0) {
+        AudioMixer.stopOneShotSes(); // the opening's one-shot SEs don't play on under line 1
+        syncTurnAudio(currentTurn, "seek");
+      }
     },
     [currentTurn, syncTurnAudio]
   );
@@ -2016,7 +2020,7 @@ export default function App() {
                     id="stageNext"
                     type="button"
                     aria-label="Next line"
-                    disabled={(!stageReady && !openingPlaying) || currentTurnIndex >= scenario.turns.length - 1}
+                    disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
                     aria-busy={!stageReady && !openingPlaying}
                     data-opening={openingPlaying || undefined}
                     onClick={(e) => {
@@ -2262,7 +2266,7 @@ export default function App() {
                   type="button"
                   aria-label="Next line"
                   onClick={handleNext}
-                  disabled={(!stageReady && !openingPlaying) || currentTurnIndex >= scenario.turns.length - 1}
+                  disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? "Skip the opening" : stageReady ? undefined : "Loading this line's stage…"}

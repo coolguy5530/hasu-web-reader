@@ -292,6 +292,28 @@ const sharedGltfLoader = new GLTFLoader();
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
  */
+/** A timeline's events grouped by the moment they run at (the sum of the waits before them, seconds). */
+function groupMoments(events: IntraEvent[]): { atSec: number; events: IntraEvent[] }[] {
+  const moments: { atSec: number; events: IntraEvent[] }[] = [];
+  let at = 0;
+  for (const ev of events) {
+    if (ev.type === "wait") {
+      at += Number(ev.seconds || 0);
+      continue;
+    }
+    const last = moments[moments.length - 1];
+    if (last && last.atSec === at) last.events.push(ev);
+    else moments.push({ atSec: at, events: [ev] });
+  }
+  return moments;
+}
+
+/** How long a part's opening runs (turn 0's preEvents: the sum of their waits); 0 for any other turn. */
+export function openingSeconds(turn: DialogueTurn): number {
+  if (turn.index !== 0) return 0;
+  return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
+}
+
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl);
   loader.setKTX2Loader(costumeKtx2Loader());
@@ -1988,8 +2010,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // A part started from its beginning plays its opening before line 1 (build_scenarios.py keeps it as turn 0's
     // preEvents; 11 s of fades and shots in 105-ep4-part3, up to 48 s): the line's snapshot loads under a black cover,
     // then the stage goes back to where the part starts (black, empty) and the opening plays as a timeline.
-    const opening = playOpeningRef.current && turn.index === 0 ? turn.preEvents : [];
-    const openingSec = opening.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
+    const openingSec = playOpeningRef.current ? openingSeconds(turn) : 0;
+    const opening = openingSec > 0 ? turn.preEvents : [];
     const playsOpening = enable3D && openingSec > 0;
 
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
@@ -2057,7 +2079,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // what the opening shows that line 1 doesn't (backgrounds and props it shows on the way), loaded with the line
       for (const ev of opening) {
         if (ev.type === "bg_show" && ev.background?.url) {
-          addLoad(assetBasename(ev.background.url, "background"), prewarmTextureAsync(ev.background.url, true));
+          addLoad(
+            assetBasename(ev.background.url, "background"),
+            prewarmTextureAsync(ev.background.url, true).then((tex) => rendererRef.current?.initTexture(tex))
+          );
+        } else if (ev.type === "char_spawn" && ev.characterState?.glbUrl) {
+          const c = ev.characterState as CharacterState;
+          if (snap.characters[c.name]?.costumeId !== c.costumeId) {
+            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadCostumeGltfCached(gltfLoaderRef.current, c.glbUrl).catch(() => null));
+          }
         } else if (ev.type === "prop_show") {
           for (const p of Object.values((ev.props ?? {}) as Record<string, PropState>)) {
             for (const url of [p.glbUrl, ...(p.extraGlbUrls ?? [])]) {
@@ -2098,12 +2128,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // 4. Play the line's timeline once the stage gate settles (or times out: 15s on first load,
     // 5s on subsequent turns, matching Cleista's FIRST_PAINT_WARM_TIMEOUT_MS / WARM_GATE_TIMEOUT_MS).
     const pendingSpawns = new Map<string, Promise<void>>();
-    const applyEvent = (ev: IntraEvent) => {
+    const applyEvent = (ev: IntraEvent, alive: () => boolean = () => true) => {
       const spawning =
         ev.character && ev.type !== "char_spawn" ? pendingSpawns.get(ev.character) : undefined;
       if (spawning) {
         void spawning.then(() => {
-          if (!cancelled) applyEventNow(ev);
+          if (!cancelled && alive()) applyEventNow(ev);
         });
         return;
       }
@@ -2274,17 +2304,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     };
 
-    const moments: { atSec: number; events: IntraEvent[] }[] = [];
-    let delaySec = 0;
-    for (const ev of turn.intraEvents) {
-      if (ev.type === "wait") {
-        delaySec += Number(ev.seconds || 0);
-        continue;
-      }
-      const last = moments[moments.length - 1];
-      if (last && last.atSec === delaySec) last.events.push(ev);
-      else moments.push({ atSec: delaySec, events: [ev] });
-    }
+    const moments = groupMoments(turn.intraEvents);
 
     // The line's beat: its voice and text (App, on onStageReady) and its timed events
     const startLine = () => {
@@ -2299,7 +2319,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // Arm the line's timed intraEvents now that the beat is starting
       for (const { atSec, events } of moments) {
-        scheduleIntraTimer(() => events.forEach(applyEvent), Math.max(0, atSec * 1000));
+        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev)), Math.max(0, atSec * 1000));
       }
     };
 
@@ -2335,19 +2355,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       renderOnceRef.current?.();
       if (openingSkipRef) openingSkipRef.current = () => endOpening(true);
       onOpeningChangeRef.current?.(true, false);
-      let at = 0;
-      const openingMoments: { atSec: number; events: IntraEvent[] }[] = [];
-      for (const ev of opening) {
-        if (ev.type === "wait") {
-          at += Number(ev.seconds || 0);
-          continue;
-        }
-        const last = openingMoments[openingMoments.length - 1];
-        if (last && last.atSec === at) last.events.push(ev);
-        else openingMoments.push({ atSec: at, events: [ev] });
-      }
-      for (const { atSec, events } of openingMoments) {
-        scheduleIntraTimer(() => events.forEach(applyEvent), atSec * 1000);
+      // (an event waiting on a character still loading is dropped if the opening has ended by then)
+      const alive = () => !openingDone;
+      for (const { atSec, events } of groupMoments(opening)) {
+        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev, alive)), atSec * 1000);
       }
       scheduleIntraTimer(() => endOpening(false), openingSec * 1000);
     };
@@ -2360,8 +2371,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) startOpening();
       else {
-        // an opening over a stage still loading would show nothing: line 1 opens at its message instead
-        if (playsOpening) applyFade(snap.fade, 0);
+        // an opening over a stage still loading would show nothing: line 1 opens at its message instead (App puts
+        // back the line's sound, which it held for the opening)
+        if (playsOpening) {
+          applyFade(snap.fade, 0);
+          onOpeningChangeRef.current?.(false, true);
+        }
         startLine();
       }
     };
@@ -2375,11 +2390,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
-      // a turn change or 3D toggle mid-opening: App learns it ended (it re-syncs the turn's audio itself)
+      // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
       if (openingStarted && !openingDone) {
         openingDone = true;
         if (openingSkipRef) openingSkipRef.current = null;
-        onOpeningChangeRef.current?.(false, true);
+        onOpeningChangeRef.current?.(false, false);
       }
       window.clearTimeout(gateSafetyTimer);
       for (const task of intraTimersRef.current) {

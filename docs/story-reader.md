@@ -234,9 +234,10 @@ own commands bring the sound in. If the stage gate times out (15 s on a first lo
 stage still loading it showed nothing. Checked against the recordings (`compare_story_youtube.py`'s videos): 104
 Episode 2 Part 5 (black, the platform fades in, Kaho runs on), 105 Episode 4 Part 3 (the sky pan, the fade, the lesson
 room), 103 Episode 1 Part 1 (the pan up the station gate) play in step with the game.
-A command line runs whatever follows its `]` (26 lines in the scripts have stray text there, e.g. 10400205's
-`[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows; the build dropped them until 2026-12-15, among them
-a 5 s wait and a message, so 105 Episode 5 Part 5 gained line 96 and its later lines moved down by one).
+A command line runs whatever follows its `]` and with an empty argument: 27 lines in the scripts have stray text after
+it (10400205's `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows; 10500208's `... 2 0] 0#…`, Hime's
+handshake) and 30 are `[セピア開始 ]` / `[セピア終了 ]`. The build dropped them until 2026-12-15, among them a 5 s wait
+and a message, so 105 Episode 5 Part 5 gained line 96 and its later lines moved down by one (34 parts rebuilt).
 Commands `scripts/build_scenarios.py` handles:
 
 - **Characters**: `キャラ表示` (name, costume, expression controller, pos, rot), `キャラ非表示`,

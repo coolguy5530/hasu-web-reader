@@ -729,12 +729,14 @@ def compile_script(
                     state["background"]["comment"] = loc
             continue
 
-        # the game runs a command whatever follows its `]` (26 lines have stray text there, e.g. 10400205's
-        # `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows); not novel text's nested `[Space]`
-        m = re.match(r"^\[([^\s\]]+)(?:\s+(.+?))?\](?:\s*#(.*)|[^\[\]#]*)$", line)
+        # the game runs a command whatever follows its `]` (27 lines have stray text there, e.g. 10400205's
+        # `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows, and 10500208's `... 2 0] 0#コメント`),
+        # and with an empty argument (`[セピア開始 ]`, 30 lines); not novel text's nested `[Space]`
+        m = re.match(r"^\[([^\s\]]+)(?:\s+(.*?))?\s*\](?:\s*#(.*)|[^\[\]#]*(?:#(.*))?)$", line)
         if not m:
             continue
-        cmd, arg_str, comment = m.groups()
+        cmd, arg_str, comment, late_comment = m.groups()
+        comment = comment if comment is not None else late_comment
         arg_str = (arg_str or "").strip()
         comment = (comment or "").strip() or None
         args = arg_str.split() if arg_str else []
