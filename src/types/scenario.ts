@@ -248,6 +248,15 @@ export interface StageSnapshot {
   props: Record<string, PropState>;
   /** the still picture on screen ([一枚絵口パク開始]), src/engine/storyStill.ts; absent or null when none */
   still?: StillState | null;
+  /** the movie on screen ([動画表示]), src/engine/storyMovie.ts; absent or null when none */
+  video?: MovieState | null;
+}
+
+/** A movie the story plays full screen over the stage ([動画表示 <name>], scripts/export_story_movies.py) */
+export interface MovieState {
+  name: string;
+  url: string;
+  durationSec: number;
 }
 
 export interface IntraEvent {

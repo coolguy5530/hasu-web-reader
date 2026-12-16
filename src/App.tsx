@@ -571,6 +571,8 @@ export default function App() {
   // before line 1, as the game does; a jump to a line, Prev and the slider open lines at their message (SkipLine).
   // While it plays the stage counts as loaded (the cover lifts, Next skips it) but line 1 hasn't started.
   const [openingPlaying, setOpeningPlaying] = useState(false);
+  // A movie ([動画表示]) is up: it covers the message window, as the game's StoryTransitionWindow does
+  const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   const playOpening =
@@ -1769,6 +1771,7 @@ export default function App() {
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
                 openingSkipRef={openingSkipRef}
+                onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
               />
               </div>
@@ -2233,7 +2236,7 @@ export default function App() {
                     onClick={handleStageOrKeyAdvance}
                     style={{
                       visibility:
-                        !firstTurnReady || openingPlaying || (!stageReady && lastTurnNavKindRef.current === "seek")
+                        !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
                           ? "hidden"
                           : "visible",
                       ["--sub-scale" as string]: subScale,

@@ -257,6 +257,7 @@ Commands `scripts/build_scenarios.py` handles:
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
   `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below)
 - **Timing**: `待機 秒数指定 <sec>`
+- **Movies**: `動画表示 <name>`, `動画非表示` (see "Movies" below)
 - **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示 <speaker> <text> [viewSec]`,
   `ノベルテキスト追加`. An unvoiced message (`MessageOnlyCommand`) holds the timeline for its `viewSec` (ViewTime =
   `GetRValue(0)`, 5.1.0 RVA 0x413BCEC; `IsWaitPlayEnd` true, RVA 0x413BCD4), unlike a voiced one: the build waits that
@@ -489,6 +490,54 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   in order keeps a move or zoom that's still on its way (a line's snapshot holds its end value; 10301204 pans 30 s
   across lines). `export_stills.py` checks what the reader assumes: each Sprite is its whole texture (`10-2`'s rect
   is 2047.9999 wide) and every Image is Simple without preserveAspect.
+
+## Movies (`動画表示 / 動画非表示`, `Tecotec.VideoShowCommand / VideoHideCommand`)
+
+One use in the 398 parts (2026-12-16): 103 Episode 1 Part 5 (10300105) plays the game's opening movie
+(`story_movie_001`, 2 min 18 s) after its last line, between two blackouts. Until then the build dropped both commands
+and the part ended on the black. From the 5.1.0 code (RVAs) and data:
+
+- **What it plays.** `GetAssetName` (0x41478E4) is the command's string + `.usm`: a CRI Sofdec movie, a raw file in
+  `llll-assets-raw.7z` (`resource_type` 128, stored plain; `docs/game-data.md`). `story_movie_001.usm` (49 MB) is
+  H.264 High 1920 x 1088 shown at its `disp_height` 1080, 4,128 frames at 29.97 fps, with CRI ADX stereo 48 kHz sound,
+  unencrypted. `scripts/export_story_movies.py` finds it by its catalog name, splits the USM's @SFV / @SFA chunks into
+  elementary streams and encodes `story/movies/<name>.mp4` (H.264 720p CRF 27 capped at 2 Mb/s, AAC 128 kb/s,
+  faststart: 26 MB) and its length to `data_cache/story_movies.json`.
+- **Where it's shown.** `StoryTransitionWindow.ShowVideo` (0x416AFAC) plays it on an instance of the window's
+  `Video Player` (a `CriManaMovieControllerForUI` RawImage stretched over the window's 1920 x 1080 rect), which sits
+  after `StoryCameraImage` (the 3D view) and before `TransitionLayer/TransitionImage` (the fades) in the window's
+  hierarchy (APK `data.unity3d`). So it covers the stage, and fades draw over it.
+- **ShowVideo:** stores the line, `StorySoundManager.StopAll(soundFadeTime)` (every story sound: BGM, SEs, voice;
+  the fade is the command's first number, `GetRValue(0)`, 0 here), seeks to the start time (0 unless seeking into it),
+  `Play`, `SetEnabled(true)`, `PauseVideo(StorySystem paused)`, and `TransitionAnimationManager.SetActiveImage(false)`
+  (0x417A0D0: disables `transitionImage`), so the movie shows through the blackout before it. No `Loop` call;
+  `OnVideoLoopReached` (0x416B1F0) only clears `IsVideoPlaying`, so it plays once and its last frame (white) stays up.
+- **The timeline waits for it**: `IsWaitPlayEnd` true (0x4147990), `DoGetPlayTime` (0x41479A8) = the movie's
+  `TotalSec`, and `DoExecute` (0x4147B3C) returns Blank (keep running) while `IsVideoPlaying`. `CanPlayInTheMiddle` is
+  true (a seek lands inside it at the right time, `SetVideoTime`). The next `ブラックアウト_イン 1.0` turns the
+  transition image back on and fades to black over the last frame; `動画非表示` (`HideVideo`, 0x416AB98: `Stop`,
+  `SetEnabled(false)`; `CanPlayInTheMiddle` false) then hides it, and `ブラックアウト_アウト 0` shows the stage again.
+- **Sound bus**: `CriManaMovieHelper`'s default `MOV_Design_Common_A`. The sound settings make one slider per
+  `BusType` (`SoundSettingView.Initialize`, 0x40BE640, over `Enum.GetValues`) and `SoundManager.SetBusVolume`
+  (0x418E8F4) sets the CRI bus named by the enum (`CriAtomExAsr.SetBusVolume(type.ToString())`), whose movie bus is
+  `MOV_Design_Common_B`, so nothing sets `_A`: it plays at the master level, and the reader uses its master volume.
+- **In the build:** `video_show` (with `video`: name, url, durationSec; the fade off; the audio cleared) then a wait
+  of the movie's length, `video_hide` after. The line's `durationSec` includes it (auto mode waits it out; it's the
+  part's last line, so auto stops there anyway). A message can't appear while it plays (the wait), so no line
+  starts inside it: `?line=178` opens the last line, and the movie starts 8 s in as in the game. A line whose
+  snapshot holds a movie (none in the data) shows its last frame.
+- **In the reader** (`src/engine/storyMovie.ts`): an HTML `<video>` between the canvas and the fade overlay
+  (`object-contain` over the 16:9 picture), downloaded from the line's start (not in the part's preload: it's 26 MB
+  for one line). While it buffers the line's timers hold, so the commands after it keep to the picture; a movie
+  that fails to load, or gets no data for 20 s, lets them go on. iOS plays media with sound only once the element
+  has played inside a gesture, and the movie starts from a timer, so the element is played and stopped on the
+  reader's first tap. It pauses with the stage and hides the subtitles (the game's message window
+  is under it: the recording shows no text over the movie). Where sound still isn't allowed, the picture plays
+  muted rather than not at all. Jumping to another line drops it.
+- **Checked** in headless Chrome (1280 x 800 and a 390 x 844 phone, the Project SEKAI cast, Prev during the movie) and
+  against the YouTube recording (`Gg1dDzcMSkU`): its audio matches the movie at 4046.34 s (correlation 0.91), 7.7 s
+  after line 178 starts there (the reader: 8.0 s, the script's 1.5 + 1.5 + 1 + 4 s of waits). The recording cuts to
+  an end card when the movie ends, so the fade after it isn't in there.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 

@@ -397,6 +397,11 @@ STILL_LAYOUTS_PATH = DATA_CACHE_DIR / "still_layouts.json"
 STILL_LAYOUTS: dict[str, dict[str, Any]] = (
     json.loads(STILL_LAYOUTS_PATH.read_text(encoding="utf-8")) if STILL_LAYOUTS_PATH.exists() else {}
 )
+# Movies ([動画表示 <name>]): file and play time of each, from scripts/export_story_movies.py.
+STORY_MOVIES_PATH = DATA_CACHE_DIR / "story_movies.json"
+STORY_MOVIES: dict[str, dict[str, Any]] = (
+    json.loads(STORY_MOVIES_PATH.read_text(encoding="utf-8")) if STORY_MOVIES_PATH.exists() else {}
+)
 
 
 def background_size(bg_id: str, script_id: str) -> list[float]:
@@ -494,6 +499,8 @@ def compile_script(
         "props": {},
         # the still picture on screen ([一枚絵口パク開始]): name, url, size, position, scale; None when hidden
         "still": None,
+        # the movie on screen ([動画表示]): name, url, durationSec; None when hidden
+        "video": None,
     }
 
     turns: list[dict[str, Any]] = []
@@ -520,6 +527,11 @@ def compile_script(
             return {"lighting": copy.deepcopy(state["lighting"])}
         if t in ("still_show", "still_hide"):
             return {"still": copy.deepcopy(state["still"])}
+        if t == "video_show":
+            return {"video": copy.deepcopy(state["video"]), "fade": copy.deepcopy(state["fade"]),
+                    "audio": copy.deepcopy(state["audio"])}
+        if t == "video_hide":
+            return {"video": None}
         if t in ("char_spawn", "char_move", "char_lookat", "char_item") and ev.get("character") in state["characters"]:
             return {"characterState": copy.deepcopy(state["characters"][ev["character"]])}
         return {}
@@ -589,6 +601,9 @@ def compile_script(
             return ["audio.bgmVolume"]
         if ev["type"] in ("se_play", "se_stop"):
             return [f"audio.ambience.{ev['seId']}"]
+        if ev["type"] == "video_show":
+            # every story sound stops (StopAll); the transition image is turned off over the movie
+            return ["audio.bgmVolume", *(["fade"] if ev.get("video") else [])]
         field = anim_field_of(ev)
         return [field] if field else []
 
@@ -1173,6 +1188,38 @@ def compile_script(
             attach_event({"type": "still_hide"})
             continue
 
+        # Movies (VideoShowCommand / VideoHideCommand -> StoryTransitionWindow, 5.1.0). [動画表示 <name> [soundFadeSec]]
+        # plays `<name>.usm` (GetAssetName, RVA 0x41478E4) full screen on the window's `Video Player` RawImage, over the
+        # 3D view and under the transition layer: ShowVideo (RVA 0x416AFAC) stops every story sound
+        # (StorySoundManager.StopAll(GetRValue 0)), plays from the start, and turns the transition image off
+        # (TransitionAnimationManager.SetActiveImage(false)), so the movie shows through a blackout. It holds the timeline
+        # for the movie's length (IsWaitPlayEnd true, DoGetPlayTime = its TotalSec; RVAs 0x4147990 / 0x41479A8), plays
+        # once (OnVideoLoopReached, RVA 0x416B1F0, only clears IsVideoPlaying) and keeps its last frame up until
+        # [動画非表示] (HideVideo, RVA 0x416AB98: Stop, hidden). One use: 10300105, the opening movie after the last line.
+        if cmd == "動画表示" and args:
+            name = args[0]
+            nums = [float(x) for x in args[1:] if re.match(r"^\d+(\.\d+)?$", x)]
+            movie = STORY_MOVIES.get(name)
+            state["audio"].update(bgmId=None, bgmUrl=None, bgmLoop=None, bgmFallbackUrl=None, bgmTitle=None,
+                                  ambience=[])
+            if movie and asset_in_store(movie["file"]):
+                state["video"] = {"name": name, "url": asset_url(movie["file"], script_id),
+                                  "durationSec": movie["durationSec"]}
+                state["fade"] = {**state["fade"], "active": False, "duration": 0.0}
+            else:
+                # not exported: nothing is shown (the sound still stops; the fade stays as it is, black here)
+                MISSING_ASSETS.setdefault(movie["file"] if movie else f"story/movies/{name}.mp4", script_id)
+                state["video"] = None
+            attach_event({"type": "video_show", "name": name, "soundFadeSec": nums[0] if nums else 0.0})
+            if movie:
+                advance_time(movie["durationSec"])
+            continue
+
+        if cmd == "動画非表示":
+            state["video"] = None
+            attach_event({"type": "video_hide"})
+            continue
+
         if cmd == "被写界深度開始" and len(args) >= 3:
             # DepthOfFieldStartCommand.Set (5.1.0 RVA 0x4138AAC) writes operand 0 to URP DepthOfField.focusDistance,
             # 1 to focalLength, 2 to aperture (DepthOfFieldChangeCommand's getters, 0x4137C38.., read them at 1-3
@@ -1463,12 +1510,14 @@ def compile_script(
     for t in turns:
         for ev in t["preEvents"] + t["intraEvents"]:
             ev.pop("_animFrom", None)
-            if ev.get("still", 0) is None:
-                ev.pop("still")
-        # no still on screen: left out rather than null in every snapshot (the reader reads absent as none)
+            for key in ("still", "video"):
+                if ev.get(key, 0) is None:
+                    ev.pop(key)
+        # no still or movie on screen: left out rather than null in every snapshot (the reader reads absent as none)
         for snap in (t["stateBefore"], t.get("stateAfter")):
-            if snap is not None and snap.get("still", 0) is None:
-                snap.pop("still")
+            for key in ("still", "video"):
+                if snap is not None and snap.get(key, 0) is None:
+                    snap.pop(key)
 
     # Compute sub-clip start/end offsets for consecutive turns sharing the same voiceId
     i = 0

@@ -29,6 +29,7 @@ import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { StoryDof } from "../engine/storyDof";
 import { solveContactIk } from "../engine/castSwap/contactIk";
 import { StoryStill, storyEase } from "../engine/storyStill";
+import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
 import { AudioMixer } from "../engine/AudioMixer";
@@ -111,6 +112,8 @@ interface StageCanvasProps {
   onOpeningChange?: (playing: boolean, skipped: boolean) => void;
   /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
+  /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
+  onMovieChange?: (shown: boolean) => void;
 }
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
@@ -854,6 +857,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpening = false,
   onOpeningChange,
   openingSkipRef,
+  onMovieChange,
 }) => {
   const onStageReadyRef = useRef(onStageReady);
   onStageReadyRef.current = onStageReady;
@@ -861,6 +865,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpeningRef.current = playOpening;
   const onOpeningChangeRef = useRef(onOpeningChange);
   onOpeningChangeRef.current = onOpeningChange;
+  const onMovieChangeRef = useRef(onMovieChange);
+  onMovieChangeRef.current = onMovieChange;
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
   const mountRef = useRef<HTMLDivElement>(null);
@@ -880,6 +886,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const wakeLoopRef = useRef<(() => void) | null>(null);
   const renderOnceRef = useRef<(() => void) | null>(null);
   const intraTimersRef = useRef<PausableTimer[]>([]);
+  // Why the line's timers are on hold: the stage is paused ("stage"), a movie is buffering ("movie")
+  const timerHoldsRef = useRef(new Set<string>());
   const firstGateDoneRef = useRef(false);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -918,6 +926,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
   const storyDofRef = useRef<StoryDof | null>(null);
   const storyStillRef = useRef<StoryStill | null>(null);
+  // [動画表示] movies: a <video> between the canvas and the fade overlay
+  const movieElRef = useRef<HTMLVideoElement | null>(null);
+  const storyMovieRef = useRef<StoryMovie | null>(null);
   // [カメラズーム] field-of-view tween (CameraZoomCommand.DoZoom -> Camera.DOFieldOfView)
   const camFovRef = useRef({ from: STORY_CAMERA_FOV, to: STORY_CAMERA_FOV, start: 0, dur: 0, linear: false });
 
@@ -1233,33 +1244,63 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
   }, [audioMixer]);
 
+  /** Put the line's timers on hold for `reason`, or release that hold: they run only while nothing holds them. */
+  const setTimerHold = (reason: string, on: boolean) => {
+    const holds = timerHoldsRef.current;
+    const wasHeld = holds.size > 0;
+    if (on) holds.add(reason);
+    else holds.delete(reason);
+    if (holds.size > 0 === wasHeld) return;
+    const now = performance.now();
+    for (const task of intraTimersRef.current) {
+      if (task.done) continue;
+      if (holds.size > 0 && task.id !== null) {
+        window.clearTimeout(task.id);
+        task.id = null;
+        if (task.armedAt !== null) {
+          task.remainingMs = Math.max(0, task.remainingMs - (now - task.armedAt));
+        }
+        task.armedAt = null;
+      } else if (holds.size === 0 && task.id === null) {
+        task.armedAt = now;
+        task.id = window.setTimeout(() => {
+          task.done = true;
+          task.id = null;
+          task.fn();
+        }, task.remainingMs);
+      }
+    }
+  };
+
+  // The movie player ([動画表示]): its buffering holds the line's timers, as the game's command holds the timeline
+  useEffect(() => {
+    const el = movieElRef.current;
+    if (!el) return;
+    const movie = new StoryMovie(el, {
+      onShow: (shown) => onMovieChangeRef.current?.(shown),
+      onHold: (held) => setTimerHold("movie", held),
+      // the master level: CriManaMovieHelper plays it on the bus MOV_Design_Common_A, which no sound setting sets
+      // (SoundSettingView.Initialize, RVA 0x40BE640, makes a slider per BusType, whose movie bus is _B)
+      volume: () => (audioMixer.muted ? 0 : audioMixer.masterVolume),
+    });
+    storyMovieRef.current = movie;
+    const unsubscribe = audioMixer.onVolumesChanged(() => movie.syncVolume());
+    return () => {
+      unsubscribe();
+      movie.dispose();
+      storyMovieRef.current = null;
+      setTimerHold("movie", false);
+    };
+  }, [audioMixer]);
+
   // Pause / resume virtual stage clock, active mid-line timers, and fade animations
   // when the tab is hidden (the audio pauses with them).
   useEffect(() => {
-    const now = performance.now();
+    setTimerHold("stage", stagePaused);
+    storyMovieRef.current?.setPaused(stagePaused);
     if (stagePaused) {
-      for (const task of intraTimersRef.current) {
-        if (!task.done && task.id !== null) {
-          window.clearTimeout(task.id);
-          task.id = null;
-          if (task.armedAt !== null) {
-            task.remainingMs = Math.max(0, task.remainingMs - (now - task.armedAt));
-          }
-          task.armedAt = null;
-        }
-      }
       fadeRef.current?.getAnimations?.().forEach((anim) => anim.pause());
     } else {
-      for (const task of intraTimersRef.current) {
-        if (!task.done && task.id === null) {
-          task.armedAt = now;
-          task.id = window.setTimeout(() => {
-            task.done = true;
-            task.id = null;
-            task.fn();
-          }, task.remainingMs);
-        }
-      }
       fadeRef.current?.getAnimations?.().forEach((anim) => anim.play());
       wakeLoopRef.current?.();
     }
@@ -2009,7 +2050,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         done: false,
       };
       intraTimersRef.current.push(task);
-      if (!stagePausedRef.current) {
+      if (timerHoldsRef.current.size === 0) {
         task.armedAt = performance.now();
         task.id = window.setTimeout(() => {
           task.done = true;
@@ -2031,6 +2072,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const opening = openingSec > 0 ? turn.preEvents : [];
     const lastOpeningFade = [...opening].reverse().find((ev) => ev.type === "fade");
     const playsOpening = enable3D && openingSec > 0;
+    // the line's movie starts downloading with the line (it isn't in the part's preload: 26 MB for one line), so
+    // its first seconds are in by the time it plays; a line without one drops it
+    const movieEvent = [...opening, ...turn.intraEvents].find((ev) => ev.type === "video_show" && ev.video);
+    storyMovieRef.current?.preload(snap.video?.url ?? movieEvent?.video.url ?? null);
 
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
     // holds the line (voice, typewriter, timeline, Next) until the stage is ready.
@@ -2063,6 +2108,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
 
       storyStillRef.current?.set(snap.still ?? null, arrivedInOrder);
+      storyMovieRef.current?.set(snap.video);
       if (snap.still?.url) {
         track(
           assetBasename(snap.still.url, "still"),
@@ -2253,6 +2299,25 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "still_hide":
           storyStillRef.current?.set(null);
           break;
+        case "video_show": {
+          // ShowVideo: every story sound stops (StopAll over the command's fade; the BGM is cut, syncBgm has no fade,
+          // and the one use fades over 0 s), the transition image goes off and the movie plays from the start. A movie
+          // not in the store shows nothing: the sound still stops, the fade stays as it was.
+          const soundFade = Number(ev.soundFadeSec || 0);
+          audioMixer.syncBgm(null);
+          audioMixer.syncAmbience([], soundFade);
+          audioMixer.stopOneShotSes(soundFade);
+          audioMixer.stopVoice();
+          audioMixer.stopScriptVoice();
+          if (ev.video) {
+            if (ev.fade) applyFade(ev.fade, 0);
+            storyMovieRef.current?.play(ev.video);
+          }
+          break;
+        }
+        case "video_hide":
+          storyMovieRef.current?.hide();
+          break;
         case "still_move":
         case "still_zoom":
           if (Array.isArray(ev.position) || Array.isArray(ev.scale)) {
@@ -2415,6 +2480,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       for (const loaded of charactersRef.current.values()) loaded.rootGroup.visible = false;
       for (const prop of propsRef.current.values()) prop.group.visible = false;
       storyStillRef.current?.set(null);
+      storyMovieRef.current?.set(null);
       renderOnceRef.current?.();
       if (openingSkipRef) openingSkipRef.current = () => endOpening(true);
       onOpeningChangeRef.current?.(true, false);
@@ -2485,6 +2551,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }}
     >
       <div ref={mountRef} className="w-full h-full" />
+      {/* [動画表示]: full screen over the 3D view, under the fade (the game's Video Player under its TransitionLayer) */}
+      <video
+        ref={movieElRef}
+        aria-hidden="true"
+        playsInline
+        className="pointer-events-none absolute inset-0 w-full h-full bg-black object-contain"
+        style={{ display: "none" }}
+      />
       {/* fixed: the reader's stage (a size container, so the containing block) rather than this box, so a fade
           covers the letterbox bars round the picture in full screen too */}
       <div ref={fadeRef} aria-hidden="true" className="pointer-events-none fixed inset-0" style={{ opacity: 0 }} />

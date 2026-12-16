@@ -192,6 +192,10 @@ Other sessions have these. Check before starting something that overlaps.
   motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
   play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
   motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
+- **Subtitles over a blackout** (seen 2026-12-16): in the YouTube recording of 103 Episode 1 Part 5 the message text is
+  gone once the screen is black after line 178 (`Gg1dDzcMSkU` 4042 s), as it is under the movie that follows; the
+  reader keeps the subtitles over its fade overlay. Find which window draws over which (the story UI's canvases) before
+  hiding them under fades; the movie already hides them (`docs/story-reader.md`, "Movies").
 - **Lightbake story props** (found 2026-12-15): 4 raw-data props use the venues' `RS_LightBake_*` shaders (texture in
   `_Base_color`, lightmap in `_Default_LightMap`), which `gamePropMaterial.ts` doesn't read, so they draw white:
   `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that
