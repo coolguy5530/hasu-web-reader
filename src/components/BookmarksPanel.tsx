@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Bookmark as BookmarkIcon, Download, Play, Trash2, Upload, X } from "lucide-react";
 import type { EpisodeSummary } from "../types/scenario";
 import { episodePartLabel } from "../storySlug";
+import { Keycap } from "./Keycap";
 import {
   Bookmark,
   LibraryV1,
@@ -136,7 +137,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
           <div>
             <h2 className="text-base font-semibold text-white">Bookmarks</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Saved in this browser. Press <kbd className="rounded bg-slate-800 px-1 font-mono">B</kbd> to bookmark
+              Saved in this browser. Press <Keycap k="B" /> to bookmark
               the current line; use Export to move them to another device.
             </p>
           </div>

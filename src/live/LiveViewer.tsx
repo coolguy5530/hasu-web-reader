@@ -16,6 +16,7 @@ import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
+import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
 import {
   SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, lastSubMode, loadSubtitles, storedSubMode,
@@ -2509,8 +2510,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {subs && (
             <>
               <LabeledSelect
-                label="Subtitles (C)"
-                title="What the members say, transcribed and translated automatically (C toggles them)"
+                label="Subtitles"
+                shortcut="C"
+                title="What the members say, transcribed and translated automatically"
                 value={subMode}
                 options={SUB_MODES}
                 onChange={setSubMode}
@@ -2529,16 +2531,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {choreo && (
             <LabeledCheckbox
-              label="Practice mode (P)"
-              title="Plain-coloured members, no faces or stage effects: just the formation and the moves (P)"
+              label="Practice mode"
+              shortcut="P"
+              title="Plain-coloured members, no faces or stage effects: just the formation and the moves"
               checked={practice}
               onChange={togglePractice}
             />
           )}
           {index?.stage && !audioOnly && (
             <LabeledCheckbox
-              label="3D stage (T)"
-              title="The venue from the game, lit like each song and MC. A ~33 MB download the first time (T)"
+              label="3D stage"
+              shortcut="T"
+              title="The venue from the game, lit like each song and MC. A ~33 MB download the first time"
               checked={showStage}
               onChange={setStageChoice}
             />
@@ -2679,7 +2683,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             className="flex items-center gap-1.5 text-slate-400 hover:text-white touch:hidden"
           >
             <Keyboard size={13} />
-            Keyboard shortcuts <kbd>?</kbd>
+            Keyboard shortcuts <Keycap k="?" />
           </button>
           <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -3056,8 +3060,12 @@ function CcIcon({ on }: { on: boolean }) {
   );
 }
 
-function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
+/** The key that toggles a View panel setting, as a key cap after its label; touch screens have no keyboard. */
+const ShortcutKey = ({ k }: { k?: string }) => (k ? <span aria-hidden="true" className="touch:hidden"><Keycap k={k} /></span> : null);
+
+function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }: {
   label: string;
+  shortcut?: string;
   title: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -3066,8 +3074,9 @@ function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-6 touch:w-6" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="accent-amber-500 touch:h-6 touch:w-6" />
         {label}
+        <ShortcutKey k={shortcut} />
       </label>
       <Help />
     </div>
@@ -3075,8 +3084,9 @@ function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
 }
 
 /** A labelled select in the View panel; the value keeps its type (option values are matched by index). */
-function LabeledSelect<T extends string | number>({ label, title, help, value, options, onChange }: {
+function LabeledSelect<T extends string | number>({ label, shortcut, title, help, value, options, onChange }: {
   label: string;
+  shortcut?: string;
   title: string;
   /** What the (i) button shows on touch screens, if not the title. */
   help?: string;
@@ -3087,8 +3097,9 @@ function LabeledSelect<T extends string | number>({ label, title, help, value, o
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="w-24 shrink-0">{label}</span>
+        <span className="flex w-24 shrink-0 items-center gap-1.5">{label}<ShortcutKey k={shortcut} /></span>
         <select
+          aria-keyshortcuts={shortcut}
           value={options.findIndex((o) => o.value === value)}
           onChange={(e) => onChange(options[Number(e.target.value)].value)}
           className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
