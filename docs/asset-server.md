@@ -135,8 +135,9 @@ live/
       fes-20250629, fes-20251031, fes-20251228, fes-20260330); audience.json alone for the other crowd lives
       (fes-20240328, fes-20241028, fes-20250126, -2, fes-20250330, fes-20250430, fes-20250829). In audience.json:
       `penlights` (the live's own default list: the 103rd and 104th lives in the hall, fes-20240328, fes-20241028,
-      fes-20241028-2, fes-20250330) and `derivedPenlight` (one clip per timeline the dump lacks: those seven, plus
-      fes-20241028-2 and fes-20250629; 73 timelines in all)
+      fes-20241028-2, fes-20250330) and `derivedPenlight` (the clips of each timeline the dump lacks: one at its start, plus
+      one-colour clips timed from the broadcast in fes-20240328's 抱きしめる花びら; those seven, plus fes-20241028-2 and
+      fes-20250629; 73 timelines in all)
     With×MEETS only: props.json (room props, screen pictures)
     subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named by index.json subs):
       the With×MEETS, and fes-20260330 (Bloom Garden Party, since 2026-12-15)

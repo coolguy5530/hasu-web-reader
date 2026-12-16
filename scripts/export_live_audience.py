@@ -39,8 +39,8 @@ And with --live <live dir> (the stage from its index.json):
   <live>/audience.json          {"format": "live-audience/1", "stage", "timelines": {name: "audience/<name>.json" |
                                 null}, "standIns": {name: source}, "penlights": [[r, g, b, a, weight], ...] (every
                                 area's list where no clip plays, when the venue's default is for another roster:
-                                live_penlights), "penlightsFrom", "derivedPenlight": {timeline: [[0, end, clip]]} (the one clip
-                                of a timeline the dump lacks: derived_clips)}
+                                live_penlights), "penlightsFrom", "derivedPenlight": {timeline: [[start, end, clip]]} (the clip
+                                of a timeline the dump lacks, and LIVE_EXTRA_CLIPS: derived_clips)}
   <live>/audience/<tl>.json     {"window": [start, end], "body": [[start, end, [r, g, b, a]]], "penlight": [[start,
                                 end, {"colors", "noise", "areaMode", "areas"}]], "animation": [[start, end,
                                 {"triggers": [[name, speed, weight]], "noise"}]]} (segment seconds)
@@ -424,6 +424,18 @@ HALL = "3d_stage_37"
 # Izumi's (0.15, 1.50, 1.23) is the one that reproduces it (mid-stick (0.12, 1.0, 0.98)). Approved by the user
 # (2026-12-15, docs/data-not-from-the-dump.md).
 LIVE_EXTRA_PENLIGHTS = {"fes-20240328": ((1011, 1051),)}
+# One-colour clips a live's broadcast shows inside a segment whose timeline the dump lacks, by the live's folder:
+# (timeline, video seconds the change starts, member whose colour the whole crowd takes, transitionFrameNoiseScale).
+# A clip lasts until the next one or the segment's end; its timeline must be used by one segment only. 103期3月度's
+# 抱きしめる花びら (3d_timeline_0031716261) ends with the crowd all green, then all pink (looked at 2026-12-15:
+# multicoloured at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median
+# (0.22, 0.88, 0.44), Kozue's colour; no crowd in shot 1639.5-1642.5 s; about half pink at 1643 s, mostly pink at
+# 1644 s, median (0.93, 0.22, 0.95), Rurino's; no crowd in shot after 1656 s before the song ends at 1676 s; the pixel
+# shares run higher where green beams are in shot). 200-frame changes from 1620.5 and 1640.5 s give, by penlightAt's
+# rate³, 22% / 73% / 100% green at 1622.5 / 1623.5 / 1625 s and 42% / 100% pink at 1643 / 1644 s. The timing is the broadcast's, the colours the members' (approved by the
+# user, 2026-12-15, docs/data-not-from-the-dump.md).
+LIVE_EXTRA_CLIPS = {"fes-20240328": (("3d_timeline_0031716261", 1620.5, 1021, 200),
+                                     ("3d_timeline_0031716261", 1640.5, 1033, 200))}
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
 # Its unit MCs pick from it (mcmirapa_2603: Rurino, Hime, Megumi; mcdollche_2603: Sayaka, Kosuzu, Tsuzuri;
 # mcceribou_2603: Kaho, Ginko, Kozue) and its Overture lights Ceras and Izumi together.
@@ -624,10 +636,11 @@ def program_members(masterdata: Path) -> dict[int, frozenset[int]]:
     return out
 
 
-def derived_clips(live: dict, palette: list, members: frozenset[int], programs: dict[int, frozenset[int]]
-                  ) -> dict[str, list]:
-    """Timeline -> [[0, end, clip]]: the one clip a segment gets when its timeline isn't in the dump (see SONG_NOISE);
-    export_live keeps those of the timelines with no clips of their own (audience.json derivedPenlight). A segment is a
+def derived_clips(live: dict, palette: list, members: frozenset[int], programs: dict[int, frozenset[int]],
+                  live_id: str) -> dict[str, list]:
+    """Timeline -> [[start, end, clip], ...]: the clip a segment gets at its start when its timeline isn't in the dump
+    (see SONG_NOISE), then the live's LIVE_EXTRA_CLIPS; export_live keeps those of the timelines with no clips of their
+    own (audience.json derivedPenlight). A segment is a
     song by its index.json kind, or by a 7-digit program (every one in livemusic.tsv is a song: 103期3月度's
     DreamBelievers(103期), 1031016, is indexed as a talk)."""
     segs = live["timelines"]
@@ -653,6 +666,23 @@ def derived_clips(live: dict, palette: list, members: frozenset[int], programs: 
             out[tl][0][1] = max(out[tl][0][1], end)
             continue
         out[tl] = [[0.0, end, clip]]
+    # the live's one-colour clips (LIVE_EXTRA_CLIPS), each until the next clip or the segment's end
+    colour = dict(palette)
+    touched = set()
+    for tl, at, member, noise in LIVE_EXTRA_CLIPS.get(live_id, ()):
+        uses = [k for k, t in enumerate(segs) if t["timeline"] == tl]
+        if len(uses) != 1 or tl not in out or member not in colour:
+            raise SystemExit(f"LIVE_EXTRA_CLIPS: {live_id}'s {tl} isn't one derived segment, or {member} has no colour")
+        local = r5(at - segs[uses[0]]["start"])
+        if not 0 < local < out[tl][0][1]:
+            raise SystemExit(f"LIVE_EXTRA_CLIPS: {at} s is outside {tl}'s segment")
+        out[tl].append([local, out[tl][0][1], {"colors": [colour[member]], "noise": noise, "areaMode": False,
+                                               "areas": [], "derived": "broadcast"}])
+        touched.add(tl)
+    for tl in touched:
+        out[tl].sort(key=lambda c: c[0])
+        for a, b in zip(out[tl], out[tl][1:]):
+            a[1] = b[0]
     return out
 
 
@@ -662,7 +692,7 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, m
     out_dir.mkdir(parents=True, exist_ok=True)
     penlights, other_roster, members, palette, why = live_penlights(index, live, masterdata, live_dir.resolve().name)
     print(f"  penlights: {why}")
-    derived = derived_clips(live, palette, members, program_members(masterdata)) if palette else {}
+    derived = derived_clips(live, palette, members, program_members(masterdata), live_dir.resolve().name) if palette else {}
     timelines, stand_ins = {}, {}
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
         src = stand_in(index, tl, stand_ins_stages)
@@ -680,7 +710,10 @@ def export_live(index: UA.BundleIndex, live_dir: Path, stand_ins_stages: list, m
                 print(f"  {tl}: nothing left from {src}, left out like a missing timeline")
                 continue
         if src == tl or data["penlight"]:
-            derived.pop(tl, None)  # the dump's own clips, or a same-roster stand-in's
+            # the dump's own clips, or a same-roster stand-in's
+            if any(x[0] == tl for x in LIVE_EXTRA_CLIPS.get(live_dir.resolve().name, ())):
+                print(f"  note: {tl} has clips of its own now; its LIVE_EXTRA_CLIPS are left out")
+            derived.pop(tl, None)
         if not any(data[k] for k in ("body", "penlight", "animation")):
             timelines[tl] = None
             continue
