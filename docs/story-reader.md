@@ -211,6 +211,18 @@ pixels ÷ pixels-per-unit times the command's scale. Most are 1940×1100 at 100 
 not all (`data_cache/background_sizes.json`; the build puts `background.size` in every state). The
 story camera is the `StoryCamera` prefab: vertical FOV 10°, clip planes 0.3 / 1000; only
 `[カメラズーム fov]` changes the FOV (`CameraZoomCommand.DoZoom` → `Camera.DOFieldOfView`).
+Camera position and rotation are separate tweens (as `DOMove` / `DORotate`), and camera and background tweens ease as the game's (`CameraMoveCommand` / `CameraRotateCommand` /
+`BackgroundMoveCommand.TweenEase`, 5.1.0 RVAs 0x413004C / 0x4130740 / 0x412D618): the command's easing argument 1 is
+Linear, 0 (and anything else: DOTween's default) OutQuad; the reader used smoothstep for all of them until 2026-12-15.
+A part's first line starts after its opening commands (fades, cuts, waits: 11 s in 105 Episode 4 Part 3). The game
+seeks into a move still running at the message (`CameraMoveCommand.ReStart`, RVA 0x41300F4: the tween from where the
+commands before left the camera, then `Goto(elapsed)`), so the build (`resumed_openers`) opens line 1 with each camera move, camera rotation or
+background move still running there that no later command on the same field supersedes (`CameraRotateCommand` and
+`BackgroundMoveCommand.ReStart`, RVAs 0x41307E8 / 0x412D6D8, seek the same way): `elapsedSec` into it, its start value
+as `from`, and the line's snapshot at the sought value, so the first frame matches the game's; in 105 Episode 4 Part 3 a cut to x −0.65, then 6 s to 0.24 from 3 s before the text. Across the 398 parts, 77
+openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its end) and 87 timed moves are superseded
+by a later command. The renderer used to guess an opening pan from `preEvents` instead: the last timed move over at
+most 2.5 s, from wherever the camera was (on a first load the default, outside the set), even after later cuts.
 Commands `scripts/build_scenarios.py` handles:
 
 - **Characters**: `キャラ表示` (name, costume, expression controller, pos, rot), `キャラ非表示`,
@@ -389,6 +401,14 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   non-identity root (`ppadv252_rurinoroom` stores (0.35, 0.88, −1.31) and its children undo it), so
   the reader resets the root before placing a raw-data prop; composing them put Rurino's floor
   0.88 m above the cast.
+- **Culling as the shader does** (`PROP_SHADER_CULL` in `gamePropMaterial.ts`, from `scripts/shader_cull.py`,
+  2026-12-15). A shader's passes store their culling (`m_State.culling`) as a material property or a constant, and
+  materials keep properties of shaders they no longer use, so `_Cull` counts only where the shader reads it: URP
+  Lit/Unlit/Particles, `Ip0013/BG/unlit_lightmap_uv2_cull`, `RS_Ocean` (`_Cull`), MELPOT's toon (`_CullMode`). The
+  rest are constant: e.g. `RS_LightBake_Add_Both` is Cull Off with `_Cull` 2 stored, `RS_LightBake_Add` and the
+  built-in Unlit copies cull back faces. Shaders the props' bundles don't carry (`unity_builtin_extra:10752`, 399
+  materials) stay double-sided. Drawn from both sides, a set's walls hide the cast from a camera outside them: 105
+  Episode 4 Part 3 line 1 looks into `ppadv131_lessonroom` from 6 m out and showed only its wall.
 - **Hand props** are parented to a bone of the character, by key:
   - `[キャラ小物直接表示 <char> <HumanBodyBones> <prop> <key> pos rot scale]`
     (`CharaItemBoneShowCommand.DoExecute`, RVA 0x41316F8): `ModelHandler.GetHumanBone(name)`, then

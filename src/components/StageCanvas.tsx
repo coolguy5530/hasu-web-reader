@@ -222,6 +222,11 @@ function findItemParent(modelScene: THREE.Object3D, item: CharacterItemState): T
   return (reference as THREE.Object3D).getObjectByName(`${prefix}${suffix}`) ?? null;
 }
 
+/** The DOTween ease of the story's camera and background tweens (CameraMoveCommand / CameraRotateCommand /
+ * BackgroundMoveCommand.TweenEase, 5.1.0 RVAs 0x413004C / 0x4130740 / 0x412D618): the command's easing 1 is Linear;
+ * 0 is OutQuad, and anything else Ease.Unset, DOTween's default, OutQuad. */
+const storyEase = (t: number, easing?: number) => (easing === 1 ? t : 1 - (1 - t) * (1 - t));
+
 /** SetParent(bone, false) + localPosition / localEulerAngles / localScale, in glTF's mirrored
  * frame like the costume GLBs: position (-x, y, z), rotation (x, -y, -z, w). Quaternion.Euler
  * applies z, then x, then y: three's "YXZ" order. */
@@ -861,9 +866,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camToPosRef = useRef(new THREE.Vector3(0, 0, 10));
   const camFromQuatRef = useRef(new THREE.Quaternion());
   const camToQuatRef = useRef(new THREE.Quaternion());
-  const camAnimStartRef = useRef(0);
+  // position and rotation are separate tweens, as the game's カメラ移動 and カメラ回転 (DOMove / DORotate)
+  const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
+  const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
   const storyDofRef = useRef<StoryDof | null>(null);
-  const camAnimDurRef = useRef(0);
   // [カメラズーム] field-of-view tween (CameraZoomCommand.DoZoom -> Camera.DOFieldOfView)
   const camFovRef = useRef({ from: STORY_CAMERA_FOV, to: STORY_CAMERA_FOV, start: 0, dur: 0, linear: false });
 
@@ -871,6 +877,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const bgToPosRef = useRef(new THREE.Vector3(0, 0, -50));
   const bgAnimStartRef = useRef(0);
   const bgAnimDurRef = useRef(0);
+  const bgEaseRef = useRef(0);
 
   const activeSpeakerJpRef = useRef<string>("");
   const cameraModeRef = useRef<"adv" | "orbit">(cameraMode);
@@ -978,16 +985,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // Update camera interpolation in ADV mode
       if (cameraModeRef.current === "adv") {
-        const dur = camAnimDurRef.current;
-        if (dur <= 0.001) {
-          camera.position.copy(camToPosRef.current);
-          camera.quaternion.copy(camToQuatRef.current);
-        } else {
-          const t = Math.min(1, (now - camAnimStartRef.current) / dur);
-          const eased = t * t * (3 - 2 * t);
-          camera.position.lerpVectors(camFromPosRef.current, camToPosRef.current, eased);
-          camera.quaternion.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, eased);
-        }
+        const progress = (tw: { start: number; dur: number; ease: number }) =>
+          tw.dur <= 0.001 ? 1 : storyEase(Math.min(1, (now - tw.start) / tw.dur), tw.ease);
+        camera.position.lerpVectors(camFromPosRef.current, camToPosRef.current, progress(camPosTweenRef.current));
+        camera.quaternion.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, progress(camRotTweenRef.current));
       } else if (controlsRef.current) {
         controlsRef.current.update();
       }
@@ -999,7 +1000,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           bgMeshRef.current.position.copy(bgToPosRef.current);
         } else {
           const t = Math.min(1, (now - bgAnimStartRef.current) / bDur);
-          const eased = t * t * (3 - 2 * t);
+          const eased = storyEase(t, bgEaseRef.current);
           bgMeshRef.current.position.lerpVectors(bgFromPosRef.current, bgToPosRef.current, eased);
         }
       }
@@ -1316,31 +1317,40 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     char.emotion.play(emotionId, useTransition, transitionSec);
   };
 
-  // Helper to update camera transform target
+  // Unity camera position / euler angles -> three.js (x, y, -z; yaw and pitch mirrored, applied YXZ)
+  const unityCamPos = (pos: [number, number, number], out: THREE.Vector3) => out.set(pos[0], pos[1], -pos[2]);
+  const unityCamQuat = (rot: [number, number, number], out: THREE.Quaternion) =>
+    out.setFromEuler(
+      new THREE.Euler(THREE.MathUtils.degToRad(-rot[0]), THREE.MathUtils.degToRad(-rot[1]), THREE.MathUtils.degToRad(rot[2]), "YXZ")
+    );
+
+  /**
+   * Tween the story camera to `pos` / `rot` (both: a cut or a snapshot; `only` one of them: カメラ移動 / カメラ回転, each
+   * its own tween). A part's first line resumes its opening's running moves: `elapsedSec` into the tween, from where
+   * the game's started (`from`), as CameraMoveCommand.ReStart seeks (build_scenarios.py resumed_openers).
+   */
   const setCameraTarget = (
     pos: [number, number, number],
     rot: [number, number, number],
-    durationSec: number
+    durationSec: number,
+    opts: { only?: "position" | "rotation"; elapsedSec?: number; easing?: number; from?: [number, number, number] } = {}
   ) => {
-    if (!cameraRef.current) return;
-    const now = stageNowSecRef.current;
-    camFromPosRef.current.copy(cameraRef.current.position);
-    camFromQuatRef.current.copy(cameraRef.current.quaternion);
-
-    // Convert Unity (x, y, z) -> Three.js (x, y, -z)
-    camToPosRef.current.set(pos[0], pos[1], -pos[2]);
-    const euler = new THREE.Euler(
-      THREE.MathUtils.degToRad(-rot[0]),
-      THREE.MathUtils.degToRad(-rot[1]),
-      THREE.MathUtils.degToRad(rot[2]),
-      "YXZ"
-    );
-    camToQuatRef.current.setFromEuler(euler);
-    camAnimStartRef.current = now;
-    camAnimDurRef.current = durationSec;
-    if (durationSec <= 0.001) {
-      cameraRef.current.position.copy(camToPosRef.current);
-      cameraRef.current.quaternion.copy(camToQuatRef.current);
+    const camera = cameraRef.current;
+    if (!camera) return;
+    const tween = { start: stageNowSecRef.current - (opts.elapsedSec ?? 0), dur: durationSec, ease: opts.easing ?? 0 };
+    if (opts.only !== "rotation") {
+      if (opts.from && opts.only === "position") unityCamPos(opts.from, camFromPosRef.current);
+      else camFromPosRef.current.copy(camera.position);
+      unityCamPos(pos, camToPosRef.current);
+      camPosTweenRef.current = tween;
+      if (durationSec <= 0.001) camera.position.copy(camToPosRef.current);
+    }
+    if (opts.only !== "position") {
+      if (opts.from && opts.only === "rotation") unityCamQuat(opts.from, camFromQuatRef.current);
+      else camFromQuatRef.current.copy(camera.quaternion);
+      unityCamQuat(rot, camToQuatRef.current);
+      camRotTweenRef.current = { ...tween };
+      if (durationSec <= 0.001) camera.quaternion.copy(camToQuatRef.current);
     }
   };
 
@@ -1393,7 +1403,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     scale: [number, number],
     rot: [number, number, number],
     durationSec = 0,
-    size: [number, number] = LEGACY_BG_SIZE
+    size: [number, number] = LEGACY_BG_SIZE,
+    elapsedSec = 0,
+    easing = 0,
+    from?: [number, number, number]
   ) => {
     if (!bgMeshRef.current || !bgMatRef.current) return;
     if (bgUrl !== currentBgUrlRef.current || (bgUrl && !bgMatRef.current.map)) {
@@ -1410,10 +1423,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     }
     const now = stageNowSecRef.current;
-    bgFromPosRef.current.copy(bgMeshRef.current.position);
+    if (from) bgFromPosRef.current.set(from[0], from[1], -from[2]);
+    else bgFromPosRef.current.copy(bgMeshRef.current.position);
     bgToPosRef.current.set(pos[0], pos[1], -pos[2]);
-    bgAnimStartRef.current = now;
+    bgAnimStartRef.current = now - elapsedSec;
     bgAnimDurRef.current = durationSec;
+    bgEaseRef.current = easing;
     if (durationSec <= 0.001) {
       bgMeshRef.current.position.copy(bgToPosRef.current);
     }
@@ -1963,21 +1978,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     applyCameraFov(snap.background.size ? snap.camera.fov : LEGACY_CAMERA_FOV, 0);
 
     // 2. Camera & Fade
-    let initialCamDur = 0;
-    for (const ev of turn.preEvents) {
-      if (ev.type === "camera_move" && ev.duration > 0) {
-        initialCamDur = Math.min(ev.duration, 2.5);
-      }
-    }
     const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
     prevTurnIndexRef.current = turn.index;
     const initialFadeDur = arrivedInOrder ? Number(snap.fade?.duration ?? 0) : 0;
 
-    // Instant cuts/fades apply immediately; timed pans/fades wait for the stage gate to settle
-    // (matching Cleista's warmStepAssets -> runBeat) so loading time never eats into the pan/fade.
-    if (initialCamDur <= 0.001) {
-      setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
-    }
+    // The line's camera at once (its timed moves are among its events, armed once the stage gate settles, so loading
+    // never eats into them); a part's first line opens with the camera where its opening's still-running moves
+    // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
+    setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
     if (initialFadeDur <= 0.001) {
       applyFade(snap.fade, 0);
     }
@@ -2134,7 +2142,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "camera_move":
         case "camera_rotate":
           if (ev.camera)
-            setCameraTarget(ev.camera.position, ev.camera.rotation, Number(ev.duration || 0));
+            setCameraTarget(ev.camera.position, ev.camera.rotation, Number(ev.duration || 0), {
+              only: ev.type === "camera_move" ? "position" : "rotation",
+              elapsedSec: Number(ev.elapsedSec || 0),
+              easing: Number(ev.easing || 0),
+              from: ev.from,
+            });
           break;
         case "bg_show":
         case "bg_move":
@@ -2147,7 +2160,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               bg.scale,
               bg.rotation,
               Number(ev.duration || 0),
-              bg.size
+              bg.size,
+              Number(ev.elapsedSec || 0),
+              Number(ev.easing || 0),
+              ev.type === "bg_move" ? ev.from : undefined
             );
           }
           break;
@@ -2234,10 +2250,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       firstGateDoneRef.current = true;
       onLoadProgressRef.current?.(null);
 
-      // Start any timed line-start camera pan or fade now that the stage is ready
-      if (initialCamDur > 0.001) {
-        setCameraTarget(snap.camera.position, snap.camera.rotation, initialCamDur);
-      }
+      // Start a timed line-start fade now that the stage is ready
       if (initialFadeDur > 0.001) {
         applyFade(snap.fade, initialFadeDur);
       }

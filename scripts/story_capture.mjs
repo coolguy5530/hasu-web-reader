@@ -7,9 +7,9 @@
 // through ANGLE/Metal; the session's HTTPS_PROXY). For each line it opens the line before, waits for its stage (the
 // Next button's aria-busy, App's stageReady) and 2 s more, clicks Next (reading in order, as the game plays: motions
 // and transitions start on the line), waits for the new line's stage, then --delay s, hides the page's controls and
-// subtitles over the canvas and writes <out>/L<line>.png from the canvas. Line 1 is opened directly and taken --delay
-// s after its stage is ready. --delays gives each line its own (compare_story_youtube.py adds the line's pre-event
-// waits: a part's first line plays 11 s of fades and camera moves before its voice). One browser context for all lines, so assets download once.
+// subtitles over the canvas and writes <out>/L<line>.png from the canvas. Line 1 is opened directly, started (its
+// start button) and taken --delay s after its stage is ready. --delays gives each line its own. One browser context
+// for all lines, so assets download once.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -25,7 +25,7 @@ for (let i = 0; i < argv.length; i += 2) {
 }
 const lines = (args.lines ?? "").split(",").filter(Boolean).map(Number);
 const delayMs = Number(args.delay ?? 1.5) * 1000;
-// per line (same order as --lines), seconds after the line's stage is in: the caller adds the line's pre-event waits
+// per line (same order as --lines), seconds after the line's stage is in
 const delaysMs = args.delays ? args.delays.split(",").map((d) => Number(d) * 1000) : lines.map(() => delayMs);
 const out = args.out ?? "/tmp/story-frames";
 const width = Number(args.width ?? 1600);
@@ -78,11 +78,21 @@ function hideOverlays() {
 
 for (const [i, line] of lines.entries()) {
   const page = await context.newPage();
+  let lineStartedMs = 0; // how long the line has been playing before the delay starts
   try {
     const sep = args.url.includes("?") ? "&" : "?";
     await page.goto(`${args.url}${sep}line=${Math.max(1, line - 1)}`);
     if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
-    if (line > 1) {
+    if (line === 1) {
+      // headless Chrome blocks autoplay: line 1 waits behind "Click to start with sound" with the stage paused (its
+      // camera pan, motions and timers held); the click starts it like a reader's tap
+      // it mounts with its own React state (firstTurnReady), a frame or two after the Next button settles; without
+      // it (autoplay allowed) the line is already playing, so the wait comes off the delay
+      const start = page.locator("#stageStart");
+      const t0 = Date.now();
+      if (await start.waitFor({ timeout: 500 }).then(() => true, () => false)) await start.click();
+      else lineStartedMs = Date.now() - t0;
+    } else {
       // the line before settled (its motion, cloth and look-at), then Next: the delay runs from the new line's
       // stage being in (App holds the line's voice, motion and timers until then), not from the click
       await page.waitForTimeout(2000);
@@ -90,7 +100,7 @@ for (const [i, line] of lines.entries()) {
       await page.waitForTimeout(100);
       if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
     }
-    await page.waitForTimeout(delaysMs[i]);
+    await page.waitForTimeout(Math.max(0, delaysMs[i] - lineStartedMs));
     await page.evaluate(hideOverlays); // just before the capture: the new line mounts its own subtitles and pills
     await page.locator("canvas").first().screenshot({ path: join(out, `L${line}.png`) });
     console.log(`line ${line} ok`);

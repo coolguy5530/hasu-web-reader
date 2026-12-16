@@ -1,4 +1,49 @@
 import * as THREE from "three";
+import { unityCullSide } from "./gameToonMaterial";
+
+/**
+ * Each prop shader's culling, as its passes store it (m_State.culling in the shaders the game ships with the props:
+ * scripts/shader_cull.py, 5.1.0 iOS bundles, 2026-12-15): the material property it reads, or a constant (0 off,
+ * 1 front, 2 back). A material keeps properties of shaders it no longer uses, so `_Cull` counts only where the
+ * shader reads it: RS_LightBake_Add_Both is Cull Off with `_Cull` 2 stored. Drawn from both sides, the lesson room's
+ * back-culled walls (`_Cull` 2) hid the cast from 105-ep4-part3 line 1's camera outside them. Shaders not listed
+ * (built-ins exported as `unity_builtin_extra:<id>`) stay double-sided.
+ */
+const PROP_SHADER_CULL: Record<string, string | number> = {
+  "Universal Render Pipeline/Lit": "_Cull",
+  "Universal Render Pipeline/Unlit": "_Cull",
+  "Universal Render Pipeline/Particles/Unlit": "_Cull",
+  "Ip0013/BG/unlit_lightmap_uv2_cull": "_Cull",
+  "Shader Graphs/RS_Ocean": "_Cull",
+  "MELPOT/Toon/UberToonShader": "_CullMode",
+  "ADV/SimpleHorizontalLiquid": 0,
+  "Legacy Shaders/Particles/Alpha Blended": 0,
+  "Legacy Shaders/Particles/Alpha Blended Premultiply": 0,
+  "Mobile/Particles/Additive": 0,
+  "Mobile/Particles/Alpha Blended": 0,
+  "Mobile/Particles/Multiply": 0,
+  RS_LightBake_Add_Both: 0,
+  "Shader Graphs/RS_LightBake_Add_Both.Alpha": 0,
+  "Shader Graphs/RS_LightBake_Add_BothCutout": 0,
+  "Character/Highlight_Distortion": 2,
+  "Effect/RS_Glow": 2,
+  RS_LightBake_Add: 2,
+  "Shader Graphs/RS_LightBake_Add": 2,
+  "Shader Graphs/RS_LightBake_Add_Movie": 2,
+  "Shader Graphs/RS_LightBake_Ref": 2,
+  "Shader Graphs/RS_LightBake_Ref_NmlUV1": 2,
+  "Shader Graphs/RS_Shadow_Alpha": 2,
+  "Shader Graphs/RS_SkyDomeRepeat_MultiTex": 2,
+  "Universal Render Pipeline/Autodesk Interactive/AutodeskInteractive": 2,
+  "Unlit/Color": 2,
+  "Unlit/Transparent": 2,
+  "Unlit/Transparent Cutout": 2,
+};
+
+function propSide(shader: string, floats: Record<string, number>): THREE.Side {
+  const cull = PROP_SHADER_CULL[shader];
+  return unityCullSide(typeof cull === "string" ? floats[cull] : cull, THREE.DoubleSide);
+}
 
 /** An unlit material for a prop exported from the raw data (`material.extras.unity`): its main
  * texture (with the slot's tiling/offset) times its colour, transparent or alpha-clipped like the
@@ -24,7 +69,7 @@ export async function gamePropMaterial(mat: THREE.Material, parser: any): Promis
   const floats = unity?.floats ?? {};
   const shader: string = unity?.shader ?? "";
   const color = unity?.colors?._BaseColor ?? unity?.colors?._Color;
-  const out = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide });
+  const out = new THREE.MeshBasicMaterial({ map, side: propSide(shader, floats) });
   if (color) out.color.setRGB(color[0], color[1], color[2], THREE.SRGBColorSpace);
   if (floats._Surface === 1 || /Transparent(?! Cutout)|Particles/.test(shader)) {
     out.transparent = true;
