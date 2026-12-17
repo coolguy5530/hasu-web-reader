@@ -387,8 +387,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **The MV section** (plan approved 2026-12-16): pjsk-hasu's player merged in as a live-archive tab, on MV data we
   export from the game's bundles (no Cleista). Phase 1, the exporter spike, is done (`docs/pjsk-mv.md`): 227 of 245
-  MVs are on the EN CDN, and `MvBake.cs` bakes the dances into humanoid poses (0.2–0.4 mm round trip, about 0.6 MB a
-  position). Next is phase 2: every MV's dance on each dancer's own body, plus the camera, faces and audio. Then
+  MVs are on the EN CDN, and `MvBake.cs` bakes the dances into humanoid poses with the formation kept apart (about 0.6 MB
+  a position). Next is phase 2: every MV's dance on each dancer's own body, plus the camera, faces and audio. Then
   the player port, the stage and effects, and the upload **(ask)**. pjsk-hasu is redirected and archived last
   (**ask** before pushing there).
 

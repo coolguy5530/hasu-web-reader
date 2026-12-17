@@ -46,33 +46,48 @@ spike found (phase 1, 2026-12-16).
 
 ## The dances as humanoid poses (`tools/unity-retarget/Assets/Editor/MvBake.cs`)
 
-Unity plays each dance clip on the game's `body` prefab (loaded from its bundle, generic, through a PlayableGraph).
-`HumanPoseHandler` then reads the humanoid pose from an Avatar built on that body with `RetargetBake`'s bone map and
-the game Avatars' settings (twist 1/0, stretch 0.05). The output is per frame: 95 muscles (HumanTrait order),
-bodyPosition (per unit of humanScale) and bodyRotation, Unity axes, the shape the live viewer's `HumanoidSolver`
-already plays. The formation is inside the pose: `Position` / `PositionOffset` are ancestors of `Hip`.
+Unity plays each dance clip on the game's `body` prefab: loaded from its bundle, generic, through a PlayableGraph,
+with the Animator never culled and no controller. `HumanPoseHandler` then reads the humanoid pose from an Avatar
+built on that body by `RetargetBake.BuildAvatar` (the cast swap's bone map and the game Avatars' settings: twist 1/0,
+stretch 0.05). The output is per frame:
+- 95 muscles (HumanTrait order), bodyPosition (per unit of humanScale) and bodyRotation, Unity axes. That's the shape
+  the live viewer's `HumanoidSolver` already plays.
+- The formation, stored apart: `Position`'s and `PositionOffset`'s local position and rotation, in the body's own
+  units, with the pose read while both are at identity. Otherwise replaying the pose on another body's humanScale
+  would move each member off her mark by her size.
 
 ```
 MB_JOB=<job.json> <Unity 2022.3.62f2> -batchmode -nographics -quit -projectPath <copy of tools/unity-retarget> \
     -executeMethod MvBake.Run -logFile <log>
 job: {"fps":30,"out":"<dir>","body":"<body bundle>","clipBundle":"<live_pv/timeline/<id>/character>","clips":["motion_0002_01",…]}
+→ <clip>.bin: frames × 116 float32 (95 muscles, bodyPosition, bodyRotation, Position pos+rot, PositionOffset pos+rot);
+  <clip>.json: fps, frames, length, humanScale, checks. Frame f is at f / fps (the last whole frame within the clip).
 ```
 
+The bake fails rather than writing a partial MV when a requested clip isn't in the bundle, or when a clip leaves the
+body at rest (no joint moves 5 cm).
+
 Measured on MV 0002, 2026-12-16 (all five positions on `01/0001/ladies_m`, humanScale 0.574; 52 human bones):
-- **Round trip** (the read pose written back through the same Avatar, joints compared every 10th frame): mean
-  0.20–0.38 mm, worst 3.7–5.7 mm, always a fingertip (`Left_Ring_03`, `Right_Thumb_03`, …).
-- **Size**: 3603 frames at 30 fps. That's 1.47 MB a position as float32 (0.76–1.21 MB gzipped). Muscles reach
+- **Rest pose**: a T-pose (the left upper arm is level), so the Avatar's muscle zero is the usual one.
+- **Formation**: five separate floor spots (`Position` starts at x −2.67…2.44, z −1.50…2.02, y 0). Each moves up to
+  0.9 m during the song. `PositionOffset` stays 0 in the clips (the heel offset is applied elsewhere; open below).
+- **Read/write** (the read pose written back through the same Avatar, joints every 10th frame): mean 0.20–0.38 mm,
+  worst 3.7–5.7 mm, always a fingertip. This checks only that the pose encodes the body. It doesn't check playback
+  (the moved check does that) or how the pose lands on a Hasu member (open below).
+- **Size**: 3602 frames at 30 fps. The pose is 1.47 MB a position as float32 (0.76–1.21 MB gzipped). Muscles reach
   −3.5 to +1.8, past ±1, so an int16 encoding needs a scale of about 8192, not 16384. Muscles quantised that way
   gzip to about 0.57 MB a position. Cleista's JSON for the same dance is about 8 MB.
-- Runs from the Claude session (no rendering). The five positions take about 2 minutes, including the editor
-  start.
+- Runs from the Claude session (no rendering): about 2 minutes for the five positions, including the editor start.
+  Once the licensing client timed out at start-up (exit 199); the rerun worked.
 
 ## Still open (phase 2)
 
 - **Each position's own body**: the dancer's `figure` (and `_male` clips on male bodies), not one body for all.
   `prefabType` and the default dancers per vocal version (`musicVocals.characters`) still have to be tied to the
   game's code (`Sekai.Core.MusicVideoData` and the character loading in the PJSK dump, `~/.cache/sekai-re/`).
-- **Heel offset** (`isHeelOffset`, `defaultHeelOffset`: 0.018–0.027 m): what the game applies it to.
+- **Heel offset** (`isHeelOffset`, `defaultHeelOffset`: 0.018–0.027 m): what the game applies it to (probably
+  `PositionOffset`, which the clips leave at 0), and **the formation's scale**: what `Position`'s units are on a dancer of
+  a given height.
 - **Camera**: which bindings are FOV and the adjustment (`camera_abjustment` binds a MonoBehaviour); the camera
   rig's hierarchy, as the body's was for the dances.
 - **Faces**: PJSK `BS_*` curves onto the Hasu face. pjsk-hasu's `faceTransfer.ts` is its own mapping, so it needs
