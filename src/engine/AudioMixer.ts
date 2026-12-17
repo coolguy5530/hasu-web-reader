@@ -1,6 +1,6 @@
 import type { AmbienceBed } from "../types/scenario";
 import { BgmLoop } from "./bgmLoop";
-import { BusSnapshotFx } from "./busSnapshot";
+import { BusSnapshotFx, prefetchReverbs } from "./busSnapshot";
 
 export type Vowel = "A" | "I" | "U" | "E" | "O";
 
@@ -123,6 +123,8 @@ export class AudioMixer {
   private seBus: GainNode | null = null;
   private busFx: BusSnapshotFx | null = null;
   private busSnapshot: string | null = null;
+  /** the loaded part's snapshots, for an AudioContext made after the part loaded */
+  private partSnapshots: string[] = [];
 
   private readonly unlock = () => {
     this.ensureContext();
@@ -240,6 +242,7 @@ export class AudioMixer {
         // the reverb returns into the voice gain and the SE bus, so the user's volumes scale it with the dry sound
         const busFx = new BusSnapshotFx(ctx, gain, seBus);
         source.connect(busFx.voiceInput);
+        busFx.prepare(this.partSnapshots);
         busFx.apply(this.busSnapshot);
         ctx.addEventListener("statechange", () => {
           if (ctx.state === "running") for (const cb of this.audioStartListeners) cb();
@@ -948,9 +951,12 @@ export class AudioMixer {
     this.busFx?.apply(name, cutTails);
   }
 
-  /** Build a part's reverbs once it's loaded, so its first snapshot command doesn't stall a frame making them. */
+  /** Load a part's reverbs (their impulse responses) once it's loaded, so they're ready by its first snapshot
+   * command; without an AudioContext yet only the files are fetched, and decoded when it's made. */
   public prepareBusSnapshots(names: Iterable<string>) {
-    this.busFx?.prepare(names);
+    this.partSnapshots = [...names];
+    prefetchReverbs(this.partSnapshots);
+    this.busFx?.prepare(this.partSnapshots);
   }
 
   public stopAll() {

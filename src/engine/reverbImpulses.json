@@ -1,0 +1,52 @@
+{
+  "source": "CRI's own DSPs (libcri_ware_unity.so, client 5.1.0 APK) with School_Sound.acf, recorded on Android by scripts/capture_cri_reverb.py",
+  "sampleRate": 48000,
+  "effects": {
+    "Effect_Common_VO_Rev1": {
+      "dsp": "CRIWARE/I3DL2Reverb",
+      "files": [
+        "/assets/story/reverb/i3dl2reverb.flac"
+      ],
+      "gains": [
+        0.076937436
+      ],
+      "input": "mono",
+      "frames": 73039
+    },
+    "Effect_Common_VO_Rev2": {
+      "dsp": "CRIWARE/Reverb",
+      "files": [
+        "/assets/story/reverb/reverb.flac"
+      ],
+      "gains": [
+        0.057732388
+      ],
+      "input": "mono",
+      "frames": 102994
+    },
+    "Effect_Common_SE_Rev1": {
+      "dsp": "CRIWARE/I3DL2Reverb2",
+      "files": [
+        "/assets/story/reverb/i3dl2reverb2_L.flac",
+        "/assets/story/reverb/i3dl2reverb2_R.flac"
+      ],
+      "gains": [
+        0.119353591,
+        0.119353591
+      ],
+      "input": "stereo",
+      "frames": 80289
+    },
+    "Effect_Common_SE_Rev2": {
+      "dsp": "CRIWARE/Reverb",
+      "files": [
+        "/assets/story/reverb/reverb.flac"
+      ],
+      "gains": [
+        0.057732388
+      ],
+      "input": "mono",
+      "frames": 102994
+    }
+  }
+}

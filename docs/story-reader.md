@@ -242,30 +242,54 @@ or `SE_Design_Ambient`, which have the same sends in every snapshot.
 voice gain or the SE bus, so the player's volumes scale it with the dry sound); SEs go through Web Audio for it
 (`createMediaElementSource`, each with its own gain, so iOS's fixed element volume doesn't matter), and `[ボイス再生]`'s
 voices take the voice reverb too (the voice cue sheet's bus). A jump to another line drops the tail still ringing
-(only the script's own `解除` lets it come back at the 1.0 return); a part's reverbs are made when it loads. CRI's DSP
-code isn't portable, so the impulse responses are synthesized from the parameters: `CRIWARE/Reverb` a 2 s RT60 decay
-from pre-delay + the room's crossing time (20 + 29 ms), building up over another crossing, unit energy, 8 kHz cut;
-`CRIWARE/I3DL2Reverb` (and `I3DL2Reverb2`, the SE bus's instance) the I3DL2 model's levels as energies (late tail
-−8 dB from 18 ms, reflections −36 dB at 7 ms, RoomHF as a high cut); two independent channels. An impulse through the
-module in Chrome (`OfflineAudioContext`) gives −16.3 dB per channel for bathroom's voice and −30.8 dB for smallhall's.
+(only the script's own `解除` lets it come back at the 1.0 return); a part's reverbs load with it.
+
+**The reverbs are CRI's own** (2026-12-16): their impulse responses were recorded from CRI's DSP code, the game's
+`libcri_ware_unity.so` (5.1.0 APK, arm64; CRI Atom Unity/Android 1.04.15), run on the `LLLL_alfa` emulator (arm64
+system image on the Apple Silicon Mac: the game's native code runs as is) by `scripts/capture_cri_reverb.py`. It builds
+a small app (`scripts/cri_reverb/`: `harness.c`, an activity, a `com.unity3d.player.UnityPlayer` stand-in whose
+`currentActivity` CRI's Android sound renderer reads) holding the game's `.so` and `School_Sound.acf`, initializes CRI
+with the game's own settings (its `CriWareInitializer` in `level0`: output rate 0 = CRI's 48 kHz, sound renderer
+Native, 64 buses; renderer 0 fails with "CRIATOM_SOUND_RENDERER_ANY is not available", and without the JVM / activity no
+output starts), registers the ACF, attaches `main`, applies a snapshot, and with `criAtomExAsr_SetBusFilterCallback`
+writes an impulse into a bus before its effects and records a bus after them (buses are 2-channel float, 256-sample
+blocks). What it showed:
+- The DSPs are linear and time-invariant (two impulses 12345 samples apart and 0.5 s of noise match the impulse
+  response to −63…−144 dB) and repeatable (−84 dB), and the game's whole path is exactly dry + send × return × response
+  (voice and SE, every snapshot, −79…−164 dB), so a `ConvolverNode` with the recorded response is the game's reverb.
+  The settings that don't reach the DSPs (renderer channels, the game's exact config vs CRI's defaults) change nothing
+  (≤ 3·10⁻⁶).
+- `CRIWARE/Reverb` sums its two inputs (left and right input give the same response, −67 dB) and the voice and SE
+  instances are identical; `CRIWARE/I3DL2Reverb` is true stereo; `I3DL2Reverb2` (the SE hall reverb) is a different
+  algorithm, not a second instance: strong early energy from 7.6 ms where I3DL2Reverb starts at 18 ms and builds up
+  over ~100 ms, and its two inputs differ by −22 dB.
+- Response to the same impulse in both inputs, per output channel: Reverb −2.6 / −2.2 dB (EDC −60 dB at 1.77 s),
+  I3DL2Reverb −5.2 / −5.7 dB (1.28 s), I3DL2Reverb2 −5.1 / −5.2 dB (1.41 s).
+
+`public/assets/story/reverb/` holds them as 16-bit FLAC, peak-normalized (`src/engine/reverbImpulses.json` has the
+gains), cut where 70 dB of the energy has decayed, 48 kHz: `reverb.flac` (2.15 s, 114 KB) and `i3dl2reverb.flac`
+(1.52 s, 122 KB) as the 2-channel response to the same signal in both inputs, fed the bus input downmixed to mono (exact
+for the mono voices and for Reverb, which sums its inputs), and `i3dl2reverb2_L.flac` / `_R.flac` (1.67 s, 109 KB each)
+as a true-stereo pair (a 4-channel buffer) for the mostly stereo SEs. A bathroom part loads 114 KB, a hall part 340 KB.
+Against the recordings the files are within −60…−73 dB. `decodeAudioData` resamples to the context's rate keeping the
+waveform; as filter taps the response then needs × 48000 / rate (else −0.7 dB at 44.1 kHz), which `busSnapshot.ts`
+applies. Rendered through the module (`OfflineAudioContext`, an impulse per snapshot, source and input) it matches the
+recordings to −59…−69 dB at 48 kHz in Chrome and iOS Safari (iPhone simulator, same energies), and at 44.1 kHz its
+spectrum is within 0.01 dB below 16 kHz (Chrome's resampler rolls off above).
 
 Checked against the official recordings with `.inspect-tmp/story-snapshot/tools/` (2026-12-16): deconvolving the
 video's audio with each line's dry voice clip, placed where it plays, gives the game's wet path (a no-snapshot stretch
 of the same part gives the noise floor to subtract). Wet energy 50–800 ms after the voice, mono, re the dry voice:
-- bathroom: −12.9 dB in the video (103 Episode 1 Part 3; 103 Episode 7 Part 2 −12.6), −15.4 dB from the reader's
-  impulse response, −14.6 dB recorded from the reader in headless Chrome (same estimator, same lines with the snapshot
-  stripped). The decay matches from 200 to 600 ms; the video's starts ~2.5 dB higher and falls off faster after
-  ~600 ms.
-- smallhall: −22.5 dB in the video (103 Episode 3 Part 4; four parts give −22.5 to −27.6, mean −24.3), −33.4 dB from
-  the reader's impulse response: **the game's hall reverb is ~9 dB louder** than the I3DL2 levels give (it would match
-  if CRI didn't apply Room's −10 dB to the late tail), and it builds up over its first ~60–100 ms where the model
-  starts at 18 ms. Recording the reader there is too close to the other lines' crosstalk to measure. largehall isn't
-  measured (103 Episode 18 Part 6's movie scene is under loud BGM).
-How loud CRI's DSPs come out isn't in the data, so the reader keeps the parameters' levels; matching the recordings
-(about +9 dB on the I3DL2 reverb, +2.5 dB on the bath reverb) would be a number from the video, which needs the user's
-go-ahead (CLAUDE.md), or CRI's own impulse responses (`docs/followups.md`). The SE reverb was checked to play (103
-Episode 1 Part 3 line 94's `se_adv_bath_onomatopoeia_0003` keeps a tail with the snapshot, none without).
-![reverb decay, reader vs the official recordings](https://storage.googleapis.com/hasu-archive-docs/docs/media/snapshot-reverb-compare.png)
+- bathroom: −12.9 dB in the video (103 Episode 1 Part 3; 103 Episode 7 Part 2 −12.6); **−13.4 dB** from CRI's response,
+  −12.7 dB recorded from the reader in headless Chrome (same lines and estimator). It was −15.4 dB (recorded −14.6 to
+  −15.1) with the earlier synthesized response. The decay matches the video's from 50 to 700 ms within ~1 dB.
+- smallhall: six parts give −22.0 to −27.4 dB (103 Episode 3 Parts 4 and 5, Episode 7 Parts 4 and 5, 105 Episode 3
+  Parts 9 and 10); **−26.8 dB** from CRI's response, with the video's shape (rising over the first ~100 ms, then the same
+  decay). It was −33.4 dB synthesized: the I3DL2 parameters' levels were 7 dB under what CRI's DSP does with them.
+  largehall isn't measured (103 Episode 18 Part 6's movie scene is under loud BGM).
+The SE reverb plays (103 Episode 1 Part 3 line 94's `se_adv_bath_onomatopoeia_0003` keeps a tail with the snapshot,
+none without).
+![reverb decay, reader vs the official recordings](https://storage.googleapis.com/hasu-archive-docs/docs/media/snapshot-reverb-cri.png)
 
 ## Story scripts (`data-inspect/story_main_txt/story_main_<scriptId>.txt`)
 
