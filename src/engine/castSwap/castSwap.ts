@@ -53,7 +53,8 @@ export interface CastSwap {
    * bone's frame (rotation back through the retarget's rest correction, the Hasu bone's scale), so the prop keeps the
    * story command's local transform (exact while `bodyPose` is null: the retarget sets the mapped bones). An unmapped
    * node hangs off its nearest mapped ancestor at its current offset. Props (`userData.charItem`) the character holds
-   * at attach move over; detaching moves them all back.
+   * at attach move over; detaching moves them all back. Nodes the host places on the stand-in itself each frame
+   * (`userData.castSwapKeep`: the live viewer's prop holders) stay where they are, shown.
    */
   socket(bone: THREE.Object3D): THREE.Object3D | null;
   detach(): void;
