@@ -315,7 +315,7 @@ Commands `scripts/build_scenarios.py` handles:
   `キャラモーション再生 / 即時再生` (motion id), `顔紅潮操作`, hand props
   `キャラ小物直接表示 / 表示 / 非表示` (see "Props and hand props" below)
 - **Stage**: `3Dオブジェクト表示/非表示` (props), `背景表示/移動/回転`, `カメラ移動/回転`,
-  `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了`, `セピア…`, `モノクロ…`,
+  `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了` (see "Post-processing" below), `セピア開始/終了`, `モノクロ開始/終了` (see "Sepia and monochrome" below),
   fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (a wipe from the left in the game,
   `TransitionBlackOutXFromLeftIn/OutCommand.DoExecute`, 5.1.0 RVAs 0x41456F8 / 0x4145E00; drawn as the black fade; unhandled until 2026-12-16,
   its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
@@ -648,7 +648,10 @@ one clip the script names, `vo_adv_10250105_0916_m1022_01@megumi`, isn't in the 
 the next are that line's **lead-in** (they run after the tap): with time in it (a fade, a wait) it becomes the next
 line's `preEvents`, timed from the tap; without, the commands open the line as usual. A novel line's snapshot carries the
 frozen picture: background, camera, lighting, cast and props as of the last capture (`ノベル開始` / `ノベル背景更新`), not
-the stage changed behind it since. A part's commands after its last text (102-ep501-part1's BGM stop and fade to black)
+the stage changed behind it since, except a character whose motion was started with a blend (`キャラモーション再生`) with
+no time before the capture: the capture renders the next frame, 1/60 s into the 0.5 s switch blend, so the picture keeps
+her previous motion (105-ep5-part7 lines 134–146: Ceras facing front, as in the recording, not turned by `通常喋り＞体右向き`;
+the build had her turned until 2026-12-16). A part's commands after its last text (102-ep501-part1's BGM stop and fade to black)
 wait for a tap the reader has no line to hold, so they're left out. Until 2026-12-16 the build kept the texts as
 narration lines with no time between them (every line of a part at one timestamp, so `compare_story_youtube.py` couldn't
 place 105-ep5-part7) and ran each line's lead-in at its start (a white flash and a scene change while the text was up).
@@ -657,7 +660,11 @@ place 105-ep5-part7) and ran each line's lead-in at its start (a white flash and
 layer) and stops drawing the 3D view while novel mode is on (the scripted camera only; a free orbit view keeps drawing),
 drawing it once on `ノベル開始`, on `ノベル背景更新` and when a line is jumped to (a capture asked for while the stage is
 covered or scrolled away is drawn when it shows again); a resize draws it again, except during a lead-in before its
-capture, when the stage behind is already the next picture. Cloth isn't stepped while the picture is frozen.
+capture, when the stage behind is already the next picture. Cloth isn't stepped while the picture is frozen. A
+lead-in's characters whose motion, expression or gaze its commands change stand still from the snapshot's load until
+those commands' time in it (`charHoldUntilRef`), so a capture shows them as far in as the game's does (until 2026-12-16
+they ran from the snapshot's load, through the lead-in's fade, so 105-ep5-part7's `キャラモーション即時再生` poses were
+captured a second past their normalized time).
 `src/components/NovelPage.tsx` draws the page: the lines `pageStart`..current, the newest white and typing out over
 `revealSec` (the reader's typewriter, character by character, not the game's per-character fade; "instant" text speed
 shows it at once), the rest grey, in the game's font (`story/novel/KleeOne-SemiBold-novel.woff2`, `scripts/export_novel_font.py`),
@@ -673,9 +680,35 @@ page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 
 unvoiced novel line's reading time is the game's 0.06 s a character.
 Checked against the recording (`compare_story_youtube.py 105-ep5-part7 --lines 7,9,31,63,95,140`): all of the part's 40 s
 chunks agree on one offset, lines drift 1.6 s over its 10 minutes (the build's auto timing matches the game's), and
-the pages, colours, layout and pictures match; the game's `セピア` / `モノクロ` aren't drawn by the reader in any part
-(line 95's sky is monochrome in the game). The preset post effects are since 2026-12-16 ("Post-processing" below).
+the pages, colours, layout and pictures match. On 2026-12-16 (`--lines 84,95,113,114,134,140,145,147,148,151,156`) the
+monochrome stretch (lines 84–113) and the colour coming back (114) match ("Sepia and monochrome" below), and so do
+Ceras's poses at 134–148. The preset post effects are drawn since 2026-12-16 ("Post-processing" below).
 `story_capture.mjs` keeps the novel view in its frames and waits out a lead-in like an opening.
+
+## Sepia and monochrome (`Tecotec.StoryCameraEffectCommand`)
+
+`[セピア開始 [fade]]`, `[モノクロ開始 [fade]]`, `[セピア終了 [fade]]`, `[モノクロ終了 [fade]]` (45 parts use sepia, 105-ep5-part7
+and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
+- **`DoExecute`** (RVA 0x41417E4): a start puts `SepiaMonochromeMaterial` (`Resources.Load`; the APK's resources.assets, path
+  id 175, shader `Custom/SepiaMonochromeShader`, 951) on the story view and sets `_Dark` (operand 1, else 0.05, float at
+  0x1AFF618) and `_Strength` (operand 2, else 0.05; the monochrome commands set 0). Start and end then set `_LerpTime` to
+  `time / fade` (start) or 1 minus it (end) every frame, on `Time.deltaTime`; an end takes the material off when it's done
+  (`Reset`, 0x4141AE0). The fade is operand 0, default 0. **The command holds the timeline for it** (`IsWaitPlayEnd` true,
+  `DoGetPlayTime` = `FadeTime`). No script passes `_Dark` or `_Strength`.
+- **The shader** (GLES3 program): `y = max(dot(c, (0.29891, 0.58661, 0.11448)) − _Dark, 0)`, then
+  `mix(c, (min(y + _Strength, 1), y, max(y − _Strength, 0)), _LerpTime)` on the gamma values, alpha kept.
+- **In the build**: `lighting.sepia` / `lighting.monochrome` (the last start's, at most one on), a `light_effect` event with
+  the fade as its `duration`, and the clock moved on by the fade. A fade at a line's start is a timed field
+  (`lighting.effect`): the snapshot keeps the effect before it and the event plays the fade (104-ep4-part8 line 35 opens in
+  sepia and fades it out over 2 s). Until 2026-12-16 the build kept the booleans with no event and no time: the fades took
+  no time, so 104-ep4-part8's later lines ran 4 s early against the recording (55% of its 40 s chunks agreed on one
+  offset; 92% since), and 35 parts ran up to 19.5 s short.
+- **In the reader**: `src/engine/storyCameraEffect.ts` takes StoryPost's output (the post-processing and depth of field
+  below: the view's material comes after the camera's) into a target and draws it through a port of the shader, under the
+  stills and the novel page (none without StoryPost's half-float targets); a start fades in from none, as the game's does even
+  over an effect already on. Under a frozen novel picture a change shows at the next capture (the game's view would change
+  at once; in both monochrome parts the changes are under a black fade before a capture). Checked against the recordings:
+  105-ep5-part7 lines 84–114, 104-ep4-part8 lines 50 and 56 (sepia full and mid-fade), 104-ep1-part12 line 24.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 

@@ -208,6 +208,7 @@ export interface LightingState {
     focalLength: number;
     aperture: number;
   };
+  /** [セピア開始] / [モノクロ開始] until their end: the story view's SepiaMonochromeMaterial (at most one is on) */
   sepia: boolean;
   monochrome: boolean;
 }

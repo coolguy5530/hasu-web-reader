@@ -28,6 +28,7 @@ import { StoryLookAt } from "../engine/storyLookAt";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { StoryDof } from "../engine/storyDof";
 import { StoryPost } from "../engine/storyPost";
+import { StoryCameraEffect } from "../engine/storyCameraEffect";
 import { solveContactIk } from "../engine/castSwap/contactIk";
 import { StoryStill, storyEase } from "../engine/storyStill";
 import { StoryMovie } from "../engine/storyMovie";
@@ -125,6 +126,8 @@ interface StageCanvasProps {
 
 /** Stage commands a novel lead-in leaves to the line's snapshot: they change only what the frozen picture shows. */
 const STAGE_EVENT = /^(char_|camera_|bg_|prop_|light_|post_effect)/;
+/** A lead-in's commands that start a character's motion, expression or gaze change (held until the last of them runs). */
+const LEAD_IN_CHAR_START = new Set(["char_motion", "char_emotion", "char_lookat"]);
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
 export interface StoryStageDiagnostics {
@@ -906,6 +909,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // [ノベル背景更新] renders it again (UpdateBackground, 0x43F06F4), so the picture stays still (no blinks, no lip flap)
   // under the novel view. The scripted camera only: a free orbit view keeps drawing.
   const novelFrozenRef = useRef(false);
+  // A novel lead-in's characters whose motion, expression or gaze its commands change, and the stage time until which
+  // they stand still (Infinity until the lead-in starts): their snapshot is loaded behind the frozen picture before the
+  // lead-in plays, so held, they start where the game's commands start them, and a capture right after the commands
+  // shows what the game's does (105-ep5-part7 line 134: Ceras still in her old pose, the new motion's blend just begun).
+  const charHoldUntilRef = useRef(new Map<string, number>());
   // a capture asked for while nothing could be drawn (covered, scrolled away): drawn as soon as the stage shows again
   const novelCapturePendingRef = useRef(false);
   // the stage behind the frozen picture is already a later line's (a lead-in before its capture): redraws wait for it
@@ -950,6 +958,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
   const storyDofRef = useRef<StoryDof | null>(null);
   const storyPostRef = useRef<StoryPost | null>(null);
+  const cameraEffectRef = useRef<StoryCameraEffect | null>(null);
   const storyStillRef = useRef<StoryStill | null>(null);
   // [動画表示] movies: a <video> between the canvas and the fade overlay
   const movieElRef = useRef<HTMLVideoElement | null>(null);
@@ -1007,6 +1016,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     storyPostRef.current = new StoryPost(renderer);
     storyPostRef.current.compile();
     storyDofRef.current = new StoryDof(renderer, storyPostRef.current.supported);
+    cameraEffectRef.current = new StoryCameraEffect(renderer, storyPostRef.current.supported);
     gpuPreparedRef.current = new WeakMap();
     // a restored context has none of the programs and textures: warm models up again
     const onContextRestored = () => {
@@ -1114,9 +1124,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const lip = audioMixer.getLipSync();
       const speaker = activeSpeakerJpRef.current;
       for (const char of charactersRef.current.values()) {
+        const charDt = (charHoldUntilRef.current.get(char.name) ?? -Infinity) > now ? 0 : dt;
         char.lookAt.restore();
-        updateStoryMotion(char, dt);
-        char.lookAt.apply(dt);
+        updateStoryMotion(char, charDt);
+        char.lookAt.apply(charDt);
         char.subBones?.();
         char.copyFaceBones?.();
         // hair, ribbons and skirt follow the final pose (the live viewer's order); nothing to simulate while
@@ -1140,8 +1151,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         }
         // The game's lip-sync callback fires PlayABLip while the voice analysis hears anything
         if (char.name === speaker && lip.level > VOICE_AUDIBLE_LEVEL) char.emotion.voiceActive();
-        char.emotion.update(dt);
-        char.flush.update(dt);
+        char.emotion.update(charDt);
+        char.flush.update(charDt);
         char.swap?.pose();
       }
       // stand-ins' hands back on what the cast's hands touch (theirs, each other's, the Hasu cast's), then the rest
@@ -1161,7 +1172,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // the game's post-processing (soft focus, the presets' grading and colour filter: storyPost.ts) and the story's
         // depth of field, on the story camera only (a free orbit view isn't the shot it was set for)
         const dof = cameraModeRef.current === "adv" ? storyDofRef.current : null;
+        // sepia / monochrome on the story camera's picture (the story view's material: after its post-processing),
+        // under the stills
+        const effect = cameraEffectRef.current?.begin(now) ? cameraEffectRef.current : null;
         if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots())) renderer.render(scene, camera);
+        effect?.finish();
         storyStillRef.current?.render(renderer, camera.aspect, now);
       }
       return draw;
@@ -1288,6 +1303,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       storyDofRef.current = null;
       storyPostRef.current?.dispose();
       storyPostRef.current = null;
+      cameraEffectRef.current?.dispose();
+      cameraEffectRef.current = null;
       storyStillRef.current?.dispose();
       storyStillRef.current = null;
       renderer.dispose();
@@ -2135,6 +2152,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // from the stage on screen, and with the stage commands left to the line's snapshot, which is loaded behind the
     // frozen picture and shown when the lead-in captures it ([ノベル背景更新]); fades, sound and the page play out.
     const leadIn = playsOpening && turn.index > 0;
+    // when each character's motion, expression or gaze last changes in the lead-in (charHoldUntilRef): a motion started
+    // after an expression change still starts on time, the expression's transition then running late, frozen anyway
+    const leadInCharStart = new Map<string, number>();
+    if (leadIn) {
+      for (const { atSec, events } of groupMoments(opening)) {
+        for (const ev of events) {
+          if (ev.character && LEAD_IN_CHAR_START.has(ev.type)) leadInCharStart.set(ev.character, atSec);
+        }
+      }
+    }
+    charHoldUntilRef.current = new Map([...leadInCharStart.keys()].map((name) => [name, Infinity]));
     // Novel mode's frozen picture: a jump draws this line's; read in order, it's the one on screen until a capture
     if (leadIn) {
       setNovelView((v) => (v.cleared ? { ...v, cleared: false } : v));
@@ -2162,6 +2190,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       applyLighting(snap.lighting);
       storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
       storyPostRef.current?.setPreset(snap.lighting?.postEffect);
+      cameraEffectRef.current?.set(snap.lighting, 0, stageNowSecRef.current);
       applyBackgroundState(
         snap.background.url,
         snap.background.position,
@@ -2507,6 +2536,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           // プリセットポストエフェクト開始 / 終了, at once
           storyPostRef.current?.setPreset(ev.lighting?.postEffect);
           break;
+        case "light_effect":
+          // セピア / モノクロ 開始 / 終了 over their fade
+          cameraEffectRef.current?.set(ev.lighting, Number(ev.duration || 0), stageNowSecRef.current);
+          break;
         case "light_rotate":
         case "light_color":
           applyLighting(
@@ -2549,6 +2582,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (cancelled || openingDone) return;
       openingDone = true;
       if (openingSkipRef) openingSkipRef.current = null;
+      charHoldUntilRef.current.clear();
       if (skipped) {
         for (const task of intraTimersRef.current) {
           if (task.id !== null) window.clearTimeout(task.id);
@@ -2580,6 +2614,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         applyLighting({ ...snap.lighting, rotation: [0, 0, 0], color: [1, 1, 1] });
         storyDofRef.current?.set({ ...snap.lighting.dof, enabled: false }, 0, stageNowSecRef.current);
         storyPostRef.current?.setPreset(null);
+        cameraEffectRef.current?.set(undefined, 0, stageNowSecRef.current);
         applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
         applyCameraFov(STORY_CAMERA_FOV, 0);
         setCameraTarget([0, 0, -10], [0, 0, 0], 0);
@@ -2591,6 +2626,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         setNovelView({ shown: false, fadeSec: 0, cleared: false });
         renderOnceRef.current?.();
       }
+      for (const [name, atSec] of leadInCharStart) charHoldUntilRef.current.set(name, stageNowSecRef.current + atSec);
       if (openingSkipRef) openingSkipRef.current = () => endOpening(true);
       onOpeningChangeRef.current?.(true, false);
       // (an event waiting on a character still loading is dropped if the opening has ended by then)
@@ -2612,6 +2648,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       else {
         // an opening over a stage still loading would show nothing: line 1 opens at its message instead (App puts
         // back the line's sound, which it held for the opening)
+        charHoldUntilRef.current.clear();
         if (playsOpening) {
           applyFade(snap.fade, 0);
           onOpeningChangeRef.current?.(false, true);
@@ -2630,6 +2667,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
       if (openingStarted && !openingDone) {
         openingDone = true;
