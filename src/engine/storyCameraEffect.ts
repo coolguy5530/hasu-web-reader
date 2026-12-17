@@ -56,13 +56,15 @@ export class StoryCameraEffect {
   private compiled = false;
   private prevTarget: THREE.WebGLRenderTarget | null = null;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
-    const samples = Math.min(4, renderer.capabilities.maxSamples);
-    const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type);
-    depthTexture.format = THREE.DepthStencilFormat; // the toon materials use stencil
-    // as StoryDof's scene target: half float (an 8-bit sRGB target fails its multisample resolve), holding the canvas's
-    // gamma values (three encodes for a target flagged as an XR one, as it does for the canvas)
-    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples, depthTexture, stencilBuffer: true });
+  /**
+   * `supported`: StoryPost's (half-float targets can be rendered to). Without them StoryPost draws the stage straight to
+   * the canvas and there's no effect either; with them StoryPost draws the stage into its own target and only its final
+   * full-screen pass lands here, so this target needs no depth or multisampling.
+   */
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly supported: boolean) {
+    // half float, holding the canvas's gamma values (as StoryPost's targets: three encodes for a target flagged as an XR
+    // one, as it does for the canvas)
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.target.texture.colorSpace = THREE.SRGBColorSpace;
     (this.target as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     this.uniforms.tColor.value = this.target.texture;
@@ -84,7 +86,7 @@ export class StoryCameraEffect {
    */
   set(lighting: { sepia?: boolean; monochrome?: boolean } | undefined, fadeSec: number, now: number): void {
     const kind: CameraEffectKind | null = lighting?.monochrome ? "monochrome" : lighting?.sepia ? "sepia" : null;
-    if (kind) {
+    if (kind && this.supported) {
       this.on = true;
       this.uniforms.uDark.value = DEFAULT_DARK;
       this.uniforms.uStrength.value = kind === "monochrome" ? 0 : DEFAULT_STRENGTH;
@@ -110,8 +112,9 @@ export class StoryCameraEffect {
   }
 
   /** Before the stage is drawn: true when an effect is on, the stage then going to this target (finish() draws it). */
-  begin(renderer: THREE.WebGLRenderer, now: number): boolean {
+  begin(now: number): boolean {
     if (!this.on) return false;
+    const renderer = this.renderer;
     const lerpTime = this.lerpAt(now);
     if (lerpTime <= 0 && this.lerp.to === 0) {
       this.on = false; // the end's fade is done: Reset takes the material off
@@ -127,14 +130,13 @@ export class StoryCameraEffect {
   }
 
   /** After the stage is drawn into the target (begin() returned true): draws it with the effect where it was going. */
-  finish(renderer: THREE.WebGLRenderer): void {
-    renderer.setRenderTarget(this.prevTarget);
-    this.quad.render(renderer);
+  finish(): void {
+    this.renderer.setRenderTarget(this.prevTarget);
+    this.quad.render(this.renderer);
   }
 
   dispose(): void {
     this.target.dispose();
-    this.target.depthTexture?.dispose();
     (this.quad.material as THREE.Material).dispose();
     this.quad.dispose();
   }

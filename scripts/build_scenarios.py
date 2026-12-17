@@ -1031,7 +1031,8 @@ def compile_script(
                 if immediate or char_name in motionless:
                     motion_blend_start.pop(char_name, None)
                     motionless.discard(char_name)
-                else:
+                elif motion_blend_start.get(char_name, (None,))[0] != clock_sec:
+                    # (a second one in the same frame: the capture still shows the motion from before both)
                     motion_blend_start[char_name] = (clock_sec, {
                         k: state["characters"][char_name].get(k)
                         for k in ("motionId", "motionUrl", "motionDescription", *start)

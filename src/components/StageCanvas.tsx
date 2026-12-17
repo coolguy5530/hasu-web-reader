@@ -126,7 +126,7 @@ interface StageCanvasProps {
 
 /** Stage commands a novel lead-in leaves to the line's snapshot: they change only what the frozen picture shows. */
 const STAGE_EVENT = /^(char_|camera_|bg_|prop_|light_|post_effect)/;
-/** A lead-in's commands that start a character's motion, expression or gaze change (held until they run). */
+/** A lead-in's commands that start a character's motion, expression or gaze change (held until the last of them runs). */
 const LEAD_IN_CHAR_START = new Set(["char_motion", "char_emotion", "char_lookat"]);
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
@@ -1016,7 +1016,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     storyPostRef.current = new StoryPost(renderer);
     storyPostRef.current.compile();
     storyDofRef.current = new StoryDof(renderer, storyPostRef.current.supported);
-    cameraEffectRef.current = new StoryCameraEffect(renderer);
+    cameraEffectRef.current = new StoryCameraEffect(renderer, storyPostRef.current.supported);
     gpuPreparedRef.current = new WeakMap();
     // a restored context has none of the programs and textures: warm models up again
     const onContextRestored = () => {
@@ -1174,9 +1174,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         const dof = cameraModeRef.current === "adv" ? storyDofRef.current : null;
         // sepia / monochrome on the story camera's picture (the story view's material: after its post-processing),
         // under the stills
-        const effect = cameraEffectRef.current?.begin(renderer, now) ? cameraEffectRef.current : null;
+        const effect = cameraEffectRef.current?.begin(now) ? cameraEffectRef.current : null;
         if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots())) renderer.render(scene, camera);
-        effect?.finish(renderer);
+        effect?.finish();
         storyStillRef.current?.render(renderer, camera.aspect, now);
       }
       return draw;
@@ -2152,14 +2152,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // from the stage on screen, and with the stage commands left to the line's snapshot, which is loaded behind the
     // frozen picture and shown when the lead-in captures it ([ノベル背景更新]); fades, sound and the page play out.
     const leadIn = playsOpening && turn.index > 0;
-    // when each character's motion, expression or gaze first changes in the lead-in (charHoldUntilRef)
+    // when each character's motion, expression or gaze last changes in the lead-in (charHoldUntilRef): a motion started
+    // after an expression change still starts on time, the expression's transition then running late, frozen anyway
     const leadInCharStart = new Map<string, number>();
     if (leadIn) {
       for (const { atSec, events } of groupMoments(opening)) {
         for (const ev of events) {
-          if (ev.character && LEAD_IN_CHAR_START.has(ev.type) && !leadInCharStart.has(ev.character)) {
-            leadInCharStart.set(ev.character, atSec);
-          }
+          if (ev.character && LEAD_IN_CHAR_START.has(ev.type)) leadInCharStart.set(ev.character, atSec);
         }
       }
     }
@@ -2668,6 +2667,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
       if (openingStarted && !openingDone) {
         openingDone = true;

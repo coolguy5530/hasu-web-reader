@@ -703,8 +703,9 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   sepia and fades it out over 2 s). Until 2026-12-16 the build kept the booleans with no event and no time: the fades took
   no time, so 104-ep4-part8's later lines ran 4 s early against the recording (55% of its 40 s chunks agreed on one
   offset; 92% since), and 35 parts ran up to 19.5 s short.
-- **In the reader**: `src/engine/storyCameraEffect.ts` draws the stage (with its depth of field) into a target and that
-  through a port of the shader, under the stills and the novel page; a start fades in from none, as the game's does even
+- **In the reader**: `src/engine/storyCameraEffect.ts` takes StoryPost's output (the post-processing and depth of field
+  below: the view's material comes after the camera's) into a target and draws it through a port of the shader, under the
+  stills and the novel page (none without StoryPost's half-float targets); a start fades in from none, as the game's does even
   over an effect already on. Under a frozen novel picture a change shows at the next capture (the game's view would change
   at once; in both monochrome parts the changes are under a black fade before a capture). Checked against the recordings:
   105-ep5-part7 lines 84–114, 104-ep4-part8 lines 50 and 56 (sepia full and mid-fade), 104-ep1-part12 line 24.
