@@ -173,7 +173,8 @@ ruby > rt {
   .cleista-stage-boxed {
     aspect-ratio: 4 / 3;
   }
-  .cleista-stage-boxed > .cleista-stage-picture {
+  .cleista-stage-boxed > .cleista-stage-picture,
+  .cleista-stage-boxed > .cast-strip {
     bottom: auto;
     height: calc(100cqw * 9 / 16);
     height: round(100cqw * 9 / 16, 1px);

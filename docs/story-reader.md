@@ -1019,6 +1019,34 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   cloudier sky than the game's deep blue sea and sky: the reader's shot is tighter and higher (fov 10, the line's camera
   pan) and frames another part of the sky dome. Camera framing, not colour.
 
+## Cast editor (`src/components/CastStrip.tsx`, `src/storyWardrobe.ts`, #185)
+
+Since 2026-12-17 the reader has the choreo viewer's cast editor (docs/live-viewer.md "Cast editor"): each character of a
+part can wear any member's costume (another member's costume draws her as that member) or be played by a Project SEKAI
+model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwapStore.ts` (`wardrobe` beside the PJSK
+`cast`, localStorage `hasu-reader.cast`).
+- **Ways in:** the cast strip, after Prime Video's X-Ray: the round button beside the back pill, or X, opens a column down
+  the left of the picture (in full screen too; on a portrait phone only over the 16:9 picture) on a shade, no panel:
+  the characters shown in this line (`stateBefore`, `visible`), with a headshot cropped from their costume thumbnail
+  (`live/costume-thumb/`), then "Also in this part". A tap opens the costume picker (`CostumePickerDialog`, shared with
+  the choreo viewer). The settings have a Cast row of the part's characters that opens the same picker. The picker is
+  portalled to the page (the stage is its own stacking context, so the reader's sticky header covered its top on phones)
+  or into the full-screen element.
+- **Links:** the address bar carries the cast in `?cast=`: `1031:101a1` (a costume code, as the choreo viewer's,
+  wardrobe.ts) or `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code). A
+  link's cast, and changes made to it in that visit, aren't saved, unless it names the saved cast (the reader's own
+  address bar, reloaded). A head code (`+301d1`) is ignored until the story can graft heads.
+- **Loading:** `wornState` swaps the script's costume model for the chosen one (the costumes are the choreo viewer's,
+  #176, and story motions retarget onto any of them). With another member's face, her `emotion_<name>.json` and tears
+  prefab (`3d_tears_<id>`, where one exists) replace the script's: every member's EmotionData has the same emotion keys
+  (`NORMAL_TUUJO`, …), so the script's expressions apply. Her own face keeps the script's controller (`emotion_kozue_n`).
+  A re-cast reloads her where she stands now, in the line's motion from its start state (one still loading is
+  re-synced too). A costume the cast put on her loads as her own copy (`costumeInstance`): a loaded scene is one object,
+  so Kozue's costume on Kaho while Kozue is on stage would otherwise take Kozue's model away.
+- **Not yet:** head & hair grafts (`LiveStage.graftHead`) in the story (the tab is hidden there: the story's costume scenes
+  are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the picker's 3D preview (it needs a
+  `LiveStage`; the story shows the thumbnail); the motion source (the story plays script motions, not a recording).
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:

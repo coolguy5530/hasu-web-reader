@@ -206,6 +206,11 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **Cast editor: head & hair and a 3D preview** (#185) (2026-12-17; docs/story-reader.md "Cast editor"): the story's
+  picker hides the head & hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig
+  pairs and its hair cloth, as `LiveStage.graftHead` does) and shows the costume's thumbnail where the choreo viewer poses
+  her in 3D (`CostumePreview` needs a `LiveStage`).
+
 - **105-ep5-part7's school-gate scene: colour still a little off** (#131) (2026-12-16, after #105 and #110): lines 134–146
   (`屋外夕方`, `story_bg_image_282` 都内の学校_校門_冬_夕_雨) against the recording
   (`compare_story_youtube.py 105-ep5-part7 --lines 134,140,145`). The game's Ceras is warmer: her hair a golden blonde

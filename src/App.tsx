@@ -26,6 +26,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   User,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -46,7 +47,9 @@ import { NovelPage } from "./components/NovelPage";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
-import { CastPanel } from "./components/CastPanel";
+import { CastPanel, CastStrip } from "./components/CastStrip";
+import { castParam, useCastState } from "./castSwapStore";
+import { setParam } from "./live/wardrobe";
 import { HomeLink } from "./components/HomeLink";
 import { FOCUS, TAP_44 } from "./components/readerFocus";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
@@ -269,6 +272,9 @@ export default function App() {
   });
   const stageContainerRef = useRef<HTMLDivElement>(null);
   // the diagnostics panel (?debug=1, G, Performance & diagnostics in the settings) and the stage's counters
+  /** The X-Ray-style cast strip over the stage (CastStrip.tsx), and its costume picker */
+  const [castStripOpen, setCastStripOpen] = useState(false);
+  const [castPickerOpen, setCastPickerOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(() => new URLSearchParams(location.search).get("debug") === "1");
   const stageDiagnosticsRef = useRef<(() => StoryStageDiagnostics) | null>(null);
   const activeRowRef = useRef<HTMLDivElement>(null);
@@ -425,7 +431,8 @@ export default function App() {
     return scenario.turns[idx];
   }, [scenario, currentTurnIndex]);
 
-  // Keep URL query params (`?story=103-ep1-part1&line=...`) synced
+  // Keep URL query params (`?story=103-ep1-part1&line=...&cast=...`) synced, so a copied link shows the same cast
+  const castState = useCastState();
   useEffect(() => {
     if (!scenario || !currentTurn) return;
     const url = new URL(window.location.href);
@@ -433,7 +440,8 @@ export default function App() {
     url.searchParams.set("story", scenario.slug ?? slugForScriptId(scenario.scriptId));
     url.searchParams.set("line", String(currentTurn.lineNumber));
     window.history.replaceState({}, "", url.toString());
-  }, [scenario, currentTurn]);
+    setParam("cast", castParam(castState)); // (kept readable)
+  }, [scenario, currentTurn, castState]);
 
   // Remember the line reached in each part (src/readerLibrary.ts), for "continue reading".
   useEffect(() => {
@@ -981,10 +989,11 @@ export default function App() {
   }, [currentTurnIndex]);
 
   // Keyboard navigation (Right/Space = two-stage advance, Left = Prev, C = toggle subtitles,
-  // B = bookmark the line, G = diagnostics, M = mute)
+  // B = bookmark the line, G = diagnostics, M = mute, X = the cast)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (sidebarOpen || creditsOpen || bookmarksOpen) return; // an overlay (story selector, credits, bookmarks) has the keys
+      // an overlay (story selector, credits, bookmarks, the costume picker) has the keys
+      if (sidebarOpen || creditsOpen || bookmarksOpen || castPickerOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName;
@@ -1004,6 +1013,11 @@ export default function App() {
       if (e.key === "b" || e.key === "B") {
         e.preventDefault();
         if (currentTurn) toggleBookmark(currentTurn);
+        return;
+      }
+      if (e.key === "x" || e.key === "X") {
+        e.preventDefault();
+        setCastStripOpen((o) => !o);
         return;
       }
       if (e.key === "g" || e.key === "G") {
@@ -1037,12 +1051,13 @@ export default function App() {
     sidebarOpen,
     creditsOpen,
     bookmarksOpen,
+    castPickerOpen,
   ]);
 
-  // The story selector and the bookmarks panel cover the reader: auto mode pauses while one is
+  // The story selector, the bookmarks panel and the costume picker cover the reader: auto mode pauses while one is
   // open and resumes after.
   const pausedBySelectorRef = useRef(false);
-  const selectorCovers = sidebarOpen || bookmarksOpen;
+  const selectorCovers = sidebarOpen || bookmarksOpen || castPickerOpen;
   useEffect(() => {
     if (selectorCovers && autoPlayRef.current) {
       pausedBySelectorRef.current = true;
@@ -1935,6 +1950,15 @@ export default function App() {
                 />
               )}
 
+              {castStripOpen && (
+                <CastStrip
+                  scenario={scenario}
+                  turn={currentTurn}
+                  onClose={() => setCastStripOpen(false)}
+                  onPickerChange={setCastPickerOpen}
+                />
+              )}
+
               {/* Cleista initial episode black cover (#stageFullcolor) + centered spinner (#stageLoader) */}
               <div
                 id="stageFullcolor"
@@ -2006,6 +2030,23 @@ export default function App() {
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
+                </button>
+
+                {/* the cast (X-Ray): opens the strip down this side of the picture */}
+                <button
+                  type="button"
+                  aria-label="Cast"
+                  aria-pressed={castStripOpen}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCastStripOpen((o) => !o);
+                  }}
+                  className={`pointer-events-auto mr-auto h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    castStripOpen ? "bg-[#7c9ff5] text-slate-950" : "bg-white/95 hover:bg-white text-slate-900"
+                  }`}
+                  title="Who's in this scene: change their costume or who plays them (X)"
+                >
+                  <Users className="w-4 h-4" />
                 </button>
 
                 {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen */}
@@ -2750,7 +2791,7 @@ export default function App() {
                   </button>
                 </div>
 
-                <CastPanel scenario={scenario} />
+                <CastPanel scenario={scenario} onPickerChange={setCastPickerOpen} />
 
                 {/* Row 3: Pause when tab hidden, Remove rounded corners, Debug info, Auto delay */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
