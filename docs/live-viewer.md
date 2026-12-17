@@ -564,16 +564,30 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
 - **Words** (`scripts/karaoke_lyrics.py --live <id>`): Kanji and Romaji tabs from Love Live! Wiki
   (`love-live.fandom.com/api.php`; the longest `<tabber>`, not the Game Size one), cached per `songId` in
   `data_cache/lyrics/<songId>.json` (git-ignored). Ateji readings from `{{Ruby Text|夢|ドリーム}}` and `生命(いのち)`,
-  furigana and Hepburn romaji split into morae with fugashi/pykakasi, checked against the wiki's romaji; punctuation
-  kept out of the timed morae (`pre`/`post`), and ASCII in romaji mode.
+  furigana and Hepburn romaji split into morae with fugashi/pykakasi; punctuation kept out of the timed morae
+  (`pre`/`post`), and ASCII in romaji mode. Where a kanji word's or a number's dictionary reading disagrees with the
+  wiki's romaji line, the reading comes from the romaji, only if the whole line's romaji then matches (UniDic read 私
+  わたくし in all 79 runs, 78 of them sung わたし, 明日 あす, 海月 かいげつ for くらげ, and gave 360° or 1回 no reading;
+  a run starting with っ, as in 笑って, also lost its doubled consonant. 632 of 2,966 lines disagreed on 2026-12-16,
+  43 after, mostly wiki typos and 月・火・水…).
+  `--rebuild` redoes the cached songs from their cached wiki lines without fetching.
 - **Timing and singers** (`scripts/karaoke_align.py <id>`; `uv run --group karaoke`): per song timeline, the audio
   slice (ffmpeg output seek), Demucs `htdemucs` vocals, then CTC forced alignment with
   `NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, kept off instrumental breaks and cheering by a silence prior
   from the live's 30 Hz `lip/` mouths. The same `lip/` data names the singers: one member is a solo, 2–4 a unit,
   5 or more the group (`[]`); a hand-off within a line splits it at a clause boundary rather than colouring part of
-  a line. Lead-in 0.40 s, lead-out 0.35 s, gaps under 0.50 s linked. Writes `karaoke.json`, adds the key to
-  `index.json`, and a QC page at `.inspect-tmp/karaoke/<id>/report.html` (lines whose timing disagrees with `lip/`).
-  About 40 s a song on this Mac's MPS. Not hand-checked line by line (`source.verified: false`).
+  a line. Morae are kept off the vocal stem's silences (40 dB under its 95th percentile for 0.2 s or more), and a
+  line the alignment scatters over a gap (its tail thrown into a later outro or the next phrase) is aligned again on
+  its own inside its stretch of singing. Lead-in 0.40 s, lead-out 0.35 s, gaps under 0.50 s linked. Writes
+  `karaoke.json`, adds the key to `index.json`, and a QC page at `.inspect-tmp/karaoke/<id>/report.html` (lines whose
+  timing disagrees with `lip/`, or with morae on a silent vocal stem). About 40 s a song on this Mac's MPS. Not
+  hand-checked line by line (`source.verified: false`).
+- **Performances the lyrics don't fit** (`SONG_FIXES` in `karaoke_align.py`, checked 2026-12-16 against the vocal
+  stem, `lip/` and the aligner model's own greedy transcription of the stem): which wiki lines a performance sings, and
+  windows that hold a line where it's sung. Dream Believers and KEY of Like! end on about 25 s of "la la la… na na na"
+  the wiki doesn't list, so their last lines are pinned before it ("Dream Believers I believe!" comes right after the
+  last chorus line in all seven performances, not 27 s later); 竜胆祭's first Dream Believers (fes-20251031, 661 s)
+  stops at 801 s in verse 2 (the music, vocals and `lip/` all end; it's sung again in full at 3341 s).
 - **Hand fixes** (`scripts/karaoke_ass.py`): export a song to Aegisub `.ass` (`\kf` morae, karaskel `#` furigana,
   one style per member) and import the edited timings and singers back.
 - **Drawing** (`src/live/karaokeCanvas.ts`, also used by MP4 export): one 2D canvas, two pre-rendered bitmaps per

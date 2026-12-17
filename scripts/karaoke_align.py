@@ -51,6 +51,37 @@ LEAD_OUT_S = 0.35
 LINK_GAP_S = 0.50
 MIN_MORA_DUR_S = 0.04
 MAX_MORA_DUR_S = 2.20
+VOCAL_SILENCE_DB = -40.0  # vocal stem this far below its 95th percentile is silence
+VOCAL_SILENCE_MIN_S = 0.20
+VOCAL_SILENCE_BOOST = 8.0
+
+# Performances the wiki's lyrics don't fit, keyed by (live, songId, round(start)); checked 2026-12-16 (#139) against the
+# vocal stem's level, lip/ and the aligner model's own greedy transcription of the stem (what it hears, as romaji):
+#   "lines":   the wiki line indices this performance sings (the others never come).
+#   "windows": wiki line index -> (t0, t1) on the audio.m4a clock that the line is sung inside.
+# Dream Believers (502) and KEY of Like! (715) end on about 25 s of "la la la… na na na" that the wiki doesn't list; the
+# aligner stretched the last lines over it (Dream Believers' "Dream Believers I believe!" 27 s late in three lives).
+# The transcription hears that line, and KEY of Like!'s last two, right after the line before, before the "la"s start.
+SONG_FIXES: dict[tuple[str, int, int], dict[str, Any]] = {
+    # The music, vocals and lip/ stop at 801.0 s, in verse 2's キレイな情熱が好きだよと; the song is sung again in full at 3341 s.
+    ("fes-20251031", 502, 661): {"lines": range(0, 26)},
+    ("fes-20240429", 502, 2979): {"windows": {55: (3254.3, 3259.9)}},
+    ("fes-20250126-2", 502, 1859): {"windows": {55: (2145.5, 2151.0)}},
+    ("fes-20250330", 502, 2218): {"windows": {55: (2493.7, 2499.2)}},
+    ("fes-20250430", 502, 3280): {"windows": {55: (3555.3, 3560.5)}},
+    ("fes-20251031", 502, 3341): {"windows": {55: (3617.3, 3622.8)}},
+    ("fes-20260330", 502, 3958): {"windows": {55: (4234.3, 4239.7)}},
+    # ぜったい世界を is Megumi's solo, 夢中にする the three of them, then the "la"s.
+    ("fes-20250126-2", 715, 303): {"windows": {31: (510.8, 514.0), 32: (513.6, 517.0)}},
+    # 824–848 s is sung, but not in the wiki's lyrics ("…watashi wa kawaii… ima made arigatou…"); 欲張りって… to
+    # 幸せものだ come before it, not stretched over it, and どこまでも伸びてく階段 after it.
+    ("fes-20241028", 684, 709): {"windows": {
+        22: (806.0, 810.6), 23: (810.3, 813.0), 24: (812.5, 817.0), 25: (816.5, 820.2), 26: (820.0, 823.5),
+        27: (848.0, 853.6),
+    }},
+    # 欲張っていこう ends at the vocal dip at 849.7 s and the shouted 行こう！ follows (it was packed 2 s later, in silence).
+    ("fes-20250126-2", 697, 597): {"windows": {61: (844.3, 849.8), 62: (849.6, 852.3)}},
+}
 
 MEMBER_NAMES = {
     1021: ("Kozue", "#68be8d"),
@@ -523,11 +554,50 @@ def apply_lip_silence_prior(
     return out
 
 
-def viterbi_ctc_align(log_probs: np.ndarray, token_ids: list[int], blank_id: int) -> list[tuple[int, int]]:
+def frame_vocal_db(waveform: np.ndarray, n_frames: int, frame_dur: float) -> np.ndarray:
+    """Vocal-stem level per CTC frame in dB below the song's 95th percentile."""
+    sq = np.concatenate([[0.0], np.cumsum(waveform.astype(np.float64) ** 2)])
+    edges = np.minimum(len(waveform), np.round(np.arange(n_frames + 1) * frame_dur * SAMPLE_RATE).astype(np.int64))
+    n = np.maximum(1, edges[1:] - edges[:-1])
+    db = 10 * np.log10((sq[edges[1:]] - sq[edges[:-1]]) / n + 1e-12)
+    return db - np.percentile(db, 95)
+
+
+def apply_vocal_silence_prior(log_probs: np.ndarray, vocal_db: np.ndarray, blank_id: int) -> np.ndarray:
+    """Keep morae off stretches where the separated vocals are silent (VOCAL_SILENCE_DB, VOCAL_SILENCE_MIN_S or more).
+
+    The lip prior alone left morae there: a line's tail after its singer stopped (Ladybug's の, I Do Me!'s わかったから
+    3 s into a dance break), held at MAX_MORA_DUR_S, 2026-12-16."""
+    silent = vocal_db < VOCAL_SILENCE_DB
+    min_frames = max(1, int(round(VOCAL_SILENCE_MIN_S / LIP_STEP)))
+    gated = np.zeros_like(silent)
+    i, n = 0, len(silent)
+    while i < n:
+        if not silent[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and silent[j]:
+            j += 1
+        if j - i >= min_frames:
+            gated[i:j] = True
+        i = j
+    out = log_probs.copy()
+    out[gated, blank_id] += VOCAL_SILENCE_BOOST
+    return out
+
+
+def viterbi_ctc_align(
+    log_probs: np.ndarray,
+    token_ids: list[int],
+    blank_id: int,
+    windows: list[tuple[int, int] | None] | None = None,
+) -> list[tuple[int, int]]:
     """Vectorized Viterbi CTC forced alignment returning (start_frame, end_frame) per token in token_ids.
 
     Uses standard extended state sequence [blank, tok0, blank, tok1, ..., blank] so each token
     spans its contiguous emitting frames cleanly. Runs in ~0.2 s for a 5-minute song.
+    `windows` (one per token, or None) keeps a token inside [first_frame, end_frame).
     """
     T = log_probs.shape[0]
     L = len(token_ids)
@@ -547,15 +617,26 @@ def viterbi_ctc_align(log_probs: np.ndarray, token_ids: list[int], blank_id: int
             can_skip[s] = True
 
     NEG_INF = -1e30
+    state_lo = np.zeros(S, dtype=np.int64)
+    state_hi = np.full(S, T, dtype=np.int64)
+    for i, w in enumerate(windows or []):
+        if w is not None:
+            state_lo[2 * i + 1], state_hi[2 * i + 1] = w
+
+    def emissions(t: int) -> np.ndarray:
+        e = log_probs[t, state_tok]
+        return np.where((state_lo <= t) & (t < state_hi), e, NEG_INF) if windows else e
+
     dp = np.full(S, NEG_INF, dtype=np.float64)
-    dp[0] = log_probs[0, blank_id]
-    dp[1] = log_probs[0, state_tok[1]]
+    e0 = emissions(0)
+    dp[0] = e0[0]
+    dp[1] = e0[1]
 
     # Backpointer: 0 = stay (s), 1 = step (s-1), 2 = skip (s-2)
     back = np.zeros((T, S), dtype=np.uint8)
 
     for t in range(1, T):
-        emit = log_probs[t, state_tok]
+        emit = emissions(t)
         prev = dp
         stay = prev
         step = np.empty(S, dtype=np.float64)
@@ -606,6 +687,7 @@ def viterbi_ctc_align(log_probs: np.ndarray, token_ids: list[int], blank_id: int
 
 STRAY_GAP_S = 4.5
 STRAY_MORA_S = 0.28
+LOCAL_GAP_S = 0.5  # a scattered line is re-aligned up to a vocal silence this long
 FINAL_DRIFT_S = 40.0
 
 
@@ -643,54 +725,117 @@ def align_song_lyrics(
     lip_grid: np.ndarray,
     openings: dict[int, np.ndarray],
     vowels: dict[int, np.ndarray],
+    waveform: np.ndarray,
+    windows: dict[int | tuple[int, int], tuple[float, float]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Align all lines/runs/morae of a song and return (karaoke_lines, qc_rows)."""
+    """Align all lines/runs/morae of a song and return (karaoke_lines, qc_rows).
+
+    `waveform` is the 16 kHz vocal stem the emissions came from; `windows` maps a line index, or (line, from_mora),
+    to the (t0, t1) it's sung in.
+    """
+    vocal_db = frame_vocal_db(waveform, log_probs.shape[0], frame_dur)
     gated_lp = apply_lip_silence_prior(log_probs, frame_dur, slice_start_s, lip_grid, openings, blank_id)
+    gated_lp = apply_vocal_silence_prior(gated_lp, vocal_db, blank_id)
 
     # Flatten every mora's romaji characters into a CTC token sequence with back-references
     token_ids: list[int] = []
+    token_windows: list[tuple[int, int] | None] = []
     mora_char_ranges: list[tuple[int, int, int, int, int]] = []  # (li, ri, mi, tok_start, tok_end)
+
+    def frame_window(w: tuple[float, float]) -> tuple[int, int]:
+        return int((w[0] - slice_start_s) / frame_dur), int(math.ceil((w[1] - slice_start_s) / frame_dur))
 
     lines_in = lyrics_doc["lines"]
     for li, line in enumerate(lines_in):
+        # (line, from_mora) keys: that mora to the line's end, sung apart from the rest of the line
+        mora_wins = sorted(
+            (k[1], frame_window(w)) for k, w in (windows or {}).items() if isinstance(k, tuple) and k[0] == li
+        )
+        line_win = frame_window(windows[li]) if windows and li in windows else None
+        n = 0
         for ri, run in enumerate(line.get("runs", [])):
             for mi, m in enumerate(run.get("m") or []):
+                fw = next((fw for start, fw in reversed(mora_wins) if n >= start), line_win)
+                n += 1
                 cleaned = _clean_romaji_for_ctc(m.get("r", ""), vocab)
                 t0 = len(token_ids)
                 for ch in cleaned:
                     token_ids.append(vocab[ch])
+                    token_windows.append(fw)
                 t1 = len(token_ids)
                 mora_char_ranges.append((li, ri, mi, t0, t1))
+    windowed_lines = {k[0] if isinstance(k, tuple) else k for k in (windows or {})}
 
-    spans = viterbi_ctc_align(gated_lp, token_ids, blank_id)
+    spans = viterbi_ctc_align(gated_lp, token_ids, blank_id, token_windows if windows else None)
 
     # Map character spans back onto morae
     mora_times: dict[tuple[int, int, int], tuple[float, float]] = {}
-    last_end = slice_start_s
-    for li, ri, mi, t0, t1 in mora_char_ranges:
-        if t1 > t0:
-            f0 = spans[t0][0]
-            f1 = spans[t1 - 1][1]
-            st = slice_start_s + f0 * frame_dur
-            en = slice_start_s + f1 * frame_dur
-            if en - st > MAX_MORA_DUR_S:
-                # Prevent final/held token from clinging into post-song applause or instrumental breaks
-                en = st + MAX_MORA_DUR_S
-            if en - st < MIN_MORA_DUR_S:
-                en = st + MIN_MORA_DUR_S
-            mora_times[(li, ri, mi)] = (st, en)
-            last_end = en
-        else:
-            mora_times[(li, ri, mi)] = (last_end, last_end + MIN_MORA_DUR_S)
-            last_end += MIN_MORA_DUR_S
+
+    def map_spans(ranges: list[tuple[int, int, int, int, int]], spans: list[tuple[int, int]], f_off: int = 0) -> None:
+        last_end = slice_start_s + (spans[0][0] + f_off) * frame_dur if spans else slice_start_s
+        for li, ri, mi, t0, t1 in ranges:
+            if t1 > t0:
+                st = slice_start_s + (spans[t0][0] + f_off) * frame_dur
+                en = slice_start_s + (spans[t1 - 1][1] + f_off) * frame_dur
+                if en - st > MAX_MORA_DUR_S:
+                    # Prevent final/held token from clinging into post-song applause or instrumental breaks
+                    en = st + MAX_MORA_DUR_S
+                if en - st < MIN_MORA_DUR_S:
+                    en = st + MIN_MORA_DUR_S
+                mora_times[(li, ri, mi)] = (st, en)
+                last_end = en
+            else:
+                mora_times[(li, ri, mi)] = (last_end, last_end + MIN_MORA_DUR_S)
+                last_end += MIN_MORA_DUR_S
+
+    map_spans(mora_char_ranges, spans)
 
     # A line is never sung across more than STRAY_GAP_S of silence: morae the aligner left out there (in an
-    # intro, a dance break, the applause after the song; 14 lines of 4,391 on 2026-12-16, up to 67 s away)
-    # are misplaced. Keep each line's largest cluster and pack the strays against it.
+    # intro, a dance break, the applause after the song, the "la"s of an outro the wiki doesn't list; 14 lines of
+    # 4,391 on 2026-12-16, up to 67 s away) are misplaced. Align the line again on its own, inside the stretch of
+    # singing around its largest cluster (to the nearest VOCAL_SILENCE_DB silence, between its neighbours); a line
+    # that doesn't fit there gets its strays packed against the cluster. (Not a line SONG_FIXES places.)
+    gap_frames = max(1, int(round(LOCAL_GAP_S / frame_dur)))
+    in_gap = np.zeros(len(vocal_db), dtype=bool)
+    silent = vocal_db < VOCAL_SILENCE_DB
+    i = 0
+    while i < len(silent):
+        j = i
+        while j < len(silent) and silent[j]:
+            j += 1
+        if j - i >= gap_frames:
+            in_gap[i:j] = True
+        i = max(j, i + 1)
+
+    def frame(t: float) -> int:
+        return min(len(vocal_db), max(0, int(round((t - slice_start_s) / frame_dur))))
+
     for li in range(len(lines_in)):
+        if li in windowed_lines:
+            continue
         flat = [(k[1], k[2], *mora_times[k]) for k in mora_times if k[0] == li]
-        for ri, mi, st, en in pack_stray_morae(flat):
-            mora_times[(li, ri, mi)] = (st, en)
+        packed = pack_stray_morae(flat)
+        if packed is flat:
+            continue
+        kept = [p for p, q in zip(packed, flat) if p == q]
+        prev_end = max((mora_times[k][1] for k in mora_times if k[0] == li - 1), default=slice_start_s)
+        slice_end_s = slice_start_s + len(vocal_db) * frame_dur
+        next_start = min((mora_times[k][0] for k in mora_times if k[0] == li + 1), default=slice_end_s)
+        f_lo, f_hi = frame(kept[0][2]), frame(kept[-1][3])
+        lo_bound, hi_bound = frame(prev_end), frame(next_start)
+        while f_lo > lo_bound and not in_gap[f_lo - 1]:
+            f_lo -= 1
+        while f_hi < hi_bound and not in_gap[f_hi]:
+            f_hi += 1
+        ranges = [r for r in mora_char_ranges if r[0] == li]
+        toks = token_ids[ranges[0][3]:ranges[-1][4]]
+        if toks and f_hi - f_lo >= 2 * len(toks):
+            sub = viterbi_ctc_align(gated_lp[f_lo:f_hi], toks, blank_id)
+            base = ranges[0][3]
+            map_spans([(a, b, c, t0 - base, t1 - base) for a, b, c, t0, t1 in ranges], sub, f_lo)
+        else:
+            for ri, mi, st, en in packed:
+                mora_times[(li, ri, mi)] = (st, en)
 
     # The song's last line drifting into the applause or the MC after it: placed over FINAL_DRIFT_S after the line
     # before (KEY of Like!, 上昇気流 and three Dream Believers, 51–69 s, some past the song's end, 2026-12-16) it was
@@ -807,6 +952,13 @@ def align_song_lyrics(
             flags.append(f"long-mora({max_mora:.2f}s)")
         if (t1 - t0) > 12.0:
             flags.append(f"long-line({t1 - t0:.1f}s)")
+        silent = 0
+        for m in ms:
+            f0 = max(0, int((m["t"] - slice_start_s) / frame_dur))
+            f1 = min(len(vocal_db), max(f0 + 1, int((m["t"] + m["d"] - slice_start_s) / frame_dur)))
+            silent += f1 > f0 and float(np.median(vocal_db[f0:f1])) < VOCAL_SILENCE_DB
+        if silent:
+            flags.append(f"silent({silent} morae)")
         text = "".join(f"{r.get('pre', '')}{r['k']}{r.get('post', '')}" for r in kl["runs"])
         qc_rows.append({
             "index": i,
@@ -962,8 +1114,16 @@ def main() -> None:
 
         log_probs, frame_dur, vocab, blank_id = compute_ctc_emissions(waveform, args.model)
         lyrics_doc = json.loads(lyrics_path.read_text(encoding="utf-8"))
+        fix = SONG_FIXES.get((args.live, int(sid), int(round(song_start))), {})
+        keep = list(fix.get("lines", range(len(lyrics_doc["lines"]))))
+        lyrics_doc = {**lyrics_doc, "lines": [lyrics_doc["lines"][i] for i in keep]}
+        windows = {
+            (keep.index(k[0]), k[1]) if isinstance(k, tuple) else keep.index(k): w
+            for k, w in fix.get("windows", {}).items()
+        }
         lines, qc = align_song_lyrics(
-            lyrics_doc, log_probs, frame_dur, slice_start, vocab, blank_id, lip_grid, openings, vowels
+            lyrics_doc, log_probs, frame_dur, slice_start, vocab, blank_id, lip_grid, openings, vowels,
+            waveform, windows,
         )
 
         song_entry = {

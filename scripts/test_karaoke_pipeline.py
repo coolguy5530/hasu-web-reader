@@ -44,6 +44,28 @@ class TestKaraokeLyrics(unittest.TestCase):
         parts = karaoke_lyrics.strip_common_kana_affixes("見たいんだ", "みたいんだ")
         self.assertEqual(parts, [("見", "み"), ("たいんだ", None)])
 
+    def test_readings_from_ref_romaji(self) -> None:
+        def readings(ja: str, ref: str) -> list[tuple[str, str]]:
+            runs = karaoke_lyrics.line_to_runs(ja, ref_romaji=ref)
+            return [(r["k"], "".join(m.get("y") or m["r"] for m in r.get("m") or [])) for r in runs]
+
+        # UniDic's わたくし / あす, and digits with no reading, follow the wiki's romaji
+        self.assertIn(("私", "わたし"), readings("私が好きな私", "watashi ga suki na watashi"))
+        self.assertIn(("明日", "あした"), readings("明日晴れるや！", "Ashita hareru ya!"))
+        identity = readings("360°私が好きな私でいたいから", "San byaku roku juu do watashi ga suki na watashi de itai kara")
+        self.assertEqual(identity[:2], [("360°", "さんびゃくろくじゅうど"), ("私", "わたし")])
+        self.assertIn(("1回", "いっかい"), readings("もう1回", "mou ikkai"))
+        # two kanji runs read differently across their edge become one (一歩 ichi|ho -> ippo)
+        self.assertIn(("一歩", "いっぽ"), readings("わたしらしく　一歩ずつ", "Watashi rashiku ippo zutsu"))
+        # extra romaji before a kana run is the kanji's (何も nanmo -> nanimo); a space ends a run (術 sube)
+        self.assertIn(("何", "なに"), readings("何もない", "nanimo nai"))
+        self.assertIn(("術", "すべ"), readings("助かる術　探しに行こう", "Tasukaru sube sagashi ni ikou"))
+        # a line whose romaji doesn't come out the same is left alone
+        self.assertIn(("水", "みず"), readings("月・火・水", "Getsu ka sui"))
+        # って keeps its doubled consonant; bracket ateji
+        self.assertEqual(karaoke_lyrics.mora_to_romaji("っ", "て"), "t")
+        self.assertEqual(readings("現世[うつつ]に", "utsutsu ni")[0], ("現世", "うつつ"))
+
     def test_parse_wiki_tabber(self) -> None:
         wt = """
 == Lyrics ==
@@ -121,6 +143,23 @@ class TestKaraokeAlignAndLip(unittest.TestCase):
         spans = karaoke_align.viterbi_ctc_align(lp, [1, 2, 2, 3, 4], blank_id=0)
         for (a, b, _), (pa, pb) in zip(truth, spans):
             self.assertEqual((pa, pb), (a, b))
+
+    def test_viterbi_windows_and_vocal_silence(self) -> None:
+        # token 1 is emitted strongly at frames 3-5 and weakly at 20-22: a window [18, 26) forces the later place
+        T, V = 30, 4
+        lp = np.full((T, V), -10.0)
+        lp[:, 0] = -0.1
+        lp[3:6, 1], lp[3:6, 0] = -0.05, -8.0
+        lp[20:23, 1], lp[20:23, 0] = -1.0, -3.0
+        self.assertEqual(karaoke_align.viterbi_ctc_align(lp, [1], 0), [(3, 6)])
+        self.assertEqual(karaoke_align.viterbi_ctc_align(lp, [1], 0, [(18, 26)]), [(20, 23)])
+        # silent frames (in a run of VOCAL_SILENCE_MIN_S or more) get the blank boost, short dips don't
+        vocal_db = np.zeros(T)
+        vocal_db[3:15] = -60.0
+        vocal_db[20:22] = -60.0
+        out = karaoke_align.apply_vocal_silence_prior(lp, vocal_db, 0)
+        self.assertTrue(np.allclose(out[3:15, 0] - lp[3:15, 0], karaoke_align.VOCAL_SILENCE_BOOST))
+        self.assertTrue(np.allclose(out[20:22], lp[20:22]))
 
     def test_pack_stray_morae(self) -> None:
         # one mora left 16 s early in the intro, the rest sung together, one stray in the applause
