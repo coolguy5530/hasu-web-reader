@@ -36,7 +36,7 @@
  */
 import type { ActivationJson } from "./venueActivations";
 import * as THREE from "three";
-import { propSide } from "../engine/gamePropMaterial";
+import { LIGHTBAKE_SHADER, propSide } from "../engine/gamePropMaterial";
 import { resolveSegments, type Segment } from "./segments";
 
 export interface RendererTrack {
@@ -121,7 +121,8 @@ void main() {
 /**
  * A reflection probe's cube along a world-space direction. uEnvFlip: -1 for the export's faces (Unity's
  * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes). MIRROR_Z: the
- * story's world, which mirrors Unity's z instead (gameToonMaterial.setUnityWorldMirror), with an exported cube.
+ * story's world, which mirrors Unity's z instead (gameToonMaterial.setUnityWorldMirror), with an exported cube
+ * (uEnvFlip unused).
  */
 const PROBE_GLSL = /* glsl */ `
 uniform float uEnvFlip;
@@ -181,7 +182,8 @@ void main() {
   vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
   vec3 core = c * vc * dlm + layers;
 #ifdef PBR
-  // URP Lit with core as the albedo: no ambient, no main light (see the header), probe reflection
+  // URP Lit with core as the albedo: the main light where it reaches, the ambient probe in the story (see the
+  // header), the probe's reflection
   float k = texture2D(uMetalMap, uMetalUv2 > 0.5 ? vUv2 : vUv1).r;
   float metallic = clamp(k * uMetallic, 0.0, 1.0);
   float smoothness = clamp(k * uSmoothness, 0.0, 1.0);
@@ -238,9 +240,6 @@ const linearToSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92321 : 1.0
 
 const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
   c ? new THREE.Vector3(c[0], c[1], c[2]) : new THREE.Vector3(d, d, d);
-
-/** The lightbake shaders: the RS_LightBake_* family, RS_LightMap_Unlit(CutOut) and RS_FlowerSeal. */
-const LIGHTBAKE_SHADER = /(^|\/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)/;
 
 /**
  * Is this exported venue material one of the lightbake shaders? By name: a few leave _Default_LightMap
@@ -1073,10 +1072,11 @@ export async function propLightbakeMaterial(
   };
   // a texture that fails to load draws white rather than losing the whole set (as gamePropMaterial)
   const texture = (i: number) => (parser.getDependency("texture", i) as Promise<THREE.Texture>).catch(() => WHITE);
-  const lighting = await storyLighting();
-  const m = await createLightbakeMaterial(desc, texture, lighting.reflection);
+  // only the URP Lit variants read the scene's lighting (their reflection's faces download with the first)
+  const lighting = /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? await storyLighting() : undefined;
+  const m = await createLightbakeMaterial(desc, texture, lighting?.reflection);
   desc.dispose();
-  if (m.defines.PBR !== undefined) {
+  if (lighting && m.defines.PBR !== undefined) {
     m.defines.AMBIENT_SH = "";
     m.defines.MIRROR_Z = "";
     m.uniforms.uSH = { value: unitySH(lighting.ambientProbe) };

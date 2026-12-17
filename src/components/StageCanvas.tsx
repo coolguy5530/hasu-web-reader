@@ -34,7 +34,7 @@ import { solveContactIk } from "../engine/castSwap/contactIk";
 import { StoryStill, storyEase } from "../engine/storyStill";
 import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
-import { gamePropMaterial } from "../engine/gamePropMaterial";
+import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
@@ -296,32 +296,38 @@ const audioWarmCache = new Map<string, Promise<void>>();
 const warmedAssetKeys = new Set<string>();
 
 /**
- * Scene lighting for the game's toon shader, from the story player's own scene (level9 in the
- * app's data.unity3d): `StoryScene.directionalLight` is a directional light with colour (1, 1, 1),
- * intensity 1 and rotation (0, 0, 0), i.e. shining along +z, the way the story camera looks.
- * `[ライト回転]` / `[ライト光源色変更]` change it per line (not used in episode 1, not built yet).
- * Ambient is the scene's skybox probe; the toon shader only uses it as a floor under the light
- * colour (max(sRGB(SH), 0.1)), so with this light it has no effect. Its constant term here is the
- * stored probe's L0 - L2(m=0) per channel (unverified packing, irrelevant at light 1).
- */
-const STORY_LIGHTING = {
-  lightEulerUnity: [0, 0, 0] as [number, number, number],
-  color: [1, 1, 1] as [number, number, number],
-  ambientSH: [0.1014, 0.104, 0.0928] as [number, number, number],
-};
-
-/**
- * What the story scene (level9) gives the sets' URP Lit materials (RS_LightBake_Ref; propLightbakeMaterial): its
- * RenderSettings' ambient probe (m_AmbientProbe; Skybox ambient at intensity 1) and generated skybox reflection
- * (m_GeneratedSkyboxReflection, no probes in the scene: 128² ETC2 faces, double-LDR so × 2, m_ReflectionIntensity 1;
- * scripts/export_story_reflection.py), and the story light (toonGlobals, which setToonLighting keeps current).
- * Without the reflection's faces the sets reflect black. Mips are filtered from the faces, as the venues' probes.
+ * The story scene's (level9) RenderSettings ambient probe, m_AmbientProbe (Skybox ambient at intensity 1): a
+ * SphericalHarmonicsL2, 9 coefficients per channel (scripts/export_story_reflection.py prints it).
  */
 const STORY_AMBIENT_PROBE = [
   0.11336, 0.006004, -0.009842, 0.0000016, 0.0000006, -0.001514, 0.011977, -0.0000051, 0.016729,
   0.118218, 0.036989, -0.017446, 0.0000026, 0.0000012, -0.00327, 0.014232, -0.0000069, 0.018795,
   0.104856, 0.063683, -0.024111, 0.000004, 0.000002, -0.00674, 0.012021, -0.0000035, 0.01286,
 ];
+
+/**
+ * Scene lighting for the game's toon shader, from the story player's own scene (level9 in the
+ * app's data.unity3d): `StoryScene.directionalLight` is a directional light with colour (1, 1, 1),
+ * intensity 1 and rotation (0, 0, 0), i.e. shining along +z, the way the story camera looks.
+ * `[ライト回転]` / `[ライト光源色変更]` change it per line (not used in episode 1, not built yet).
+ * Ambient is the scene's skybox probe; the toon shader only uses it as a floor under the light
+ * colour (max(sRGB(SH), 0.1)), so with this light it has no effect. Its constant term here is the
+ * probe's L0 - L2(m=0) per channel (unity_SHA*.w; the sets' URP Lit materials use the whole probe).
+ */
+const STORY_LIGHTING = {
+  lightEulerUnity: [0, 0, 0] as [number, number, number],
+  color: [1, 1, 1] as [number, number, number],
+  ambientSH: [0, 1, 2].map((c) => STORY_AMBIENT_PROBE[c * 9] - STORY_AMBIENT_PROBE[c * 9 + 6]) as [number, number, number],
+};
+
+/**
+ * What the story scene (level9) gives the sets' URP Lit materials (RS_LightBake_Ref; propLightbakeMaterial): its
+ * ambient probe and generated skybox reflection (m_GeneratedSkyboxReflection, no probes in the scene: 128² ETC2
+ * faces, double-LDR so × 2, m_ReflectionIntensity 1; scripts/export_story_reflection.py), and the story light
+ * (toonGlobals, which setToonLighting keeps current; its culling mask has every layer). Without the reflection's
+ * faces the sets reflect black; a failed load is tried again with the next set. Mips are filtered from the faces,
+ * as the venues' probes.
+ */
 let storyPropLighting: Promise<StoryPropLighting> | null = null;
 function loadStoryPropLighting(): Promise<StoryPropLighting> {
   storyPropLighting ??= new THREE.CubeTextureLoader()
@@ -330,17 +336,18 @@ function loadStoryPropLighting(): Promise<StoryPropLighting> {
       cube.colorSpace = THREE.NoColorSpace; // gamma-space project: sampled as stored
       return cube as THREE.Texture;
     })
-    .catch(() => null)
+    .catch(() => {
+      storyPropLighting = null;
+      return null;
+    })
     .then((cube) => ({
-      reflection: { name: "skybox", intensity: 2 * 1, cube, flip: -1, users: new Set<THREE.ShaderMaterial>() },
+      reflection: { name: "skybox", intensity: 2 * 1, cube, flip: 1, users: new Set<THREE.ShaderMaterial>() },
       lightDir: toonGlobals._MainLightPosition,
       lightColor: toonGlobals._MainLightColor,
       ambientProbe: STORY_AMBIENT_PROBE,
     }));
   return storyPropLighting;
 }
-/** The shaders propLightbakeMaterial draws (stageLighting.ts LIGHTBAKE_SHADER). */
-const LIGHTBAKE_SHADER = /(^|\/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)/;
 
 /** For a character without emotion data: the face keeps its rest shapes. */
 const NO_EMOTION_DATA: EmotionData = {
@@ -2205,9 +2212,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           // with the unlit one until 2026-12-16: 101 sets (the beach, the park, rooms) lost their lightmaps and the
           // trees' clipped leaf cards showed their white fringe (105-ep5-part2)
           // the venues' lightbake shaders on 4 sets (105-ep4-part9's hall): white with the unlit port until 2026-12-16.
-          // Their port (stageLighting.ts) loads with the first such set rather than with the reader
+          // Their port (stageLighting.ts) loads with the first such set rather than with the reader (a chunk that
+          // fails to load leaves the set on the unlit port)
           const lightbake = async (m: THREE.Material) => LIGHTBAKE_SHADER.test(m.userData?.unity?.shader ?? "")
-            ? (await import("../live/stageLighting")).propLightbakeMaterial(m, g.parser, loadStoryPropLighting) : null;
+            ? import("../live/stageLighting").then((l) => l.propLightbakeMaterial(m, g.parser, loadStoryPropLighting), () => null) : null;
           const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, g.parser)) ??
             (await lightbake(m)) ?? gamePropMaterial(m, g.parser)));
           mesh.material = Array.isArray(mesh.material) ? out : out[0];
