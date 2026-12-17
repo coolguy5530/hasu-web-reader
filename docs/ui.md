@@ -48,7 +48,9 @@ images (`rounded-lg`), 12 px dialogs (`rounded-xl`).
 Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
 focus a Fes×LIVE row with a clip), and small true facts are drawn as instruments (the live's setlist as a ribbon with
 the moment marked; the members on stage as their colours). Order on a phone: title, the Fes×LIVE montage, Continue
-reading, Story (the main story's monthly cards, fanned), the featured With×MEETS (the one whose anniversary is nearest,
+reading, Story (a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
+title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
+untitled cards the user found gave no context; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
 with its archive thumbnail, or its clip and line when it's one of the hand-picked four), This week (lives and streams within 3 days of today's date in earlier years, each opening
 past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
 `src/home/calendar.tsx`, `public/data/home_calendar.json` from `scripts/build_home_calendar.py`), the concerts as a
