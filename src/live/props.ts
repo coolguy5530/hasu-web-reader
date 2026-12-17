@@ -35,6 +35,38 @@ export { BUILTIN_UNLIT_TEXTURE } from "../engine/gamePropMaterial";
 
 export const propAssetId = (prop: number) => `3d_prop_${String(prop).padStart(3, "0")}`;
 
+/**
+ * The props each room can hold: masterdata livelocations column 3 (`LiveLocationsMasterExtension.PropsIdsArray`),
+ * by venue (3d_stage_NN). `CreatePropFromMasterId` (5.1.0 RVA 0x502382C) returns without a prop when the current
+ * venue's list doesn't contain the id (`Enumerable.Contains<int>`). The concert stages list only 1 (バミリ, the
+ * floor marks), which no recording spawns, and are left out. The 2023 club-room streams (wm-20231102 to
+ * wm-20240330, venue matched by eye) spawn ids from an older numbering: 112–129, in no dump's liveprops or bundles,
+ * and 21/27, which the room doesn't list (and the archive video doesn't show).
+ */
+const VENUE_PROPS: Record<string, readonly number[]> = {
+  "3d_stage_03": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 52, 62, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
+    77, 78, 79, 80, 81, 84, 85, 86, 88, 93, 98, 99, 101, 102, 103, 104, 105, 106], // 部室
+  "3d_stage_06": [21, 22, 29, 35, 36], // 花帆自室
+  "3d_stage_07": [3, 18, 19, 20], // レッスンルーム
+  "3d_stage_09": [21, 37, 38, 39, 40, 41, 42, 82, 83, 84, 85, 86, 100], // さやか自室
+  "3d_stage_10": [21, 22, 25, 26, 27, 28], // 綴理自室
+  "3d_stage_11": [21, 22, 23, 24], // 梢自室
+  "3d_stage_12": [21, 22, 29, 30, 31, 32, 33, 34], // 慈自室
+  "3d_stage_15": [21, 43, 44, 45, 46, 47, 48], // 瑠璃乃自室
+  "3d_stage_24": [54, 55, 56], // 撮影スタジオ
+  "3d_stage_27": [21, 49, 50, 51, 52, 53], // 吟子自室
+  "3d_stage_28": [21, 22, 57, 58], // 姫芽自室
+  "3d_stage_29": [21, 29, 59, 60, 61, 62, 63, 64, 65, 66], // 小鈴自室
+  "3d_stage_31": [3, 7, 10], // 八重咲ステージ_with用
+  "3d_stage_32": [21, 89, 90, 91, 92], // 泉自室
+  "3d_stage_34": [21, 22, 29, 94, 95, 96, 97], // セラス自室
+  "3d_stage_40": [21, 37, 38, 39, 40, 41, 42, 82, 83, 84, 85, 86, 100], // さやか自室(小物影無し)
+  "3d_stage_41": [21, 22, 29, 35, 36], // 花帆自室(家具無し)
+};
+
+/** Whether the game creates this prop in this venue (CreatePropFromMasterId's venue check). */
+export const venueHasProp = (stage: string | undefined, prop: number) => VENUE_PROPS[stage ?? ""]?.includes(prop) ?? false;
+
 /** The last value set at or before t (changes are in time order), or null before the first. */
 function valueAt<T>(changes: [number, T][], t: number): T | null {
   let v: T | null = null;

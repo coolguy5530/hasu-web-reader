@@ -45,7 +45,7 @@ import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
 import { VenueActivations } from "./venueActivations";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
-import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
+import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, venueHasProp, type PropEntry, type PropsJson } from "./props";
 import { CROSS_SHADOW_TEXTURE, CrossShadow, CrossShadowKit, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
 import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
 import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
@@ -2430,7 +2430,8 @@ export class LiveStage {
 
   /**
    * The room props the recording spawns (props.json, scripts/alst_export.py; With×MEETS only), from
-   * live/prop/<3d_prop_NNN>/ (export_costume.py). They go under the venue, so they show with it.
+   * live/prop/<3d_prop_NNN>/ (export_costume.py), only those the venue lists, as in the game. They go under
+   * the venue, so they show with it.
    */
   private async loadProps(venue: THREE.Object3D) {
     if (!this.index.props) return;
@@ -2438,8 +2439,9 @@ export class LiveStage {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!data || this.disposed) return;
+    const entries = data.props.filter((e) => venueHasProp(this.index.stage, e.prop));
     const models = new Map<number, Promise<THREE.Object3D | null>>();
-    for (const entry of data.props) {
+    for (const entry of entries) {
       if (!models.has(entry.prop)) {
         const id = propAssetId(entry.prop);
         models.set(entry.prop, this.loader.loadAsync(`${this.assetBase}/prop/${id}/${id}.glb`).then(prepareProp)
@@ -2447,7 +2449,7 @@ export class LiveStage {
           .catch((e) => (console.warn(`[live] prop ${id}:`, e), null)));
       }
     }
-    for (const entry of data.props) {
+    for (const entry of entries) {
       const model = await models.get(entry.prop)!;
       if (!model || this.disposed) continue;
       // every spawn is a copy of the untouched model (one shown already may have a picture on its screen)
