@@ -305,6 +305,26 @@ def scene_screens(index, stage: str, root_name: str, textures: dict) -> list[dic
     return screens
 
 
+def recon_clips(live_name: str, live: dict, clips_dir: Path) -> list[dict]:
+    """The movies screen_recon.py rebuilt from the broadcast for this live's segments: <clips dir>/recon-<live>-<NN>.mp4,
+    NN the segment's index in index.json timelines, played from its start to its end on the venue's own screens."""
+    segs = live["timelines"]
+    out = []
+    for i, seg in enumerate(segs):
+        name = f"recon-{live_name}-{i:02d}"
+        f = clips_dir / f"{name}.mp4"
+        if not f.exists():
+            continue
+        probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                           "stream=width,height,nb_frames,r_frame_rate:format=duration", "-of", "json", str(f)],
+                                          capture_output=True, text=True, check=True).stdout)
+        st = probe["streams"][0]
+        end = segs[i + 1]["start"] if i + 1 < len(segs) else live["duration"]
+        out.append({"clip": name, "start": r6(seg["start"]), "end": r6(end),
+                    "info": {"duration": r6(float(probe["format"]["duration"])), "width": st["width"], "height": st["height"]}})
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("live_dir", type=Path, help="live folder with index.json (screens.json is written here)")
@@ -341,6 +361,17 @@ def main():
         root = SCENE_SCREENS[live["stage"]]
         out["venue"] = {"source": "broadcast", "screens": scene_screens(index, live["stage"], root, textures)}
         print(f"  {root}: {len(out['venue']['screens'])} screens drawn with the venue (SCENE_SCREENS)")
+        recon = recon_clips(a.live_dir.name, live, clips_dir)
+        if recon:
+            out["venue"]["clips"] = [{"clip": c["clip"], "start": c["start"], "end": c["end"]} for c in recon]
+            for c in recon:
+                out["clips"][c["clip"]] = {"file": f"screen/{c['clip']}.mp4", **c["info"]}
+            for sc in out["venue"]["screens"]:
+                for m in sc["materials"]:
+                    if m:
+                        m["movie"] = ["_MainTex"]
+                        m["tex"].pop("_MainTex", None)
+            print(f"  {len(recon)} movies rebuilt from the broadcast on them (screen_recon.py)")
     for name, clip in sorted(clip_objs.items()):
         out["clips"][name] = {"file": f"screen/{name}.mp4", **write_clip(clip, clips_dir / f"{name}.mp4")}
     tex_dir = a.live_dir / "screens"

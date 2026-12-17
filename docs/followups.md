@@ -63,6 +63,22 @@ Other sessions have these. Check before starting something that overlaps.
   which needs the broadcast camera solved against the stage (no MRS camera, no song timelines; ~500 shots), members masked
   from the viewer's own render, the AO and dot mask divided out, and the gaps the camera never shows filled (weeks; the
   solved cameras would also give both lives an On air view). 7 songs, about 33 min.
+  **In progress, paused 2026-12-16** (user asked for both, then halted; branch `stage30-movies`, not merged):
+  `scripts/screen_recon.py` (shots, anchor, track, observe, compose, export) over a render server on the viewer
+  (`scripts/recon_render_server.mjs` + `recon_render_page.js`: colour, uv, depth, members passes; joints and members queries),
+  `export_live_screens.py` putting `recon-<live>-<NN>.mp4` clips on the venue screens, and `venueScreens.ts` playing them.
+  What works: a camera from hand-picked panel corners (`anchor`), frame-to-frame tracking within a shot (LoFTR + PnP with
+  depth from the last frame, ~0.5 s/frame, stable over 30 s shots), finding a shot's camera from the members (their
+  rembg isnet-anime silhouettes against capsules at their recorded joints, then LoFTR against the viewer's render: 3 of 5
+  test frames, failing on wide shots with small members), and copying a frame onto the screen layout with the shading
+  divided out. What doesn't: matching the broadcast against plain viewer renders (the lighting differs too much), keyframe
+  re-use across cuts (rarely the same camera), the screens' silhouette alone (ambiguous). Coverage when halted: KEY of
+  Like 42% of frames, other segments less; member-less shots (the playoff's opening and results) need anchors (one,
+  1331.2 s, from the silhouette refined off a rough guess). The viewer's members are off the broadcast at times (Dream
+  Believers ~2100 s: on the centre stage in the video, the main stage in the viewer), which also breaks the members
+  search there. Work files: `<main checkout>/.inspect-tmp/screen-recon/` (shots, anchors, poses per segment, shared
+  keyframes, `obs_00.mkv`). Not yet done: compose, the viewer check, docs, upload. Run notes: start render servers one
+  at a time (in zsh, word-split specs with `${=spec}`), `SSL_CERT_FILE` with the system keychain for the model downloads.
 
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
