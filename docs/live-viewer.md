@@ -538,6 +538,35 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10, and Blo
 - **This Mac**: uv's managed Python 3.12 gets SIGKILLed; use
   `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.
 
+## Fes×LIVE karaoke (`karaoke_lyrics.py`, `karaoke_align.py`, `src/live/LiveKaraoke.tsx`)
+
+The game never showed lyrics on its lives: these are outside the game, approved by the user on 2026-12-16
+(`docs/data-not-from-the-dump.md`). Each live's `karaoke.json` (named by `index.json` `karaoke`, separate from the
+MC `subs.json`) holds its songs' lines, each mora with a start and length on the `audio.m4a` clock.
+- **Words** (`scripts/karaoke_lyrics.py --live <id>`): Kanji and Romaji tabs from Love Live! Wiki
+  (`love-live.fandom.com/api.php`; the longest `<tabber>`, not the Game Size one), cached per `songId` in
+  `data_cache/lyrics/<songId>.json` (git-ignored). Ateji readings from `{{Ruby Text|夢|ドリーム}}` and `生命(いのち)`,
+  furigana and Hepburn romaji split into morae with fugashi/pykakasi, checked against the wiki's romaji; punctuation
+  kept out of the timed morae (`pre`/`post`), and ASCII in romaji mode.
+- **Timing and singers** (`scripts/karaoke_align.py <id>`; `uv run --group karaoke`): per song timeline, the audio
+  slice (ffmpeg output seek), Demucs `htdemucs` vocals, then CTC forced alignment with
+  `NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, kept off instrumental breaks and cheering by a silence prior
+  from the live's 30 Hz `lip/` mouths. The same `lip/` data names the singers: one member is a solo, 2–4 a unit,
+  5 or more the group (`[]`); a hand-off within a line splits it at a clause boundary rather than colouring part of
+  a line. Lead-in 0.40 s, lead-out 0.35 s, gaps under 0.50 s linked. Writes `karaoke.json`, adds the key to
+  `index.json`, and a QC page at `.inspect-tmp/karaoke/<id>/report.html` (lines whose timing disagrees with `lip/`).
+  About 40 s a song on this Mac's MPS. Not hand-checked line by line (`source.verified: false`).
+- **Hand fixes** (`scripts/karaoke_ass.py`): export a song to Aegisub `.ass` (`\kf` morae, karaskel `#` furigana,
+  one style per member) and import the edited timings and singers back.
+- **Drawing** (`src/live/karaokeCanvas.ts`, also used by MP4 export): one 2D canvas, two pre-rendered bitmaps per
+  line as K-STAGE (`utau.link/karaoke`) does: unsung white with a dark border, sung in the singer's colour (amber
+  for units and the group) with a white border, every stroke drawn before every fill so thick borders never cover a
+  neighbouring letter; the sung bitmap is revealed by one clip rect per row (base text, furigana). Two rows
+  alternate as on DAM/JOYSOUND (the next line dimmed in the other row when it starts within 3.5 s; one row on a
+  stage under 280 px tall); each line starts with its singers' `icon_charasymbol_<id>.webp`
+  (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in the Members list). Drawn from the viewer's
+  rAF loop, no React render per frame. `K`, the play bar's ♪, or View → Lyrics (Kana with furigana / Romaji / Off).
+
 ## Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
 
 While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the

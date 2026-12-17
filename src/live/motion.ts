@@ -72,6 +72,8 @@ export interface LiveIndex {
   gaps?: [number, number][];
   /** Subtitles file in the live folder, "subs.json" (withmeets_subs.py; the With×MEETS and fes-20260330), absent when none. */
   subs?: string;
+  /** Karaoke lyrics file in the live folder, "karaoke.json" (karaoke_align.py; Fes×LIVE), absent when none. */
+  karaoke?: string;
 }
 
 export interface MemberTrack {

@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
+  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Music, Pause, Play, Plus, Repeat,
   RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, TriangleAlert, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
+import { memberSymbolUrl } from "./memberSymbols";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
@@ -22,6 +23,11 @@ import {
   SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, lastSubMode, loadSubtitles, storedSubMode,
   type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
+import { LiveKaraoke, type KaraokeHandle } from "./LiveKaraoke";
+import {
+  KARAOKE_LAST_STORAGE_KEY, KARAOKE_MODES, KARAOKE_MODE_STORAGE_KEY, lastKaraokeMode, loadKaraoke,
+  type KaraokeFile, type KaraokeMode,
+} from "./karaoke";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
@@ -946,6 +952,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [base, index]);
 
+  // Karaoke lyrics (karaoke.json) for Fes×LIVE concerts, when present; reading mode persisted device-wide
+  const karaokeRef = useRef<KaraokeHandle | null>(null);
+  const [karaoke, setKaraoke] = useState<KaraokeFile | null>(null);
+  const [karaokeMode, setKaraokeModeState] = useState<KaraokeMode>(() => {
+    const saved = localStorage.getItem(KARAOKE_MODE_STORAGE_KEY);
+    return saved === "off" || saved === "kana" || saved === "romaji" ? saved : "kana";
+  });
+  const setKaraokeMode = (m: KaraokeMode) => {
+    setKaraokeModeState(m);
+    save(KARAOKE_MODE_STORAGE_KEY, m);
+    if (m !== "off") save(KARAOKE_LAST_STORAGE_KEY, m);
+  };
+  const toggleKaraoke = () => setKaraokeMode(karaokeMode === "off" ? lastKaraokeMode() : "off");
+  useEffect(() => {
+    setKaraoke(null);
+    if (!index?.karaoke) return;
+    let live = true;
+    loadKaraoke(`${base}/${index.karaoke}`)
+      .then((k) => live && setKaraoke(k))
+      .catch((e) => console.warn("karaoke:", e));
+    return () => {
+      live = false;
+    };
+  }, [base, index]);
+
+  // subtitles or lyrics at the bottom of the picture: the motion-gap box goes up with the other notices
+  const textAtBottom = (!!subs && subMode !== "off") || (!!karaoke && karaokeMode !== "off");
+
   // build the stage
   useEffect(() => {
     if (!index || !containerRef.current) return;
@@ -1084,6 +1118,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           if (!drewPlayback) framesRef.current.gap();
           drawsSinceDiag++;
         }
+        // 60 fps karaoke canvas sweep directly off PlaybackClock (no React re-render per frame)
+        if (!clipRenderRef.current) karaokeRef.current?.draw(t);
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
         // a gap of over a second (a hidden or throttled tab, not a slow frame) starts the window over;
         // never while exporting offline
@@ -1627,6 +1663,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "l") setLoopOn((v) => !v);
       // C is captions where there are some (as on YouTube and in the story reader), else clear the loop
       else if (k === "c" && subs) toggleSubs();
+      else if (k === "k" && karaoke) toggleKaraoke();
       else if (k === "c") {
         setLoopA(null);
         setLoopB(null);
@@ -1731,6 +1768,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       title: "View",
       rows: [
         ...(subs ? [{ what: "Subtitles on / off", keys: [["C"]] }] : []),
+        ...(karaoke ? [{ what: "Lyrics on / off", keys: [["K"]] }] : []),
         ...(choreo ? [{ what: "Mirror", keys: [["M"]] }, { what: "Practice mode", keys: [["P"]] }] : []),
         ...(index?.stage && !audioOnly ? [{ what: "3D stage", keys: [["T"]] }] : []),
         { what: "Hide UI / show it again", keys: [["H"]] },
@@ -1964,6 +2002,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               />
             )}
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
+            {karaoke && (
+              <LiveKaraoke
+                ref={karaokeRef}
+                karaoke={karaoke}
+                mode={karaokeMode}
+                lift={subLift + (subCues.length > 0 && subMode !== "off" ? 56 : 0)}
+              />
+            )}
           </div>
           {/* phones: a spinner in the play button's place instead (the controls in the middle) */}
           {(!index || buffering || audioWait) && !phone && !cleanView && gatePhase === "done" && (
@@ -2147,7 +2193,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onClose={() => setShowDiag(false)}
             />
           )}
-          {gapsNoteOn && !(subs && subMode !== "off") && (
+          {gapsNoteOn && !textAtBottom && (
             <div
               className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3 transition-opacity duration-300 ${gapsNoteShown ? "" : "opacity-0 [&_*]:!pointer-events-none"}`}
               style={{ bottom: fs ? `calc(env(safe-area-inset-bottom) + ${20 + subLift}px)` : 20 + subLift }}
@@ -2155,7 +2201,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {gapsNoteBox}
             </div>
           )}
-          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes || (gapsNoteOn && subs && subMode !== "off")) && (
+          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes || (gapsNoteOn && textAtBottom)) && (
             <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
@@ -2212,8 +2258,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </button>
                 </div>
               )}
-              {gapsNoteOn && subs && subMode !== "off" && (
-                // with subtitles on, the box joins the notices at the top rather than cover them
+              {gapsNoteOn && textAtBottom && (
+                // with subtitles or lyrics on, the box joins the notices at the top rather than cover them
                 <div className={`transition-opacity duration-300 ${gapsNoteShown ? "" : "opacity-0 [&_*]:!pointer-events-none"}`}>{gapsNoteBox}</div>
               )}
               {showDataNotes && (
@@ -2411,6 +2457,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {/* the right end, as on YouTube: subtitles, then the volume (phones: right after the gear, with the
                 full-screen toggle); the keyboard shortcuts are the stage's top-left button (and ?) */}
             <div className={`flex items-center ${phone ? "gap-0" : "ml-auto gap-2"}`}>
+              {karaoke && (
+                <button
+                  onClick={toggleKaraoke}
+                  className={`relative ${phone ? "p-2" : "touch:p-2.5"} ${karaokeMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
+                  title="Lyrics (K). Furigana or romaji in View settings"
+                  aria-label={karaokeMode !== "off" ? "Hide lyrics" : "Show lyrics"}
+                  aria-pressed={karaokeMode !== "off"}
+                >
+                  <Music size={17} />
+                  {karaokeMode !== "off" && (
+                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-amber-400" />
+                  )}
+                </button>
+              )}
               {subs && (
                 // where YouTube has it: the play bar's right end, next to the volume
                 <button
@@ -2497,7 +2557,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
               // menu and the costume picker render inside it
               <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
-                <span className="mr-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
+                <MemberMark characterId={m.characterId} symbol={!!karaoke} dim={away} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
                     {castLabel(m.characterId, m.name, o)}
@@ -2544,6 +2604,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </section>
         <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
           <div className="text-sm font-medium text-slate-300">View</div>
+          {karaoke && (
+            <LabeledSelect
+              label="Lyrics"
+              shortcut="K"
+              title="Sing-along lyrics, with furigana or in romaji"
+              value={karaokeMode}
+              options={KARAOKE_MODES}
+              onChange={setKaraokeMode}
+            />
+          )}
           {subs && (
             <>
               <LabeledSelect
@@ -2795,6 +2865,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         audioUrl={assetUrl(`${base}/audio.m4a`)}
         subs={subs}
         subMode={subMode}
+        karaoke={karaoke}
+        karaokeMode={karaokeMode}
         fileName={(a, b) => captureFileName(a, b)}
         ready={exportReady}
         onBeginExport={() => {
@@ -3138,7 +3210,10 @@ function LabeledSelect<T extends string | number>({ label, shortcut, title, help
         <select
           aria-keyshortcuts={shortcut}
           value={options.findIndex((o) => o.value === value)}
-          onChange={(e) => onChange(options[Number(e.target.value)].value)}
+          onChange={(e) => {
+            onChange(options[Number(e.target.value)].value);
+            e.currentTarget.blur();
+          }}
           className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
         >
           {options.map((o, i) => (
@@ -3211,5 +3286,17 @@ function MemberButtonsHelp() {
         </Fragment>
       ))}
     </span>
+  );
+}
+
+/** A member's mark in the Members list: her symbol icon on lives with lyrics (the lyrics mark singers with it),
+ *  else, or if the icon fails to load, her colour dot. */
+function MemberMark({ characterId, symbol, dim }: { characterId: number; symbol: boolean; dim: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const url = symbol && !failed ? memberSymbolUrl(characterId) : null;
+  return url ? (
+    <img src={url} alt="" className="mr-1 h-4 w-4 shrink-0" style={{ opacity: dim ? 0.35 : 1 }} onError={() => setFailed(true)} />
+  ) : (
+    <span className="mr-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[characterId], opacity: dim ? 0.35 : 1 }} />
   );
 }

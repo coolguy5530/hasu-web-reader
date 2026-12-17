@@ -16,6 +16,12 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Karaoke lines nobody has checked by ear** (2026-12-16). All 91 songs were aligned by machine; about 60 lines
+  are flagged on the QC pages (`.inspect-tmp/karaoke/<id>/report.html`: little mouth movement, a mora over 2.2 s,
+  a line over 12 s). Fix them with `karaoke_ass.py` export → Aegisub → import. Dream Believers ends on a line
+  27 s after the one before in three lives (fes-20240429, fes-20250126-2, fes-20260330); probably the real
+  outro, not checked.
+
 - **Stage 30's screen movies from the broadcast** (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
   "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
   to bring them back from the archive video, both needing the user's go-ahead (pixels off the broadcast, not only timing):
