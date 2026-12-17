@@ -45,7 +45,7 @@ def main() -> None:
 
     names: set[str] = set()
     for path in sorted(Path(args.stories).glob("story_main_*.txt")):
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             m = re.match(r"^\[キャラ小物表示\s+(\S+)\s+(\S+)", line.strip())
             if m:
                 names.add(m.group(2))

@@ -40,7 +40,7 @@ CLIP_ORDER = ("@i", "@a", "@l", "@o")
 def motions_in_scripts(script_ids: list[str]) -> list[str]:
     found = {"mot_00_00010"}  # default standing motion every character spawns with
     for sid in script_ids:
-        text = (STORY_DIR / f"story_main_{sid}.txt").read_text(encoding="utf-8")
+        text = (STORY_DIR / f"story_main_{sid}.txt").read_text(encoding="utf-8-sig")
         found.update(re.findall(r"\[キャラモーション(?:即時)?再生\s+\S+\s+(mot_[0-9_]+)", text))
     return sorted(found)
 

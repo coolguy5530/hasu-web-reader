@@ -156,7 +156,7 @@ def main() -> None:
     args = ap.parse_args()
 
     names = sorted({m.group(1) for p in STORY_DIR.glob("story_main_*.txt")
-                    for m in re.finditer(r"^\[動画表示\s+([^\s\]]+)", p.read_text(encoding="utf-8"), re.M)})
+                    for m in re.finditer(r"^\[動画表示\s+([^\s\]]+)", p.read_text(encoding="utf-8-sig"), re.M)})
     print(f"{len(names)} movie(s) in the scripts: {', '.join(names)}")
     layouts = json.loads(LAYOUT_PATH.read_text()) if LAYOUT_PATH.exists() else {}
     args.out.mkdir(parents=True, exist_ok=True)

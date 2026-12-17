@@ -938,7 +938,7 @@
       "descriptionJp": "花咲く高校生活を夢見る花帆。入学した蓮ノ空女学院は思い描いていた環境とはほど遠かったが、スクールアイドルクラブの梢と出会い……。",
       "descriptionEn": "Kaho dreams of a blooming high school life. Hasunosora Girls' High School, where she enrolls, is far from the environment she imagined, but then she meets Kozue from the School Idol Club...",
       "totalTurns": 122,
-      "totalDurationSec": 662.9,
+      "totalDurationSec": 664.9,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -1012,13 +1012,13 @@
       ],
       "assetCounts": {
         "characters": 6,
-        "backgrounds": 7,
+        "backgrounds": 8,
         "props": 5,
         "motions": 58,
         "bgm": 3,
         "se": 6,
         "voices": 84,
-        "total": 169
+        "total": 170
       },
       "castCharacters": [
         {
@@ -1173,13 +1173,23 @@
         "characters": 6,
         "backgrounds": 11,
         "props": 6,
-        "motions": 71,
+        "motions": 80,
         "bgm": 5,
         "se": 8,
         "voices": 135,
-        "total": 242
+        "total": 251
       },
       "castCharacters": [
+        {
+          "name": "花帆",
+          "nameEn": "Kaho",
+          "costumeId": "3d_costume_1001103101",
+          "glbUrl": "/assets/3d/costume/3d_costume_1001103101/3d_costume_1001103101.glb",
+          "materialsUrl": "/assets/3d/costume/3d_costume_1001103101/3d_costume_1001103101_materials.json",
+          "emotionDataUrl": "/assets/3d/emotions/emotion_kaho.json",
+          "eyeHighlightUrl": null,
+          "firstTurnIndex": 0
+        },
         {
           "name": "梢",
           "nameEn": "Kozue",
@@ -1209,16 +1219,6 @@
           "emotionDataUrl": "/assets/3d/emotions/emotion_tuzuri.json",
           "eyeHighlightUrl": null,
           "firstTurnIndex": 0
-        },
-        {
-          "name": "花帆",
-          "nameEn": "Kaho",
-          "costumeId": "3d_costume_1001103101",
-          "glbUrl": "/assets/3d/costume/3d_costume_1001103101/3d_costume_1001103101.glb",
-          "materialsUrl": "/assets/3d/costume/3d_costume_1001103101/3d_costume_1001103101_materials.json",
-          "emotionDataUrl": "/assets/3d/emotions/emotion_kaho.json",
-          "eyeHighlightUrl": null,
-          "firstTurnIndex": 109
         },
         {
           "name": "梢",
@@ -3574,16 +3574,26 @@
         }
       ],
       "assetCounts": {
-        "characters": 3,
+        "characters": 4,
         "backgrounds": 2,
         "props": 0,
-        "motions": 35,
+        "motions": 37,
         "bgm": 2,
         "se": 1,
         "voices": 73,
-        "total": 116
+        "total": 119
       },
       "castCharacters": [
+        {
+          "name": "花帆",
+          "nameEn": "Kaho",
+          "costumeId": "3d_costume_3009103101",
+          "glbUrl": "/assets/3d/costume/3d_costume_3009103101/3d_costume_3009103101.glb",
+          "materialsUrl": "/assets/3d/costume/3d_costume_3009103101/3d_costume_3009103101_materials.json",
+          "emotionDataUrl": "/assets/3d/emotions/emotion_kaho.json",
+          "eyeHighlightUrl": null,
+          "firstTurnIndex": 0
+        },
         {
           "name": "さやか",
           "nameEn": "Sayaka",
@@ -3866,10 +3876,10 @@
         "backgrounds": 3,
         "props": 1,
         "motions": 24,
-        "bgm": 0,
+        "bgm": 1,
         "se": 1,
         "voices": 47,
-        "total": 78
+        "total": 79
       },
       "castCharacters": [
         {
@@ -3986,9 +3996,9 @@
         "props": 1,
         "motions": 54,
         "bgm": 3,
-        "se": 1,
+        "se": 2,
         "voices": 73,
-        "total": 139
+        "total": 140
       },
       "castCharacters": [
         {
@@ -8111,7 +8121,7 @@
       "descriptionJp": "紆余曲折を経て入部を果たした瑠璃乃。彼女は、幼馴染で二年生の藤島 慈と共に活動することを夢見ていたが、慈は部から姿を消していた。",
       "descriptionEn": "After many twists and turns, Rurino finally joined the club. She had dreamed of working together with her childhood friend, second-year student Megumi Fujishima, but Megumi had disappeared from the club.",
       "totalTurns": 100,
-      "totalDurationSec": 591.0,
+      "totalDurationSec": 591.5,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -17328,11 +17338,11 @@
         "characters": 3,
         "backgrounds": 2,
         "props": 1,
-        "motions": 58,
+        "motions": 59,
         "bgm": 1,
         "se": 3,
         "voices": 54,
-        "total": 122
+        "total": 123
       },
       "castCharacters": [
         {
@@ -19509,7 +19519,7 @@
       "descriptionJp": "ラブライブ！決勝を経て、モチベ最高潮のみらくらぱーく！。だが、活動プランをめぐる衝突が、クラブ全体を巻き込んだ思わぬ方向に進み……。",
       "descriptionEn": "After the Love Live! finals, Mira-Cra Park!'s motivation is at an all-time high. But a clash over their activity plans takes an unexpected turn that pulls the entire club into it...",
       "totalTurns": 80,
-      "totalDurationSec": 438.7,
+      "totalDurationSec": 439.7,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -20851,7 +20861,7 @@
       "descriptionJp": "大恩ある沙知の卒業を前に、2年生の梢・綴理・慈は彼女を「感動でズタボロに泣かす」（慈）ための曲を作ることを決意する！",
       "descriptionEn": "Ahead of the graduation of Sachi, to whom they owe so much, second-years Kozue, Tsuzuri, and Megumi decide to make a song that will \"make her cry her eyes out from emotion\" (Megumi)!",
       "totalTurns": 38,
-      "totalDurationSec": 208.5,
+      "totalDurationSec": 210.5,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -21136,11 +21146,11 @@
         "characters": 10,
         "backgrounds": 2,
         "props": 7,
-        "motions": 57,
+        "motions": 58,
         "bgm": 2,
         "se": 3,
         "voices": 85,
-        "total": 166
+        "total": 167
       },
       "castCharacters": [
         {
@@ -22700,7 +22710,7 @@
       "descriptionJp": "2年生になり、新たな出会いに胸を高鳴らせながら部室にやってきた花帆。だが、そこには感極まった表情で部室の床に寝転がる謎の少女が……。",
       "descriptionEn": "Now a second-year, Kaho comes to the club room with her heart racing over new encounters. But there, lying on the floor of the club room with an overwhelmed look on her face, is a mysterious girl...",
       "totalTurns": 50,
-      "totalDurationSec": 293.9,
+      "totalDurationSec": 295.9,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -23749,9 +23759,9 @@
         "props": 6,
         "motions": 65,
         "bgm": 2,
-        "se": 3,
+        "se": 4,
         "voices": 72,
-        "total": 158
+        "total": 159
       },
       "castCharacters": [
         {
@@ -27308,7 +27318,7 @@
       "descriptionJp": "大倉庫を整理していた吟子たちは、初代の蓮ノ空女学院スクールアイドルクラブの衣装を発見する。だが、いずれも修復が必要な状況で……。",
       "descriptionEn": "While organizing the large storage room, Ginko and the others discover the outfits worn by the first-generation Hasunosora Girls' High School Idol Club. However, every one of them needs repairs...",
       "totalTurns": 87,
-      "totalDurationSec": 553.7,
+      "totalDurationSec": 558.7,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -34464,7 +34474,7 @@
       "descriptionJp": "藤島 慈、留年回避！　胸を撫で下ろす瑠璃乃や梢たちを前に、意気揚々と卒業後の進路を語る彼女だったが、あるメッセージが届き……？",
       "descriptionEn": "Megumi Fujishima avoids repeating a year! Before a relieved Rurino, Kozue, and the others, she proudly talks about her plans after graduation, but then a certain message arrives...?",
       "totalTurns": 161,
-      "totalDurationSec": 897.7,
+      "totalDurationSec": 898.7,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -35058,7 +35068,7 @@
       "descriptionJp": "決勝大会で対する相手を「偵察」するため、瑞河女子を訪れた花帆と吟子。だが、“勝ち”にこだわる彼女たちの熱に触れた花帆はーー。",
       "descriptionEn": "Kaho and Ginko visit Mizukawa Girls' High School to \"scout\" the opponent they'll face in the finals. But after Kaho feels the heat of their obsession with \"winning\"...",
       "totalTurns": 163,
-      "totalDurationSec": 979.1,
+      "totalDurationSec": 981.1,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -36362,7 +36372,7 @@
       "descriptionJp": "決勝大会で対する相手を「偵察」するため、瑞河女子を訪れた花帆と吟子。だが、“勝ち”にこだわる彼女たちの熱に触れた花帆はーー。",
       "descriptionEn": "Kaho and Ginko visit Mizukawa Girls' High School to \"scout\" the opponent they'll face in the finals. But after Kaho feels the heat of their obsession with \"winning\"...",
       "totalTurns": 28,
-      "totalDurationSec": 125.8,
+      "totalDurationSec": 126.8,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -41406,12 +41416,12 @@
       "assetCounts": {
         "characters": 9,
         "backgrounds": 2,
-        "props": 0,
+        "props": 1,
         "motions": 38,
         "bgm": 1,
         "se": 1,
         "voices": 19,
-        "total": 70
+        "total": 71
       },
       "castCharacters": [
         {
@@ -42290,7 +42300,7 @@
       "descriptionJp": "瑞河女子から蓮ノ空女学院へとやってきたセラスと泉。どのユニットに入るかを決めるべく、3つ全てを体験しようとするふたりだったが……？",
       "descriptionEn": "Ceras and Izumi have come from Mizukawa Girls' to Hasunosora Girls' High School. To decide which unit to join, the two try to experience all three of them, but...?",
       "totalTurns": 73,
-      "totalDurationSec": 451.2,
+      "totalDurationSec": 452.2,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -44327,11 +44337,11 @@
         "characters": 7,
         "backgrounds": 3,
         "props": 3,
-        "motions": 67,
+        "motions": 68,
         "bgm": 3,
         "se": 3,
         "voices": 88,
-        "total": 174
+        "total": 175
       },
       "castCharacters": [
         {
@@ -46597,9 +46607,9 @@
         "props": 4,
         "motions": 119,
         "bgm": 4,
-        "se": 6,
+        "se": 7,
         "voices": 140,
-        "total": 285
+        "total": 286
       },
       "castCharacters": [
         {
@@ -46678,7 +46688,7 @@
       "descriptionJp": "新たな目標へ邁進する蓮ノ三連華に負けじと、蓮ノ小三角は自主イベントを企画！ 置いて行かれそうで気持ちが焦る小鈴に、ある出会いが……。",
       "descriptionEn": "Not to be outdone by Hasu no Sanrenka as they press on toward a new goal, Hasu no Sho-Sankaku plans an independent event! As Kosuzu grows impatient, feeling like she might be left behind, an encounter awaits her...",
       "totalTurns": 137,
-      "totalDurationSec": 813.2,
+      "totalDurationSec": 814.2,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -47649,11 +47659,11 @@
         "characters": 6,
         "backgrounds": 2,
         "props": 4,
-        "motions": 79,
+        "motions": 80,
         "bgm": 2,
         "se": 8,
         "voices": 130,
-        "total": 231
+        "total": 232
       },
       "castCharacters": [
         {
@@ -47731,7 +47741,7 @@
       "partTitleEn": "PART 5",
       "descriptionJp": "次のライブに向けて「最善最良」の歌詞を作ってきた泉に対し、セラスはもっと“桂城 泉”を前に出した歌詞を夏合宿で作ろうと提案するが……。",
       "descriptionEn": "Izumi has written the \"best and finest\" lyrics for their next live, but Ceras suggests using the summer training camp to write lyrics that bring more of \"Izumi Katsuragi\" to the forefront...",
-      "totalTurns": 110,
+      "totalTurns": 111,
       "totalDurationSec": 789.1,
       "translationSources": [
         {
@@ -47780,8 +47790,8 @@
         "motions": 100,
         "bgm": 4,
         "se": 4,
-        "voices": 97,
-        "total": 221
+        "voices": 98,
+        "total": 222
       },
       "castCharacters": [
         {
@@ -47945,11 +47955,11 @@
         "characters": 8,
         "backgrounds": 2,
         "props": 8,
-        "motions": 72,
+        "motions": 73,
         "bgm": 3,
         "se": 6,
         "voices": 136,
-        "total": 235
+        "total": 236
       },
       "castCharacters": [
         {
@@ -48048,7 +48058,7 @@
       "descriptionJp": "次のライブに向けて「最善最良」の歌詞を作ってきた泉に対し、セラスはもっと“桂城 泉”を前に出した歌詞を夏合宿で作ろうと提案するが……。",
       "descriptionEn": "Izumi has written the \"best and finest\" lyrics for their next live, but Ceras suggests using the summer training camp to write lyrics that bring more of \"Izumi Katsuragi\" to the forefront...",
       "totalTurns": 159,
-      "totalDurationSec": 1229.814,
+      "totalDurationSec": 1230.814,
       "translationSources": [
         {
           "id": "en_riimuda",
@@ -48148,7 +48158,7 @@
       "descriptionJp": "次のライブに向けて「最善最良」の歌詞を作ってきた泉に対し、セラスはもっと“桂城 泉”を前に出した歌詞を夏合宿で作ろうと提案するが……。",
       "descriptionEn": "Izumi has written the \"best and finest\" lyrics for their next live, but Ceras suggests using the summer training camp to write lyrics that bring more of \"Izumi Katsuragi\" to the forefront...",
       "totalTurns": 81,
-      "totalDurationSec": 424.4,
+      "totalDurationSec": 425.4,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -48236,7 +48246,7 @@
       "descriptionJp": "次のライブに向けて「最善最良」の歌詞を作ってきた泉に対し、セラスはもっと“桂城 泉”を前に出した歌詞を夏合宿で作ろうと提案するが……。",
       "descriptionEn": "Izumi has written the \"best and finest\" lyrics for their next live, but Ceras suggests using the summer training camp to write lyrics that bring more of \"Izumi Katsuragi\" to the forefront...",
       "totalTurns": 47,
-      "totalDurationSec": 274.6,
+      "totalDurationSec": 275.6,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -49756,7 +49766,7 @@
       "descriptionJp": "蓮ノ空の卒業生である祖母との何気ない会話から、蓮ノ空と金沢の街を繋ぐイベントを思いついた吟子。だが、実現には高いハードルがあり……。",
       "descriptionEn": "From a casual conversation with her grandmother, a Hasunosora alumna, Ginko came up with an event that would connect Hasunosora with the city of Kanazawa. But making it happen would be a high hurdle...",
       "totalTurns": 79,
-      "totalDurationSec": 463.0,
+      "totalDurationSec": 464.0,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -50598,16 +50608,26 @@
         }
       ],
       "assetCounts": {
-        "characters": 6,
+        "characters": 7,
         "backgrounds": 4,
         "props": 4,
-        "motions": 73,
+        "motions": 75,
         "bgm": 3,
         "se": 6,
         "voices": 96,
-        "total": 192
+        "total": 195
       },
       "castCharacters": [
+        {
+          "name": "さやか",
+          "nameEn": "Sayaka",
+          "costumeId": "3d_costume_2001103201",
+          "glbUrl": "/assets/3d/costume/3d_costume_2001103201/3d_costume_2001103201.glb",
+          "materialsUrl": "/assets/3d/costume/3d_costume_2001103201/3d_costume_2001103201_materials.json",
+          "emotionDataUrl": "/assets/3d/emotions/emotion_sayaka.json",
+          "eyeHighlightUrl": null,
+          "firstTurnIndex": 0
+        },
         {
           "name": "つかさ",
           "nameEn": "つかさ",
@@ -50684,7 +50704,7 @@
       "descriptionJp": "それぞれの卒業後について蓮ノ三連華が思いを巡らせる中、さやかは小鈴を独り立ちさせるべく、「お世話」封印を掲げたのだが……!?",
       "descriptionEn": "As Hasu no Sanrenka think about what each of them will do after graduation, Sayaka declares a ban on \"taking care\" of Kosuzu so she can stand on her own, but...!?",
       "totalTurns": 141,
-      "totalDurationSec": 848.0,
+      "totalDurationSec": 850.0,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -51266,7 +51286,7 @@
       "descriptionJp": "それぞれの卒業後について蓮ノ三連華が思いを巡らせる中、さやかは小鈴を独り立ちさせるべく、「お世話」封印を掲げたのだが……!?",
       "descriptionEn": "As Hasu no Sanrenka think about what each of them will do after graduation, Sayaka declares a ban on \"taking care\" of Kosuzu so she can stand on her own, but...!?",
       "totalTurns": 75,
-      "totalDurationSec": 485.8,
+      "totalDurationSec": 486.8,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -52756,7 +52776,7 @@
       "descriptionJp": "活動は今年度限りと決めているEdel Note。来年度のセラスの所属先に心を配る泉のもとに、瑞河女子の後輩から「瑞河復活」の報が入り……。",
       "descriptionEn": "Edel Note has decided their activities will last only through this school year. As Izumi worries about where Ceras will belong next year, a junior from Mizukawa brings news of \"Mizukawa's revival\"...",
       "totalTurns": 242,
-      "totalDurationSec": 1596.9,
+      "totalDurationSec": 1598.9,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -55966,16 +55986,26 @@
         }
       ],
       "assetCounts": {
-        "characters": 4,
+        "characters": 5,
         "backgrounds": 2,
-        "props": 4,
-        "motions": 55,
+        "props": 5,
+        "motions": 62,
         "bgm": 3,
         "se": 2,
         "voices": 76,
-        "total": 146
+        "total": 155
       },
       "castCharacters": [
+        {
+          "name": "瑠璃乃",
+          "nameEn": "Rurino",
+          "costumeId": "3d_costume_2020103301",
+          "glbUrl": "/assets/3d/costume/3d_costume_2020103301/3d_costume_2020103301.glb",
+          "materialsUrl": "/assets/3d/costume/3d_costume_2020103301/3d_costume_2020103301_materials.json",
+          "emotionDataUrl": "/assets/3d/emotions/emotion_rurino.json",
+          "eyeHighlightUrl": null,
+          "firstTurnIndex": 0
+        },
         {
           "name": "慈",
           "nameEn": "Megumi",
@@ -56032,7 +56062,7 @@
       "descriptionJp": "全国でのイベント開催のため発足したブルパ連合。だが、参加メンバーからの不安の声があることを知った花帆は、ある“作戦“に打って出る！",
       "descriptionEn": "The BGP Alliance was formed to hold events all across the country. But when Kaho learns that some participating members are anxious, she launches a certain \"operation\"!",
       "totalTurns": 142,
-      "totalDurationSec": 876.5,
+      "totalDurationSec": 878.5,
       "translationSources": [
         {
           "id": "en_hasuko",
@@ -58652,10 +58682,10 @@
         "backgrounds": 1,
         "props": 14,
         "motions": 63,
-        "bgm": 2,
+        "bgm": 3,
         "se": 4,
         "voices": 64,
-        "total": 159
+        "total": 160
       },
       "castCharacters": [
         {
@@ -58948,10 +58978,10 @@
         "backgrounds": 1,
         "props": 5,
         "motions": 77,
-        "bgm": 2,
+        "bgm": 3,
         "se": 0,
         "voices": 115,
-        "total": 211
+        "total": 212
       },
       "castCharacters": [
         {
@@ -59412,10 +59442,10 @@
         "backgrounds": 1,
         "props": 13,
         "motions": 59,
-        "bgm": 3,
+        "bgm": 4,
         "se": 5,
         "voices": 79,
-        "total": 164
+        "total": 165
       },
       "castCharacters": [
         {
@@ -59516,16 +59546,26 @@
         }
       ],
       "assetCounts": {
-        "characters": 7,
+        "characters": 8,
         "backgrounds": 1,
         "props": 3,
-        "motions": 68,
+        "motions": 79,
         "bgm": 2,
         "se": 2,
         "voices": 72,
-        "total": 155
+        "total": 167
       },
       "castCharacters": [
+        {
+          "name": "瑠璃乃",
+          "nameEn": "Rurino",
+          "costumeId": "3d_costume_1006103301",
+          "glbUrl": "/assets/3d/costume/3d_costume_1006103301/3d_costume_1006103301.glb",
+          "materialsUrl": "/assets/3d/costume/3d_costume_1006103301/3d_costume_1006103301_materials.json",
+          "emotionDataUrl": "/assets/3d/emotions/emotion_rurino.json",
+          "eyeHighlightUrl": null,
+          "firstTurnIndex": 0
+        },
         {
           "name": "花帆",
           "nameEn": "Kaho",
