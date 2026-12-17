@@ -161,6 +161,28 @@ its names are known only as hashes:
   game's code is still the best source where it has an answer, as for the camera above. The MV data itself still
   comes from our own export of the game's bundles, not Cleista's (a separate decision).
 
+## The full export (2026-12-16)
+
+`scripts/pjsk_mv_export.py --all` over the 228 MVs on the EN CDN finished with none failing. It wrote 4.1 GB to the
+intermediate store (`.inspect-tmp/pjsk-mv/export/` in the main checkout; float32 and JSON, before packaging):
+1257 dance clips, 994 face clips and 603 vocal versions. It took about an hour, 5–6 minutes per batch of 20 MVs
+(the Unity bake, the Unity samples, the vocals). The bundles took 5.4 GB (1962 fetched; MV 0324 has no `penlight`
+timeline on the EN CDN, a 403).
+- **170 song MVs.** Positions: 1 (7 MVs), 2 (3), 3 (14), 4 (7), 5 (122), 6 (9), 10 (7), and 26 (one: 0585
+  ペンタトニック, every character). Every song MV has a title and at least one vocal.
+- **52 cut-ins** (ids `1xxxxx`): one dancer, one dance, no vocals, named `<song>_<character>`
+  (`悔やむと書いてミライ_ミク`, `トワイライトライト_奏`). The id is 100000 + parent × 10 + n (103842 → MV 0384). Most also
+  have `cutinInfo.ParentId`, and 33 parents list theirs in `cutinInfo.ChildIds`. 15 have ParentId 0, but their name
+  still matches the parent's `MusicVideoData.name` (`ステラ_咲希` → 0064). They play inside their parent MV (the
+  game's `another3dmvCutIns`), so the archive list doesn't show them on their own.
+- **6 more cut-ins** (`2048xx`, `Henceforth_単体カットイン_01`–`06`), the same kind for Henceforth.
+- **3 layers, not dances**: `motion_0060_03_scale`, `motion_0074_03_scale`, `motion_0116_03_scale`. Each is on a
+  second `Character1` track over that position's dance, scaling bones (no joint moves 5 cm). They're flagged in their
+  MV's `mv.json` (`motions.<clip>.still`) for the player to apply as bone scales.
+- **Spare clips**: a few `motion_*` clips are on no track (11 across all MVs), and MV 0110 has `main_camera_0110ori`
+  beside the `main_camera_0110` its Timeline plays. The player plays only what the Timeline schedules (`tracks` in
+  `mv.json`).
+
 ## Ingesting new MVs (a requirement, user 2026-12-16)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
