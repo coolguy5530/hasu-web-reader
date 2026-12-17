@@ -37,6 +37,21 @@ public class ClothOracleProbe
 
     const int RestFrames = 30, KickFrames = 40, TurnFrames = 40, SettleFrames = 50;
 
+    /// <summary>
+    /// The game's MagicaCloth timing, 50 Hz and at most 5 steps a frame (as in ClothMotionOracleProbe;
+    /// HASU_ORACLE_HZ / HASU_ORACLE_STEPS override it). Call in play mode.
+    /// </summary>
+    static void SetGameTiming()
+    {
+        int hz = int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_HZ"), out var h) ? h : 50;
+        int steps = int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_STEPS"), out var s) ? s : 5;
+        var mm = Type.GetType("MagicaCloth2.MagicaManager, MagicaClothV2");
+        Assert.IsNotNull(mm, "MagicaManager not found");
+        mm.GetMethod("SetSimulationFrequency").Invoke(null, new object[] { hz });
+        mm.GetMethod("SetMaxSimulationCountPerFrame").Invoke(null, new object[] { steps });
+        Probe.Log($"MagicaCloth timing: {hz} Hz, {steps} steps a frame at most");
+    }
+
     [UnityTest, Timeout(1800000)]
     public IEnumerator RecordOracle()
     {
@@ -93,6 +108,7 @@ public class ClothOracleProbe
             }
             foreach (var cl in cloths) cl.GetType().GetMethod("SetParameterChange")?.Invoke(cl, null);
             yield return null;
+            SetGameTiming();
             Probe.Log($"oracle {g.name}: {cloths.Length} MagicaCloth, {validCount} IsValid, preBuild {keepPreBuild}");
 
             Transform FindSuffix(string suf) => allTransforms.FirstOrDefault(t => t.name.EndsWith(suf));

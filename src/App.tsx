@@ -929,7 +929,9 @@ export default function App() {
     const charsPerTick = novelSec > 0 ? (targetCharCount * 26) / (novelSec * 1000) : settings.textSpeed;
     const interval = window.setInterval(() => {
       setRevealedChars((c) => {
-        if (c >= 400 || (novelSec > 0 && c >= targetCharCount)) {
+        // done once the longer text is out: every tick re-renders the whole page, which cost phones frames for
+        // ~10 s a line when this ran on to 400 (#116)
+        if (c >= 400 || c >= targetCharCount) {
           window.clearInterval(interval);
           return 9999;
         }
