@@ -266,6 +266,15 @@ for 11 members, pixel-identical. #73 then replaced the viewer's own face follow 
 reader's port of the game's `FaceBonesCopier` (`src/engine/faceBonesCopier.ts`): faces unchanged, and
 the eyes now follow the stream's eye muscles like the game (they stayed straight ahead before).
 
+### M. Skin the cast once per frame (story reader)
+
+**Done (#162).** three updates each skeleton (bone matrices, bone texture upload) and geometry once
+per `renderer.info.render.frame`, and every `render()` call is a new frame, so the story reader's
+night-tint character mask (`storyPost.ts`) skinned the cast a second time. It now draws right after
+the scene with the frame number stepped back by one. 105-ep5-part4 line 34, headless Chrome on the
+M5 Max (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442, 0.65–0.69 → 0.46 ms at 1704×786 (as
+cheap as no mask), byte-identical frames.
+
 ## 3. Minimal as the data saver on mobile data (decided 2026-12-08, not built yet)
 
 Data, not GPU, is the cost on cellular. Stored sizes for fes-20260330: costumes 153 MB (22 ×
