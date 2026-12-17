@@ -19,7 +19,11 @@ import { scrollCarouselTo } from "./scrollCarousel";
  * Data: public/data/story_index.json (scripts/build_story_index.py). A part is readable when the
  * reader's catalog has it; the others are shown locked, the way the game shows parts that aren't
  * released yet. If the index can't be loaded, the catalog's episodes are listed instead.
+ * Its colours and fonts stay the reader's own, closer to the game's (the user, 2026-12-16; docs/ui.md).
  */
+
+/** The keyboard focus ring, in the reader's accent. */
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9db8ff]";
 
 let cachedIndex: StoryIndex | null = null;
 let indexPromise: Promise<StoryIndex> | null = null;
@@ -365,7 +369,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       );
                       setSeriesId(first?.id ?? null);
                     }}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${FOCUS} ${
                       segment === seg.id ? "bg-[#9db8ff] text-[#0b111c]" : "text-slate-300 hover:text-white"
                     }`}
                   >
@@ -411,23 +415,26 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                 <>
                   {/* year carousel */}
                   <div className="flex flex-wrap items-center justify-center gap-2">
+                    {/* « years » stay on one row (Now reading may wrap below); a 320 px phone gets tighter years */}
+                    <div className="flex items-center gap-2">
                     <button
                       type="button"
                       aria-label="Oldest year"
                       disabled={yearIdx <= 0}
                       onClick={() => selectYear(years[0].fiscalYear)}
-                      className="rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30"
+                      className={`rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
                     >
                       <ChevronsLeft className="h-4 w-4" />
                     </button>
                     <div className="flex items-center">
                       {years.map((y, i) => (
                         <React.Fragment key={y.fiscalYear}>
-                          {i > 0 && <span aria-hidden="true" className="h-px w-3 sm:w-6 bg-slate-700" />}
+                          {i > 0 && <span aria-hidden="true" className="h-px w-1.5 min-[360px]:w-3 sm:w-6 bg-slate-700" />}
                           <button
                             type="button"
                             onClick={() => selectYear(y.fiscalYear)}
-                            className={`rounded-full px-3 py-1 text-xs sm:text-sm font-bold transition ${
+                            aria-pressed={y.fiscalYear === year}
+                            className={`whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition min-[360px]:px-3 sm:text-sm ${FOCUS} ${
                               y.fiscalYear === year
                                 ? "bg-[#9db8ff] text-[#0b111c] shadow-[0_0_12px_rgba(157,184,255,0.35)]"
                                 : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
@@ -443,15 +450,16 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       aria-label="Latest year"
                       disabled={yearIdx === years.length - 1}
                       onClick={() => selectYear(years[years.length - 1].fiscalYear)}
-                      className="rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30"
+                      className={`rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
                     >
                       <ChevronsRight className="h-4 w-4" />
                     </button>
+                    </div>
                     {currentSeries && (
                       <button
                         type="button"
                         onClick={() => focusSeries(currentSeries)}
-                        className="ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-[#9db8ff] hover:text-white"
+                        className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-[#9db8ff] hover:text-white ${FOCUS}`}
                       >
                         Now reading
                       </button>
@@ -461,7 +469,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                   {/* monthly series carousel */}
                   <div
                     ref={carouselRef}
-                    className="relative -mx-4 flex snap-x snap-mandatory items-end gap-2.5 overflow-x-auto px-4 pb-1.5 sm:-mx-6 sm:px-6"
+                    // py: room for the focus ring inside the scroller, which clips it both ways
+                    className="relative -mx-4 flex snap-x snap-mandatory items-end gap-2.5 overflow-x-auto px-4 py-1.5 sm:-mx-6 sm:px-6"
                   >
                     {shown.map((s) => {
                       const isSel = s.id === selected?.id;
@@ -475,7 +484,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                           type="button"
                           onClick={() => setSeriesId(s.id)}
                           aria-pressed={isSel}
-                          className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-all duration-300 ${
+                          className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-all duration-300 ${FOCUS} ${
                             isSel
                               ? "w-32 sm:w-36 border-[#9db8ff] shadow-[0_0_0_2px_rgba(157,184,255,0.3)]"
                               : "w-24 sm:w-28 border-slate-700/70 opacity-70 hover:opacity-100"
@@ -525,7 +534,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                         type="button"
                         onClick={() => setSeriesId(s.id)}
                         aria-pressed={isSel}
-                        className={`relative overflow-hidden rounded-2xl border text-left transition ${
+                        className={`relative overflow-hidden rounded-2xl border text-left transition ${FOCUS} ${
                           isSel
                             ? "border-[#9db8ff] shadow-[0_0_0_2px_rgba(157,184,255,0.3)]"
                             : "border-slate-700/70 opacity-80 hover:opacity-100"

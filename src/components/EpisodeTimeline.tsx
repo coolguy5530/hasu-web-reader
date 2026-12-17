@@ -115,7 +115,8 @@ export const PartTimeline: React.FC<{
   onPrewarm: (ep: EpisodeSummary) => void;
   formatDuration: (sec: number) => string;
 }> = ({ series: s, catalogByScript: byScript, activeScriptId, library, onSelect, onPrewarm, formatDuration }) => (
-  <div className="relative overflow-x-auto">
+  // p: room inside the scroller for the focus ring (it clips both ways)
+  <div className="relative -mx-1 overflow-x-auto p-1">
     <div className="flex gap-3">
       {s.parts.map((p, i) => {
           const ep = byScript.get(p.scriptId);
@@ -136,7 +137,7 @@ export const PartTimeline: React.FC<{
               onMouseEnter={() => ep && onPrewarm(ep)}
               onFocus={() => ep && onPrewarm(ep)}
               title={ep ? `${ep.partTitleEn}${progressNote}` : `${p.label}: not in the reader yet`}
-              className="group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center text-center disabled:cursor-not-allowed"
+              className="group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9db8ff]"
             >
               <div
                 className={`relative aspect-[828/238] w-full overflow-hidden rounded-xl border transition ${

@@ -288,10 +288,12 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **The rest of the redesign** (#154) (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
   tokens in `docs/ui.md`). Same features, the new look, one PR each, each reviewed by the user before it merges: the
-  archive list is done (`src/live/LiveBrowser.tsx`, `docs/ui.md` "Archive list"); still to do: the story picker, the reader's header and popovers and the
-  credits page (`StorySelector.tsx`, `App.tsx`, `CreditsPage.tsx`: an outline for the selected series instead of glow
-  and 70% dimming, grouped credit lists instead of tinted tiles, no blur where nothing moves behind); then the players'
-  overlays, tokens only (colours, radii, focus), their YouTube-style behaviour unchanged.
+  archive list is done (`src/live/LiveBrowser.tsx`, `docs/ui.md` "Archive list"). The story picker keeps its look
+  (fixes only; `docs/ui.md` "Story picker"). Still to do: the reader's header and popovers (`App.tsx`), keeping their
+  colours and fonts and fixing only what's broken (taps under 44 px, missing focus rings, overflow), shown to the user
+  before anything visible changes; the credits page (`CreditsPage.tsx`); then the players' overlays (colours, radii,
+  focus), their YouTube-style behaviour unchanged. The user rejected restyling what is close to the game's own assets
+  twice on 2026-12-16 (the archive filter popup, the story picker's colours and fonts): ask before changing those.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
