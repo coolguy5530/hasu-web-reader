@@ -14,6 +14,20 @@ const checks = [
     name: "story 103-ep1-part1 line 12",
     url: `${base}/?story=103-ep1-part1&line=12`,
     ready: (page) => page.getByText(/^12 \/ \d+$/).first().waitFor({ timeout: TIMEOUT }),
+    // the fade layer covers the stage (inside its border), not the page: it covered the whole window until 2026-12-16
+    layout: (page) =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".cleista-stage");
+        const fade = document.querySelector(".story-fade");
+        if (!stage || !fade) return `no ${stage ? ".story-fade" : ".cleista-stage"} on the page`;
+        const s = stage.getBoundingClientRect();
+        const f = fade.getBoundingClientRect();
+        const want = [s.x + stage.clientLeft, s.y + stage.clientTop, stage.clientWidth, stage.clientHeight];
+        const got = [f.x, f.y, f.width, f.height];
+        return want.every((v, i) => Math.abs(v - got[i]) <= 1)
+          ? null
+          : `fade layer at ${got.map(Math.round)} instead of the stage's ${want.map(Math.round)}`;
+      }),
   },
   {
     name: "live fes-20260330 at 21:11",
@@ -85,6 +99,8 @@ async function run(browser, check) {
       await page.waitForTimeout(250);
     }
     await page.waitForTimeout(1000);
+    const layoutProblem = await check.layout?.(page);
+    if (layoutProblem) problems.push(layoutProblem);
     // the canvas alone: subtitles, pills and panels drawn over it mustn't count as a picture
     await page.addStyleTag({ content: "* { visibility: hidden !important } canvas { visibility: visible !important }" });
     // the biggest canvas is the stage; a clip, not locator.screenshot, which waits for the element to sit still

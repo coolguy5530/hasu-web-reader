@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -117,6 +117,8 @@ interface StageCanvasProps {
   onOpeningChange?: (playing: boolean, skipped: boolean) => void;
   /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
+  /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
+  fadeRef: React.RefObject<HTMLDivElement | null>;
   /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
   onMovieChange?: (shown: boolean) => void;
   /**
@@ -913,6 +915,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpening = false,
   onOpeningChange,
   openingSkipRef,
+  fadeRef,
   onMovieChange,
   renderNovelPage,
 }) => {
@@ -983,26 +986,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const charMovesRef = useRef(
     new Map<string, { from: THREE.Vector3; to: THREE.Vector3; start: number; dur: number }>()
   );
-  // 暗転 / ブラックアウト / 円 fades: a full-stage colour overlay
-  const fadeRef = useRef<HTMLDivElement | null>(null);
-  // The fade layer is the stage's (App's .cleista-stage) child right after the picture, absolute over the whole stage:
-  // in full screen it covers the letterbox bars round the picture, and it never covers the page (a fixed layer in here
-  // did, 2026-12-16: container-type doesn't make the stage its containing block). Next to the picture it stacks as
-  // it did as this box's last child: over the 3D view, the novel view and the movie, under the subtitles and controls.
-  useLayoutEffect(() => {
-    const picture = mountRef.current?.closest<HTMLElement>(".cleista-stage-picture");
-    const el = document.createElement("div");
-    el.setAttribute("aria-hidden", "true");
-    el.className = "story-fade pointer-events-none absolute inset-0";
-    el.style.opacity = "0";
-    if (picture) picture.after(el);
-    else mountRef.current?.parentElement?.append(el);
-    fadeRef.current = el;
-    return () => {
-      el.remove();
-      fadeRef.current = null;
-    };
-  }, []);
   const propsRef = useRef<Map<string, LoadedProp>>(new Map());
   const gltfLoaderRef = useRef(new GLTFLoader());
   const texLoaderRef = useRef(new THREE.TextureLoader());
