@@ -1,8 +1,10 @@
 # Project Sekai cast swap (`src/engine/castSwap/`)
 
-A reader setting ("Project Sekai cast", `src/components/CastPanel.tsx`, stored in localStorage by
-`src/castSwapStore.ts`) puts a PJSK 3D model in place of a Hasu character. A `?cast=<charId>:<model>,…` link
-sets a cast for that visit only (not saved): the front page's Project SEKAI stamp opens 103 Episode 1 Part 1
+The reader's cast editor (`src/components/CastStrip.tsx`: the cast strip on the stage, X, and the settings' Cast row;
+the picker's "Project SEKAI" chip; stored in localStorage by `src/castSwapStore.ts`, since 2026-12-17 beside the Hasu
+outfits of the same editor, docs/story-reader.md "Cast editor") puts a PJSK 3D model in place of a Hasu character. A
+`?cast=<charId>:<model>,…` link sets a cast for that visit only (not saved; the address bar follows the cast, so a copied
+link carries it): the front page's Project SEKAI stamp opens 103 Episode 1 Part 1
 that way (`PJSK_CAST` in `src/Home.tsx`). The models are in the bucket's public `pjsk/` folder
 (`pjsk/models.json`, docs/asset-server.md).
 

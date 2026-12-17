@@ -34,6 +34,8 @@ import { solveContactIk } from "../engine/castSwap/contactIk";
 import { StoryStill, storyEase } from "../engine/storyStill";
 import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
+import { outfitOf } from "../live/wardrobe";
+import { wornAsset, wornState } from "../storyWardrobe";
 import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
@@ -578,7 +580,8 @@ function prewarmAudioAsync(url: string): Promise<void> {
   return p;
 }
 
-export async function prewarmCharacterAsset(c: ManifestCharacterAsset): Promise<void> {
+export async function prewarmCharacterAsset(script: ManifestCharacterAsset): Promise<void> {
+  const c = wornAsset(script, getCastState().wardrobe); // in the outfit the cast gave her
   await Promise.all([
     loadCostumeGltfCached(sharedGltfLoader, c.glbUrl).catch(() => null),
     c.emotionDataUrl ? loadEmotionDataCached(c.emotionDataUrl) : Promise.resolve(),
@@ -1036,6 +1039,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const charSyncGenRef = useRef(new Map<string, number>());
 
   const charactersRef = useRef<Map<string, LoadedCharacter>>(new Map());
+  // Each character's last synced state as the script has it (before the cast's outfit), to re-dress her on a re-cast
+  const lastCharStateRef = useRef(new Map<string, { state: CharacterState; turnIndex: number }>());
   // Index of the turn shown before this one, to tell reading in order from a jump.
   const prevTurnIndexRef = useRef<number | null>(null);
   // キャラ移動 with a duration: characters walking to a new spot (Three.js coordinates)
@@ -1506,10 +1511,26 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (novelFrozenRef.current) redrawRef.current?.();
   }, [resolution]);
 
-  // PJSK cast swap: re-cast the characters on stage when the user changes the cast
+  // Re-cast the characters on stage when the user changes the cast: a new outfit reloads her (where she stands and
+  // turns now, which a move in the line can have changed since its state), a PJSK stand-in is attached or dropped
   const castState = useCastState();
   useEffect(() => {
-    Promise.all([...charactersRef.current.values()].map((c) => syncCastSwap(c))).then(() => redrawRef.current?.());
+    Promise.all(
+      [...charactersRef.current.values()].map(async (c) => {
+        const last = lastCharStateRef.current.get(c.name);
+        const worn = last && wornState(last.state, castState.wardrobe[String(last.state.characterId)]);
+        if (!last || !worn || worn.costumeId === c.costumeId) return syncCastSwap(c);
+        const { position, quaternion, visible } = c.rootGroup;
+        const [pos, rot] = [position.clone(), quaternion.clone()];
+        await syncCharacter(last.state, last.turnIndex, false);
+        const now = charactersRef.current.get(c.name);
+        if (now && now !== c) {
+          now.rootGroup.position.copy(pos);
+          now.rootGroup.quaternion.copy(rot);
+          now.rootGroup.visible = visible;
+        }
+      })
+    ).then(() => redrawRef.current?.());
   }, [castState]);
 
   // Toggle OrbitControls when cameraMode changes
@@ -1782,12 +1803,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // Ensure a character costume is loaded and updated
   const syncCharacter = async (
-    cState: CharacterState,
+    scripted: CharacterState,
     turnIndex: number,
     arrivedInOrder: boolean,
     keepRunningMove = false
   ) => {
     if (!sceneRef.current) return;
+    lastCharStateRef.current.set(scripted.name, { state: scripted, turnIndex });
+    // in the outfit the cast editor gave her (storyWardrobe.ts); `costumeId` is then the worn rig key
+    const cState = wornState(scripted, getCastState().wardrobe[String(scripted.characterId)]);
     const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
     charSyncGenRef.current.set(cState.name, gen);
     let loaded = charactersRef.current.get(cState.name);
@@ -1801,7 +1825,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         charactersRef.current.delete(cState.name);
       }
       try {
-        const clothJson = loadClothJsonCached(cState.costumeId); // small: usually there before the model
+        const clothJson = loadClothJsonCached(outfitOf(cState.costumeId)); // small: usually there before the model
         const [gltf, emotionData, toonParams] = await Promise.all([
           loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl),
           loadEmotionDataCached(cState.emotionDataUrl),

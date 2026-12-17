@@ -25,6 +25,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   User,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -45,7 +46,8 @@ import { NovelPage } from "./components/NovelPage";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
-import { CastPanel } from "./components/CastPanel";
+import { CastPanel, CastStrip } from "./components/CastStrip";
+import { castParam, useCastState } from "./castSwapStore";
 import { HomeLink } from "./components/HomeLink";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
@@ -246,6 +248,9 @@ export default function App() {
   });
   const stageContainerRef = useRef<HTMLDivElement>(null);
   // the diagnostics panel (?debug=1, G, Performance & diagnostics in the settings) and the stage's counters
+  /** The X-Ray-style cast strip over the stage (CastStrip.tsx), and its costume picker */
+  const [castStripOpen, setCastStripOpen] = useState(false);
+  const [castPickerOpen, setCastPickerOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(() => new URLSearchParams(location.search).get("debug") === "1");
   const stageDiagnosticsRef = useRef<(() => StoryStageDiagnostics) | null>(null);
   const activeRowRef = useRef<HTMLDivElement>(null);
@@ -402,15 +407,22 @@ export default function App() {
     return scenario.turns[idx];
   }, [scenario, currentTurnIndex]);
 
-  // Keep URL query params (`?story=103-ep1-part1&line=...`) synced
+  // Keep URL query params (`?story=103-ep1-part1&line=...&cast=...`) synced, so a copied link shows the same cast
+  const castState = useCastState();
   useEffect(() => {
     if (!scenario || !currentTurn) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("script"); // legacy numeric id links are rewritten to the slug
     url.searchParams.set("story", scenario.slug ?? slugForScriptId(scenario.scriptId));
     url.searchParams.set("line", String(currentTurn.lineNumber));
+    const cast = castParam(castState);
+    if (cast) url.searchParams.set("cast", cast);
+    else url.searchParams.delete("cast");
+    // readable in a shared link: URLSearchParams escapes the cast's ":", "," and "+"
+    url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
+      key + v.replace(/%3A/gi, ":").replace(/%2C/gi, ",").replace(/%2B/gi, "+").replace(/%21/g, "!"));
     window.history.replaceState({}, "", url.toString());
-  }, [scenario, currentTurn]);
+  }, [scenario, currentTurn, castState]);
 
   // Remember the line reached in each part (src/readerLibrary.ts), for "continue reading".
   useEffect(() => {
@@ -958,10 +970,11 @@ export default function App() {
   }, [currentTurnIndex]);
 
   // Keyboard navigation (Right/Space = two-stage advance, Left = Prev, C = toggle subtitles,
-  // B = bookmark the line, G = diagnostics, M = mute)
+  // B = bookmark the line, G = diagnostics, M = mute, X = the cast)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (sidebarOpen || creditsOpen || bookmarksOpen) return; // an overlay (story selector, credits, bookmarks) has the keys
+      // an overlay (story selector, credits, bookmarks, the costume picker) has the keys
+      if (sidebarOpen || creditsOpen || bookmarksOpen || castPickerOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName;
@@ -981,6 +994,11 @@ export default function App() {
       if (e.key === "b" || e.key === "B") {
         e.preventDefault();
         if (currentTurn) toggleBookmark(currentTurn);
+        return;
+      }
+      if (e.key === "x" || e.key === "X") {
+        e.preventDefault();
+        setCastStripOpen((o) => !o);
         return;
       }
       if (e.key === "g" || e.key === "G") {
@@ -1014,6 +1032,7 @@ export default function App() {
     sidebarOpen,
     creditsOpen,
     bookmarksOpen,
+    castPickerOpen,
   ]);
 
   // The story selector and the bookmarks panel cover the reader: auto mode pauses while one is
@@ -1867,6 +1886,15 @@ export default function App() {
                 />
               )}
 
+              {castStripOpen && (
+                <CastStrip
+                  scenario={scenario}
+                  turn={currentTurn}
+                  onClose={() => setCastStripOpen(false)}
+                  onPickerChange={setCastPickerOpen}
+                />
+              )}
+
               {/* Cleista initial episode black cover (#stageFullcolor) + centered spinner (#stageLoader) */}
               <div
                 id="stageFullcolor"
@@ -1938,6 +1966,23 @@ export default function App() {
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
+                </button>
+
+                {/* the cast (X-Ray): opens the strip down this side of the picture */}
+                <button
+                  type="button"
+                  aria-label="Cast"
+                  aria-pressed={castStripOpen}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCastStripOpen((o) => !o);
+                  }}
+                  className={`pointer-events-auto mr-auto h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    castStripOpen ? "bg-[#7c9ff5] text-slate-950" : "bg-white/95 hover:bg-white text-slate-900"
+                  }`}
+                  title="Who's in this scene: change their costume or who plays them (X)"
+                >
+                  <Users className="w-4 h-4" />
                 </button>
 
                 {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen */}

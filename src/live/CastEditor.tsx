@@ -5,11 +5,13 @@ import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
 import { CostumePreview } from "./costumePreview";
 import { isTouch, type LiveStage } from "./LiveStage";
 import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 
 /**
  * The choreo viewer's cast controls, in each member row of the Members panel: a member menu (draw her
  * slot as another character) and a costume picker (a modal of thumbnails), both editing the slot's
- * CastOverride (wardrobe.ts). The picker also chooses whose recorded motion drives the slot. Costumes
+ * CastOverride (wardrobe.ts). The story reader's cast editor opens the same picker (CostumePickerDialog;
+ * src/components/CastStrip.tsx), with Project SEKAI stand-ins as another "character". The picker also chooses whose recorded motion drives the slot. Costumes
  * (named by their masterdata series) come from public/data/live_costumes.json; thumbnails from
  * live/costume-thumb/ (rendered by the viewer, scripts/costume_thumbs_driver.js); costumes not exported
  * for the viewer are listed but can't be worn.
@@ -33,13 +35,13 @@ export function useCostumeCatalog(enabled: boolean): CostumeCatalog | null {
 
 const CHARACTERS = Object.keys(CAST_NAMES_EN).map(Number);
 const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fallback;
-const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
+export const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 
 /**
  * A member's symbol (icon_charasymbol), on her colour while it loads. The game has symbols for
  * the 11 members only; Maika's and Aoi's (9012, 9013) are made in the same style from the official site's.
  */
-function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
+export function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
   return (
     <img
       src={assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`)}
@@ -183,51 +185,125 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
   );
 }
 
-/**
- * The costume button and its modal, laid out like a game's dress-up screen: the picked costume posing in a
- * preview on the left, a thumbnail grid of the shown character's costumes on the right. A click previews,
- * Wear (or a double-click) puts it on her and closes; the motion source applies at once.
- */
-export function CostumePicker({ slot, name, override, members, recorded, liveId, catalog, stage, onOpen, onChange }: {
+/** A Project Sekai stand-in to offer in the picker (the story reader's PJSK cast, castSwapStore.ts). */
+export interface PjskChoice {
+  models: PjskModelEntry[];
+  /** The model standing in for her now, or null. */
+  current: string | null;
+  /** Wear a stand-in (null: none; the reader then keeps whatever onChange sets). */
+  onWear: (id: string) => void;
+}
+
+/** Project Sekai's units by character id (1–26), with their colours, for the stand-in tiles. */
+const PJSK_UNITS: { upTo: number; name: string; color: string }[] = [
+  { upTo: 4, name: "Leo/need", color: "#4455dd" },
+  { upTo: 8, name: "MORE MORE JUMP!", color: "#88dd44" },
+  { upTo: 12, name: "Vivid BAD SQUAD", color: "#ee1166" },
+  { upTo: 16, name: "Wonderlands×Showtime", color: "#ff9900" },
+  { upTo: 20, name: "25-ji, Nightcord de.", color: "#884499" },
+  { upTo: 26, name: "Virtual Singer", color: "#33ccbb" },
+];
+const pjskUnit = (characterId: number) => PJSK_UNITS.find((u) => characterId <= u.upTo) ?? PJSK_UNITS[PJSK_UNITS.length - 1];
+/** The grid's "character" for the Project Sekai stand-ins (no Hasu character id is 0). */
+const PJSK = 0;
+
+interface PickerProps {
   slot: number;
   name: string;
   override: CastOverride | undefined;
-  /** The live's performers (for the motion source). */
+  /** The performers whose motion can drive her (the choreo viewer's live; the story has only her). */
   members: { characterId: number; name: string }[];
-  /** The costumes her slot wears in the recording. */
+  /** The costumes her slot wears in the recording (the story: in this part's script). */
   recorded: string[];
   liveId: string;
   catalog: CostumeCatalog | null;
-  /** Builds the preview's models (LiveStage.previewModel); no preview without it. */
+  /** Builds the preview's models (LiveStage.previewModel); without it the preview is the costume's picture. */
   stage: LiveStage | null;
+  onChange: (o: CastOverride) => void;
+  /** The story reader: its words ("in this story"), no motion choice. */
+  story?: boolean;
+  /** Offer the head & hair tab (LiveStage.graftHead; the story reader's StageCanvas). */
+  heads?: boolean;
+  /** Project Sekai stand-ins, as another "character" in the grid (the story reader). */
+  pjsk?: PjskChoice;
+}
+
+/**
+ * The costume button and its modal (CostumePickerDialog). The picker also chooses whose recorded motion drives the
+ * slot.
+ */
+export function CostumePicker({ onOpen, ...props }: PickerProps & {
   /** The picker opened (load the catalog). */
   onOpen: () => void;
-  onChange: (o: CastOverride) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<{ recordedNow: string | null } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const close = () => {
-    setOpen(false);
-    triggerRef.current?.focus(); // keyboard focus back on her row, not the top of the page
-  };
-  useDismiss(open, panelRef, close);
+  const { costume, head } = props.override ?? {};
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        onClick={() => {
+          onOpen();
+          setOpen({ recordedNow: props.stage?.recordedCostume(props.slot) ?? null });
+        }}
+        className={`touch:p-2.5 ${costume || head ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+        title="Costume, head & hair, and whose motion she dances"
+      >
+        <Shirt size={14} />
+      </button>
+      {open && (
+        <CostumePickerDialog
+          {...props}
+          recordedNow={open.recordedNow}
+          onClose={() => {
+            setOpen(null);
+            triggerRef.current?.focus(); // keyboard focus back on her row, not the top of the page
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The costume picker, laid out like a game's dress-up screen: the picked costume posing in a preview on the left, a
+ * thumbnail grid of the shown character's costumes on the right (a tile per series, its hairstyles in a balloon), the
+ * characters as chips over it. A click previews, Wear (or a double-click) puts it on her and closes; the motion source
+ * applies at once. Picking another character's costume draws her slot as that character.
+ */
+export function CostumePickerDialog({
+  slot, name, override, members, recorded, recordedNow = null, liveId, catalog, stage, onChange, onClose,
+  story = false, heads = true, pjsk,
+}: PickerProps & {
+  /** The costume her slot wears at the moment (LiveStage.recordedCostume), for the preview. */
+  recordedNow?: string | null;
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDismiss(true, panelRef, onClose);
   const costume = override?.costume;
   const head = override?.head;
   /** What the preview shows: picked in the grid, worn once confirmed (Wear, or a double-click). */
-  const [draft, setDraft] = useState<{ costume?: string; head?: string }>({});
+  const [draft, setDraft] = useState<{ costume?: string; head?: string; pjsk?: string }>(() => ({
+    costume, head, pjsk: pjsk?.current ?? undefined,
+  }));
   /** Which part the grid picks: the outfit, or the costume whose head and hair she wears. */
   const [tab, setTab] = useState<"outfit" | "head">("outfit");
-  const [recordedNow, setRecordedNow] = useState<string | null>(null);
-  /** Whose costumes the grid lists: set on opening and on switching tabs, then by the chips. */
-  const [character, setCharacter] = useState(slot);
   const whoseIs = (id: string | undefined) => (id ? characterOf(id) : slot);
+  /** Whose costumes the grid lists: set on opening and on switching tabs, then by the chips. */
+  const [character, setCharacter] = useState(() => (pjsk?.current ? PJSK : whoseIs(costume)));
   const picked = tab === "head" ? draft.head : draft.costume;
   const worn = tab === "head" ? head : costume;
   const outfit = draft.costume ?? recordedNow ?? recorded[0] ?? null;
   const previewKey = outfit ? rigKey(outfit, draft.head) : null;
-  const differs = (d: typeof draft) => (d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null);
+  const differs = (d: typeof draft) =>
+    (d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null) || (d.pjsk ?? null) !== (pjsk?.current ?? null);
   const changed = differs(draft);
+  const herLabel = pjsk?.current ? `${name} (replaced with ${pjsk.models.find((m) => m.id === pjsk.current)?.name ?? pjsk.current})` : castLabel(slot, name, override);
+  const words = story
+    ? { asRecorded: "As in the story", here: "this story", one: "What she wears here", many: (n: number) => `Her ${n} costumes, changing when she does` }
+    : { asRecorded: "As recorded", here: "this live", one: "What she wore", many: (n: number) => `Her ${n} costumes, changing when she did` };
 
   /**
    * Her costumes, one tile per series with its hairstyles inside (Project Sekai keeps a costume's colours on one
@@ -251,247 +327,324 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
   }, [groups]);
   /** The series whose hairstyle balloon is open. */
   const [balloon, setBalloon] = useState<number | null>(null);
-  useEffect(() => setBalloon(null), [character, tab, open]);
+  useEffect(() => setBalloon(null), [character, tab]);
   const tileRefs = useRef(new Map<number, HTMLButtonElement>());
 
-  /** The draft with `id` picked on the current tab. */
-  const withPick = (d: typeof draft, id: string | undefined) => (tab === "head" ? { ...d, head: id } : { ...d, costume: id });
+  /** The draft with `id` picked on the current tab (a Hasu costume puts any stand-in away). */
+  const withPick = (d: typeof draft, id: string | undefined) =>
+    tab === "head" ? { ...d, head: id, pjsk: undefined } : { ...d, costume: id, pjsk: undefined };
   const pick = (id: string | undefined) => setDraft((d) => withPick(d, id));
+  const pickPjsk = (id: string) => setDraft({ pjsk: id });
   const wear = (d = draft) => {
-    if (differs(d)) onChange({ ...override, costume: d.costume, head: d.head });
-    close();
+    if (differs(d)) {
+      if (d.pjsk && pjsk) pjsk.onWear(d.pjsk);
+      else onChange({ ...override, costume: d.costume, head: d.head });
+    }
+    onClose();
   };
   const draftLabel = (() => {
+    if (draft.pjsk) return pjsk?.models.find((m) => m.id === draft.pjsk)?.name ?? draft.pjsk;
     const id = tab === "head" ? draft.head : draft.costume;
     const c = id ? catalog?.costumes.find((x) => x.id === id) : null;
     if (c && catalog) return `${characterOf(c.id) !== slot ? `${nameOf(characterOf(c.id))}'s ` : ""}${costumeName(c, catalog).name}`;
-    return tab === "head" ? "The outfit's own" : "As recorded";
+    return tab === "head" ? "The outfit's own" : words.asRecorded;
   })();
-  const card = "group relative flex flex-col overflow-hidden rounded-md text-left ring-1 transition";
+  const showHeads = heads && character !== PJSK;
+  const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
+  const on = "ring-2 ring-amber-400 shadow-[0_0_0_4px_rgba(251,191,36,0.15)]";
+  const off = "ring-white/10 hover:ring-white/40";
   return (
-    <>
-      <button
-        ref={triggerRef}
-        onClick={() => {
-          onOpen();
-          setTab("outfit");
-          setCharacter(whoseIs(costume));
-          setDraft({ costume, head });
-          setRecordedNow(stage?.recordedCostume(slot) ?? null);
-          setOpen(true);
-        }}
-        className={`touch:p-2.5 ${costume || head ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
-        title="Costume, head & hair, and whose motion she dances"
-      >
-        <Shirt size={14} />
-      </button>
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm">
-          <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Costume picker" className="flex h-[min(52rem,100%)] w-full max-w-6xl flex-col rounded-lg border border-slate-700 bg-slate-950 text-slate-200 shadow-2xl">
-            <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-2.5">
-              <Shirt size={16} className="text-amber-300" />
-              <div className="flex-1 font-medium">{castLabel(slot, name, override)}: {tab === "head" ? "head & hair" : "costume"}</div>
-              <div className="flex rounded-md text-xs ring-1 ring-slate-700">
-                {(["outfit", "head"] as const).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => {
-                      setTab(k);
-                      setCharacter(whoseIs(k === "head" ? draft.head : draft.costume));
-                    }}
-                    className={`px-2.5 py-1 first:rounded-l-md last:rounded-r-md ${tab === k ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"}`}
-                    title={k === "head" ? "Wear another costume's head and hair on her outfit (a viewer-made combination; the game never mixes them)" : "The outfit she wears"}
-                  >
-                    {k === "head" ? "Head & hair" : "Outfit"}
-                  </button>
-                ))}
-              </div>
-              <button onClick={close} className="text-slate-400 hover:text-white" title="Close without changing (Esc)">
-                <X size={18} />
-              </button>
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-              {stage && previewKey && (
-                <CostumePreviewPane stage={stage} worn={previewKey} tint={MEMBER_COLORS[characterOf(draft.head ?? outfit!)]} />
-              )}
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div className="flex gap-1 overflow-x-auto border-b border-slate-800 px-3 py-2 text-xs sm:flex-wrap sm:px-4">
-                  {CHARACTERS.map((cid) => (
-                    <button
-                      key={cid}
-                      ref={cid === character ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
-                      onClick={() => setCharacter(cid)}
-                      className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ${cid === character ? "bg-slate-800 text-white ring-slate-500" : "text-slate-400 ring-slate-800 hover:text-white"}`}
-                    >
-                      <MemberIcon cid={cid} />
-                      {nameOf(cid)}
-                    </button>
-                  ))}
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
-                  {!catalog && <div className="text-sm text-slate-500">Loading costumes…</div>}
-                  <div
-                    // three narrower columns on a phone, so a few rows fit under the preview
-                    className="relative grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] sm:gap-3"
-                    onPointerDown={(e) => {
-                      const el = e.target as HTMLElement;
-                      if (!el.closest("[data-balloon]") && !el.closest("[data-tile]")) setBalloon(null);
-                    }}
-                  >
-                    {catalog && (tab === "head" || character === slot) && (
-                      <button
-                        onClick={() => pick(undefined)}
-                        onDoubleClick={() => wear(withPick(draft, undefined))}
-                        className={`${card} items-center justify-center p-3 ${!picked ? "bg-amber-500/10 ring-2 ring-amber-400" : "bg-slate-900 ring-slate-800 hover:ring-slate-500"}`}
-                      >
-                        <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : "As recorded"}</span>
-                        <span className="mt-1 text-center text-[11px] text-slate-400">
-                          {tab === "head" ? "The head and hair that come with the outfit" : recorded.length > 1 ? `Her ${recorded.length} costumes, changing when she did` : "What she wore"}
-                        </span>
-                      </button>
-                    )}
-                    {catalog && groups.map((group) => {
-                      const series = group[0].seriesId;
-                      const wearable = group.filter((c) => c.exported);
-                      const c = group.find((x) => x.id === picked) ?? group.find((x) => x.id === worn) ?? wearable[0] ?? group[0];
-                      const { name: label } = costumeName(c, catalog);
-                      const ja = catalog.series[String(series)]?.ja;
-                      const selected = group.some((x) => x.id === picked);
-                      const here = group.some((x) => recorded.includes(x.id) || x.wornIn.includes(liveId));
-                      return (
-                        <button
-                          key={series}
-                          ref={(el) => (el ? tileRefs.current.set(series, el) : tileRefs.current.delete(series))}
-                          data-tile
-                          disabled={!c.exported}
-                          onClick={() => {
-                            pick(c.id);
-                            setBalloon(wearable.length > 1 && balloon !== series ? series : null);
-                          }}
-                          onDoubleClick={() => wear(withPick(draft, c.id))}
-                          title={`${c.nameJa} (${c.id})${c.wornIn.length ? `\nWorn in: ${c.wornIn.map((l) => catalog.lives[l] ?? l).join(", ")}` : ""}\nDouble-click to wear`}
-                          className={`${card} ${selected ? "bg-amber-500/10 ring-2 ring-amber-400" : c.exported ? "bg-slate-900 ring-slate-800 hover:ring-slate-500" : "cursor-not-allowed bg-slate-900/40 ring-slate-900"}`}
-                        >
-                          <div className="relative aspect-[3/4] w-full bg-[#1c2230]">
-                            {c.thumb ? (
-                              <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
-                            ) : (
-                              <div className="flex h-full items-center justify-center text-slate-700"><Shirt size={36} /></div>
-                            )}
-                            {!c.exported && (
-                              <span className="absolute inset-x-0 bottom-1 text-center text-[10px] uppercase tracking-wide text-slate-500">not exported</span>
-                            )}
-                            {c.exported && here && (
-                              // a phone's narrow tile has room for one top badge: "wearing" wins
-                              <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>this live</span>
-                            )}
-                            {group.some((x) => x.id === worn) && (
-                              <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
-                            )}
-                            {c.hair !== usualHair && (
-                              <span className="absolute bottom-1 left-1 rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
-                                <span className="hidden sm:inline">Hairstyle</span><span className="sm:hidden">Hair</span> {c.hair}
-                              </span>
-                            )}
-                            {wearable.length > 1 && (
-                              <span className="absolute bottom-1 right-1 rounded bg-slate-950/85 px-1 text-[10px] text-slate-200">{wearable.length}<span className="hidden sm:inline"> hairstyles</span> ▾</span>
-                            )}
-                          </div>
-                          <div className="px-2 py-1.5">
-                            <div className={`truncate text-xs font-medium ${c.exported ? "" : "text-slate-500"}`}>{label}</div>
-                            {ja && <div className="hidden truncate text-[10px] text-slate-500 sm:block" title={ja}>{ja}</div>}
-                          </div>
-                        </button>
-                      );
-                    })}
-                    {catalog && balloon !== null && (() => {
-                      const group = groups.find((g) => g[0].seriesId === balloon);
-                      const tile = tileRefs.current.get(balloon);
-                      if (!group || !tile) return null;
-                      return (
-                        <div
-                          data-balloon
-                          className="absolute z-10 flex max-w-full gap-2 overflow-x-auto rounded-lg bg-slate-800 p-2 shadow-xl ring-1 ring-slate-600"
-                          style={{
-                            top: tile.offsetTop + tile.offsetHeight + 6,
-                            // under the tile, kept inside the grid (each choice is w-20 plus the gap; a long row scrolls)
-                            left: Math.max(0, Math.min(tile.offsetLeft, ((tile.offsetParent as HTMLElement | null)?.clientWidth ?? 0) - (group.length * 88 + 16))),
-                          }}
-                        >
-                          {group.map((v) => (
-                            <button
-                              key={v.id}
-                              disabled={!v.exported}
-                              onClick={() => {
-                                pick(v.id);
-                                setBalloon(null);
-                              }}
-                              onDoubleClick={() => wear(withPick(draft, v.id))}
-                              title={`${v.nameJa} (${v.id})`}
-                              className={`flex w-20 shrink-0 flex-col overflow-hidden rounded ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-slate-700 hover:ring-slate-400" : "cursor-not-allowed opacity-40 ring-slate-800"}`}
-                            >
-                              <div className="aspect-[3/4] w-full bg-[#1c2230]">
-                                {v.thumb && <img src={thumbUrl(v.id)} alt="" className="h-full w-full object-cover" />}
-                              </div>
-                              <span className="bg-slate-900 py-0.5 text-center text-[10px]">Hairstyle {v.hair}</span>
-                            </button>
-                          ))}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 border-t border-slate-800 px-3 py-2.5 text-xs sm:flex-wrap sm:gap-3 sm:px-4">
-              {/* one row on a phone: the label shrinks, the motion select loses its caption */}
-              <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-700 sm:flex-none">
-                <span className="hidden bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300 sm:inline">{tab === "head" ? "Head & hair" : "Costume"}</span>
-                <span className="truncate px-2.5 py-1">{draftLabel}</span>
-              </div>
-              {members.length > 1 && (
-                <label className="flex items-center gap-2" title="Whose recorded performance drives her slot: their dance, face and props, in her place on stage">
-                  <span className="hidden sm:inline">Motion</span>
-                  <select
-                    value={override?.source ?? slot}
-                    onChange={(e) => onChange({ ...override, source: Number(e.target.value) })}
-                    aria-label="Motion"
-                    className="max-w-[8.5rem] rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2 sm:max-w-none"
-                  >
-                    {members.map((m) => (
-                      <option key={m.characterId} value={m.characterId}>
-                        {m.characterId === slot ? "Her own" : `${nameOf(m.characterId, m.name)}'s part, in her place`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <div className="hidden flex-1 sm:block" />
-              {override && (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm"
+      // inside the story's stage (in full screen it's the only thing shown): its clicks mustn't advance the story
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Costume picker" className="flex h-[min(52rem,100%)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-950/95 text-slate-200 shadow-2xl">
+        <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-2.5">
+          {character === PJSK ? <Shirt size={16} className="text-amber-300" /> : <MemberIcon cid={whoseIs(draft.head ?? draft.costume)} size={20} />}
+          <div className="min-w-0 flex-1 truncate font-medium">{herLabel}<span className="text-slate-400">: {tab === "head" ? "head & hair" : "costume"}</span></div>
+          {showHeads && (
+            <div className="flex rounded-full bg-white/5 p-0.5 text-xs ring-1 ring-white/10">
+              {(["outfit", "head"] as const).map((k) => (
                 <button
+                  key={k}
                   onClick={() => {
-                    onChange({});
-                    setDraft({});
+                    setTab(k);
+                    setCharacter(whoseIs(k === "head" ? draft.head : draft.costume));
                   }}
-                  className="flex shrink-0 items-center gap-1 text-slate-400 hover:text-white touch:p-2"
-                  title="Reset her"
-                  aria-label="Reset her"
+                  className={`rounded-full px-3 py-1 transition ${tab === k ? "bg-white text-slate-950" : "text-slate-400 hover:text-white"}`}
+                  title={k === "head" ? "Wear another costume's head and hair on her outfit (a viewer-made combination; the game never mixes them)" : "The outfit she wears"}
                 >
-                  <RotateCcw size={12} /> <span className="hidden sm:inline">Reset her</span>
+                  {k === "head" ? "Head & hair" : "Outfit"}
+                </button>
+              ))}
+            </div>
+          )}
+          <button onClick={onClose} className="rounded-full p-1 text-slate-400 hover:bg-white/10 hover:text-white" title="Close without changing (Esc)">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          {stage && previewKey && !draft.pjsk ? (
+            <CostumePreviewPane stage={stage} worn={previewKey} tint={MEMBER_COLORS[characterOf(draft.head ?? outfit!)]} />
+          ) : (
+            !stage && <StillPreview catalog={catalog} outfit={outfit} head={draft.head} pjsk={draft.pjsk ? pjsk?.models.find((m) => m.id === draft.pjsk) ?? null : null} />
+          )}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex gap-1.5 overflow-x-auto border-b border-white/10 px-3 py-2 text-xs sm:flex-wrap sm:px-4">
+              {CHARACTERS.map((cid) => (
+                <button
+                  key={cid}
+                  ref={cid === character ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+                  onClick={() => setCharacter(cid)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full py-1 pl-1 pr-2.5 transition ${cid === character ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}
+                  // her colour around the chip that's showing
+                  style={cid === character ? { boxShadow: `inset 0 0 0 1.5px ${MEMBER_COLORS[cid] ?? "#94a3b8"}` } : undefined}
+                >
+                  <MemberIcon cid={cid} />
+                  {nameOf(cid)}
+                  {cid === slot && <span className="text-[10px] text-slate-500">(her)</span>}
+                </button>
+              ))}
+              {pjsk && pjsk.models.length > 0 && tab === "outfit" && (
+                <button
+                  ref={character === PJSK ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+                  onClick={() => setCharacter(PJSK)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 transition ${character === PJSK ? "bg-white/10 text-white ring-1 ring-sky-300/70" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}
+                  title="A Project SEKAI character in her place"
+                >
+                  <span className="h-3 w-3 rounded-full bg-gradient-to-br from-sky-300 via-fuchsia-300 to-amber-200" />
+                  Project SEKAI
                 </button>
               )}
-              <button
-                onClick={() => wear()}
-                className="rounded bg-amber-500 px-4 py-1.5 font-medium text-slate-950 hover:bg-amber-400"
-                title={changed ? "Wear what the preview shows" : "Close"}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+              {!catalog && character !== PJSK && <div className="text-sm text-slate-500">Loading costumes…</div>}
+              <div
+                // three narrower columns on a phone, so a few rows fit under the preview
+                className="relative grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] sm:gap-3"
+                onPointerDown={(e) => {
+                  const el = e.target as HTMLElement;
+                  if (!el.closest("[data-balloon]") && !el.closest("[data-tile]")) setBalloon(null);
+                }}
               >
-                {changed ? "Wear" : "Done"}
-              </button>
+                {character === PJSK && pjsk?.models.map((m) => {
+                  const unit = pjskUnit(m.characterId);
+                  const selected = draft.pjsk === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => pickPjsk(m.id)}
+                      onDoubleClick={() => wear({ pjsk: m.id })}
+                      title={`${m.name} (${unit.name})\nDouble-click to wear`}
+                      className={`${card} ${selected ? on : off}`}
+                    >
+                      <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900" style={{ backgroundImage: `linear-gradient(160deg, ${unit.color}55, transparent 70%)` }}>
+                        <span className="absolute left-0 top-0 h-full w-1" style={{ background: unit.color }} />
+                        <span className="px-2.5 pb-2 text-sm font-semibold leading-tight text-white">{m.name}</span>
+                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>}
+                      </div>
+                      <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">{unit.name}</div>
+                    </button>
+                  );
+                })}
+                {catalog && character !== PJSK && (tab === "head" || character === slot) && (
+                  <button
+                    onClick={() => pick(undefined)}
+                    onDoubleClick={() => wear(withPick(draft, undefined))}
+                    className={`${card} items-center justify-center border border-dashed border-white/15 p-3 ${!picked && !draft.pjsk ? `bg-amber-500/10 ${on}` : `bg-white/[0.03] ${off}`}`}
+                  >
+                    <RotateCcw size={18} className="mb-2 text-slate-400" />
+                    <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : words.asRecorded}</span>
+                    <span className="mt-1 text-center text-[11px] text-slate-400">
+                      {tab === "head" ? "The head and hair that come with the outfit" : recorded.length > 1 ? words.many(recorded.length) : words.one}
+                    </span>
+                  </button>
+                )}
+                {catalog && character !== PJSK && groups.map((group) => {
+                  const series = group[0].seriesId;
+                  const wearable = group.filter((c) => c.exported);
+                  const c = group.find((x) => x.id === picked) ?? group.find((x) => x.id === worn) ?? wearable[0] ?? group[0];
+                  const { name: label } = costumeName(c, catalog);
+                  const ja = catalog.series[String(series)]?.ja;
+                  const selected = group.some((x) => x.id === picked);
+                  const here = group.some((x) => recorded.includes(x.id) || x.wornIn.includes(liveId));
+                  return (
+                    <button
+                      key={series}
+                      ref={(el) => (el ? tileRefs.current.set(series, el) : tileRefs.current.delete(series))}
+                      data-tile
+                      disabled={!c.exported}
+                      onClick={() => {
+                        pick(c.id);
+                        setBalloon(wearable.length > 1 && balloon !== series ? series : null);
+                      }}
+                      onDoubleClick={() => wear(withPick(draft, c.id))}
+                      title={`${c.nameJa} (${c.id})${c.wornIn.length ? `\nWorn in: ${c.wornIn.map((l) => catalog.lives[l] ?? l).join(", ")}` : ""}\nDouble-click to wear`}
+                      className={`${card} ${selected ? on : c.exported ? off : "cursor-not-allowed ring-white/5"}`}
+                    >
+                      <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#1c2230]">
+                        {c.thumb ? (
+                          <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover transition duration-200 ${c.exported ? "group-hover:scale-[1.04]" : "opacity-30 grayscale"}`} />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-slate-700"><Shirt size={36} /></div>
+                        )}
+                        {!c.exported && (
+                          <span className="absolute inset-x-0 top-1/2 text-center text-[10px] uppercase tracking-wide text-slate-500">not exported</span>
+                        )}
+                        {c.exported && here && (
+                          // a phone's narrow tile has room for one top badge: "wearing" wins
+                          <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>{words.here}</span>
+                        )}
+                        {group.some((x) => x.id === worn) && (
+                          <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
+                        )}
+                        {/* the name over the picture's foot, on a shade */}
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
+                          <div className={`truncate text-xs font-medium ${c.exported ? "text-white" : "text-slate-500"}`}>{label}</div>
+                          {ja && <div className="hidden truncate text-[10px] text-slate-400 sm:block" title={ja}>{ja}</div>}
+                          {(c.hair !== usualHair || wearable.length > 1) && (
+                            <div className="mt-0.5 flex gap-1">
+                              {c.hair !== usualHair && (
+                                <span className="rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
+                                  <span className="hidden sm:inline">Hairstyle</span><span className="sm:hidden">Hair</span> {c.hair}
+                                </span>
+                              )}
+                              {wearable.length > 1 && (
+                                <span className="rounded bg-white/15 px-1 text-[10px] text-slate-100">{wearable.length}<span className="hidden sm:inline"> hairstyles</span> ▾</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+                {catalog && character !== PJSK && balloon !== null && (() => {
+                  const group = groups.find((g) => g[0].seriesId === balloon);
+                  const tile = tileRefs.current.get(balloon);
+                  if (!group || !tile) return null;
+                  return (
+                    <div
+                      data-balloon
+                      className="absolute z-10 flex max-w-full gap-2 overflow-x-auto rounded-xl bg-slate-800/95 p-2 shadow-xl ring-1 ring-white/15 backdrop-blur"
+                      style={{
+                        top: tile.offsetTop + tile.offsetHeight + 6,
+                        // under the tile, kept inside the grid (each choice is w-20 plus the gap; a long row scrolls)
+                        left: Math.max(0, Math.min(tile.offsetLeft, ((tile.offsetParent as HTMLElement | null)?.clientWidth ?? 0) - (group.length * 88 + 16))),
+                      }}
+                    >
+                      {group.map((v) => (
+                        <button
+                          key={v.id}
+                          disabled={!v.exported}
+                          onClick={() => {
+                            pick(v.id);
+                            setBalloon(null);
+                          }}
+                          onDoubleClick={() => wear(withPick(draft, v.id))}
+                          title={`${v.nameJa} (${v.id})`}
+                          className={`flex w-20 shrink-0 flex-col overflow-hidden rounded-md ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-white/10 hover:ring-white/40" : "cursor-not-allowed opacity-40 ring-white/5"}`}
+                        >
+                          <div className="aspect-[3/4] w-full bg-[#1c2230]">
+                            {v.thumb && <img src={thumbUrl(v.id)} alt="" className="h-full w-full object-cover" />}
+                          </div>
+                          <span className="bg-slate-900 py-0.5 text-center text-[10px]">Hairstyle {v.hair}</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
           </div>
         </div>
+        <div className="flex items-center gap-2 border-t border-white/10 px-3 py-2.5 text-xs sm:flex-wrap sm:gap-3 sm:px-4">
+          {/* one row on a phone: the label shrinks, the motion select loses its caption */}
+          <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-full bg-white/5 ring-1 ring-white/10 sm:flex-none">
+            <span className="hidden bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300 sm:inline">{draft.pjsk ? "Project SEKAI" : tab === "head" ? "Head & hair" : "Costume"}</span>
+            <span className="truncate px-2.5 py-1">{draftLabel}</span>
+          </div>
+          {members.length > 1 && (
+            <label className="flex items-center gap-2" title="Whose recorded performance drives her slot: their dance, face and props, in her place on stage">
+              <span className="hidden sm:inline">Motion</span>
+              <select
+                value={override?.source ?? slot}
+                onChange={(e) => onChange({ ...override, source: Number(e.target.value) })}
+                aria-label="Motion"
+                className="max-w-[8.5rem] rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2 sm:max-w-none"
+              >
+                {members.map((m) => (
+                  <option key={m.characterId} value={m.characterId}>
+                    {m.characterId === slot ? "Her own" : `${nameOf(m.characterId, m.name)}'s part, in her place`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="hidden flex-1 sm:block" />
+          {(override || pjsk?.current) && (
+            <button
+              onClick={() => {
+                onChange({});
+                setDraft({});
+              }}
+              className="flex shrink-0 items-center gap-1 text-slate-400 hover:text-white touch:p-2"
+              title="Reset her"
+              aria-label="Reset her"
+            >
+              <RotateCcw size={12} /> <span className="hidden sm:inline">Reset her</span>
+            </button>
+          )}
+          <button
+            onClick={() => wear()}
+            className="rounded-full bg-amber-400 px-5 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+            title={changed ? "Wear what the preview shows" : "Close"}
+          >
+            {changed ? "Wear" : "Done"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The picker's preview where there's no stage to build a 3D one with (the story reader): the outfit's picture
+ * (live/costume-thumb/, the grid's), with the head's beside it when another's is grafted on, or a stand-in's card.
+ */
+function StillPreview({ catalog, outfit, head, pjsk }: {
+  catalog: CostumeCatalog | null;
+  outfit: string | null;
+  head: string | undefined;
+  pjsk: PjskModelEntry | null;
+}) {
+  const has = (id: string | null | undefined) => !!id && !!catalog?.costumes.find((c) => c.id === id)?.thumb;
+  const tint = MEMBER_COLORS[characterOf(head ?? outfit ?? "")] ?? "#64748b";
+  const unit = pjsk ? pjskUnit(pjsk.characterId) : null;
+  return (
+    <div
+      className="relative flex h-52 shrink-0 items-center justify-center overflow-hidden border-b border-white/10 sm:h-64 md:h-auto md:w-[36%] md:border-b-0 md:border-r"
+      style={{ background: `radial-gradient(ellipse at 50% 60%, ${unit?.color ?? tint}40, transparent 70%)` }}
+    >
+      {pjsk ? (
+        <div className="text-center">
+          <div className="text-xl font-semibold text-white">{pjsk.name}</div>
+          <div className="mt-1 text-xs text-slate-400">Project SEKAI · {unit!.name}</div>
+        </div>
+      ) : has(outfit) ? (
+        // its own dark ground faded into the preview's at the sides and foot
+        <img key={outfit} src={thumbUrl(outfit!)} alt="" className="h-full max-h-full object-contain [mask-image:linear-gradient(to_right,transparent,black_22%,black_78%,transparent),linear-gradient(to_bottom,black_85%,transparent)] [mask-composite:intersect]" />
+      ) : (
+        <Shirt size={48} className="text-slate-700" />
       )}
-    </>
+      {!pjsk && head && has(head) && (
+        <figure className="absolute bottom-3 right-3 w-16 overflow-hidden rounded-md ring-1 ring-white/20">
+          <img src={thumbUrl(head)} alt="" className="aspect-[3/4] w-full object-cover object-top" />
+          <figcaption className="bg-black/70 py-0.5 text-center text-[9px] text-slate-300">head & hair</figcaption>
+        </figure>
+      )}
+    </div>
   );
 }
 
