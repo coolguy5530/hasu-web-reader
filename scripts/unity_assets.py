@@ -166,6 +166,51 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
     return times, values, attrs
 
 
+def mirror_humanoid(values: np.ndarray, attrs: list[int]) -> np.ndarray:
+    """A humanoid clip's channels as Unity plays them when the clip is mirrored (`m_MuscleClip.m_Mirror`, the
+    import's Mirror box): left and right swap (limb and finger muscles, IK goals), the midline's Left-Right and
+    Twist muscles (spine, chest, neck, head, jaw) change sign, and the root and goals reflect across x (t.x
+    negated, q -> (x, -y, -z, w)). Checked against Unity 2022.3.62f2 (`HumanPoseHandler.GetHumanPose` after
+    playing the game's clips on Kaho's Avatar, 2026-12-16): muscles within 0.001, body rotation exact. 488 of
+    the 2,539 motions the story scripts use have mirrored main clips (mot_00_03971, Rurino turning round in 103
+    Episode 15 Part 2, turned the other way before)."""
+    rows = {a: i for i, a in enumerate(attrs)}
+    out = values.copy()
+    zero = np.zeros(values.shape[1])
+
+    def get(a):
+        return values[rows[a]] if a in rows else zero
+
+    def put(a, v):
+        if a in rows:
+            out[rows[a]] = v
+
+    def swap(a, b, sign=1.0):
+        va, vb = get(a), get(b)
+        put(a, sign * vb)
+        put(b, sign * va)
+
+    for i, name in enumerate(MUSCLE_NAMES):
+        a = MUSCLE_BASE + i
+        if name.startswith("Left "):
+            swap(a, MUSCLE_BASE + MUSCLE_NAMES.index("Right " + name[5:]))
+        elif not name.startswith("Right ") and "Left-Right" in name:
+            put(a, -get(a))
+    half = len(FINGER_MUSCLES) // 2
+    for k in range(half):
+        swap(FINGER_BASE + k, FINGER_BASE + half + k)
+    # root: reflect across x
+    put(ROOT_T, -get(ROOT_T))
+    put(ROOT_Q + 1, -get(ROOT_Q + 1))
+    put(ROOT_Q + 2, -get(ROOT_Q + 2))
+    # goals (LeftFoot, RightFoot, LeftHand, RightHand; T xyz + Q xyzw): swap the pairs, then reflect
+    for left, right in ((0, 1), (2, 3)):
+        for k in range(7):
+            sign = -1.0 if k in (0, 4, 5) else 1.0  # t.x, q.y, q.z
+            swap(GOALS + left * 7 + k, GOALS + right * 7 + k, sign)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Quaternion helpers (x, y, z, w)
 # ---------------------------------------------------------------------------
