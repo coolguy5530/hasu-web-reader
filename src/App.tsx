@@ -48,6 +48,7 @@ import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
+import { setParam } from "./live/wardrobe";
 import { HomeLink } from "./components/HomeLink";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
@@ -415,13 +416,8 @@ export default function App() {
     url.searchParams.delete("script"); // legacy numeric id links are rewritten to the slug
     url.searchParams.set("story", scenario.slug ?? slugForScriptId(scenario.scriptId));
     url.searchParams.set("line", String(currentTurn.lineNumber));
-    const cast = castParam(castState);
-    if (cast) url.searchParams.set("cast", cast);
-    else url.searchParams.delete("cast");
-    // readable in a shared link: URLSearchParams escapes the cast's ":", "," and "+"
-    url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
-      key + v.replace(/%3A/gi, ":").replace(/%2C/gi, ",").replace(/%2B/gi, "+").replace(/%21/g, "!"));
     window.history.replaceState({}, "", url.toString());
+    setParam("cast", castParam(castState)); // (kept readable)
   }, [scenario, currentTurn, castState]);
 
   // Remember the line reached in each part (src/readerLibrary.ts), for "continue reading".
@@ -1035,10 +1031,10 @@ export default function App() {
     castPickerOpen,
   ]);
 
-  // The story selector and the bookmarks panel cover the reader: auto mode pauses while one is
+  // The story selector, the bookmarks panel and the costume picker cover the reader: auto mode pauses while one is
   // open and resumes after.
   const pausedBySelectorRef = useRef(false);
-  const selectorCovers = sidebarOpen || bookmarksOpen;
+  const selectorCovers = sidebarOpen || bookmarksOpen || castPickerOpen;
   useEffect(() => {
     if (selectorCovers && autoPlayRef.current) {
       pausedBySelectorRef.current = true;
@@ -2727,7 +2723,7 @@ export default function App() {
                   </button>
                 </div>
 
-                <CastPanel scenario={scenario} />
+                <CastPanel scenario={scenario} onPickerChange={setCastPickerOpen} />
 
                 {/* Row 3: Pause when tab hidden, Remove rounded corners, Debug info, Auto delay */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

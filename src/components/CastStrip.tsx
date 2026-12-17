@@ -198,10 +198,16 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
 }
 
 /** The settings' cast section: each character of the part, her look, and the picker. */
-export function CastPanel({ scenario }: { scenario: ScenarioData | null }) {
+export function CastPanel({ scenario, onPickerChange }: {
+  scenario: ScenarioData | null;
+  /** The picker opened or closed (the reader leaves the keys to it while it's open). */
+  onPickerChange: (open: boolean) => void;
+}) {
   const s = useCastState();
   const everyone = useMemo(() => partCharacters(scenario), [scenario]);
   const [picking, setPicking] = useState<PartCharacter | null>(null);
+  useEffect(() => onPickerChange(picking !== null), [picking, onPickerChange]);
+  useEffect(() => () => onPickerChange(false), [onPickerChange]);
   const catalog = useCostumeCatalog(everyone.length > 0);
   const models = usePjskModels();
   if (!everyone.length) return null;

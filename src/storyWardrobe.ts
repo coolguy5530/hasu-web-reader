@@ -1,4 +1,4 @@
-import type { Outfit } from "./castSwapStore";
+import { getCastState, type Outfit } from "./castSwapStore";
 import { characterOf, rigKey } from "./live/wardrobe";
 import { assetUrl } from "./remoteAssets";
 import type { CharacterState, ManifestCharacterAsset } from "./types/scenario";
@@ -49,7 +49,8 @@ export function wornState<T extends Worn>(cState: T, o: Outfit | undefined): T {
   const face = characterOf(faceCostume(cState, o));
   const ownFace = face === cState.characterId;
   const emotion = EMOTION_DATA[face];
-  const tears = cState.tears && !ownFace && TEARS.has(face) ? { ...cState.tears, id: `3d_tears_${face}` } : cState.tears;
+  // another member's face: her own tears prefab, or none (the scripted one is shaped for the scripted face)
+  const tears = !cState.tears || ownFace ? cState.tears : TEARS.has(face) ? { ...cState.tears, id: `3d_tears_${face}` } : false;
   return {
     ...cState,
     costumeId: rigKey(outfit, o.head),
@@ -75,4 +76,19 @@ export function wornAsset(c: ManifestCharacterAsset, wardrobe: Record<string, Ou
   if (!o) return c;
   const { costumeId, glbUrl, eyeHighlightUrl, emotionDataUrl } = wornState({ ...c, characterId }, o);
   return { ...c, costumeId, glbUrl, eyeHighlightUrl, emotionDataUrl };
+}
+
+/**
+ * The cache key a worn costume's model loads under (StageCanvas loadCostumeGltfCached): a costume the cast put on her is
+ * her own copy, keyed by her name. A loaded costume scene is one object, so two characters in the same costume (Kozue's
+ * on Kaho while Kozue is on stage too) can't share it; the script never dresses two characters alike.
+ */
+export function costumeInstance(scripted: { name: string; costumeId: string }, worn: { costumeId: string }): string {
+  return worn.costumeId === scripted.costumeId ? "" : scripted.name;
+}
+
+/** A character's state as the cast dresses her now, and the instance her model loads as. */
+export function dressed(scripted: CharacterState): { state: CharacterState; instance: string } {
+  const state = wornState(scripted, getCastState().wardrobe[String(scripted.characterId)]);
+  return { state, instance: costumeInstance(scripted, state) };
 }

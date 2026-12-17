@@ -194,16 +194,6 @@ export interface PjskChoice {
   onWear: (id: string) => void;
 }
 
-/** Project Sekai's units by character id (1–26), with their colours, for the stand-in tiles. */
-const PJSK_UNITS: { upTo: number; name: string; color: string }[] = [
-  { upTo: 4, name: "Leo/need", color: "#4455dd" },
-  { upTo: 8, name: "MORE MORE JUMP!", color: "#88dd44" },
-  { upTo: 12, name: "Vivid BAD SQUAD", color: "#ee1166" },
-  { upTo: 16, name: "Wonderlands×Showtime", color: "#ff9900" },
-  { upTo: 20, name: "25-ji, Nightcord de.", color: "#884499" },
-  { upTo: 26, name: "Virtual Singer", color: "#33ccbb" },
-];
-const pjskUnit = (characterId: number) => PJSK_UNITS.find((u) => characterId <= u.upTo) ?? PJSK_UNITS[PJSK_UNITS.length - 1];
 /** The grid's "character" for the Project Sekai stand-ins (no Hasu character id is 0). */
 const PJSK = 0;
 
@@ -429,22 +419,20 @@ export function CostumePickerDialog({
                 }}
               >
                 {character === PJSK && pjsk?.models.map((m) => {
-                  const unit = pjskUnit(m.characterId);
                   const selected = draft.pjsk === m.id;
                   return (
                     <button
                       key={m.id}
                       onClick={() => pickPjsk(m.id)}
                       onDoubleClick={() => wear({ pjsk: m.id })}
-                      title={`${m.name} (${unit.name})\nDouble-click to wear`}
+                      title={`${m.name}\nDouble-click to wear`}
                       className={`${card} ${selected ? on : off}`}
                     >
-                      <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900" style={{ backgroundImage: `linear-gradient(160deg, ${unit.color}55, transparent 70%)` }}>
-                        <span className="absolute left-0 top-0 h-full w-1" style={{ background: unit.color }} />
+                      <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
                         <span className="px-2.5 pb-2 text-sm font-semibold leading-tight text-white">{m.name}</span>
                         {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>}
                       </div>
-                      <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">{unit.name}</div>
+                      <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">Project SEKAI</div>
                     </button>
                   );
                 })}
@@ -620,17 +608,16 @@ function StillPreview({ catalog, outfit, head, pjsk }: {
   pjsk: PjskModelEntry | null;
 }) {
   const has = (id: string | null | undefined) => !!id && !!catalog?.costumes.find((c) => c.id === id)?.thumb;
-  const tint = MEMBER_COLORS[characterOf(head ?? outfit ?? "")] ?? "#64748b";
-  const unit = pjsk ? pjskUnit(pjsk.characterId) : null;
+  const tint = pjsk ? "#7dd3fc" : MEMBER_COLORS[characterOf(head ?? outfit ?? "")] ?? "#64748b";
   return (
     <div
       className="relative flex h-52 shrink-0 items-center justify-center overflow-hidden border-b border-white/10 sm:h-64 md:h-auto md:w-[36%] md:border-b-0 md:border-r"
-      style={{ background: `radial-gradient(ellipse at 50% 60%, ${unit?.color ?? tint}40, transparent 70%)` }}
+      style={{ background: `radial-gradient(ellipse at 50% 60%, ${tint}40, transparent 70%)` }}
     >
       {pjsk ? (
         <div className="text-center">
           <div className="text-xl font-semibold text-white">{pjsk.name}</div>
-          <div className="mt-1 text-xs text-slate-400">Project SEKAI · {unit!.name}</div>
+          <div className="mt-1 text-xs text-slate-400">Project SEKAI</div>
         </div>
       ) : has(outfit) ? (
         // its own dark ground faded into the preview's at the sides and foot

@@ -1033,12 +1033,16 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   portalled to the page (the stage is its own stacking context, so the reader's sticky header covered its top on phones)
   or into the full-screen element.
 - **Links:** the address bar carries the cast in `?cast=`: `1031:101a1` (a costume code, as the choreo viewer's,
-  wardrobe.ts) or `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code).
+  wardrobe.ts) or `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code). A
+  link's cast, and changes made to it in that visit, aren't saved, unless it names the saved cast (the reader's own
+  address bar, reloaded). A head code (`+301d1`) is ignored until the story can graft heads.
 - **Loading:** `wornState` swaps the script's costume model for the chosen one (the costumes are the choreo viewer's,
   #176, and story motions retarget onto any of them). With another member's face, her `emotion_<name>.json` and tears
   prefab (`3d_tears_<id>`, where one exists) replace the script's: every member's EmotionData has the same emotion keys
   (`NORMAL_TUUJO`, …), so the script's expressions apply. Her own face keeps the script's controller (`emotion_kozue_n`).
-  A re-cast reloads her where she stands now, in the line's motion from its start state.
+  A re-cast reloads her where she stands now, in the line's motion from its start state (one still loading is
+  re-synced too). A costume the cast put on her loads as her own copy (`costumeInstance`): a loaded scene is one object,
+  so Kozue's costume on Kaho while Kozue is on stage would otherwise take Kozue's model away.
 - **Not yet:** head & hair grafts (`LiveStage.graftHead`) in the story (the tab is hidden there: the story's costume scenes
   are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the picker's 3D preview (it needs a
   `LiveStage`; the story shows the thumbnail); the motion source (the story plays script motions, not a recording).

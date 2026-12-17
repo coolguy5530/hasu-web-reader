@@ -15,7 +15,10 @@ export interface CastState {
   wardrobe: Record<string, Outfit>;
 }
 
-/** A story character's outfit override: the choreo viewer's CastOverride without the motion source. */
+/**
+ * A story character's outfit override: the choreo viewer's CastOverride without the motion source. `head` (a graft,
+ * LiveStage.graftHead) is read from links but not kept yet: the story can't graft a head (docs/followups.md).
+ */
 export type Outfit = Pick<CastOverride, "costume" | "head">;
 
 // not the old /pjsk/ build's "hasu-reader.pjskCast", which saved every ?cast= link (the front page's stamp)
@@ -31,7 +34,8 @@ function parseToken(token: string): { pjsk: string } | { outfit: Outfit } | null
   const [code, headCode] = token.split(/[+ ]/); // a query string's "+" reads back as a space
   const costume = code ? costumeFromCode(code) : null;
   const head = headCode ? costumeFromCode(headCode) : null;
-  if (costume || head) return { outfit: { ...(costume && { costume }), ...(head && { head }) } };
+  if (costume) return { outfit: { costume } }; // (no head: see Outfit)
+  if (head) return null;
   return token ? { pjsk: token } : null;
 }
 
@@ -47,8 +51,9 @@ export function castParam(s: CastState): string {
 
 /**
  * `?cast=1031:01ichika,1032:319g1` sets the cast for this visit, for shareable links (the front page's Project SEKAI
- * stamp, the address bar the reader keeps in step). Not saved: a link's cast would otherwise stay on every story read
- * afterwards. The cast editor's choices are saved.
+ * stamp, a shared reader link). Not saved, nor are changes made to it in that visit: a link's cast would otherwise
+ * stay on every story read afterwards. The cast editor's choices are saved otherwise (the address bar, which the reader
+ * keeps in step with the cast, then names the saved cast: reloading it isn't a link's).
  */
 function fromUrl(): CastState | null {
   const params = new URLSearchParams(window.location.search);
@@ -65,13 +70,14 @@ function fromUrl(): CastState | null {
   return s;
 }
 
-function load(): CastState {
-  const linked = fromUrl();
-  if (linked) return linked;
+function loadSaved(): CastState {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (raw && typeof raw === "object" && raw.cast && typeof raw.cast === "object") {
-      const wardrobe = raw.wardrobe && typeof raw.wardrobe === "object" ? raw.wardrobe : {};
+      const wardrobe: Record<string, Outfit> = {};
+      for (const [id, o] of Object.entries((raw.wardrobe ?? {}) as Record<string, Outfit>)) {
+        if (o?.costume) wardrobe[id] = { costume: o.costume }; // (no head: see Outfit)
+      }
       return { cast: raw.cast, wardrobe };
     }
   } catch {
@@ -80,7 +86,11 @@ function load(): CastState {
   return { cast: {}, wardrobe: {} };
 }
 
-let state: CastState = load();
+const saved = loadSaved();
+const linked = fromUrl();
+/** This visit's cast came from a link (fromUrl): it and its changes aren't saved. */
+const visitOnly = !!linked && castParam(linked) !== castParam(saved);
+let state: CastState = visitOnly ? linked! : saved;
 
 export function getCastState(): CastState {
   return state;
@@ -89,7 +99,7 @@ export function getCastState(): CastState {
 export function setCastState(update: (s: CastState) => CastState) {
   state = update(state);
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    if (!visitOnly) localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
     // storage full or disabled: keep the in-memory state
   }
@@ -105,11 +115,7 @@ export function castCharacter(characterId: number, pick: { pjsk: string } | { ou
     delete cast[id];
     delete wardrobe[id];
     if (pick && "pjsk" in pick) cast[id] = pick.pjsk;
-    else if (pick && (pick.outfit.costume || pick.outfit.head)) {
-      // an outfit's own head is no graft
-      const { costume, head } = pick.outfit;
-      wardrobe[id] = { ...(costume && { costume }), ...(head && head !== costume && { head }) };
-    }
+    else if (pick?.outfit.costume) wardrobe[id] = { costume: pick.outfit.costume }; // (no head: see Outfit)
     return { cast, wardrobe };
   });
 }

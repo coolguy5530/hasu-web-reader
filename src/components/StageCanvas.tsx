@@ -35,7 +35,7 @@ import { StoryStill, storyEase } from "../engine/storyStill";
 import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { outfitOf } from "../live/wardrobe";
-import { wornAsset, wornState } from "../storyWardrobe";
+import { costumeInstance, dressed, wornAsset } from "../storyWardrobe";
 import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
@@ -392,14 +392,15 @@ export function openingSeconds(turn: DialogueTurn): number {
   return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
 }
 
-function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string): Promise<any> {
-  if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl);
+/** `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing. */
+function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
+  if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
   loader.setKTX2Loader(costumeKtx2Loader());
   const astcUrl = glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1"); // same directory, so the same ?v=
-  return loadGltfCached(loader, astcUrl).catch((e) => {
+  return loadGltfCached(loader, astcUrl, instance).catch((e) => {
     noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
     if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
-    return loadGltfCached(loader, glbUrl);
+    return loadGltfCached(loader, glbUrl, instance);
   });
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
@@ -472,17 +473,19 @@ function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, json: Costu
   }
 }
 
-function loadGltfCached(loader: GLTFLoader, url: string): Promise<any> {
-  let p = gltfCache.get(url);
+/** One load (and one scene) per URL, or per URL and `instance` for a separate copy. */
+function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise<any> {
+  const key = instance ? `${url}#${instance}` : url;
+  let p = gltfCache.get(key);
   if (!p) {
     gltfInflight++;
     p = new Promise((resolve, reject) => {
       loader.load(url, resolve, undefined, reject);
     });
     p.finally(() => gltfInflight--).catch(() => {});
-    gltfCache.set(url, p);
+    gltfCache.set(key, p);
     // Forget failed loads so a later request can retry (callers still see the rejection).
-    p.catch(() => gltfCache.delete(url));
+    p.catch(() => gltfCache.delete(key));
   }
   return p;
 }
@@ -583,7 +586,7 @@ function prewarmAudioAsync(url: string): Promise<void> {
 export async function prewarmCharacterAsset(script: ManifestCharacterAsset): Promise<void> {
   const c = wornAsset(script, getCastState().wardrobe); // in the outfit the cast gave her
   await Promise.all([
-    loadCostumeGltfCached(sharedGltfLoader, c.glbUrl).catch(() => null),
+    loadCostumeGltfCached(sharedGltfLoader, c.glbUrl, costumeInstance(script, c)).catch(() => null),
     c.emotionDataUrl ? loadEmotionDataCached(c.emotionDataUrl) : Promise.resolve(),
     loadToonParamsCached(c.glbUrl),
     c.eyeHighlightUrl ? prewarmTextureAsync(c.eyeHighlightUrl, false) : Promise.resolve(),
@@ -679,6 +682,9 @@ export function startTieredEpisodePreloader(
     tasks.push({ key, tier, yieldMs, run });
   };
 
+  // a character's task is for the costume the cast dresses her in now (a re-cast since the last run warms the new one)
+  const charKey = (c: ManifestCharacterAsset) => `char:${wornAsset(c, getCastState().wardrobe).costumeId}:${c.name}`;
+
   // --- Tier 1: Episode Cast & Scene Backbone ---
   // In "all" mode, warm every character, background, and prop in the episode.
   // In "next1" / "next5" mode, only warm characters, backgrounds, and props used in the lookahead window.
@@ -689,7 +695,7 @@ export function startTieredEpisodePreloader(
   if (mode === "all") {
     if (enable3D) {
       for (const c of orderFromTurn(manifest.characters, anchorTurnIndex)) {
-        enqueue(`char:${c.costumeId}`, "backbone", () => prewarmCharacterAsset(c));
+        enqueue(charKey(c), "backbone", () => prewarmCharacterAsset(c));
       }
     }
     for (const bg of orderFromTurn(manifest.backgrounds, anchorTurnIndex)) {
@@ -724,7 +730,7 @@ export function startTieredEpisodePreloader(
         for (const c of Object.values(t.stateBefore.characters)) {
           const entry = charByCostume.get(c.costumeId);
           if (entry) {
-            enqueue(`char:${entry.costumeId}`, "backbone", () => prewarmCharacterAsset(entry));
+            enqueue(charKey(entry), "backbone", () => prewarmCharacterAsset(entry));
           }
         }
         const handProps = Object.values(t.stateBefore.characters).flatMap((c) => Object.values(c.items ?? {}));
@@ -751,7 +757,7 @@ export function startTieredEpisodePreloader(
         if (enable3D && ev.characterState?.costumeId) {
           const entry = charByCostume.get(ev.characterState.costumeId);
           if (entry) {
-            enqueue(`char:${entry.costumeId}`, "backbone", () => prewarmCharacterAsset(entry));
+            enqueue(charKey(entry), "backbone", () => prewarmCharacterAsset(entry));
           }
         }
         const heldProp = enable3D && ev.type === "char_item" && ev.id ? propById.get(ev.id) : undefined;
@@ -1041,6 +1047,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const charactersRef = useRef<Map<string, LoadedCharacter>>(new Map());
   // Each character's last synced state as the script has it (before the cast's outfit), to re-dress her on a re-cast
   const lastCharStateRef = useRef(new Map<string, { state: CharacterState; turnIndex: number }>());
+  // Characters whose costume is loading (out of charactersRef until it's on stage), so a re-cast meanwhile reaches them
+  const loadingCharsRef = useRef(new Set<string>());
   // Index of the turn shown before this one, to tell reading in order from a jump.
   const prevTurnIndexRef = useRef<number | null>(null);
   // キャラ移動 with a duration: characters walking to a new spot (Three.js coordinates)
@@ -1515,15 +1523,19 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // turns now, which a move in the line can have changed since its state), a PJSK stand-in is attached or dropped
   const castState = useCastState();
   useEffect(() => {
+    const names = new Set([...charactersRef.current.keys(), ...loadingCharsRef.current]);
     Promise.all(
-      [...charactersRef.current.values()].map(async (c) => {
-        const last = lastCharStateRef.current.get(c.name);
-        const worn = last && wornState(last.state, castState.wardrobe[String(last.state.characterId)]);
-        if (!last || !worn || worn.costumeId === c.costumeId) return syncCastSwap(c);
+      [...names].map(async (name) => {
+        const c = charactersRef.current.get(name);
+        const last = lastCharStateRef.current.get(name);
+        if (!last) return c && syncCastSwap(c);
+        // still loading: a newer sync supersedes that load (charSyncGenRef), in the costume worn now
+        if (!c) return syncCharacter(last.state, last.turnIndex, false);
+        if (dressed(last.state).state.costumeId === c.costumeId) return syncCastSwap(c);
         const { position, quaternion, visible } = c.rootGroup;
         const [pos, rot] = [position.clone(), quaternion.clone()];
         await syncCharacter(last.state, last.turnIndex, false);
-        const now = charactersRef.current.get(c.name);
+        const now = charactersRef.current.get(name);
         if (now && now !== c) {
           now.rootGroup.position.copy(pos);
           now.rootGroup.quaternion.copy(rot);
@@ -1811,7 +1823,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (!sceneRef.current) return;
     lastCharStateRef.current.set(scripted.name, { state: scripted, turnIndex });
     // in the outfit the cast editor gave her (storyWardrobe.ts); `costumeId` is then the worn rig key
-    const cState = wornState(scripted, getCastState().wardrobe[String(scripted.characterId)]);
+    const { state: cState, instance } = dressed(scripted);
     const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
     charSyncGenRef.current.set(cState.name, gen);
     let loaded = charactersRef.current.get(cState.name);
@@ -1824,10 +1836,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         sceneRef.current.remove(loaded.rootGroup);
         charactersRef.current.delete(cState.name);
       }
+      loadingCharsRef.current.add(cState.name);
       try {
         const clothJson = loadClothJsonCached(outfitOf(cState.costumeId)); // small: usually there before the model
         const [gltf, emotionData, toonParams] = await Promise.all([
-          loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl),
+          loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
           loadEmotionDataCached(cState.emotionDataUrl),
           loadToonParamsCached(cState.glbUrl),
         ]);
@@ -2005,6 +2018,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       } catch (err) {
         console.warn(`[StageCanvas] Character load failed for ${cState.name}:`, err);
         return;
+      } finally {
+        // (a newer sync's load is still going)
+        if (charSyncGenRef.current.get(cState.name) === gen) loadingCharsRef.current.delete(cState.name);
       }
     }
 
@@ -2459,7 +2475,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         );
       }
       for (const cState of Object.values(snap.characters)) {
-        const label = assetBasename(cState.glbUrl, cState.costumeId || cState.name);
+        const worn = dressed(cState).state;
+        const label = assetBasename(worn.glbUrl, worn.costumeId || worn.name);
         track(label, syncCharacter(cState, turn.index, inOrder, afterOpening));
       }
       // Hide characters not present in snapshot
@@ -2491,9 +2508,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             prewarmTextureAsync(ev.background.url, true).then((tex) => rendererRef.current?.initTexture(tex))
           );
         } else if (ev.type === "char_spawn" && ev.characterState?.glbUrl) {
-          const c = ev.characterState as CharacterState;
-          if (snap.characters[c.name]?.costumeId !== c.costumeId) {
-            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadCostumeGltfCached(gltfLoaderRef.current, c.glbUrl).catch(() => null));
+          const scripted = ev.characterState as CharacterState;
+          if (snap.characters[scripted.name]?.costumeId !== scripted.costumeId) {
+            const { state: c, instance } = dressed(scripted); // the costume she'll be wearing
+            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadCostumeGltfCached(gltfLoaderRef.current, c.glbUrl, instance).catch(() => null));
           }
         } else if (ev.type === "prop_show") {
           for (const p of Object.values((ev.props ?? {}) as Record<string, PropState>)) {
