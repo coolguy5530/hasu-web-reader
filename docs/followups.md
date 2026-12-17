@@ -311,8 +311,7 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **The rest of the redesign** (#154) (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
   tokens in `docs/ui.md`). Same features, the new look, one PR each, each reviewed by the user before it merges: the
-  archive list (`src/live/LiveBrowser.tsx`; done on branch `agents/p2-154-live-browser`, waiting for the user's
-  review, `docs/ui.md` "Archive list"); the story picker, the reader's header and popovers and the
+  archive list is done (`src/live/LiveBrowser.tsx`, `docs/ui.md` "Archive list"); still to do: the story picker, the reader's header and popovers and the
   credits page (`StorySelector.tsx`, `App.tsx`, `CreditsPage.tsx`: an outline for the selected series instead of glow
   and 70% dimming, grouped credit lists instead of tinted tiles, no blur where nothing moves behind); then the players'
   overlays, tokens only (colours, radii, focus), their YouTube-style behaviour unchanged.

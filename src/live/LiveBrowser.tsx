@@ -312,8 +312,9 @@ function watchVisible(el: Element, onChange: (visible: boolean) => void): () => 
  * The game's TextAutoScroll: when the name is wider than its box, hold for initWaitTime (3 s), then
  * scroll it left by its width plus `space` (50 px) over scrollSeconds (10 s) and loop, with a
  * second copy following so the text wraps round. (The prefab may override those defaults.)
+ * `textClassName` goes on the text itself (an underline set on the box doesn't reach into the flex track).
  */
-function MarqueeText({ text, className }: { text: string; className?: string }) {
+function MarqueeText({ text, className, textClassName = "" }: { text: string; className?: string; textClassName?: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -371,9 +372,11 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
   return (
     <div ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
       <div ref={trackRef} className="inline-flex">
-        <span ref={textRef}>{text}</span>
+        <span ref={textRef} className={textClassName}>
+          {text}
+        </span>
         {overflow && (
-          <span aria-hidden="true" style={{ paddingLeft: 50 }}>
+          <span aria-hidden="true" className={textClassName} style={{ marginLeft: 50 }}>
             {text}
           </span>
         )}
@@ -398,13 +401,16 @@ function liveStatus(live: LiveIndexEntry): LiveStatus {
 
 const STATUS_ICON: Record<LiveStatus, typeof Play> = { viewer: Play, motion: Activity, video: Film, none: Lock, unknown: CircleHelp };
 
-/** A flat label under the name: what we have of the live, with a warning when the viewer's copy has gaps. */
-function StatusLabel({ status, notes, t }: { status: LiveStatus; notes?: DataNote[]; t: Strings }) {
+/**
+ * A flat label under the name: what we have of the live, or 視聴中 / Now viewing for the live on screen, with a
+ * warning when the viewer's copy has gaps.
+ */
+function StatusLabel({ status, current, notes, t }: { status: LiveStatus; current: boolean; notes?: DataNote[]; t: Strings }) {
   const Icon = STATUS_ICON[status];
   return (
-    <span className={`inline-flex items-center gap-1 font-jp font-semibold ${status === "viewer" ? "text-fg" : "text-muted"}`}>
-      <Icon className="h-3 w-3 shrink-0" aria-hidden />
-      {t.badge[status]}
+    <span className={`inline-flex items-center gap-1 font-jp font-semibold ${current ? "text-action" : status === "viewer" ? "text-fg" : "text-muted"}`}>
+      {!current && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
+      {current ? t.nowViewing : t.badge[status]}
       {status === "viewer" && !!notes?.length && <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />}
     </span>
   );
@@ -469,19 +475,12 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
       </div>
       <MarqueeText
         text={live.name}
-        className={`mt-2 font-jp text-[13px] font-semibold leading-snug sm:text-sm ${
-          available ? "text-fg group-hover:underline group-hover:underline-offset-4" : "text-muted"
-        }`}
+        // pb: room for the hover underline inside the clipping box
+        className={`mt-2 pb-0.5 font-jp text-[13px] font-semibold leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
+        textClassName={available ? "underline-offset-2 group-hover:underline" : ""}
       />
-      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
-        {current ? (
-          <span className="inline-flex items-center gap-1 font-jp font-semibold text-action">
-            {t.nowViewing}
-            {!!live.viewer?.notes?.length && <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />}
-          </span>
-        ) : (
-          <StatusLabel status={status} notes={live.viewer?.notes} t={t} />
-        )}
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
+        <StatusLabel status={status} current={current} notes={live.viewer?.notes} t={t} />
         <span className="font-mono tabular-nums">{timeSpan(live.playingTime)}</span>
         {live.hasAfter && (
           // the cell's アフター icon (LiveArchiveItemModel.GetAfterType; the game's watch/no-watch split is
@@ -606,7 +605,7 @@ function Popup({
       >
         <h2 className="shrink-0 border-b border-line px-4 py-3 font-jp text-sm font-bold text-fg">{title}</h2>
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
-        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-line px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 font-jp text-sm">
+        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-line px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
           {/* ButtonArea, in the game's order */}
           <button type="button" onClick={onCancel} className={`${CONTROL} justify-center border-line text-fg hover:border-muted`}>
             {t.cancel}
@@ -776,7 +775,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
           {standalone && <HomeLink size={18} className={ICON_BUTTON} />}
           {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
           <Title className={`font-jp text-base font-bold ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
-          <span className="hidden truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>
+          <span className="hidden min-w-0 truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
@@ -855,7 +854,14 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
           {error && (
             <div role="alert" className="my-6 border-l-2 border-action pl-3 font-jp text-sm text-fg">
               {t.loadError(error)}{" "}
-              <button type="button" onClick={() => setAttempt((a) => a + 1)} className={`font-medium underline decoration-muted underline-offset-4 hover:decoration-fg ${FOCUS}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  // the button goes with the error: keep focus in the list
+                  dialogRef.current?.focus({ preventScroll: true });
+                  setAttempt((a) => a + 1);
+                }}
+                className={`font-medium underline decoration-muted underline-offset-4 hover:decoration-fg ${FOCUS}`}>
                 {t.retry}
               </button>
             </div>
@@ -869,9 +875,11 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
             <div className="py-12 text-center font-jp text-sm text-muted">
               {t.empty}
               {filtering && (
-                <button type="button" onClick={() => applyFilter(EMPTY_FILTER)} className={`${CONTROL} mx-auto mt-4 flex border-line text-fg hover:border-muted`}>
-                  {t.clearFilter}
-                </button>
+                <div className="mt-4">
+                  <button type="button" onClick={() => applyFilter(EMPTY_FILTER)} className={`${CONTROL} border-line text-fg hover:border-muted`}>
+                    {t.clearFilter}
+                  </button>
+                </div>
               )}
             </div>
           )}
