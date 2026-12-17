@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookmarkPlus, ChevronDown, ChevronUp, Download, Grid, RotateCcw, Trash2, X } from "lucide-react";
 import type { LiveStage } from "./LiveStage";
 import {
@@ -98,6 +98,7 @@ export default function PhotoStudio({
   fileName,
   onClose,
   onStatus,
+  onCameraTaken,
 }: {
   stage: LiveStage;
   scale: number;
@@ -105,8 +106,13 @@ export default function PhotoStudio({
   fileName: () => string;
   onClose: () => void;
   onStatus: (msg: string, isError?: boolean) => void;
+  /** Photo Studio moved the camera itself (setCameraSnapshot): the viewer's free orbit now, not on air, a fixed view,
+   * the fan cam or following a member. */
+  onCameraTaken: () => void;
 }) {
-  const visibleMembers = useMemo(() => stage.getVisibleMembers(), [stage]);
+  // who's on stage changes as the live plays: read again whenever the Subject menu is opened
+  const [visibleMembers, setVisibleMembers] = useState(() => stage.getVisibleMembers());
+  const refreshMembers = () => setVisibleMembers(stage.getVisibleMembers());
   const [ratio, setRatio] = useState(0);
   const [guides, setGuides] = useState<GuideMode>("thirds");
   const [light, setLight] = useState("");
@@ -122,25 +128,25 @@ export default function PhotoStudio({
   const [cropRect, setCropRect] = useState<ShotRegion>({ x: 0, y: 0, w: 0, h: 0 });
   const [canvasOffset, setCanvasOffset] = useState({ left: 0, top: 0 });
 
+  // the view as Photo Studio opened (Reset, Before), taken on the first render
   const originalRef = useRef<StudioSnapshot | null>(null);
+  originalRef.current ??= {
+    ...stage.getCameraSnapshot(),
+    ratio: 0,
+    guides: "thirds",
+    light: "",
+    gaze: "recorded",
+    targetCid,
+  };
   const afterRef = useRef<StudioSnapshot | null>(null);
 
-  // Snapshot initial state on mount; clean up overrides on unmount
+  // Clean up overrides on unmount
   useEffect(() => {
-    const cam = stage.getCameraSnapshot();
-    originalRef.current = {
-      ...cam,
-      ratio: 0,
-      guides: "thirds",
-      light: "",
-      gaze: "recorded",
-      targetCid: visibleMembers[0]?.cid ?? null,
-    };
     return () => {
       stage.setPhotoLighting(null);
       stage.setPhotoGaze("recorded", null);
     };
-  }, [stage, visibleMembers]);
+  }, [stage]);
 
   // Track canvas size & position for the framing guide overlay
   const updateCrop = useCallback(() => {
@@ -172,6 +178,16 @@ export default function PhotoStudio({
     stage.setPhotoGaze(gaze, targetCid);
   }, [stage, gaze, targetCid]);
 
+  /** The subject is who the gaze and the expression sheet act on, and the camera turns to frame her (or everyone). */
+  const chooseSubject = (cid: number | null) => {
+    setTargetCid(cid);
+    const el = stage.renderer.domElement;
+    const measured = ratio > 0 && cropRect.w > 0 && cropRect.h > 0 && el.clientWidth > 0 && el.clientHeight > 0;
+    const crop = measured ? { w: cropRect.w / el.clientWidth, h: cropRect.h / el.clientHeight } : undefined;
+    if (stage.frameMembers(cid === null ? [] : [cid], crop)) onCameraTaken();
+    else onStatus(cid === null ? "Nobody is on stage right now." : "She isn't on stage right now.");
+  };
+
   // Esc closes expression sheet first, then Photo Studio
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -196,6 +212,7 @@ export default function PhotoStudio({
 
   const applySnapshot = (snap: StudioSnapshot) => {
     stage.setCameraSnapshot({ position: snap.position, target: snap.target, fov: snap.fov });
+    onCameraTaken();
     setFov(snap.fov);
     setRatio(snap.ratio);
     setGuides(snap.guides);
@@ -249,6 +266,7 @@ export default function PhotoStudio({
     if (!val || !Number.isInteger(i) || !bookmarks[i]) return;
     const b = bookmarks[i];
     stage.setCameraSnapshot({ position: b.position, target: b.target, fov: b.fov });
+    onCameraTaken();
     setFov(b.fov);
     setRatio(b.ratio);
   };
@@ -425,7 +443,9 @@ export default function PhotoStudio({
                 <span className="text-slate-400">Subject</span>
                 <select
                   value={targetCid ?? ""}
-                  onChange={(e) => setTargetCid(e.target.value ? Number(e.target.value) : null)}
+                  onPointerDown={refreshMembers}
+                  onFocus={refreshMembers}
+                  onChange={(e) => chooseSubject(e.target.value ? Number(e.target.value) : null)}
                   className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200"
                 >
                   <option value="">All visible</option>

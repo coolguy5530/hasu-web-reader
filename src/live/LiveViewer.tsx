@@ -1548,6 +1548,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (photoMode) return () => window.clearTimeout(photoTapRef.current);
   }, [photoMode]);
 
+  /** Photo Studio set the camera itself (its Subject, a bookmark, Reset): the stage is on its free orbit, so the camera
+   * buttons and the link's view say so too. */
+  const photoStudioTookCamera = useCallback(() => {
+    setOnAirState(false);
+    setFixedViewState(null);
+    setFanCam(false);
+    setFollow(null);
+    setCameraMoved(true);
+  }, []);
+
   const openPhotoStudio = useCallback((scale: number, ss: number) => {
     clockRef.current?.pause();
     setPlaying(false);
@@ -2764,6 +2774,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           fileName={() => captureFileName(clockRef.current?.time ?? time)}
           onClose={() => setPhotoStudio(null)}
           onStatus={showCaptureStatus}
+          onCameraTaken={photoStudioTookCamera}
         />
       )}
 
