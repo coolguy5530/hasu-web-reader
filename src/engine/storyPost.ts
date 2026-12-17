@@ -321,7 +321,7 @@ function setFilter(u: Record<string, THREE.IUniform>, p: string, f: Filter | und
 
 
 export class StoryPost {
-  /** the camera's image: half float (HDR on), 4× MSAA, depth for the DOF */
+  /** the camera's image: half float (HDR on), 2× MSAA, depth for the DOF */
   private readonly scene: THREE.WebGLRenderTarget;
   private readonly mask: THREE.WebGLRenderTarget;
   private readonly bloomPing: THREE.WebGLRenderTarget;

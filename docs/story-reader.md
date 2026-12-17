@@ -727,7 +727,7 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
   it on (in the line's loading gate). Not done: a timed `被写界深度変更` among a line's opening commands (9 in the data)
   jumps to its end value, like the other opening tweens except camera pans. Cost, measured headless on this
   Mac (readPixels-synced): 1.15 → 1.85 ms a frame at a phone-sized 734×412 canvas, 1.46 → 2.06 ms at 982×552.
-- The scene target is half-float with 4× MSAA, so unlike the 8-bit canvas it keeps NaN and Inf, and the resolve
+- The scene target is half-float with MSAA (4× until 2026-12-16, 2× since, the game's `UniversalRP-HighQuality` setting), so unlike the 8-bit canvas it keeps NaN and Inf, and the resolve
   turns a pixel with one NaN sample into NaN. One such texel reached every bokeh tap that covers it, and the composite
   drew a black disc up to maxRadius (14 px) across. The Project SEKAI stand-ins' shaders wrote them at edge pixels
   (100–350 a frame in 105-ep4-part3's opening, 2026-12-16; fixed at the source, pjsk-cast-swap.md, "Edge pixels under
