@@ -37,11 +37,14 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 | `line` | `#232c3b` | dividers (decorative only) | 1.4:1 |
 | `fg` | `#edf0f5` | text | 16.9:1 |
 | `muted` | `#98a2b3` | secondary text | 7.5:1 |
-| `action` | `#65defc` | links, focus, selection, the one accent | 12.3:1 (`ink` on it: 12.3:1) |
+| `action` | `#9db8ff` | links, focus, selection, the one accent | 9.9:1 (`ink` on it: 9.9:1; on `surface` 8.9:1) |
 
-`action` is the first stop of the game's own accent: every `GradientColor` in its archive list and popups runs
-`#65defc` to `#938aff` (`src/live/LiveBrowser.tsx`, its header comment). Radii: 6 px controls (`rounded-md`), 8 px
-images (`rounded-lg`), 12 px dialogs (`rounded-xl`).
+`action` is the game's periwinkle, the reader's accent from the start, and the one accent across the whole site: the
+front page, the lists, the reader and both players (the user, 2026-12-17; it was the cyan `#65defc` from 2026-12-16).
+Warnings stay amber (the live viewer's data-note ⚠, performance hints, a failed copy), the karaoke's unison wipe keeps
+its amber (it marks the group singing, against the members' colours), and the archive's filter popup keeps the game's
+`#65defc`→`#938aff` gradient. Radii: 6 px controls (`rounded-md`), 8 px images (`rounded-lg`), 12 px dialogs
+(`rounded-xl`).
 
 ## Front page (`src/Home.tsx`)
 
@@ -113,7 +116,18 @@ own colours (`src/components/readerFocus.ts`), shown to the user before anything
   screen in `tailwind.config.js`; arbitrary `min-[…]` variants don't compile with this config's raw screens) and the
   lines between them give way.
 
-The front page, the archive list and the credits page use the tokens above; the reader doesn't.
+The front page, the archive list and the credits page use the tokens above. The reader keeps its own surfaces, pills
+and fonts; its periwinkle is the same colour as `action` (since 2026-12-17), though much of its code still writes it
+as `#9db8ff` / `#7c9ff5`.
+
+## The players (`src/live/LiveViewer.tsx` and its dialogs, the reader's stage)
+
+They keep their YouTube-style controls and look (the user, 2026-12-17: fixes only), with one change of colour: the
+live viewer's accent was amber (the chosen speed, camera and member, the current song, progress, spinners,
+checkboxes and sliders, the export, screenshot and share buttons) and its Mirror sky blue; both are `action` now,
+filled buttons with `ink` text on it. The cast editor and photo studio still use amber until the open PRs that rework
+them (#189, #172) are in. On touch screens the overlays' buttons get 44 px tap areas without changing what's drawn
+(`TAP_MIN_44` in `src/components/tapArea.ts`).
 
 ## Credits page (`src/CreditsPage.tsx`)
 

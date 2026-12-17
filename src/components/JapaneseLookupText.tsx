@@ -192,7 +192,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
 
       <div className="flex items-baseline gap-2 flex-wrap">
         <span className="text-xl font-bold leading-tight text-white">{hw.word}</span>
-        {hw.reading && <span className="text-sm text-amber-200/90">{hw.reading}</span>}
+        {hw.reading && <span className="text-sm text-action/90">{hw.reading}</span>}
         {hw.alt.length > 0 && (
           <span className="text-xs text-slate-400">({hw.alt.join("・")})</span>
         )}
@@ -200,7 +200,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         {entry.n && (
-          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+          <span className="rounded-full bg-action/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-action">
             Hasunosora
           </span>
         )}
@@ -224,7 +224,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
       </div>
 
       {reasons.length > 0 && (
-        <div className="mt-1.5 text-[11px] text-sky-300/90">
+        <div className="mt-1.5 text-[11px] text-action/90">
           <span className="text-slate-400">{token.t} ← </span>
           {reasons.join(" › ")}
         </div>
@@ -512,7 +512,7 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
                 }
               }}
               className={`rounded-[4px] transition-colors duration-100 ${clickToPin ? "cursor-pointer" : "cursor-help"} ${
-                isActive ? "bg-amber-300/30 text-amber-100" : "hover:bg-amber-300/20 hover:text-amber-50"
+                isActive ? "bg-action/30 text-white" : "hover:bg-action/20 hover:text-white"
               }`}
             >
               {furi ? (

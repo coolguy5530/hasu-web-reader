@@ -56,14 +56,15 @@ export default {
         "intro-rise": "intro-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards",
       },
       // the site's colours (docs/ui.md): the page, raised surfaces (menus, dialogs), dividers, text, secondary text,
-      // and the one colour for actions and selection (the game's own cyan, from its archive screen's gradient)
+      // and the one colour for actions and selection
       colors: {
         ink: "#0b0e14",
         surface: "#131a26",
         line: "#232c3b",
         fg: "#edf0f5",
         muted: "#98a2b3",
-        action: "#65defc",
+        // the game's periwinkle, the one accent across the site, as the reader had it (the user, 2026-12-17)
+        action: "#9db8ff",
       },
       fontFamily: {
         sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],

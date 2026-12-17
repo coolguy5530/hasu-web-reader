@@ -18,6 +18,7 @@ import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
+import { TAP_MIN_44 } from "../components/tapArea";
 import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
 import {
@@ -925,7 +926,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       className={`items-center gap-2 px-3 py-2 text-sm text-white touch:py-3 ${className}`}
       title={nextPart!.name}
     >
-      <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-amber-300">Up next</span>
+      <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-action">Up next</span>
       <span className="min-w-0 flex-1 truncate font-jp">{nextLabel}</span>
       <ChevronRight size={16} className="shrink-0" />
     </a>
@@ -1774,7 +1775,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return (
       <div className="p-6 text-red-300">
         Couldn't load the live: {error}{" "}
-        <a href="?" className="text-amber-300 underline hover:text-amber-200">Browse the Fes×LIVE archive</a>
+        <a href="?" className="text-action underline hover:text-fg">Browse the Fes×LIVE archive</a>
       </div>
     );
   }
@@ -1846,7 +1847,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     <button
       key={r}
       onClick={() => update({ rate: r })}
-      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-action text-ink" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
     >
       {r}×
     </button>
@@ -1898,7 +1899,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <button
           onClick={() => update({ mirror: !mirror })}
           aria-label="Mirror"
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-action text-ink" : "bg-slate-800 hover:bg-slate-700"}`}
         >
           <FlipHorizontal2 size={12} />{label("Mirror", inPanel)}
         </button>
@@ -1915,7 +1916,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 disabled:opacity-40 touch:min-h-9 touch:px-3 touch:py-2"
         title="Render and export an MP4 video offline with audio (R)"
       >
-        <Download size={11} className="text-amber-400" />
+        <Download size={11} className="text-action" />
         {label("Export", inPanel)}
       </button>
     </>
@@ -1933,28 +1934,28 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     >
       <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
         <HomeLink
-          className="-ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2"
+          className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`}
           onClick={(e) => {
             if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
           }}
         />
-        <span className="hidden shrink-0 font-semibold text-amber-300 wide:inline">Fes×LIVE Choreo Viewer</span>
+        <span className="hidden shrink-0 font-semibold text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
             clockRef.current?.pause();
             setPlaying(false);
             setBrowserOpen(true);
           }}
-          className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2"
+          className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
           title="Choose another live (the game's archive list)"
         >
           <LayoutGrid size={12} /> Archive
         </button>
         <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
         {currentSong && (
-          <span className="hidden max-w-[240px] truncate rounded bg-amber-500/15 px-2 py-0.5 text-amber-200 wide:inline">
+          <span className="hidden max-w-[240px] truncate rounded bg-action/15 px-2 py-0.5 text-action wide:inline">
             {byChapter ? "" : "♪ "}{currentSong.label}
-            {currentSong.sub && <span className="ml-1.5 font-jp text-amber-200/70">{currentSong.sub}</span>}
+            {currentSong.sub && <span className="ml-1.5 font-jp text-action/70">{currentSong.sub}</span>}
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -1962,7 +1963,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             type="button"
             onClick={hideUi}
             disabled={!index}
-            className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
+            className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
             title="Hide UI for a clean view (H)"
             aria-label="Hide UI"
           >
@@ -1983,7 +1984,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               setVideoExportOpen(true);
             }}
             disabled={!index}
-            className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
+            className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
             title="Export offline MP4 video with audio (R)"
           >
             <Film size={12} />
@@ -2068,7 +2069,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {(!index || buffering || audioWait) && !phone && !cleanView && gatePhase === "done" && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
-                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-action border-t-transparent" />
                 <span>{!index ? "Loading live…" : buffering ? "Loading motion…" : "Loading audio…"}</span>
               </div>
             </div>
@@ -2077,7 +2078,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {index && !buffering && !phone && !cleanView && (loadingStageModels.length > 0 || loadingVenue) && (
             <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
               <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-action border-t-transparent" />
                 <span>
                   {[loadingVenue && "Loading stage", loadingStageModels.length > 0 && `Loading 3D models · ${loadingStageModels.join(", ")}`]
                     .filter(Boolean)
@@ -2100,11 +2101,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <Keyboard size={14} />
             </button>
             {playRate !== 1 && (
-              <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
+              <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">
                 {playRate}×{slowHeld && " (holding Z)"}
               </span>
             )}
-            {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-sky-300">Mirrored</span>}
+            {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">Mirrored</span>}
             {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
             {follow !== null && (
               <span className="rounded bg-black/70 px-1.5 py-0.5" style={{ color: MEMBER_COLORS[follow] }}>
@@ -2143,7 +2144,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-action text-ink" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -2154,7 +2155,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {(!phone || camMenuOpen) && (
               <button
                 onClick={toggleFullscreen}
-                className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
+                className={`relative rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"}`}
                 title={fs ? "Exit full screen" : "Full screen"}
                 aria-label={fs ? "Exit full screen" : "Full screen"}
               >
@@ -2173,7 +2174,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <SkipButton large seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
               {!index || buffering ? (
                 <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35" role="status" aria-label={!index ? "Loading live" : "Loading motion"}>
-                  <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-amber-400 border-t-transparent" />
+                  <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-action border-t-transparent" />
                 </span>
               ) : (
                 // while the audio loads it stays a pause button, ringed by the spinner (the only pause on a phone)
@@ -2182,7 +2183,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   className="relative flex h-14 w-14 items-center justify-center rounded-full bg-black/35 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
                   aria-label={playLabel}
                 >
-                  {audioWait && <span className="pointer-events-none absolute inset-0 animate-spin rounded-full border-[3px] border-amber-400 border-t-transparent" />}
+                  {audioWait && <span className="pointer-events-none absolute inset-0 animate-spin rounded-full border-[3px] border-action border-t-transparent" />}
                   {playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="translate-x-0.5" />}
                 </button>
               )}
@@ -2264,7 +2265,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </span>
                   <button
                     onClick={() => setShowDiag(true)}
-                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                    className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2"
                   >
                     Details
                   </button>
@@ -2279,7 +2280,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   <span>The audio is taking a while to load</span>
                   <button
                     onClick={() => clockRef.current?.playSilently()}
-                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                    className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2"
                   >
                     Play without sound
                   </button>
@@ -2302,7 +2303,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                       setAutoOn(false);
                       setAutoNote(null);
                     }}
-                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                    className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2"
                   >
                     Undo
                   </button>
@@ -2372,7 +2373,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ?? ""}</div>
               <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
                 <div
-                  className="h-full rounded-full bg-amber-400 transition-[width] duration-300"
+                  className="h-full rounded-full bg-action transition-[width] duration-300"
                   style={{ width: `${gate.total ? Math.round((gate.done / gate.total) * 100) : 0}%` }}
                 />
               </div>
@@ -2436,7 +2437,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div
                 key={s.start}
                 title={s.label}
-                className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-amber-500/35"
+                className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-action/35"
                 style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
               />
             ))}
@@ -2503,11 +2504,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 aria-label="Speed, loop and tools"
                 title={choreo ? undefined : "Speed and loop"}
                 aria-expanded={gearOpen}
-                className={`flex items-center gap-1 rounded wide:p-1.5 ${phone ? "p-2" : "p-2.5"} ${gearOpen ? "bg-slate-700 text-white" : `${phone ? "text-white" : "text-slate-300"} wide:hover:text-white`}`}
+                className={`relative flex items-center gap-1 rounded wide:p-1.5 ${phone ? "p-2" : "p-2.5"} ${TAP_MIN_44} ${gearOpen ? "bg-slate-700 text-white" : `${phone ? "text-white" : "text-slate-300"} wide:hover:text-white`}`}
               >
                 {/* what the panel has on, so it isn't hidden state: the speed when it isn't 1×, a loop */}
                 {/* (phones: the stage's top-left pills show both, and the one-row bar has no room for them) */}
-                {!phone && Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
+                {!phone && Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-action">{rate}×</span>}
                 {!phone && loopOn && <Repeat size={12} className="text-emerald-400" />}
                 {muted && <VolumeX size={12} className="text-slate-400 wide:hidden" />}
                 <Settings size={18} />
@@ -2555,14 +2556,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {karaoke && (
                 <button
                   onClick={toggleKaraoke}
-                  className={`relative ${phone ? "p-2" : "touch:p-2.5"} ${karaokeMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
+                  className={`relative ${phone ? "p-2" : "touch:p-2.5"} ${TAP_MIN_44} ${karaokeMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
                   title="Lyrics (K). Furigana or romaji in View settings"
                   aria-label={karaokeMode !== "off" ? "Hide lyrics" : "Show lyrics"}
                   aria-pressed={karaokeMode !== "off"}
                 >
                   <Music size={17} />
                   {karaokeMode !== "off" && (
-                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-amber-400" />
+                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-action" />
                   )}
                 </button>
               )}
@@ -2570,7 +2571,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 // where YouTube has it: the play bar's right end, next to the volume
                 <button
                   onClick={toggleSubs}
-                  className={`${phone ? "p-2" : "touch:p-2.5"} ${subMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
+                  className={`relative ${phone ? "p-2" : "touch:p-2.5"} ${TAP_MIN_44} ${subMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
                   title="Subtitles, auto-translated (C). Language and style in View settings"
                   aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
                   aria-pressed={subMode !== "off"}
@@ -2580,7 +2581,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               )}
               {/* phones: the hardware buttons set the volume, and the mute button is in the play row */}
               <div className="hidden items-center gap-1.5 wide:flex">
-                <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
+                <button onClick={() => update({ muted: !muted })} className={`relative text-slate-300 hover:text-white touch:p-2.5 ${TAP_MIN_44}`} aria-label={muted ? "Unmute" : "Mute"}>
                   {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
                 </button>
                 <input
@@ -2590,7 +2591,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   step={0.05}
                   value={muted ? 0 : volume}
                   onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-                  className="w-20 accent-amber-500"
+                  className="w-20 accent-action"
                   aria-label="Volume"
                 />
               </div>
@@ -2604,7 +2605,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 // YouTube's Android player: in a round bubble on the page, bare at full screen
                 <button
                   onClick={toggleFullscreen}
-                  className={`ml-0.5 p-2 text-white ${fs ? "" : "rounded-full bg-black/50"}`}
+                  className={`relative ml-0.5 p-2 text-white ${TAP_MIN_44} ${fs ? "" : "rounded-full bg-black/50"}`}
                   title={fs ? "Exit full screen" : "Full screen"}
                   aria-label={fs ? "Exit full screen" : "Full screen"}
                 >
@@ -2658,7 +2659,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                     {castLabel(m.characterId, m.name, o)}
                     {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
                   </span>
-                  {detail && <span className="block truncate text-[11px] text-amber-200/70" title={detail}>{detail}</span>}
+                  {detail && <span className="block truncate text-[11px] text-action/70" title={detail}>{detail}</span>}
                 </span>
                 <MemberMenu slot={m.characterId} override={o} catalog={catalog} liveId={liveId} onOpen={() => setWantCatalog(true)} onChange={setO} />
                 <CostumePicker
@@ -2681,7 +2682,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </button>
                 <button
                   onClick={() => setFollowMember(follow === m.characterId ? null : m.characterId)}
-                  className={`touch:p-2.5 ${follow === m.characterId ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+                  className={`touch:p-2.5 ${follow === m.characterId ? "text-action" : "text-slate-400 hover:text-white"}`}
                   title="Follow with the camera"
                 >
                   <Crosshair size={14} />
@@ -2852,7 +2853,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               );
               const row = "flex items-center gap-2 py-0.5 touch:py-2";
               return p.current || !p.id ? (
-                <div key={i} className={`${row} ${p.current ? "text-amber-200" : "text-slate-500"}`} title={p.current ? p.name : `${p.name} (not in the viewer)`}>
+                <div key={i} className={`${row} ${p.current ? "text-action" : "text-slate-500"}`} title={p.current ? p.name : `${p.name} (not in the viewer)`}>
                   {label}
                 </div>
               ) : (
@@ -2866,7 +2867,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="mb-1 font-medium text-slate-300">{byChapter ? "Chapters" : "Setlist"}</div>
           {songs.map((s) => (
-            <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-amber-200" : "text-slate-300"}`}>
+            <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-action" : "text-slate-300"}`}>
               <button onClick={() => seek(s.start)} className="w-12 shrink-0 text-left font-mono text-xs text-slate-500 hover:text-white touch:py-2">
                 {fmt(s.start).replace(/\.\d$/, "")}
               </button>
@@ -2903,7 +2904,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               }}
               aria-pressed={showDiag}
               title="Frame rate, GPU, memory and why playback is slow, with a report you can copy (G)"
-              className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-amber-500/20 text-amber-200" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
+              className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-action/20 text-action" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
             >
               <Gauge size={12} />
               Performance &amp; diagnostics
@@ -3058,6 +3059,7 @@ function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
       </div>
       {perf?.hints.length ? (
         <div className="mb-1.5 space-y-1 rounded bg-amber-500/10 p-1.5 font-sans text-amber-200">
+          {/* performance hints are warnings: amber, not the accent */}
           {perf.hints.map((h) => (
             <div key={h}>{h}</div>
           ))}
@@ -3219,7 +3221,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
           {RATES.map((r, k) => (
             <span
               key={r}
-              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-amber-400" : "bg-slate-500"}`}
+              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-action" : "bg-slate-500"}`}
               style={{ left: notch(k) }}
             />
           ))}
@@ -3231,7 +3233,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
           step={1}
           value={i}
           onChange={(e) => at(Number(e.target.value))}
-          className="relative h-6 w-full accent-amber-500"
+          className="relative h-6 w-full accent-action"
           aria-label="Speed"
           aria-valuetext={`${RATES[i]}×`}
         />
@@ -3241,7 +3243,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
           <button
             key={r}
             onClick={() => at(k)}
-            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-amber-300" : ""}`}
+            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-action" : ""}`}
             style={{ left: notch(k) }}
             tabIndex={-1}
           >
@@ -3280,7 +3282,7 @@ function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="accent-amber-500 touch:h-6 touch:w-6" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="accent-action touch:h-6 touch:w-6" />
         {label}
         <ShortcutKey k={shortcut} />
       </label>
@@ -3346,7 +3348,7 @@ function Help({ text, children }: { text?: string; children?: ReactNode }) {
           const title = () => (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
           setShown((s: ReactNode) => (s === null ? children ?? text ?? title() : null));
         }}
-        className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-amber-300" : "text-slate-500"}`}
+        className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-action" : "text-slate-500"}`}
         aria-label="What's this?"
         aria-expanded={shown !== null}
       >
