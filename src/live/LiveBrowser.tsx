@@ -18,9 +18,9 @@ import { jstDate } from "./format";
  *  - the filter popup (`ArchiveFilterPopup`): live type, the With×MEETS AFTER (only selectable with
  *    With×MEETS chosen, as `UpdateAfterFilterInteractables` does) and, per member,
  *    unspecified / appearing / not appearing, with cancel / reset / OK, kept (`SaveDataStorage`).
- *    Ours on top: data rows (3D viewer, motion recording, video: 指定なし / あり / なし). The behaviour
- *    is the prefab's; the look is the site's (docs/ui.md): the game's accent, every GradientColor in the
- *    list and its popups running #65defc to #938aff, is kept as its first stop, the `action` colour.
+ *    Ours on top: data rows (3D viewer, motion recording, video: 指定なし / あり / なし). The popup
+ *    keeps the prefab's look (a gradient header, pill section labels, radio rings with a gradient dot);
+ *    the list around it has the site's (docs/ui.md).
  *    The game's sort popup (`ArchiveSortPopup`) isn't reproduced: of the server's two fields only
  *    the date applies here (the other is the player's own With Stars), so the button just shows it.
  *  - type tabs above the list (ours): the game shows Fes×LIVE and With×MEETS together under its
@@ -520,36 +520,41 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   );
 }
 
-/** The popup's section headings (the game's スクコネ, 出演者 labels). */
+/**
+ * The game's accent: every GradientColor in the archive list and its popups runs left #65defc to
+ * right #938aff. Only the filter popup keeps it whole (header, OK button, the radio buttons' dot); the
+ * list itself uses its first stop, `action`.
+ */
+const GAME_GRADIENT = "bg-gradient-to-r from-[#65defc] to-[#938aff]";
+
+/** The popup's section labels (スクコネ, 出演者): a #73a1ff pill with white text. */
 function SectionLabel({ children }: { children: ReactNode }) {
-  return <h3 className="mb-1 mt-5 font-jp text-xs font-semibold text-muted first:mt-3">{children}</h3>;
+  return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-bold text-white first:mt-1">{children}</div>;
 }
 
 /**
- * CommonRadioButton row: a label and its options as one segmented control, the chosen one outlined in
- * `action`. `stack` puts the options under the label on phones, for a row whose options don't fit beside it
- * (LIVE種類's With×MEETS).
+ * CommonRadioButton row: label + options, each a ring holding a gradient dot when on (the game's ring is
+ * #e7e9ea on white; slate here on the dark theme). Equal columns from sm up; on narrow phones an option
+ * that doesn't fit (With×MEETS) wraps to a second line rather than squeezing its neighbours.
  */
 function RadioRow<T extends string | number>({
   label,
   value,
   options,
   onChange,
-  stack,
 }: {
   label: ReactNode;
   value: T;
   options: { value: T; label: string; disabled?: boolean; title?: string }[];
   onChange: (v: T) => void;
-  stack?: boolean;
 }) {
   const labelId = useId();
   return (
-    <div className={`flex gap-x-3 gap-y-1.5 py-1 ${stack ? "flex-col sm:flex-row sm:items-center" : "items-center"}`}>
-      <div id={labelId} className="w-[4.5rem] shrink-0 font-jp text-xs leading-tight text-fg sm:w-20">
+    <div className="flex items-center gap-2 py-1">
+      <div id={labelId} className="w-16 shrink-0 font-jp text-xs text-slate-300 sm:w-20">
         {label}
       </div>
-      <div className="flex flex-1 gap-1" role="radiogroup" aria-labelledby={labelId}>
+      <div className="flex flex-1 flex-wrap gap-x-1" role="radiogroup" aria-labelledby={labelId}>
         {options.map((o) => {
           const on = value === o.value;
           return (
@@ -561,10 +566,17 @@ function RadioRow<T extends string | number>({
               disabled={o.disabled}
               title={o.title}
               onClick={() => onChange(o.value)}
-              className={`h-9 min-w-0 flex-1 basis-0 truncate rounded-md border px-1.5 font-jp text-xs transition-colors touch:h-11 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS} focus-visible:outline-offset-2 ${
-                on ? "border-action font-semibold text-fg" : "border-line text-muted enabled:hover:border-muted enabled:hover:text-fg"
+              className={`group/radio flex flex-1 basis-auto items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 text-left font-jp text-[11px] transition sm:basis-0 disabled:cursor-not-allowed disabled:opacity-35 ${
+                on ? "text-white" : "text-slate-300 enabled:hover:text-white"
               }`}
             >
+              <span
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition ${
+                  on ? "border-slate-200" : "border-slate-600 group-enabled/radio:group-hover/radio:border-slate-400"
+                }`}
+              >
+                {on && <span className={`h-2 w-2 rounded-full ${GAME_GRADIENT}`} />}
+              </span>
               {o.label}
             </button>
           );
@@ -592,8 +604,8 @@ function Popup({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   return (
-    // a sheet from the bottom on phones (in reach of the thumb), a dialog in the middle from sm up
-    <div className="absolute inset-0 z-20 flex items-end justify-center bg-black/60 sm:items-center sm:p-3" onClick={onCancel}>
+    // the game's ArchiveFilterPopup, look and all (kept when the rest of the list was redone: docs/ui.md)
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-3" onClick={onCancel}>
       <div
         ref={ref}
         tabIndex={-1}
@@ -601,19 +613,25 @@ function Popup({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92%] w-full flex-col overflow-hidden rounded-t-xl border-t border-line bg-surface outline-none sm:max-h-full sm:max-w-md sm:rounded-xl sm:border"
+        className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] shadow-2xl outline-none"
       >
-        <h2 className="shrink-0 border-b border-line px-4 py-3 font-jp text-sm font-bold text-fg">{title}</h2>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
-        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-line px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+        {/* HeaderArea: the gradient, with title_deco_01's faint white diamonds on the left */}
+        <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
+          <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span aria-hidden className="absolute left-14 -top-7 h-12 w-12 rotate-45 bg-white/[0.07]" />
+          <span className="relative font-jp text-sm font-bold text-white drop-shadow-sm">{title}</span>
+        </div>
+        <div className="flex-1 overflow-y-auto px-4 py-2">{children}</div>
+        <div className="grid grid-cols-3 gap-2 border-t border-slate-800 px-4 py-2.5 font-jp text-xs">
           {/* ButtonArea, in the game's order */}
-          <button type="button" onClick={onCancel} className={`${CONTROL} justify-center border-line text-fg hover:border-muted`}>
+          <button type="button" onClick={onCancel} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
             {t.cancel}
           </button>
-          <button type="button" onClick={onReset} className={`${CONTROL} justify-center border-line text-fg hover:border-muted`}>
+          <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
             {t.reset}
           </button>
-          <button type="button" onClick={onOk} className={`${CONTROL} justify-center border-action bg-action font-bold text-ink hover:brightness-110`}>
+          <button type="button" onClick={onOk} className={`rounded-full py-1.5 font-bold text-white shadow hover:brightness-110 ${GAME_GRADIENT}`}>
             {t.ok}
           </button>
         </div>
@@ -917,7 +935,6 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
               value={draftFilter.liveType}
               onChange={(v) => setDraftFilter((f) => withLiveType(f, v))}
               options={LIVE_TYPE_TABS.map((value) => ({ value, label: LIVE_TYPE_NAMES[value] || t.any }))}
-              stack
             />
             <RadioRow
               label={t.afterRow}

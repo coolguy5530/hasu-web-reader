@@ -79,9 +79,10 @@ is the game's own scrolling of long names (`MarqueeText`, off under reduced moti
   containment clips anything drawn outside it.
 - **The type tabs** are underlined in `action`; the sort field and its direction are one button (the field alone
   was a pill that looked like a button but wasn't).
-- **The filter** opens as a sheet from the bottom on phones and a dialog from `sm` up; each row is a segmented
-  control with the choice outlined in `action`; the section names are plain headings, not pills; OK is the one filled
-  button. No gradient header, diamonds or gradient radio dots.
+- **The filter popup keeps the game's look** (`ArchiveFilterPopup`): the gradient header with its diamonds, the
+  #73a1ff pill section labels, radio rings with a gradient dot, the gradient OK. A redo in the site's look (a bottom
+  sheet of segmented rows) was tried and the user kept the game's instead, as closer to the game (2026-12-16). It's
+  the one place the full `#65defc`→`#938aff` gradient stays.
 - No blur behind the panel (it's opaque) and no eyebrow line (the tabs already name Fes×LIVE and With×MEETS).
 
 Kept: every filter (live type, AFTER only with With×MEETS, the three data rows, each member), the tabs' counts, the
