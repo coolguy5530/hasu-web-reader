@@ -48,10 +48,11 @@ Clips and Avatars are self-contained; meshes and materials reference other bundl
 **Story scripts.** The game loads a part as the raw file `story_main_{0:D8}.txt`. The full scripts
 (all 398 parts, every stage command) come from `story_main_txt.zip`, sent to the user directly;
 unzip it to `data-inspect/story_main_txt/`. A copy is in the bucket (`gs://hasu-archive-assets/dump/story_main_txt.zip`).
-`scripts/build_scenarios.py`, `export_motions.py`, `export_voices.py`, `export_item_sockets.py` and
-`cache_episode_assets.py` read them from `data-inspect/story_main_txt/`, as `utf-8-sig`: 227 of the 398 start
-with a byte-order mark, and read as plain `utf-8` a command on line 1 was dropped (98 parts lost an opening
-`暗転_イン`, a `キャラ表示`, `BGM再生`, `SE再生` or `スナップショット` until 2026-12-16). In `llll-assets-raw.7z`
+`scripts/build_scenarios.py` and the exporters (`export_motions`, `export_voices`, `export_item_sockets`, `export_stills`,
+`export_story_movies`, `export_novel_font`, `voice_durations`, `cache_episode_assets`) read them from
+`data-inspect/story_main_txt/`, as `utf-8-sig`: 227 of the 398 start with a byte-order mark, and read as plain `utf-8`
+the command on line 1 was dropped (until 2026-12-16: 66 opening `暗転_イン`, 5 `キャラ表示`, 4 `BGM再生`, 3 `SE再生`,
+1 `ブラックアウト_イン`; 19 more parts open with `スナップショット設定`/`解除`, which the build doesn't handle yet). In `llll-assets-raw.7z`
 they are among the encrypted raw files (below).
 
 **Decoding raw assets (Hailstorm).** `llll-assets-raw.7z` (`raw/xx/<26 base32 chars>`) is named

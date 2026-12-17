@@ -69,7 +69,7 @@ def main() -> None:
     if args.from_scripts:
         for f in glob.glob(SCRIPTS_GLOB):
             # live commands only: a line starting `#` is a comment (build_scenarios skips it too)
-            names += re.findall(r"^\s*\[一枚絵口パク開始\s+([^\]\s]+)", Path(f).read_text(encoding="utf-8"), re.M)
+            names += re.findall(r"^\s*\[一枚絵口パク開始\s+([^\]\s]+)", Path(f).read_text(encoding="utf-8-sig"), re.M)
     names = sorted(set(names))
     if not names:
         ap.error("give still names or --from-scripts")
