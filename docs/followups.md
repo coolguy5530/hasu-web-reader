@@ -307,6 +307,11 @@ Other sessions have these. Check before starting something that overlaps.
   Halloween decorations the archive video shows, and id 16 still draws a pipe chair the video doesn't (docs/live-viewer.md,
   Room props). Drawing them would mean mapping old ids onto today's prefabs by eye (120 → 003 whiteboard, 16/21 → 007 lectern, 112/113 → 077, 114/115 → 078/079),
   at the prefabs' final poses: an exception to "built only from the game's data" **(ask)**.
+- **Find the 2023 club-room props** (#175) (2026-12-17): the game's own data for those old ids, before falling back
+  to #171. Ruled out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the
+  MEGA folder's other files, the 5.1.0 code (no remap) and the recordings (the id only). Leads: the Android catalog
+  and bundle dump (`data-inspect/android-dl/`, never indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early
+  2024 catalog or masterdata from the community (never the `llll-card` bucket), and the story's club-room sets.
 - **Gacha simulator** (#156) (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
   The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
   banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.
