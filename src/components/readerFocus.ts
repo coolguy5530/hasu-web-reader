@@ -10,3 +10,6 @@ export const FOCUS_INSET = "focus-visible:outline focus-visible:outline-2 focus-
  * the border, so 5 px out reaches 4 px past the drawn edge).
  */
 export const TAP_44 = "relative touch:after:absolute touch:after:-inset-[5px] touch:after:content-['']";
+
+/** The same for a 24 px borderless button (the dialogs' close buttons): 10 px out each side. */
+export const TAP_44_SMALL = "relative touch:after:absolute touch:after:-inset-2.5 touch:after:content-['']";

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   BookOpen,
@@ -179,32 +180,35 @@ export default function App() {
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const overlayOpenRef = useRef(false);
   overlayOpenRef.current = sidebarOpen || creditsOpen || bookmarksOpen;
-  // The chapter drawer and the header popovers (volume, language) are never open together.
+  // Phones (below sm): the header has no room for the search pill beside its buttons, so a magnifier button opens it
+  // across the whole row, and ✕ or Esc puts the buttons back.
+  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  // The chapter drawer, the header popovers (volume, language) and the phone search are never open together.
   const toggleSidebar = () => {
     setSidebarOpen((v) => !v);
     setVolumeOpen(false);
     setLangMenuOpen(false);
+    setPhoneSearchOpen(false);
+  };
+  const openPhoneSearch = () => {
+    // rendered at once and focused inside the tap, so iOS counts it as the user's and brings up the keyboard
+    flushSync(() => {
+      setPhoneSearchOpen(true);
+      setVolumeOpen(false);
+      setLangMenuOpen(false);
+      setSidebarOpen(false);
+    });
+    searchInputRef.current?.focus({ preventScroll: true });
+  };
+  /** `refocus`: from the keyboard, focus goes back to the magnifier (after a tap it's left alone, ringless). */
+  const closePhoneSearch = (refocus: boolean) => {
+    setPhoneSearchOpen(false);
+    if (refocus) requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("ALL");
-  // Phones (below sm): the header has no room for the search pill beside its buttons, so a magnifier button opens it
-  // across the whole row (the field focused), and ✕ or Esc puts the buttons back, focus on the magnifier.
-  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchButtonRef = useRef<HTMLButtonElement>(null);
-  const openPhoneSearch = () => {
-    setPhoneSearchOpen(true);
-    setVolumeOpen(false);
-    setLangMenuOpen(false);
-    setSidebarOpen(false);
-  };
-  const closePhoneSearch = () => {
-    setPhoneSearchOpen(false);
-    requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
-  };
-  useEffect(() => {
-    if (phoneSearchOpen) searchInputRef.current?.focus({ preventScroll: true });
-  }, [phoneSearchOpen]);
   const [twoColTranscript, setTwoColTranscript] = useState(true);
   const [twoColPageLayout, setTwoColPageLayout] = useState(false);
   const [tabHiddenPaused, setTabHiddenPaused] = useState(false);
@@ -1619,8 +1623,15 @@ export default function App() {
             className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#9db8ff] sm:flex ${
               phoneSearchOpen ? "flex" : "hidden"
             }`}
+            onKeyDown={(e) => {
+              // Esc anywhere in the pill closes the phone search (keeping what's typed: a search field would clear it)
+              if (e.key === "Escape" && phoneSearchOpen) {
+                e.preventDefault();
+                closePhoneSearch(true);
+              }
+            }}
           >
-            <div className="flex-1 flex items-center pl-3 pr-2 min-w-0 self-stretch">
+            <div className="flex-1 flex items-center pl-3 min-w-0 self-stretch">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
               <input
                 ref={searchInputRef}
@@ -1630,13 +1641,6 @@ export default function App() {
                 value={searchQuery}
                 onFocus={() => {
                   if (sidebarOpen) setSidebarOpen(false);
-                }}
-                onKeyDown={(e) => {
-                  // Esc closes the phone search (keeping what's typed; a search field would clear it)
-                  if (e.key === "Escape" && phoneSearchOpen) {
-                    e.preventDefault();
-                    closePhoneSearch();
-                  }
                 }}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 // the pill's full height, so a tap anywhere on it lands in the field; the browser's own clear button
@@ -1651,11 +1655,14 @@ export default function App() {
                     setSearchQuery("");
                     setSidebarOpen(false);
                   }}
-                  className="text-slate-400 hover:text-white p-0.5"
+                  // the pill's full height and some width round the 12 px icon, so it's tappable on a phone (its focus
+                  // ring is the pill's)
+                  className="flex h-full shrink-0 items-center px-2 text-slate-400 hover:text-white focus:outline-none"
                 >
                   <X className="w-3 h-3" />
                 </button>
               )}
+              {!searchQuery && <span className="w-2 shrink-0" />}
             </div>
             <div className="h-5 w-px bg-slate-700/80" />
             {/* narrow phones: the speaker select gives way (its text cut short) rather than push the header off the edge */}
@@ -1687,7 +1694,8 @@ export default function App() {
           {phoneSearchOpen && (
             <button
               type="button"
-              onClick={closePhoneSearch}
+              // detail 0: pressed from the keyboard, not tapped
+              onClick={(e) => closePhoneSearch(e.detail === 0)}
               aria-label="Close search"
               className={`sm:hidden h-9 w-9 shrink-0 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
             >
@@ -1793,8 +1801,9 @@ export default function App() {
                 setCreditsOpen(true);
                 setSidebarOpen(false);
               }}
-              // py with a matching -my: a 44 px tap area round the same 16 px line of text
-              className={`-my-3.5 rounded py-3.5 text-xs text-slate-300 hover:text-white underline decoration-dotted ${FOCUS}`}
+              // py with a matching -my: a 36 px tap area round the same 16 px line of text (more would reach over the
+              // segment tabs above when the drawer's header wraps on a phone, and into the drawer's body below)
+              className={`-my-2.5 rounded py-2.5 text-xs text-slate-300 hover:text-white underline decoration-dotted ${FOCUS}`}
             >
               Contributors & Credits
             </button>
@@ -1802,7 +1811,7 @@ export default function App() {
               href="https://introtohasu.carrd.co/#watchorder"
               target="_blank"
               rel="noreferrer"
-              className={`-my-3.5 inline-flex items-center gap-1 rounded py-3.5 text-xs text-sky-400 hover:underline ${FOCUS}`}
+              className={`-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-sky-400 hover:underline ${FOCUS}`}
             >
               IntroToHasu Watch Order <ExternalLink className="w-3 h-3" />
             </a>
