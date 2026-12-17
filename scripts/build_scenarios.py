@@ -462,7 +462,7 @@ def compile_script(
     lexer: jp_lexer.Lexer | None = None,
 ) -> dict[str, Any]:
     txt_path = STORY_DIR / f"story_main_{script_id}.txt"
-    raw_lines = txt_path.read_text(encoding="utf-8").splitlines()
+    raw_lines = txt_path.read_text(encoding="utf-8-sig").splitlines()  # 227 of 398 scripts start with a BOM
 
     # Load translations (Hasu-KO numbers a series' parts by their position, not by script id)
     hasuko_candidates = hasuko_page_candidates(script_id)

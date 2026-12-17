@@ -49,7 +49,9 @@ Clips and Avatars are self-contained; meshes and materials reference other bundl
 (all 398 parts, every stage command) come from `story_main_txt.zip`, sent to the user directly;
 unzip it to `data-inspect/story_main_txt/`. A copy is in the bucket (`gs://hasu-archive-assets/dump/story_main_txt.zip`).
 `scripts/build_scenarios.py`, `export_motions.py`, `export_voices.py`, `export_item_sockets.py` and
-`cache_episode_assets.py` read them from `data-inspect/story_main_txt/`. In `llll-assets-raw.7z`
+`cache_episode_assets.py` read them from `data-inspect/story_main_txt/`, as `utf-8-sig`: 227 of the 398 start
+with a byte-order mark, and read as plain `utf-8` a command on line 1 was dropped (98 parts lost an opening
+`暗転_イン`, a `キャラ表示`, `BGM再生`, `SE再生` or `スナップショット` until 2026-12-16). In `llll-assets-raw.7z`
 they are among the encrypted raw files (below).
 
 **Decoding raw assets (Hailstorm).** `llll-assets-raw.7z` (`raw/xx/<26 base32 chars>`) is named
