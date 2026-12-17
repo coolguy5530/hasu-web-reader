@@ -155,9 +155,11 @@ its names are known only as hashes:
   `live_pv/model/characterv2/face/<cc>/<nnnn>`, 59 `BS_*` shapes): `BS_look.*`, `BS_mouth.*` (with the vowels' lip
   sync), `BS_eye.*` (blinks, expressions), `BS_eyeblow.*`. `MvSample.cs` samples them on the game's face, 0–100 per
   shape at 60 fps.
-- Putting them on a Hasu face needs a mapping from PJSK's shapes to the Hasu face rig's. Neither game has one. This
-  is the one place the plan needs a hand-made table (pjsk-hasu's `faceTransfer.ts` has one), so it waits for the
-  user's OK as an exception to "port the game's behaviour".
+- On a Hasu face they go through pjsk-hasu's `faceTransfer.ts` mapping, ported as it is (user, 2026-12-16).
+- **Scope of the rules**: the PJSK integration isn't part of either game, so CLAUDE.md's "read the game's code, port its
+  behaviour, don't invent" doesn't bind this section (user, 2026-12-16). Hand-made mappings like this are fine. The
+  game's code is still the best source where it has an answer, as for the camera above. The MV data itself still
+  comes from our own export of the game's bundles, not Cleista's (a separate decision).
 
 ## Ingesting new MVs (a requirement, user 2026-12-16)
 
@@ -187,7 +189,6 @@ Where it runs is open, to settle in phase 2. `MvBake` needs Unity 2022.3, which 
   a given height.
 - **Hasu heights and heels for the camera adjustment**: each member's height in metres (from her game data) and a
   heel offset. Hasu costumes have no `HeelOffset` like PJSK's; 0 unless her costume data says otherwise.
-- **Faces**: the PJSK → Hasu face mapping (above), waiting for the user's OK.
 - **Audio encoding** for the site (Opus or AAC, as the lives' `audio.m4a`), and the vocal versions per MV
   (`musicVocals`: 0002 has original, sekai and another vocal; which one an MV plays by default).
 - **Checks**: Unity (the clip on the PJSK body) against the viewer (the baked muscles on a Hasu member) at the same
