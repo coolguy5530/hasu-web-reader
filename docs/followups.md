@@ -237,7 +237,8 @@ Other sessions have these. Check before starting something that overlaps.
   tomorrow" on 2026-12-12; it hasn't started.
 - **Re-bake motions with Unity's centre-of-mass rule.** The story motions and the five 2023 lives
   (`mrs_smd.py`) were baked with the old midpoint rule (hips up to 3 mm off; `docs/story-reader.md`). The
-  user agreed (2026-12-11) to fold this into the next motion export rather than re-export for it alone.
+  user agreed (2026-12-11) to fold this into the next motion export rather than re-export for it alone. The 488 mirrored
+  motions re-exported on 2026-12-16 (`docs/story-reader.md`, "Motions") have it; the store's other 2,045 (of 2,533) don't yet.
 - **Known gaps** in `docs/story-reader.md`: Tsukasa's extra Eye submesh, motions in an episode's opening
   fade-in, cloth for the 8 NPC costumes without a `live/cloth/` file (`export_live_cloth.py --ids`), and a
   fallback for Sachi's missing mini icon.
