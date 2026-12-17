@@ -2296,6 +2296,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const addLoad = (name: string, promise: Promise<unknown>) => {
       trackedTasks.push({ name, promise });
     };
+    // the reverb of a bus snapshot the line has or switches to (its impulse responses load with the part)
+    const reverbs = [snap.audio.busSnapshot, ...turn.intraEvents.map((ev) => (ev.type === "bus_snapshot" ? ev.snapshot : null))]
+      .filter((n): n is string => Boolean(n));
+    if (reverbs.length) addLoad("reverb", audioMixer.busSnapshotsReady(reverbs));
 
     // The line's state at once (its first frame; again when an opening is cut short). `afterOpening`: the opening has
     // played up to line 1's message, so this brings in what runs with it (in order: expression blends, look-at

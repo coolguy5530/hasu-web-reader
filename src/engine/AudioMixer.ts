@@ -955,8 +955,14 @@ export class AudioMixer {
    * command; without an AudioContext yet only the files are fetched, and decoded when it's made. */
   public prepareBusSnapshots(names: Iterable<string>) {
     this.partSnapshots = [...names];
-    prefetchReverbs(this.partSnapshots);
-    this.busFx?.prepare(this.partSnapshots);
+    if (this.partSnapshots.length && !this.ctxFailed && audioContextCtor()) void this.busSnapshotsReady(this.partSnapshots);
+  }
+
+  /** Resolves once these snapshots' reverbs are built (or, before there's an AudioContext, their files fetched),
+   * or have failed: the stage gate holds a line that uses one for it, so its first words don't play dry. */
+  public busSnapshotsReady(names: Iterable<string>): Promise<void> {
+    if (this.ctxFailed || !audioContextCtor()) return Promise.resolve();
+    return this.busFx ? this.busFx.prepare(names) : prefetchReverbs(names);
   }
 
   public stopAll() {

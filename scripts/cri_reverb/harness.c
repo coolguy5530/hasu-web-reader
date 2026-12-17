@@ -111,8 +111,10 @@ static void on_pre(void *obj, int format, int nch, int n, void *data[]) {
       float v = sig[sig_pos + i];
       if (format == 1)
         ((float *)data[c])[i] += v;
-      else
-        ((int16_t *)data[c])[i] += (int16_t)(v * 32767.0f);
+      else {
+        int t = ((int16_t *)data[c])[i] + (int)(v * 32767.0f);
+        ((int16_t *)data[c])[i] = (int16_t)(t > 32767 ? 32767 : t < -32768 ? -32768 : t);
+      }
     }
   }
   sig_pos += k;
@@ -216,8 +218,12 @@ int harness_main(int argc, char **argv) {
   long acf_size = ftell(f);
   fseek(f, 0, SEEK_SET);
   void *acf = malloc(acf_size);
-  fread(acf, 1, acf_size, f);
+  size_t got = fread(acf, 1, acf_size, f);
   fclose(f);
+  if (got != (size_t)acf_size) {
+    LOG("short read of the ACF (%zu of %ld bytes)\n", got, acf_size);
+    return 3;
+  }
   int ok = ((fn_reg_acf)sym("criAtomEx_RegisterAcfData"))(acf, (int)acf_size, NULL, 0);
   LOG("RegisterAcfData: %d\n", ok);
   ((fn_attach)sym("criAtomEx_AttachDspBusSetting"))("main", NULL, 0);
@@ -272,7 +278,15 @@ int harness_main(int argc, char **argv) {
   set_filter(inject_bus, NULL, NULL, NULL);
   set_filter(capture_bus, NULL, NULL, NULL);
 
+  if (!rec) {
+    LOG("bus %d recorded nothing\n", capture_bus);
+    return 5;
+  }
   FILE *o = fopen(argv[3], "wb");
+  if (!o) {
+    LOG("can't write %s\n", argv[3]);
+    return 6;
+  }
   int32_t hdr[4] = {rate, rec_channels, rec_pos, signal_frame};
   fwrite(hdr, sizeof hdr, 1, o);
   fwrite(rec, sizeof(float), (size_t)rec_pos * rec_channels, o);

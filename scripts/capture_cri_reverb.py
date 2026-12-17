@@ -17,7 +17,7 @@ Apple Silicon Mac runs arm64 natively).
   export:  check the recordings (time-invariant, linear, repeatable; the path = dry + return × the effect's
            response), then write the impulse responses the reader convolves with (src/engine/busSnapshot.ts) to
            public/assets/story/reverb/ (16-bit FLAC, peak-normalized, cut where 70 dB of the energy has decayed)
-           and src/engine/reverbImpulses.json (file, gain, input layout per reverb bus).
+           and src/engine/reverbImpulses.json (files, gain, input layout per reverb bus).
 
 Usage: uv run scripts/capture_cri_reverb.py capture [--apk PATH] [--serial emulator-5554] [--raw DIR]
        uv run scripts/capture_cri_reverb.py export [--raw DIR]
@@ -206,9 +206,8 @@ def rel_db(err: np.ndarray, ref: np.ndarray) -> float:
     return float(10 * np.log10((err**2).sum() / (ref**2).sum() + 1e-30))
 
 
-def write_flac(path: Path, x: np.ndarray, rate: int) -> float:
-    """16-bit FLAC scaled to a 0.999 peak; returns the gain that undoes the scaling."""
-    peak = float(np.abs(x).max())
+def write_flac(path: Path, x: np.ndarray, rate: int, peak: float) -> float:
+    """16-bit FLAC scaled so `peak` is 0.999; returns the gain that undoes the scaling."""
     pcm = np.round(x / peak * 0.999 * 32767).astype("<i2")
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "x.wav"
@@ -307,23 +306,26 @@ def export(args) -> None:
             parts = [hl + hr] if layout == "mono" else [hl, hr]
             energy = sum((p**2).sum(1) for p in parts)
             left = np.cumsum(energy[::-1])[::-1]
-            n = int(np.argmax(10 * np.log10(left / left[0] + 1e-30) < CUT_DB))
+            below = 10 * np.log10(left / left[0] + 1e-30) < CUT_DB
+            if not below.any():
+                raise SystemExit(f"{fx}: hasn't decayed {-CUT_DB:.0f} dB in {SECONDS} s; record longer (SECONDS)")
+            n = int(np.argmax(below))
             fade = int(FADE_S * rate)
             ramp = np.ones(n)
             ramp[n - fade :] = 0.5 + 0.5 * np.cos(np.linspace(0, np.pi, fade))
-            files, gains = [], []
+            files = []
+            peak = max(float(np.abs(p[:n]).max()) for p in parts)  # one gain for a true-stereo pair
             for i, p in enumerate(parts):
                 x = p[:n] * ramp[:, None]
                 file = f"{name}.flac" if layout == "mono" else f"{name}_{'LR'[i]}.flac"
-                g = write_flac(OUT_DIR / file, x, rate)
+                g = write_flac(OUT_DIR / file, x, rate, peak)
                 back = read_flac(OUT_DIR / file, 2) * g
                 err = rel_db(back - p[: len(back)], p)
                 print(f"  {file}: {n / rate:.2f} s, {(OUT_DIR / file).stat().st_size / 1024:.0f} KB, "
                       f"vs the recording {err:.1f} dB")
                 files.append(f"/assets/story/reverb/{file}")
-                gains.append(round(g, 9))
-            done[name] = {"files": files, "gains": gains, "input": layout, "frames": n}
-        doc["effects"][fx] = {"dsp": snaps["effects"][fx]["dsp"], **done[name]}
+            done[name] = {"files": files, "gain": round(g, 9), "input": layout}
+        doc["effects"][fx] = done[name]
     OUT_JSON.write_text(json.dumps(doc, indent=2) + "\n")
     print(f"wrote {OUT_JSON.relative_to(ROOT)} and {OUT_DIR.relative_to(ROOT)}/")
 

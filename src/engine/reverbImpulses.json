@@ -3,50 +3,33 @@
   "sampleRate": 48000,
   "effects": {
     "Effect_Common_VO_Rev1": {
-      "dsp": "CRIWARE/I3DL2Reverb",
       "files": [
         "/assets/story/reverb/i3dl2reverb.flac"
       ],
-      "gains": [
-        0.076937436
-      ],
-      "input": "mono",
-      "frames": 73039
+      "gain": 0.076937436,
+      "input": "mono"
     },
     "Effect_Common_VO_Rev2": {
-      "dsp": "CRIWARE/Reverb",
       "files": [
         "/assets/story/reverb/reverb.flac"
       ],
-      "gains": [
-        0.057732388
-      ],
-      "input": "mono",
-      "frames": 102994
+      "gain": 0.057732388,
+      "input": "mono"
     },
     "Effect_Common_SE_Rev1": {
-      "dsp": "CRIWARE/I3DL2Reverb2",
       "files": [
         "/assets/story/reverb/i3dl2reverb2_L.flac",
         "/assets/story/reverb/i3dl2reverb2_R.flac"
       ],
-      "gains": [
-        0.119353591,
-        0.119353591
-      ],
-      "input": "stereo",
-      "frames": 80289
+      "gain": 0.119353591,
+      "input": "stereo"
     },
     "Effect_Common_SE_Rev2": {
-      "dsp": "CRIWARE/Reverb",
       "files": [
         "/assets/story/reverb/reverb.flac"
       ],
-      "gains": [
-        0.057732388
-      ],
-      "input": "mono",
-      "frames": 102994
+      "gain": 0.057732388,
+      "input": "mono"
     }
   }
 }

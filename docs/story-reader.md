@@ -242,7 +242,7 @@ or `SE_Design_Ambient`, which have the same sends in every snapshot.
 voice gain or the SE bus, so the player's volumes scale it with the dry sound); SEs go through Web Audio for it
 (`createMediaElementSource`, each with its own gain, so iOS's fixed element volume doesn't matter), and `[ボイス再生]`'s
 voices take the voice reverb too (the voice cue sheet's bus). A jump to another line drops the tail still ringing
-(only the script's own `解除` lets it come back at the 1.0 return); a part's reverbs load with it.
+(only the script's own `解除` lets it come back at the 1.0 return); a part's reverbs load with it (fetched with the part, decoded once there's an AudioContext), and the stage gate holds a line whose snapshot's reverb isn't built yet, so its first words don't play dry.
 
 **The reverbs are CRI's own** (2026-12-16): their impulse responses were recorded from CRI's DSP code, the game's
 `libcri_ware_unity.so` (5.1.0 APK, arm64; CRI Atom Unity/Android 1.04.15), run on the `LLLL_alfa` emulator (arm64
@@ -281,7 +281,7 @@ Checked against the official recordings with `.inspect-tmp/story-snapshot/tools/
 video's audio with each line's dry voice clip, placed where it plays, gives the game's wet path (a no-snapshot stretch
 of the same part gives the noise floor to subtract). Wet energy 50–800 ms after the voice, mono, re the dry voice:
 - bathroom: −12.9 dB in the video (103 Episode 1 Part 3; 103 Episode 7 Part 2 −12.6); **−13.4 dB** from CRI's response,
-  −12.7 dB recorded from the reader in headless Chrome (same lines and estimator). It was −15.4 dB (recorded −14.6 to
+  −12.7 and −11.8 dB in two recordings of the reader in headless Chrome (same lines and estimator). It was −15.4 dB (recorded −14.6 to
   −15.1) with the earlier synthesized response. The decay matches the video's from 50 to 700 ms within ~1 dB.
 - smallhall: six parts give −22.0 to −27.4 dB (103 Episode 3 Parts 4 and 5, Episode 7 Parts 4 and 5, 105 Episode 3
   Parts 9 and 10); **−26.8 dB** from CRI's response, with the video's shape (rising over the first ~100 ms, then the same
