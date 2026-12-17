@@ -45,7 +45,8 @@ export const CREDITS: CreditGroup[] = [
         name: "Link! Like! Love Live! — Hasunosora Girls' High School Idol Club",
         contribution:
           "Story, characters, voice acting, music, 3D models and the streamed lives. ©プロジェクトラブライブ！蓮ノ空女学院スクールアイドルクラブ",
-        url: "https://www.lovelive-anime.jp/hasunosora/",      },
+        url: "https://www.lovelive-anime.jp/hasunosora/",
+      },
     ],
   },
   {
@@ -56,37 +57,44 @@ export const CREDITS: CreditGroup[] = [
         name: "The asset server and archive backup",
         by: "the community",
         contribution:
-          "A copy of the game's asset server (~50 GB) and its Fes×LIVE / With×MEETS archives, with the resource catalog and app builds. Every model, motion, sound and stream on this site comes out of it.",      },
+          "A copy of the game's asset server (~50 GB) and its Fes×LIVE / With×MEETS archives, with the resource catalog and app builds. Every model, motion, sound and stream on this site comes out of it.",
+      },
       {
         name: "link-like-lovelive",
         by: "gam0454",
         contribution:
           "A server release with the game's masterdata and its archive database: which lives exist, their timelines, costumes and venues.",
-        url: "https://github.com/gam0454/link-like-lovelive",      },
+        url: "https://github.com/gam0454/link-like-lovelive",
+      },
       {
         name: "Localify and linkura-cli",
         by: "ChocoLZS",
         contribution:
           "The write-up of the live-stream motion format (ALST) that showed the streams are motion data, not video, and the tools around it.",
-        url: "https://chocolzs.github.io/en/blog/acgn/linklike/motion-capture-als/struct-analyze",      },
+        url: "https://chocolzs.github.io/en/blog/acgn/linklike/motion-capture-als/struct-analyze",
+      },
       {
         name: "chocoie's archive",
         by: "chocoie",
         contribution: "Mirrors of the ALST and MRS motion recordings and the archive list, which put the older concerts back in 3D.",
-        url: "https://assets.chocoie.com/",      },
+        url: "https://assets.chocoie.com/",
+      },
       {
         name: "MRS recordings of the 2023–2025 lives",
         by: "yyflll and case",
-        contribution: "Their captures of the lives before 2025-05 are the only motion that exists for most of those concerts.",      },
+        contribution: "Their captures of the lives before 2025-05 are the only motion that exists for most of those concerts.",
+      },
       {
         name: "hasu-link (alfa)",
-        contribution: "The patched 5.1.0 client, whose code and built-in data tell us how the game plays things back.",      },
+        contribution: "The patched 5.1.0 client, whose code and built-in data tell us how the game plays things back.",
+      },
       {
         name: "リンク！ライク！ラブライブ！ エクスプローラー",
         by: "hamproductions",
         contribution:
           "The first 3D models, motions and sounds the reader used were exported from the data this explorer publishes, and its asset index still maps story ids to files.",
-        url: "https://hamproductions.github.io/llll/",      },
+        url: "https://hamproductions.github.io/llll/",
+      },
     ],
   },
   {
@@ -96,17 +104,20 @@ export const CREDITS: CreditGroup[] = [
       {
         name: "Hasu-KO",
         contribution: "English for every part of the story it covers.",
-        url: "https://hasu-ko.vercel.app/en/",      },
+        url: "https://hasu-ko.vercel.app/en/",
+      },
       {
         name: "Idol Story",
         by: "the Idol Story wiki translators",
         contribution: "English for the 103rd term.",
-        url: "https://idol.st/",      },
+        url: "https://idol.st/",
+      },
       {
         name: "Riimuda's transcripts",
         by: "Riimuda",
         contribution: "English for 103 Episode 9 to the end of the 105th term, and the bonus chapters.",
-        url: "https://pastebin.com/u/kahokozusaikou",      },
+        url: "https://pastebin.com/u/kahokozusaikou",
+      },
     ],
   },
   {
@@ -116,24 +127,29 @@ export const CREDITS: CreditGroup[] = [
       {
         name: "pjsk.cleista.cc",
         contribution: "The Project SEKAI bilingual story reader whose layout and behaviour the reader is modelled on.",
-        url: "https://pjsk.cleista.cc/",      },
+        url: "https://pjsk.cleista.cc/",
+      },
       {
         name: "IntroToHasu",
         contribution: "The watch order and the index of fan translations.",
-        url: "https://introtohasu.carrd.co/",      },
+        url: "https://introtohasu.carrd.co/",
+      },
       {
         name: "idol-live-house-simulator",
         by: "sofran_YR15",
         contribution: "The idea of being in the audience at a live, which the live viewer's player mode follows.",
-        url: "https://x.com/sofran_YR15/status/2130621981020295626",      },
+        url: "https://x.com/sofran_YR15/status/2130621981020295626",
+      },
       {
         name: "Project SEKAI",
         contribution: "Its costume screen and code, the reference for the live viewer's costume picker.",
-        url: "https://pjsekai.sega.jp/",      },
+        url: "https://pjsekai.sega.jp/",
+      },
       {
         name: "YouTube",
         contribution: "The player controls: tap to show them, double tap to skip, the play bar in one row.",
-        url: "https://www.youtube.com/",      },
+        url: "https://www.youtube.com/",
+      },
     ],
   },
   {
@@ -154,13 +170,15 @@ export const CREDITS: CreditGroup[] = [
         by: "EDRDG",
         contribution: "The Japanese dictionary behind the reader's word lookup (JSON edition by scriptin/jmdict-simplified).",
         url: "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project",
-        license: CC_BY_SA("https://www.edrdg.org/edrdg/licence.html"),      },
+        license: CC_BY_SA("https://www.edrdg.org/edrdg/licence.html"),
+      },
       {
         name: "wordfreq",
         by: "Robyn Speer",
         contribution: "Word frequencies that pick the likeliest way to split a line into words.",
         url: "https://github.com/rspeer/wordfreq",
-        license: CC_BY_SA("https://github.com/rspeer/wordfreq#license"),      },
+        license: CC_BY_SA("https://github.com/rspeer/wordfreq#license"),
+      },
     ],
   },
 ];

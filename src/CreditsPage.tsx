@@ -7,6 +7,8 @@ import { CREDITS, FAN_DISCLAIMER, type Credit } from "./credits";
  * out (the whole row is the link) and the license where there is one. docs/ui.md, "Credits page".
  */
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+/** A group's heading id ("Game data" → "credits-game-data"), for its section's aria-labelledby. */
+const groupId = (title: string) => `credits-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 export default function CreditsPage() {
   return (
@@ -26,8 +28,8 @@ export default function CreditsPage() {
 
       <main className="mx-auto max-w-3xl space-y-10 px-5 pb-12">
         {CREDITS.map((group) => (
-          <section key={group.title} aria-labelledby={`credits-${group.title}`}>
-            <h2 id={`credits-${group.title}`} className="text-lg font-semibold">
+          <section key={group.title} aria-labelledby={groupId(group.title)}>
+            <h2 id={groupId(group.title)} className="text-lg font-semibold">
               {group.title}
             </h2>
             <p className="mt-0.5 text-sm text-muted">{group.blurb}</p>
@@ -53,12 +55,13 @@ function CreditRow({ credit: c }: { credit: Credit }) {
     <div className="group relative grid gap-x-6 gap-y-1 py-3 sm:grid-cols-[13rem_minmax(0,1fr)]">
       <div className="min-w-0">
         {c.url ? (
-          // the name's link covers the row (after:, which also carries its focus ring); the license's sits above it
+          // the name's link covers the row, a little wider so its focus ring clears the text (after:, which carries the
+          // ring); hovering it anywhere underlines the name. The license's link sits above it
           <a
             href={c.url}
             target="_blank"
             rel="noreferrer"
-            className="font-medium leading-snug underline-offset-4 after:absolute after:inset-0 group-hover:underline focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-action"
+            className="font-medium leading-snug underline-offset-4 after:absolute after:inset-y-0 after:-inset-x-2 after:rounded-md hover:underline focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-action"
           >
             {c.name}
             {/* a non-breaking space ties the icon to the name's last word, so it never wraps onto a line alone */}
@@ -83,6 +86,7 @@ function CreditRow({ credit: c }: { credit: Credit }) {
               className={`relative z-10 whitespace-nowrap rounded text-fg underline decoration-line underline-offset-4 hover:decoration-fg ${FOCUS}`}
             >
               {c.license.label}
+              <span className="sr-only"> (opens in a new tab)</span>
             </a>
           </>
         )}
