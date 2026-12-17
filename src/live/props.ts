@@ -36,12 +36,11 @@ export { BUILTIN_UNLIT_TEXTURE } from "../engine/gamePropMaterial";
 export const propAssetId = (prop: number) => `3d_prop_${String(prop).padStart(3, "0")}`;
 
 /**
- * The props each room can hold: masterdata livelocations column 3 (`LiveLocationsMasterExtension.PropsIdsArray`),
+ * The props each venue can hold: masterdata livelocations column 3 (`LiveLocationsMasterExtension.PropsIdsArray`),
  * by venue (3d_stage_NN). `CreatePropFromMasterId` (5.1.0 RVA 0x502382C) returns without a prop when the current
- * venue's list doesn't contain the id (`Enumerable.Contains<int>`). The concert stages list only 1 (バミリ, the
- * floor marks), which no recording spawns, and are left out. The 2023 club-room streams (wm-20231102 to
- * wm-20240330, venue matched by eye) spawn ids from an older numbering: 112–129, in no dump's liveprops or bundles,
- * and 21/27, which the room doesn't list (and the archive video doesn't show).
+ * venue's list doesn't contain the id (`Enumerable.Contains<int>`). The 2023 club-room streams (wm-20231102 to
+ * wm-20240330) have no venue in their details (stage 03 is matched by eye) and spawn ids from an older numbering:
+ * 112–129, in no dump's liveprops or bundles, and 21/27, which stage 03 doesn't list (docs/live-viewer.md, Room props).
  */
 const VENUE_PROPS: Record<string, readonly number[]> = {
   "3d_stage_03": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 52, 62, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
@@ -62,6 +61,9 @@ const VENUE_PROPS: Record<string, readonly number[]> = {
   "3d_stage_34": [21, 22, 29, 94, 95, 96, 97], // セラス自室
   "3d_stage_40": [21, 37, 38, 39, 40, 41, 42, 82, 83, 84, 85, 86, 100], // さやか自室(小物影無し)
   "3d_stage_41": [21, 22, 29, 35, 36], // 花帆自室(家具無し)
+  // the concert stages list only 1, バミリ (the floor marks)
+  ...Object.fromEntries([1, 2, 4, 13, 14, 16, 18, 19, 21, 22, 23, 25, 26, 30, 33, 35, 36, 37, 38, 39]
+    .map((n) => [`3d_stage_${String(n).padStart(2, "0")}`, [1]])),
 };
 
 /** Whether the game creates this prop in this venue (CreatePropFromMasterId's venue check). */

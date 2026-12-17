@@ -306,11 +306,11 @@ Other sessions have these. Check before starting something that overlaps.
   credits page (`StorySelector.tsx`, `App.tsx`, `CreditsPage.tsx`: an outline for the selected series instead of glow
   and 70% dimming, grouped credit lists instead of tinted tiles, no blur where nothing moves behind); then the players'
   overlays, tokens only (colours, radii, focus), their YouTube-style behaviour unchanged.
-- **The 2023 club-room props, by eye?** (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
+- **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
-  Halloween decorations the archive video shows (docs/live-viewer.md, Room props). Drawing them would mean mapping
-  old ids onto today's prefabs by eye (120 → 003 whiteboard, 16/21 → 007 lectern, 112/113 → 077, 114/115 → 078/079),
+  Halloween decorations the archive video shows, and id 16 still draws a pipe chair the video doesn't (docs/live-viewer.md,
+  Room props). Drawing them would mean mapping old ids onto today's prefabs by eye (120 → 003 whiteboard, 16/21 → 007 lectern, 112/113 → 077, 114/115 → 078/079),
   at the prefabs' final poses: an exception to "built only from the game's data" **(ask)**.
 - **Gacha simulator** (#156) (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
   The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215

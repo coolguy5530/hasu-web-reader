@@ -429,8 +429,9 @@ streams too (below).
     catalogs (`3d_prop_` up to 106) don't have, and 21/27, which stage 03 doesn't list. The ids come from an older
     numbering: against the archive video, 120 is the whiteboard (in all six), 118 the framed photo on the wall,
     112/113 Tsuzuri's birthday decorations (wm-20231116), 114/115 the Halloween garland and balloons (wm-20231102),
-    and 16/21 together look like the grey desk under the laptop (10, the one id that still matches). The viewer
-    leaves them out and draws 10 and 16 (a pipe chair now, not in the broadcast). Mapping the old ids onto today's
+    and 16/21 together look like the grey desk under the laptop (10, the one id that still matches). With their
+    venue matched by eye, stage 03's list stands in for the venue's (the game had no venue record to check), so the
+    viewer leaves those out and draws 10 and 16 (a pipe chair now, not in the broadcast). Mapping the old ids onto today's
     prefabs (003 whiteboard, 007 lectern, 077 Tsuzuri's birthday, 078/079 Halloween) would be by eye and needs the
     user's go-ahead (docs/followups.md).
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
