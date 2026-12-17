@@ -66,6 +66,21 @@ export interface PreviewSource {
   recordedCostume?(cid: number): string | null;
 }
 
+/**
+ * Move a renderer's canvas into `target`, filling it (the preview sizes its drawing to the canvas's box), until the
+ * returned function puts it back where and as it was. PreviewSource.lendRenderer's part every source shares.
+ */
+export function borrowCanvas(canvas: HTMLCanvasElement, target: HTMLElement, home: HTMLElement): () => void {
+  const at = { parent: canvas.parentElement ?? home, next: canvas.nextSibling };
+  const style = { width: canvas.style.width, height: canvas.style.height };
+  canvas.style.width = canvas.style.height = "100%";
+  target.appendChild(canvas);
+  return () => {
+    Object.assign(canvas.style, style);
+    at.parent.insertBefore(canvas, at.next);
+  };
+}
+
 const motionLoader = new GLTFLoader();
 const motions = new Map<number, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
 function loadMotion(id: number) {

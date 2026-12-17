@@ -35,7 +35,7 @@ import { StoryStill, storyEase } from "../engine/storyStill";
 import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { characterOf, outfitOf } from "../live/wardrobe";
-import type { PreviewSource } from "../live/costumePreview";
+import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
 import type { PreviewModel } from "../live/LiveStage";
 import { isTouch } from "../live/touch";
 import { setStoryPreviewSource } from "../storyPreview";
@@ -421,14 +421,17 @@ async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   }
 }
 
-/** Free a loaded glTF's GPU resources (a copy no one else draws): its meshes' geometry and materials, its textures. */
+/** Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures. */
 async function disposeGltf(gltf: any) {
+  const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.geometry.dispose();
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m?.dispose();
+    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((mesh as THREE.SkinnedMesh).skeleton);
   });
+  for (const sk of skeletons) sk.dispose(); // its bone texture
   const count = gltf.parser.json.textures?.length ?? 0;
   const textures = await Promise.all(
     Array.from({ length: count }, (_, i) => gltf.parser.getDependency("texture", i).catch(() => null))
@@ -436,8 +439,6 @@ async function disposeGltf(gltf: any) {
   for (const t of textures) (t as THREE.Texture | null)?.dispose();
 }
 
-/** The toon light globals the story's lighting sets (the preview borrows the renderer under the default light). */
-const LIGHT_GLOBALS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"] as const;
 /** The preview's face: a smile (微笑み, which every member's EmotionData has), blinking as the game's EmotionHandler does. */
 const PREVIEW_EMOTION = "NORMAL_HOHOEMI";
 const sharedTexLoader = new THREE.TextureLoader();
@@ -1340,6 +1341,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const renderFrame = (dt: number, force = false): boolean => {
       if (lineHoldRef.current) dt = 0;
       stageNowSecRef.current += dt;
+      // the preview has the renderer: nothing here is seen (the characters carry on from where they were when it's back)
+      if (lentRef.current) return false;
       const frozen = novelFrozenRef.current && cameraModeRef.current === "adv";
       const now = stageNowSecRef.current;
       setToonTime(now);
@@ -1436,7 +1439,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
 
       if (force && skipRenderRef.current) novelCapturePendingRef.current = true;
-      const draw = !lentRef.current && !skipRenderRef.current && (force || !frozen || novelCapturePendingRef.current);
+      const draw = !skipRenderRef.current && (force || !frozen || novelCapturePendingRef.current);
       if (draw) {
         novelCapturePendingRef.current = false;
         novelStaleRef.current = false;
@@ -1539,7 +1542,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     animate();
 
     const handleResize = () => {
-      if (!container || !cameraRef.current) return;
+      if (!container || !cameraRef.current || lentRef.current) return; // (the preview has the canvas: sized on release)
       const w = container.clientWidth;
       const h = Math.max(1, container.clientHeight);
       cameraRef.current.aspect = w / h;
@@ -1561,12 +1564,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         const ratio = renderer.getPixelRatio();
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // full resolution for one small figure
         setToonLighting(STORY_LIGHTING);
-        const canvas = renderer.domElement;
-        const home = { parent: canvas.parentElement ?? container, next: canvas.nextSibling };
-        // the preview sizes its drawing to the canvas's box (setSize without the style): the box fills its pane
-        const style = { width: canvas.style.width, height: canvas.style.height };
-        canvas.style.width = canvas.style.height = "100%";
-        target.appendChild(canvas);
+        const putBack = borrowCanvas(renderer.domElement, target, container);
         let lent = true;
         return {
           renderer,
@@ -1578,8 +1576,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             controls.enabled = cameraModeRef.current === "orbit";
             setToonLighting(storyLightRef.current);
             renderer.setPixelRatio(ratio);
-            Object.assign(canvas.style, style);
-            home.parent.insertBefore(canvas, home.next);
+            putBack();
             renderer.setScissorTest(false);
             renderer.autoClear = true;
             handleResize();
@@ -1965,6 +1962,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const src = exported.get(mesh); // none for the outline twins: drawn solid
       cutouts.push({ mesh, src: src ? (Array.isArray(src) ? src : [src]) : [], array: Array.isArray(src) });
     });
+    // programs compiled and textures uploaded now, not in the first preview frame that draws her (a freeze on phones)
+    await prepareGpu(model);
     const emotion = new StoryEmotion(model, emotionData ?? NO_EMOTION_DATA);
     emotion.play(PREVIEW_EMOTION, false);
     return {

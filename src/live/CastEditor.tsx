@@ -375,11 +375,22 @@ export function CostumePickerDialog({
           </button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          {stage && previewKey && !draft.pjsk ? (
-            <CostumePreviewPane stage={stage} worn={previewKey} tint={MEMBER_COLORS[characterOf(draft.head ?? outfit!)]} />
-          ) : (
-            (!stage || draft.pjsk) && <StillPreview catalog={catalog} outfit={outfit} head={draft.head} pjsk={draft.pjsk ? pjsk?.models.find((m) => m.id === draft.pjsk) ?? null : null} />
-          )}
+          {(() => {
+            const still = (overlay: boolean) => (
+              <StillPreview
+                catalog={catalog} outfit={outfit} head={draft.head} overlay={overlay}
+                pjsk={draft.pjsk ? pjsk?.models.find((m) => m.id === draft.pjsk) ?? null : null}
+              />
+            );
+            // a stand-in's card covers the 3D pane rather than replacing it: it keeps the renderer and its models
+            return stage && previewKey ? (
+              <CostumePreviewPane stage={stage} worn={previewKey} tint={MEMBER_COLORS[characterOf(draft.head ?? outfit!)]}>
+                {draft.pjsk && still(true)}
+              </CostumePreviewPane>
+            ) : (
+              still(false)
+            );
+          })()}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex gap-1.5 overflow-x-auto border-b border-white/10 px-3 py-2 text-xs sm:flex-wrap sm:px-4">
               {CHARACTERS.map((cid) => (
@@ -598,21 +609,23 @@ export function CostumePickerDialog({
 }
 
 /**
- * The picker's preview where there's no stage to build a 3D one with (the story reader): the outfit's picture
- * (live/costume-thumb/, the grid's), with the head's beside it when another's is grafted on, or a stand-in's card.
+ * The picker's preview without a 3D one: a Project SEKAI stand-in's card (over the 3D pane, `overlay`), or, with no
+ * stage to build models with, the outfit's picture (live/costume-thumb/, the grid's) with the head's beside it when
+ * another's is grafted on.
  */
-function StillPreview({ catalog, outfit, head, pjsk }: {
+function StillPreview({ catalog, outfit, head, pjsk, overlay }: {
   catalog: CostumeCatalog | null;
   outfit: string | null;
   head: string | undefined;
   pjsk: PjskModelEntry | null;
+  overlay: boolean;
 }) {
   const has = (id: string | null | undefined) => !!id && !!catalog?.costumes.find((c) => c.id === id)?.thumb;
   const tint = pjsk ? "#7dd3fc" : MEMBER_COLORS[characterOf(head ?? outfit ?? "")] ?? "#64748b";
   return (
     <div
-      className="relative flex h-52 shrink-0 items-center justify-center overflow-hidden border-b border-white/10 sm:h-64 md:h-auto md:w-[36%] md:border-b-0 md:border-r"
-      style={{ background: `radial-gradient(ellipse at 50% 60%, ${tint}40, transparent 70%)` }}
+      className={`flex items-center justify-center overflow-hidden ${overlay ? "absolute inset-0 z-10 bg-slate-950" : "relative h-52 shrink-0 border-b border-white/10 sm:h-64 md:h-auto md:w-[36%] md:border-b-0 md:border-r"}`}
+      style={{ backgroundImage: `radial-gradient(ellipse at 50% 60%, ${tint}40, transparent 70%)` }}
     >
       {pjsk ? (
         <div className="text-center">
@@ -639,7 +652,13 @@ function StillPreview({ catalog, outfit, head, pjsk }: {
  * The picker's preview (costumePreview.ts): the picked costume standing in her character's poses, on a soft
  * glow of the shown character's colour. Drag to turn her.
  */
-function CostumePreviewPane({ stage, worn, tint }: { stage: PreviewSource; worn: string; tint: string | undefined }) {
+function CostumePreviewPane({ stage, worn, tint, children }: {
+  stage: PreviewSource;
+  worn: string;
+  tint: string | undefined;
+  /** Drawn over the pane (a stand-in's card). */
+  children?: React.ReactNode;
+}) {
   const boxRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<CostumePreview | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
@@ -667,6 +686,7 @@ function CostumePreviewPane({ stage, worn, tint }: { stage: PreviewSource; worn:
         </div>
       )}
       <div className="pointer-events-none absolute bottom-2 right-3 text-[10px] text-slate-500">{isTouch() ? "Swipe" : "Drag"} to turn</div>
+      {children}
     </div>
   );
 }

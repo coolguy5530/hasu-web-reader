@@ -56,6 +56,7 @@ import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
 import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { borrowCanvas } from "./costumePreview";
 import { isTouch } from "./touch";
 import { AvatarGobos } from "./avatarGobos";
 
@@ -1870,9 +1871,7 @@ export class LiveStage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
     useLiveLighting();
-    const canvas = this.renderer.domElement;
-    const home = { parent: canvas.parentElement ?? this.container, next: canvas.nextSibling };
-    container.appendChild(canvas);
+    const putBack = borrowCanvas(this.renderer.domElement, container, this.container);
     return {
       renderer: this.renderer,
       release: () => {
@@ -1882,7 +1881,7 @@ export class LiveStage {
         this.controls.enabled = controls; // off while fan cam or on air drives the camera
         LIGHT_GLOBALS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(light[i]));
         this.renderer.setPixelRatio(this.pixelRatio());
-        home.parent.insertBefore(canvas, home.next);
+        putBack();
         this.renderer.setScissorTest(false);
         this.renderer.autoClear = true;
         this.resize();

@@ -14,12 +14,11 @@ export function setStoryPreviewSource(s: PreviewSource | null) {
   for (const l of listeners) l();
 }
 
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function useStoryPreviewSource(): PreviewSource | null {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => source
-  );
+  return useSyncExternalStore(subscribe, () => source);
 }
