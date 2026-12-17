@@ -128,7 +128,7 @@ While the user drags the timeline or holds the arrow keys, temporarily drop to a
 ~200 ms after the last seek and render one full-quality frame. Same idea as video editors' proxy
 playback. Scrubbing feels instant; what you stop on looks like the game.
 
-**Done for the cloth (2026-12-16, #140); the rest measured and left out.** Measured on a drag over BGP 47:32 ± 4 s
+**Done for the cloth (2026-12-16, #167); the rest measured and left out.** Measured on a drag over BGP 47:32 ± 4 s
 (`live_perf.mjs` `scrub`), the cheap look listed above saves nothing a frame shows: bloom off, pools off, half
 resolution, effects and crowd off together took a desktop scrub frame from 16.8 to 15.4 ms (each alone within the
 noise), and Light, what phones run, has bloom and the moving lights off already. What a drag does cost is the
@@ -343,7 +343,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | # | Item | Impact | Effort | Fidelity risk |
 | --- | --- | --- | --- | --- |
 | 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
-| 2 | ~~B. Scrub LOD~~ **done for the cloth (#140)**: phone-class scrub p95 70.7 → 46.2 ms; bloom, pools and resolution measured, no gain | high for scrubbing | low–medium | none at rest (a click's frame) |
+| 2 | ~~B. Scrub LOD~~ **done for the cloth (#167)**: phone-class scrub p95 70.7 → 46.2 ms; bloom, pools and resolution measured, no gain | high for scrubbing | low–medium | none at rest (a click's frame) |
 | 3 | ~~Quality presets + Auto (section 1)~~ **done (#30, Auto #43)** | high on weak machines | medium | opt-in |
 | 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; track-driven ones not yet | medium (camera moves) | low | none |
 | 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |
