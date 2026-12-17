@@ -639,6 +639,12 @@ export function bindObjectSpace(mesh: THREE.Mesh, rootBone: THREE.Object3D | nul
     const u = (material as THREE.ShaderMaterial).uniforms;
     if (!u?.uObjectToWorld) return; // drawn with another material (a scene's overrideMaterial)
     space.matrixWorld.decompose(_pos, _quat, _scale);
+    if (!Number.isFinite(_quat.x + _quat.y + _quat.z + _quat.w)) {
+      // a bone scaled to 0 (the tears' Animator hides joints so) has no rotation in its matrix; Unity keeps the
+      // Transform's own (the parents' rotations times the local ones)
+      _quat.identity();
+      for (let o: THREE.Object3D | null = space; o; o = o.parent) _quat.premultiply(o.quaternion);
+    }
     (u.uObjectToWorld.value as THREE.Matrix4).compose(_pos, _quat, _one);
     (u.uWorldToObject.value as THREE.Matrix4).copy(u.uObjectToWorld.value).invert();
   };

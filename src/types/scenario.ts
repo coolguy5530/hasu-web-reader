@@ -142,9 +142,25 @@ export interface CharacterState {
   blushFadeSec?: number;
   /** transition seconds of the [キャラ表情変更] that set `emotion` (null = the data's TransitionTime) */
   emotionTransitionSec?: number | null;
-  tears: boolean;
+  /**
+   * The costume's tears ([涙生成], which acts when the part loads: on the costumes shown above it in the script) and
+   * the character's TearsHandler levels ([涙再生] / [全涙停止] / [流涙停止]); false without tears.
+   */
+  tears: TearsState | false;
   /** Hand props parented to the character's bones, by the command's key */
   items?: Record<string, CharacterItemState>;
+}
+
+export interface TearsState {
+  /** 3d_tears_<charId>: `3d/tears/<id>/<id>.glb` and `.json` */
+  id: string;
+  /** nowLvStore: 0 none, 1 the first hold, 2 the second */
+  store: number;
+  /** nowLvFlow: 0, or 3-5 (the random flows) */
+  flow: number;
+  flowInterval: [number, number];
+  /** the character's latest expressions (up to 8, latest last): where a jump puts the tears' Expression_* floats */
+  emotions: string[];
 }
 
 /** A prop held by a character ([キャラ小物直接表示] / [キャラ小物表示]): parented to a bone with

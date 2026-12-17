@@ -56,7 +56,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 
 | Prefix | Objects | Size | Served? |
 | --- | ---: | ---: | --- |
-| `3d/` (costume, ppadv, motions, emotions, animations, metadata) | 4,143 | 5.1 GB | yes |
+| `3d/` (costume, ppadv, motions, emotions, tears, animations, metadata) | 4,143 | 5.1 GB | yes |
 | `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes |
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.2 GB | yes |
@@ -86,6 +86,9 @@ has to be added there and redeployed.
   ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
                                   folders still hold unreferenced hamproductions GLBs/textures)
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
+  tears/3d_tears_<charId>/        11 tears prefabs ([涙生成], scripts/export_tears.py): <id>.glb (meshes, rig,
+                                  toon materials), <id>.json (Animator controller, clips, particle systems),
+                                  particle textures (.png)
   emotions/emotion_<name>.json    per-character EmotionData (scripts/export_emotions.py)
   metadata/motions.json           motion id -> Japanese description
   animations/<char>_expressions.json   old hand-made expression presets, no longer used
@@ -346,7 +349,7 @@ scripts/update_store_manifest.sh
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
   "Asset versions" below).
 
-`update_store_manifest.sh` lists `story/voice`, `story/stills`, `story/movies`, `assets/charaicon`, `3d/motions`, `3d/ppadv` and
+`update_store_manifest.sh` lists `story/voice`, `story/stills`, `story/movies`, `assets/charaicon`, `3d/motions`, `3d/ppadv`, `3d/tears` and
 `bgm` into `data_cache/asset_store_manifest.txt`, then also refreshes `src/assetVersions.ts`.
 `npm run build-scenarios` checks references against the manifest, not against your local cache, so
 **re-run it after every upload** or the build will report assets as missing.

@@ -322,7 +322,8 @@ Commands `scripts/build_scenarios.py` handles:
 - **Characters**: `キャラ表示` (name, costume, expression controller, pos, rot), `キャラ非表示`,
   `キャラ描画有効/無効`, `キャラ移動`, `キャラ向き変更`, `キャラ視線変更`, `キャラ表情変更`,
   `キャラモーション再生 / 即時再生` (motion id), `顔紅潮操作`, hand props
-  `キャラ小物直接表示 / 表示 / 非表示` (see "Props and hand props" below)
+  `キャラ小物直接表示 / 表示 / 非表示` (see "Props and hand props" below), tears `涙生成 / 涙再生 / 全涙停止 /
+  流涙停止` (see "Tears" below; unhandled until 2026-12-16)
 - **Stage**: `3Dオブジェクト表示/非表示` (props), `背景表示/移動/回転`, `カメラ移動/回転`,
   `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了` (see "Post-processing" below), `セピア開始/終了`, `モノクロ開始/終了` (see "Sepia and monochrome" below),
   fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (a wipe from the left in the game,
@@ -537,6 +538,73 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   `_SecondaryColor.a` on the face material (secondary texture `face_cheek_cry`) over 0.1–10 s.
   The shipped iOS UberToon programs never sample `_SecondaryTex`, so nothing is drawn (Android's
   shader is unchecked).
+
+## Tears (`涙生成 / 涙再生 / 全涙停止 / 流涙停止`, `src/engine/storyTears.ts`)
+
+47 parts make a character cry (2026-12-16); the reader dropped all four commands until then. From the 5.1.0 code
+(`Tecotec.Tears*Command`, `TearsHandler`, `SchoolTears.TearsController / TearsAnimator / TearsSettings`):
+
+- **The prefab.** `[涙生成 <char> 3d_tears_<charId>]` names a per-character prefab (11 in the scripts: 1021-1023,
+  1031-1033, 1041-1043, 1052, 9007; the `_svc` variants aren't used by the story). The command works when the part
+  *loads*: `TearsShowCommand.LoadedResource` (RVA 0x414375C) calls `ModelHandler.InitTear` (0x497C1A4) on every model
+  the character has by then in script order, and its `DoExecute` does nothing. So the tears hang on the costumes shown
+  above the command in the file, from the part's first line (104 Episode 6 Part 7: Hime's costume first shown below it
+  has none; the one above it has them when she cries in it again). A second `涙生成` changes nothing (InitTear returns
+  when the model has a TearsHandler). `OnTearLoaded` (0x497C2E4) instantiates it under the costume. Its own Spine_03 /
+  Neck / Head follow the body through a `FaceBonesCopier` like the face rig's (UpperChest's world pose, Neck and Head
+  local rotations); the Animator's clips set the Neck and Head offsets that fit the character's face.
+- **What's in it.** 26 SkinnedMeshRenderers, all inactive in the prefab, in the toon shaders the costumes use: pooled
+  tears on the lower lids (`eff_tearBottom/Stop/Hi_*`), streaks down the cheeks (`eff_*_Cheek`: a strip that scrolls a
+  4-column streak texture through `_MainTex_ST`, faded by `_Transparency`), drops that run down (`eff_*_TDM*`, blend
+  shapes) and gather at the chin (`eff_*_Chin`); 26 World-space ParticleSystems (a drop falling from the chin, small
+  splashes) that start when a clip switches their object on.
+- **The Animator** (`tears_controller_<chr>`): a Hold layer (Wait / 1stHold / 2ndHold, 0.5 s fades; the holds are
+  normalized direct blend trees over `Expression_*` floats, the TUUJO entry a 1D blend over `Blink`) and 15 Flow layers
+  (Wait / Idle / Flow, the long streaks StartFlow / Loop / EndFlow) started by `Flow_*` triggers, `FlowSpeed` their
+  speed. Kozue's controller stores weight 0 for the base layer; Unity weighs it 1.
+- **`[涙再生 <char> <store> <flow>]`** (`TearsPlayCommand.DoExecute`, 0x4142D34): rValue 0 and 1 through
+  `TearsHandler.ConvertCryLevel` (0x3F0D268: truncated, 0 outside 0-5), vec3 0 the flow interval ((1, 3) s when absent;
+  no script gives one), then `ModelHandler.TearsSetCryLv` on every model of the character. `TearsHandler.SetCryLv`
+  (0x3F0D13C) drops a flow level of 1 or 2 and stops everything at store level 0; otherwise
+  `TearsController.SetCryLevel` (0x451DE90, jump table at 0x1B02A3A) with the store level, then the flow level:
+  0 IsCry off; 1 IsCry (the first hold); 2 IsCry + 2ndCry (the second, a fuller one); 3 random flows from
+  `TearsSettings`' level-3 list, CanLoop off; 4 / 5 their own lists with CanLoop on (long streaks keep looping). Each
+  level resets the random flow and the Flow triggers. The random flow (`StartRandomFlow`, 0x451D384) counts each
+  trigger down from a time drawn in [min, max] and fires it when it runs out; the countdowns start when the prefab loads
+  (`SetupFlowDictionary`, constructor interval (1, 3) at 0x1ABBBB8) and keep their place across levels. Commands with
+  no numbers (`[涙再生 セラス]`) stop the tears.
+- **`[全涙停止 <char>]`** (`TearsStopCommand` → `StopCry`, 0x3F0D1D4): levels 0, FlowSpeed 1. **`[流涙停止 <char>]`**
+  (`TearsStopFlowOnlyCommand` → `StopCryFlowOnly`, 0x3F0D20C): `SetCryLv(store, 0, 1, 3)`. None of the commands waits
+  or plays in the middle; a skip applies the same levels (`DoSkip`).
+- **Expressions.** `EmotionHandler.TransitionEmotions` (0x49798CC) calls `TearsHandler.SetExpression` every frame of
+  an expression change with the ratio; `TearsAnimator.SetExpression` (0x451CE68) sets `Expression_<name>` to it and
+  every other `Expression_*` above 0 to 1 - ratio, for the names the controller lists. Kaho's `Expression_NORMAL_TUUJO `
+  has a trailing space, so it never matches: she shows the TUUJO hold (its default weight is 1) until another listed
+  expression comes. `TransitionBlink` (0x497A240) passes the closing eyelid's weight / 100 to `Blink`.
+- **In the reader.** `scripts/export_tears.py --all` writes `3d/tears/<id>/<id>.glb` (export_costume.py's exporter),
+  `<id>.json` (the controller, the clips sampled at 60 Hz, the prefab's default values, the particle systems) and the
+  particle textures. `src/engine/tearsAnimator.ts` runs the controller; `storyTears.ts` ports TearsController /
+  TearsHandler / the random flow and draws the particles with the choreo viewer's Shuriken port. The build
+  (`tears_prefabs`) puts a `tears` object on a character whose costume has them: the prefab id, the TearsHandler levels
+  and her latest 8 expressions; `char_tears` events carry mid-line commands. A jump to other levels restarts the
+  Animator at the line's levels and runs it 2 s; it doesn't run while the character is hidden. The controller's
+  joint curves are applied by `tearsAnimator.ts`, not `THREE.AnimationMixer` (CLAUDE.md's rule for bone animation):
+  the mixer sums weighted actions per property, while Mecanim's override layers replace only what each state's own
+  clips animate and leave the rest to the layers under them, and the same evaluator sets the active flags and material
+  values the clips also carry (see below).
+- **Checked against Unity.** `TearsAnimatorProbe` (in `.inspect-tmp/unity-bundles/BundleProbe-tears`) runs the game's
+  prefab in Unity 2022.3.62f2 through a fixed script of the controller's calls; `scripts/check_story_tears.ts` replays it
+  on the export: over 1,201 frames, Kaho 0 wrong active flags of 52,844, Kozue 3 of 50,442 (one stepped key a frame
+  apart), positions within 0.01 mm, rotations 0.46° at most, blend shapes and material values exact. What it showed
+  about Unity: a state with no motion writes nothing (the layers under it show through); a state with a motion
+  overrides only what its own clips animate; an active flag blends like a number and is on above 0; a clip of no length
+  lasts 1 s; an exit-time transition leaves the frame after the source passes it, carrying the overshoot only when it
+  passed in that frame; the base layer weighs 1.
+- **Project SEKAI stand-ins** don't get tears: the prefab is fitted to each Hasu face (the clips place its joints on her
+  lids and cheeks), so on another face it would float.
+- Not ported: the particles' Inherit Velocity module (the chin splashes don't take the face's motion); a particle
+  system's pose is taken when it starts (its bursts come at once or 0.1 s later). Which model the game keeps per costume
+  between appearances isn't modelled: the levels are per character.
 
 ## Still pictures (`一枚絵口パク開始/移動/ズーム/終了`, `OnePictureLipSync*Command`)
 
