@@ -215,6 +215,40 @@ Other sessions have these. Check before starting something that overlaps.
   filter and paraffin on the characters (`storyPost.ts`), the background's position at `背景移動 1.4,-0.6,27`, and the
   framing (the game's Ceras looks a little larger). Lines 147–148 (`屋内夜`, 植物園) are close.
   ![lines 134 and 140, recording left](https://storage.googleapis.com/hasu-archive-docs/docs/media/abyss-school-gate-colour-vs-youtube.jpg)
+- **The night tint's character mask redoes the skinning** (measured 2026-12-17; fix tested, not committed). The paraffin
+  pass on evening/night presets (`storyPost.ts`) draws the cast a second time for its mask, and three.js re-updates every
+  skeleton and bone texture on each render call, so the mask costs about 0.35–0.45 ms of GPU per frame on the Mac (M5 Max),
+  more than the whole scene (0.18–0.25 ms). Drawing the mask after the scene pass with `renderer.info.render.frame`
+  stepped back by one reuses the scene's skinning: identical pixels in 105 Episode 5 Part 4 line 34, and 0.95 → 0.32 ms
+  at 786×442. It leans on three's once-per-frame update, so it needs a comment and a check on three upgrades. The patch is
+  `.inspect-tmp/story-post-perf/debug2.patch` (drop its debug toggles) for worktree `.claude/worktrees/story-post-perf`
+  (branch `story-post-perf`); numbers and scripts in `.inspect-tmp/story-post-perf/` (`gpu-bench2.txt`, `deskeval.mjs`,
+  `b3.js`, `b5.js`). The rest of #105 (soft focus, bloom/grading, MSAA 2×, the sets' lightmap shader) measured within noise.
+  Also add the numbers to `docs/story-reader.md` "Post-processing" and `docs/choreo-viewer-performance.md`.
+- **The day scene is CPU-bound** (measured 2026-12-17): 105 Episode 5 Part 2 line 1 takes about 15 ms of CPU a frame even
+  on the Mac, and runs at about 27 fps on the Android emulator and 31–33 fps on the iPhone simulator, before #105 as after
+  (the night and room scenes hold 60 fps). Profile what that line does per frame (cast count, cloth, look-at, props).
+- **Novel mode, what's left** ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
+  (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
+  the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
+  hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
+  times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
+  timed by its characters.
+- **Fades on a portrait phone cover the subtitle band (ask)** (#112, 2026-12-17): the fade layer covers the whole stage,
+  so outside full screen a portrait phone's 4:3 stage turns black or white under the 16:9 picture too, where the
+  subtitles are. In full screen it covering the letterbox bars is intended; whether the band should stay the stage's
+  colour is the user's call.
+- **Checked only in emulators so far**: the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
+  the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
+- **105 Episode 5 Part 2's sea shots** (lines 67 and 101): the reader's shot is tighter and higher and shows a cloudier
+  part of the sky dome than the game's ("Post-processing" in `docs/story-reader.md`); camera framing, not colour, left
+  by #105.
+- **103 Episode 10 Part 6 line 21 vs its recording** (2026-12-16 audit): the 2023 recording shows Rurino full length in
+  front of the hall set; the script's camera is a bust-up (−5.83) and no camera on that line gives the recorded framing,
+  so the recording most likely used an older script. Nothing to change unless an older script turns up.
+- **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (2026-12-15, before #83 and #104): line 35
+  shows a dark area where the game has the club room's grey wall, and line 71's character state lacks Kaho. Re-capture
+  them on `main` before digging in.
 - **Motions and pans start before the line's gate opens** (2026-12-16): `StageCanvas` applies a line's snapshot (its
   motions, camera pan, other tweens on the stage clock) first and starts the line's voice when its loads have settled
   (`onGateReady` → `startLine`). Reading in order that's about 150 ms (103-ep15-part3 line 28); on a cold load or a slow
@@ -315,6 +349,14 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
+- **CI's live smoke check is flaky** (2026-12-16/17): `scripts/smoke.mjs`'s `live fes-20260330 at 21:11` failed twice
+  (#102, #112) on a costume `.glb` left `pending` (signed URL, `3d_costume_3033105103_astc` and `3d_costume_3001105201_astc`)
+  and passed on a re-run; nothing in either PR touched the live viewer. Find out why a request never completes on the
+  runner (a slow signer redirect, the 120 s settle, a large ASTC file) before it hides a real failure.
+- **`story_capture.mjs` varies run to run** (2026-12-16): a line's motion starts at a slightly different moment each
+  capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
+  run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it
+  a bug; holding the stage clock until the gate opens (above) may also fix it.
 - **Old-history branches** in the main checkout (never push one: the local pre-push hook refuses them;
   port by cherry-picking onto `origin/main`): `live-player` (otaku mode; drop the `devControl` dev hook
   before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)

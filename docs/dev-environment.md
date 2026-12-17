@@ -103,7 +103,9 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   found by `第<n>話` in its year's playlist titles; when there are several, the longest that holds the part (at least
   half the part's 40 s chunks agree on one offset). 38 of the reader's 103–105 episodes have one; 103-ep9 and
   105-ep8 to 105-ep11 don't, and 105-ep7 has only its interlude (幕間) upload: the full episodes went up as watch
-  parties with no archive (2026-12-15). Each video is downloaded once with yt-dlp into the main checkout's
+  parties with no archive (2026-12-15). In the 2026-12-16 audit (313 parts) the audio placed 299; besides 105-ep7's
+  parts (its interlude upload agrees on 4–8% of chunks), 103-ep8-part5, 103-ep10-part7, 103-ep11-part91, 105-ep1-part10
+  and 105-ep12-part9 aren't in their episode's video. Each video is downloaded once with yt-dlp into the main checkout's
   `public/assets/archive/youtube/<videoId>/` (`audio.m4a` 65–170 MB, then `video.mp4` at 720p, 0.2–1.3 GB; about
   2 MB/s from the session) and reused; the playlist listings are cached in `playlists/`. Never upload them anywhere.
 - The audio places the part and each line: the part's voices (the local store's `story/voice/`, fetched once from the
