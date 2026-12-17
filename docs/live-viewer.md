@@ -566,7 +566,8 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   alternate as on DAM/JOYSOUND (the next line dimmed in the other row when it starts within 3.5 s; one row on a
   stage under 280 px tall); each line starts with its singers' `icon_charasymbol_<id>.webp`
   (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in the Members list). Drawn from the viewer's
-  rAF loop, no React render per frame. `K`, the play bar's ♪, or View → Lyrics (Kana with furigana / Romaji / Off).
+  rAF loop, no React render per frame. Off by default; `K`, the play bar's ♪, or View → Lyrics (Kana with furigana /
+  Romaji / Off) turns them on, and the choice is remembered.
 
 ## Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
 
