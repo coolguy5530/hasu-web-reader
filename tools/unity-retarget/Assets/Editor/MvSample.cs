@@ -12,16 +12,24 @@ using UnityEngine.Playables;
 // Samples a PJSK MV's Transform clips (the camera rig, props) as Unity plays them, without the rig itself: a compiled
 // clip keeps only CRC32 hashes of its paths, so each hash gets a direct child whose name has that CRC32
 // (scripts/pjsk_forge_names.py), and the clip, played generic through a PlayableGraph, drives those children. Records each one's
-// local position, rotation and scale per frame. Unity does the curve evaluation; nothing here interpolates.
+// local position, rotation and scale per frame. Face clips need the game's face instead ("prefabBundle" / "prefab"):
+// it is the root, and the blendshape weights of its SkinnedMeshRenderer at "renderer" (e.g. "Face") are recorded.
+// Unity does the curve evaluation; nothing here interpolates.
 //
 //   Unity -batchmode -nographics -projectPath <this> -executeMethod MvSample.Run -quit
 //   env MS_JOB: {"fps":60,"out":"<dir>","clipBundle":"<bundle>","clips":["main_camera_0002"],"paths":[{"hash":3326594866,"name":"hca5kGW"}]}
+//           or {"fps":60,"out":"<dir>","clipBundle":"<bundle>","clips":["face_0002_01"],"prefabBundle":"<face bundle>","prefab":"face","renderer":"Face"}
 //   writes <out>/<clip>.json: {"clip","fps","frames","length","paths":[hash..],"data":[frame-major: per path px,py,pz, qx,qy,qz,qw, sx,sy,sz]}
+//   or, for a renderer, {"clip","fps","frames","length","shapes":[name..],"data":[frame-major: per shape weight 0-100]}
 //   (Unity axes; a frame f is at f / fps, the last whole frame within the clip)
 public static class MvSample
 {
     [Serializable] class PathName { public uint hash; public string name; }
-    [Serializable] class Job { public float fps = 60; public string @out; public string clipBundle; public string[] clips; public PathName[] paths; }
+    [Serializable] class Job
+    {
+        public float fps = 60; public string @out; public string clipBundle; public string[] clips; public PathName[] paths;
+        public string prefabBundle; public string prefab; public string renderer;
+    }
 
     static string F(float v) => v.ToString("R", CultureInfo.InvariantCulture);
 
@@ -35,14 +43,29 @@ public static class MvSample
     {
         var job = JsonUtility.FromJson<Job>(File.ReadAllText(Environment.GetEnvironmentVariable("MS_JOB") ?? throw new Exception("missing env MS_JOB")));
         Directory.CreateDirectory(job.@out);
-        var root = new GameObject("rig");
-        var nodes = job.paths.Select(p =>
+        GameObject root;
+        SkinnedMeshRenderer smr = null;
+        string[] shapes = Array.Empty<string>();
+        if (!string.IsNullOrEmpty(job.prefab))
+        {
+            var pab = AssetBundle.LoadFromFile(job.prefabBundle) ?? throw new Exception($"can't load {job.prefabBundle}");
+            var prefab = pab.LoadAllAssets<GameObject>().FirstOrDefault(g => g.name == job.prefab && g.transform.parent == null)
+                ?? throw new Exception($"no `{job.prefab}` in {job.prefabBundle}");
+            root = UnityEngine.Object.Instantiate(prefab);
+            root.name = job.prefab;
+            smr = root.transform.Find(job.renderer)?.GetComponent<SkinnedMeshRenderer>() ?? throw new Exception($"no SkinnedMeshRenderer at {job.renderer}");
+            shapes = Enumerable.Range(0, smr.sharedMesh.blendShapeCount).Select(i => smr.sharedMesh.GetBlendShapeName(i)).ToArray();
+        }
+        else root = new GameObject("rig");
+        var nodes = (job.paths ?? Array.Empty<PathName>()).Select(p =>
         {
             var c = new GameObject(p.name).transform;
             c.SetParent(root.transform, false);
             return c;
         }).ToArray();
-        var animator = root.AddComponent<Animator>();
+        if (!root.TryGetComponent<Animator>(out var animator)) animator = root.AddComponent<Animator>();
+        animator.runtimeAnimatorController = null;
+        animator.avatar = null;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         animator.applyRootMotion = false;
 
@@ -53,6 +76,7 @@ public static class MvSample
         {
             if (!clips.TryGetValue(name, out var clip)) { missing.Add(name); continue; }
             foreach (var n in nodes) { n.localPosition = Vector3.zero; n.localRotation = Quaternion.identity; n.localScale = Vector3.one; }
+            if (smr) for (int i = 0; i < shapes.Length; i++) smr.SetBlendShapeWeight(i, 0);
             var graph = PlayableGraph.Create("mvsample");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
             var output = AnimationPlayableOutput.Create(graph, "out", animator);
@@ -65,6 +89,12 @@ public static class MvSample
             {
                 cp.SetTime(f / job.fps);
                 graph.Evaluate(0f);
+                if (smr)
+                    for (int i = 0; i < shapes.Length; i++)
+                    {
+                        if (sb.Length > 0) sb.Append(',');
+                        sb.Append(F(smr.GetBlendShapeWeight(i)));
+                    }
                 foreach (var n in nodes)
                 {
                     if (sb.Length > 0) sb.Append(',');
@@ -75,8 +105,11 @@ public static class MvSample
                 }
             }
             graph.Destroy();
+            var header = smr
+                ? $"\"shapes\":[{string.Join(",", shapes.Select(n => "\"" + n + "\""))}]"
+                : $"\"paths\":[{string.Join(",", job.paths.Select(p => p.hash))}]";
             File.WriteAllText(Path.Combine(job.@out, name + ".json"),
-                $"{{\"clip\":\"{name}\",\"fps\":{F(job.fps)},\"frames\":{frames},\"length\":{F(clip.length)},\"paths\":[{string.Join(",", job.paths.Select(p => p.hash))}],\"data\":[{sb}]}}");
+                $"{{\"clip\":\"{name}\",\"fps\":{F(job.fps)},\"frames\":{frames},\"length\":{F(clip.length)},{header},\"data\":[{sb}]}}");
             Debug.Log($"[MvSample] {name}: {frames} frames, {nodes.Length} paths");
         }
         if (missing.Count > 0) throw new Exception($"clips not in {job.clipBundle}: {string.Join(", ", missing)}");
