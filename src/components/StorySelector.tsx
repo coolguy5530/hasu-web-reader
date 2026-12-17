@@ -5,6 +5,7 @@ import { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
 import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
+import { scrollCarouselTo } from "./scrollCarousel";
 
 /**
  * Story selector modelled on the game's 活動記録 (activity record) screen, presented as a top
@@ -183,11 +184,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     const carousel = carouselRef.current;
     const card = cardRefs.current.get(selected.id);
     if (!carousel || !card) return;
-    const smooth = enteredRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const center = () => {
-      const left = Math.max(0, card.offsetLeft - (carousel.clientWidth - card.clientWidth) / 2);
-      carousel.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
-    };
+    const center = () => scrollCarouselTo(carousel, card, "center", enteredRef.current);
     center();
     const onTransitionEnd = (e: TransitionEvent) => {
       if (e.target === card && e.propertyName === "width") center();

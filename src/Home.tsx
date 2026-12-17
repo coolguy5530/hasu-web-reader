@@ -6,6 +6,7 @@ import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
+import { StoryCarousel } from "./home/story";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
@@ -173,9 +174,9 @@ export default function Home() {
   const streams = inViewer.filter((l) => l.liveType === 2);
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
-  // the main story's monthly cards (103期 on: the index starts with the 102nd term's side story), a few across its
-  // years, for the Story row
-  const covers = sample(story?.series.filter((s) => s.segment === 0 && s.id >= 103001 && s.cardShape === "portrait" && s.card) ?? [], 5);
+  // the chapters for the Story row, as the 活動記録 screen orders them: the main story's monthly cards (the 102nd term's
+  // side story first), then the special chapters' wide ones
+  const chapters = story?.series.filter((s) => s.card && (s.cardShape === "portrait" || s.cardShape === "wide")).sort((a, b) => a.segment - b.segment) ?? [];
   // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
   // nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
@@ -261,30 +262,13 @@ export default function Home() {
               </a>
             )}
 
-            <section className={rise(3).className} style={rise(3).style}>
-              <a href={`${BASE}?menu=1`} className="group block">
-                <h2 className="flex items-baseline gap-2">
-                  <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Story</span>
-                  <span className="font-jp text-sm text-muted">活動記録</span>
-                </h2>
-                {/* the monthly cards overlap like a hand of cards; each is the game's own render of that month */}
-                <span className="mt-3 flex h-28 items-end min-[360px]:h-36" aria-hidden>
-                  {covers.map((s, i) => (
-                    <img
-                      key={s.id}
-                      src={assetUrl(s.card!)}
-                      alt=""
-                      loading="lazy"
-                      className="aspect-[657/1115] h-full rounded-md object-cover ring-2 ring-ink transition-transform duration-200 group-hover:-translate-y-1"
-                      style={{ marginLeft: i ? "-1.75rem" : 0, transitionDelay: `${i * 25}ms` }}
-                    />
-                  ))}
-                </span>
-                <span className="mt-2 block text-sm text-muted">
-                  {story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
-                </span>
-              </a>
-            </section>
+            <StoryCarousel
+              series={chapters}
+              reading={resumedPart?.s.id ?? null}
+              summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
+              className={rise(3).className}
+              style={rise(3).style}
+            />
 
             {featured && (
               <section className={rise(4).className} style={rise(4).style}>
@@ -383,12 +367,6 @@ export default function Home() {
 }
 
 const seriesTitle = (s: StoryIndexSeries) => [s.yearText, s.titleEn ?? s.title].filter(Boolean).join(" ");
-
-/** `n` items spread evenly across the list, first and last included. */
-function sample<T>(list: T[], n: number): T[] {
-  if (list.length <= n) return list;
-  return Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))]);
-}
 
 function PartThumb({ part, className }: { part: StoryIndexPart; className: string }) {
   if (!part.thumbnail) return <span className={`block bg-surface ${className}`} />;
