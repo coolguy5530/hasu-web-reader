@@ -246,7 +246,8 @@ Other sessions have these. Check before starting something that overlaps.
   `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that
   shading for venues (not exported as a material builder).
 - **Motions started in a part's opening** run from line 1's text, not from their opening time (105 Episode 4 Part 3:
-  2.5 s before the text in the game), so line 1 lags the game's pose by that much.
+  2.5 s before the text in the game), so line 1 lags the game's pose by that much. Since the opening plays (2026-12-15)
+  that's only when it's skipped or line 1 is jumped to.
 - **One costume pipeline (ask).** Re-export every costume once through a single exporter and drop the
   story/live split: 467 costumes are in both `3d/costume/` (3.6 GB) and `live/costume/` (5.1 GB), and fixes
   kept landing in one exporter but not the other. About 5 GB to re-upload. The user said "let's do this

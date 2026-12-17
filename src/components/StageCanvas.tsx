@@ -1667,7 +1667,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   };
 
   // Ensure a character costume is loaded and updated
-  const syncCharacter = async (cState: CharacterState, turnIndex: number, arrivedInOrder: boolean) => {
+  const syncCharacter = async (
+    cState: CharacterState,
+    turnIndex: number,
+    arrivedInOrder: boolean,
+    keepRunningMove = false
+  ) => {
     if (!sceneRef.current) return;
     const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
     charSyncGenRef.current.set(cState.name, gen);
@@ -1868,13 +1873,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
     loaded.rootGroup.visible = enable3D && cState.visible;
     if (!arrivedInOrder) loaded.clothReset = true; // a jump: the cloth starts from the line's pose
-    charMovesRef.current.delete(cState.name);
-    // Convert Unity (x, y, z) -> Three.js (x, y, -z)
-    loaded.rootGroup.position.set(
-      cState.position[0],
-      cState.position[1],
-      -cState.position[2]
-    );
+    // a move the opening left running into line 1 goes on (the snapshot holds its end)
+    const move = charMovesRef.current.get(cState.name);
+    const running = move && stageNowSecRef.current < move.start + move.dur;
+    // (unless line 1 places her elsewhere: the snapshot then holds that, not the move's end)
+    const toSnapshot =
+      move && move.to.x === cState.position[0] && move.to.y === cState.position[1] && move.to.z === -cState.position[2];
+    if (!(keepRunningMove && running && toSnapshot)) {
+      charMovesRef.current.delete(cState.name);
+      // Convert Unity (x, y, z) -> Three.js (x, y, -z)
+      loaded.rootGroup.position.set(cState.position[0], cState.position[1], -cState.position[2]);
+    }
     // Unity Y=180 faces camera at -Z; in Three.js camera is at +Z so 180 - ry faces camera
     setUnityEuler(loaded.rootGroup, cState.rotation);
 
@@ -2143,6 +2152,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const openingSec = playOpeningRef.current ? openingSeconds(turn) : 0;
     const opening = openingSec > 0 ? turn.preEvents : [];
     const lastOpeningFade = [...opening].reverse().find((ev) => ev.type === "fade");
+    // where the opening's last commands leave the camera, background and depth of field (each event carries its part)
+    const openingLeft = {
+      camera: [...opening].reverse().find((ev) => ev.camera)?.camera as StageSnapshot["camera"] | undefined,
+      background: [...opening].reverse().find((ev) => ev.background)?.background,
+      lighting: [...opening].reverse().find((ev) => ev.type === "light_dof")?.lighting?.dof,
+      effect: [...opening].reverse().find((ev) => ev.lighting)?.lighting as StageSnapshot["lighting"] | undefined,
+    };
     const playsOpening = enable3D && openingSec > 0;
     // the line's movie starts downloading with the line (it isn't in the part's preload: 26 MB for one line), so
     // its first seconds are in by the time it plays; a line without one drops it
@@ -2184,41 +2200,63 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       trackedTasks.push({ name, promise });
     };
 
-    // The line's state at once (its first frame; again when an opening is cut short)
-    const applySnapshot = (track: (name: string, promise: Promise<unknown>) => void) => {
+    // The line's state at once (its first frame; again when an opening is cut short). `afterOpening`: the opening has
+    // played up to line 1's message, so this brings in what runs with it (in order: expression blends, look-at
+    // turns, the motions started there) and leaves the fade and character moves the opening left running.
+    const applySnapshot = (track: (name: string, promise: Promise<unknown>) => void, afterOpening = false) => {
+      const inOrder = arrivedInOrder || afterOpening;
+      // After the opening, only what line 1's own moment changed from where the opening's commands left the camera,
+      // background and depth of field: a zoom, DOF change or pan the opening left running goes on (a camera or
+      // background move still running at the message is re-sought by the line's events, resumed_openers)
+      const changed = (key: "camera" | "background" | "lighting", value: unknown) =>
+        !afterOpening || JSON.stringify(value) !== JSON.stringify(openingLeft[key]);
       // 1. Background & Lighting
       applyLighting(snap.lighting);
-      storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
+      if (changed("lighting", snap.lighting?.dof)) storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
       storyPostRef.current?.setPreset(snap.lighting?.postEffect);
-      cameraEffectRef.current?.set(snap.lighting, 0, stageNowSecRef.current);
-      applyBackgroundState(
-        snap.background.url,
-        snap.background.position,
-        snap.background.scale,
-        snap.background.rotation,
-        0,
-        snap.background.size
-      );
-      applyCameraFov(snap.background.size ? snap.camera.fov : LEGACY_CAMERA_FOV, 0);
+      {
+        // sepia / monochrome: a fade the opening left running goes on
+        const fx = (l?: { sepia?: boolean; monochrome?: boolean }) => `${Boolean(l?.sepia)}${Boolean(l?.monochrome)}`;
+        if (!afterOpening || fx(snap.lighting) !== fx(openingLeft.effect)) {
+          cameraEffectRef.current?.set(snap.lighting, 0, stageNowSecRef.current);
+        }
+      }
+      if (changed("background", snap.background)) {
+        applyBackgroundState(
+          snap.background.url,
+          snap.background.position,
+          snap.background.scale,
+          snap.background.rotation,
+          0,
+          snap.background.size
+        );
+      }
+      if (!afterOpening || snap.camera.fov !== openingLeft.camera?.fov) {
+        applyCameraFov(snap.background.size ? snap.camera.fov : LEGACY_CAMERA_FOV, 0);
+      }
 
       // The line's camera at once (its timed moves are among its events, armed once the stage gate settles, so loading
       // never eats into them); a part's first line opens with the camera where its opening's still-running moves
       // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
-      setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
-      // (a lead-in's own fades bring the cover to the line's)
-      if (initialFadeDur <= 0.001 && !leadIn) {
+      const cam = { position: snap.camera.position, rotation: snap.camera.rotation };
+      const left = openingLeft.camera && { position: openingLeft.camera.position, rotation: openingLeft.camera.rotation };
+      if (!afterOpening || JSON.stringify(cam) !== JSON.stringify(left)) {
+        setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
+      }
+      // (a lead-in's own fades bring the cover to the line's; an opening's end leaves its fade running)
+      if (initialFadeDur <= 0.001 && !leadIn && !afterOpening) {
         applyFade(snap.fade, 0);
       }
 
-      storyStillRef.current?.set(snap.still ?? null, arrivedInOrder);
+      storyStillRef.current?.set(snap.still ?? null, inOrder);
       storyMovieRef.current?.set(snap.video);
-      if (snap.still?.url) {
+      if (snap.still?.url && !afterOpening) {
         track(
           assetBasename(snap.still.url, "still"),
           prewarmTextureAsync(snap.still.url, true).then((tex) => rendererRef.current?.initTexture(tex))
         );
       }
-      if (snap.background.url) {
+      if (snap.background.url && !afterOpening) {
         // uploaded here too, not by the first frame that draws it (prepareGpu)
         track(
           assetBasename(snap.background.url, "background"),
@@ -2227,7 +2265,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
       for (const cState of Object.values(snap.characters)) {
         const label = assetBasename(cState.glbUrl, cState.costumeId || cState.name);
-        track(label, syncCharacter(cState, turn.index, arrivedInOrder));
+        track(label, syncCharacter(cState, turn.index, inOrder, afterOpening));
       }
       // Hide characters not present in snapshot
       for (const [name, loaded] of charactersRef.current.entries()) {
@@ -2593,10 +2631,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         novelFrozenRef.current = Boolean(snap.novelMode);
         setNovelView({ shown: Boolean(snap.novelMode), fadeSec: 0, cleared: true });
         needsCapture = true;
-      } else if (Boolean(lastOpeningFade?.active) !== Boolean(snap.fade?.active)) {
-        // only where the opening's own fades end elsewhere than line 1's state (a transition the build skips); a fade still
-        // running into line 1 is left to finish
-        applyFade(snap.fade, 0);
+      } else {
+        // The opening's events end at line 1's message; the commands that run with it are only in the line's snapshot
+        // (the build folds a line's opening moment into it): in 111 of the 398 parts a motion (103-ep4-part2's wave,
+        // started after the message, never played), in 75 an expression change, a few look-ats, turns, camera cuts.
+        // (A lead-in's line loaded its snapshot behind the frozen picture already.)
+        if (!leadIn) applySnapshot(() => {}, true);
+        // only where the opening's own fades end elsewhere than line 1's state (a transition the build skips); a fade
+        // still running into line 1 is left to finish
+        if (Boolean(lastOpeningFade?.active) !== Boolean(snap.fade?.active)) applyFade(snap.fade, 0);
       }
       onOpeningChangeRef.current?.(false, skipped);
       startLine();
@@ -2618,7 +2661,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
         applyCameraFov(STORY_CAMERA_FOV, 0);
         setCameraTarget([0, 0, -10], [0, 0, 0], 0);
-        for (const loaded of charactersRef.current.values()) loaded.rootGroup.visible = false;
+        for (const loaded of charactersRef.current.values()) {
+          loaded.rootGroup.visible = false;
+          // the snapshot's motions (started under the cover) start again where the game starts them: in the opening,
+          // or with line 1 at its end (a motion requested again with the same key would otherwise run on from now)
+          loaded.requestedMotion = null;
+        }
         for (const prop of propsRef.current.values()) prop.group.visible = false;
         storyStillRef.current?.set(null);
         storyMovieRef.current?.set(null);

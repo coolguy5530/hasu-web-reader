@@ -273,7 +273,12 @@ One `[command args…]` per line, with `#` comments; scene names come from `#背
 Coordinates are Unity's: the player flips z (`x, y, -z`) and character yaw becomes `180 - ry`.
 A background is a SpriteRenderer (`StoryModelSpace.SetBackgroundSprite`): its size is the sprite's
 pixels ÷ pixels-per-unit times the command's scale. Most are 1940×1100 at 100 (19.4 × 11.0 m), but
-not all (`data_cache/background_sizes.json`; the build puts `background.size` in every state). The
+not all (`data_cache/background_sizes.json`; the build puts `background.size` in every state). `[背景表示 <id>
+[pos] [scale] [rot]]` (`BackgroundShowCommand.DoExecute`, 5.1.0 RVA 0x412E594) takes each missing vector from the
+background's transform as it is, so a show without a position (2,736 of the 2,834) leaves the background where the
+`背景移動` before it put it; it also kills a background move still running (DOKill) and keeps where that had got to.
+Until 2026-12-16 the build reset it to (0, 0, 50) and scale 1: 1,959 line snapshots in 310 parts showed another part of
+the backdrop, larger or smaller than the game's (103 Episode 5 Part 4 line 33: the fish stalls for the 大松水産 shop). The
 story camera is the `StoryCamera` prefab: vertical FOV 10°, clip planes 0.3 / 1000; only
 `[カメラズーム fov]` changes the FOV (`CameraZoomCommand.DoZoom` → `Camera.DOFieldOfView`).
 Camera position and rotation are separate tweens (as `DOMove` / `DORotate`), and camera and background tweens ease as the game's (`CameraMoveCommand` / `CameraRotateCommand` /
@@ -295,7 +300,11 @@ build's initial stage: nothing shown, the camera at (0, 0, −10), black, as the
 and turn 0's `preEvents` run on the stage clock (median 6 s, up to 48 s), before line 1's voice and text. The
 backgrounds and props the opening shows on the way load with the line. Next or a tap skips to line 1's state (the
 game's tap skips to the message too); App holds the loading pill and the text and silences the BGM until the opening's
-own commands bring the sound in. If the stage gate times out (15 s on a first load), the opening is skipped: over a
+own commands bring the sound in. The opening's events end at line 1's message; what runs with the message (the commands
+after it before the first wait, which the build folds into the line's snapshot) is applied when it ends, in order:
+expression blends, look-at turns, the motions started there (2026-12-16; in 111 of the 398 parts a motion, in 75 an
+expression change). Before, they never ran: 103 Episode 4 Part 2's and 103 Episode 7 Part 2's Kaho didn't wave on line
+1. If the stage gate times out (15 s on a first load), the opening is skipped: over a
 stage still loading it showed nothing. Checked against the recordings (`compare_story_youtube.py`'s videos): 104
 Episode 2 Part 5 (black, the platform fades in, Kaho runs on), 105 Episode 4 Part 3 (the sky pan, the fade, the lesson
 room), 103 Episode 1 Part 1 (the pan up the station gate) play in step with the game. The start is covered (in that fade's colour, black
