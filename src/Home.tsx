@@ -4,7 +4,7 @@ import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
-import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, type HomeCalendar } from "./home/calendar";
+import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
 
 /**
@@ -57,9 +57,9 @@ function shouldPlayIntro(): boolean {
   }
 }
 /**
- * The entrance: the game's home wallpaper full screen, drifting in (hero-zoom, 1.4 s) with the title rising over it at
- * 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise in as the
- * wallpaper uncovers them (each intro-rise is 0.55 s, the 8th starting 0.77 s after the first).
+ * The entrance: the game's home wallpaper full screen, drifting in (1.4 s from when it arrives) with the title rising
+ * over it at 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise
+ * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 8th starting 0.77 s after the first).
  */
 const TITLE_AT_MS = 500;
 const SETTLE_AT_MS = 1600;
@@ -99,6 +99,8 @@ export default function Home() {
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   const [resume] = useState<PartProgress | null>(() => lastRead());
+  // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
+  const [today] = useState(jstToday);
   // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first
   const [intro, setIntro] = useState(shouldPlayIntro);
   const [curtain, setCurtain] = useState(intro);
@@ -174,10 +176,10 @@ export default function Home() {
   // the main story's monthly cards (103期 on: the index starts with the 102nd term's side story), a few across its
   // years, for the Story row
   const covers = sample(story?.series.filter((s) => s.segment === 0 && s.id >= 103001 && s.cardShape === "portrait" && s.card) ?? [], 5);
-  // the Fes×LIVE moments make the montage (the hand-picked With×MEETS lines, viewer ids `wm-`, don't); the With×MEETS
-  // whose anniversary is nearest is featured, with its line when it's one of those
-  const stageClips = useMemo(() => clips.filter((c) => !c.live.startsWith("wm-")), [clips]);
-  const featured = featuredStream(streams);
+  // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
+  // nearest is featured, with its line when it's one of those
+  const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
+  const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
   const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
   const missing = [storyData, liveData].some((d) => d === "failed");
@@ -191,8 +193,13 @@ export default function Home() {
           <img
             src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)}
             alt=""
-            onLoad={(e) => e.currentTarget.classList.replace("opacity-0", "opacity-100")}
-            className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300 motion-safe:animate-hero-zoom"
+            // it fades in and drifts in as it arrives (on a cold load that's well after the curtain went up)
+            onLoad={(e) => {
+              e.currentTarget.classList.replace("opacity-0", "opacity-100");
+              if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+                e.currentTarget.animate([{ transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: 1400, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+            }}
+            className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
           <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-bold text-white motion-safe:animate-intro-rise" style={{ animationDelay: `${TITLE_AT_MS}ms` }}>
@@ -282,11 +289,11 @@ export default function Home() {
             {featured && (
               <section className={rise(4).className} style={rise(4).style}>
                 <h2 className="mb-3 text-lg font-semibold">With×MEETS</h2>
-                <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!)} startLink={fromTheStart(featured.viewer!.id, cal)} />
+                <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
               </section>
             )}
 
-            <ThisWeek lives={inViewer} cal={cal} clips={clips} skip={featured?.viewer?.id ?? null} className={rise(5).className} style={rise(5).style} />
+            <ThisWeek lives={inViewer} cal={cal} clips={clips} skip={featured?.viewer?.id ?? null} today={today} className={rise(5).className} style={rise(5).style} />
           </aside>
 
           {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list

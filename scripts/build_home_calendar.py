@@ -10,7 +10,8 @@
   stream starts that isn't the audience coming in (`kyakuden_*`) or the pre-show (`opening` before 0 s); for the 2023–24
   concerts that skips about a minute of waiting.
 
-Reads each live's index.json from the bucket (`--local`: the main checkout's public/assets/live) and the decoded
+Reads each live's index.json from the bucket (`--local`: this checkout's public/assets/live, which in a worktree is a
+link to the main checkout's; build_live_index.live_files) and the decoded
 masterdata in .inspect-tmp/gam0454/dl/masterdata-decoded (docs/game-data.md).
 
 Usage:
@@ -73,9 +74,11 @@ def main() -> None:
     args = ap.parse_args()
     lives = [l["viewer"]["id"] for l in json.loads(LIVE_INDEX.read_text())["lives"] if l.get("viewer")]
     indexes = live_files("index.json", args.local, only=set(lives))
+    if missing := sorted(set(lives) - indexes.keys()):
+        raise SystemExit(f"no index.json for {len(missing)} lives ({', '.join(missing[:5])}…){' in the local store' if args.local else ''}")
     starts = {}
     for live in sorted(lives):
-        s = main_start(indexes[live]) if live in indexes else None
+        s = main_start(indexes[live])
         if s is not None:
             starts[live] = round(s, 1)
     data = {"birthdays": birthdays(), "starts": starts}

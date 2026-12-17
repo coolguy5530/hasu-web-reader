@@ -48,8 +48,14 @@ def main() -> None:
     used = {m["live"] for m in moments}
     if missing := used - archives.keys():
         raise SystemExit(f"not in live_index.json's viewer lives: {sorted(missing)}")
+    quoted = {m["live"] for m in moments if "quote" in m}
     indexes = live_files("index.json", args.local, only=used)
-    subs_by_live = live_files("subs.json", args.local, only={m["live"] for m in moments if "quote" in m})
+    subs_by_live = live_files("subs.json", args.local, only=quoted)
+    where = " in the local store" if args.local else ""
+    if missing := sorted(used - indexes.keys()):
+        raise SystemExit(f"no index.json for {missing}{where}")
+    if missing := sorted(quoted - subs_by_live.keys()):
+        raise SystemExit(f"no subs.json for {missing}{where}")
     clips = []
     for m in moments:
         live = m["live"]
