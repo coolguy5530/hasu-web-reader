@@ -7,6 +7,7 @@ import { CostumePickerDialog, MemberIcon, costumeName, thumbUrl, useCostumeCatal
 import { CAST_NAMES_EN, MEMBER_COLORS } from "../live/memberColors";
 import { characterOf, type CostumeCatalog } from "../live/wardrobe";
 import type { DialogueTurn, ScenarioData } from "../types/scenario";
+import { useStoryPreviewSource } from "../storyPreview";
 
 /**
  * The story reader's cast editor: who plays each character in this part, the choreo viewer's costume picker
@@ -78,6 +79,8 @@ export function StoryCastPicker({ character, catalog, models, onClose }: {
 }) {
   const s = useCastState();
   const id = character.characterId;
+  // poses her in 3D on the stage's renderer (storyPreview.ts); her costume's picture without a stage
+  const preview = useStoryPreviewSource();
   // on the page, over the reader's sticky header (the stage is a stacking context of its own), or in the full-screen
   // element, the only thing shown then; above the CSS full screen's stage (z-1000) too
   return createPortal(
@@ -90,7 +93,7 @@ export function StoryCastPicker({ character, catalog, models, onClose }: {
         recorded={character.costumes}
         liveId=""
         catalog={catalog}
-        stage={null}
+        stage={preview}
         story
         heads={false}
         pjsk={{ models, current: s.cast[String(id)] ?? null, onWear: (m) => castCharacter(id, { pjsk: m }) }}

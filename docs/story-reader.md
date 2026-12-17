@@ -1043,9 +1043,15 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   A re-cast reloads her where she stands now, in the line's motion from its start state (one still loading is
   re-synced too). A costume the cast put on her loads as her own copy (`costumeInstance`): a loaded scene is one object,
   so Kozue's costume on Kaho while Kozue is on stage would otherwise take Kozue's model away.
+- **3D preview** (2026-12-17): the picker poses her in 3D as the choreo viewer's does (`costumePreview.ts`, her signature
+  pose, drag to turn, her silhouette). Its source is the story's stage (`storyPreview.ts`, a `PreviewSource` like
+  `LiveStage`): it lends its renderer (the stage stops drawing, under the default story light, and gets its own size and
+  the line's light back) and builds each costume as a copy of its own with `prepareCostumeScene`, the stage's own
+  preparation; `free` disposes the copy. Her face is the story's EmotionHandler (`StoryEmotion`): 微笑み
+  (`NORMAL_HOHOEMI`) and its blinks. A Project SEKAI pick shows a card (its models have no preview yet).
 - **Not yet:** head & hair grafts (`LiveStage.graftHead`) in the story (the tab is hidden there: the story's costume scenes
-  are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the picker's 3D preview (it needs a
-  `LiveStage`; the story shows the thumbnail); the motion source (the story plays script motions, not a recording).
+  are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the motion source (the story plays
+  script motions, not a recording).
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

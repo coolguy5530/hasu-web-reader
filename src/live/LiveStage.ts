@@ -56,6 +56,8 @@ import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
 import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { borrowCanvas } from "./costumePreview";
+import { isTouch } from "./touch";
 import { AvatarGobos } from "./avatarGobos";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -167,6 +169,8 @@ export interface PreviewModel {
   free: () => void;
   /** The game's SubBoneController for the story motions it plays (the stream's helper bones aren't there). */
   subBones: (() => void) | null;
+  /** Her face each frame, where `face` is null: the story reader's EmotionHandler (smile, blinks). */
+  animateFace?: (dt: number) => void;
 }
 
 interface Rig {
@@ -263,8 +267,7 @@ const RIG_IDLE_MS = 30_000;
 /** A costume starts loading this long before it's worn (a member coming on stage, a costume change). */
 const RIG_LOOKAHEAD_S = 15;
 
-/** A touch screen (phone or tablet): lighter defaults (LiveViewer) and lowMemory. */
-export const isTouch = () => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+export { isTouch };
 const RIG_SWEEP_MS = 5_000;
 /**
  * Largest costume texture side on phones. The fes sweep's worst song (whole cast, mid costume change)
@@ -1868,9 +1871,7 @@ export class LiveStage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
     useLiveLighting();
-    const canvas = this.renderer.domElement;
-    const home = { parent: canvas.parentElement ?? this.container, next: canvas.nextSibling };
-    container.appendChild(canvas);
+    const putBack = borrowCanvas(this.renderer.domElement, container, this.container);
     return {
       renderer: this.renderer,
       release: () => {
@@ -1880,7 +1881,7 @@ export class LiveStage {
         this.controls.enabled = controls; // off while fan cam or on air drives the camera
         LIGHT_GLOBALS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(light[i]));
         this.renderer.setPixelRatio(this.pixelRatio());
-        home.parent.insertBefore(canvas, home.next);
+        putBack();
         this.renderer.setScissorTest(false);
         this.renderer.autoClear = true;
         this.resize();

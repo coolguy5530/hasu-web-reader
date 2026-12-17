@@ -31,7 +31,11 @@ const EMOTION_DATA: Record<number, string> = {
 /** The members with a tears prefab of their own (`3d/tears/3d_tears_<id>`, scripts/export_tears.py; 2026-12-17). */
 const TEARS = new Set([1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1052]);
 
-const costumeGlb = (id: string) => assetUrl(`/assets/3d/costume/${id}/${id}.glb`);
+export const costumeGlb = (id: string) => assetUrl(`/assets/3d/costume/${id}/${id}.glb`);
+
+/** A member's emotion data (EMOTION_DATA), or null for a character without one here. */
+export const emotionDataUrl = (characterId: number) =>
+  EMOTION_DATA[characterId] ? assetUrl(`/assets/3d/emotions/${EMOTION_DATA[characterId]}.json`) : null;
 
 /** The costume whose face a story character shows with this outfit: the grafted head's, else the outfit's. */
 export function faceCostume(cState: Pick<CharacterState, "costumeId">, o: Outfit | undefined): string {
@@ -59,7 +63,7 @@ export function wornState<T extends Worn>(cState: T, o: Outfit | undefined): T {
     eyeHighlightUrl: o.costume ? null : cState.eyeHighlightUrl,
     // her own face keeps the script's emotion data (Kozue's scenes name `emotion_kozue_n` too)
     ...(!ownFace && emotion && {
-      emotionDataUrl: assetUrl(`/assets/3d/emotions/${emotion}.json`),
+      emotionDataUrl: emotionDataUrl(face)!,
       emotionController: emotion,
     }),
     tears,
