@@ -469,7 +469,8 @@ export class StoryPost {
   /**
    * ScCharacterMaskPass: the characters' meshes (`characters`, their roots), 0.4 over a clear of 1, own depth. False
    * while the mask programs of meshes not drawn before are compiling (compileAsync, so the line doesn't hitch; the
-   * frame draws without the mask, i.e. the colour filter everywhere, meanwhile).
+   * frame draws without the mask, i.e. the colour filter everywhere, meanwhile). Call it right after the scene's render
+   * (below).
    */
   private renderMask(scene: THREE.Scene, camera: THREE.PerspectiveCamera, characters: Iterable<THREE.Object3D>): boolean {
     const renderer = this.renderer;
@@ -509,6 +510,12 @@ export class StoryPost {
     renderer.setClearColor(0xffffff, 1);
     renderer.setRenderTarget(this.mask);
     renderer.clear(true, true, true);
+    // the same frame as the scene's render just before: three updates each skeleton (bone matrices, bone texture upload)
+    // and geometry once per info.render.frame, which every render() call steps on, so without this the mask redid the
+    // cast's skinning (~0.35–0.45 ms GPU/frame on an M5 Max, more than the scene itself; 0.95 → 0.32 ms per frame at
+    // 786×442, identical pixels, 2026-12-17). Leans on three's internals (WebGLObjects.update's updateMap,
+    // WebGLRenderer.render's frame++; three 0.170): check on three upgrades that skinned characters still mask right.
+    renderer.info.render.frame--;
     renderer.render(scene, camera);
     camera.layers.mask = layers;
     scene.background = background;
@@ -537,10 +544,11 @@ export class StoryPost {
     }
     const prevTarget = renderer.getRenderTarget();
     const autoClear = renderer.autoClear;
-    const paraffin = (this.preset?.paraffin?.intensity ?? 0) > 0 && this.renderMask(scene, camera, characters);
-    const maskTex = paraffin ? this.mask.texture : WHITE;
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera); // autoClear clears it
+    // after the scene, to reuse its skinning (renderMask)
+    const paraffin = (this.preset?.paraffin?.intensity ?? 0) > 0 && this.renderMask(scene, camera, characters);
+    const maskTex = paraffin ? this.mask.texture : WHITE;
     renderer.autoClear = false; // every pass below covers its whole target
 
     const bloom = this.preset !== null; // every preset turns ScBloomVolume on
