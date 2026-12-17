@@ -636,15 +636,15 @@ def _readings_from_ref_romaji(runs: list[dict[str, Any]], ref_romaji: str) -> li
 
     def map_edge(p: int) -> int | None:
         """Position in ref of a run edge in gen. Text the wiki has extra at an edge goes to the run after it."""
-        if p == 0 or p == len(gen):
-            return 0 if p == 0 else len(ref)
+        if p == 0:
+            return 0
         for b in blocks:
             if b.a < p <= b.a + b.size:
                 return b.b + (p - b.a)
         for b in blocks:
             if b.a == p:
                 return b.b
-        return None
+        return len(ref) if p == len(gen) else None
 
     while True:
         spans: list[tuple[int, int]] = []
@@ -653,12 +653,16 @@ def _readings_from_ref_romaji(runs: list[dict[str, Any]], ref_romaji: str) -> li
             r = _norm_romaji("".join(m.get("r", "") for m in run.get("m") or []))
             spans.append((len(gen), len(gen) + len(r)))
             gen += r
-        if not gen or not ref or _soft_romaji(gen) == _soft_romaji(ref):
+        has_number = any(_is_reading_run(r) and any(c.isdigit() for c in r["k"]) for r in runs)
+        if not gen and sum(_is_reading_run(r) for r in runs) != 1:
+            return orig  # several numbers and nothing between them: no way to split the wiki's romaji
+        if not ref or (not gen and not has_number) or _soft_romaji(gen) == _soft_romaji(ref):
             return orig
         sm = difflib.SequenceMatcher(a=gen, b=ref, autojunk=False)
-        if sm.ratio() < 0.6:
-            return orig  # the romaji line doesn't belong to this kanji line
         blocks = [b for b in sm.get_matching_blocks() if b.size]
+        # most of the line's own romaji must be in the wiki's (numbers and wrong readings add to the wiki's side)
+        if gen and sum(b.size for b in blocks) < 0.6 * len(gen):
+            return orig  # the romaji line doesn't belong to this kanji line
         # Two kanji runs whose shared edge falls inside text the wiki reads differently (一歩 ichiho / ippo): one run
         join = next((
             i for i in range(len(runs) - 1)
@@ -686,8 +690,9 @@ def _readings_from_ref_romaji(runs: list[dict[str, Any]], ref_romaji: str) -> li
         if i + 1 < len(runs) and not _is_reading_run(runs[i + 1]) and _is_reading_run(run):
             # Text the wiki has extra before a kana run belongs to the kanji before it (何も nanmo / nanimo)
             rb = next((blk.b for blk in blocks if blk.a == b), rb)
-        if a == b and ra is not None:
+        if a == b:
             # A number has no romaji of its own: it takes what the wiki has between its neighbours
+            ra = next((blk.b + blk.size for blk in blocks if blk.a + blk.size == a), 0 if a == 0 else None)
             rb = next((blk.b for blk in blocks if blk.a == b), len(ref) if b == len(gen) else None)
         elif rb is not None and (run.get("post") or (i + 1 < len(runs) and runs[i + 1].get("pre"))):
             near = [w for w in ref_breaks if abs(w - rb) <= 3 and (ra is None or w > ra)]

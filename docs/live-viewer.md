@@ -569,7 +569,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   wiki's romaji line, the reading comes from the romaji, only if the whole line's romaji then matches (UniDic read 私
   わたくし in all 79 runs, 78 of them sung わたし, 明日 あす, 海月 かいげつ for くらげ, and gave 360° or 1回 no reading;
   a run starting with っ, as in 笑って, also lost its doubled consonant. 632 of 2,966 lines disagreed on 2026-12-16,
-  43 after, mostly wiki typos and 月・火・水…).
+  39 after, mostly wiki typos and 月・火・水…).
   `--rebuild` redoes the cached songs from their cached wiki lines without fetching.
 - **Timing and singers** (`scripts/karaoke_align.py <id>`; `uv run --group karaoke`): per song timeline, the audio
   slice (ffmpeg output seek), Demucs `htdemucs` vocals, then CTC forced alignment with

@@ -52,9 +52,12 @@ class TestKaraokeLyrics(unittest.TestCase):
         # UniDic's わたくし / あす, and digits with no reading, follow the wiki's romaji
         self.assertIn(("私", "わたし"), readings("私が好きな私", "watashi ga suki na watashi"))
         self.assertIn(("明日", "あした"), readings("明日晴れるや！", "Ashita hareru ya!"))
-        identity = readings("360°私が好きな私でいたいから", "San byaku roku juu do watashi ga suki na watashi de itai kara")
+        identity = readings("360°私が好きな私でいたいから", 
+                            "San byaku roku juu do watashi ga suki na watashi de itai kara")
         self.assertEqual(identity[:2], [("360°", "さんびゃくろくじゅうど"), ("私", "わたし")])
         self.assertIn(("1回", "いっかい"), readings("もう1回", "mou ikkai"))
+        self.assertIn(("1000%", "せんぱあせんと"), readings("突破じゃい　1000%", "Toppa jai sen paasento"))
+        self.assertEqual(readings("1000", "sen"), [("1000", "せん")])
         # two kanji runs read differently across their edge become one (一歩 ichi|ho -> ippo)
         self.assertIn(("一歩", "いっぽ"), readings("わたしらしく　一歩ずつ", "Watashi rashiku ippo zutsu"))
         # extra romaji before a kana run is the kanji's (何も nanmo -> nanimo); a space ends a run (術 sube)
@@ -157,7 +160,7 @@ class TestKaraokeAlignAndLip(unittest.TestCase):
         vocal_db = np.zeros(T)
         vocal_db[3:15] = -60.0
         vocal_db[20:22] = -60.0
-        out = karaoke_align.apply_vocal_silence_prior(lp, vocal_db, 0)
+        out = karaoke_align.apply_vocal_silence_prior(lp, vocal_db, 0.02, 0)
         self.assertTrue(np.allclose(out[3:15, 0] - lp[3:15, 0], karaoke_align.VOCAL_SILENCE_BOOST))
         self.assertTrue(np.allclose(out[20:22], lp[20:22]))
 
