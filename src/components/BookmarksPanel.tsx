@@ -4,6 +4,7 @@ import { Bookmark as BookmarkIcon, Download, Play, Trash2, Upload, X } from "luc
 import type { EpisodeSummary } from "../types/scenario";
 import { episodePartLabel } from "../storySlug";
 import { Keycap } from "./Keycap";
+import { FOCUS, TAP_44_SMALL } from "./readerFocus";
 import {
   Bookmark,
   LibraryV1,
@@ -146,7 +147,8 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
             type="button"
             onClick={onClose}
             aria-label="Close bookmarks"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            // the drawn button is 24 px; its tap area 44 px on touch screens
+            className={`rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white ${TAP_44_SMALL} ${FOCUS}`}
           >
             <X className="h-4 w-4" />
           </button>

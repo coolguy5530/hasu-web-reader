@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   BookOpen,
@@ -47,6 +48,7 @@ import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
 import { CastPanel } from "./components/CastPanel";
 import { HomeLink } from "./components/HomeLink";
+import { FOCUS, TAP_44 } from "./components/readerFocus";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { ReloadLatestFilesButton } from "./components/ReloadLatestFilesButton";
@@ -178,11 +180,32 @@ export default function App() {
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const overlayOpenRef = useRef(false);
   overlayOpenRef.current = sidebarOpen || creditsOpen || bookmarksOpen;
-  // The chapter drawer and the header popovers (volume, language) are never open together.
+  // Phones (below sm): the header has no room for the search pill beside its buttons, so a magnifier button opens it
+  // across the whole row, and ✕ or Esc puts the buttons back.
+  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  // The chapter drawer, the header popovers (volume, language) and the phone search are never open together.
   const toggleSidebar = () => {
     setSidebarOpen((v) => !v);
     setVolumeOpen(false);
     setLangMenuOpen(false);
+    setPhoneSearchOpen(false);
+  };
+  const openPhoneSearch = () => {
+    // rendered at once and focused inside the tap, so iOS counts it as the user's and brings up the keyboard
+    flushSync(() => {
+      setPhoneSearchOpen(true);
+      setVolumeOpen(false);
+      setLangMenuOpen(false);
+      setSidebarOpen(false);
+    });
+    searchInputRef.current?.focus({ preventScroll: true });
+  };
+  /** `refocus`: from the keyboard, focus goes back to the magnifier (after a tap it's left alone, ringless). */
+  const closePhoneSearch = (refocus: boolean) => {
+    setPhoneSearchOpen(false);
+    if (refocus) requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("ALL");
@@ -1332,8 +1355,8 @@ export default function App() {
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header className="sticky top-0 z-[60] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center">
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <HomeLink className="h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336]" />
+          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+            <HomeLink className={`h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`} />
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
               <button
@@ -1345,7 +1368,7 @@ export default function App() {
                   setLangMenuOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`relative h-9 w-9 rounded-full border flex items-center justify-center transition ${
+                className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${TAP_44} ${FOCUS} ${
                   volumeOpen
                     ? "border-[#7c9ff5] bg-[#162235] text-white shadow-[0_0_16px_rgba(124,159,245,0.45)]"
                     : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
@@ -1371,9 +1394,11 @@ export default function App() {
                   role="dialog"
                   aria-label="Volume"
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute left-0 mt-2 w-80 rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-2.5"
+                  // no wider than the screen beyond the button (56 px in, 12 px spare): at 320 px it ran off the edge
+                  className="absolute left-0 mt-2 w-[min(20rem,calc(100vw-4.25rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-2.5"
                 >
-                  {/* Row 1: Per-Channel Toggle + Master Slider + % + Mute */}
+                  {/* Row 1: Per-Channel Toggle + Master Slider + % + Mute (the sliders here are w-0 min-w-0 so they can
+                      shrink below a range input's default width: the popover is 252 px wide on a 320 px phone) */}
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
@@ -1398,7 +1423,7 @@ export default function App() {
                       step={0.01}
                       value={masterVol}
                       onChange={(e) => setMasterVol(parseFloat(e.target.value))}
-                      className="flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
                     />
 
                     <span className="w-9 text-right text-xs font-mono text-slate-300 tabular-nums">
@@ -1455,7 +1480,7 @@ export default function App() {
                         AudioMixer.seekBgm(t);
                         setBgmTime((prev) => ({ ...prev, currentTime: t }));
                       }}
-                      className="flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
                     />
 
                     <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
@@ -1485,7 +1510,7 @@ export default function App() {
                           step={0.01}
                           value={voiceVol}
                           onChange={(e) => setVoiceVol(parseFloat(e.target.value))}
-                          className="flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(voiceVol * 100)}%
@@ -1501,7 +1526,7 @@ export default function App() {
                           step={0.01}
                           value={bgmVol}
                           onChange={(e) => setBgmVol(parseFloat(e.target.value))}
-                          className="flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(bgmVol * 100)}%
@@ -1517,7 +1542,7 @@ export default function App() {
                           step={0.01}
                           value={seVol}
                           onChange={(e) => setSeVol(parseFloat(e.target.value))}
-                          className="flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(seVol * 100)}%
@@ -1540,7 +1565,7 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className="h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition"
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <BookOpen className="w-3.5 h-3.5 text-[#7c9ff5]" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
@@ -1548,7 +1573,8 @@ export default function App() {
               </button>
 
               {langMenuOpen && (
-                <div className="absolute left-0 mt-2 w-72 rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
+                // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
+                <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Translation source
@@ -1591,10 +1617,24 @@ export default function App() {
           </div>
 
           {/* Unified Pill Search + Speaker Filter Bar (Cleista header style) */}
-          <div className="flex-1 min-w-0 max-w-lg flex items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden">
-            <div className="flex-1 flex items-center pl-3 pr-2 min-w-0">
+          {/* on phones only while opened from the magnifier (phoneSearchOpen), then across the whole row; the ring goes
+              round the whole pill, which would clip one drawn round the field or the select inside it */}
+          <div
+            className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#9db8ff] sm:flex ${
+              phoneSearchOpen ? "flex" : "hidden"
+            }`}
+            onKeyDown={(e) => {
+              // Esc anywhere in the pill closes the phone search (keeping what's typed: a search field would clear it)
+              if (e.key === "Escape" && phoneSearchOpen) {
+                e.preventDefault();
+                closePhoneSearch(true);
+              }
+            }}
+          >
+            <div className="flex-1 flex items-center pl-3 min-w-0 self-stretch">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
               <input
+                ref={searchInputRef}
                 type="search"
                 aria-label="Search"
                 placeholder="Search"
@@ -1603,7 +1643,9 @@ export default function App() {
                   if (sidebarOpen) setSidebarOpen(false);
                 }}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                // the pill's full height, so a tap anywhere on it lands in the field; the browser's own clear button
+                // hidden (the pill has its ✕ below)
+                className="w-full h-full bg-transparent text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
               />
               {searchQuery && (
                 <button
@@ -1613,11 +1655,14 @@ export default function App() {
                     setSearchQuery("");
                     setSidebarOpen(false);
                   }}
-                  className="text-slate-400 hover:text-white p-0.5"
+                  // the pill's full height and some width round the 12 px icon, so it's tappable on a phone (its focus
+                  // ring is the pill's)
+                  className="flex h-full shrink-0 items-center px-2 text-slate-400 hover:text-white focus:outline-none"
                 >
                   <X className="w-3 h-3" />
                 </button>
               )}
+              {!searchQuery && <span className="w-2 shrink-0" />}
             </div>
             <div className="h-5 w-px bg-slate-700/80" />
             {/* narrow phones: the speaker select gives way (its text cut short) rather than push the header off the edge */}
@@ -1646,16 +1691,37 @@ export default function App() {
               </select>
             </div>
           </div>
+          {phoneSearchOpen && (
+            <button
+              type="button"
+              // detail 0: pressed from the keyboard, not tapped
+              onClick={(e) => closePhoneSearch(e.detail === 0)}
+              aria-label="Close search"
+              className={`sm:hidden h-9 w-9 shrink-0 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
 
           {/* Right Header Buttons: Credits & Menu Drawer */}
-          <div className="flex items-center gap-2">
+          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+            {/* phones: the search pill's place; the icon in the accent colour while a search or speaker filter is on */}
+            <button
+              ref={searchButtonRef}
+              type="button"
+              onClick={openPhoneSearch}
+              aria-label={searchQuery || speakerFilter !== "ALL" ? "Search (filter on)" : "Search"}
+              className={`sm:hidden h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
+            >
+              <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-[#7c9ff5]" : "text-slate-200"}`} />
+            </button>
             <button
               type="button"
               onClick={() => {
                 setBookmarksOpen(true);
                 setSidebarOpen(false);
               }}
-              className="inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition"
+              className={`inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
               title="Bookmarks & continue reading"
               aria-label="Bookmarks"
             >
@@ -1673,7 +1739,7 @@ export default function App() {
                 setCreditsOpen(true);
                 setSidebarOpen(false);
               }}
-              className="hidden sm:inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-200 transition"
+              className={`hidden sm:inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
               title="Translation & data credits"
             >
               <Info className="w-3.5 h-3.5 text-[#7c9ff5]" />
@@ -1685,7 +1751,7 @@ export default function App() {
               aria-label={sidebarOpen ? "Close chapters menu" : "Open chapters menu"}
               aria-expanded={sidebarOpen}
               onClick={toggleSidebar}
-              className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${
+              className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${TAP_44} ${FOCUS} ${
                 sidebarOpen
                   ? "border-[#7c9ff5] bg-[#162235] text-white shadow-[0_0_16px_rgba(124,159,245,0.45)]"
                   : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
@@ -1735,7 +1801,9 @@ export default function App() {
                 setCreditsOpen(true);
                 setSidebarOpen(false);
               }}
-              className="text-xs text-slate-300 hover:text-white underline decoration-dotted"
+              // py with a matching -my: a 36 px tap area round the same 16 px line of text (more would reach over the
+              // segment tabs above when the drawer's header wraps on a phone, and into the drawer's body below)
+              className={`-my-2.5 rounded py-2.5 text-xs text-slate-300 hover:text-white underline decoration-dotted ${FOCUS}`}
             >
               Contributors & Credits
             </button>
@@ -1743,7 +1811,7 @@ export default function App() {
               href="https://introtohasu.carrd.co/#watchorder"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
+              className={`-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-sky-400 hover:underline ${FOCUS}`}
             >
               IntroToHasu Watch Order <ExternalLink className="w-3 h-3" />
             </a>

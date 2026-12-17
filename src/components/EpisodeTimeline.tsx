@@ -4,13 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import type { StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import { isMidPart, type LibraryV1 } from "../readerLibrary";
-
-/**
- * The story picker's keyboard focus ring, in the reader's accent (it keeps the reader's look: docs/ui.md). The inset
- * one is for cards and parts in the scrolling rows, which would clip a ring drawn outside them.
- */
-export const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9db8ff]";
-export const FOCUS_INSET = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#9db8ff]";
+import { FOCUS_INSET } from "./readerFocus";
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a

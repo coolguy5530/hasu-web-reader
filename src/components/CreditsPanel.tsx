@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ExternalLink, X } from "lucide-react";
 import type { TranslationSource } from "../types/scenario";
 import { APP_CREDITS, FAN_DISCLAIMER } from "../credits";
+import { FOCUS, TAP_44_SMALL } from "./readerFocus";
 
 interface CreditsPanelProps {
   translationSources: TranslationSource[];
@@ -55,7 +56,8 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
             type="button"
             onClick={onClose}
             aria-label="Close credits"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            // the drawn button is 24 px; its tap area 44 px on touch screens
+            className={`rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white ${TAP_44_SMALL} ${FOCUS}`}
           >
             <X className="h-4 w-4" />
           </button>
