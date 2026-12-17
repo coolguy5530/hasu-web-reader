@@ -4,7 +4,7 @@ import * as THREE from "three";
 export type FaceBonePairs = Partial<Record<"spine03" | "neck" | "head" | "leftEye" | "rightEye", [string, string]>>;
 
 /** The pairs scripts/export_costume.py records as node extras `faceBonesCopier`, or null. */
-function recordedPairs(root: THREE.Object3D): FaceBonePairs | null {
+export function recordedPairs(root: THREE.Object3D): FaceBonePairs | null {
   let pairs: FaceBonePairs | null = null;
   root.traverse((node) => {
     if (node.userData.faceBonesCopier) pairs = node.userData.faceBonesCopier;
@@ -20,15 +20,18 @@ function recordedPairs(root: THREE.Object3D): FaceBonePairs | null {
  *
  * The pairs default to the ones scripts/export_costume.py records as node extras `faceBonesCopier`
  * ({field: [face bone, body bone]}); the choreo viewer's costumes don't record them and pass their
- * own (LiveStage). Returns the per-frame copy, or null if the costume has none.
+ * own (LiveStage). `faceRoot` is where the face bones are looked up when they aren't under `root` (the story's tears
+ * prefab, whose own Spine_03 / Neck / Head follow the body the same way: storyTears.ts). Returns the per-frame copy,
+ * or null if the costume has none.
  */
 export function createFaceBonesCopier(
   root: THREE.Object3D,
   pairs: FaceBonePairs | null = recordedPairs(root),
+  faceRoot: THREE.Object3D = root,
 ): (() => void) | null {
   if (!pairs) return null;
   const find = ([face, body]: [string, string]) => {
-    const f = root.getObjectByName(face);
+    const f = faceRoot.getObjectByName(face);
     const b = root.getObjectByName(body);
     return f && b ? { face: f, body: b } : null;
   };

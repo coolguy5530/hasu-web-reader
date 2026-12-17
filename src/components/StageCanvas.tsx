@@ -24,6 +24,7 @@ import {
 import { assetUrl } from "../remoteAssets";
 import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
+import { StoryTears, type TearsJson } from "../engine/storyTears";
 import { StoryLookAt } from "../engine/storyLookAt";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { StoryDof } from "../engine/storyDof";
@@ -60,6 +61,7 @@ import {
   ScenarioData,
   StageResolution,
   StageSnapshot,
+  TearsState,
 } from "../types/scenario";
 
 /** The game's StoryCamera prefab: vertical field of view 10 (only [カメラズーム] changes it). */
@@ -189,6 +191,12 @@ interface LoadedCharacter extends MotionHost {
   clothReset: boolean;
   /** Hand props on the model's bones, by key */
   items: Map<string, { id: string; group: THREE.Group }>;
+  /** The costume's tears ([涙生成], storyTears.ts), once loaded */
+  tears: StoryTears | null;
+  /** the tears asset this character's state asks for (a load can still be in flight) */
+  tearsWanted: string | null;
+  /** the newest tears state asked for (levels from the line or a command), applied when a load finishes */
+  tearsLatest: TearsState | null;
 }
 
 interface LoadedProp {
@@ -457,6 +465,39 @@ function prewarmTextureAsync(url: string, flipY = false): Promise<THREE.Texture>
   loadTextureCached(sharedTexLoader, url, flipY);
   return texturePromiseCache.get(key) ?? Promise.resolve(textureCache.get(key)!);
 }
+
+/**
+ * A character's tears prefab (`3d/tears/<id>/<id>.glb` + `.json`, scripts/export_tears.py), prepared once with the
+ * game's toon materials. One StoryTears per prefab: each is one character's (3d_tears_<charId>). The cached GLB scene
+ * is set up at most once (a failed JSON can be fetched again without preparing the scene twice).
+ */
+function loadTearsCached(id: string): Promise<StoryTears | null> {
+  let p = tearsCache.get(id);
+  if (!p) {
+    const base = `/assets/3d/tears/${id}/${id}`;
+    p = Promise.all([
+      loadGltfCached(sharedGltfLoader, assetUrl(`${base}.glb`)),
+      fetch(assetUrl(`${base}.json`)).then((r) => (r.ok ? (r.json() as Promise<TearsJson>) : Promise.reject(new Error(`${r.status} ${base}.json`)))),
+    ])
+      .then(async ([gltf, json]) => {
+        const scene = gltf.scene as THREE.Object3D;
+        scene.userData.__tears ??= (async () => {
+          tagGltfOrigNames(gltf);
+          await prepareGameCostume(scene, (index) => gltf.parser.getDependency("texture", index));
+          return new StoryTears(json, scene);
+        })();
+        return (await scene.userData.__tears) as StoryTears;
+      })
+      .catch((e) => {
+        console.warn("[StageCanvas] tears failed to load:", e);
+        tearsCache.delete(id);
+        return null;
+      });
+    tearsCache.set(id, p);
+  }
+  return p;
+}
+const tearsCache = new Map<string, Promise<StoryTears | null>>();
 
 /** A character's Tecotec.EmotionData (`3d/emotions/emotion_<name>.json`); null if missing. */
 function loadEmotionDataCached(url: string): Promise<EmotionData | null> {
@@ -1153,6 +1194,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (char.name === speaker && lip.level > VOICE_AUDIBLE_LEVEL) char.emotion.voiceActive();
         char.emotion.update(charDt);
         char.flush.update(charDt);
+        if (char.tears) {
+          // left off a Project SEKAI stand-in: the prefab is fitted to the Hasu face (its joints sit on her cheeks)
+          const shown = char.rootGroup.visible && !char.swap && char.modelScene.parent === char.rootGroup;
+          const tearsScene = char.tears.root.parent ?? char.tears.root;
+          tearsScene.visible = shown;
+          char.tears.update(charDt, shown);
+        }
         char.swap?.pose();
       }
       // stand-ins' hands back on what the cast's hands touch (theirs, each other's, the Hasu cast's), then the rest
@@ -1175,6 +1223,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // sepia / monochrome on the story camera's picture (the story view's material: after its post-processing),
         // under the stills
         const effect = cameraEffectRef.current?.begin(now) ? cameraEffectRef.current : null;
+        camera.updateMatrixWorld();
+        for (const char of charactersRef.current.values()) char.tears?.draw(camera);
         if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots())) renderer.render(scene, camera);
         effect?.finish();
         storyStillRef.current?.render(renderer, camera.aspect, now);
@@ -1682,6 +1732,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (loaded) {
         // its stand-in shows the (cached, shared) costume scene's meshes again
         loaded.swap?.detach();
+        dropTears(loaded);
         sceneRef.current.remove(loaded.rootGroup);
         charactersRef.current.delete(cState.name);
       }
@@ -1854,6 +1905,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           cloth: null,
           clothReset: true,
           items: new Map(),
+          tears: null,
+          tearsWanted: null,
+          tearsLatest: null,
           characterId: cState.characterId,
           swap: null,
           swapWanted: null,
@@ -1913,7 +1967,49 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         motionStartFor(cState, startsHere)
       ),
       syncCharacterItems(loaded, cState.items ?? {}),
+      syncTears(loaded, cState, arrivedInOrder),
     ]);
+  };
+
+  const dropTears = (char: LoadedCharacter) => {
+    if (char.tears) {
+      char.tears.detach();
+      sceneRef.current?.remove(char.tears.fx);
+      char.emotion.tears = null;
+    }
+    char.tears = null;
+    char.tearsWanted = null;
+    char.tearsLatest = null;
+  };
+
+  // The costume's tears ([涙生成] at load time) at the line's cry level. Reading in order it carries on (a command at
+  // the line's start sets its level as it would); a jump to other levels restarts the Animator at the line's levels and
+  // expressions (a re-show or a jump that keeps them leaves it running, as the game's model keeps its Animator).
+  const syncTears = async (char: LoadedCharacter, cState: CharacterState, arrivedInOrder: boolean) => {
+    const t = cState.tears || null;
+    if (!t) {
+      dropTears(char);
+      return;
+    }
+    char.tearsLatest = { ...t };
+    if (char.tearsWanted !== t.id) {
+      dropTears(char);
+      char.tearsWanted = t.id;
+      char.tearsLatest = { ...t };
+      const tears = await loadTearsCached(t.id);
+      if (!tears || char.tearsWanted !== t.id || charactersRef.current.get(char.name) !== char) return;
+      tears.attach(char.rootGroup, char.modelScene);
+      sceneRef.current?.add(tears.fx);
+      char.tears = tears;
+      char.emotion.tears = tears;
+      // the newest line's levels and the commands since (a sync or char_tears while it loaded)
+      const latest = char.tearsLatest ?? t;
+      tears.restart(latest, latest.emotions ?? []);
+      return;
+    }
+    if (!char.tears) return; // still loading: tearsLatest holds this line's state for when it's in
+    if (arrivedInOrder) char.tears.setLevels(t);
+    else if (!char.tears.hasLevels(t)) char.tears.restart(t, t.emotions ?? []);
   };
 
   // Hand props ([キャラ小物直接表示] / [キャラ小物表示] / [キャラ小物非表示]): parented to the
@@ -2379,6 +2475,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             c.currentBlush = ev.blush ?? 0;
             c.flush.play(ev.blush ?? 0, (ev.fadeSec ?? 0) > 0 ? ev.fadeSec : 0);
           }
+          break;
+        case "char_tears":
+          // TearsPlayCommand / TearsStopCommand / TearsStopFlowOnlyCommand: TearsHandler's levels on every model
+          if (c?.tears) c.tears.command({ store: ev.store ?? 0, flow: ev.flow ?? 0, flowInterval: ev.flowInterval });
+          else if (c?.tearsLatest) Object.assign(c.tearsLatest, { store: ev.store ?? 0, flow: ev.flow ?? 0, flowInterval: ev.flowInterval });
           break;
         case "char_lip":
           // CharaLipCommand: PlayABLip(sec, interval or its DEFAULT_LIP_INTERVAL 0.125)

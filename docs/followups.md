@@ -245,6 +245,11 @@ Other sessions have these. Check before starting something that overlaps.
   `_Base_color`, lightmap in `_Default_LightMap`), which `gamePropMaterial.ts` doesn't read, so they draw white:
   `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that
   shading for venues (not exported as a material builder).
+- **Tears, what's left** (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
+  isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
+  hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in
+  the 105 Episode 12 Part 8 recording (line 55) look tinted like `CryEyeController.SetCryEyeActive` (5.1.0 RVA
+  0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
 - **Motions started in a part's opening** run from line 1's text, not from their opening time (105 Episode 4 Part 3:
   2.5 s before the text in the game), so line 1 lags the game's pose by that much. Since the opening plays (2026-12-15)
   that's only when it's skipped or line 1 is jumped to.

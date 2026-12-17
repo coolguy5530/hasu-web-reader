@@ -461,6 +461,43 @@ def asset_url(rel_path: str, script_id: str = "") -> str:
     return f"/assets/{rel_path}"
 
 
+TEARS_EMOTION_HISTORY = 8
+
+
+def tears_prefabs(raw_lines: list[str], script_id: str) -> dict[tuple[str, str], str]:
+    """(character, costume) -> 3d_tears_<id> for each costume a part's tears go on.
+
+    The game loads a part's resources before it plays, in script order, and [涙生成 <char> 3d_tears_<id>] does its work
+    then (TearsShowCommand.LoadedResource, 5.1.0 RVA 0x414375C: ModelHandler.InitTear, RVA 0x497C1A4, on every model
+    the character has so far; DoExecute does nothing). So the tears hang on the costumes [キャラ表示] showed above the
+    command in the file, from the part's first line, and not on a costume first shown below it (104 Episode 6 Part 7:
+    Hime's 2008104305 after the command has none, her 1001104301 above it has them when she cries in it again). A
+    second [涙生成] for a model that has tears changes nothing (InitTear returns when its TearsHandler exists). The
+    tears prefab instantiates under the costume (OnTearLoaded, RVA 0x497C2E4); missing from the store: left out."""
+    shown: dict[str, list[str]] = {}
+    out: dict[tuple[str, str], str] = {}
+    for raw in raw_lines:
+        m = re.match(r"^\[(キャラ表示|涙生成)\s+([^\s\]]+)\s+([^\s\]]+)", raw.strip().lstrip("\ufeff"))
+        if not m:
+            continue
+        cmd, char_name, arg = m.groups()
+        if cmd == "キャラ表示":
+            shown.setdefault(char_name, [])
+            if arg not in shown[char_name]:
+                shown[char_name].append(arg)
+            continue
+        tid = arg.lower()  # ModelUtility.CreateAssetBundlePathForTear: the name lower-cased
+        rels = [f"3d/tears/{tid}/{tid}.json", f"3d/tears/{tid}/{tid}.glb"]
+        if not all(asset_in_store(r) for r in rels):
+            for r in rels:
+                if not asset_in_store(r):
+                    MISSING_ASSETS.setdefault(r, script_id)
+            continue
+        for costume in shown.get(char_name, []):
+            out.setdefault((char_name, costume), tid)
+    return out
+
+
 def compile_script(
     script_id: str,
     episode_meta: dict[str, Any],
@@ -471,6 +508,25 @@ def compile_script(
 ) -> dict[str, Any]:
     txt_path = STORY_DIR / f"story_main_{script_id}.txt"
     raw_lines = txt_path.read_text(encoding="utf-8-sig").splitlines()  # 227 of 398 scripts start with a BOM
+    tears_by_costume = tears_prefabs(raw_lines, script_id)
+    # TearsHandler's nowLvStore / nowLvFlow and flow interval per character (the commands reach all its models)
+    tears_levels: dict[str, tuple[int, int]] = {}
+    tears_intervals: dict[str, tuple[float, float]] = {}
+    # the expressions each character played, latest last: a jump puts the tears' Expression_* floats where the
+    # emotions since the part's start left them (TearsAnimator.SetExpression from EmotionHandler.TransitionEmotions)
+    emotion_history: dict[str, list[str]] = {}
+
+    def tears_level_fields(char_name: str) -> dict[str, Any]:
+        store, flow = tears_levels.get(char_name, (0, 0))
+        return {"store": store, "flow": flow, "flowInterval": list(tears_intervals.get(char_name, (1.0, 3.0))),
+                "emotions": list(emotion_history.get(char_name, []))}
+
+    def tears_state(char_name: str, costume_id: str) -> dict[str, Any] | bool:
+        tid = tears_by_costume.get((char_name, costume_id))
+        if tid is None:
+            return False
+        # the reader finds 3d/tears/<id>/<id>.glb and .json from the id (tears_prefabs checked they're in the store)
+        return {"id": tid, **tears_level_fields(char_name)}
 
     # Load translations (Hasu-KO numbers a series' parts by their position, not by script id)
     hasuko_candidates = hasuko_page_candidates(script_id)
@@ -906,7 +962,8 @@ def compile_script(
                 **motion_start(script_id, line_num, len(turns), immediate=True, play_type=1),
                 "lookAt": {"mode": "angle", "value": 0.0},
                 "blush": 0.0,
-                "tears": False,
+                # the costume's tears prefab and the character's cry level ([涙生成] / [涙再生], see tears_prefabs)
+                "tears": tears_state(char_name, costume_id),
                 # hand props by key (キャラ小物表示 / 直接表示); they hang off the costume's model, so
                 # they're kept while the costume stays the same
                 "items": prev_items if prev_costume == costume_id else {},
@@ -1009,6 +1066,13 @@ def compile_script(
             transition = float(args[2]) if len(args) >= 3 and re.fullmatch(r"\d+(\.\d+)?", args[2]) else None
             if char_name in state["characters"]:
                 state["characters"][char_name]["emotionTransitionSec"] = transition
+            hist = emotion_history.setdefault(char_name, [])
+            if emo_id in hist:
+                hist.remove(emo_id)
+            hist.append(emo_id)
+            del hist[:-TEARS_EMOTION_HISTORY]
+            if char_name in state["characters"] and state["characters"][char_name].get("tears"):
+                state["characters"][char_name]["tears"]["emotions"] = list(hist)
             attach_event({"type": "char_emotion", "character": char_name, "emotion": emo_id, "comment": comment,
                           "transitionSec": transition})
             continue
@@ -1062,6 +1126,42 @@ def compile_script(
                 "motionBreathing": start["motionBreathing"],
                 "motionNormalizedTime": start["motionNormalizedTime"],
             })
+            continue
+
+        # Tears (Tecotec.Tears*Command; docs/story-reader.md "Tears"). [涙生成 <char> 3d_tears_<id>] acts when the part
+        # loads (TearsShowCommand.LoadedResource, 5.1.0 RVA 0x414375C; DoExecute does nothing): tears_prefabs().
+        if cmd == "涙生成":
+            continue
+        # [涙再生 <char> <store> <flow> [min,max]] (TearsPlayCommand.DoExecute, RVA 0x4142D34: TearLvStore = rValue 0,
+        # TearLvFlow = rValue 1, each through TearsHandler.ConvertCryLevel, RVA 0x3F0D268: truncated, 0 outside 0-5;
+        # TearFlowIntervalWidth = vec3 0, (1, 3) when absent) -> ModelHandler.TearsSetCryLv on every model of the
+        # character; TearsHandler.SetCryLv (RVA 0x3F0D13C) drops a flow level of 1 or 2, and a store level of 0 stops
+        # the tears. [全涙停止 <char>] (TearsStopCommand -> TearsHandler.StopCry, RVA 0x3F0D1D4) stops them; [流涙停止
+        # <char>] (TearsStopFlowOnlyCommand -> StopCryFlowOnly, RVA 0x3F0D20C) keeps the store level, stops the flow.
+        if cmd in ("涙再生", "全涙停止", "流涙停止") and args:
+            char_name = args[0]
+            strings, vectors = split_mnemonic(args[1:])
+            nums = [float(x) for x in strings if re.fullmatch(r"-?\d+(\.\d+)?", x)]
+            cry_level = lambda v: int(v) if 0 <= v < 6 else 0  # ConvertCryLevel: (int)param, 0 when out of range
+            prev_store, _ = tears_levels.get(char_name, (0, 0))
+            if cmd == "涙再生":
+                store = cry_level(nums[0]) if nums else 0
+                flow = cry_level(nums[1]) if len(nums) > 1 else 0
+                flow = 0 if flow in (1, 2) else flow
+                iv = vectors[0] if vectors and len(vectors[0]) >= 2 else [0.0, 0.0]
+                lo, hi = (1.0, 3.0) if iv[0] == 0 and iv[1] == 0 else (max(0.0, min(iv[0], iv[1])), max(iv[0], iv[1]))
+            elif cmd == "流涙停止":
+                store, flow, lo, hi = prev_store, 0, 1.0, 3.0
+            else:
+                store, flow, lo, hi = 0, 0, 1.0, 3.0
+            if store == 0:
+                flow = 0
+            tears_levels[char_name] = (store, flow)
+            tears_intervals[char_name] = (lo, hi)
+            if char_name in state["characters"] and state["characters"][char_name].get("tears"):
+                state["characters"][char_name]["tears"].update(tears_level_fields(char_name))
+            attach_event({"type": "char_tears", "character": char_name, "store": store, "flow": flow,
+                          "flowInterval": [lo, hi]})
             continue
 
         # [顔紅潮操作 <char> [level] [fadeSec]] (FaceFlushingCommand: missing numbers read as 0)

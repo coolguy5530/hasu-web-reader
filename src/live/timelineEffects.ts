@@ -95,7 +95,7 @@ const WHITE = (() => {
 })();
 
 /** One system's instanced draw, sized for its maxParticles. */
-class SystemDraw {
+export class SystemDraw {
   readonly mesh: THREE.Mesh;
   private geo: THREE.InstancedBufferGeometry;
   private attrs: Record<string, THREE.InstancedBufferAttribute> = {};
@@ -343,7 +343,7 @@ export class TimelineEffects {
 }
 
 /** A particle texture by name, loaded once (gamma-space project: sampled as stored). */
-function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
+export function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
   let t = cache.get(name);
   if (!t) {
     t = loader.load(url, () => onLoad());
@@ -354,7 +354,7 @@ function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureL
 }
 
 /** The page's camera axes mirrored back into Unity space (x flipped); three cameras look down -z. */
-function cameraBasis(camera: THREE.Camera): CameraBasis {
+export function cameraBasis(camera: THREE.Camera): CameraBasis {
   const e = camera.matrixWorld.elements;
   return {
     pos: [-e[12], e[13], e[14]], right: [-e[0], e[1], e[2]], up: [-e[4], e[5], e[6]], fwd: [e[8], -e[9], -e[10]],
