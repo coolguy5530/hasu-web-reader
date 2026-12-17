@@ -495,8 +495,8 @@ writes `live/<id>/subs.json` (`{version, source, cues: [{s, e, c, ja, en, r?}]}`
 = audio time, `c` character id, `r` a backchannel) plus `index.json` `subs`. Work files are in
 `.inspect-tmp/withmeets-subs/<id>/` (report.html is the subtitler's QC page). The viewer draws the cues over
 the picture (`src/live/LiveSubtitles.tsx`: the CC button in the play bar, C key; English / 日本語 / both,
-side by side in a wide frame; at most 2 cues at once, a backchannel hidden while another member's line is
-up). Subtitles start on in a With×MEETS and off in a concert, each remembered separately on the device
+side by side in a wide frame; at most 3 cues at once, 2 in English + 日本語 in a narrow frame (2 everywhere until
+2026-12-16 dropped one of three members greeting together; 3 or more are up for 37 s of the 44 h), a backchannel hidden while another member's line is up). Subtitles start on in a With×MEETS and off in a concert, each remembered separately on the device
 (since 2026-12-15; the CC button or C turns them on). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
 box), and in the outlined one (the subtitler's: white text outlined in her colour); a third style, "Names",
 puts her name before the line. All 84 ALST streams were done 2026-12-10, and Bloom Garden Party
@@ -536,6 +536,10 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10, and Blo
   `claude` wrapper's sandbox-exec doesn't nest): run the translate stage from a terminal (`--jobs 3`).
   The local Qwen4-35B (Ollama) translated as well on most lines but slipped on self-reference (徒町 as
   "having Kosuzu around") and is about 6× slower.
+- **Split lines**: the subtitler splits a long line into parts (`cue-N-1`, `cue-N-2`, `cue-N-2-1` …) with the English
+  divided but the Japanese left whole in the first part, or in none (then only the parts' `words` hold it). 393
+  of 44,415 cues had `ja: ""` (e.g. `fes-20260330` at 1915.7 s: the Japanese for 0.8 s, then nothing for 4.3 s);
+  since 2026-12-16 `write_subs` gives an empty part the Japanese of the part before it, or the line's `words`.
 - **This Mac**: uv's managed Python 3.12 gets SIGKILLed; use
   `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.
 

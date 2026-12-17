@@ -590,6 +590,33 @@ def speaker_for(cue: dict, segs: list[tuple[float, float, str]]) -> str | None:
     return best
 
 
+def carry_split_ja(cues: list[dict]) -> int:
+    """A long line the subtitler splits (ids cue-N-1, cue-N-2, cue-N-2-1 …: one speaker) keeps its English
+    per part, but the Japanese can stay whole in the first part and leave the rest empty (393 of 44,415 cues
+    over the 85 streams, 2026-12-16). An empty part with English shows the part before it's Japanese, or,
+    when no part kept any, the parts' words (Gemini's words are whole lines: in all 345 split lines that kept
+    their Japanese, the words joined are that Japanese). Returns the cues filled."""
+    groups: dict[tuple[str, str | None], list[dict]] = {}
+    for cue in cues:
+        m = re.match(r"cue-\d+(?=-)", cue.get("id") or "")
+        if m:
+            groups.setdefault((m.group(0), cue.get("speaker")), []).append(cue)
+    filled = 0
+    for parts in groups.values():
+        if all((p.get("source_text") or "").strip() for p in parts):
+            continue
+        words = "".join(w.get("word") or "" for p in parts for w in p.get("words") or []).strip()
+        prev = ""
+        for p in sorted(parts, key=lambda p: p["start_time"]):
+            ja = (p.get("source_text") or "").strip()
+            en = (p.get("final_text") or p.get("translated_text") or "").strip()
+            if not ja and en and (prev or words):
+                p["source_text"] = prev or words
+                filled += 1
+            prev = (p.get("source_text") or "").strip() or prev
+    return filled
+
+
 def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, work: Path | None = None) -> int:
     doc = json.loads(postprocessed.read_text())
     cid_of = {CHARACTERS[c][0]: c for c in cids}
@@ -610,6 +637,7 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, wo
             if p >= VOICE_P:
                 a, b = key.split("|")
                 labelled.append((float(a), float(b), name))
+    carry_split_ja(doc["cues"])
     cues = []
     for cue in doc["cues"]:
         if attributed:  # the segment with the cue's words (crosstalk overlaps several), else the nearest
