@@ -3186,17 +3186,14 @@ export class LiveStage {
   }
 
   /**
-   * Scrub LOD: the timeline is being dragged (call on each of the drag's seeks; endScrub() when it's let go). For
-   * SCRUB_HOLD_MS after, the cloth isn't simulated: each frame starts it over from the pose, as a jump does, instead
-   * of stepping it through the small seeks a drag makes (up to three 90 Hz steps a frame, the costliest frames on a
-   * phone's CPU). Where the drag stops the cloth is as a click there leaves it.
+   * Scrub LOD: the timeline is being dragged (call on each of the drag's seeks). For SCRUB_HOLD_MS after, the cloth
+   * isn't simulated: each frame starts it over from the pose, as a jump does, instead of stepping it through the small
+   * seeks a drag makes (up to three 90 Hz steps a frame, the costliest frames on a phone's CPU); a PJSK stand-in's
+   * springs aren't stepped either. Where the drag stops the cloth is as a click there leaves it. (The hold, not the
+   * pointer's release, ends it: the drag's last seek may be drawn after the release.)
    */
   scrubbed() {
     this.scrubUntil = performance.now() + SCRUB_HOLD_MS;
-  }
-
-  endScrub() {
-    this.scrubUntil = 0;
   }
 
   /** Something changed that update(t) would draw differently: a load finished, a setting moved. */
@@ -3366,7 +3363,8 @@ export class LiveStage {
               f.performer = performer;
             }
             const last = rig.pjskT ?? NaN;
-            const dt = Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
+            // (not stepped through a drag's seeks either: as for a jump, dt 0)
+            const dt = !scrubbing && Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
             rig.pjsk.update(dt);
             rig.pjskT = t;
           }

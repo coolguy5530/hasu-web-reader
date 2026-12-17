@@ -1,5 +1,5 @@
 import { closeSync, cpSync, existsSync, openSync, readSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
@@ -37,9 +37,10 @@ export default defineConfig(({ command, mode }) => {
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
             try {
-              const path = decodeURIComponent((req.url ?? "").split("?")[0]);
+              const url = decodeURIComponent((req.url ?? "").split("?")[0]);
+              const path = url.startsWith(server.config.base) ? url.slice(server.config.base.length - 1) : url;
               const file = resolve(ROOT, "public", `.${path}`);
-              if (file.startsWith(resolve(ROOT, "public", "assets")) && /\.(glb|json)$/.test(path) && existsSync(file)) {
+              if (file.startsWith(resolve(ROOT, "public", "assets") + sep) && /\.(glb|json)$/.test(path) && existsSync(file)) {
                 const head = Buffer.alloc(2);
                 const fd = openSync(file, "r");
                 readSync(fd, head, 0, 2, 0);

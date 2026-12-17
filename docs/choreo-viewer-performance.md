@@ -134,8 +134,9 @@ resolution, effects and crowd off together took a desktop scrub frame from 16.8 
 noise), and Light, what phones run, has bloom and the moving lights off already. What a drag does cost is the
 cloth: a drag seeks forward in steps under 0.25 s, and each such step runs up to three 90 Hz cloth steps (a jump
 over 0.25 s, or back, starts the cloth over from the pose instead). So while the scrub bar is dragged
-(`LiveStage.scrubbed()`, and 200 ms after its last seek), every frame starts the cloth over from the pose; nothing
-else changes. Scrub frames, median (p95), four runs of 90 frames:
+(`LiveStage.scrubbed()`, and 200 ms after its last seek), every frame starts the cloth over from the pose, and a
+PJSK stand-in's springs aren't stepped; nothing else changes. The arrow keys seek 1 or 5 s, jumps already; the frame
+steps (`,` `.`) still step the cloth, one frame being what playback steps. Scrub frames, median (p95), four runs of 90 frames:
 
 | | without | with |
 | --- | --- | --- |

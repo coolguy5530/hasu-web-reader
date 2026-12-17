@@ -9,7 +9,8 @@
 // window.__liveStage.update() itself in one synchronous loop per scenario, so the viewer's own loop can't
 // draw in between:
 // - play: t, t + 1/60, … (playback);
-// - scrub: a drag back and forth over t ± 4 s in uneven steps (finding a moment; the chunks there are loaded);
+// - scrub: a drag back and forth over t ± 4 s in uneven steps (finding a moment; the chunks there are loaded), with
+//   the stage told it's a drag (LiveStage.scrubbed) as the scrub bar does;
 // - orbit: the free camera turning 1° a frame at t (paused, the camera moving).
 // Per frame: cpu = update() until it returns (posing, tracks and the draw calls queued); frame = until a 1-pixel
 // readPixels returns (the GPU finished too); gpu = the renderer.render() calls' GPU time from
@@ -80,7 +81,10 @@ const PAGE = `(scenario, t0, n) => {
   for (let i = 0; i < n; i++) {
     let tt = t0;
     if (scenario === "play") tt = t0 + i / 60;
-    else if (scenario === "scrub") tt = scrubAt(i);
+    else if (scenario === "scrub") {
+      tt = scrubAt(i);
+      s.scrubbed?.(); // as the scrub bar does on each of a drag's seeks (without: --variants "nolod=s.scrubbed=()=>{}" --reset "delete s.scrubbed")
+    }
     else if (scenario === "orbit") {
       const a = Math.PI / 180;
       const dx = cam.position.x - target.x, dz = cam.position.z - target.z;

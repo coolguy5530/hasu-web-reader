@@ -2348,7 +2348,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               stageRef.current?.scrubbed(); // a drag: the stage skips the cloth's steps meanwhile
               scrubTo(e.clientX);
             }}
-            onLostPointerCapture={() => stageRef.current?.endScrub()}
           >
             <div className={`absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded ${phone ? "bg-white/30" : "bg-slate-800"}`} />
             {songs.map((s) => (
