@@ -163,6 +163,14 @@ def parse_vec(s: str, default: list[float]) -> list[float]:
         return default
 
 
+def tween_value(start: list[float], end: list[float], p: float, easing: Any) -> list[float]:
+    """A camera / background tween's value `p` (0-1) of the way through: the commands' TweenEase (CameraMoveCommand /
+    BackgroundMoveCommand, 5.1.0 RVAs 0x413004C / 0x412D618): 1 Linear, else OutQuad."""
+    p = min(max(p, 0.0), 1.0)
+    e = p if easing == 1 else 1 - (1 - p) * (1 - p)
+    return [round(a + (b - a) * e, 4) for a, b in zip(start, end)]
+
+
 def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     """The game's StoryMnemonic keeps a command's vector arguments (`x,y,z`) in a list of their own,
     apart from the plain strings, and commands index each list separately: in
@@ -773,12 +781,10 @@ def compile_script(
             if elapsed >= dur - 1e-6 or any(field in fields_set_by(later) for later in pre_events[i + 1:]):
                 continue
             start, end = ev["_animFrom"], ev["position" if ev["type"] != "camera_rotate" else "rotation"]
-            p = elapsed / dur
-            eased = p if ev.get("easing") == 1 else 1 - (1 - p) * (1 - p)  # TweenEase: 1 Linear, else OutQuad
             resumed = copy.deepcopy(ev)
             resumed["elapsedSec"] = round(elapsed, 3)
             resumed["from"] = copy.deepcopy(start)
-            resumed["_animFrom"] = [round(a + (b - a) * eased, 4) for a, b in zip(start, end)]
+            resumed["_animFrom"] = tween_value(start, end, elapsed / dur, ev.get("easing"))
             out.append(resumed)
         return out
 
@@ -1153,11 +1159,11 @@ def compile_script(
             _, vecs = split_mnemonic(args[1:])
             if len(vecs) >= 1 and len(vecs[0]) == 3:
                 pos = vecs[0]
-            elif bg_tween and clock_sec < bg_tween["end"]:
-                # a move still running is killed where it is (DOKill), and the show keeps that position
-                p = (clock_sec - bg_tween["start"]) / bg_tween["dur"]
-                e = p if bg_tween["ease"] == 1 else 1 - (1 - p) * (1 - p)  # TweenEase: 1 Linear, else OutQuad
-                pos = [round(a + (b - a) * e, 4) for a, b in zip(bg_tween["from"], bg_tween["to"])]
+            elif bg_tween and clock_sec < bg_tween["end"] and bg_tween["turns"] == len(turns):
+                # a move still running is killed where it is (DOKill), and the show keeps that position (a message in
+                # between: the reader's time on it isn't on this clock, so the move is taken as done)
+                pos = tween_value(bg_tween["from"], bg_tween["to"], (clock_sec - bg_tween["start"]) / bg_tween["dur"],
+                                  bg_tween["ease"])
             else:
                 pos = copy.deepcopy(state["background"]["position"])
             scale = vecs[1][:2] if len(vecs) >= 2 and len(vecs[1]) >= 2 else copy.deepcopy(state["background"]["scale"])
@@ -1180,8 +1186,14 @@ def compile_script(
             pos = parse_vec(args[0], state["background"]["position"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
             ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
-            bg_tween = ({"from": copy.deepcopy(state["background"]["position"]), "to": pos, "start": clock_sec,
-                         "end": clock_sec + dur, "dur": dur, "ease": ease} if dur > 0 else None)
+            # a move starts from where the background is (DOMove from the current position): mid-way through one
+            # still running, not at its target
+            start = copy.deepcopy(state["background"]["position"])
+            if bg_tween and clock_sec < bg_tween["end"] and bg_tween["turns"] == len(turns):
+                start = tween_value(bg_tween["from"], bg_tween["to"], (clock_sec - bg_tween["start"]) / bg_tween["dur"],
+                                    bg_tween["ease"])
+            bg_tween = ({"from": start, "to": pos, "start": clock_sec, "end": clock_sec + dur, "dur": dur, "ease": ease,
+                         "turns": len(turns)} if dur > 0 else None)
             state["background"]["position"] = pos
             attach_event({"type": "bg_move", "position": pos, "duration": dur, "easing": ease})
             continue

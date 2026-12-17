@@ -1875,7 +1875,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (!arrivedInOrder) loaded.clothReset = true; // a jump: the cloth starts from the line's pose
     // a move the opening left running into line 1 goes on (the snapshot holds its end)
     const move = charMovesRef.current.get(cState.name);
-    if (!(keepRunningMove && move && stageNowSecRef.current < move.start + move.dur)) {
+    const running = move && stageNowSecRef.current < move.start + move.dur;
+    // (unless line 1 places her elsewhere: the snapshot then holds that, not the move's end)
+    const toSnapshot =
+      move && move.to.x === cState.position[0] && move.to.y === cState.position[1] && move.to.z === -cState.position[2];
+    if (!(keepRunningMove && running && toSnapshot)) {
       charMovesRef.current.delete(cState.name);
       // Convert Unity (x, y, z) -> Three.js (x, y, -z)
       loaded.rootGroup.position.set(cState.position[0], cState.position[1], -cState.position[2]);
@@ -2148,6 +2152,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const openingSec = playOpeningRef.current ? openingSeconds(turn) : 0;
     const opening = openingSec > 0 ? turn.preEvents : [];
     const lastOpeningFade = [...opening].reverse().find((ev) => ev.type === "fade");
+    // where the opening's last commands leave the camera, background and depth of field (each event carries its part)
+    const openingLeft = {
+      camera: [...opening].reverse().find((ev) => ev.camera)?.camera as StageSnapshot["camera"] | undefined,
+      background: [...opening].reverse().find((ev) => ev.background)?.background,
+      lighting: [...opening].reverse().find((ev) => ev.type === "light_dof")?.lighting?.dof,
+      effect: [...opening].reverse().find((ev) => ev.lighting)?.lighting as StageSnapshot["lighting"] | undefined,
+    };
     const playsOpening = enable3D && openingSec > 0;
     // the line's movie starts downloading with the line (it isn't in the part's preload: 26 MB for one line), so
     // its first seconds are in by the time it plays; a line without one drops it
@@ -2194,25 +2205,44 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // turns, the motions started there) and leaves the fade and character moves the opening left running.
     const applySnapshot = (track: (name: string, promise: Promise<unknown>) => void, afterOpening = false) => {
       const inOrder = arrivedInOrder || afterOpening;
+      // After the opening, only what line 1's own moment changed from where the opening's commands left the camera,
+      // background and depth of field: a zoom, DOF change or pan the opening left running goes on (a camera or
+      // background move still running at the message is re-sought by the line's events, resumed_openers)
+      const changed = (key: "camera" | "background" | "lighting", value: unknown) =>
+        !afterOpening || JSON.stringify(value) !== JSON.stringify(openingLeft[key]);
       // 1. Background & Lighting
       applyLighting(snap.lighting);
-      storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
+      if (changed("lighting", snap.lighting?.dof)) storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
       storyPostRef.current?.setPreset(snap.lighting?.postEffect);
-      cameraEffectRef.current?.set(snap.lighting, 0, stageNowSecRef.current);
-      applyBackgroundState(
-        snap.background.url,
-        snap.background.position,
-        snap.background.scale,
-        snap.background.rotation,
-        0,
-        snap.background.size
-      );
-      applyCameraFov(snap.background.size ? snap.camera.fov : LEGACY_CAMERA_FOV, 0);
+      {
+        // sepia / monochrome: a fade the opening left running goes on
+        const fx = (l?: { sepia?: boolean; monochrome?: boolean }) => `${Boolean(l?.sepia)}${Boolean(l?.monochrome)}`;
+        if (!afterOpening || fx(snap.lighting) !== fx(openingLeft.effect)) {
+          cameraEffectRef.current?.set(snap.lighting, 0, stageNowSecRef.current);
+        }
+      }
+      if (changed("background", snap.background)) {
+        applyBackgroundState(
+          snap.background.url,
+          snap.background.position,
+          snap.background.scale,
+          snap.background.rotation,
+          0,
+          snap.background.size
+        );
+      }
+      if (!afterOpening || snap.camera.fov !== openingLeft.camera?.fov) {
+        applyCameraFov(snap.background.size ? snap.camera.fov : LEGACY_CAMERA_FOV, 0);
+      }
 
       // The line's camera at once (its timed moves are among its events, armed once the stage gate settles, so loading
       // never eats into them); a part's first line opens with the camera where its opening's still-running moves
       // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
-      setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
+      const cam = { position: snap.camera.position, rotation: snap.camera.rotation };
+      const left = openingLeft.camera && { position: openingLeft.camera.position, rotation: openingLeft.camera.rotation };
+      if (!afterOpening || JSON.stringify(cam) !== JSON.stringify(left)) {
+        setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
+      }
       // (a lead-in's own fades bring the cover to the line's; an opening's end leaves its fade running)
       if (initialFadeDur <= 0.001 && !leadIn && !afterOpening) {
         applyFade(snap.fade, 0);
@@ -2220,13 +2250,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       storyStillRef.current?.set(snap.still ?? null, inOrder);
       storyMovieRef.current?.set(snap.video);
-      if (snap.still?.url) {
+      if (snap.still?.url && !afterOpening) {
         track(
           assetBasename(snap.still.url, "still"),
           prewarmTextureAsync(snap.still.url, true).then((tex) => rendererRef.current?.initTexture(tex))
         );
       }
-      if (snap.background.url) {
+      if (snap.background.url && !afterOpening) {
         // uploaded here too, not by the first frame that draws it (prepareGpu)
         track(
           assetBasename(snap.background.url, "background"),
