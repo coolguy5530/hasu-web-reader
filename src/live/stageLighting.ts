@@ -548,7 +548,7 @@ void main() {
   vec4 t = tangent;
 #else
   // a mesh without tangents (Kaigan_Sea) gets Unity's default TANGENT, (1, 0, 0, 1) in object space
-  // (measured with a probe shader on Metal in Unity 2022.3.62f2, the game's version; see CLAUDE.md); in the export's axes x and w flip, like export_live_costume.py's
+  // (measured with a probe shader on Metal in Unity 2022.3.62f2, the game's version; see CLAUDE.md); in the export's axes x and w flip, like export_costume.py's
   vec4 t = vec4(-1.0, 0.0, 0.0, -1.0);
 #endif
   vec4 wp = modelMatrix * vec4(position, 1.0);

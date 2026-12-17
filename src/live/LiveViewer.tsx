@@ -48,9 +48,9 @@ import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, 
  * with the live's audio as the clock. Slow-mo, frame stepping, A/B loops, mirroring, solo/hide,
  * follow-cam, tiled PNG screenshots / Photo Studio, and offline MP4 export (videoExport.ts).
  *
- * Data (see scripts/alst_export.py, export_live_avatar.py, export_live_costume.py):
+ * Data (see scripts/alst_export.py, export_live_avatar.py, export_costume.py):
  *   /assets/live/<live>/index.json, motion/chunk_NNNN.bin, audio.m4a
- *   /assets/live/costume/<id>/<id>.glb, <id>_avatar.json
+ *   /assets/3d/costume/<id>/<id>.glb, <id>_avatar.json (the story reader's costumes)
  * URL: live.html?live=fes-20260330&song=aishii_2603  (or &t=<seconds>); live.html alone is the
  * Fes×LIVE browser (LiveBrowser.tsx), which the header's Archive button also opens over a live.
  */

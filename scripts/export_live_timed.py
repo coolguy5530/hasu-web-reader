@@ -41,7 +41,7 @@ import pygltflib as G
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import unity_assets as UA  # noqa: E402
-from export_live_costume import load_closure  # noqa: E402
+from unity_gltf import load_closure  # noqa: E402
 from export_live_stage import StageExporter  # noqa: E402
 
 FLIP = np.diag([-1.0, 1.0, 1.0, 1.0])  # Unity <-> glTF (x mirrored)

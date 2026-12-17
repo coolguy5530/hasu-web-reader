@@ -80,7 +80,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 import UnityPy  # noqa: E402
 
 import unity_assets as UA  # noqa: E402
-from export_live_costume import load_closure, trs_mat  # noqa: E402
+from unity_gltf import load_closure, trs_mat  # noqa: E402
 from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402
 from export_live_timed import gltf_matrix  # noqa: E402
 

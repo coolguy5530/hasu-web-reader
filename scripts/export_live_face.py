@@ -106,9 +106,10 @@ def export(costume: str, out_dir: Path, index: UA.BundleIndex) -> Path:
     ctrl_name = next(c for d in deps if d for c in d["containers"] if c.endswith("expression_controller.controller"))
     character = ctrl_name.strip("_").split("_expression_controller")[0]
 
-    glb = next((out_dir / "costume").glob(f"*/{costume}.glb"), None)
+    costumes = out_dir.parent / "3d" / "costume"  # the costume GLBs beside live/ (export_costume.py)
+    glb = next(costumes.glob(f"*/{costume}.glb"), None)
     if glb is None:  # second-set costumes share the character's face model; use any of her GLBs
-        avatars = sorted((out_dir / "costume").glob("*/*_avatar.json"))
+        avatars = sorted(costumes.glob("*/*_avatar.json"))
         for a in avatars:
             if character[:3] in json.loads(a.read_text())["model"]:
                 cand = a.parent / f"{a.parent.name}.glb"

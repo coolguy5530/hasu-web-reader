@@ -311,7 +311,7 @@ class Venue:
         return Venue(index, container)
 
     def __init__(self, index, container: str):
-        from export_live_costume import load_closure
+        from unity_gltf import load_closure
         self.env, _, _, _ = load_closure(index, container)
         self.pf = Prefab(self.env)
         self.filters = {o.read_typetree()["m_GameObject"]["m_PathID"]: o for o in self.env.objects if o.type.name == "MeshFilter"}

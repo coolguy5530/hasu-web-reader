@@ -20,7 +20,7 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
 - Bloom: scenes[0].extras.bloom = the scene volume's InspixBloomVolume values, or false (rooms).
 - Main light: scenes[0].extras.mainLight = the directional light's colour, intensity, direction (towards
   the light, glTF space) and culling mask; node extras.layer = the GameObject's layer where it isn't 0.
-  Meshes with RS_Ocean carry TANGENT (as export_live_costume.py: x mirrored, w negated).
+  Meshes with RS_Ocean carry TANGENT (as export_costume.py: x mirrored, w negated).
 - Materials: base colour factor/texture, alpha mode and culling from the Unity material; extras
   unityShader, additive (One/One blending), lightMap (glTF texture index of _Default_LightMap,
   kept for older viewers) and unity = {floats, colors, textures: {slot: glTF texture index}} with
@@ -29,7 +29,7 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
 
 Not exported: particle systems, VolumetricLightBeam beams (generated at runtime), skinned meshes.
 
-Conversion (project convention, as export_live_costume.py): positions/normals (-x, y, z), rotations
+Conversion (project convention, as export_costume.py): positions/normals (-x, y, z), rotations
 (x, -y, -z, w), winding flipped, UV v' = 1 - v.
 
 Usage (main checkout's uv environment):
@@ -52,7 +52,7 @@ import lz4.block
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
-from export_live_costume import FLOAT, UBYTE, UINT, USHORT, Gltf, load_closure, ref_key, trs_mat, try_deref  # noqa: F401
+from unity_gltf import FLOAT, UBYTE, UINT, USHORT, Gltf, load_closure, ref_key, trs_mat, try_deref  # noqa: F401
 import unity_assets as UA
 import pygltflib as G
 from UnityPy.helpers.MeshHelper import MeshHandler
@@ -273,7 +273,7 @@ class StageExporter:
         shaders = [(self.out.g.materials[self.material(m)].extras or {}).get("unityShader", "")
                    for m in (try_deref(mr) for _, mr in parts) if m is not None]
         if h.m_Normals and h.m_Tangents and any(t in s for s in shaders for t in TANGENT_SHADERS):
-            # as export_live_costume.py: x mirrored with the positions, w negated with the winding
+            # as export_costume.py: x mirrored with the positions, w negated with the winding
             tan = np.asarray(h.m_Tangents, np.float64).reshape(V, 4)[used] * [-1, 1, 1, -1]
             tan[:, :3] /= np.linalg.norm(tan[:, :3], axis=1, keepdims=True) + 1e-12
             tan[:, 3] = np.where(tan[:, 3] < 0, -1.0, 1.0)

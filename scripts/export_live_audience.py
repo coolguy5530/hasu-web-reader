@@ -67,7 +67,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 import alst_decode as A  # noqa: E402
 import unity_assets as UA  # noqa: E402
 from export_costume import CostumeExporter, Glb  # noqa: E402
-from export_live_costume import load_closure  # noqa: E402
+from unity_gltf import load_closure  # noqa: E402
 from export_live_dmx import find_main  # noqa: E402
 from export_live_effects import mesh_data  # noqa: E402
 from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402

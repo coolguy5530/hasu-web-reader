@@ -2,8 +2,8 @@
  * Three.js scene for the Fes×LIVE choreo viewer: one rig per member, posed every frame from the
  * decoded live motion (motion.ts) through the humanoid solver (humanoid.ts).
  *
- * Costume models come from public/assets/live/costume/<id>/<id>.glb (scripts/export_live_costume.py)
- * and their avatars from <id>_avatar.json (scripts/export_live_avatar.py). A member whose model
+ * Costume models come from public/assets/3d/costume/<id>/<id>.glb (scripts/export_costume.py, the story
+ * reader's too) and their avatars from <id>_avatar.json beside them (scripts/export_live_avatar.py). A member whose model
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  * Hand props (items.ts) follow their member's bone.
  */
@@ -31,7 +31,8 @@ import {
 } from "./memberToon";
 import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
+import { createFaceBonesCopier, recordedPairs, type FaceBonePairs } from "../engine/faceBonesCopier";
+import { assetUrl } from "../remoteAssets";
 import {
   createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
   type CostumeCloth, type CostumeClothJson,
@@ -322,11 +323,20 @@ const TMP_SPHERE = new THREE.Sphere();
 const TMP_MAT = new THREE.Matrix4();
 
 /**
- * FaceBonesCopier's pairs for a choreo-viewer costume (createFaceBonesCopier): the face rig's
- * `<Chr>_Spine_03/Neck/Head/LEye/REye` on the body Avatar's UpperChest, Neck, Head and eyes. The story
- * costumes record these from the prefab (export_costume.py; e.g. Kah_LEye on KahDeA_LEye); the live
- * exports don't, and name the face rig the same way.
+ * FaceBonesCopier's pairs for a costume (createFaceBonesCopier): the ones export_costume.py records from
+ * the prefab's FaceBonesCopier (e.g. Kah_LEye on KahDeA_LEye), as GLTFLoader names the nodes. Costumes
+ * exported by export_live_costume.py (before #121) don't record them: for those, the face rig's
+ * `<Chr>_Spine_03/Neck/Head/LEye/REye` on the body Avatar's UpperChest, Neck, Head and eyes.
  */
+function faceBonePairs(model: THREE.Object3D, av: AvatarJson): FaceBonePairs {
+  const recorded = recordedPairs(model);
+  if (!recorded) return liveFaceBonePairs(av);
+  const name = THREE.PropertyBinding.sanitizeNodeName;
+  const out: FaceBonePairs = {};
+  for (const [k, [face, body]] of Object.entries(recorded) as [keyof FaceBonePairs, [string, string]][]) out[k] = [name(face), name(body)];
+  return out;
+}
+
 function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
   const name = THREE.PropertyBinding.sanitizeNodeName; // the names GLTFLoader gives the nodes
   const chr = av.nodes[av.hips].name.slice(0, 3); // e.g. "Koz" of KozLzA_Hips
@@ -334,7 +344,7 @@ function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
   const fields = [["spine03", "UpperChest", "Spine_03"], ["neck", "Neck", "Neck"], ["head", "Head", "Head"],
     ["leftEye", "LeftEye", "LEye"], ["rightEye", "RightEye", "REye"]] as const;
   for (const [field, human, face] of fields) {
-    // the spine falls back to Chest like export_live_costume.attach_face
+    // the spine falls back to Chest, where those exports put the face rig for an Avatar without UpperChest
     const body = av.bones[human] ?? (human === "UpperChest" ? av.bones.Chest : undefined);
     if (body !== undefined) out[field] = [name(`${chr}_${face}`), name(av.nodes[body].name)];
   }
@@ -342,11 +352,12 @@ function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
 }
 
 /**
- * The face copier for a live costume, or null. Only with its spine pair: the face is exported under the
- * body head, so copying the neck and head without placing the spine would turn the face twice.
+ * The face copier for a costume, or null. Only with its spine pair: the face rig stays where the prefab has
+ * it (beside the body; under the body head in the old live exports, where copying the neck and head without
+ * placing the spine would turn the face twice).
  */
 function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): { copy: () => void; pairs: FaceBonePairs } | null {
-  const pairs = liveFaceBonePairs(av);
+  const pairs = faceBonePairs(model, av);
   const spine = pairs.spine03;
   if (!spine || !model.getObjectByName(spine[0]) || !model.getObjectByName(spine[1])) return null;
   const copy = createFaceBonesCopier(model, pairs);
@@ -670,6 +681,8 @@ export class LiveStage {
    */
   useAstc: boolean;
   private capper: TextureCapper | null = null;
+  /** Costume GLBs and avatars: the story reader's folder (one export for both viewers). */
+  private readonly costumeBase = assetUrl("/assets/3d/costume");
 
   constructor(
     private container: HTMLElement,
@@ -1471,7 +1484,7 @@ export class LiveStage {
   private avatar(costume: string): Promise<AvatarJson> {
     let p = this.avatars.get(costume);
     if (!p) {
-      p = fetch(`${this.assetBase}/costume/${costume}/${costume}_avatar.json`).then((r) => {
+      p = fetch(`${this.costumeBase}/${costume}/${costume}_avatar.json`).then((r) => {
         if (!r.ok) throw new Error(`avatar ${r.status}`);
         return r.json() as Promise<AvatarJson>;
       });
@@ -1560,7 +1573,7 @@ export class LiveStage {
    * plain one), with the game's toon materials when the export carries the Unity materials.
    */
   private async loadModel(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
-    const dir = `${this.assetBase}/costume/${costume}`;
+    const dir = `${this.costumeBase}/${costume}`;
     const urls = [...(this.useAstc ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
@@ -1928,6 +1941,14 @@ export class LiveStage {
     const donorHair = hairNode(donorSlots);
     let faceRoot: THREE.Object3D | null = null;
     donor.traverse((o) => { if (!faceRoot && isFaceRoot(o)) faceRoot = o; });
+    const donorPairs = faceBonePairs(donor, donorAv); // read before the face rig (which records them) moves
+    // A face rig beside the body, as the prefab has it, hangs from no driven bone: it takes the place of the
+    // outfit's own (FaceBonesCopier then puts its spine on the outfit's UpperChest). The old live exports hang
+    // it under the head, a driven bone.
+    let outfitFaceParent: THREE.Object3D | null = null;
+    model.traverse((o) => { if (!outfitFaceParent && isFaceRoot(o)) outfitFaceParent = o.parent; });
+    const besideBody = (a: THREE.Object3D) => a === (faceRoot as THREE.Object3D | null)?.parent && !!outfitFaceParent;
+    const target = (a: THREE.Object3D) => mapped(a) ?? (besideBody(a) ? outfitFaceParent : null);
     const hairLooks = donorLooks.filter((l) => {
       const sm = l.mesh as THREE.SkinnedMesh;
       return sm.isSkinnedMesh && (donorHair.has(sm.name) || /^Hair/.test(sm.name));
@@ -1955,6 +1976,7 @@ export class LiveStage {
     const anchors = tops.map((n) => {
       let a = n.parent;
       while (a && a !== donor && !mapped(a)) a = a.parent;
+      if (n === faceRoot && (!a || a === donor) && n.parent && besideBody(n.parent)) return n.parent;
       return a && a !== donor ? a : null;
     });
     if (!faceRoot || anchors.includes(null)) {
@@ -1983,7 +2005,7 @@ export class LiveStage {
     tops.forEach((n, i) => {
       const anc = anchors[i]!;
       const rel = anc.matrixWorld.clone().invert().multiply(n.matrixWorld);
-      mapped(anc)!.add(n);
+      target(anc)!.add(n);
       rel.decompose(n.position, n.quaternion, n.scale);
     });
 
@@ -2023,7 +2045,7 @@ export class LiveStage {
 
     // FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones
     const pairs: FaceBonePairs = {};
-    for (const [k, v] of Object.entries(liveFaceBonePairs(donorAv)) as [keyof FaceBonePairs, [string, string]][]) {
+    for (const [k, v] of Object.entries(donorPairs) as [keyof FaceBonePairs, [string, string]][]) {
       pairs[k] = [v[0], name(toOutfit(v[1]))];
     }
     const spine = pairs.spine03;

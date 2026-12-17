@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Look through the game's costume prefabs for renderers the exporters can't take as they are.
 
-Both exporters (export_costume.py for the story GLBs, export_live_costume.py for the live ones) read the
-same `3d_costume_*` prefabs, so this reads the prefabs themselves (the raw dump and the bundle index),
-not our GLBs. Per renderer it reports:
+export_costume.py reads the `3d_costume_*` prefabs (one export for the story reader and the choreo
+viewer; export_live_costume.py made a second one until #121), so this reads the prefabs
+themselves (the raw dump and the bundle index), not our GLBs. Per renderer it reports:
 
   empty-slots      every material slot empty (both exporters leave the renderer out)
   mixed-slots      empty slots among filled ones (both exporters stop)

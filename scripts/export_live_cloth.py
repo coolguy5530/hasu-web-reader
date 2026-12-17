@@ -11,7 +11,7 @@ Every catalogued live costume uses one of two physics systems in its prefab bund
     scripts/unity_cloth_export/ClothTopologyProbe.cs, a play-mode probe run once per costume (one Unity
     process each; MagicaCloth doesn't survive AssetBundle.UnloadAllAssetBundles), read from --topology-dir.
 
-Coordinate convention (Unity left-handed -> glTF right-handed, matching export_live_costume.py):
+Coordinate convention (Unity left-handed -> glTF right-handed, matching export_costume.py):
   - Vectors (center, gravityDirection, springForce, gravity, selection positions): (-x, y, z)
   - MagicaCapsuleCollider with direction == 0 (local X axis): reverseDirection toggled to match
     the X mirror so tapered start/end radii and alignedOnCenter=false point the same way.
@@ -469,7 +469,7 @@ def convert_magica2_raw(raw: dict[str, Any]) -> dict[str, Any]:
         if c["type"] == "capsule":
             direction = int(c.get("direction", 1))
             rev = bool(c.get("reverseDirection", False))
-            # Note: under export_live_costume's M_gltf = S M_unity S (S = diag(-1,1,1)),
+            # Note: under export_costume's M_gltf = S M_unity S (S = diag(-1,1,1)),
             # local +X already maps along the limb axis (thick start at -x, thin end at +x),
             # so reverseDirection is preserved as-is for all three axes.
             out_c["direction"] = direction
@@ -690,7 +690,7 @@ def check_costume(cloth_json: dict[str, Any], costume_dir: Path) -> list[str]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=MAIN / "public" / "assets" / "live" / "cloth")
-    ap.add_argument("--costumes-dir", type=Path, default=MAIN / "public" / "assets" / "live" / "costume")
+    ap.add_argument("--costumes-dir", type=Path, default=MAIN / "public" / "assets" / "3d" / "costume")
     ap.add_argument("--catalog", type=Path, default=WORKTREE / "public" / "data" / "live_costumes.json")
     ap.add_argument("--bundle-probe", type=Path, default=Path("/tmp/cloth/BundleProbe"))
     ap.add_argument("--raw-dir", type=Path, default=Path("/tmp/cloth/out/cloth-raw"))

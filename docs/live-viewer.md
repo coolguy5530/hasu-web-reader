@@ -32,7 +32,7 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `export_astc.py` writes `<id>_astc.glb` beside each `<id>.glb` with that data passed through as
   KTX2 (rows bottom-up as Unity stores them; the shaders compile with `UNITY_TEXTURE_ROWS` and fetch
   at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC.
-  `export_live_costume.py` and `export_costume.py` write it after each costume (`--no-astc` skips);
+  `export_costume.py` writes it after each costume (`--no-astc` skips);
   upload it with the `.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
@@ -978,8 +978,12 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   as the story ones (`MELPOT/Toon/UberToonShader` from the same bundle, `Character/ToonShader_
   CharacterEye`, `..._CharacterHighlight`, `Highlight_Distortion` on the inactive EyeLens), so the
   viewer runs `gameToonMaterial.ts`'s converted programs (outline pass, stencil, render queues) when
-  the GLB has `extras.unity` (`export_live_costume.py` writes it, plus tangents, node `rootBone`,
-  `active`/`rendererEnabled` and `meshCategory`); older GLBs fall back to MeshToon. The live world
+  the GLB has `extras.unity` (`export_costume.py` writes it, plus tangents, node `rootBone`,
+  `active`/`rendererEnabled` and `meshCategory`); older GLBs fall back to MeshToon. The costumes are the
+  story reader's (`3d/costume/`; one export for both viewers since #121, which retired
+  `export_live_costume.py` and its `live/costume/` copies). The face rig stays beside the body as in the
+  prefab, and `LiveStage` runs FaceBonesCopier with the pairs the GLB records (`faceBonesCopier`); a
+  cast's grafted head puts the donor's face rig where the outfit's was. The live world
   is x-mirrored (`setUnityWorldMirror("x")`; the story's is z-mirrored), which matters for the light
   direction and `_MainLightOffset`. Lighting: `LiveSceneControllerLogic.LoadLocationAssets` loads
   the stage scene with `AddSceneViewAsync(name, active: true)`, so its RenderSettings apply. Main
