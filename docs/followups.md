@@ -207,6 +207,14 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **105-ep5-part7's school-gate scene: colour still a little off** (2026-12-16, after #105 and #110): lines 134–146
+  (`屋外夕方`, `story_bg_image_282` 都内の学校_校門_冬_夕_雨) against the recording
+  (`compare_story_youtube.py 105-ep5-part7 --lines 134,140,145`). The game's Ceras is warmer: her hair a golden blonde
+  and her skin peachy, where the reader's hair is paler, greyish pink. Behind her the game shows a brick wall in warm
+  dusk light, and the reader a cooler, bluer blur of buildings. Her pose matches since #110. Check `屋外夕方`'s colour
+  filter and paraffin on the characters (`storyPost.ts`), the background's position at `背景移動 1.4,-0.6,27`, and the
+  framing (the game's Ceras looks a little larger). Lines 147–148 (`屋内夜`, 植物園) are close.
+  ![lines 134 and 140, recording left](https://storage.googleapis.com/hasu-archive-docs/docs/media/abyss-school-gate-colour-vs-youtube.jpg)
 - **Motions and pans start before the line's gate opens** (2026-12-16): `StageCanvas` applies a line's snapshot (its
   motions, camera pan, other tweens on the stage clock) first and starts the line's voice when its loads have settled
   (`onGateReady` → `startLine`). Reading in order that's about 150 ms (103-ep15-part3 line 28); on a cold load or a slow
