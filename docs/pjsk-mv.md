@@ -116,9 +116,27 @@ its names are known only as hashes:
 - **Sampling without the rig**: `tools/unity-retarget/Assets/Editor/MvSample.cs` plays a clip onto direct children
   whose names have the binding's CRC32 (`scripts/pjsk_forge_names.py`, solved exactly since CRC32 is linear). Unity
   evaluates the curves, at 60 fps for the camera (MV 0002: 7204 frames).
-- **`camera_abjustment_<id>`** animates `Sekai.Core.CameraAdjustment`'s `target`, `secondTarget` and `targetLerp`. That
-  component moves the camera for the dancers' heights against `ADJUSTMENT_HEIGHT` 0.883 (its `LateUpdate`, 0x561C3C0,
-  still to read). It matters once Hasu members of other heights stand in.
+- **Height adjustment** (`camera_abjustment_<id>` → `Sekai.Core.CameraAdjustment` on the rig). The clip animates
+  `m_Enabled`, `target` (`Character0`–`4`, or −1 none) and `defaultHeight` (attribute hashes = CRC32 of the field
+  names). `secondTarget` and `targetLerp` keep the prefab's values, presumably none and 0. `LateUpdate` (0x561C3C0)
+  sets the rig node's local y to `lerp(offset(target), offset(secondTarget), clamp01(targetLerp))`, where
+  `GetHeightOffset` (0x561C46C) gives
+  `offset(i) = height[i] · (heelOffset[i] + 0.883) − defaultHeight · (defaultHeelOffset[i] + 0.883)`.
+  0.883 is `ADJUSTMENT_HEIGHT`, read from the binary. `secondDefaultHeight` replaces `defaultHeight` for the second
+  target when it's set. `i` goes through `MusicVideoModel`'s character override map. `SetupCameraUtility.SetupCameraOffset`
+  fills the arrays per position:
+  - `height` is `CharacterModel.Height`;
+  - `heelOffset` is `CharacterModel.HeelOffset`;
+  - `defaultHeelOffset` is the MV's `CharacterInfo.defaultHeelOffset`.
+
+  So the camera follows how much higher or lower the targeted dancer's reference point (0.883 of her height, plus her
+  heel) sits than the one the MV was authored for.
+- **Character height** (`ModelUtility.CreateCharacterModel` → `CharacterModel.Setup`, 0x5622710): `Height` is
+  `MasterGameCharacter.height × 0.01` (cm to m, e.g. Ichika 1.61), times the call's `heightRate`. `Setup` scales the
+  whole model by it, so the model is one unit tall. The formation (`Position`, inside the scaled model) scales with the
+  dancer too: a taller one stands proportionally further from the centre. The player does the same with each Hasu
+  member's height. The muscles and bodyPosition are per humanScale, so `HumanoidSolver` puts her hips at her own
+  scale.
 
 ## Ingesting new MVs (a requirement, user 2026-12-16)
 
@@ -146,7 +164,8 @@ Where it runs is open, to settle in phase 2. `MvBake` needs Unity 2022.3, which 
 - **Heel offset** (`isHeelOffset`, `defaultHeelOffset`: 0.018–0.027 m): what the game applies it to (probably
   `PositionOffset`, which the clips leave at 0), and **the formation's scale**: what `Position`'s units are on a dancer of
   a given height.
-- **Camera height adjustment**: `CameraAdjustment.LateUpdate`, and which character heights the MV's stand-ins give it.
+- **Hasu heights and heels for the camera adjustment**: each member's height in metres (from her game data) and a
+  heel offset. Hasu costumes have no `HeelOffset` like PJSK's; 0 unless her costume data says otherwise.
 - **Faces**: PJSK `BS_*` curves onto the Hasu face. pjsk-hasu's `faceTransfer.ts` is its own mapping, so it needs
   your OK as an exception, or a smaller one.
 - **Audio**: decode the `.acb` (HCA) and check its lead-in against the timeline's 0 s.
