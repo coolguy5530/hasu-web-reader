@@ -257,10 +257,11 @@ Other sessions have these. Check before starting something that overlaps.
   that's only when it's skipped or line 1 is jumped to.
 - **One costume pipeline.** (#121) `export_costume.py` is the one costume exporter (2026-12-16: it took
   `meshCategory`, the glTF alpha hints, sparse morphs and `_materials.json` from `export_live_costume.py`,
-  which is gone), and the choreo viewer loads `3d/costume/` like the story reader. Left: upload the 475
-  re-exported costumes to `3d/costume/` (3.3 GiB gzipped, from the user's Terminal) before the client
-  change merges; then, a week after that deploy (browsers cache 7 days), delete `live/costume/` (4.73 GiB)
-  and the 4 unused `*_Eye_highlightmain.png` in `3d/costume/` **(ask)**.
+  which is gone), and the choreo viewer loads `3d/costume/` like the story reader; the 475 re-exports were
+  uploaded on 2026-12-17 (1,892 files, 3.3 GiB gzipped, checked byte for byte). Left: a week after that
+  deploy (browsers cache 7 days), delete `live/costume/` (4.73 GiB) and the 4 unused
+  `*_Eye_highlightmain.png` in `3d/costume/` **(ask)**. The bucket's `_avatar.json` were carried over:
+  today's `export_live_avatar.py` writes different ones (`twist`, finger-muscle axes), a change of its own.
 - **Re-bake motions with Unity's centre-of-mass rule.** (#127) The story motions and the five 2023 lives
   (`mrs_smd.py`) were baked with the old midpoint rule (hips up to 3 mm off; `docs/story-reader.md`). The
   user agreed (2026-12-11) to fold this into the next motion export rather than re-export for it alone. The 488 mirrored
