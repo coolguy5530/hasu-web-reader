@@ -538,8 +538,19 @@ def compile_script(
     # the first line on the novel page on screen ([ノベルテキスト削除] empties it); None when it's empty
     novel_page_start: int | None = None
 
+    # A blended motion ([キャラモーション再生]) started with no time since then: the character's motion fields before it.
+    # The capture renders on the next frame, 1/60 s into the motion's 0.5 s switch blend, so it shows the old motion
+    # (105-ep5-part7 line 134: Ceras still facing front, as in the recording, not turned by 通常喋り＞体右向き).
+    motion_blend_start: dict[str, tuple[float, dict[str, Any]]] = {}
+    # characters shown with no motion played since: their first motion cuts in (MotionHandler.Blend, no blend)
+    motionless: set[str] = set()
+
     def novel_capture() -> dict[str, Any]:
-        return copy.deepcopy({k: state[k] for k in NOVEL_FRAME_KEYS})
+        frame = copy.deepcopy({k: state[k] for k in NOVEL_FRAME_KEYS})
+        for name, (started, before) in motion_blend_start.items():
+            if started == clock_sec and name in frame["characters"]:
+                frame["characters"][name].update(copy.deepcopy(before))
+        return frame
 
     def event_state(ev: dict[str, Any]) -> dict[str, Any]:
         """The part of the stage an event leaves behind, so the player can apply a mid-line event
@@ -586,6 +597,8 @@ def compile_script(
             "background.position": s["background"]["position"],
             "fade": s["fade"],
             "lighting.dof": s["lighting"]["dof"],
+            # sepia / monochrome (both keys: the field is the effect on screen)
+            "lighting.effect": {"sepia": s["lighting"]["sepia"], "monochrome": s["lighting"]["monochrome"]},
             **{f"characters.{n}.position": c["position"] for n, c in s["characters"].items()},
             **({"still.position": s["still"]["position"], "still.scale": s["still"]["scale"]} if s["still"] else {}),
             # volume fades ([BGMボリューム変更], [SEボリューム変更] on an ambience bed)
@@ -607,6 +620,8 @@ def compile_script(
             return "fade"
         if t == "light_dof":
             return "lighting.dof"
+        if t == "light_effect":
+            return "lighting.effect"
         if t == "char_move":
             return f"characters.{ev['character']}.position"
         if t == "still_move":
@@ -641,6 +656,9 @@ def compile_script(
         return [field] if field else []
 
     def set_field(s: dict[str, Any], field: str, value: Any) -> None:
+        if field == "lighting.effect":
+            s["lighting"].update(copy.deepcopy(value))
+            return
         if field.startswith("audio.ambience."):  # a bed's volume (the beds are a list)
             bed_id = field[len("audio.ambience."):]
             for bed in s["audio"]["ambience"]:
@@ -835,6 +853,8 @@ def compile_script(
         # 1. Character Spawn: [キャラ表示 花帆 3d_costume_1001103101 emotion_kaho 0.3,-1.15,-2 0,210,0]
         if cmd == "キャラ表示" and len(args) >= 3:
             char_name = args[0]
+            motion_blend_start.pop(char_name, None)
+            motionless.add(char_name)
             costume_id = args[1]
             emotion_ctrl = args[2]
             pos = parse_vec(args[3], [0.0, -1.0, -2.0]) if len(args) >= 4 else [0.0, -1.0, -2.0]
@@ -1008,6 +1028,14 @@ def compile_script(
                 breathing=None if immediate else extra, normalized_time=extra if immediate else None,
             )
             if char_name in state["characters"]:
+                if immediate or char_name in motionless:
+                    motion_blend_start.pop(char_name, None)
+                    motionless.discard(char_name)
+                else:
+                    motion_blend_start[char_name] = (clock_sec, {
+                        k: state["characters"][char_name].get(k)
+                        for k in ("motionId", "motionUrl", "motionDescription", *start)
+                    })
                 state["characters"][char_name]["motionId"] = mot_id
                 state["characters"][char_name]["motionDescription"] = mot_desc
                 state["characters"][char_name].update(start)
@@ -1309,12 +1337,19 @@ def compile_script(
             attach_event({"type": "post_effect", "preset": None})
             continue
 
-        if cmd in ("セピア開始", "セピア終了"):
+        # [セピア開始 [fade]] / [モノクロ開始 [fade]] / [セピア終了|モノクロ終了 [fade]] (StoryCameraEffectCommand.DoExecute,
+        # 5.1.0 RVA 0x41417E4): a start puts resources.assets' SepiaMonochromeMaterial (Custom/SepiaMonochromeShader) on
+        # the story view and sets its _Dark (operand 1, default 0.05) and _Strength (operand 2, default 0.05; monochrome
+        # 0); start and end then tween _LerpTime 0 -> 1 or 1 -> 0 over operand 0 (default 0) and hold the timeline for
+        # it (IsWaitPlayEnd true, DoGetPlayTime = FadeTime); an end takes the material off when it's done (Reset). No
+        # script passes _Dark or _Strength, so the booleans are the whole state: the last start's effect, or none.
+        if cmd in ("セピア開始", "セピア終了", "モノクロ開始", "モノクロ終了"):
+            fade = float(args[0]) if args and re.fullmatch(r"\d+(\.\d+)?", args[0]) else 0.0
             state["lighting"]["sepia"] = cmd == "セピア開始"
-            continue
-
-        if cmd in ("モノクロ開始", "モノクロ終了"):
             state["lighting"]["monochrome"] = cmd == "モノクロ開始"
+            attach_event({"type": "light_effect", "duration": fade})
+            if fade > 0:
+                advance_time(fade)
             continue
 
         # 6. Screen Fades
