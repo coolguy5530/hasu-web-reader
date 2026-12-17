@@ -87,6 +87,13 @@ choreo viewer, `live.html`), the way the game showed them.
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no
   `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
   for follow-ups (2026-12-15). The user cleans them up. Docs-only changes may go straight to `main`.
+- **Log follow-ups as GitHub issues too** (since 2026-12-17): anything put off or left over goes in
+  `docs/followups.md` (with a date) **and** an issue, its number after the entry's title. Labels: a priority
+  (`P1` fix soon, hurts phone users or blocks work; `P2` should do; `P3` nice to have), an area (`story`,
+  `live`, `front-page`, `infra`, `tooling`), `bug` or `enhancement`, and `needs-decision` (the user's call,
+  including bucket writes), `needs-check` (verify first) or `ready` (a fix is tested) where they apply.
+  Close the issue when the work merges (`Fixes #N` in the PR) and remove the doc entry. Side quests stay
+  out of issues. Issues are public: no secrets, signed URLs or game data in them.
 - **Check a choreo viewer fix against the archive video** with `scripts/compare_archive.py`: the same
   times on `main` (the default, the deployed site) and on your branch (`--site` with a dev server), next
   to the broadcast. Pick times that show the issue and a few that already matched, so a fix doesn't
@@ -127,8 +134,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).
-- `docs/followups.md`: work asked for or put off that isn't on `main` yet; check it before starting
-  something new, and keep it current.
+- `docs/followups.md`: work asked for or put off that isn't on `main` yet, each with its GitHub issue; check
+  it (and the open issues) before starting something new, and keep both current.
 - `docs/data-not-from-the-dump.md`: every place the site shows something the dump doesn't give directly (stand-ins,
   archive-picked versions, composed lists), with whether it's approved; add a row whenever you add one.
 - `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no

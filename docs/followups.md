@@ -2,7 +2,8 @@
 
 Work the user asked for, or put off on purpose, that isn't on `main` yet. Collected from the sessions
 of 2026-12-07 to 2026-12-14 and checked against `origin/main` (a368649, after #7) and the bucket on 2026-12-14.
-Remove an item when its PR merges; add new ones with a date. Items marked **(ask)** write to the bucket
+Remove an item when its PR merges; add new ones with a date and a GitHub issue (CLAUDE.md, "Workflow"),
+its number after the title. Items marked **(ask)** write to the bucket
 or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 ## In progress elsewhere (2026-12-14)
@@ -16,13 +17,13 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Karaoke lines nobody has checked by ear** (2026-12-16). All 91 songs were aligned by machine; about 60 lines
+- **Karaoke lines nobody has checked by ear** (#139) (2026-12-16). All 91 songs were aligned by machine; about 60 lines
   are flagged on the QC pages (`.inspect-tmp/karaoke/<id>/report.html`: little mouth movement, a mora over 2.2 s,
   a line over 12 s). Fix them with `karaoke_ass.py` export → Aegisub → import. Dream Believers ends on a line
   27 s after the one before in three lives (fes-20240429, fes-20250126-2, fes-20260330); probably the real
   outro, not checked.
 
-- **Stage 30's screen movies from the broadcast** (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
+- **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
   "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
   to bring them back from the archive video, both needing the user's go-ahead (pixels off the broadcast, not only timing):
   stills of the best wide shots warped onto the 1280 × 720 screen layout (`Sc_bg030_displayAO` shows it) and faded on the
@@ -31,20 +32,20 @@ Other sessions have these. Check before starting something that overlaps.
   from the viewer's own render, the AO and dot mask divided out, and the gaps the camera never shows filled (weeks; the
   solved cameras would also give both lives an On air view). 7 songs, about 33 min.
 
-- **はじまりの羽音's lasers** (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
+- **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Subtitle cues with no Japanese** (checked 2026-12-15): when autosub splits a long line, the Japanese
+- **Subtitle cues with no Japanese** (#138) (checked 2026-12-15): when autosub splits a long line, the Japanese
   can stay whole in the first, short cue and the next cues get `ja: ""` (388 of 43,939 With×MEETS cues,
   5 of 476 in Bloom Garden Party; e.g. fes-20260330 at 1915.7 s: a 35-character line on screen for 0.8 s,
   then nothing in 日本語 mode for 4.3 s). Fix in `write_subs` (e.g. carry the Japanese across the
   same-speaker split), then `--redo subs` and re-upload the changed `subs.json` **(ask)**. Also: three
   members talking at once (BGP at about 1996 s and 2005 s) lose one line, as `activeCues` shows two.
-- **Data saver on mobile data**, decided 2026-12-08 and not built: phones on mobile data default to the
+- **Data saver on mobile data** (#137), decided 2026-12-08 and not built: phones on mobile data default to the
   lightest preset, with a one-time prompt where the connection type can't be read (iPhones), and a notice
   whenever the viewer switches by itself. The plan is in `docs/choreo-viewer-performance.md` section 3;
   the preset it calls Minimal is now Practice in the Quality menu.
-- **Back spots' floor pools too strong at the stage front (check)** (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
+- **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
   (tilt −89.1°), so their pool volume is a horizontal cone reaching 12 m forward (`goboRangeMax`, to z ≈ 5.1; the foam is at
@@ -121,7 +122,7 @@ Other sessions have these. Check before starting something that overlaps.
   Also found: `export_live_stage.py` treats any material with `_AlphaClip` 1 as URP Lit (`_Cutoff`), but Shader Graph
   materials carry stale `_AlphaClip` too: the flowerbed (`Sc_bg039_Props_Flower`, `RS_LightBake_Add_Both_Flower`) is
   exported at 0.5 where its program clips at `_Threshold` 0.3 (little visible difference at 1478 s; needs a stage re-export).
-- **Costume thumbnails go stale silently** (2026-12-15, #52): `live/costume-thumb/` holds pictures of the viewer
+- **Costume thumbnails go stale silently** (#148) (2026-12-15, #52): `live/costume-thumb/` holds pictures of the viewer
   as it drew each costume on 2026-12-09 to 12-11, and nothing re-renders one when a viewer change moves or redraws
   a costume (the hips fix #37 left Tsuzuri's 3018102201 floating in the picker until #52). After such a change,
   re-render the costumes it touches (`scripts/render_costume_thumbs.mjs --ids`, about 20 s each, 2.5 h for all 467)
@@ -129,7 +130,7 @@ Other sessions have these. Check before starting something that overlaps.
   handful in CI and diffing), since CI has no GPU and the costumes come through the signer. Comparing a thumbnail's
   bucket time with its costume's doesn't work: all 467 costumes were re-uploaded after their thumbnails (most about an
   hour later on 2026-12-10) without changing the picture, and a viewer change like #37 touches no costume file.
-- **Light pools under the members too dim (check)** (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
+- **Light pools under the members too dim (check)** (#143) (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
   floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
   cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,
   additive, held at dimmer 0.3–0.4 by ManualFixtureSequence effects over the FixtureSequence cue's 1.0). The bare floor
@@ -147,16 +148,16 @@ Other sessions have these. Check before starting something that overlaps.
   0, and the 24 washes whose `DecalRoot` the 5.1.0 scene stores inactive (`Wash_fr_1`–`12`, `Wash_55`–`60`,
   `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
-- **103期3月度's crowd, what's left** (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
+- **103期3月度's crowd, what's left** (#145) (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
   since #75): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
   in seven).
-- **Yellow and orange penlights in wide shots (check)** (2026-12-15): with the colour data certain (BGP, its own
+- **Yellow and orange penlights in wide shots (check)** (#144) (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
   (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).
   Distant sticks are a few pixels wide: the emission texture's mip level or the bloom on small bright objects are
   the places to look. (The "too saturated" look reported after #56 was the 104th lives' colour data, fixed in #66:
   `docs/live-viewer.md`, "A venue's default isn't what the crowd showed".)
-- **Game behaviour that isn't played yet** (from the recordings and timelines; details in
+- **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures; the
   hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
@@ -164,26 +165,26 @@ Other sessions have these. Check before starting something that overlaps.
   `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
   black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
-- **Performance**: the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
+- **Performance** (#140): the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
   batching the track-driven venue renderers, H, I and the rest of J).
-- **Lives with only video.** The broadcast camera is known for the recorded lives (switcher cuts and
+- **Lives with only video.** (#150) The broadcast camera is known for the recorded lives (switcher cuts and
   camera poses, checked against the video at Bloom Garden Party 2000 s), which makes fitting member poses
   to archive video a well-posed problem, with Bloom Garden Party (video, motion and camera) as the
   benchmark. Raised 2026-12-07; the next step was a render overlay of the camera in `LiveViewer`, then
   limb-level checks. What no dump has is in `docs/missing-archive-data.md`; asking on Discord for someone's
   old game cache (撫子祭's and A Day in Summer Light's stage timelines, the missing motion) was suggested and
   not decided.
-- **Bloom and non-finite texels** (2026-12-16): the story's depth of field now blacks out NaN / Inf texels before
+- **Bloom and non-finite texels** (#149) (2026-12-16): the story's depth of field now blacks out NaN / Inf texels before
   blurring, as URP's Stop NaN pass does (#79). `src/live/bloom.ts`'s prefilter has no such guard, and its float MSAA
   source keeps them, so one bad texel would bloom into a blob. #79 removed the one known source (the PJSK
   stand-ins' edge pixels, now `centroid`). The live viewer with `?pjsk=` and bloom on hasn't been checked for it.
-- **Fisheye lens in Photo Studio** (raised 2026-12-16 with #62, which took the lens slider to 8–400 mm; not decided as a
+- **Fisheye lens in Photo Studio** (#152) (raised 2026-12-16 with #62, which took the lens slider to 8–400 mm; not decided as a
   priority). 8 mm is a very wide rectilinear lens (`THREE.PerspectiveCamera`: straight lines stay straight, the edges
   stretch), not a fisheye (shapes kept, straight lines bow). three.js has no fisheye camera. A remap pass over a wide
   rectilinear render is cheap but only holds up to about 140°; a full 180° fisheye needs a cube-map render (six views) per
   frame, too heavy for phones. The suggested shape: a Fisheye option applied only to Save PNG, so playback pays nothing.
   Not something the game does, so a toy, not a fidelity fix.
-- **Photo Studio: ideas from Cleista's viewers, in our own interface** (raised 2026-12-16; looked at pjsk.cleista.cc/3d
+- **Photo Studio: ideas from Cleista's viewers, in our own interface** (#151) (raised 2026-12-16; looked at pjsk.cleista.cc/3d
   and uma.cleista.cc that day, not built). Ours closely matches uma.cleista.cc's Photo Studio (`js/uma/photo-studio.js`:
   frame ratio, guides, light presets, bookmarks, before/after, the six-expression sheet), but Cleista puts more camera
   work around it:
@@ -207,7 +208,7 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
-- **105-ep5-part7's school-gate scene: colour still a little off** (2026-12-16, after #105 and #110): lines 134–146
+- **105-ep5-part7's school-gate scene: colour still a little off** (#131) (2026-12-16, after #105 and #110): lines 134–146
   (`屋外夕方`, `story_bg_image_282` 都内の学校_校門_冬_夕_雨) against the recording
   (`compare_story_youtube.py 105-ep5-part7 --lines 134,140,145`). The game's Ceras is warmer: her hair a golden blonde
   and her skin peachy, where the reader's hair is paler, greyish pink. Behind her the game shows a brick wall in warm
@@ -215,7 +216,7 @@ Other sessions have these. Check before starting something that overlaps.
   filter and paraffin on the characters (`storyPost.ts`), the background's position at `背景移動 1.4,-0.6,27`, and the
   framing (the game's Ceras looks a little larger). Lines 147–148 (`屋内夜`, 植物園) are close.
   ![lines 134 and 140, recording left](https://storage.googleapis.com/hasu-archive-docs/docs/media/abyss-school-gate-colour-vs-youtube.jpg)
-- **The night tint's character mask redoes the skinning** (measured 2026-12-17; fix tested, not committed). The paraffin
+- **The night tint's character mask redoes the skinning** (#118) (measured 2026-12-17; fix tested, not committed). The paraffin
   pass on evening/night presets (`storyPost.ts`) draws the cast a second time for its mask, and three.js re-updates every
   skeleton and bone texture on each render call, so the mask costs about 0.35–0.45 ms of GPU per frame on the Mac (M5 Max),
   more than the whole scene (0.18–0.25 ms). Drawing the mask after the scene pass with `renderer.info.render.frame`
@@ -225,77 +226,77 @@ Other sessions have these. Check before starting something that overlaps.
   (branch `story-post-perf`); numbers and scripts in `.inspect-tmp/story-post-perf/` (`gpu-bench2.txt`, `deskeval.mjs`,
   `b3.js`, `b5.js`). The rest of #105 (soft focus, bloom/grading, MSAA 2×, the sets' lightmap shader) measured within noise.
   Also add the numbers to `docs/story-reader.md` "Post-processing" and `docs/choreo-viewer-performance.md`.
-- **The day scene is CPU-bound** (measured 2026-12-17): 105 Episode 5 Part 2 line 1 takes about 15 ms of CPU a frame even
+- **The day scene is CPU-bound** (#116) (measured 2026-12-17): 105 Episode 5 Part 2 line 1 takes about 15 ms of CPU a frame even
   on the Mac, and runs at about 27 fps on the Android emulator and 31–33 fps on the iPhone simulator, before #105 as after
   (the night and room scenes hold 60 fps). Profile what that line does per frame (cast count, cloth, look-at, props).
-- **Novel mode, what's left** ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
+- **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
   (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
   the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
   hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
   times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
   timed by its characters.
-- **Fades on a portrait phone cover the subtitle band (ask)** (#112, 2026-12-17): the fade layer covers the whole stage,
+- **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage,
   so outside full screen a portrait phone's 4:3 stage turns black or white under the 16:9 picture too, where the
   subtitles are. In full screen it covering the letterbox bars is intended; whether the band should stay the stage's
   colour is the user's call.
-- **Checked only in emulators so far**: the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
+- **Checked only in emulators so far** (#120): the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
   the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
-- **105 Episode 5 Part 2's sea shots** (lines 67 and 101): the reader's shot is tighter and higher and shows a cloudier
+- **105 Episode 5 Part 2's sea shots** (#132) (lines 67 and 101): the reader's shot is tighter and higher and shows a cloudier
   part of the sky dome than the game's ("Post-processing" in `docs/story-reader.md`); camera framing, not colour, left
   by #105.
 - **103 Episode 10 Part 6 line 21 vs its recording** (2026-12-16 audit): the 2023 recording shows Rurino full length in
   front of the hall set; the script's camera is a bust-up (−5.83) and no camera on that line gives the recorded framing,
   so the recording most likely used an older script. Nothing to change unless an older script turns up.
-- **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (2026-12-15, before #83 and #104): line 35
+- **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (#133) (2026-12-15, before #83 and #104): line 35
   shows a dark area where the game has the club room's grey wall, and line 71's character state lacks Kaho. Re-capture
   them on `main` before digging in.
-- **Motions and pans start before the line's gate opens** (2026-12-16): `StageCanvas` applies a line's snapshot (its
+- **Motions and pans start before the line's gate opens** (#117) (2026-12-16): `StageCanvas` applies a line's snapshot (its
   motions, camera pan, other tweens on the stage clock) first and starts the line's voice when its loads have settled
   (`onGateReady` → `startLine`). Reading in order that's about 150 ms (103-ep15-part3 line 28); on a cold load or a slow
   phone the pan or motion can be well along, or over, when the voice starts. The game starts them with the message.
   Holding the stage clock (and motion time) until the gate opens would match it; touches the line timing other work
   shares, so not done with the post-processing (#105).
-- **`ブラックアウトフロムレフト_…`'s wipe** (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
+- **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
-- **Motion sound effects and `SE環境設定`** (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`
+- **Motion sound effects and `SE環境設定`** (#122) (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`
   animation events (claps, footsteps, a boat, cloth shakes: 170 `se_adv_clap_0001`, 280 footsteps), which the game plays
   through `MotionEventDispatcher.PlaySe` (`CharaShowCommand.SetupPlaySEEvent`); the reader plays none of them, and the
   motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
   play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
   motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
-- **Subtitles over a blackout** (seen 2026-12-16): in the YouTube recording of 103 Episode 1 Part 5 the message text is
+- **Subtitles over a blackout** (#124) (seen 2026-12-16): in the YouTube recording of 103 Episode 1 Part 5 the message text is
   gone once the screen is black after line 178 (`Gg1dDzcMSkU` 4042 s), as it is under the movie that follows; the
   reader keeps the subtitles over its fade overlay. Find which window draws over which (the story UI's canvases) before
   hiding them under fades; the movie already hides them (`docs/story-reader.md`, "Movies").
-- **Lightbake story props** (found 2026-12-15): 4 raw-data props use the venues' `RS_LightBake_*` shaders (texture in
+- **Lightbake story props** (#119) (found 2026-12-15): 4 raw-data props use the venues' `RS_LightBake_*` shaders (texture in
   `_Base_color`, lightmap in `_Default_LightMap`), which `gamePropMaterial.ts` doesn't read, so they draw white:
   `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that
   shading for venues (not exported as a material builder).
-- **Tears, what's left** (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
+- **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
   isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
   hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in
   the 105 Episode 12 Part 8 recording (line 55) look tinted like `CryEyeController.SetCryEyeActive` (5.1.0 RVA
   0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
-- **Motions started in a part's opening** run from line 1's text, not from their opening time (105 Episode 4 Part 3:
+- **Motions started in a part's opening** (#126) run from line 1's text, not from their opening time (105 Episode 4 Part 3:
   2.5 s before the text in the game), so line 1 lags the game's pose by that much. Since the opening plays (2026-12-15)
   that's only when it's skipped or line 1 is jumped to.
-- **One costume pipeline (ask).** Re-export every costume once through a single exporter and drop the
+- **One costume pipeline (ask).** (#121) Re-export every costume once through a single exporter and drop the
   story/live split: 467 costumes are in both `3d/costume/` (3.6 GB) and `live/costume/` (5.1 GB), and fixes
   kept landing in one exporter but not the other. About 5 GB to re-upload. The user said "let's do this
   tomorrow" on 2026-12-12; it hasn't started.
-- **Re-bake motions with Unity's centre-of-mass rule.** The story motions and the five 2023 lives
+- **Re-bake motions with Unity's centre-of-mass rule.** (#127) The story motions and the five 2023 lives
   (`mrs_smd.py`) were baked with the old midpoint rule (hips up to 3 mm off; `docs/story-reader.md`). The
   user agreed (2026-12-11) to fold this into the next motion export rather than re-export for it alone. The 488 mirrored
   motions re-exported on 2026-12-16 (`docs/story-reader.md`, "Motions") have it; the store's other 2,045 (of 2,533) don't yet.
-- **Known gaps** in `docs/story-reader.md`: Tsukasa's extra Eye submesh, motions in an episode's opening
+- **Known gaps** (#134) in `docs/story-reader.md`: Tsukasa's extra Eye submesh, motions in an episode's opening
   fade-in, cloth for the 8 NPC costumes without a `live/cloth/` file (`export_live_cloth.py --ids`), and a
   fallback for Sachi's missing mini icon.
-- **Project SEKAI cast** (`docs/pjsk-cast-swap.md`): the stage light's shadow colour/threshold, the
+- **Project SEKAI cast** (#135) (`docs/pjsk-cast-swap.md`): the stage light's shadow colour/threshold, the
   Eyelash pass, helper bones; hand props stay on the hidden rig's hands in the live viewer (the story reader moves them since #49); two characters cast as
   the same model share one face-shadow state.
-- **pjsk-hasu's vendored `cloth.ts`** needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
+- **pjsk-hasu's vendored `cloth.ts`** (#160) needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
   since #3; it has changed again in #19, #20 and #24.
-- **Costume cloth, what's left after #24 (2026-12-15)** ("Costume cloth" in `docs/live-viewer.md`; the Unity
+- **Costume cloth, what's left after #24 (2026-12-15)** (#136) ("Costume cloth" in `docs/live-viewer.md`; the Unity
   oracle captures are in `.inspect-tmp/cloth-seated/`):
   - Seated thigh contact: bone-skirt chains still 1–1.5 cm off Unity seated (Ceras `3024105201` 0.62 cm
     RMS overall, Kaho `3027103108` 0.95). Port MagicaCloth's edge-mode collision (`SolverEdgeConstraint`:
@@ -308,18 +309,18 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
-- **The rest of the redesign** (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
+- **The rest of the redesign** (#154) (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
   tokens in `docs/ui.md`). Same features, the new look, one PR each: the archive list (`src/live/LiveBrowser.tsx`:
   columns that follow the width instead of 2 everywhere, flat status labels, small-radius tabs and filters, `action`
   instead of `GAME_GRADIENT`, an outline for "Now viewing"); the story picker, the reader's header and popovers and the
   credits page (`StorySelector.tsx`, `App.tsx`, `CreditsPage.tsx`: an outline for the selected series instead of glow
   and 70% dimming, grouped credit lists instead of tinted tiles, no blur where nothing moves behind); then the players'
   overlays, tokens only (colours, radii, focus), their YouTube-style behaviour unchanged.
-- **Room props missing from the bucket** (found 2026-12-17 rendering the front page clips): `live/prop/` has no
+- **Room props missing from the bucket** (#153) (found 2026-12-17 rendering the front page clips): `live/prop/` has no
   `3d_prop_112`–`115`, `118`, `120` or `129`, which the rooms of wm-20231102, wm-20231116, wm-20231130, wm-20231231,
   wm-20240302 and wm-20240330 place (`props.json`), so the viewer draws those rooms without them. Export them like the
   other room props (`export_costume.py`, docs/asset-server.md) and upload **(ask)**.
-- **Gacha simulator** (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
+- **Gacha simulator** (#156) (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
   The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
   banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.
   `rates` is a list of pull-slot tiers (`min`/`max`; e.g. 1050323 has pulls 1–9 at BR 3% / SR 18% / R 79%, and the
@@ -327,7 +328,7 @@ Other sessions have these. Check before starting something that overlaps.
   `limited` and `odds`, in units of 1/10,000,000 (each tier's cards add up to 10,000,000). Check with the user that this is
   the dump they mean. Card art and the pull animation have to come from the game's bundles. It would sit in the
   game-style menu below, where the game's own Gacha banner was.
-- **The game's home screen and menu, on hold** (draft PR #95, branch `home-game-menu`, worktree
+- **The game's home screen and menu, on hold** (#155) (draft PR #95, branch `home-game-menu`, worktree
   `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
   screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and
   活動記録 (story). Built on #88, reviewed, CI green. The user doesn't like how it looks, so it isn't merged; ask what
@@ -349,11 +350,11 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
-- **CI's live smoke check is flaky** (2026-12-16/17): `scripts/smoke.mjs`'s `live fes-20260330 at 21:11` failed twice
+- **CI's live smoke check is flaky** (#157) (2026-12-16/17): `scripts/smoke.mjs`'s `live fes-20260330 at 21:11` failed twice
   (#102, #112) on a costume `.glb` left `pending` (signed URL, `3d_costume_3033105103_astc` and `3d_costume_3001105201_astc`)
   and passed on a re-run; nothing in either PR touched the live viewer. Find out why a request never completes on the
   runner (a slow signer redirect, the 120 s settle, a large ASTC file) before it hides a real failure.
-- **`story_capture.mjs` varies run to run** (2026-12-16): a line's motion starts at a slightly different moment each
+- **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it
   a bug; holding the stage clock until the gate opens (above) may also fix it.
@@ -362,7 +363,7 @@ Other sessions have these. Check before starting something that overlaps.
   before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **Retire the old project's hasu stack**: the site moved to project `hasu-archive` on 2026-12-15 and every
+- **Retire the old project's hasu stack** (#158): the site moved to project `hasu-archive` on 2026-12-15 and every
   folder was copied (`docs/asset-server.md`). The share leftovers, `hasu-archive-mover`, and the old bucket's
   `archive/` and `dump/` (557 GB) were deleted that day.
   The old signer and admin were deleted on 2026-12-16. Still in `future-name-201021`, to delete on or after
