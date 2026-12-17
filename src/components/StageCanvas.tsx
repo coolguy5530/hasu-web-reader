@@ -2868,8 +2868,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           {renderNovelPage({ cleared: novelView.cleared })}
         </div>
       )}
-      {/* fixed: the reader's stage (a size container, so the containing block) rather than this box, so a fade
-          covers the letterbox bars round the picture in full screen too */}
+      {/* fixed: the reader's stage (.cleista-stage's layout containment makes it the containing block) rather than
+          this box, so a fade covers the letterbox bars round the picture in full screen too, and not the page */}
       <div ref={fadeRef} aria-hidden="true" className="pointer-events-none fixed inset-0" style={{ opacity: 0 }} />
       {ripples.map((r) => (
         <span
