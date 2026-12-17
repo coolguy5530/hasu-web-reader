@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Unit & integration tests for the Fes×LIVE karaoke timing pipeline."""
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+
+import karaoke_align  # noqa: E402
+import karaoke_ass  # noqa: E402
+import karaoke_lyrics  # noqa: E402
+
+
+class TestKaraokeLyrics(unittest.TestCase):
+    def test_split_kana_morae_and_romaji(self) -> None:
+        m = karaoke_lyrics.split_kana_morae("ドリーム")
+        self.assertEqual(m, ["ド", "リー", "ム"])
+        self.assertEqual([karaoke_lyrics.mora_to_romaji(x) for x in m], ["do", "rii", "mu"])
+
+        m2 = karaoke_lyrics.split_kana_morae("いっしょ")
+        self.assertEqual(m2, ["いっ", "しょ"])
+        self.assertEqual(karaoke_lyrics.mora_to_romaji("いっ", "しょ"), "is")
+        self.assertEqual(karaoke_lyrics.mora_to_romaji("しょ"), "sho")
+
+    def test_explicit_ateji_and_punctuation(self) -> None:
+        runs = karaoke_lyrics.line_to_runs("「消えない夢(ドリーム) I believe!」", ref_romaji="kienai doriimu I believe!")
+        # First run should hold leading quote in `pre`, not inside timed `k`
+        self.assertEqual(runs[0].get("pre"), "「")
+        # Find 夢 run with explicit ateji ドリーム
+        yume = next(r for r in runs if r["k"] == "夢")
+        self.assertEqual([m["y"] for m in yume["m"]], ["ド", "リー", "ム"])
+        self.assertEqual([m["r"] for m in yume["m"]], ["do", "rii", "mu"])
+        # Last run should hold trailing exclamation mark + quote in `post`
+        self.assertIn("!", runs[-1].get("post", ""))
+        self.assertIn("」", runs[-1].get("post", ""))
+
+    def test_strip_common_kana_affixes(self) -> None:
+        parts = karaoke_lyrics.strip_common_kana_affixes("見たいんだ", "みたいんだ")
+        self.assertEqual(parts, [("見", "み"), ("たいんだ", None)])
+
+    def test_parse_wiki_tabber(self) -> None:
+        wt = """
+== Lyrics ==
+<tabber>
+Kanji=
+<span style="color:#f08a5d;">この地上に描く証</span><br>
+{{Color|#1ebecd|延命した 生命(いのち) ならば}}
+|-|
+Romaji=
+<span style="color:#f08a5d;">Kono chijou ni kaku akashi</span><br>
+Enmei shita inochi naraba
+|-|
+English=
+Proof drawn upon this earth
+</tabber>
+"""
+        ja, rom = karaoke_lyrics.parse_love_live_wiki_lyrics(wt)
+        self.assertEqual(ja, ["この地上に描く証", "延命した 生命(いのち) ならば"])
+        self.assertEqual(rom, ["Kono chijou ni kaku akashi", "Enmei shita inochi naraba"])
+
+
+class TestKaraokeAssRoundTrip(unittest.TestCase):
+    def test_export_and_import_roundtrip(self) -> None:
+        song = {
+            "songId": 502,
+            "titleJa": "Dream Believers",
+            "titleEn": "Dream Believers",
+            "start": 100.0,
+            "end": 120.0,
+            "lines": [
+                {
+                    "s": 101.0,
+                    "e": 103.5,
+                    "c": [1031],
+                    "runs": [
+                        {
+                            "k": "夢",
+                            "m": [
+                                {"t": 101.4, "d": 0.3, "y": "ゆ", "r": "yu"},
+                                {"t": 101.7, "d": 0.4, "y": "め", "r": "me"},
+                            ],
+                        },
+                        {
+                            "k": "へ",
+                            "post": "!",
+                            "m": [{"t": 102.1, "d": 0.5, "r": "e"}],
+                        },
+                    ],
+                }
+            ],
+        }
+        ass = karaoke_ass.song_to_ass(song, offset_s=100.0)
+        self.assertIn("Style: Kaho", ass)
+        self.assertIn("{\\kf30}夢|ゆ{\\kf40}#|め", ass)
+
+        # Nudge first syllable by +10cs and switch style to Sayaka in ASS, then re-import
+        edited = ass.replace("{\\kf30}夢|ゆ", "{\\kf40}夢|ゆ").replace(",Kaho,1031,", ",Sayaka,,")
+        reimported = karaoke_ass.import_ass_into_song(edited, song)
+        kl = reimported["lines"][0]
+        self.assertEqual(kl["c"], [1032])
+        self.assertAlmostEqual(kl["runs"][0]["m"][0]["d"], 0.4, places=2)
+        self.assertAlmostEqual(kl["runs"][0]["m"][1]["t"], 101.8, places=2)
+
+
+class TestKaraokeAlignAndLip(unittest.TestCase):
+    def test_viterbi_ctc_align_synthetic(self) -> None:
+        # 5 tokens over 30 frames: blank=0, tokens=[1, 2, 2, 3, 4] (includes repeated token!)
+        T, V = 30, 6
+        lp = np.full((T, V), -10.0)
+        lp[:, 0] = -0.1  # default blank
+        truth = [(3, 6, 1), (8, 11, 2), (14, 17, 2), (20, 23, 3), (25, 28, 4)]
+        for a, b, tok in truth:
+            lp[a:b, 0] = -8.0
+            lp[a:b, tok] = -0.05
+        spans = karaoke_align.viterbi_ctc_align(lp, [1, 2, 2, 3, 4], blank_id=0)
+        for (a, b, _), (pa, pb) in zip(truth, spans):
+            self.assertEqual((pa, pb), (a, b))
+
+    def test_pack_stray_morae(self) -> None:
+        # one mora left 16 s early in the intro, the rest sung together, one stray in the applause
+        flat = [(0, 0, 100.0, 100.3), (0, 1, 116.4, 116.7), (0, 2, 116.7, 117.0), (0, 3, 117.0, 117.4), (0, 4, 140.0, 140.2)]
+        out = karaoke_align.pack_stray_morae(flat)
+        self.assertEqual([m[:2] for m in out], [m[:2] for m in flat])
+        self.assertAlmostEqual(out[0][3], 116.38)
+        self.assertAlmostEqual(out[4][2], 117.42)
+        self.assertEqual(out[1:4], flat[1:4])
+        self.assertEqual(karaoke_align.pack_stray_morae(flat[1:4]), flat[1:4])
+
+    def test_fes_20260330_lip_attribution(self) -> None:
+        store = karaoke_align.default_store()
+        live_dir = store / "fes-20260330"
+        if not (live_dir / "lip").exists():
+            self.skipTest("local fes-20260330 lip chunks not present")
+        ix = json.loads((live_dir / "index.json").read_text(encoding="utf-8"))
+        cs = float(ix.get("chunkSeconds", 60.0))
+
+        # EdelinieN @ 723.07s: Ceras solo around 747-760s, Izumi solo around 763-770s, duet around 771-775s
+        grid, openings, _ = karaoke_align.read_lip_window(live_dir, cs, 720.0, 920.0)
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid, openings, 747.0, 759.0), [1052])
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid, openings, 763.0, 770.0), [1051])
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid, openings, 771.0, 775.0), [1051, 1052])
+        # Line 45 handoff: 騎士じゃなくて (Izumi solo 910.2-911.4) -> 姫でもなくて (Ceras solo 911.5-914.3)
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid, openings, 910.2, 911.4), [1051])
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid, openings, 911.5, 914.3), [1052])
+
+        # Dream Believers @ 3958.49s: full chorus (0-16s) -> [], Cerise Bouquet (24-36s) -> [1021, 1031, 1041]
+        grid2, openings2, _ = karaoke_align.read_lip_window(live_dir, cs, 3955.0, 4040.0)
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid2, openings2, 3960.0, 3972.0), [])
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid2, openings2, 3983.0, 3993.0), [1021, 1031, 1041])
+
+
+if __name__ == "__main__":
+    unittest.main()

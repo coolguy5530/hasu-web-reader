@@ -20,6 +20,8 @@ data-inspect/
 data_cache/jmdict/
 # Hasu-KO episode pages fetched by scripts/hasuko_series_en.py (their text is in story_index.json)
 data_cache/hasuko_en_series_*.html
+# Cached song lyrics fetched from Love Live! Wiki by scripts/karaoke_lyrics.py
+data_cache/lyrics/
 # Game texture extracted only for inspection (not a build input)
 data_cache/*.png
 

@@ -32,6 +32,17 @@ pjsk = [
     "sssekai>=0.8.4",
     "requests>=2.31",
 ]
+# karaoke_lyrics.py / karaoke_align.py: Love Live! Wiki fetching, Japanese reading analysis,
+# vocal separation (demucs), and CTC mora forced alignment (NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn).
+karaoke = [
+    "demucs>=4.0",
+    "fugashi>=1.3",
+    "pykakasi>=2.3",
+    "requests>=2.31",
+    "torch>=2.2",
+    "transformers>=4.44",
+    "unidic-lite>=1.0.8",
+]
 
 [tool.uv]
 package = false

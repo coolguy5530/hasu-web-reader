@@ -148,6 +148,10 @@ live/
     With×MEETS only: props.json (room props, screen pictures)
     subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named by index.json subs):
       the With×MEETS, and fes-20260330 (Bloom Garden Party, since 2026-12-15)
+    karaoke.json (Fes×LIVE song lyrics timed per mora, karaoke_align.py; named by index.json karaoke):
+      all 20 Fes×LIVEs since 2026-12-16 (91 songs, about 7.7 MB raw)
+  ui/symbol/icon_charasymbol_<id>.webp  the 11 members' 80×80 symbol icons (export_live_charasymbols.py,
+      from the game's charasymbol bundle): the lyrics' singer marks and the Members list
   costume/<costumeId>/     467 live costumes shared by every live: every member costume model in the
                            masterdata (the 262 not worn in an exported live added 2026-12-09 for the
                            cast editor; the NPCs' 8 aren't exported), plus the 106th term's uniforms

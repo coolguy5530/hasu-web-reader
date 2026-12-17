@@ -22,7 +22,8 @@ choreo viewer, `live.html`), the way the game showed them.
   the broadcasts measure as, not the play-off arena's own default list (#66; `docs/live-viewer.md`, "A venue's
   default isn't what the crowd showed"). And Sachi's penlight colour in 103期3月度, her graduation show: one entry at
   Izumi's value, the cyan the broadcast crowd shows (#70), and its 抱きしめる花びら finale (all green, then all pink),
-  timed from the broadcast (#75). Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which the game never showed: words from Love
+  Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data. Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double

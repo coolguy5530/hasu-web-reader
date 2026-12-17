@@ -175,12 +175,12 @@ function fromHsl([h, s, l]: Rgb): Rgb {
 const cache = new Map<string, string>();
 
 /** The colour darkened until its luminance is at most `max`: an outline around white text needs contrast. */
-function atMost(hex: string, max: number): string {
+export function atMost(hex: string, max: number): string {
   return shift(hex, max, -1);
 }
 
 /** The colour lightened until its luminance is at least `min`: text on a dark box needs to stand out. */
-function atLeast(hex: string, min: number): string {
+export function atLeast(hex: string, min: number): string {
   return shift(hex, min, 1);
 }
 

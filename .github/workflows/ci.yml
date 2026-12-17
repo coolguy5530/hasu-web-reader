@@ -37,6 +37,9 @@ jobs:
       - name: Node strip-types imports
         run: node --experimental-strip-types --input-type=module -e "await import('./src/live/dmx.ts'); await import('./src/live/particles.ts')"
 
+      - name: Karaoke timing tests
+        run: node --experimental-strip-types --test src/live/karaoke.test.mjs
+
       - name: Typecheck and build
         env:
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
