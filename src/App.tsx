@@ -349,7 +349,7 @@ export default function App() {
           if (t.stateBefore.audio.busSnapshot) snapshots.add(t.stateBefore.audio.busSnapshot);
           for (const e of t.intraEvents) if (e.type === "bus_snapshot" && e.snapshot) snapshots.add(e.snapshot);
         }
-        if (snapshots.size) AudioMixer.prepareBusSnapshots(snapshots);
+        AudioMixer.prepareBusSnapshots(snapshots);
         setScenarioLoadingSlug(null);
         const availableIds = data.translationSources.map((s) => s.id);
         const picked = pickedTranslationRef.current;

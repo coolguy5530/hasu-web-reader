@@ -101,6 +101,9 @@ story/
   novel/KleeOne-SemiBold-novel.woff2                          the novel page's font (scripts/export_novel_font.py): the client's
                                                               Klee One SemiBold (OFL) cut to the novel texts' 1,620 characters,
                                                               0.77 MB; loaded only once a novel page shows (2026-12-16)
+  reverb/<dsp>.flac                                           the bus snapshots' reverbs ([スナップショット設定]): CRI's own impulse
+                                                              responses (scripts/capture_cri_reverb.py, src/engine/reverbImpulses.json),
+                                                              16-bit FLAC, 48 kHz: reverb, i3dl2reverb, i3dl2reverb2_L/_R, 454 KB (2026-12-16)
   activity_record/series/<seriesId>.webp, parts/<scriptId>.webp
                                   catalog artwork (scripts/build_story_index.py)
 sound/effects/se_adv_<name>_NNNN.webm      SEs
