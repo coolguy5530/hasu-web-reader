@@ -952,12 +952,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [base, index]);
 
-  // Karaoke lyrics (karaoke.json) for Fes×LIVE concerts, when present; reading mode persisted device-wide
+  // Karaoke lyrics (karaoke.json) for Fes×LIVE concerts, when present; off until turned on (the first time,
+  // kana: lastKaraokeMode), then the choice persisted device-wide
   const karaokeRef = useRef<KaraokeHandle | null>(null);
   const [karaoke, setKaraoke] = useState<KaraokeFile | null>(null);
   const [karaokeMode, setKaraokeModeState] = useState<KaraokeMode>(() => {
     const saved = localStorage.getItem(KARAOKE_MODE_STORAGE_KEY);
-    return saved === "off" || saved === "kana" || saved === "romaji" ? saved : "kana";
+    return saved === "kana" || saved === "romaji" ? saved : "off";
   });
   const setKaraokeMode = (m: KaraokeMode) => {
     setKaraokeModeState(m);
