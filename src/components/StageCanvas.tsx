@@ -1059,6 +1059,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let resetDeltaOnNextFrame = false;
 
     /** Steps the stage and draws it, unless covered or frozen by novel mode (`force`: draw anyway, a capture). */
+    // the cast's model roots (the paraffin's character mask; read only while a preset has it)
+    function* castRoots() {
+      for (const c of charactersRef.current.values()) yield c.rootGroup;
+    }
+
     const renderFrame = (dt: number, force = false): boolean => {
       stageNowSecRef.current += dt;
       const frozen = novelFrozenRef.current && cameraModeRef.current === "adv";
@@ -1156,8 +1161,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // the game's post-processing (soft focus, the presets' grading and colour filter: storyPost.ts) and the story's
         // depth of field, on the story camera only (a free orbit view isn't the shot it was set for)
         const dof = cameraModeRef.current === "adv" ? storyDofRef.current : null;
-        const cast = [...charactersRef.current.values()].map((c) => c.rootGroup);
-        if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, cast)) renderer.render(scene, camera);
+        if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots())) renderer.render(scene, camera);
         storyStillRef.current?.render(renderer, camera.aspect, now);
       }
       return draw;

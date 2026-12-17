@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import type { StoryDof } from "./storyDof";
+import { isSyntheticTwin } from "./cloth";
 
 /**
  * The story camera's post-processing, as the game draws it (5.1.0, 2026-12-16): the forward renderer the story uses
@@ -190,9 +191,9 @@ const FILTER_CALL = (p: string) =>
   `u${p}Screen1, u${p}Screen2, u${p}Additive1, u${p}Additive2, u${p}Overlay1, u${p}Overlay2)`;
 
 /**
- * Bloom & Soft Focus Composite, then (uGrade) URP UberPost's LDR grading and the Sc uber pass: the colour filter, and
- * the paraffin on the characters. Run as one pass when there's no depth of field between them; with it, once with
- * uGrade off (into the DOF's input) and once with the composite's intensities at 0.
+ * Bloom & Soft Focus Composite, then (without COMPOSITE_ONLY) URP UberPost's LDR grading and the Sc uber pass: the colour filter, and
+ * the paraffin on the characters. Run as one pass when there's no depth of field between them; with it, once as
+ * COMPOSITE_ONLY (into the DOF's input) and once with the composite's intensities at 0.
  */
 const FINAL = /* glsl */ `
 ${COMMON}
@@ -203,7 +204,6 @@ uniform sampler2D tMask;       // _ScCharacterMask
 uniform sampler2D tFilterMask; // _ScColorFilterMask: the wider blur's alpha (the blurred character mask)
 uniform float uSoftFocusIntensity;
 uniform float uBloomIntensity; // × the (linear) tint, white
-uniform bool uGrade;
 uniform float uSaturation;     // _HueSatCon.y: 1 + saturation / 100
 uniform bool uColorFilter;     // the uber pass runs (a preset's colour filter is on)
 uniform float uDiag;           // vScColorFilterParams.x in the LUT pass: 0.5 sqrt(W^2 + H^2) / W
@@ -237,7 +237,10 @@ void main() {
   vec3 src = finiteColor(texture2D(tSource, vUv).rgb);
   vec3 sf = texture2D(tSoftFocus, vUv).rgb;
   vec3 c = mix(src, sf, uSoftFocusIntensity) + texture2D(tBloom, vUv).rgb * uBloomIntensity;
-  if (!uGrade) { gl_FragColor = vec4(c, 1.0); return; }
+#ifdef COMPOSITE_ONLY
+  gl_FragColor = vec4(c, 1.0);
+  return;
+#endif
 
   // UberPost (UNITY_COLORSPACE_GAMMA): to linear, LDR grading (the LUT's input and output clamped), back to sRGB
   vec3 lin = clamp(srgbToLinear(c), 0.0, 1.0);
@@ -261,9 +264,9 @@ void main() {
 }`;
 
 
-const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) =>
+const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, defines: Record<string, string> = {}) =>
   new FullScreenQuad(
-    new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false })
+    new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false })
   );
 
 const solid = (v: number) => {
@@ -316,8 +319,6 @@ function setFilter(u: Record<string, THREE.IUniform>, p: string, f: Filter | und
   u[`u${p}Overlay2`].value = lin3(f?.overlay?.c2 ?? [0.5, 0.5, 0.5]);
 }
 
-/** synthetic meshes the reader adds (toon outlines, the stand-ins' outline and depth twins): not the game's renderers */
-const isTwin = (o: THREE.Object3D) => Boolean(o.userData.toonOutlineOf || o.userData.isOutline || o.userData.isDepthTwin);
 
 export class StoryPost {
   /** the camera's image: half float (HDR on), 4× MSAA, depth for the DOF */
@@ -333,6 +334,13 @@ export class StoryPost {
   private readonly samplingPass: FullScreenQuad;
   private readonly gaussPass: FullScreenQuad;
   private readonly finalPass: FullScreenQuad;
+  /** the same program as COMPOSITE_ONLY (sharing its uniforms), into the DOF's input */
+  private readonly compositePass: FullScreenQuad;
+  /** character meshes whose mask program is compiled (their layer set); a compile in flight holds the mask back */
+  private readonly maskWarm = new WeakSet<THREE.Object3D>();
+  private maskCompiling: Promise<unknown> | null = null;
+  /** Guru2/SRP/Mask/CharacterMask: _Attribute Default (0.4; SchoolCharacterBearer.IsHairRenderers is false), and the
+   * shader's default culling (back faces), as the game draws it */
   private readonly maskMaterial = new THREE.MeshBasicMaterial({
     color: new THREE.Color().setRGB(MASK_CHARACTER, MASK_CHARACTER, MASK_CHARACTER, THREE.LinearSRGBColorSpace),
     toneMapped: false,
@@ -346,7 +354,8 @@ export class StoryPost {
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     this.supported = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");
-    const samples = Math.min(4, renderer.capabilities.maxSamples);
+    // UniversalRP-HighQuality's MSAA is 2× (the DOF had 4× while it owned the target)
+    const samples = Math.min(2, renderer.capabilities.maxSamples);
     const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type);
     depthTexture.format = THREE.DepthStencilFormat; // the toon materials use stencil
     // half float: an 8-bit target with the sRGB colour space below gets an SRGB8_ALPHA8 resolve texture under an RGBA8
@@ -386,7 +395,6 @@ export class StoryPost {
       tFilterMask: { value: BLACK },
       uSoftFocusIntensity: { value: SOFT_FOCUS.intensity },
       uBloomIntensity: { value: 0 },
-      uGrade: { value: true },
       uSaturation: { value: 1 },
       uColorFilter: { value: false },
       uDiag: { value: 0.5 },
@@ -395,6 +403,7 @@ export class StoryPost {
       ...filterUniforms("Cf"),
       ...filterUniforms("Pf"),
     });
+    this.compositePass = pass(FINAL, (this.finalPass.material as THREE.ShaderMaterial).uniforms, { COMPOSITE_ONLY: "" });
   }
 
   /** The scene target's depth, for the DOF. */
@@ -422,15 +431,25 @@ export class StoryPost {
     u.uMaskBlend.value = Math.max(preset ? (BLOOM.intensity * BLOOM.scatter) / BLOOM_SCATTER_MAX : 0, (SOFT_FOCUS.intensity * SOFT_FOCUS.scatter) / 20);
   }
 
-  /** The programs, before the first frame needs them (the story reader's loading gate). */
+  /**
+   * The programs, before the first frame needs them: each for the target it draws into (three keys a program on the
+   * target's colour space: the passes into half-float targets are linear, the last pass is the canvas's).
+   */
   compile(): void {
     if (this.compiled || !this.supported) return;
     this.compiled = true;
     const cam = new THREE.OrthographicCamera();
     const quad = new THREE.PlaneGeometry(2, 2);
-    for (const p of [this.samplingPass, this.gaussPass, this.finalPass]) {
+    const prev = this.renderer.getRenderTarget();
+    const warm = (p: FullScreenQuad, target: THREE.WebGLRenderTarget | null) => {
+      this.renderer.setRenderTarget(target);
       this.renderer.compile(new THREE.Mesh(quad, p.material as THREE.Material), cam);
-    }
+    };
+    warm(this.samplingPass, this.sfPong);
+    warm(this.gaussPass, this.sfPing);
+    warm(this.compositePass, this.composite);
+    warm(this.finalPass, null);
+    this.renderer.setRenderTarget(prev);
     quad.dispose();
   }
 
@@ -447,13 +466,37 @@ export class StoryPost {
     this.gaussPass.render(this.renderer);
   }
 
-  /** ScCharacterMaskPass: the characters' meshes (`characters`, their roots), 0.4 over a clear of 1, own depth. */
-  private renderMask(scene: THREE.Scene, camera: THREE.PerspectiveCamera, characters: Iterable<THREE.Object3D>): void {
+  /**
+   * ScCharacterMaskPass: the characters' meshes (`characters`, their roots), 0.4 over a clear of 1, own depth. False
+   * while the mask programs of meshes not drawn before are compiling (compileAsync, so the line doesn't hitch; the
+   * frame draws without the mask, i.e. the colour filter everywhere, meanwhile).
+   */
+  private renderMask(scene: THREE.Scene, camera: THREE.PerspectiveCamera, characters: Iterable<THREE.Object3D>): boolean {
     const renderer = this.renderer;
+    const fresh: THREE.Mesh[] = [];
     for (const root of characters) {
       root.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh && !isTwin(o)) o.layers.enable(CHARACTER_MASK_LAYER);
+        if ((o as THREE.Mesh).isMesh && !isSyntheticTwin(o) && !this.maskWarm.has(o)) fresh.push(o as THREE.Mesh);
       });
+    }
+    if (fresh.length) {
+      if (this.maskCompiling) return false;
+      // the bearer's mask material on each (its own skinning and morph variant), compiled for the mask target
+      const own = fresh.map((m) => m.material);
+      for (const m of fresh) m.material = this.maskMaterial;
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(this.mask);
+      const done = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(prev);
+      fresh.forEach((m, i) => (m.material = own[i]));
+      this.maskCompiling = done.catch(() => {}).then(() => {
+        for (const m of fresh) {
+          m.layers.enable(CHARACTER_MASK_LAYER);
+          this.maskWarm.add(m);
+        }
+        this.maskCompiling = null;
+      });
+      return false;
     }
     const layers = camera.layers.mask;
     const background = scene.background;
@@ -471,6 +514,7 @@ export class StoryPost {
     scene.background = background;
     scene.overrideMaterial = override;
     renderer.setClearColor(this.clearColor, clearAlpha);
+    return true;
   }
 
   /**
@@ -488,15 +532,12 @@ export class StoryPost {
     const wh = Math.max(1, Math.floor(w / 2)), hh = Math.max(1, Math.floor(h / 2));
     if (this.scene.width !== w || this.scene.height !== h) {
       this.scene.setSize(w, h);
-      this.composite.setSize(w, h);
-      this.dofOut.setSize(w, h);
       for (const t of [this.bloomPing, this.bloomPong, this.sfPing, this.sfPong]) t.setSize(wh, hh);
       this.mask.setSize(Math.max(1, Math.floor(w / MASK_DOWNSAMPLE)), Math.max(1, Math.floor(h / MASK_DOWNSAMPLE)));
     }
     const prevTarget = renderer.getRenderTarget();
     const autoClear = renderer.autoClear;
-    const paraffin = (this.preset?.paraffin?.intensity ?? 0) > 0;
-    if (paraffin) this.renderMask(scene, camera, characters);
+    const paraffin = (this.preset?.paraffin?.intensity ?? 0) > 0 && this.renderMask(scene, camera, characters);
     const maskTex = paraffin ? this.mask.texture : WHITE;
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera); // autoClear clears it
@@ -533,10 +574,14 @@ export class StoryPost {
     final.uDiag.value = (0.5 * Math.hypot(w, h)) / w;
 
     if (dof?.active) {
+      // full-size targets only the DOF needs, sized while it's on
+      if (this.composite.width !== w || this.composite.height !== h) {
+        this.composite.setSize(w, h);
+        this.dofOut.setSize(w, h);
+      }
       final.tSource.value = this.scene.texture;
-      final.uGrade.value = false;
       renderer.setRenderTarget(this.composite);
-      this.finalPass.render(renderer);
+      this.compositePass.render(renderer);
       dof.apply(renderer, this.composite.texture, this.depthTexture, w, h, camera, now, this.dofOut);
       final.tSource.value = this.dofOut.texture;
       final.uSoftFocusIntensity.value = 0;
@@ -544,7 +589,6 @@ export class StoryPost {
     } else {
       final.tSource.value = this.scene.texture;
     }
-    final.uGrade.value = true;
     renderer.setRenderTarget(prevTarget);
     this.finalPass.render(renderer);
     final.uSoftFocusIntensity.value = SOFT_FOCUS.intensity;
@@ -556,7 +600,7 @@ export class StoryPost {
     for (const t of [this.scene, this.mask, this.bloomPing, this.bloomPong, this.sfPing, this.sfPong, this.composite, this.dofOut]) t.dispose();
     this.scene.depthTexture?.dispose();
     this.maskMaterial.dispose();
-    for (const p of [this.samplingPass, this.gaussPass, this.finalPass]) {
+    for (const p of [this.samplingPass, this.gaussPass, this.finalPass, this.compositePass]) {
       (p.material as THREE.Material).dispose();
       p.dispose();
     }

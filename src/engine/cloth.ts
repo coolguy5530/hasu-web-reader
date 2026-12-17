@@ -257,7 +257,8 @@ function origNameOf(o: THREE.Object3D): string {
   return typeof o.userData.__origName === "string" ? o.userData.__origName : o.name;
 }
 
-function isSyntheticTwin(o: THREE.Object3D): boolean {
+/** meshes the reader adds (toon outlines, the stand-ins' outline and depth twins), not the game's renderers */
+export function isSyntheticTwin(o: THREE.Object3D): boolean {
   return Boolean(o.userData.toonOutlineOf || o.userData.isOutline || o.userData.isDepthTwin);
 }
 

@@ -191,7 +191,6 @@ export class StoryDof {
   private readonly blurPass: FullScreenQuad;
   private readonly postBlurPass: FullScreenQuad;
   private readonly compositePass: FullScreenQuad;
-  private readonly size = new THREE.Vector2();
   /** the volume's values now, and the change command's tween */
   private enabled = false;
   private current: DofParams = { focusDistance: 10, focalLength: 50, aperture: 5.6 };

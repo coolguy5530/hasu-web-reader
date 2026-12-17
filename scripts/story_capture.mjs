@@ -34,7 +34,7 @@ const height = Number(args.height ?? 1000);
 // URP's Bokeh blur is at most 14 px of the drawing buffer's height at any size, so at 1 (552 px tall) it covers twice
 // the share of the frame it does on a 1080p screen.
 const scale = Number(args.scale ?? 1);
-if (!args.url || !lines.length || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
+if (!args.url || !lines.length || !(scale > 0) || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
     || delaysMs.some((d) => !Number.isFinite(d) || d < 0)) {
   console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000] [--scale 2]");
   process.exit(1);

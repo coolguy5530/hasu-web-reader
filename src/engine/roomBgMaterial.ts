@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { unityCullSide } from "./gameToonMaterial";
 
 /**
  * The game's background shader for 3D sets: the With×MEETS rooms and 101 story props (2,441 renderers, 5.1.0 iOS
@@ -83,7 +84,9 @@ export async function createRoomBgMaterial(
   const raw = async (slot: string) => {
     const i = u.textures[slot];
     if (i === undefined) return white; // the shader's default for both maps
-    const t = (await texture(i)).clone(); // the loader caches textures; another material may use it differently
+    const loaded = await texture(i).catch(() => null);
+    if (!loaded) return white; // drawn untextured rather than losing the whole set (gamePropMaterial does the same)
+    const t = loaded.clone(); // the loader caches textures; another material may use it differently
     t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
     t.needsUpdate = true;
     return t;
@@ -103,8 +106,8 @@ export async function createRoomBgMaterial(
       uEmissive: { value: f._EmissiveIntensity ?? 1 },
       uAlphaClip: { value: f._AlphaClipThreshold ?? 0 },
     },
-    // Cull Off / Front / Back; the exports keep Unity's winding facing front
-    side: (f._Cull ?? 0) === 0 ? THREE.DoubleSide : (f._Cull === 1 ? THREE.BackSide : THREE.FrontSide),
+    // Cull Off / Front / Back (default Off); the exports keep Unity's winding facing front
+    side: unityCullSide(f._Cull ?? 0, THREE.DoubleSide),
   });
   // not `lightbake`: the timeline tracks and DMX decals bind lightbake uniforms (rooms have neither)
   m.userData = { roomBg: true };
