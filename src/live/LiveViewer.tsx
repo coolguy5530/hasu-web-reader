@@ -2155,7 +2155,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {(!phone || camMenuOpen) && (
               <button
                 onClick={toggleFullscreen}
-                className={`relative rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"}`}
+                className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
                 title={fs ? "Exit full screen" : "Full screen"}
                 aria-label={fs ? "Exit full screen" : "Full screen"}
               >

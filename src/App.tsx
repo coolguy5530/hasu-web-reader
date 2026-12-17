@@ -2021,9 +2021,10 @@ export default function App() {
                       }));
                     }}
                     // phones: in the settings (the row over a phone's stage was seven buttons)
-                    className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${
+                    // on: the same periwinkle as the bookmark beside it
+                    className={`relative h-9 px-3 rounded-full text-xs font-semibold shadow-lg ${TAP_MIN_44} hidden sm:flex items-center gap-1.5 transition ${
                       settings.cameraMode === "orbit"
-                        ? "bg-action text-ink"
+                        ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Switch between Scripted ADV Camera and Free 3D Orbit Camera"
@@ -2042,7 +2043,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleBookmark(currentTurn);
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44}flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       lineBookmarked
                         ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2064,11 +2065,12 @@ export default function App() {
                       e.stopPropagation();
                       toggleSubtitles();
                     }}
-                    // phones: in the settings
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44}hidden sm:flex items-center justify-center transition ${
+                    // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
+                    // (which here means a toggle is on)
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} hidden sm:flex items-center justify-center transition ${
                       settings.showSubtitles
                         ? "bg-white/95 hover:bg-white text-slate-900"
-                        : "bg-action text-ink"
+                        : "bg-amber-400 text-slate-950"
                     }`}
                     title={
                       settings.showSubtitles
@@ -2091,7 +2093,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleAutoPlay();
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44}flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       autoPlay
                         ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2113,7 +2115,7 @@ export default function App() {
                       e.stopPropagation();
                       setMuted((m) => !m);
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44}flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       muted
                         ? "bg-rose-400 text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2132,7 +2134,7 @@ export default function App() {
                       e.stopPropagation();
                       setSettingsOpen((v) => !v);
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44}flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       settingsOpen
                         ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2348,7 +2350,7 @@ export default function App() {
                   </div>
                   <div>
                     BG:{" "}
-                    <span className="text-action">
+                    <span className="text-slate-300">
                       {currentTurn.stateBefore.background.bgId || "none"}
                     </span>{" "}
                     ({currentTurn.stateBefore.background.comment || "—"})
@@ -2502,7 +2504,7 @@ export default function App() {
                   className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
                     settings.showSubtitles
                       ? "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
-                      : "border-action/60 bg-action/15 text-action"
+                      : "border-amber-400/60 bg-amber-400/15 text-amber-200" // subtitles off: a warning, as above
                   }`}
                   title={
                     settings.showSubtitles

@@ -224,7 +224,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
       </div>
 
       {reasons.length > 0 && (
-        <div className="mt-1.5 text-[11px] text-action/90">
+        <div className="mt-1.5 text-[11px] text-slate-400">
           <span className="text-slate-400">{token.t} ← </span>
           {reasons.join(" › ")}
         </div>

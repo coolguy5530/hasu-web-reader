@@ -41,7 +41,8 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 
 `action` is the game's periwinkle, the reader's accent from the start, and the one accent across the whole site: the
 front page, the lists, the reader and both players (the user, 2026-12-17; it was the cyan `#65defc` from 2026-12-16).
-Warnings stay amber (the live viewer's data-note ⚠, performance hints, a failed copy), the karaoke's unison wipe keeps
+Warnings stay amber (the live viewer's data-note ⚠, performance hints, a failed copy, the reader's lit button while
+its subtitles are off: in periwinkle it would read as "on"), the karaoke's unison wipe keeps
 its amber (it marks the group singing, against the members' colours), and the archive's filter popup keeps the game's
 `#65defc`→`#938aff` gradient. Radii: 6 px controls (`rounded-md`), 8 px images (`rounded-lg`), 12 px dialogs
 (`rounded-xl`).
@@ -126,8 +127,11 @@ They keep their YouTube-style controls and look (the user, 2026-12-17: fixes onl
 live viewer's accent was amber (the chosen speed, camera and member, the current song, progress, spinners,
 checkboxes and sliders, the export, screenshot and share buttons) and its Mirror sky blue; both are `action` now,
 filled buttons with `ink` text on it. The cast editor and photo studio still use amber until the open PRs that rework
-them (#189, #172) are in. On touch screens the overlays' buttons get 44 px tap areas without changing what's drawn
-(`TAP_MIN_44` in `src/components/tapArea.ts`).
+them (#189, #172) are in. On touch screens the overlays' buttons get tap areas 44 px tall without changing what's
+drawn (`TAP_MIN_44` in `src/components/tapArea.ts`): taller, not wider, since the play bar's icons sit side by side
+with no gap and a wider area would hand one button's taps to the next. Where the play bar's buttons meet the seek
+bar under them, the seek bar takes the taps. The camera row's full-screen chip has none: it can wrap under the
+other chips, and its area would reach over them.
 
 ## Credits page (`src/CreditsPage.tsx`)
 
