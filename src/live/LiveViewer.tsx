@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
+import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onConnectionChange, onWifi } from "./dataSaver";
 import { memberSymbolUrl } from "./memberSymbols";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
@@ -361,9 +362,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [autoStep, setAutoStep] = useState<Step>(() => (isTouch() ? "light" : "game"));
   const [autoOn, setAutoOn] = useState(true);
   const [practiceOn, setPracticeOn] = useState(loadPractice);
-  const practice = choreo && practiceOn;
   /** A quality chosen in the View panel (a preset or the Advanced values); null: Auto's step. */
   const [manual, setManual] = useState<Detail | null>(() => loadDetail(choreo));
+  // data saver (dataSaver.ts): a concert on a phone on mobile data shows Practice until a quality is picked by hand
+  const [saverAnswer, setSaverAnswer] = useState(loadDataSaverAnswer);
+  const [metered, setMetered] = useState(meteredConnection);
+  useEffect(() => onConnectionChange(() => setMetered(meteredConnection())), []);
+  const [touch] = useState(isTouch);
+  const [mobilePhone] = useState(isMobilePhone);
+  const saverAllowed = choreo && touch && !practiceOn && !manual && saverAnswer !== "0";
+  /** Asking "On mobile data?" (the connection can't be read); Practice meanwhile, so nothing big loads before the answer. */
+  const saverAsk = saverAllowed && metered === null && saverAnswer === null && mobilePhone;
+  const saverOn = saverAllowed && (metered ?? (saverAnswer === "1" || saverAsk));
+  useEffect(() => save(DATA_SAVER_KEY, saverAnswer), [saverAnswer]);
+  /** A quality picked by hand: the data saver no longer decides for this device. */
+  const qualityPicked = () => setSaverAnswer("0");
+  const practice = choreo && (practiceOn || saverOn);
   const detail = practice ? QUALITY.practice.detail : manual ?? QUALITY[autoStep].detail;
   /** The quality drawn, by name: practice, a chosen preset or "custom", or the step Auto has reached. */
   const quality: Preset | "custom" = practice ? "practice" : manual ? stepOf(manual) ?? "custom" : autoStep;
@@ -376,10 +390,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const updateDetail = (p: Partial<Detail>) => {
     setManual({ ...detail, ...p });
     if (choreo) setPracticeOn(false); // (Practice is the concerts' switch: a With×MEETS leaves it be)
+    qualityPicked();
   };
   /** The Quality menu: Auto, a step, or Practice (concerts). */
   const chooseQuality = (q: Preset | "auto" | "custom") => {
     if (q === "custom") return;
+    qualityPicked();
     if (choreo) setPracticeOn(q === "practice");
     if (q === "practice") return;
     setManual(q === "auto" ? null : QUALITY[q].detail);
@@ -436,7 +452,27 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
   const autoQualityRef = useRef(autoOn && !practice && !manual);
   autoQualityRef.current = autoOn && !practice && !manual;
-  const togglePractice = () => setPracticeOn((v) => !v);
+  const togglePractice = () => {
+    // Practice shown by the data saver: turning it off ends the data saver's choice
+    if (!saverOn) setPracticeOn((v) => !v);
+    qualityPicked();
+  };
+  /** The data saver switched by itself (a connection change, or a remembered Yes at load): "Data saver on/off". */
+  const [saverNote, setSaverNote] = useState<"on" | "off" | null>(null);
+  const lastSaverRef = useRef<boolean | null>(null);
+  // only the connection (and the visit starting) switches it by itself; picking a quality or answering is the user's
+  useEffect(() => {
+    const prev = lastSaverRef.current;
+    if (prev === null ? saverOn && !saverAsk : prev !== saverOn) setSaverNote(saverOn ? "on" : "off");
+  }, [metered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    lastSaverRef.current = saverOn;
+  }, [saverOn]);
+  useEffect(() => {
+    if (!saverNote) return;
+    const id = window.setTimeout(() => setSaverNote(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [saverNote]);
   const [autoNote, setAutoNote] = useState<{ from: Step; to: Step } | null>(null);
 
   // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
@@ -2212,7 +2248,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {gapsNoteBox}
             </div>
           )}
-          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes || (gapsNoteOn && textAtBottom)) && (
+          {(autoNote || saverNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes || (gapsNoteOn && textAtBottom)) && (
             <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
@@ -2269,6 +2305,25 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </button>
                 </div>
               )}
+              {saverNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-surface/95 py-1 pl-3 pr-1 text-fg shadow-lg ring-1 ring-line">
+                  <span>{saverNote === "on" ? "Data saver on (mobile data)" : onWifi() ? "On Wi-Fi: data saver off" : "Data saver off"}</span>
+                  {saverNote === "on" && (
+                    <button
+                      onClick={() => {
+                        qualityPicked();
+                        setSaverNote(null);
+                      }}
+                      className="rounded-md px-2 py-1 font-medium text-action hover:bg-line touch:py-2"
+                    >
+                      Turn off
+                    </button>
+                  )}
+                  <button onClick={() => setSaverNote(null)} className="p-1.5 text-muted hover:text-fg" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
               {gapsNoteOn && textAtBottom && (
                 // with subtitles or lyrics on, the box joins the notices at the top rather than cover them
                 <div className={`transition-opacity duration-300 ${gapsNoteShown ? "" : "opacity-0 [&_*]:!pointer-events-none"}`}>{gapsNoteBox}</div>
@@ -2318,6 +2373,27 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div className="flex w-[min(18rem,70%)] justify-between gap-3 text-xs text-slate-400">
                 <span className="truncate">{gate.label}</span>
                 {gate.total > 0 && <span className="shrink-0 tabular-nums">{gate.done} / {gate.total}</span>}
+              </div>
+            </div>
+          )}
+          {saverAsk && (
+            // asked once, over the first load: the stage loads as Practice until the answer
+            <div
+              role="dialog"
+              aria-labelledby="data-saver-ask"
+              className={`absolute inset-x-0 z-50 flex justify-center px-3 ${fs ? "bottom-[calc(env(safe-area-inset-bottom)+1rem)]" : "bottom-4"}`}
+            >
+              <div className="w-full max-w-xs rounded-xl bg-surface p-4 text-fg shadow-lg ring-1 ring-line">
+                <p id="data-saver-ask" className="font-medium">On mobile data?</p>
+                <p className="mt-1 text-sm text-muted">Data saver loads plain members and no stage.</p>
+                <div className="mt-3 flex gap-2">
+                  <button onClick={() => setSaverAnswer("1")} className="min-h-11 flex-1 rounded-md bg-action px-3 text-sm font-medium text-ink">
+                    Save data
+                  </button>
+                  <button onClick={() => setSaverAnswer("0")} className="min-h-11 flex-1 rounded-md px-3 text-sm font-medium text-fg ring-1 ring-line hover:bg-line">
+                    No thanks
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -2687,6 +2763,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             ]}
             help={[
               "How much of the game's detail to draw. Auto starts on Game (Light on phones) and steps down if playback stays slow.",
+              ...(choreo ? ["On mobile data, phones start on Practice to save data."] : []),
               ...menuPresets.map((q) => `${QUALITY[q].label}: ${QUALITY[q].title}.`),
             ].join(" ")}
             onChange={chooseQuality}
