@@ -343,6 +343,13 @@ export default function App() {
         if (cancelled) return;
         const data = rewriteAssetUrls(raw); // point /assets/* at GCS when configured
         setScenario(data);
+        // the part's reverbs, made now rather than at its first snapshot command
+        const snapshots = new Set<string>();
+        for (const t of data.turns) {
+          if (t.stateBefore.audio.busSnapshot) snapshots.add(t.stateBefore.audio.busSnapshot);
+          for (const e of t.intraEvents) if (e.type === "bus_snapshot" && e.snapshot) snapshots.add(e.snapshot);
+        }
+        if (snapshots.size) AudioMixer.prepareBusSnapshots(snapshots);
         setScenarioLoadingSlug(null);
         const availableIds = data.translationSources.map((s) => s.id);
         const picked = pickedTranslationRef.current;
@@ -708,7 +715,10 @@ export default function App() {
           )
         : undefined;
     AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds, readingOn);
-    AudioMixer.setBusSnapshot(snap.audio.busSnapshot ?? null);
+    // Reading in order, a snapshot command of the line's opening switches with its message (scheduled at offset 0);
+    // a jump lands on the line's snapshot without the reverb the line before left ringing.
+    const openingSnapshot = readingOn && turn.intraEvents.some((e) => e.turnOffsetSec === 0 && e.type === "bus_snapshot");
+    if (!openingSnapshot) AudioMixer.setBusSnapshot(snap.audio.busSnapshot ?? null, !readingOn);
   }, []);
 
   // Immediate turn change setup: sync BGM/ambience and stop previous voice / one-shot SEs.
@@ -740,7 +750,7 @@ export default function App() {
       if (currentTurn.index === 0) {
         AudioMixer.syncBgm(null);
         AudioMixer.syncAmbience([]);
-        AudioMixer.setBusSnapshot(null);
+        AudioMixer.setBusSnapshot(null, true);
       }
       return;
     }

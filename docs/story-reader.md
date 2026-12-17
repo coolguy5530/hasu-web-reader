@@ -230,20 +230,31 @@ the game). BGM (`BGM_Design_*`) has no reverb send. Which bus a cue plays on is 
 or `SE_Design_Ambient`, which have the same sends in every snapshot.
 `src/engine/busSnapshot.ts` builds the buses in Web Audio (send gain → `ConvolverNode` → return gain, into the
 voice gain or the SE bus, so the player's volumes scale it with the dry sound); SEs go through Web Audio for it
-(`createMediaElementSource`), and `[ボイス再生]`'s voices take the voice reverb too (the voice cue sheet's bus). CRI's DSP code isn't portable, so the impulse responses are synthesized from the
-parameters (`CRIWARE/Reverb`: a 2 s RT60 decay from pre-delay + room crossing time, 20 + 29 ms, unit energy, 8 kHz
-cut; `CRIWARE/I3DL2Reverb`: the I3DL2 model's energies and decays), two channels at L/R correlation 0.4.
+(`createMediaElementSource`, each with its own gain, so iOS's fixed element volume doesn't matter), and `[ボイス再生]`'s
+voices take the voice reverb too (the voice cue sheet's bus). A jump to another line drops the tail still ringing
+(only the script's own `解除` lets it come back at the 1.0 return); a part's reverbs are made when it loads. CRI's DSP
+code isn't portable, so the impulse responses are synthesized from the parameters: `CRIWARE/Reverb` a 2 s RT60 decay
+from pre-delay + the room's crossing time (20 + 29 ms), building up over another crossing, unit energy, 8 kHz cut;
+`CRIWARE/I3DL2Reverb` (and `I3DL2Reverb2`, the SE bus's instance) the I3DL2 model's levels as energies (late tail
+−8 dB from 18 ms, reflections −36 dB at 7 ms, RoomHF as a high cut); two independent channels. An impulse through the
+module in Chrome (`OfflineAudioContext`) gives −16.3 dB per channel for bathroom's voice and −30.8 dB for smallhall's.
+
 Checked against the official recordings with `.inspect-tmp/story-snapshot/tools/` (2026-12-16): deconvolving the
-video's audio with each line's dry voice clip gives the wet path, the same estimator run on a recording of this player
-(headless Chrome) and on the same lines with the snapshot stripped. Wet energy 50–800 ms after the voice, mono, re the
-dry voice: bathroom −12.9 dB in the video, −13.2 dB here (103 Episode 1 Part 3; 103 Episode 7 Part 2's video −12.6);
-smallhall −22.5 dB in the video, −25.4 dB here (103 Episode 3 Part 4; over four parts the video gives −22.5 to −27.6,
-mean −24.3). CRI's I3DL2 comes out about 3 dB above the I3DL2 levels, so `OUTPUT_GAIN_DB` adds that; the video's L/R
-correlation of the bath reverb (0.4) is used too. What isn't reproduced: the game's hall reverb builds up over its
-first ~60–100 ms where the I3DL2 model starts at 18 ms, and its bath reverb decays faster than 2 s RT60 after
-~300 ms at voice frequencies (about 1.5 s). The levels match within the recordings' spread; largehall isn't measured
-(103 Episode 18 Part 6's movie scene is under loud BGM). The SE reverb was checked to play (103 Episode 1 Part 3 line
-94's `se_adv_bath_onomatopoeia_0003` keeps a tail with the snapshot, none without).
+video's audio with each line's dry voice clip, placed where it plays, gives the game's wet path (a no-snapshot stretch
+of the same part gives the noise floor to subtract). Wet energy 50–800 ms after the voice, mono, re the dry voice:
+- bathroom: −12.9 dB in the video (103 Episode 1 Part 3; 103 Episode 7 Part 2 −12.6), −15.4 dB from the reader's
+  impulse response, −14.6 dB recorded from the reader in headless Chrome (same estimator, same lines with the snapshot
+  stripped). The decay matches from 200 to 600 ms; the video's starts ~2.5 dB higher and falls off faster after
+  ~600 ms.
+- smallhall: −22.5 dB in the video (103 Episode 3 Part 4; four parts give −22.5 to −27.6, mean −24.3), −33.4 dB from
+  the reader's impulse response: **the game's hall reverb is ~9 dB louder** than the I3DL2 levels give (it would match
+  if CRI didn't apply Room's −10 dB to the late tail), and it builds up over its first ~60–100 ms where the model
+  starts at 18 ms. Recording the reader there is too close to the other lines' crosstalk to measure. largehall isn't
+  measured (103 Episode 18 Part 6's movie scene is under loud BGM).
+How loud CRI's DSPs come out isn't in the data, so the reader keeps the parameters' levels; matching the recordings
+(about +9 dB on the I3DL2 reverb, +2.5 dB on the bath reverb) would be a number from the video, which needs the user's
+go-ahead (CLAUDE.md), or CRI's own impulse responses (`docs/followups.md`). The SE reverb was checked to play (103
+Episode 1 Part 3 line 94's `se_adv_bath_onomatopoeia_0003` keeps a tail with the snapshot, none without).
 ![reverb decay, reader vs the official recordings](https://storage.googleapis.com/hasu-archive-docs/docs/media/snapshot-reverb-compare.png)
 
 ## Story scripts (`data-inspect/story_main_txt/story_main_<scriptId>.txt`)

@@ -16,9 +16,10 @@
  *   Diffusion, Density, HFReference, then per-channel in/out gains]: the IASIG I3DL2 model (levels in mB, energy):
  *   early reflections at ReflectionsDelay, a late tail from ReflectionsDelay + ReverbDelay decaying at DecayTime
  *   (DecayTime × DecayHFRatio above HFReference), all under the Room level and the RoomHF high cut.
- * How loud CRI's DSPs come out for those parameters isn't in the data, so their output level is matched to the official
- * YouTube recordings (OUTPUT_GAIN_DB, docs/story-reader.md "Bus snapshots"): the wet part of each voiced line,
- * found by deconvolving the recording with the line's dry voice clip, 50–800 ms after the direct sound.
+ * How loud CRI's DSPs come out for given parameters isn't in the data: the models above are energy-normalized (unit
+ * energy; the I3DL2 levels as energies) and their two channels independent. Against the official recordings (deconvolved
+ * with the lines' dry voice clips, docs/story-reader.md "Bus snapshots") bathroom comes out ~2.5 dB and smallhall
+ * ~9 dB under the game's; levels matched to the recordings would need the user's go-ahead (CLAUDE.md, docs/followups.md).
  */
 import SNAPSHOTS from "./busSnapshots.json";
 
@@ -26,18 +27,6 @@ type EffectBus = keyof typeof SNAPSHOTS.effects;
 type Source = "voice" | "se";
 
 const SPEED_OF_SOUND = 343;
-
-/** Output level of each CRI DSP over the model above. Measured 2026-12-16 with the same estimator on the official
- * recordings and on this player (Chrome, 48 kHz), as the wet energy 50–800 ms after the direct sound in mono, re the
- * dry voice: bathroom −12.5 / −12.6 dB in the recordings (103-ep1-part3, 103-ep7-part2), −13.1 dB here at 0 dB;
- * smallhall −22.5 / −23.9 / −24.8 / −27.6 dB (103-ep3-part4/5, 103-ep7-part4/5; mean −24.3), −27.2 dB here at 0 dB.
- * CRI's I3DL2 comes out 3 dB above the I3DL2 levels (its rear output folded into stereo would do that). */
-const OUTPUT_GAIN_DB: Record<string, number> = {
-  "CRIWARE/Reverb": 0,
-  "CRIWARE/I3DL2Reverb": 3,
-};
-/** Left/right correlation of the reverb, measured on the same recordings (103-ep1-part3's bath, 50–400 ms). */
-const STEREO_CORRELATION = 0.4;
 
 /** Seeded PRNG (mulberry32), so an impulse response is the same on every load. */
 function rng(seed: number): () => number {
@@ -144,8 +133,8 @@ export function i3dl2Impulse(params: number[], sr: number, seed: number): Float3
   const kHi = -6.907755 / (decay * hfRatio * sr);
   // the level is the energy below HFReference (where it decays at DecayTime): unit-variance noise under that
   // envelope, scaled to it, is the same gain whatever the sample rate
-  let envEnergy = 0;
-  for (let i = 0; i < late.length; i++) envEnergy += Math.exp(2 * kLo * i);
+  const r = Math.exp(2 * kLo);
+  const envEnergy = (1 - Math.pow(r, late.length)) / (1 - r); // Σ exp(2·kLo·i)
   const level = (mB(room) * mB(reverb)) / Math.sqrt(envEnergy);
   for (let i = 0; i < late.length; i++) {
     const hi = late[i] - low[i];
@@ -158,22 +147,21 @@ export function i3dl2Impulse(params: number[], sr: number, seed: number): Float3
   return x;
 }
 
-function impulseFor(ctx: BaseAudioContext, bus: EffectBus): AudioBuffer {
+/** The model for each DSP the ACF names (I3DL2Reverb2 is a second I3DL2 instance: the SE bus's, same parameters). */
+const MODELS: Record<string, (params: number[], sr: number, seed: number) => Float32Array> = {
+  "CRIWARE/Reverb": criReverbImpulse,
+  "CRIWARE/I3DL2Reverb": i3dl2Impulse,
+  "CRIWARE/I3DL2Reverb2": i3dl2Impulse,
+};
+
+function impulseFor(ctx: BaseAudioContext, bus: EffectBus): AudioBuffer | null {
   const fx = SNAPSHOTS.effects[bus];
-  const sr = ctx.sampleRate;
-  const i3dl2 = fx.dsp.startsWith("CRIWARE/I3DL2Reverb");
-  const make = (seed: number) => (i3dl2 ? i3dl2Impulse(fx.params, sr, seed) : criReverbImpulse(fx.params, sr, seed));
-  // two partly decorrelated channels: a mono voice comes out of the reverb wide, as a stereo reverb's does
-  const left = make(0x5eed1);
-  const right = make(0x5eed2);
-  const gain = Math.pow(10, OUTPUT_GAIN_DB[i3dl2 ? "CRIWARE/I3DL2Reverb" : "CRIWARE/Reverb"] / 20);
-  const rho = STEREO_CORRELATION;
-  const side = Math.sqrt(1 - rho * rho);
-  for (let i = 0; i < left.length; i++) {
-    right[i] = gain * (rho * left[i] + side * right[i]);
-    left[i] *= gain;
-  }
-  const buf = ctx.createBuffer(2, left.length, sr);
+  const model = MODELS[fx.dsp];
+  if (!model) return null;
+  // two independent channels: a mono voice comes out of the reverb wide, as a stereo reverb's does
+  const left = model(fx.params, ctx.sampleRate, 0x5eed1);
+  const right = model(fx.params, ctx.sampleRate, 0x5eed2);
+  const buf = ctx.createBuffer(2, left.length, ctx.sampleRate);
   buf.copyToChannel(left, 0);
   buf.copyToChannel(right, 1);
   return buf;
@@ -182,7 +170,20 @@ function impulseFor(ctx: BaseAudioContext, bus: EffectBus): AudioBuffer {
 interface ReverbBus {
   send: GainNode;
   convolver: ConvolverNode | null;
+  impulse: AudioBuffer | null;
   ret: GainNode;
+}
+
+type Snapshot = (typeof SNAPSHOTS.snapshots)["none"];
+const snapshotByName = (name: string | null): Snapshot | undefined =>
+  (SNAPSHOTS.snapshots as Record<string, Snapshot>)[name ?? "none"];
+
+/** Send levels into each reverb bus under a snapshot. */
+function sendsOf(snap: Snapshot): Record<string, number> {
+  return {
+    ...snap.sends[SNAPSHOTS.voiceBus as "VO_Design_Common"],
+    ...snap.sends[SNAPSHOTS.seBus as "SE_Design_Other"],
+  };
 }
 
 /**
@@ -194,7 +195,6 @@ export class BusSnapshotFx {
   public readonly voiceInput: GainNode;
   public readonly seInput: GainNode;
   private buses = new Map<EffectBus, ReverbBus>();
-  private current = "none";
 
   constructor(private ctx: AudioContext, voiceOut: AudioNode, seOut: AudioNode) {
     this.voiceInput = ctx.createGain();
@@ -207,39 +207,54 @@ export class BusSnapshotFx {
       ret.gain.value = 0;
       (source === "voice" ? this.voiceInput : this.seInput).connect(send);
       ret.connect(source === "voice" ? voiceOut : seOut);
-      this.buses.set(name, { send, convolver: null, ret });
+      this.buses.set(name, { send, convolver: null, impulse: null, ret });
     }
-    this.apply("none");
+    this.apply(null);
   }
 
-  public get snapshot(): string | null {
-    return this.current === "none" ? null : this.current;
+  /** The bus's convolver, with a fresh one (no tail) when `fresh`; null for a DSP without a model. */
+  private convolver(name: EffectBus, bus: ReverbBus, fresh: boolean): ConvolverNode | null {
+    if (bus.convolver && !fresh) return bus.convolver;
+    // the impulse responses are 1.8–2.4 s of stereo noise each, made once
+    bus.impulse ??= impulseFor(this.ctx, name);
+    if (!bus.impulse) return null;
+    bus.convolver?.disconnect();
+    bus.convolver = this.ctx.createConvolver();
+    bus.convolver.normalize = false;
+    bus.convolver.buffer = bus.impulse;
+    bus.send.connect(bus.convolver);
+    bus.convolver.connect(bus.ret);
+    return bus.convolver;
   }
 
-  /** Apply a snapshot by name (null: スナップショット解除); unknown names are ignored, as the ACF has no such snapshot. */
-  public apply(name: string | null) {
-    const key = name ?? "none";
-    const snap = (SNAPSHOTS.snapshots as Record<string, (typeof SNAPSHOTS.snapshots)["none"]>)[key];
-    if (!snap) return;
-    this.current = key;
-    const sends: Record<string, number> = {
-      ...snap.sends[SNAPSHOTS.voiceBus as "VO_Design_Common"],
-      ...snap.sends[SNAPSHOTS.seBus as "SE_Design_Other"],
-    };
-    const now = this.ctx.currentTime;
-    for (const [name, bus] of this.buses) {
-      const send = sends[name] ?? 0;
-      const ret = snap.returns[name as keyof typeof snap.returns] ?? 0;
-      if (send > 0 && !bus.convolver) {
-        // built on first use: the impulse responses are 1.8–2.4 s of stereo noise each
-        bus.convolver = this.ctx.createConvolver();
-        bus.convolver.normalize = false;
-        bus.convolver.buffer = impulseFor(this.ctx, name);
-        bus.send.connect(bus.convolver);
-        bus.convolver.connect(bus.ret);
+  /** Build the reverbs these snapshots use ahead of their first command (a part that has them loaded). */
+  public prepare(names: Iterable<string>) {
+    for (const n of names) {
+      const snap = snapshotByName(n);
+      if (!snap) continue;
+      for (const [name, level] of Object.entries(sendsOf(snap))) {
+        const bus = this.buses.get(name as EffectBus);
+        if (bus && level > 0) this.convolver(name as EffectBus, bus, false);
       }
+    }
+  }
+
+  /**
+   * Apply a snapshot by name (null: スナップショット解除) at once, as the game's 0 ms fade; unknown names are ignored, as
+   * the ACF has no such snapshot. `cutTails` drops what the reverbs still ring with (a jump to another line, not the
+   * script's own change: with no snapshot every return is 1.0, so a tail would come back louder, as it does in the game
+   * only when the script itself resets mid-sound).
+   */
+  public apply(name: string | null, cutTails = false) {
+    const snap = snapshotByName(name);
+    if (!snap) return;
+    const sends = sendsOf(snap);
+    const now = this.ctx.currentTime;
+    for (const [busName, bus] of this.buses) {
+      const send = sends[busName] ?? 0;
+      if (send > 0 || (cutTails && bus.convolver)) this.convolver(busName, bus, cutTails && Boolean(bus.convolver));
       bus.send.gain.setValueAtTime(send, now);
-      bus.ret.gain.setValueAtTime(ret, now);
+      bus.ret.gain.setValueAtTime(snap.returns[busName as keyof typeof snap.returns] ?? 0, now);
     }
   }
 }

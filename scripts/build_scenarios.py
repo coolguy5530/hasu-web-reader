@@ -684,8 +684,9 @@ def compile_script(
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
-        # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs)
-        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play",
+        # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs; a bus
+        # snapshot switches with the line's message and its sounds, not before the stage is in)
+        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play", "bus_snapshot",
                           "novel_begin", "novel_end", "novel_bg", "novel_clear"):
             turn["intraEvents"].append(ev)
 
