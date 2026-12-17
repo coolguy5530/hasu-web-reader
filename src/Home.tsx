@@ -174,8 +174,9 @@ export default function Home() {
   const streams = inViewer.filter((l) => l.liveType === 2);
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
-  // the main story's chapters (the 活動記録 screen's first segment, the 102nd term's side story first), for the Story row
-  const chapters = story?.series.filter((s) => s.segment === 0 && s.card) ?? [];
+  // the chapters for the Story row, as the 活動記録 screen orders them: the main story's monthly cards (the 102nd term's
+  // side story first), then the special chapters' wide ones
+  const chapters = story?.series.filter((s) => s.card && (s.cardShape === "portrait" || s.cardShape === "wide")).sort((a, b) => a.segment - b.segment) ?? [];
   // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
   // nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
