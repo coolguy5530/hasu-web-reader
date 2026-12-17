@@ -114,3 +114,14 @@ own colours (`src/components/readerFocus.ts`), shown to the user before anything
   lines between them give way.
 
 The front page, the archive list and the credits page use the tokens above; the reader doesn't.
+
+## Credits page (`src/CreditsPage.tsx`)
+
+Redone 2026-12-17 (#154) in the tokens above: it's the site's own page, not a copy of a game screen. It was a 4 px
+gradient strip, then every entry in the same tinted card with a decorative icon tile, each group in its own colour.
+Now each group is a heading, its line, and a divided list like the front page's concerts: from `sm` up the name and
+who made it on the left (13 rem) and what it gave this site beside it; on a phone one under the other. The whole row
+is the link out (the name's `::after`, which also draws the focus ring round the row); the license links sit above it
+as plain text links. No icons (they were decoration), and the `icon` field is gone from `src/credits.ts`. Kept: every
+entry, its link (26 open in a new tab), the licenses, the tagline, the Home link (44 px tall) and the disclaimer. The
+page is shorter: 3,515 px at 390 px wide, from 4,190.
