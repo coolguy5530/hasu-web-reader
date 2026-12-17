@@ -14,6 +14,8 @@ export default {
         touch: { raw: "(pointer: coarse)" },
         // below md (the raw screens above turn off Tailwind's max-* variants)
         phone: { max: "767px" },
+        // phones from 375 px up, roomier than a 320 px one (arbitrary min-[…] variants are off here too)
+        xs: { raw: "(min-width: 375px)" },
       },
       keyframes: {
         // the choreo viewer's "‹ −5" skip flash popping in (it fades out with a transition, so no

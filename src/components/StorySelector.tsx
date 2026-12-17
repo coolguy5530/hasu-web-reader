@@ -4,7 +4,8 @@ import { assetUrl, dataUrl } from "../remoteAssets";
 import { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
-import { EpisodeTimeline, FOCUS, FOCUS_INSET, PartTimeline } from "./EpisodeTimeline";
+import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
+import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { scrollCarouselTo } from "./scrollCarousel";
 
 /**
@@ -432,7 +433,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                               type="button"
                               onClick={() => selectYear(y.fiscalYear)}
                               aria-pressed={y.fiscalYear === year}
-                              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition min-[375px]:px-3 sm:text-sm ${FOCUS} ${
+                              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition xs:px-3 sm:text-sm ${FOCUS} ${
                                 y.fiscalYear === year
                                   ? "bg-[#9db8ff] text-[#0b111c] shadow-[0_0_12px_rgba(157,184,255,0.35)]"
                                   : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"

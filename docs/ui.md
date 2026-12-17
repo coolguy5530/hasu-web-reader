@@ -96,6 +96,21 @@ the game's other sort (With Stars, each player's own).
 The story picker (the reader's 活動記録 drawer) and the reader's own chrome keep their look: the periwinkle accent
 (`#9db8ff` / `#7c9ff5`), the fonts, the pills. A redo in the site's tokens (#179's first version, 2026-12-16) was
 rejected: the old styling is closer to the game's own assets, colour and font. So the reader gets fixes only, in its
-own colours: a keyboard focus ring (`#9db8ff`) on the segments, years, cards and parts, room inside the carousels so
-the ring isn't clipped, and the year row (« 102期 … 105期 ») kept on one line at 320 px (it used to leave « alone on
-a line). The front page, the archive list and the credits page use the tokens above; the reader doesn't.
+own colours (`src/components/readerFocus.ts`), shown to the user before anything visible changes:
+
+- A keyboard focus ring (`#9db8ff`) on the drawer's segments, years, cards and parts (inside the cards and parts, which
+  sit in scrolling rows that would clip it), the header's buttons, the search pill, the drawer's two links and the
+  Bookmarks and Credits dialogs' close buttons.
+- 44 px tap areas on touch screens without changing what's drawn: an `::after` round the 36 px header buttons (the
+  areas of neighbours meet in the 8 px gap between them), padding with a matching negative margin on the drawer's
+  links, a bigger `::after` on the 24 px close buttons.
+- On phones (below `sm`) the search pill had 0 px for its field beside the header's buttons, so a magnifier takes its
+  place and opens the field and the speaker picker across the header row (✕ or Esc closes it, keeping the search;
+  the magnifier turns `#7c9ff5` while a search or speaker filter is on). The user picked this on 2026-12-17.
+- The volume and language popovers no longer run off a 320 px screen (their width is capped to what's left beyond
+  their button; the volume sliders may shrink below a range input's default width).
+- The year row (« 102期 … 105期 ») stays on one line from 320 px: the pills are tighter below 375 px (the `xs`
+  screen in `tailwind.config.js`; arbitrary `min-[…]` variants don't compile with this config's raw screens) and the
+  lines between them give way.
+
+The front page, the archive list and the credits page use the tokens above; the reader doesn't.
