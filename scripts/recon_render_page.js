@@ -53,7 +53,7 @@
     }`;
   const cache = new Map();
   const passMaterial = (frag, side) => {
-    const key = `${frag.length}:${side}`;
+    const key = `${frag}:${side}`;
     if (!cache.has(key)) cache.set(key, material(frag, side));
     return cache.get(key);
   };

@@ -314,7 +314,7 @@ def look_at(pos, target, fov):
     return np.concatenate([pos, mat_to_quat(np.stack([x, np.cross(z, x), z], 1)), [fov]])
 
 
-def search_members(r: Renderer, t, frame, joints, log=lambda s: None):
+def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None):
     """A camera for a frame from the members: their silhouettes (segmented) against capsule bodies at their recorded
     joints, over cameras around them, then LoFTR + PnP against the viewer's own render. -> (pose, inliers, rms) or None."""
     from scipy.optimize import minimize
@@ -363,21 +363,40 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None):
                        options={"initial_simplex": simplex, "maxfev": 400, "xatol": 1e-3, "fatol": 1e-4})
         refined.append((-res.fun, to_pose(res.x)))
     refined.sort(key=lambda x: -x[0])
-    log(f"    members search: silhouette IoU {refined[0][0]:.2f}")
+    log(f"    members search: capsule IoU {refined[0][0]:.2f}")
+    # the members' own outline (the viewer's render of them) against the segmentation, which the capsules only
+    # approximate; then LoFTR against the viewer's render to polish where it can
+    def mesh_iou(pose):
+        m = cv2.resize(r.render(t, pose, "members")[..., 0], (sw, sh), interpolation=cv2.INTER_AREA) > 127
+        u = (m | seg).sum()
+        return (m & seg).sum() / u if u else 0.0
+
     best = None
     for sc, pose in refined[:3]:
         if sc < 0.3:
             break
-        p = pose
-        for _ in range(4):
-            col = r.render(t, p, "color")[..., :3]
-            q, k, rms = pose_from(col, p, r.depth(t, p), frame, min_inliers=25)
-            if q is None:
-                break
-            p = q
-        if q is not None and rms < 2.5 and (best is None or k > best[1]):
-            best = (p, k, rms)
-    return best
+        x0 = to_x(pose)
+        simplex = [x0] + [x0 + np.eye(7)[k] * s_ for k, s_ in enumerate([0.02, 0.02, 0.02, 0.25, 0.25, 0.25, 1.5])]
+        res = minimize(lambda x: -mesh_iou(to_pose(x)), x0, method="Nelder-Mead",
+                       options={"initial_simplex": simplex, "maxfev": 120, "xatol": 1e-3, "fatol": 1e-3})
+        if best is None or -res.fun > best[0]:
+            best = (-res.fun, to_pose(res.x))
+    if debug is not None and best is not None:
+        debug["pose"], debug["seg"], debug["mesh"] = best[1], seg, cv2.resize(r.render(t, best[1], "members")[..., 0], (sw, sh)) > 127
+    if best is None or best[0] < 0.7:
+        log(f"    members search: mesh IoU {0 if best is None else best[0]:.2f}, not enough")
+        return None
+    iou_m, p = best
+    log(f"    members search: mesh IoU {iou_m:.2f}")
+    out = (p, int(iou_m * 100), 0.0)  # the silhouette's own fit, if LoFTR can't do better
+    for _ in range(3):
+        col = r.render(t, p, "color")[..., :3]
+        q, k, rms = pose_from(col, p, r.depth(t, p), frame, min_inliers=25)
+        if q is None or rms > 2.5 or mesh_iou(q) < iou_m - 0.05:
+            break
+        p = q
+        out = (q, k, rms)
+    return out
 
 
 # -- shots ------------------------------------------------------------------------------------------------------------
