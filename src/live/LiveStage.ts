@@ -2558,7 +2558,7 @@ export class LiveStage {
 
   /** Offline export: the screens show the frame for t (true without screens). */
   screensReady(t: number): boolean {
-    return !this.screens || !this.effectsShown || this.screens.readyAt(t);
+    return !this.screens || (!this.effectsShown && !this.venue?.visible) || this.screens.readyAt(t);
   }
 
   private get effectsShown() {
@@ -3301,7 +3301,8 @@ export class LiveStage {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }
-      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true); // the scene's own screens
+      // the scene's own screens, and the movie rebuilt for them (offline export steps: the video seeks, it doesn't play)
+      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true, t, this.playback.playing && stepDt === undefined, this.playback.rate);
       this.timelineProps?.update(t);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
