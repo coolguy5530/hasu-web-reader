@@ -268,7 +268,7 @@ the eyes now follow the stream's eye muscles like the game (they stayed straight
 
 ### M. Skin the cast once per frame (story reader)
 
-**Done (#118).** three updates each skeleton (bone matrices, bone texture upload) and geometry once
+**Done (#162).** three updates each skeleton (bone matrices, bone texture upload) and geometry once
 per `renderer.info.render.frame`, and every `render()` call is a new frame, so the story reader's
 night-tint character mask (`storyPost.ts`) skinned the cast a second time. It now draws right after
 the scene with the frame number stepped back by one. 105-ep5-part4 line 34, headless Chrome on the
