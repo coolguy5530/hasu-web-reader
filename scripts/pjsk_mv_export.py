@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from pjsk_forge_names import forge  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-EXPORT_VERSION = 1
+EXPORT_VERSION = 2  # 2: per-clip status (dance or layer) in mv.json
 # one T-pose body for every bake: the clips set every bone's position and all figures share one skeleton (docs)
 BODY = "live_pv/model/characterv2/body/01/0001/ladies_m"
 FACE = "live_pv/model/characterv2/face/01/0001"
@@ -191,6 +191,24 @@ def bake_and_sample(work: list[dict], bundles: Path, unity: Path, project: Path,
         run_unity(unity, project, "MvSample.Run", "MS_JOB", {"jobs": jobs}, logs / f"sample-{tag}.log")
 
 
+def record_motions(w: dict) -> None:
+    """Each baked clip's status in mv.json: a dance, or a layer ("still": no joint moves 5 cm, e.g. a bone-scale clip on
+    a second Character track), and which Character tracks use it (a few clips are on none)."""
+    used: dict[str, list[str]] = {}
+    for t in w["meta"]["tracks"]["character"]:
+        for c in t["clips"]:
+            if c["clip"]:
+                used.setdefault(c["clip"], []).append(t["name"])
+    info = {}
+    for name in w["meta"]["clips"]["motion"]:
+        j = json.loads((w["dest"] / "motion" / f"{name}.json").read_text())
+        info[name] = {"still": j.get("still", False), "frames": j["frames"], "tracks": used.get(name, [])}
+    w["meta"]["motions"] = info
+    layers = [n for n, v in info.items() if v["still"]]
+    if layers:
+        print(f"[{w['mv']}] layers, not dances: {' '.join(layers)}")
+
+
 def decode_vocals(w: dict, vgmstream: Path) -> None:
     vdir = w["dest"] / "vocal"
     vdir.mkdir(exist_ok=True)
@@ -236,7 +254,7 @@ def main() -> None:
     logs = a.out / "_logs"
     logs.mkdir(parents=True, exist_ok=True)
     work = []
-    for mv in ids:
+    for n, mv in enumerate(ids, 1):
         vocals = [v for v in vocals_all if v["musicId"] == int(mv)]
         try:
             w = prepare(mv, a.bundles, a.out, vocals, musics, a.force)
@@ -245,17 +263,32 @@ def main() -> None:
             continue
         if w:
             work.append(w)
+            c = w["meta"]["clips"]
+            print(f"[{mv}] {n}/{len(ids)} planned: {len(c['motion'])} dances, {len(c['face'])} faces, "
+                  f"{len(c['camera'])} camera clips, {len(w['meta']['vocals'])} vocals")
+        else:
+            print(f"[{mv}] {n}/{len(ids)} up to date or skipped")
     print(f"{len(work)} MVs to export")
     failed = []
     for i in range(0, len(work), a.batch):
         batch = work[i:i + a.batch]
+        print(f"baking and sampling {batch[0]['mv']}-{batch[-1]['mv']} in Unity ({len(batch)} MVs)...")
         try:
             bake_and_sample(batch, a.bundles, a.unity, a.project, logs)
+            done = batch
         except Exception as e:
-            print(f"batch {batch[0]['mv']}-{batch[-1]['mv']} failed: {e}")
-            failed += [w["mv"] for w in batch]
-            continue
-        for w in batch:
+            # one MV can sink a whole Unity run: redo the batch one MV at a time
+            print(f"batch {batch[0]['mv']}-{batch[-1]['mv']} failed ({e}); retrying its MVs one by one")
+            done = []
+            for w in batch:
+                try:
+                    bake_and_sample([w], a.bundles, a.unity, a.project, logs)
+                    done.append(w)
+                except Exception as e2:
+                    print(f"[{w['mv']}] failed: {e2}")
+                    failed.append(w["mv"])
+        for w in done:
+            record_motions(w)
             try:
                 decode_vocals(w, a.vgmstream)
             except Exception as e:
@@ -264,7 +297,7 @@ def main() -> None:
                 continue
             w["meta"]["complete"] = True
             (w["dest"] / "mv.json").write_text(json.dumps(w["meta"], ensure_ascii=False, indent=1))
-        print(f"done {min(i + a.batch, len(work))}/{len(work)}")
+        print(f"exported {min(i + a.batch, len(work))}/{len(work)} (batch {batch[0]['mv']}-{batch[-1]['mv']})")
     if failed:
         print("failed:", " ".join(failed))
         sys.exit(1)

@@ -21,7 +21,8 @@ using UnityEngine.Playables;
 //   bundle>","clips":["motion_0002_02"]}, ...]}; prefab is the body bundle's root for the position's prefabType
 //   (Sekai.Core.ModelPrefabType: 0 body, 1 sit_body, 2 guitar_body). Each bake writes <out>/<clip>.bin, frames x 116 float32 (Unity axes): 95 muscles (HumanTrait order), bodyPosition xyz (per unit
 //   of humanScale, Position/PositionOffset at identity), bodyRotation xyzw, then Position's and PositionOffset's local
-//   position xyz and rotation xyzw; and <out>/<clip>.json (fps, frames, length, humanScale, checks). A frame f is at
+//   position xyz and rotation xyzw; and <out>/<clip>.json (fps, frames, length, humanScale, checks; "still" when no joint
+//   moved 5 cm: a layer such as a bone-scale clip, not a dance). A frame f is at
 //   f / fps; the last frame is the last whole one within the clip.
 public static class MvBake
 {
@@ -140,13 +141,16 @@ public static class MvBake
                 offset.localPosition = op; offset.localRotation = or;
             }
             graph.Destroy();
-            // a clip that didn't play leaves the body at rest, which the read/write check can't see
-            if (moved < 0.05f) throw new Exception($"{name}: no joint moved more than {moved * 1000:F1} mm from rest: did the clip play?");
+            // a clip that leaves the body at rest is either one that didn't play (which the read/write check can't see) or a
+            // layer, not a dance: MV 0060's motion_0060_03_scale, a second Character1 track scaling bones under the dance.
+            // It's flagged ("still") for the exporter to sort out, not baked as a dance.
+            bool still = moved < 0.05f;
+            if (still) Debug.LogWarning($"[MvBake] {name}: no joint moved more than {moved * 1000:F1} mm from rest (a layer, or it didn't play)");
             var bytes = new byte[buf.Length * 4];
             Buffer.BlockCopy(buf, 0, bytes, 0, bytes.Length);
             File.WriteAllBytes(Path.Combine(job.@out, name + ".bin"), bytes);
             var meta = $"{{\"clip\":\"{name}\",\"fps\":{F(fps)},\"frames\":{n},\"length\":{F(clip.length)},\"stride\":{Stride},\"humanScale\":{F(humanScale)},"
-                + $"\"maxMovedM\":{F(moved)},\"readWriteMaxM\":{F(maxErr)},\"readWriteMeanM\":{F(sumErr / Mathf.Max(1, checks))},\"worst\":\"{worst}\"}}";
+                + $"\"still\":{(still ? "true" : "false")},\"maxMovedM\":{F(moved)},\"readWriteMaxM\":{F(maxErr)},\"readWriteMeanM\":{F(sumErr / Mathf.Max(1, checks))},\"worst\":\"{worst}\"}}";
             File.WriteAllText(Path.Combine(job.@out, name + ".json"), meta);
             Debug.Log($"[MvBake] {name}: {n} frames, joints moved up to {moved:F2} m; read/write max {maxErr * 1000:F2} mm ({worst}), mean {sumErr / Mathf.Max(1, checks) * 1000:F3} mm");
         }
