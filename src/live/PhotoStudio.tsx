@@ -98,6 +98,7 @@ export default function PhotoStudio({
   fileName,
   onClose,
   onStatus,
+  onCameraTaken,
 }: {
   stage: LiveStage;
   scale: number;
@@ -105,6 +106,9 @@ export default function PhotoStudio({
   fileName: () => string;
   onClose: () => void;
   onStatus: (msg: string, isError?: boolean) => void;
+  /** Photo Studio moved the camera itself (setCameraSnapshot): the viewer's free orbit now, not on air, a fixed view,
+   * the fan cam or following a member. */
+  onCameraTaken: () => void;
 }) {
   // who's on stage changes as the live plays: read again whenever the Subject menu is opened
   const [visibleMembers, setVisibleMembers] = useState(() => stage.getVisibleMembers());
@@ -124,25 +128,24 @@ export default function PhotoStudio({
   const [cropRect, setCropRect] = useState<ShotRegion>({ x: 0, y: 0, w: 0, h: 0 });
   const [canvasOffset, setCanvasOffset] = useState({ left: 0, top: 0 });
 
+  // the view as Photo Studio opened (Reset, Before), taken on the first render
   const originalRef = useRef<StudioSnapshot | null>(null);
+  originalRef.current ??= {
+    ...stage.getCameraSnapshot(),
+    ratio: 0,
+    guides: "thirds",
+    light: "",
+    gaze: "recorded",
+    targetCid,
+  };
   const afterRef = useRef<StudioSnapshot | null>(null);
 
-  // Snapshot initial state on mount (with the members of the first render); clean up overrides on unmount
+  // Clean up overrides on unmount
   useEffect(() => {
-    const cam = stage.getCameraSnapshot();
-    originalRef.current = {
-      ...cam,
-      ratio: 0,
-      guides: "thirds",
-      light: "",
-      gaze: "recorded",
-      targetCid: visibleMembers[0]?.cid ?? null,
-    };
     return () => {
       stage.setPhotoLighting(null);
       stage.setPhotoGaze("recorded", null);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per Photo Studio, not per refreshed member list
   }, [stage]);
 
   // Track canvas size & position for the framing guide overlay
@@ -179,8 +182,10 @@ export default function PhotoStudio({
   const chooseSubject = (cid: number | null) => {
     setTargetCid(cid);
     const el = stage.renderer.domElement;
-    const crop = ratio > 0 && el.clientWidth > 0 && el.clientHeight > 0 ? { w: cropRect.w / el.clientWidth, h: cropRect.h / el.clientHeight } : undefined;
-    stage.frameMembers(cid === null ? [] : [cid], crop);
+    const measured = ratio > 0 && cropRect.w > 0 && cropRect.h > 0 && el.clientWidth > 0 && el.clientHeight > 0;
+    const crop = measured ? { w: cropRect.w / el.clientWidth, h: cropRect.h / el.clientHeight } : undefined;
+    if (stage.frameMembers(cid === null ? [] : [cid], crop)) onCameraTaken();
+    else onStatus(cid === null ? "Nobody is on stage right now." : "She isn't on stage right now.");
   };
 
   // Esc closes expression sheet first, then Photo Studio
@@ -207,6 +212,7 @@ export default function PhotoStudio({
 
   const applySnapshot = (snap: StudioSnapshot) => {
     stage.setCameraSnapshot({ position: snap.position, target: snap.target, fov: snap.fov });
+    onCameraTaken();
     setFov(snap.fov);
     setRatio(snap.ratio);
     setGuides(snap.guides);
@@ -260,6 +266,7 @@ export default function PhotoStudio({
     if (!val || !Number.isInteger(i) || !bookmarks[i]) return;
     const b = bookmarks[i];
     stage.setCameraSnapshot({ position: b.position, target: b.target, fov: b.fov });
+    onCameraTaken();
     setFov(b.fov);
     setRatio(b.ratio);
   };

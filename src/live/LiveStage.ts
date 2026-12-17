@@ -882,11 +882,12 @@ export class LiveStage {
     };
   }
 
-  /** Recall a camera snapshot (hands control back to free orbit if onAir/fixed/fanCam were active). */
+  /** Recall a camera snapshot (hands control back to free orbit if onAir/fixed/fanCam/following were active). */
   setCameraSnapshot(snap: { position: [number, number, number]; target: [number, number, number]; fov: number }) {
     if (this.onAir) this.setOnAir(false);
     if (this.fixedView) this.setFixedView(null);
     if (this.fanCamActive) this.fanCam(null);
+    this.follow = null; // or following her would drag the shot back to her
     this.camera.position.set(snap.position[0], snap.position[1], snap.position[2]);
     this.controls.target.set(snap.target[0], snap.target[1], snap.target[2]);
     this.camera.up.set(0, 1, 0);
@@ -902,15 +903,12 @@ export class LiveStage {
    * crop, as fractions of the width and height). False when none of them is drawn.
    */
   frameMembers(cids: number[], frame = { w: 1, h: 1 }): boolean {
+    if (!(frame.w > 0 && frame.h > 0)) frame = { w: 1, h: 1 }; // a crop not measured yet
     const box = new THREE.Box3();
     for (const m of this.members.values()) {
-      const rig = m.active;
-      if (!m.visible || !m.present || !rig?.model || !m.pose) continue;
+      if (!m.visible || !m.present || !m.active?.model || !m.pose) continue;
       if (cids.length && !cids.includes(m.cid)) continue;
-      rig.solver.globalPositions(m.pose).forEach((p, i) => {
-        // as memberBounds: world space through toGltfT, without the avatar root the solver leaves at the costume root
-        if (!rig.solver.hipsAncestors.has(i)) box.expandByPoint(TMP_V.set(-p[0], p[1], p[2]));
-      });
+      this.jointBox(m.active, m.pose, box);
     }
     if (box.isEmpty()) return false;
     box.max.y += HEAD_TOP;
@@ -932,6 +930,10 @@ export class LiveStage {
       dist = Math.max(dist, Math.abs(TMP_V.dot(right)) / tanH - depth, Math.abs(TMP_V.dot(up)) / tanV - depth);
     }
     const position = center.clone().addScaledVector(forward, -dist);
+    // backing off from a view that looks up would sink it under the floor: no lower than it is now, or 0.3 m
+    position.y = Math.max(position.y, Math.min(this.camera.position.y, 0.3));
+    const room = this.showStage && this.venue ? this.roomBox : null;
+    if (room) this.pullIntoRoom(position, center, room);
     this.setCameraSnapshot({ position: position.toArray(), target: center.toArray(), fov: this.camera.fov });
     return true;
   }
@@ -1205,6 +1207,17 @@ export class LiveStage {
     return this.lastPreset;
   }
 
+  /** Pull camera position `pos` in along its line to `target` until it's inside the With×MEETS room's walls and ceiling. */
+  private pullIntoRoom(pos: THREE.Vector3, target: THREE.Vector3, room: THREE.Box3) {
+    const d = pos.clone().sub(target);
+    let k = 1;
+    for (const ax of ["x", "y", "z"] as const) {
+      const lim = d[ax] > 0 ? room.max[ax] - 0.3 - target[ax] : room.min[ax] + 0.3 - target[ax];
+      if (Math.abs(d[ax]) > 1e-6 && d[ax] * lim >= 0) k = Math.min(k, lim / d[ax]);
+    }
+    pos.copy(target).addScaledVector(d, Math.max(0.01, k)); // a floor only against a degenerate box
+  }
+
   setCamera(preset: CameraPreset) {
     if (this.fixedView) {
       // a preset takes the view back from the Arena / Stand camera
@@ -1246,13 +1259,7 @@ export class LiveStage {
       pos.fromArray(toGltfT(fixed.position));
       target.copy(pos).addScaledVector(new THREE.Vector3(...fwd), Math.max(1, Math.abs(pos.z)));
     } else if (room) {
-      const d = pos.clone().sub(target);
-      let k = 1;
-      for (const ax of ["x", "y", "z"] as const) {
-        const lim = d[ax] > 0 ? room.max[ax] - 0.3 - target[ax] : room.min[ax] + 0.3 - target[ax];
-        if (Math.abs(d[ax]) > 1e-6 && d[ax] * lim >= 0) k = Math.min(k, lim / d[ax]);
-      }
-      pos.copy(target).addScaledVector(d, Math.max(0.01, k)); // a floor only against a degenerate box
+      this.pullIntoRoom(pos, target, room);
     }
     this.camera.position.copy(pos);
     this.controls.target.copy(target);
@@ -2788,16 +2795,20 @@ export class LiveStage {
     });
   }
 
+  /** Grow `box` round a member's solved joints in world space (cullMembers, Photo Studio's framing). */
+  private jointBox(rig: Rig, pose: Pose, box: THREE.Box3) {
+    rig.solver.globalPositions(pose).forEach((p, i) => {
+      // the hips' ancestors (the avatar root) sit at the costume root in the solver's frame, not on her
+      if (!rig.solver.hipsAncestors.has(i)) box.expandByPoint(TMP_V.set(-p[0], p[1], p[2])); // toGltfT
+    });
+  }
+
   /**
    * Member m's bounds for cullMembers: the sphere round her solved joints plus MEMBER_MARGIN, and round
    * the props she holds this frame (placeItems has placed them; a flag can reach well past her).
    */
   private memberBounds(m: Member, rig: Rig, pose: Pose, model: THREE.Object3D) {
-    TMP_BOX.makeEmpty();
-    rig.solver.globalPositions(pose).forEach((p, i) => {
-      // the hips' ancestors (the avatar root) sit at the costume root in the solver's frame, not on her
-      if (!rig.solver.hipsAncestors.has(i)) TMP_BOX.expandByPoint(TMP_V.set(-p[0], p[1], p[2])); // toGltfT
-    });
+    this.jointBox(rig, pose, TMP_BOX.makeEmpty());
     TMP_BOX.getBoundingSphere(m.bounds);
     m.bounds.radius += MEMBER_MARGIN;
     // her largest extent, so a kneeling or lying member (or one seen from above) isn't taken for a far one
