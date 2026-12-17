@@ -87,9 +87,7 @@ def main() -> None:
         clips = UA.objects_of_type(index.load_env(mid), "AnimationClip")
         baked, notes = [], []
         for clip in sorted(clips, key=lambda c: clip_sort_key(c["m_Name"], mid)):
-            times, values, attrs = UA.decode_clip(clip)
-            if clip["m_MuscleClip"].get("m_Mirror"):
-                values = UA.mirror_humanoid(values, attrs)  # Unity plays it mirrored (the clip's Mirror setting)
+            times, values, attrs = UA.decode_humanoid_clip(clip)  # mirrored where the clip is, as Unity plays it
             local_r, hips_t = baker.bake(times, values, attrs)
             baked.append((clip["m_Name"], times, local_r, hips_t))
             if args.check and clip["m_Name"].startswith("m_" + mid[4:]):

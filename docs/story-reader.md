@@ -152,7 +152,7 @@ What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
   left and right swap (limb and finger muscles, IK goals), the midline Left-Right and Twist muscles change sign, the
   root reflects across x (t.x negated, q → (x, −y, −z, w)). Checked against Unity 2022.3.62f2 (`scripts/unity_mirror/MirrorPoseProbe.cs`,
   run in a BundleProbe copy like the look-at probe: the game's clips played on Kaho's Avatar, read back with
-  `HumanPoseHandler.GetHumanPose`): muscles within 0.001, body rotation exact, unmirrored clips unchanged. Before, they
+  `HumanPoseHandler.GetHumanPose`; `compare_mirror.py` beside it): muscles within 0.001, body rotation exact, unmirrored clips unchanged (the IK goals aren't in a HumanPose: they follow the root's rule, and `--check` stays at 0.1–1.6 cm). Before, they
   played the wrong way round: in 103 Episode 15 Part 2 (`mot_00_03971` / `03981`) Rurino turned away from Kaho instead
   of towards her, and line 14 showed the back of her head. All 488 were re-exported and uploaded that day (also baked
   with the centre-of-mass rule below).

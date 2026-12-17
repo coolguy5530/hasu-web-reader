@@ -21,7 +21,7 @@ using UnityEngine.TestTools;
 public class MirrorPoseProbe
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-    static string F(float v) => Math.Round(v, 6).ToString("G", Inv);
+    static string F(float v) => float.IsFinite(v) ? Math.Round(v, 6).ToString("G", Inv) : "null";
 
     [UnityTest, Timeout(1800000)]
     public IEnumerator RecordHumanPoses()
@@ -30,7 +30,9 @@ public class MirrorPoseProbe
         var man = Probe.LoadManifest();
         Directory.CreateDirectory(man.outDir);
         var main = Probe.LoadGroup(man.groups[0]);
+        Assert.IsNotNull(main, "costume bundle (group 0) didn't load");
         var prefabName = main.GetAllAssetNames().FirstOrDefault(n => main.LoadAsset<GameObject>(n) != null);
+        Assert.IsNotNull(prefabName, "no prefab in group 0");
         var go = UnityEngine.Object.Instantiate(main.LoadAsset<GameObject>(prefabName));
         var allTransforms = go.GetComponentsInChildren<Transform>(true);
         var animator = go.GetComponentsInChildren<Animator>(true).FirstOrDefault(a => a.avatar != null && a.avatar.isHuman);
@@ -38,6 +40,7 @@ public class MirrorPoseProbe
         {
             var avatars = Resources.FindObjectsOfTypeAll<Avatar>().Where(a => a.isHuman).ToArray();
             var body = allTransforms.FirstOrDefault(t => t.name.EndsWith("DeA") && t.name.StartsWith("SC"));
+            Assert.IsNotNull(body, "no SC*DeA body root");
             var av = avatars.FirstOrDefault(a => a.name.StartsWith(body.name)) ?? avatars.FirstOrDefault(a => !a.name.Contains("Face"));
             animator = body.gameObject.GetComponent<Animator>() ?? body.gameObject.AddComponent<Animator>();
             animator.avatar = av;
@@ -92,6 +95,8 @@ public class MirrorPoseProbe
             File.WriteAllText(Path.Combine(man.outDir, g.name + "_pose.json"), sb.ToString());
             yield return null;
         }
+        handler.Dispose();
+        UnityEngine.Object.Destroy(go);
         Probe.Log("mirror probe done");
     }
 }
