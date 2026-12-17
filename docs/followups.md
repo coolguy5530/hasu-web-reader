@@ -17,11 +17,16 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Karaoke lines nobody has checked by ear** (#139) (2026-12-16). All 91 songs were aligned by machine; about 60 lines
-  are flagged on the QC pages (`.inspect-tmp/karaoke/<id>/report.html`: little mouth movement, a mora over 2.2 s,
-  a line over 12 s). Fix them with `karaoke_ass.py` export → Aegisub → import. Dream Believers ends on a line
-  27 s after the one before in three lives (fes-20240429, fes-20250126-2, fes-20260330); probably the real
-  outro, not checked.
+- **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
+  from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; `docs/live-viewer.md`, "Fes×LIVE
+  karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`):
+  Retrofuture's 切り拓く (fes-20250430 1830, fes-20251031 4500: only 切り is heard before a 6 s break, 拓く is
+  squeezed into 0.3 s); Natsumeki Pain's "Let's enjoy summer time!" (fes-20250829 2644, 2754: no member's mouth
+  moves, a voice at 2647.5–2648.7 may be it); Fanfare!!! 824–848 s (fes-20241028: sung, not in the wiki's lyrics, so
+  no lines show); the "la la la" outros of Dream Believers and KEY of Like! (no lines by design); 69 lines with
+  runs of 0.04 s morae in fast parts (BLAST!!, 37.5℃ no Fantasy, Do! Do! Do!: rap speed or misaligned?); 39 lines
+  whose readings still disagree with the wiki's romaji (月・火・水…), and readings that may be the wiki's typos
+  (On your mark's 浮世, now いきよ as the wiki romanizes it; fes-20240429 908).
 
 - **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
   "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways

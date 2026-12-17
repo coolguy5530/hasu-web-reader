@@ -15,7 +15,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import difflib
 import html
+import itertools
 import json
 import re
 import sys
@@ -179,7 +181,10 @@ def mora_to_romaji(mora: str, next_mora: str | None = None, is_particle: bool = 
             gem = "t" if nb.startswith("ch") else (nb[0] if nb[0].isalpha() and nb[0] not in "aeiou" else "")
             base += gem
     elif h in SOKUON:
-        return ""
+        # A run that starts with っ (笑って's って): the doubled consonant of the next mora
+        nh = kata_to_hira(next_mora or "").rstrip("っー")
+        nb = _HEPBURN_2.get(nh) or _HEPBURN_1.get(nh, "")
+        return ("t" if nb.startswith("ch") else nb[0]) if nb and nb[0] not in "aeiou" else ""
     return base
 
 
@@ -343,9 +348,9 @@ def get_analyzer() -> _JapaneseAnalyzer:
 # Matches `{{Ruby|夢|ドリーム}}`, `{{Ruby Text|夢|ドリーム}}`, `{{Furigana|夢|ドリーム}}`, or `<ruby>夢<rt>ドリーム</rt></ruby>`
 _WIKI_RUBY_RE = re.compile(r"\{\{\s*(?:[Rr]uby(?:\s+[Tt]ext)?|[Ff]urigana)\s*\|\s*([^|}]+?)\s*\|\s*([^|}]+?)\s*(?:\|[^}]*)?\}\}")
 _HTML_RUBY_RE = re.compile(r"<ruby>\s*([^<]+?)\s*(?:<rp>[^<]*</rp>)?\s*<rt>\s*([^<]+?)\s*</rt>\s*(?:<rp>[^<]*</rp>)?\s*</ruby>", re.I)
-# Matches kanji span followed directly by parenthesized kana ateji, e.g. `夢(ドリーム)` or `生命(いのち)`
+# Matches kanji followed directly by bracketed kana ateji: `夢(ドリーム)`, `生命(いのち)`, `現世[うつつ]`
 _PAREN_ATEJI_RE = re.compile(
-    r"([\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff々〆ヶ]+)\s*[（(]([\u3041-\u309f\u30a1-\u30ffー]+)[)）]"
+    r"([\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff々〆ヶ]+)\s*[（(\[［]([\u3041-\u309f\u30a1-\u30ffー]+)[)）\]］]"
 )
 
 
@@ -514,6 +519,7 @@ def line_to_runs(ja_line: str, ref_romaji: str | None = None) -> list[dict[str, 
         run_obj: dict[str, Any] = {"k": surf, "m": m_list}
         run_obj["_pos1"] = item.get("pos1", "")
         run_obj["_word_start"] = bool(item.get("word_start", item.get("explicit", False)))
+        run_obj["_explicit"] = bool(item.get("explicit"))
         emit_run(run_obj)
 
     if pending_pre and runs:
@@ -521,12 +527,219 @@ def line_to_runs(ja_line: str, ref_romaji: str | None = None) -> list[dict[str, 
     elif pending_pre:
         runs.append({"k": pending_pre})
 
+    if ref_romaji:
+        runs = _readings_from_ref_romaji(runs, ref_romaji)
     # Insert clean word-level romaji spaces when ref_romaji provides spacing or via MeCab word boundaries
     _annotate_romaji_spaces(runs, ref_romaji)
     for r in runs:
         r.pop("_pos1", None)
         r.pop("_word_start", None)
+        r.pop("_explicit", None)
     return runs
+
+
+# Hepburn romaji -> hiragana, for readings taken from the wiki's romaji (the first kana listed wins: じ, ず, お)
+_ROMAJI_TO_KANA: dict[str, str] = {}
+for _kana, _rom in [*_HEPBURN_2.items(), *_HEPBURN_1.items()]:
+    if _kana not in "ぁぃぅぇぉゃゅょゎゐゑを":
+        _ROMAJI_TO_KANA.setdefault(_rom, _kana)
+_ROMAJI_TO_KANA.update({"wo": "を", "si": "し", "ti": "ち", "tu": "つ", "hu": "ふ", "zi": "じ", "di": "ぢ", "du": "づ"})
+
+
+def romaji_to_kana(rom: str) -> str | None:
+    """Hiragana for a normalized (a-z) Hepburn romaji word, or None if it doesn't parse."""
+    out: list[str] = []
+    i = 0
+    while i < len(rom):
+        ch = rom[i]
+        if ch == "n" and (i + 1 == len(rom) or rom[i + 1] not in "aeiouy"):
+            out.append("ん")
+            i += 1
+            continue
+        if i + 1 < len(rom) and ch == rom[i + 1] and ch not in "aeioun":
+            out.append("っ")
+            i += 1
+            continue
+        if ch == "t" and rom.startswith("ch", i + 1):  # Hepburn っち = tchi
+            out.append("っ")
+            i += 1
+            continue
+        for size in (3, 2, 1):
+            kana = _ROMAJI_TO_KANA.get(rom[i:i + size])
+            if kana:
+                out.append(kana)
+                i += size
+                break
+        else:
+            return None
+    return "".join(out)
+
+
+def _norm_romaji(s: str) -> str:
+    s = unicodedata.normalize("NFKC", s).lower()
+    for long_v, pair in (("ā", "aa"), ("ī", "ii"), ("ū", "uu"), ("ē", "ee"), ("ō", "ou"), ("â", "aa"), ("î", "ii"),
+                         ("û", "uu"), ("ê", "ee"), ("ô", "ou")):
+        s = s.replace(long_v, pair)
+    return re.sub(r"[^a-z]", "", s)
+
+
+def _soft_romaji(s: str) -> str:
+    """Romaji with the spellings the wiki varies on folded together (long vowels, を, は, ん before a vowel)."""
+    for a, b in (("tch", "cch"), ("ou", "o"), ("oo", "o"), ("uu", "u"), ("ei", "e"), ("ee", "e"), ("aa", "a"),
+                 ("ii", "i"), ("wo", "o"), ("nn", "n")):
+        s = s.replace(a, b)
+    return s
+
+
+def _is_reading_run(run: dict[str, Any]) -> bool:
+    k = run.get("k", "")
+    return bool(run.get("m")) and not run.get("_explicit") and (has_kanji(k) or any(c.isdigit() for c in k))
+
+
+def _merge_number_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Join a number to the symbols and counter read with it (360°, 1回, 0時), so one run takes the whole reading."""
+    out: list[dict[str, Any]] = []
+    for run in runs:
+        prev = out[-1] if out else None
+        k = run.get("k", "")
+        symbol = not _norm_romaji("".join(m["r"] for m in run.get("m") or [])) and not any(is_kana(c) for c in k)
+        counter = has_kanji(k) and not run.get("_explicit")
+        if (
+            prev is not None
+            and prev.get("k", "")[-1:].isdigit()
+            and not prev.get("post")
+            and not run.get("pre")
+            and run.get("m")
+            and (symbol or counter)
+        ):
+            prev["k"] += run["k"]
+            prev["m"] = prev["m"] + run["m"]
+            if run.get("post"):
+                prev["post"] = run["post"]
+            continue
+        out.append(run)
+    return out
+
+
+def _readings_from_ref_romaji(runs: list[dict[str, Any]], ref_romaji: str) -> list[dict[str, Any]]:
+    """Take kanji (and number) runs' readings from the wiki's romaji line where the dictionary readings disagree.
+
+    UniDic reads 私 わたくし and 明日 あす where the songs sing わたし and あした (78 and 13 runs on 2026-12-16), and
+    gives digits no reading at all. Each run's span in the wiki's romaji comes from aligning the line's generated
+    romaji with it; adjacent changed runs become one run (一粒 ひとつぶ, where the split between them is a guess).
+    The new readings are kept only if the whole line's romaji then matches the wiki's (long vowels, を and ん aside).
+    """
+    orig = runs
+    if not any(c.isdigit() for c in unicodedata.normalize("NFKC", ref_romaji)):
+        runs = _merge_number_runs([dict(r) for r in runs])  # the wiki spells numbers out
+    ref = _norm_romaji(ref_romaji)
+
+    def map_edge(p: int) -> int | None:
+        """Position in ref of a run edge in gen. Text the wiki has extra at an edge goes to the run after it."""
+        if p == 0:
+            return 0
+        for b in blocks:
+            if b.a < p <= b.a + b.size:
+                return b.b + (p - b.a)
+        for b in blocks:
+            if b.a == p:
+                return b.b
+        return len(ref) if p == len(gen) else None
+
+    while True:
+        spans: list[tuple[int, int]] = []
+        gen = ""
+        for run in runs:
+            r = _norm_romaji("".join(m.get("r", "") for m in run.get("m") or []))
+            spans.append((len(gen), len(gen) + len(r)))
+            gen += r
+        has_number = any(_is_reading_run(r) and any(c.isdigit() for c in r["k"]) for r in runs)
+        if not gen and sum(_is_reading_run(r) for r in runs) != 1:
+            return orig  # several numbers and nothing between them: no way to split the wiki's romaji
+        if not ref or (not gen and not has_number) or _soft_romaji(gen) == _soft_romaji(ref):
+            return orig
+        sm = difflib.SequenceMatcher(a=gen, b=ref, autojunk=False)
+        blocks = [b for b in sm.get_matching_blocks() if b.size]
+        # most of the line's own romaji must be in the wiki's (numbers and wrong readings add to the wiki's side)
+        if gen and sum(b.size for b in blocks) < 0.6 * len(gen):
+            return orig  # the romaji line doesn't belong to this kanji line
+        # Two kanji runs whose shared edge falls inside text the wiki reads differently (一歩 ichiho / ippo): one run
+        join = next((
+            i for i in range(len(runs) - 1)
+            if _is_reading_run(runs[i]) and _is_reading_run(runs[i + 1]) and not runs[i].get("post")
+            and not runs[i + 1].get("pre") and map_edge(spans[i][1]) is None
+        ), None)
+        if join is None:
+            break
+        runs = [dict(r) for r in runs]
+        a_run, b_run = runs[join], runs[join + 1]
+        runs[join] = {**a_run, "k": a_run["k"] + b_run["k"], "m": a_run["m"] + b_run["m"]}
+        if runs[join + 1].get("post"):
+            runs[join]["post"] = runs[join + 1]["post"]
+        del runs[join + 1]
+    numbers_in_ref = any(c.isdigit() for c in unicodedata.normalize("NFKC", ref_romaji))
+
+    # Word breaks in the wiki's romaji: a run that ends at a space or punctuation ends at one of them
+    ref_breaks = {len(_norm_romaji(w)) for w in itertools.accumulate(re.findall(r"\S+\s*", ref_romaji))}
+
+    new_kana: dict[int, str] = {}
+    candidate = ""
+    prev_end = 0
+    for i, (run, (a, b)) in enumerate(zip(runs, spans)):
+        ra, rb = map_edge(a), map_edge(b)
+        if i + 1 < len(runs) and not _is_reading_run(runs[i + 1]) and _is_reading_run(run):
+            # Text the wiki has extra before a kana run belongs to the kanji before it (何も nanmo / nanimo)
+            rb = next((blk.b for blk in blocks if blk.a == b), rb)
+        if a == b:
+            # A number has no romaji of its own: it takes what the wiki has between its neighbours
+            ra = next((blk.b + blk.size for blk in blocks if blk.a + blk.size == a), 0 if a == 0 else None)
+            rb = next((blk.b for blk in blocks if blk.a == b), len(ref) if b == len(gen) else None)
+        elif rb is not None and (run.get("post") or (i + 1 < len(runs) and runs[i + 1].get("pre"))):
+            near = [w for w in ref_breaks if abs(w - rb) <= 3 and (ra is None or w > ra)]
+            if near and rb not in ref_breaks:
+                rb = min(near, key=lambda w: abs(w - rb))
+        if ra is not None:
+            ra = max(ra, prev_end)  # never reuse romaji the run before took
+        if rb is not None:
+            prev_end = max(prev_end, rb)
+        kana = None
+        number = any(c.isdigit() for c in run.get("k", ""))
+        if _is_reading_run(run) and ra is not None and rb is not None and rb > ra and not (number and numbers_in_ref):
+            new_rom = ref[ra:rb]
+            max_len = 3 * (b - a) + 6 + 6 * sum(c.isdigit() for c in run["k"])
+            if _soft_romaji(new_rom) != _soft_romaji(gen[a:b]) and len(new_rom) <= max_len:
+                kana = romaji_to_kana(new_rom)
+                if kana and kana[0] not in "っんー":
+                    new_kana[i] = kana
+                    candidate += new_rom
+                    continue
+        candidate += gen[a:b]
+    if not new_kana or _soft_romaji(candidate) != _soft_romaji(ref):
+        return orig
+
+    out: list[dict[str, Any]] = []
+    for i, run in enumerate(runs):
+        if i not in new_kana:
+            out.append(run)
+            continue
+        prev = out[-1] if out else None
+        numbers = any(c.isdigit() for c in run["k"] + (prev or {}).get("k", ""))
+        if prev is not None and prev.get("_changed") and not prev.get("post") and not run.get("pre") and not numbers:
+            prev["k"] += run["k"]
+            prev["_kana"] += new_kana[i]
+            prev["post"] = run.get("post", "")
+            continue
+        out.append({**run, "_changed": True, "_kana": new_kana[i]})
+    for run in out:
+        if run.pop("_changed", False):
+            morae = split_kana_morae(run.pop("_kana"))
+            run["m"] = [
+                {"r": mora_to_romaji(mo, morae[mi + 1] if mi + 1 < len(morae) else None), "y": mo}
+                for mi, mo in enumerate(morae)
+            ]
+            if not run.get("post"):
+                run.pop("post", None)
+    return out
 
 
 def _norm_ascii(s: str) -> str:
@@ -820,9 +1033,29 @@ def main() -> None:
     ap.add_argument("--from-file", type=Path, help="Build cache JSON from a local JSON {kanji: [...], romaji?: [...]}")
     ap.add_argument("--force", action="store_true", help="Overwrite existing cached JSON")
     ap.add_argument("--out-dir", type=Path, default=CACHE_DIR, help=f"Cache output directory (default: {CACHE_DIR})")
+    ap.add_argument("--rebuild", action="store_true",
+                    help="Rebuild every cached song (or --songs) from its cached wiki lines, without fetching")
     args = ap.parse_args()
     if args.from_file and args.live:
         ap.error("--from-file is one song's lyrics: use it with --song-id, not --live")
+
+    if args.rebuild:
+        for path in sorted(args.out_dir.glob("*.json")):
+            old = json.loads(path.read_text(encoding="utf-8"))
+            if args.songs and old["songId"] not in args.songs:
+                continue
+            lines = old["lines"]
+            doc = build_song_lyrics(
+                song_id=old["songId"],
+                title_ja=old["titleJa"],
+                title_en=old["titleEn"],
+                kanji_lines=[ln["ja"] for ln in lines],
+                romaji_lines=[ln["refRomaji"] for ln in lines] if all(ln.get("refRomaji") for ln in lines) else None,
+                source_url=old.get("sourceUrl", ""),
+            )
+            path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            print(f"[ok]   {old['songId']} ({old['titleEn']}): rebuilt {len(lines)} lines")
+        return
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     targets: list[dict[str, Any]] = []
