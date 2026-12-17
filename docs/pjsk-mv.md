@@ -4,7 +4,9 @@ The plan, approved 2026-12-16, brings pjsk-hasu's MV player (Hasu members dancin
 site as a "Project Sekai MVs" tab of the live archive. Its MV data comes from the game's own bundles, exported by us,
 not from Cleista's exports (`assets.cleista.cc`), which pjsk-hasu streams. The section isn't linked until that export
 exists. Phases: (1) exporter spike, (2) dance, camera, face, audio for every MV, (3) player port behind `?mv=`,
-(4) stage and effects, (5) upload and launch, (6) pjsk-hasu redirected and archived. This page records what the
+(4) stage and effects, (5) upload and launch, with new MVs ingested automatically from then on (below), (6) pjsk-hasu
+redirected and archived. The work stays on its own branch (`pjsk-mv-spike`, PR #114 kept as a draft) until the user
+says to merge. This page records what the
 spike found (phase 1, 2026-12-16).
 
 ## Where the data is
@@ -79,6 +81,27 @@ Measured on MV 0002, 2026-12-16 (all five positions on `01/0001/ladies_m`, human
   gzip to about 0.57 MB a position. Cleista's JSON for the same dance is about 8 MB.
 - Runs from the Claude session (no rendering): about 2 minutes for the five positions, including the editor start.
   Once the licensing client timed out at start-up (exit 199); the rerun worked.
+
+## Ingesting new MVs (a requirement, user 2026-12-16)
+
+New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
+every week or two. The export isn't a one-off batch. A recurring job:
+- **Notices new data**: the EN asset version (Sekai-World's `versions.json`, which `pjsk_fetch.py` already reads)
+  moves, or `live_pv/mv_data/` lists an id that `pjsk_mv_index.json` doesn't have. That includes the JP-only MVs (18 on
+  2026-12-16) once they reach the EN CDN.
+- **Exports only what's new or changed**: per MV, the bundle hashes it was exported from are recorded, so a re-issued
+  bundle is exported again and everything else is skipped. The steps are the same as by hand: fetch, `MvBake.cs`, the
+  camera, faces, audio and stage, then the checks (a clip that doesn't play fails the bake).
+- **Publishes**: upload to `pjsk/mv/<id>/`, then `update_asset_versions.py`, `pjsk_mv_index.json` and a deploy, so the
+  archive tab shows the new MV with no one touching it. This writes to the bucket unattended, so the user's go-ahead
+  for the standing job comes first (CLAUDE.md, "Workflow").
+- **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a
+  GitHub issue, or the admin site's alerts, `docs/monitoring.md`).
+
+Where it runs is open, to settle in phase 2. `MvBake` needs Unity 2022.3, which runs headless without rendering.
+- A GitHub Actions schedule needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
+  fresh each time.
+- A daily job on this Mac (launchd) has Unity and the bundle cache already, but only runs while the Mac is on.
 
 ## Still open (phase 2)
 

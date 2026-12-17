@@ -389,7 +389,9 @@ Other sessions have these. Check before starting something that overlaps.
   export from the game's bundles (no Cleista). Phase 1, the exporter spike, is done (`docs/pjsk-mv.md`): 227 of 245
   MVs are on the EN CDN, and `MvBake.cs` bakes the dances into humanoid poses with the formation kept apart (about 0.6 MB
   a position). Next is phase 2: every MV's dance on each dancer's own body, plus the camera, faces and audio. Then
-  the player port, the stage and effects, and the upload **(ask)**. pjsk-hasu is redirected and archived last
+  the player port, the stage and effects, the upload **(ask)**, and a recurring job that ingests new MVs as
+  they're released, as Cleista does (`docs/pjsk-mv.md`, "Ingesting new MVs"; **ask** before it writes to the bucket
+  unattended). Kept off `main` on `pjsk-mv-spike` (draft PR #114) until the user says to merge. pjsk-hasu is redirected and archived last
   (**ask** before pushing there).
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
