@@ -35,9 +35,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Subtitle cues with no Japanese: re-upload** (#170) (2026-12-16): `write_subs` now carries the Japanese across
-  a split line (#138; 393 empty `ja` → 0); the 76 regenerated `subs.json` that differ from the bucket's
-  (`.inspect-tmp/p2-138/out/new/` in the #138 worktree) go up once the user says so **(ask)**.
 - **Cache API layer for live chunks and costumes** (#165) (left over from #137's plan, 2026-12-16): the data saver itself is
   built (Practice on mobile data, `docs/choreo-viewer-performance.md` section 3); still open is caching motion,
   sub-bones, lip-sync and GLBs by path, since signed URLs change on every request and loops re-download them.
