@@ -21,6 +21,7 @@ The bundle index lives in the main checkout; the code (unity_assets.py) is this 
 
 Usage (main checkout's uv environment):
   uv run --project <main checkout> python -I scripts/export_live_avatar.py <out dir> 3d_costume_3033102111 ...
+<out dir> is public/assets/3d/costume, beside the costume GLBs (export_costume.py).
 """
 from __future__ import annotations
 

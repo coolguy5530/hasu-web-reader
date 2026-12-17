@@ -7,7 +7,7 @@
  *   - `oracle <costumeId> <oracle.json> [--no-sim]` : replays Unity PlayMode oracle poses, cm error per phase
  *     (ClothOracleProbe's scripted motion, or ClothMotionOracleProbe's recorded pose of a game motion; then also the
  *     skirt's flutter, mean vertex motion per frame, ours and Unity's). Environment:
- *       COSTUME_DIR       costume GLBs (default public/assets/live/costume; the story's are public/assets/3d/costume)
+ *       COSTUME_DIR       costume GLBs (default public/assets/3d/costume)
  *       ORACLE_STEP=n     replay every nth frame (a lower frame rate); ORACLE_JITTER=1 skips 0-5 frames at random
  *       ORACLE_ROOT=<file, json {pos, quat}>  place the model in the world like the reader's rootGroup (for the
  *                         flutter: positions are then off by the placement; ORACLE_ROOT_FIRST=1 places it before the build)
@@ -468,8 +468,8 @@ function runSmoke(costumesDir: string, clothDir: string, cids: string[]): void {
 }
 
 const [, , cmd, ...rest] = process.argv;
-const mainRoot = fs.existsSync("public/assets/live/costume") ? "." : path.resolve("../../..");
-const costumesDir = process.env.COSTUME_DIR ?? path.join(mainRoot, "public/assets/live/costume");
+const mainRoot = fs.existsSync("public/assets/3d/costume") ? "." : path.resolve("../../..");
+const costumesDir = process.env.COSTUME_DIR ?? path.join(mainRoot, "public/assets/3d/costume");
 const clothDir = process.env.CLOTH_DIR ?? path.join(mainRoot, "public/assets/live/cloth");
 
 if (cmd === "oracle") {

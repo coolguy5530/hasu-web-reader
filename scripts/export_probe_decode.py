@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
 import unity_assets as UA  # noqa: E402
-from export_live_costume import load_closure, try_deref  # noqa: E402
+from unity_gltf import load_closure, try_deref  # noqa: E402
 from export_live_stage import cube_decode  # noqa: E402
 
 SCENES = "Assets/school-resources/AssetBundles/Live/3d/Scenes/"

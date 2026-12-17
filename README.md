@@ -21,8 +21,8 @@ npm run dev                                  # http://localhost:5173/?story=103-
 toon material files), motions, backgrounds, voice and sound effects from our asset bucket,
 `gs://hasu-archive-assets` (BGM is copied from `../hasu-dub/bgm` when available). Assets
 that aren't in the bucket yet must be exported from the raw game data and uploaded first;
-the material files (`public/assets/3d/costume/*/*_materials.json`) come from
-`scripts/export_toon_materials.py`.
+the costume files (`public/assets/3d/costume/<id>/`: GLB, ASTC GLB, `_materials.json`) come from
+`scripts/export_costume.py`.
 
 ## Regenerating scenario data
 

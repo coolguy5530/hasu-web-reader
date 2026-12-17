@@ -8,20 +8,25 @@ game's code").
 
 ## Costumes, motions, materials, audio
 
-**Costume GLBs** (`scripts/export_costume.py`, from the prefab bundle and its dependency closure).
+**Costume GLBs** (`scripts/export_costume.py`, from the prefab bundle and its dependency closure; the
+choreo viewer loads the same files since #121).
 Body skeleton bones are `<Chr>DeA_*` (e.g. `KahDeA_Hips`). The face is a separate rig
 (`<Chr>_Spine_03/Neck/Head`, eye bones) under `3d_face_<id>`, a **sibling** of the body, not its
 child: `Inspix.FaceBonesCopier.LateUpdate` (RVA 0x4F4A440) copies the body's UpperChest world
 position/rotation onto `<Chr>_Spine_03` and the local rotations of Neck, Head and the eyes onto
 the face bones every frame (`src/engine/faceBonesCopier.ts`; the exporter records the pairs as
-node extras `faceBonesCopier`). The choreo viewer runs the same copier; live costume exports don't
-record the pairs, so `LiveStage` builds them from the body Avatar's bones and the face rig's
-`<Chr>_Spine_03/Neck/Head/LEye/REye` names (the eyes follow the stream's eye muscles). Live exports hang
-the face root under the body's Head; the copier's world-space Spine_03 undoes that. Face/Brow/EyeShadow are skinned to `<Chr>_Head`; the Eye mesh is
+node extras `faceBonesCopier`). The choreo viewer runs the same copier with the same recorded pairs (the
+eyes follow the stream's eye muscles). Its old exports (`export_live_costume.py`, until #121) hung the
+face root under the body's Head and didn't record the pairs. Face/Brow/EyeShadow are skinned to `<Chr>_Head`; the Eye mesh is
 one-bone-per-vertex (a blend-index channel and no weights: each iris follows its eye bone).
 The GLB keeps the complete Unity material in `material.extras.unity` (shader, keywords, floats,
 colours, texture slots), each renderer's root bone (`extras.rootBone`) and the prefab's inactive
-objects / disabled renderers (`extras.active` / `rendererEnabled` = false, hidden by the reader).
+objects / disabled renderers (`extras.active` / `rendererEnabled` = false, hidden by the reader),
+plus what the choreo viewer reads: each renderer's `meshCategory` (CharacterMeshReference), glTF
+`alphaMode` / `doubleSided` / `occlusionTexture` for its plain look, and `<id>_materials.json`.
+Blendshapes are sparse morph targets (normals only where a shape has them): with the textures as WebP, a
+costume is about 3.6 MB raw (2.3 MB gzipped) where the dense story export was 9.5 MB (2.35 MB) and the
+live one with PNG textures 6.6 MB (5.3 MB), for 3d_costume_1001103101.
 Every costume in the store is an `export_costume.py` export (generator "hasu-web-reader
 export_costume.py" 2.0, all dated 2026-11-26 or later), so the old material path for
 hamproductions-derived GLBs (meshes named `*_outline`, `createUberToonMaterial`) no longer runs for

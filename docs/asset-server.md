@@ -77,12 +77,17 @@ has to be added there and redeployed.
 
 ```
 3d/
-  costume/<costumeId>/            one folder per costume (475 costumes)
+  costume/<costumeId>/            one folder per costume (475), for the story reader and the choreo viewer
+                                  alike (one export since #121): every member costume model in the
+                                  masterdata, the 8 NPC costumes (story only), and the 106th term's
+                                  uniforms (3d_costume_1001901201 Maika, 1001901301 Aoi)
     <costumeId>.glb                 body + face model (scripts/export_costume.py)
     <costumeId>_astc.glb            the same model with the game's ASTC 6x6 textures as KTX2
                                     (export_astc.py), loaded where WebGL has ASTC
-    <costumeId>_materials.json      toon material values
-    SCSch0NN<Chr>_Eye_highlightmain.png
+    <costumeId>_materials.json      UberToon material values (export_costume.py)
+    <costumeId>_avatar.json         the humanoid Avatar, for the choreo viewer (export_live_avatar.py;
+                                    467: not the NPCs')
+    SCSch0NN<Chr>_Eye_highlightmain.png   4 left from the hamproductions GLBs, unused
   ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
                                   folders still hold unreferenced hamproductions GLBs/textures)
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
@@ -161,17 +166,12 @@ live/
       all 20 Fes×LIVEs since 2026-12-16 (91 songs, about 7.7 MB raw)
   ui/symbol/icon_charasymbol_<id>.webp  the 11 members' 80×80 symbol icons (export_live_charasymbols.py,
       from the game's charasymbol bundle): the lyrics' singer marks and the Members list
-  costume/<costumeId>/     467 live costumes shared by every live: every member costume model in the
-                           masterdata (the 262 not worn in an exported live added 2026-12-09 for the
-                           cast editor; the NPCs' 8 aren't exported), plus the 106th term's uniforms
-                           (3d_costume_1001901201 Maika, 1001901301 Aoi; added 2026-12-10, story-only):
-    <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
-    <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
-                             (export_astc.py), loaded where the GPU has ASTC
+  costume/<costumeId>/     the second costume export (export_live_costume.py), unused since #121: the
+                           viewer loads 3d/costume/; to be deleted (docs/followups.md)
   costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer
                                  (scripts/costume_thumbs_driver.js + costume_thumbs_receiver.py,
                                  headless: render_costume_thumbs.mjs); a
-                                 folder of their own so adding them doesn't re-version costume/<id>/
+                                 folder of their own so adding them doesn't re-version 3d/costume/<id>/
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   shadow/3d_texture_crossshadow.png the Fes×LIVE foot shadow's texture (export_live_shadow.py, from the client APK)
   cloth/<costumeId>_cloth.json   secondary physics parameters for all 467 costumes (export_live_cloth.py:
@@ -228,13 +228,13 @@ live/
 ```
 
 The viewer URL is `live.html?live=<folder>` (e.g. `live=fes-20251031`). Costumes live once in
-`live/costume/` rather than per live, so a new live only needs its own folder plus any costumes
-not already there. Where WebGL has `WEBGL_compressed_texture_astc` (iPhones, Android, Apple Silicon
-Macs) the viewer loads `<costumeId>_astc.glb` (~22 MB of GPU textures instead of 100-200 MB decoded)
-and falls back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one. The story reader does
-the same with `3d/costume/` (astcSupport.ts). `export_live_costume.py` and `export_costume.py` write
-the `_astc.glb` next to each costume they export (`--no-astc` skips it), so upload both files; for a
-`.glb` exported some other way, run `export_astc.py <costumeId> --src <dir with <id>/<id>.glb>`.
+`3d/costume/` (the story reader's) rather than per live, so a new live only needs its own folder plus
+any costumes not already there. Where WebGL has `WEBGL_compressed_texture_astc` (iPhones, Android,
+Apple Silicon Macs) both viewers load `<costumeId>_astc.glb` (~22 MB of GPU textures instead of
+100-200 MB decoded) and fall back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one
+(astcSupport.ts). `export_costume.py` writes the `_astc.glb` next to each costume it exports
+(`--no-astc` skips it), so upload both files; for a `.glb` exported some other way, run
+`export_astc.py <costumeId> --src <dir with <id>/<id>.glb>`.
 The cast editor (pick any costume or character for a member) lists costumes from the committed
 `public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
 have an avatar, a face and a thumbnail here): re-run it after exporting costumes or rendering thumbnails.

@@ -2,7 +2,7 @@
  * The members' own toon shading in the Fes×LIVE viewer: the game's MELPOT/Toon/UberToonShader and
  * Character/ToonShader_CharacterEye programs (src/engine/gameToonMaterial.ts, the same ones the
  * story reader runs; the live costumes use the very same shader objects) with each material's
- * stored values (`extras.unity`, scripts/export_live_costume.py), lit like the venue lights them.
+ * stored values (`extras.unity`, scripts/export_costume.py), lit like the venue lights them.
  *
  * Lighting, from the venue scene (3d_stage_39, which LiveSceneControllerLogic.LoadLocationAssets
  * loads through AddSceneViewAsync(name, active: true), so its RenderSettings are the ones in use):
@@ -94,7 +94,7 @@ export interface GameCostume {
   slots: MemberMaterialSlot[];
 }
 
-/** Does this costume GLB carry the full Unity materials (export_live_costume.py with extras.unity)? */
+/** Does this costume GLB carry the full Unity materials (extras.unity, export_costume.py)? */
 export function hasUnityMaterials(root: THREE.Object3D): boolean {
   let found = false;
   root.traverse((o) => {

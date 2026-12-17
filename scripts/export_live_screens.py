@@ -224,7 +224,7 @@ BROADCAST_SCREEN = ("3d_timeline_0031098391", "Root/UniqueRoot/Movie/Screen_Cent
 
 def broadcast_timeline(index, spec: dict, live: dict, textures: dict, clips: dict) -> dict:
     """A segment for BROADCAST: the stage scene's default clip from the segment's start on the hall's movie screen."""
-    from export_live_costume import load_closure
+    from unity_gltf import load_closure
     segs = live["timelines"]
     i = next(k for k, t in enumerate(segs) if t["timeline"] == spec["timeline"])
     length = (segs[i + 1]["start"] if i + 1 < len(segs) else live["duration"]) - segs[i]["start"]
@@ -258,7 +258,7 @@ SCENE_SCREENS = {"3d_stage_30": "OffScreen_2501"}
 
 def scene_screens(index, stage: str, root_name: str, textures: dict) -> list[dict]:
     """The renderers under a root object of the stage scene, as screens drawn with the venue (path = the scene path)."""
-    from export_live_costume import load_closure
+    from unity_gltf import load_closure
     env, scene, _, _ = load_closure(index, f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{stage}.unity")
     pf = Prefab(env)
     in_scene = {o.path_id for o in scene}  # the dependency bundles' prefabs have objects of the same names

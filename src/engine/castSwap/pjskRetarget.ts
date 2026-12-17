@@ -119,8 +119,8 @@ export interface PjskRetarget {
 }
 
 /**
- * The Hasu body bones' name prefix: `KahDeA_` on the story costumes, `MegTwA_` and the like on the live
- * ones (export_live_costume.py): the `<prefix>Hips` bone with a `<prefix>Spine_01` child.
+ * The Hasu body bones' name prefix: `KahDeA_`, `MegTwA_` and the like (export_costume.py): the `<prefix>Hips`
+ * bone with a `<prefix>Spine_01` child.
  */
 export function hasuBodyPrefix(source: THREE.Object3D): string | null {
   let prefix: string | null = null;
