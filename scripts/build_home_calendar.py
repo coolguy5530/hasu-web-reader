@@ -23,18 +23,15 @@ import argparse
 import csv
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-from build_live_index import DATA, read_json_bytes
+from build_live_index import DATA, live_files
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
 LIVE_INDEX = ROOT / "public" / "data" / "live_index.json"
 OUT = ROOT / "public" / "data" / "home_calendar.json"
-LOCAL_LIVE = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live"
-BUCKET = "gs://hasu-archive-assets"
 
 
 def tsv(name: str) -> list[list[str]]:
@@ -70,21 +67,15 @@ def main_start(ix: dict) -> float | None:
     return None
 
 
-def read_index(live: str, local: bool) -> dict:
-    if local:
-        return read_json_bytes((LOCAL_LIVE / live / "index.json").read_bytes())
-    raw = subprocess.run(["gcloud", "storage", "cat", f"{BUCKET}/live/{live}/index.json"], capture_output=True, check=True).stdout
-    return read_json_bytes(raw)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--local", action="store_true", help="read each live's index.json from the local store, not the bucket")
     args = ap.parse_args()
     lives = [l["viewer"]["id"] for l in json.loads(LIVE_INDEX.read_text())["lives"] if l.get("viewer")]
+    indexes = live_files("index.json", args.local, only=set(lives))
     starts = {}
     for live in sorted(lives):
-        s = main_start(read_index(live, args.local))
+        s = main_start(indexes[live]) if live in indexes else None
         if s is not None:
             starts[live] = round(s, 1)
     data = {"birthdays": birthdays(), "starts": starts}

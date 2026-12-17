@@ -58,13 +58,17 @@ function shouldPlayIntro(): boolean {
 }
 /**
  * The entrance: the game's home wallpaper full screen, drifting in (hero-zoom, 1.4 s) with the title rising over it at
- * 0.5 s, then at 1.6 s it settles into the montage's frame (1 s); the page's items rise in as it lands.
+ * 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise in as the
+ * wallpaper uncovers them (each intro-rise is 0.55 s, the 8th starting 0.77 s after the first).
  */
 const TITLE_AT_MS = 500;
 const SETTLE_AT_MS = 1600;
 const SETTLE_MS = 1000;
-const RISE_FROM_MS = 2300;
+const FADE_MS = 200;
+const RISE_FROM_MS = 1900;
 const RISE_STEP_MS = 110;
+const RISES = 8;
+const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 /** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
 function useData<T>(file: string): T | null | "failed" {
@@ -95,7 +99,9 @@ export default function Home() {
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   const [resume] = useState<PartProgress | null>(() => lastRead());
+  // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first
   const [intro, setIntro] = useState(shouldPlayIntro);
+  const [curtain, setCurtain] = useState(intro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
   // the entrance's wallpaper, and the montage's frame it settles into
@@ -113,35 +119,41 @@ export default function Home() {
     // would land on the montage's link underneath
     const skip = () => {
       setIntro(false);
+      setCurtain(false);
       stop();
     };
     const events = ["click", "keydown", "wheel", "touchmove"] as const;
     const stop = () => events.forEach((e) => window.removeEventListener(e, skip));
     events.forEach((e) => window.addEventListener(e, skip, { passive: true }));
-    // the wallpaper settles from the whole screen into the montage's frame (where it is now: the page may have scrolled
-    // or loaded above it), its title fading as it goes
+    // the wallpaper closes in on the montage's frame (where it is now: the page may have scrolled or loaded above it),
+    // clipped rather than resized (no layout per frame: the low-end phones), its title fading, then fades as it lands
     const settle = window.setTimeout(() => {
       const el = curtainRef.current;
-      const frame = stageRef.current?.firstElementChild;
+      const frame = stageRef.current?.querySelector("[data-frame]");
       if (!el || !frame) return;
+      const box = el.getBoundingClientRect();
       const to = frame.getBoundingClientRect();
+      const round = getComputedStyle(frame).borderRadius;
       const timing = { duration: SETTLE_MS, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "forwards" } as const;
       el.animate(
         [
-          { top: "0px", left: "0px", width: `${innerWidth}px`, height: `${innerHeight}px`, borderRadius: "0px" },
-          { top: `${to.top}px`, left: `${to.left}px`, width: `${to.width}px`, height: `${to.height}px`, borderRadius: getComputedStyle(frame).borderRadius },
+          { clipPath: "inset(0px 0px 0px 0px round 0px)" },
+          { clipPath: `inset(${to.top - box.top}px ${box.right - to.right}px ${box.bottom - to.bottom}px ${to.left - box.left}px round ${round})` },
         ],
         timing,
       );
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, delay: SETTLE_MS, fill: "forwards" });
       el.querySelector("p")?.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, duration: SETTLE_MS / 2 });
     }, SETTLE_AT_MS);
-    // landed: the montage underneath takes over, and nothing is left to skip
+    const lifted = window.setTimeout(() => setCurtain(false), SETTLE_AT_MS + SETTLE_MS + FADE_MS);
+    // the items have risen: nothing is left to skip
     const done = window.setTimeout(() => {
       stop();
       setIntro(false);
-    }, SETTLE_AT_MS + SETTLE_MS + 100);
+    }, INTRO_MS);
     return () => {
       window.clearTimeout(settle);
+      window.clearTimeout(lifted);
       window.clearTimeout(done);
       stop();
     };
@@ -162,19 +174,20 @@ export default function Home() {
   // the main story's monthly cards (103期 on: the index starts with the 102nd term's side story), a few across its
   // years, for the Story row
   const covers = sample(story?.series.filter((s) => s.segment === 0 && s.id >= 103001 && s.cardShape === "portrait" && s.card) ?? [], 5);
-  // the Fes×LIVE moments make the montage; the With×MEETS (viewer ids `wm-`) each have one, and the one whose
-  // anniversary is nearest is featured
+  // the Fes×LIVE moments make the montage (the hand-picked With×MEETS lines, viewer ids `wm-`, don't); the With×MEETS
+  // whose anniversary is nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.live.startsWith("wm-")), [clips]);
-  const featured = useMemo(() => featuredStream(clips.filter((c) => c.live.startsWith("wm-"))), [clips]);
+  const featured = featuredStream(streams);
+  const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
   const missing = [storyData, liveData].some((d) => d === "failed");
 
   return (
     <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
-      {intro && (
+      {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
-        <div ref={curtainRef} className="fixed left-0 top-0 z-50 h-screen w-screen overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
+        <div ref={curtainRef} className="fixed inset-0 z-50 overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
           <img
             src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)}
             alt=""
@@ -216,7 +229,7 @@ export default function Home() {
               preview={preview}
               fallback={
                 // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
-                <div className="relative aspect-video w-full overflow-hidden md:rounded-lg">
+                <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
                   <img src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_42%]" />
                 </div>
               }
@@ -269,11 +282,11 @@ export default function Home() {
             {featured && (
               <section className={rise(4).className} style={rise(4).style}>
                 <h2 className="mb-3 text-lg font-semibold">With×MEETS</h2>
-                <FeaturedStream clip={featured} label={anniversaryLabel(featured.liveStart)} startLink={fromTheStart(featured.live, cal)} />
+                <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!)} startLink={fromTheStart(featured.viewer!.id, cal)} />
               </section>
             )}
 
-            <ThisWeek lives={inViewer} cal={cal} clips={stageClips} skip={featured?.live ?? null} className={rise(5).className} style={rise(5).style} />
+            <ThisWeek lives={inViewer} cal={cal} clips={clips} skip={featured?.viewer?.id ?? null} className={rise(5).className} style={rise(5).style} />
           </aside>
 
           {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list

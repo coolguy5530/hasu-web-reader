@@ -211,10 +211,10 @@ live/
                                                 official site's member icons, for the cast editor)
   thumbnails/<uuid>.webp                        archive thumbnails
   clips/<id>.mp4 + <id>.webp                    the front page's clips: 4–7 s of the viewer, silent H.264 (960×540,
-                                                or 540×960 for an upright With×MEETS) and its first frame: the
-                                                hand-picked moments and one per With×MEETS with a 3D member (140
-                                                clips, 25 MB, 2026-12-17; render_home_clips.mjs; docs/live-viewer.md,
-                                                "Front page clips")
+                                                or 540×960 for an upright With×MEETS) and its first frame: the 12
+                                                hand-picked moments (render_home_clips.mjs; docs/live-viewer.md,
+                                                "Front page clips"). Also 128 unused wm-*-line / wm-*-room clips from
+                                                a dropped try on 2026-12-17 (about 20 MB), kept at the user's word
   effect_forms.json
 ```
 

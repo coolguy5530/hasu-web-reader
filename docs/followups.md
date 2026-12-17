@@ -271,10 +271,6 @@ Other sessions have these. Check before starting something that overlaps.
   `3d_prop_112`–`115`, `118`, `120` or `129`, which the rooms of wm-20231102, wm-20231116, wm-20231130, wm-20231231,
   wm-20240302 and wm-20240330 place (`props.json`), so the viewer draws those rooms without them. Export them like the
   other room props (`export_costume.py`, docs/asset-server.md) and upload **(ask)**.
-- **Lines for the older With×MEETS**: the 57 streams from 2023-11 to 2025-05 have no subtitles, so their front page
-  clip is the room without a line. Once they're subtitled (the batch in docs/live-viewer.md, "With×MEETS subtitles"),
-  re-run `pick_withmeets_lines.py`, render the new moments and upload `live/clips/` (ask).
-
 - **Gacha simulator** (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
   The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
   banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.

@@ -3,7 +3,7 @@ import { assetUrl } from "../remoteAssets";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
 import { jstDate } from "../live/format";
-import { clipPoster, type HomeClip } from "./clips";
+import { clipPoster, liveLink, type HomeClip } from "./clips";
 
 /**
  * The front page's calendar: lives and streams from this week in earlier years, the members' birthdays, and the
@@ -18,14 +18,10 @@ export interface HomeCalendar {
 
 /** How far "this week" reaches either side of today. */
 export const WEEK_DAYS = 3;
-const BASE = import.meta.env.BASE_URL;
 const DAY_MS = 86400000;
 
 /** Today in Japan as [year, month, day]. */
-function jstToday(): [number, number, number] {
-  const d = new Date(Date.now() + 9 * 3600 * 1000);
-  return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
-}
+const jstToday = () => jstDate(new Date().toISOString()).split(".").map(Number) as [number, number, number];
 
 /**
  * Days from today to the next or last time it's this month and day (−182 … +183): a December 30 stream is 2 days ago
@@ -66,25 +62,21 @@ export function anniversaryLabel(iso: string): string {
 }
 
 /** The viewer at the live's main part, or its beginning when that isn't known. */
-export const fromTheStart = (id: string, cal: HomeCalendar | null) => {
-  const t = cal?.starts[id];
-  return `${BASE}live.html?live=${encodeURIComponent(id)}${t ? `&t=${Math.floor(t)}` : ""}`;
-};
+export const fromTheStart = (id: string, cal: HomeCalendar | null) => liveLink(id, cal?.starts[id]);
 
 /**
  * The With×MEETS to feature: the one whose anniversary is nearest (today first, then the closer day, the later year), so
- * the spot follows the calendar; every stream with a 3D member has a clip (pick_withmeets_lines.py).
+ * the spot follows the calendar.
  */
-export function featuredStream(clips: HomeClip[]): HomeClip | null {
-  let best: HomeClip | null = null;
+export function featuredStream(streams: LiveIndexEntry[]): LiveIndexEntry | null {
+  let best: LiveIndexEntry | null = null;
   let key = Infinity;
-  for (const c of clips) {
-    const n = Math.abs(daysToAnniversary(c.liveStart));
-    // nearer first; on the same day, a line before a silent room, then the later stream
-    const k = n * 1e6 + (c.quote?.length ? 0 : 5e5) - Number(jstDate(c.liveStart).replace(/\./g, "")) / 1e3;
+  for (const l of streams) {
+    if (!l.viewer || !l.liveStart) continue;
+    const k = Math.abs(daysToAnniversary(l.liveStart)) * 1e6 - Number(jstDate(l.liveStart).replace(/\./g, "")) / 1e3;
     if (k < key) {
       key = k;
-      best = c;
+      best = l;
     }
   }
   return best;
@@ -103,14 +95,23 @@ export function ThisWeek({ lives, cal, clips, skip, className, style }: {
   className?: string;
   style?: CSSProperties;
 }) {
-  const events = lives
-    .filter((l) => l.viewer && l.liveStart && l.viewer.id !== skip && Math.abs(daysToAnniversary(l.liveStart)) <= WEEK_DAYS)
-    .sort((a, b) => Math.abs(daysToAnniversary(a.liveStart!)) - Math.abs(daysToAnniversary(b.liveStart!)) || b.liveStart!.localeCompare(a.liveStart!))
-    .slice(0, 3);
   const birthdays = (cal?.birthdays ?? [])
-    .map((b) => ({ ...b, n: daysToDate(b.month, b.day) }))
+    .map((b) => ({
+      ...b,
+      n: daysToDate(b.month, b.day),
+      streams: lives
+        .filter((l) => l.viewer && l.name.includes("生誕祭") && l.name.replace(/\s/g, "").includes(b.given))
+        .sort((x, y) => (y.liveStart ?? "").localeCompare(x.liveStart ?? ""))
+        .slice(0, 2),
+    }))
     .filter((b) => Math.abs(b.n) <= WEEK_DAYS)
     .sort((a, b) => Math.abs(a.n) - Math.abs(b.n));
+  // a birthday stream shows under its birthday, not again as its own row
+  const listed = new Set([skip, ...birthdays.flatMap((b) => b.streams.map((l) => l.viewer!.id))]);
+  const events = lives
+    .filter((l) => l.viewer && l.liveStart && !listed.has(l.viewer.id) && Math.abs(daysToAnniversary(l.liveStart)) <= WEEK_DAYS)
+    .sort((a, b) => Math.abs(daysToAnniversary(a.liveStart!)) - Math.abs(daysToAnniversary(b.liveStart!)) || b.liveStart!.localeCompare(a.liveStart!))
+    .slice(0, 3);
   if (!events.length && !birthdays.length) return null;
   const poster = (id: string) => clips.find((c) => c.live === id);
   return (
@@ -119,10 +120,6 @@ export function ThisWeek({ lives, cal, clips, skip, className, style }: {
       <ul className="mt-3 space-y-4">
         {birthdays.map((b) => {
           const name = MEMBER_NAMES_EN[b.c] ?? b.given;
-          const streams = lives
-            .filter((l) => l.viewer && l.name.includes("生誕祭") && l.name.replace(/\s/g, "").includes(b.given))
-            .sort((x, y) => (y.liveStart ?? "").localeCompare(x.liveStart ?? ""))
-            .slice(0, 2);
           return (
             <li key={b.c} className="border-l-2 pl-3" style={{ borderColor: MEMBER_COLORS[b.c] }}>
               <p className="font-medium">
@@ -132,7 +129,7 @@ export function ThisWeek({ lives, cal, clips, skip, className, style }: {
                 <span lang="ja" className="font-jp">
                   {b.month}月{b.day}日
                 </span>
-                {streams.map((l) => (
+                {b.streams.map((l) => (
                   <span key={l.viewer!.id}>
                     {" · "}
                     <a href={fromTheStart(l.viewer!.id, cal)} className="font-jp text-fg underline decoration-line underline-offset-2 hover:decoration-fg">

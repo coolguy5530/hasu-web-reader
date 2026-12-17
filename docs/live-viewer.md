@@ -1548,17 +1548,9 @@ credits Izumi with 「徒町小鈴です！」 at 54 s), so a quote is checked a
   setlist and length (for the page's setlist ribbon) and the quote's cues. It reads each live's files from the
   bucket (`--local`: the local store).
 - The clips go to `live/clips/` (docs/asset-server.md), under the signer's existing `live/` prefix.
-- **One clip per With×MEETS** (`uv run scripts/pick_withmeets_lines.py` → `scripts/home_clips/withmeets_lines.json`;
-  the page features the stream whose anniversary is nearest). Per stream it picks one subtitle line from the main part
-  (本編開始 to the AFTER) and keeps it only if the stream's own lip sync agrees with the credited speaker: during the
-  cue her mouth is open (1 − `lip_close`) at least 0.15 on average and at least twice anyone else's. The lip chunks
-  are read in Python as `face.ts` `parseLipChunk` does (checked against the viewer's own `lips.sample`: Hime 0.85 at
-  942.95 s in 銀子生誕祭). Short exclamations score highest; the stock 「どうですか？」 to the chat and greetings lower;
-  half sentences (English starting lowercase) and comments read out (quote marks) are left out. Streams with no line
-  get their room a minute into the main part, where one member is talking if the lip test finds one. 2026-12-17: 67
-  lines from the 84 subtitled streams, 61 rooms (the 57 older streams have no subtitles yet, plus 4 where no line
-  passed), and 13 streams with no 3D member, which show their archive thumbnail. The 4 hand-picked lines stay in
-  `moments.json`.
+- Only the hand-picked moments get clips. A clip per With×MEETS (128 more, with a line per stream chosen by a lip
+  test) was tried on 2026-12-17 and dropped the same day: pre-rendered clips go stale whenever a costume or a room is
+  re-exported, so the front page's anniversary spot shows the archive thumbnail instead.
 
 ## Cast editor: any costume or character for a member (`src/live/wardrobe.ts`, `CastEditor.tsx`)
 
