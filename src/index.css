@@ -79,10 +79,6 @@ ruby > rt {
 .cleista-stage {
   container-type: size;
   container-name: reader-stage;
-  /* the containing block of the story's fixed fade layer (StageCanvas), so a fade covers the stage, letterbox bars
-     included, not the page: container-type gives size and style containment only (Chrome 159, 2026-12-16), not
-     layout. The popups that must leave the stage (word lookup, bookmarks, credits) are portals to the body. */
-  contain: layout;
 }
 
 .cleista-dialogue-overlay {
