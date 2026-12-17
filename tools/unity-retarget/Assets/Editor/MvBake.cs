@@ -17,14 +17,16 @@ using UnityEngine.Playables;
 // humanScale doesn't rescale where she stands. Playback and the humanoid pose are Unity's.
 //
 //   Unity -batchmode -nographics -projectPath <this> -executeMethod MvBake.Run -quit
-//   env MB_JOB: {"fps":30,"out":"<dir>","body":"<body bundle>","clipBundle":"<character timeline bundle>","clips":["motion_0002_02"]}
-//   writes <out>/<clip>.bin, frames x 116 float32 (Unity axes): 95 muscles (HumanTrait order), bodyPosition xyz (per unit
+//   env MB_JOB: {"fps":30,"bakes":[{"out":"<dir>","body":"<body bundle>","prefab":"body","clipBundle":"<character timeline
+//   bundle>","clips":["motion_0002_02"]}, ...]}; prefab is the body bundle's root for the position's prefabType
+//   (Sekai.Core.ModelPrefabType: 0 body, 1 sit_body, 2 guitar_body). Each bake writes <out>/<clip>.bin, frames x 116 float32 (Unity axes): 95 muscles (HumanTrait order), bodyPosition xyz (per unit
 //   of humanScale, Position/PositionOffset at identity), bodyRotation xyzw, then Position's and PositionOffset's local
 //   position xyz and rotation xyzw; and <out>/<clip>.json (fps, frames, length, humanScale, checks). A frame f is at
 //   f / fps; the last frame is the last whole one within the clip.
 public static class MvBake
 {
-    [Serializable] class Job { public float fps = 30; public string @out; public string body; public string clipBundle; public string[] clips; }
+    [Serializable] class Bake { public string @out; public string body; public string prefab = "body"; public string clipBundle; public string[] clips; }
+    [Serializable] class Job { public float fps = 30; public Bake[] bakes; }
 
     const int Stride = 116;
     static string F(float v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -38,16 +40,26 @@ public static class MvBake
     static void RunInner()
     {
         var job = JsonUtility.FromJson<Job>(File.ReadAllText(Environment.GetEnvironmentVariable("MB_JOB") ?? throw new Exception("missing env MB_JOB")));
-        Directory.CreateDirectory(job.@out);
+        // a bundle file loads once per process
+        var bundles = new Dictionary<string, AssetBundle>();
+        AssetBundle Load(string path) => bundles.TryGetValue(path, out var b) ? b
+            : bundles[path] = AssetBundle.LoadFromFile(path) ?? throw new Exception($"can't load {path}");
+        var missing = new List<string>();
+        foreach (var bake in job.bakes) RunBake(bake, job.fps, Load, missing);
+        if (missing.Count > 0) throw new Exception($"clips not found: {string.Join(", ", missing)}");
+        Debug.Log("[MvBake] done");
+    }
 
-        var bodyAb = AssetBundle.LoadFromFile(job.body) ?? throw new Exception($"can't load {job.body}");
-        var prefab = bodyAb.LoadAllAssets<GameObject>().FirstOrDefault(g => g.name == "body" && g.transform.parent == null)
-            ?? throw new Exception("no `body` prefab in the body bundle");
+    static void RunBake(Bake job, float fps, Func<string, AssetBundle> load, List<string> missing)
+    {
+        Directory.CreateDirectory(job.@out);
+        var prefab = load(job.body).LoadAllAssets<GameObject>().FirstOrDefault(g => g.name == job.prefab && g.transform.parent == null)
+            ?? throw new Exception($"no `{job.prefab}` prefab in {job.body}");
         var go = UnityEngine.Object.Instantiate(prefab);
-        go.name = "body";
+        go.name = job.prefab;
         var all = go.GetComponentsInChildren<Transform>(true);
         var rest = all.ToDictionary(t => t, t => (t.localPosition, t.localRotation, t.localScale));
-        var (avatar, map, byName) = RetargetBake.BuildAvatar(go, "body");
+        var (avatar, map, byName) = RetargetBake.BuildAvatar(go, $"{Path.GetFileName(job.body)}/{job.prefab}");
         var position = byName["Position"];
         var offset = byName["PositionOffset"];
         // the Avatar's muscle zero is this rest pose: a T-pose has the upper arms level
@@ -74,12 +86,10 @@ public static class MvBake
         var joints = map.Select(m => m.bone).ToArray();
         var restWorld = joints.ToDictionary(j => j, j => byName[j].position);
 
-        var clipAb = AssetBundle.LoadFromFile(job.clipBundle) ?? throw new Exception($"can't load {job.clipBundle}");
-        var clips = clipAb.LoadAllAssets<AnimationClip>().GroupBy(c => c.name).ToDictionary(g => g.Key, g => g.First());
-        var missing = new List<string>();
+        var clips = load(job.clipBundle).LoadAllAssets<AnimationClip>().GroupBy(c => c.name).ToDictionary(g => g.Key, g => g.First());
         foreach (var name in job.clips)
         {
-            if (!clips.TryGetValue(name, out var clip)) { missing.Add(name); continue; }
+            if (!clips.TryGetValue(name, out var clip)) { missing.Add($"{name} ({job.clipBundle})"); continue; }
             foreach (var kv in rest) { kv.Key.localPosition = kv.Value.localPosition; kv.Key.localRotation = kv.Value.localRotation; kv.Key.localScale = kv.Value.localScale; }
             var graph = PlayableGraph.Create("mvbake");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
@@ -89,14 +99,14 @@ public static class MvBake
             output.SetSourcePlayable(cp);
             graph.Play();
 
-            int n = Mathf.FloorToInt(clip.length * job.fps + 1e-3f) + 1;
+            int n = Mathf.FloorToInt(clip.length * fps + 1e-3f) + 1;
             var buf = new float[n * Stride];
             var pose = new HumanPose();
             float maxErr = 0, sumErr = 0, moved = 0; string worst = "";
             int checks = 0;
             for (int f = 0; f < n; f++)
             {
-                cp.SetTime(f / job.fps);
+                cp.SetTime(f / fps);
                 graph.Evaluate(0f);
                 int o = f * Stride;
                 foreach (var j in joints) moved = Mathf.Max(moved, (byName[j].position - restWorld[j]).magnitude);
@@ -135,14 +145,14 @@ public static class MvBake
             var bytes = new byte[buf.Length * 4];
             Buffer.BlockCopy(buf, 0, bytes, 0, bytes.Length);
             File.WriteAllBytes(Path.Combine(job.@out, name + ".bin"), bytes);
-            var meta = $"{{\"clip\":\"{name}\",\"fps\":{F(job.fps)},\"frames\":{n},\"length\":{F(clip.length)},\"stride\":{Stride},\"humanScale\":{F(humanScale)},"
+            var meta = $"{{\"clip\":\"{name}\",\"fps\":{F(fps)},\"frames\":{n},\"length\":{F(clip.length)},\"stride\":{Stride},\"humanScale\":{F(humanScale)},"
                 + $"\"maxMovedM\":{F(moved)},\"readWriteMaxM\":{F(maxErr)},\"readWriteMeanM\":{F(sumErr / Mathf.Max(1, checks))},\"worst\":\"{worst}\"}}";
             File.WriteAllText(Path.Combine(job.@out, name + ".json"), meta);
             Debug.Log($"[MvBake] {name}: {n} frames, joints moved up to {moved:F2} m; read/write max {maxErr * 1000:F2} mm ({worst}), mean {sumErr / Mathf.Max(1, checks) * 1000:F3} mm");
         }
         handler.Dispose();
         checkHandler.Dispose();
-        if (missing.Count > 0) throw new Exception($"clips not in {job.clipBundle}: {string.Join(", ", missing)}");
-        Debug.Log("[MvBake] done");
+        UnityEngine.Object.DestroyImmediate(go);
+        UnityEngine.Object.DestroyImmediate(check);
     }
 }

@@ -82,6 +82,44 @@ Measured on MV 0002, 2026-12-16 (all five positions on `01/0001/ladies_m`, human
 - Runs from the Claude session (no rendering): about 2 minutes for the five positions, including the editor start.
   Once the licensing client timed out at start-up (exit 199); the rerun worked.
 
+## Which body the dances are baked on (phase 2, 2026-12-16)
+
+- **The game's dancers are the player's deck.** `MusicVideoData.characterInfos` has no character. Only 46 songs have
+  official "original members" (masterdata `musicDanceMembers`, e.g. 0002: Ichika, Saki, Honami, Shiho, Miku), which the
+  deck screen can switch to (`ScreenLayerFreeLiveFinalConfirmation.originalDanceMember`). Otherwise whoever is in the
+  deck dances each position, any figure. The game plays the same clip on any body and makes heights differ by
+  scaling the whole model.
+- **So the body doesn't change the pose.** The clips set every bone's local position (63 position curves) as well as
+  its rotation, and every figure has the same skeleton (humanScale 0.574 on each). Baked on `ladies_ss`, `ladies_s`,
+  `ladies_m`, `ladies_l` and `mens` (`body/{20,04,01,03,11}/0001/…`), MV 0002's poses agree to 6e-7 in muscles. Every MV
+  is baked on one T-pose body (`01/0001/ladies_m`, `body` prefab), and every `motion_*` clip in the bundle is baked.
+  That covers the `Gender` (`_male`) and `Unique` (per-character) `MotionType`s without reproducing the deck logic.
+  The male and female clips do differ (MV 0002 position 2: mean 0.012, up to 0.54 in muscle units).
+- **`prefabType`** (`Sekai.Core.ModelPrefabType`): 0 `body`, 1 `sit_body`, 2 `guitar_body`, the body bundle's three
+  root prefabs (0002 has two guitar positions). For the pose it doesn't matter, as above. It says which positions
+  sit or hold a guitar (props, phase 4).
+
+## The camera (`Sekai.Core.PostEffectV2`, from the code)
+
+`main_camera_<id>` animates two nodes of the `Camera/MainCamera_MV` rig, a prefab in the APK rather than the CDN, so
+its names are known only as hashes:
+- **`mainCam`**: position and rotation (Euler curves). The camera looks along its local +Z.
+- **A parameter node** (hash 3283970054, real name unknown): parked at y = 100, with position.z and scale.x animated.
+  `PostEffectV2.LateUpdate` (RVA 0x56393B8, 7.2.0 JP dump) reads it as its `parameterTransform`:
+  - `fieldOfView = SekaiCameraAspect.CalculateVerticalFov(localPosition.z × 100)`. MV 0002 runs 16°–46°.
+  - `focusDistance = localScale.x`, which feeds the depth of field. MV 0002 runs 0.18–17 m.
+  - The sub camera reads its own `cameraParameter` the same way (`SubCamera.LateUpdate`, z × 100).
+- **`CalculateVerticalFov`** (0x560FDF8): when the screen is narrower than `TargetAspect` = 16/9 (0x3fe38e39, from
+  the class's static constructor), `CameraAspectUtility.CalculateFOV` keeps the horizontal FOV:
+  `h = 2·atan(tan(v/2)·16/9)`, then `v' = 2·atan(tan(h/2)/aspect)`. On wider screens the FOV is used as is. A phone in
+  portrait sees the same width of stage as the game shows at 16:9.
+- **Sampling without the rig**: `tools/unity-retarget/Assets/Editor/MvSample.cs` plays a clip onto direct children
+  whose names have the binding's CRC32 (`scripts/pjsk_forge_names.py`, solved exactly since CRC32 is linear). Unity
+  evaluates the curves, at 60 fps for the camera (MV 0002: 7204 frames).
+- **`camera_abjustment_<id>`** animates `Sekai.Core.CameraAdjustment`'s `target`, `secondTarget` and `targetLerp`. That
+  component moves the camera for the dancers' heights against `ADJUSTMENT_HEIGHT` 0.883 (its `LateUpdate`, 0x561C3C0,
+  still to read). It matters once Hasu members of other heights stand in.
+
 ## Ingesting new MVs (a requirement, user 2026-12-16)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
@@ -105,14 +143,10 @@ Where it runs is open, to settle in phase 2. `MvBake` needs Unity 2022.3, which 
 
 ## Still open (phase 2)
 
-- **Each position's own body**: the dancer's `figure` (and `_male` clips on male bodies), not one body for all.
-  `prefabType` and the default dancers per vocal version (`musicVocals.characters`) still have to be tied to the
-  game's code (`Sekai.Core.MusicVideoData` and the character loading in the PJSK dump, `~/.cache/sekai-re/`).
 - **Heel offset** (`isHeelOffset`, `defaultHeelOffset`: 0.018–0.027 m): what the game applies it to (probably
   `PositionOffset`, which the clips leave at 0), and **the formation's scale**: what `Position`'s units are on a dancer of
   a given height.
-- **Camera**: which bindings are FOV and the adjustment (`camera_abjustment` binds a MonoBehaviour); the camera
-  rig's hierarchy, as the body's was for the dances.
+- **Camera height adjustment**: `CameraAdjustment.LateUpdate`, and which character heights the MV's stand-ins give it.
 - **Faces**: PJSK `BS_*` curves onto the Hasu face. pjsk-hasu's `faceTransfer.ts` is its own mapping, so it needs
   your OK as an exception, or a smaller one.
 - **Audio**: decode the `.acb` (HCA) and check its lead-in against the timeline's 0 s.
