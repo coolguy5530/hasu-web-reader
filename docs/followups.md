@@ -383,6 +383,15 @@ Other sessions have these. Check before starting something that overlaps.
   branch, an unlisted page, a link flag), who tests and how feedback comes back. The issue lists what the branch's
   last review left to fix before then.
 
+## Project Sekai MVs (`live.html?mv=`, planned; `docs/pjsk-mv.md`)
+
+- **The MV section** (plan approved 2026-12-16): pjsk-hasu's player merged in as a live-archive tab, on MV data we
+  export from the game's bundles (no Cleista). Phase 1, the exporter spike, is done (`docs/pjsk-mv.md`): 227 of 245
+  MVs are on the EN CDN, and `MvBake.cs` bakes the dances into humanoid poses (0.2–0.4 mm round trip, about 0.6 MB a
+  position). Next is phase 2: every MV's dance on each dancer's own body, plus the camera, faces and audio. Then
+  the player port, the stage and effects, and the upload **(ask)**. pjsk-hasu is redirected and archived last
+  (**ask** before pushing there).
+
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
 - **VR on Quest 3** (`vr-spike`, native Unity): a first APK runs a dancing member. Waiting on the user:
