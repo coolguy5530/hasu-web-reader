@@ -146,6 +146,16 @@ What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
   (median 0.0°), and `@i` starts from one of a few neutral poses (standing; seated for every
   `着座` motion, hips 32.7 cm lower; running). Held `@l` poses are 22° (median) to 58° away.
 - Many `@l` clips are just the held end pose, so **playing only `@l` skips the gesture**.
+- The controller states don't mirror, but **the clips themselves can**: `m_MuscleClip.m_Mirror` (the import's Mirror
+  box) is set on the main clips of 488 of the 2,539 motions the scripts use (the `（左）`/`（右）` twins and more), and
+  Unity plays them mirrored. `export_motions.py` bakes them through `unity_assets.mirror_humanoid` since 2026-12-16:
+  left and right swap (limb and finger muscles, IK goals), the midline Left-Right and Twist muscles change sign, the
+  root reflects across x (t.x negated, q → (x, −y, −z, w)). Checked against Unity 2022.3.62f2 (`scripts/unity_mirror/MirrorPoseProbe.cs`,
+  run in a BundleProbe copy like the look-at probe: the game's clips played on Kaho's Avatar, read back with
+  `HumanPoseHandler.GetHumanPose`): muscles within 0.001, body rotation exact, unmirrored clips unchanged. Before, they
+  played the wrong way round: in 103 Episode 15 Part 2 (`mot_00_03971` / `03981`) Rurino turned away from Kaho instead
+  of towards her, and line 14 showed the back of her head. All 488 were re-exported and uploaded that day (also baked
+  with the centre-of-mass rule below).
 - How the game switches between motions, fires `out`, and reads the extra command arguments
   isn't in the bundles. It's in the game's code, decoded under "Story motions" below.
 
@@ -363,7 +373,8 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   (`bodyRef`): identity within 0.001° on most game Avatars, 0.1° on a few (`3d_costume_3002102301`: residuals
   0.10° -> 0.05°), 3.17° on the PJSK Avatars (-> 0.32° worst); `unity_assets.py` doesn't apply it yet. That leaves
   joints within 0.003 mm median, 0.8 mm worst over 200 frames. The story motions in the store were baked with
-  the midpoint rule (hips up to 3 mm off; not re-baked for that alone); `mrs_smd.py`'s five 2023 lives too.
+  the midpoint rule (hips up to 3 mm off; not re-baked for that alone), except the 488 mirrored ones re-exported on
+  2026-12-16; `mrs_smd.py`'s five 2023 lives too.
 - **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll
   (the twist muscle's angle, ZYRoll's x term, about `postQ · x`) and turns its child by the rest about the
   same axis, so the child's world rotation stays put. The shares are the Avatar's Upper Arm / Lower Arm /
