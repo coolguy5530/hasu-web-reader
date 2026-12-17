@@ -512,9 +512,9 @@ export class StoryPost {
     renderer.clear(true, true, true);
     // the same frame as the scene's render just before: three updates each skeleton (bone matrices, bone texture upload)
     // and geometry once per info.render.frame, which every render() call steps on, so without this the mask redid the
-    // cast's skinning (~0.35–0.45 ms GPU/frame on an M5 Max, more than the scene itself; 0.95 → 0.32 ms per frame at
-    // 786×442, identical pixels, 2026-12-17). Leans on three's internals (WebGLObjects.update's updateMap,
-    // WebGLRenderer.render's frame++; three 0.170): check on three upgrades that skinned characters still mask right.
+    // cast's skinning (105-ep5-part4 line 34 on an M5 Max: 0.50 → 0.28 ms GPU/frame at 786×442, the same as no mask,
+    // identical pixels; docs/story-reader.md, "Post-processing"). Leans on three's internals (WebGLObjects.update's
+    // updateMap, WebGLRenderer.render's frame++; three 0.170): on three upgrades, check the mask still follows the poses.
     renderer.info.render.frame--;
     renderer.render(scene, camera);
     camera.layers.mask = layers;

@@ -968,8 +968,15 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   (`ScCharacterBearer.Start`, 0x7D73D48) filters renderers by `CharacterMaskTargetShaderNames`, but that list is empty,
   it passes null, and `ScMaterialProxy.Factory` (0x7D699E0) then takes every renderer. The reader gives the cast's
   meshes (not its outline or depth twins) a layer and draws them with one material.
-- Order: mask, scene, soft focus and bloom composite, URP's depth of field, URP's grading, the Sc uber pass (colour filter
+- Order: scene, mask, soft focus and bloom composite, URP's depth of field, URP's grading, the Sc uber pass (colour filter
   and paraffin; their 1/8-size gradation targets are evaluated per pixel here). Without half-float targets nothing runs.
+  The game draws the mask first; the reader draws it right after the scene with `renderer.info.render.frame` stepped back
+  by one (#118), so three reuses the scene's skinning instead of updating every skeleton and uploading its bone texture
+  again (three does that once per frame number, and each `render()` call counts as a frame). 105-ep5-part4 line 34,
+  headless Chrome on the M5 Max, WebGL timer queries (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442 and
+  0.65–0.69 → 0.46 ms at 1704×786, the same as drawing no mask, with byte-identical frames. It depends on three's
+  internals (`WebGLObjects.update`, three 0.170): check it on three upgrades. The rest of the post-processing (soft
+  focus, bloom and grading, MSAA 2×) measured within noise (#105).
   The last pass writes alpha 1, like the game's B10G11R11 camera target, so the toon outlines' edge alpha no longer
   shows the page through the canvas (the see-through specks the live viewer fixed in #30).
 - `build_scenarios.py` emits a `post_effect` event for 終了 as well (it set only the snapshot until 2026-12-16; 18 parts

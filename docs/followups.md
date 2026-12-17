@@ -216,16 +216,6 @@ Other sessions have these. Check before starting something that overlaps.
   filter and paraffin on the characters (`storyPost.ts`), the background's position at `背景移動 1.4,-0.6,27`, and the
   framing (the game's Ceras looks a little larger). Lines 147–148 (`屋内夜`, 植物園) are close.
   ![lines 134 and 140, recording left](https://storage.googleapis.com/hasu-archive-docs/docs/media/abyss-school-gate-colour-vs-youtube.jpg)
-- **The night tint's character mask redoes the skinning** (#118) (measured 2026-12-17; fix tested, not committed). The paraffin
-  pass on evening/night presets (`storyPost.ts`) draws the cast a second time for its mask, and three.js re-updates every
-  skeleton and bone texture on each render call, so the mask costs about 0.35–0.45 ms of GPU per frame on the Mac (M5 Max),
-  more than the whole scene (0.18–0.25 ms). Drawing the mask after the scene pass with `renderer.info.render.frame`
-  stepped back by one reuses the scene's skinning: identical pixels in 105 Episode 5 Part 4 line 34, and 0.95 → 0.32 ms
-  at 786×442. It leans on three's once-per-frame update, so it needs a comment and a check on three upgrades. The patch is
-  `.inspect-tmp/story-post-perf/debug2.patch` (drop its debug toggles) for worktree `.claude/worktrees/story-post-perf`
-  (branch `story-post-perf`); numbers and scripts in `.inspect-tmp/story-post-perf/` (`gpu-bench2.txt`, `deskeval.mjs`,
-  `b3.js`, `b5.js`). The rest of #105 (soft focus, bloom/grading, MSAA 2×, the sets' lightmap shader) measured within noise.
-  Also add the numbers to `docs/story-reader.md` "Post-processing" and `docs/choreo-viewer-performance.md`.
 - **The day scene is CPU-bound** (#116) (measured 2026-12-17): 105 Episode 5 Part 2 line 1 takes about 15 ms of CPU a frame even
   on the Mac, and runs at about 27 fps on the Android emulator and 31–33 fps on the iPhone simulator, before #105 as after
   (the night and room scenes hold 60 fps). Profile what that line does per frame (cast count, cloth, look-at, props).
