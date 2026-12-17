@@ -384,8 +384,8 @@ streams too (below).
   `ReceiveFootShadowActive` only switches the shadows off at the end), so their shadows are on throughout, as the
   video shows. Eight streams from 2023-11 to 2024-05 have no venue in their details (`live_location_id` 0), matched
   by eye against the archive video (`STAGE_BY_EYE` in `withmeets_batch.py`; approved, CLAUDE.md): seven are the club
-  room (stage 03) and 2024-04-27's interview is Ginko's room (stage 27). The 2023 ones' seasonal decorations
-  (birthday, Halloween: props 112–129) aren't in the final game data, so they aren't drawn. The archive list's cast
+  room (stage 03) and 2024-04-27's interview is Ginko's room (stage 27). Six of the club-room ones (wm-20231102 to
+  wm-20240330) spawn props from an older numbering, below (Room props). The archive list's cast
   (`characters`, from the details) can differ from who is in 3D: wm-20231102 lists Megumi, whom the recording doesn't
   have, and wm-20250206 leaves out Ceras, who is there as a guest from 700 s.
 - **The archive video starts about 540 s into the recording.** The recording starts when the room
@@ -422,6 +422,18 @@ streams too (below).
   `props.json` (and `index.json` `props` = their count); props are exported with
   `export_costume.py 3d_prop_NNN --out public/assets/live/prop` (`src/live/props.ts`). RpcId 10 on the
   whiteboard carries an image name (`<hash>.jpg`, what was drawn on it); not available.
+  - The viewer applies the venue check too (`venueHasProp`; the check is `PropsIdsArray(venue).Contains(propId)`, else
+    return null). Of the 141 With×MEETS streams with props (2026-12-17), only six fail it, the 2023-11 to 2024-03
+    club-room ones whose details have no venue (wm-20231102, -1116, -1130, -1231, wm-20240302, -0330). They spawn
+    112–115, 118, 120 and 129, which the final masterdata's liveprops (ids 1–106), the iOS dump and the R2606002
+    catalogs (`3d_prop_` up to 106) don't have, and 21/27, which stage 03 doesn't list. The ids come from an older
+    numbering: against the archive video, 120 is the whiteboard (in all six), 118 the framed photo on the wall,
+    112/113 Tsuzuri's birthday decorations (wm-20231116), 114/115 the Halloween garland and balloons (wm-20231102),
+    and 16/21 together look like the grey desk under the laptop (10, the one id that still matches). With their
+    venue matched by eye, stage 03's list stands in for the venue's (the game had no venue record to check), so the
+    viewer leaves those out and draws 10 and 16 (a pipe chair now, not in the broadcast). Mapping the old ids onto today's
+    prefabs (003 whiteboard, 007 lectern, 077 Tsuzuri's birthday, 078/079 Halloween) would be by eye and needs the
+    user's go-ahead (docs/followups.md).
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
   `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
   SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
