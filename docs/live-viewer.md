@@ -551,7 +551,8 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10, and Blo
 - **Split lines**: the subtitler splits a long line into parts (`cue-N-1`, `cue-N-2`, `cue-N-2-1` …) with the English
   divided but the Japanese left whole in the first part, or in none (then only the parts' `words` hold it). 393
   of 44,415 cues had `ja: ""` (e.g. `fes-20260330` at 1915.7 s: the Japanese for 0.8 s, then nothing for 4.3 s);
-  since 2026-12-16 `write_subs` gives an empty part the Japanese of the part before it, or the line's `words`.
+  since 2026-12-16 `write_subs` gives an empty part the Japanese of the part before it, or the line's `words`. The 76
+  `subs.json` that changed (`fes-20260330` and 75 With×MEETS streams; 393 empty `ja` → 0) were uploaded the same day.
 - **This Mac**: uv's managed Python 3.12 gets SIGKILLed; use
   `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.
 
