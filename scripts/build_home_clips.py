@@ -18,25 +18,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from pathlib import Path
 
-from build_live_index import read_json_bytes
+from build_live_index import live_files
 
 ROOT = Path(__file__).resolve().parent.parent
 MOMENTS = ROOT / "scripts" / "home_clips" / "moments.json"
 LIVE_INDEX = ROOT / "public" / "data" / "live_index.json"
 OUT = ROOT / "public" / "data" / "home_clips.json"
-LOCAL_LIVE = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live"
-BUCKET = "gs://hasu-archive-assets"
-
-
-def read_live_file(live: str, name: str, local: bool):
-    if local:
-        raw = (LOCAL_LIVE / live / name).read_bytes()
-    else:
-        raw = subprocess.run(["gcloud", "storage", "cat", f"{BUCKET}/live/{live}/{name}"], capture_output=True, check=True).stdout
-    return read_json_bytes(raw)
 
 
 def visible_at(member: dict, t: float) -> bool:
@@ -56,14 +45,20 @@ def main() -> None:
 
     moments = json.loads(MOMENTS.read_text())["moments"]
     archives = {l["viewer"]["id"]: l for l in json.loads(LIVE_INDEX.read_text())["lives"] if l.get("viewer")}
-    indexes: dict[str, dict] = {}
+    used = {m["live"] for m in moments}
+    if missing := used - archives.keys():
+        raise SystemExit(f"not in live_index.json's viewer lives: {sorted(missing)}")
+    quoted = {m["live"] for m in moments if "quote" in m}
+    indexes = live_files("index.json", args.local, only=used)
+    subs_by_live = live_files("subs.json", args.local, only=quoted)
+    where = " in the local store" if args.local else ""
+    if missing := sorted(used - indexes.keys()):
+        raise SystemExit(f"no index.json for {missing}{where}")
+    if missing := sorted(quoted - subs_by_live.keys()):
+        raise SystemExit(f"no subs.json for {missing}{where}")
     clips = []
     for m in moments:
         live = m["live"]
-        if live not in archives:
-            raise SystemExit(f"{m['id']}: {live} isn't in live_index.json's viewer lives")
-        if live not in indexes:
-            indexes[live] = read_live_file(live, "index.json", args.local)
         ix = indexes[live]
         timelines = ix.get("timelines") or []
         # the song playing: the timeline the moment falls in, when that's a song (a talk between songs isn't one)
@@ -96,7 +91,7 @@ def main() -> None:
             "setlist": songs,
         }
         if "quote" in m:
-            subs = read_live_file(live, "subs.json", args.local)["cues"]
+            subs = subs_by_live[live]["cues"]
             a, b = m["quote"]
             cues = [{"s": c["s"], "e": c["e"], "c": c.get("c"), "ja": c["ja"], "en": c["en"]} for c in subs if a <= c["s"] <= b]
             if not cues:

@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
 import { fmtClock, jstDate } from "../live/format";
+import type { LiveIndexEntry } from "../live/LiveBrowser";
 
 /**
  * The front page's clips: a few seconds of the choreo viewer at moments picked by hand, rendered silent ahead of time
@@ -35,8 +36,10 @@ export interface HomeClip {
 const BASE = import.meta.env.BASE_URL;
 export const clipVideo = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.mp4`);
 export const clipPoster = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.webp`);
+/** The viewer at a live, from second `t` when given. */
+export const liveLink = (id: string, t?: number) => `${BASE}live.html?live=${encodeURIComponent(id)}${t ? `&t=${Math.floor(t)}` : ""}`;
 /** The viewer at the clip's moment. */
-export const clipLink = (c: HomeClip) => `${BASE}live.html?live=${encodeURIComponent(c.live)}&t=${Math.floor(c.t)}`;
+export const clipLink = (c: HomeClip) => liveLink(c.live, c.t);
 
 /**
  * Whether clips start by themselves: not with reduced motion, nor on a connection that asks to save data or is too slow
@@ -63,7 +66,15 @@ function useAutoplay(): boolean {
  * doesn't flash). `onEnded` with `loop` off moves a montage on. Play is refused by iPhones in Low Power Mode: then the
  * play button, as without autoplay.
  */
-function ClipVideo({ clip, loop, onEnded, className, children }: { clip: HomeClip; loop: boolean; onEnded?: () => void; className: string; children?: ReactNode }) {
+function ClipVideo({ clip, loop, onEnded, className, frame, children }: {
+  clip: HomeClip;
+  loop: boolean;
+  onEnded?: () => void;
+  className: string;
+  /** the montage's frame, which the front page's entrance settles into (data-frame) */
+  frame?: boolean;
+  children?: ReactNode;
+}) {
   const auto = useAutoplay();
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLVideoElement>(null);
@@ -90,7 +101,7 @@ function ClipVideo({ clip, loop, onEnded, className, children }: { clip: HomeCli
     return () => document.removeEventListener("visibilitychange", sync);
   }, [want, onScreen, clip.id]);
   return (
-    <div ref={box} className={`relative overflow-hidden bg-black ${className}`}>
+    <div ref={box} data-frame={frame || undefined} className={`relative overflow-hidden bg-black ${className}`}>
       <video
         // a new element per clip: its poster shows at once, and the old one's frames can't linger
         key={clip.id}
@@ -186,7 +197,7 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
         e.preventDefault();
       }}
     >
-      <ClipVideo clip={clip} loop={!!held || clips.length < 2} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg">
+      <ClipVideo clip={clip} loop={!!held || clips.length < 2} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
         <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
           <span className="sr-only">
             Open {clip.name} at {time}
@@ -228,10 +239,35 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
   );
 }
 
-/** A With×MEETS line: the room's clip, upright or landscape as it was streamed, with what was said. */
-export function QuoteClip({ clip }: { clip: HomeClip }) {
-  const cues = clip.quote ?? [];
+/**
+ * The featured With×MEETS (the one whose anniversary is nearest: calendar.tsx featuredStream). Its archive thumbnail,
+ * title and who was there; for a stream with a hand-picked line (moments.json), the room's clip, upright or landscape
+ * as it was streamed, with the line instead. Not a clip for every stream: those would go stale whenever a costume or a
+ * room is re-exported.
+ */
+export function FeaturedStream({ live, clip, label, startLink }: { live: LiveIndexEntry; clip?: HomeClip; label: string; startLink: string }) {
+  const cues = clip?.quote ?? [];
   const speaker = cues.find((c) => c.c)?.c ?? null;
+  if (!clip) {
+    return (
+      <a href={startLink} className="group block">
+        {live.thumbnail ? (
+          <img src={assetUrl(`/assets/${live.thumbnail}`)} alt="" loading="lazy" className="aspect-video w-full rounded-lg bg-surface object-cover" />
+        ) : (
+          <span className="block aspect-video w-full rounded-lg bg-surface" />
+        )}
+        <span className="mt-2 block text-xs text-muted">{label}</span>
+        <span lang="ja" className="mt-0.5 block font-jp font-medium leading-snug group-hover:underline group-hover:underline-offset-4">
+          {live.name}
+        </span>
+        <span className="mt-1 flex items-center gap-3 text-xs text-muted">
+          <span className="tabular-nums">{jstDate(live.liveStart)}</span>
+          <MemberRow ids={live.characters} />
+          <span className="font-medium text-fg">Watch from the start</span>
+        </span>
+      </a>
+    );
+  }
   return (
     // an upright stream's clip beside the line; a landscape one above it
     <figure className={clip.portrait ? "flex gap-4" : "flex flex-col gap-3"}>
@@ -241,6 +277,7 @@ export function QuoteClip({ clip }: { clip: HomeClip }) {
         </a>
       </ClipVideo>
       <div className="flex min-w-0 flex-col">
+        <p className="mb-2 text-xs text-muted">{label}</p>
         <blockquote className="border-l-2 pl-3" style={{ borderColor: speaker ? MEMBER_COLORS[speaker] : undefined }}>
           <p lang="ja" className="font-jp text-lg font-medium leading-snug text-fg">
             {cues.map((c) => c.ja).join("")}
@@ -250,10 +287,13 @@ export function QuoteClip({ clip }: { clip: HomeClip }) {
         <figcaption className="mt-auto pt-3 text-xs leading-relaxed text-muted">
           {speaker && <span className="font-medium text-fg">{MEMBER_NAMES_EN[speaker]}</span>}
           {speaker && " · "}
-          <a href={clipLink(clip)} className="font-jp underline decoration-line underline-offset-2 hover:text-fg">
-            {clip.name}
-          </a>
-          , {jstDate(clip.liveStart)}
+          <span className="font-jp">{clip.name}</span>
+          <span className="block">
+            {jstDate(clip.liveStart)} ·{" "}
+            <a href={startLink} className="font-medium text-fg underline decoration-line underline-offset-2 hover:decoration-fg">
+              Watch from the start
+            </a>
+          </span>
           <span className="block">Subtitles by machine, line checked by hand</span>
         </figcaption>
       </div>

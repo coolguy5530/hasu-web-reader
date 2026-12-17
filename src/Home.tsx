@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, dataUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
-import { ClipStage, QuoteClip, clipPoster, type HomeClip } from "./home/clips";
+import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
+import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
- * time: src/home/clips.tsx), the part left mid-way, the story, a With×MEETS line, a live from this day, and the
- * concerts. Numbers come from public/data (story_index.json, live_index.json, home_clips.json), so they follow the
- * exports. docs/ui.md has the reasons for the layout.
+ * time: src/home/clips.tsx), the part left mid-way, the story, the With×MEETS whose anniversary is nearest, this week in
+ * earlier years with the members' birthdays (src/home/calendar.tsx), and the concerts. Numbers come from public/data
+ * (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports. docs/ui.md has
+ * the reasons for the layout.
  */
 const BASE = import.meta.env.BASE_URL;
 /** The front page's pictures from the game (and the easter egg's stamp). */
@@ -54,9 +56,19 @@ function shouldPlayIntro(): boolean {
     return false; // storage or the APIs unavailable: no entrance
   }
 }
-/** The page's items rise in as the wallpaper lifts away (intro-curtain: held to 1 s, gone at 2 s). */
-const RISE_FROM_MS = 1100;
+/**
+ * The entrance: the game's home wallpaper full screen, drifting in (1.4 s from when it arrives) with the title rising
+ * over it at 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise
+ * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 8th starting 0.77 s after the first).
+ */
+const TITLE_AT_MS = 500;
+const SETTLE_AT_MS = 1600;
+const SETTLE_MS = 1000;
+const FADE_MS = 200;
+const RISE_FROM_MS = 1900;
 const RISE_STEP_MS = 110;
+const RISES = 8;
+const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 /** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
 function useData<T>(file: string): T | null | "failed" {
@@ -78,22 +90,25 @@ function useData<T>(file: string): T | null | "failed" {
 }
 const loaded = <T,>(d: T | null | "failed"): T | null => (d === "failed" ? null : d);
 
-/** Days since 1970 in Japan: today's With×MEETS line changes at midnight JST. */
-const jstDay = () => Math.floor((Date.now() + 9 * 3600 * 1000) / 86400000);
-/** "MM.DD" of a date in Japan. */
-const jstMonthDay = (iso: string) => jstDate(iso).slice(5);
-
 export default function Home() {
   const storyData = useData<StoryIndex>("story_index.json");
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json");
+  const cal = loaded(useData<HomeCalendar>("home_calendar.json"));
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   const [resume] = useState<PartProgress | null>(() => lastRead());
+  // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
+  const [today] = useState(jstToday);
+  // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first
   const [intro, setIntro] = useState(shouldPlayIntro);
+  const [curtain, setCurtain] = useState(intro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
+  // the entrance's wallpaper, and the montage's frame it settles into
+  const curtainRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -106,17 +121,41 @@ export default function Home() {
     // would land on the montage's link underneath
     const skip = () => {
       setIntro(false);
+      setCurtain(false);
       stop();
     };
     const events = ["click", "keydown", "wheel", "touchmove"] as const;
     const stop = () => events.forEach((e) => window.removeEventListener(e, skip));
     events.forEach((e) => window.addEventListener(e, skip, { passive: true }));
-    // after the entrance, nothing is left to skip
+    // the wallpaper closes in on the montage's frame (where it is now: the page may have scrolled or loaded above it),
+    // clipped rather than resized (no layout per frame: the low-end phones), its title fading, then fades as it lands
+    const settle = window.setTimeout(() => {
+      const el = curtainRef.current;
+      const frame = stageRef.current?.querySelector("[data-frame]");
+      if (!el || !frame) return;
+      const box = el.getBoundingClientRect();
+      const to = frame.getBoundingClientRect();
+      const round = getComputedStyle(frame).borderRadius;
+      const timing = { duration: SETTLE_MS, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "forwards" } as const;
+      el.animate(
+        [
+          { clipPath: "inset(0px 0px 0px 0px round 0px)" },
+          { clipPath: `inset(${to.top - box.top}px ${box.right - to.right}px ${box.bottom - to.bottom}px ${to.left - box.left}px round ${round})` },
+        ],
+        timing,
+      );
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, delay: SETTLE_MS, fill: "forwards" });
+      el.querySelector("p")?.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, duration: SETTLE_MS / 2 });
+    }, SETTLE_AT_MS);
+    const lifted = window.setTimeout(() => setCurtain(false), SETTLE_AT_MS + SETTLE_MS + FADE_MS);
+    // the items have risen: nothing is left to skip
     const done = window.setTimeout(() => {
       stop();
       setIntro(false);
-    }, 3000);
+    }, INTRO_MS);
     return () => {
+      window.clearTimeout(settle);
+      window.clearTimeout(lifted);
       window.clearTimeout(done);
       stop();
     };
@@ -137,24 +176,35 @@ export default function Home() {
   // the main story's monthly cards (103期 on: the index starts with the 102nd term's side story), a few across its
   // years, for the Story row
   const covers = sample(story?.series.filter((s) => s.segment === 0 && s.id >= 103001 && s.cardShape === "portrait" && s.card) ?? [], 5);
-  // the Fes×LIVE moments make the montage; the With×MEETS ones carry a line
+  // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
+  // nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
-  const quotes = useMemo(() => clips.filter((c) => c.quote?.length), [clips]);
-  const quote = quotes.length ? quotes[jstDay() % quotes.length] : null;
+  const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
+  const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
-  // a live or stream from this day in an earlier year (in Japan), the most recent first
-  const today = jstDate(new Date().toISOString()).slice(5);
-  const onThisDay = inViewer.filter((l) => l.liveStart && jstMonthDay(l.liveStart) === today).sort((a, b) => (b.liveStart ?? "").localeCompare(a.liveStart ?? ""))[0];
   const missing = [storyData, liveData].some((d) => d === "failed");
 
   return (
     <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
-      {intro && (
-        // the entrance: the game's home wallpaper over the page with the title, lifted away (a tap skips it)
-        <div className="fixed inset-0 z-50 motion-safe:animate-intro-curtain motion-reduce:hidden" aria-hidden>
-          <img src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      {curtain && (
+        // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
+        // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
+        <div ref={curtainRef} className="fixed inset-0 z-50 overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
+          <img
+            src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)}
+            alt=""
+            // it fades in and drifts in as it arrives (on a cold load that's well after the curtain went up)
+            onLoad={(e) => {
+              e.currentTarget.classList.replace("opacity-0", "opacity-100");
+              if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+                e.currentTarget.animate([{ transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: 1400, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+            }}
+            className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
+          />
           <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
-          <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-bold text-white">Hasunosora Archive</p>
+          <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-bold text-white motion-safe:animate-intro-rise" style={{ animationDelay: `${TITLE_AT_MS}ms` }}>
+            Hasunosora Archive
+          </p>
         </div>
       )}
 
@@ -179,21 +229,22 @@ export default function Home() {
         )}
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
-          <div className={`-mx-5 md:col-start-1 md:row-start-1 md:mx-0 ${rise(1).className}`} style={rise(1).style}>
+          {/* not risen in the entrance: the wallpaper settles into it */}
+          <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
             <ClipStage
               clips={stageClips}
               preview={preview}
               fallback={
                 // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
-                <div className="relative aspect-video w-full overflow-hidden md:rounded-lg">
+                <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
                   <img src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_42%]" />
                 </div>
               }
             />
           </div>
 
-          {/* on a phone these come first (the part you were reading, the story, today's line); on a wide screen they
-              sit beside the concerts */}
+          {/* on a phone these come first (the part you were reading, the story, the featured With×MEETS, this week); on a
+              wide screen they sit beside the concerts */}
           <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
             {/* not for a part the index no longer has */}
             {resume && (!story || resumedPart) && (
@@ -235,21 +286,14 @@ export default function Home() {
               </a>
             </section>
 
-            {quote && (
+            {featured && (
               <section className={rise(4).className} style={rise(4).style}>
                 <h2 className="mb-3 text-lg font-semibold">With×MEETS</h2>
-                <QuoteClip clip={quote} />
+                <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
               </section>
             )}
 
-            {onThisDay && (
-              <section className={rise(5).className} style={rise(5).style}>
-                <h2 className="text-sm text-muted">On this day, {jstDate(onThisDay.liveStart).slice(0, 4)}</h2>
-                <a href={`${BASE}live.html?live=${encodeURIComponent(onThisDay.viewer!.id)}`} className="mt-1 block font-jp font-medium hover:underline hover:underline-offset-4">
-                  {onThisDay.name}
-                </a>
-              </section>
-            )}
+            <ThisWeek lives={inViewer} cal={cal} clips={clips} skip={featured?.viewer?.id ?? null} today={today} className={rise(5).className} style={rise(5).style} />
           </aside>
 
           {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list

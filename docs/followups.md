@@ -275,10 +275,10 @@ Other sessions have these. Check before starting something that overlaps.
   credits page (`StorySelector.tsx`, `App.tsx`, `CreditsPage.tsx`: an outline for the selected series instead of glow
   and 70% dimming, grouped credit lists instead of tinted tiles, no blur where nothing moves behind); then the players'
   overlays, tokens only (colours, radii, focus), their YouTube-style behaviour unchanged.
-- **More clips**: `scripts/home_clips/moments.json` is hand-picked (8 Fes×LIVE, 4 With×MEETS lines on 2026-12-16).
-  A With×MEETS line goes in only when the lip-sync data shows the credited speaker talking (docs/live-viewer.md,
-  "Front page clips"). The 61 MRS With×MEETS aren't in the bucket yet, so none of theirs.
-
+- **Room props missing from the bucket** (found 2026-12-17 rendering the front page clips): `live/prop/` has no
+  `3d_prop_112`–`115`, `118`, `120` or `129`, which the rooms of wm-20231102, wm-20231116, wm-20231130, wm-20231231,
+  wm-20240302 and wm-20240330 place (`props.json`), so the viewer draws those rooms without them. Export them like the
+  other room props (`export_costume.py`, docs/asset-server.md) and upload **(ask)**.
 - **Gacha simulator** (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
   The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
   banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.

@@ -1549,6 +1549,9 @@ credits Izumi with 「徒町小鈴です！」 at 54 s), so a quote is checked a
   setlist and length (for the page's setlist ribbon) and the quote's cues. It reads each live's files from the
   bucket (`--local`: the local store).
 - The clips go to `live/clips/` (docs/asset-server.md), under the signer's existing `live/` prefix.
+- Only the hand-picked moments get clips. A clip per With×MEETS (128 more, with a line per stream chosen by a lip
+  test) was tried on 2026-12-17 and dropped the same day: pre-rendered clips go stale whenever a costume or a room is
+  re-exported, so the front page's anniversary spot shows the archive thumbnail instead.
 
 ## Cast editor: any costume or character for a member (`src/live/wardrobe.ts`, `CastEditor.tsx`)
 
