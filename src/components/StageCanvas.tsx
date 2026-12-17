@@ -9,7 +9,7 @@ import {
   retargetMotionClips,
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
-import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime } from "../engine/gameToonMaterial";
+import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
@@ -36,6 +36,7 @@ import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
+import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
@@ -308,6 +309,38 @@ const STORY_LIGHTING = {
   color: [1, 1, 1] as [number, number, number],
   ambientSH: [0.1014, 0.104, 0.0928] as [number, number, number],
 };
+
+/**
+ * What the story scene (level9) gives the sets' URP Lit materials (RS_LightBake_Ref; propLightbakeMaterial): its
+ * RenderSettings' ambient probe (m_AmbientProbe; Skybox ambient at intensity 1) and generated skybox reflection
+ * (m_GeneratedSkyboxReflection, no probes in the scene: 128² ETC2 faces, double-LDR so × 2, m_ReflectionIntensity 1;
+ * scripts/export_story_reflection.py), and the story light (toonGlobals, which setToonLighting keeps current).
+ * Without the reflection's faces the sets reflect black. Mips are filtered from the faces, as the venues' probes.
+ */
+const STORY_AMBIENT_PROBE = [
+  0.11336, 0.006004, -0.009842, 0.0000016, 0.0000006, -0.001514, 0.011977, -0.0000051, 0.016729,
+  0.118218, 0.036989, -0.017446, 0.0000026, 0.0000012, -0.00327, 0.014232, -0.0000069, 0.018795,
+  0.104856, 0.063683, -0.024111, 0.000004, 0.000002, -0.00674, 0.012021, -0.0000035, 0.01286,
+];
+let storyPropLighting: Promise<StoryPropLighting> | null = null;
+function loadStoryPropLighting(): Promise<StoryPropLighting> {
+  storyPropLighting ??= new THREE.CubeTextureLoader()
+    .loadAsync([0, 1, 2, 3, 4, 5].map((i) => `/assets/story/scene/skybox_reflection_${i}.png`))
+    .then((cube) => {
+      cube.colorSpace = THREE.NoColorSpace; // gamma-space project: sampled as stored
+      return cube as THREE.Texture;
+    })
+    .catch(() => null)
+    .then((cube) => ({
+      reflection: { name: "skybox", intensity: 2 * 1, cube, flip: -1, users: new Set<THREE.ShaderMaterial>() },
+      lightDir: toonGlobals._MainLightPosition,
+      lightColor: toonGlobals._MainLightColor,
+      ambientProbe: STORY_AMBIENT_PROBE,
+    }));
+  return storyPropLighting;
+}
+/** The shaders propLightbakeMaterial draws (stageLighting.ts LIGHTBAKE_SHADER). */
+const LIGHTBAKE_SHADER = /(^|\/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)/;
 
 /** For a character without emotion data: the face keeps its rest shapes. */
 const NO_EMOTION_DATA: EmotionData = {
@@ -2171,7 +2204,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           // the sets' background shader (base × the material's own lightmap, alpha-clipped) or an unlit port. Drawn
           // with the unlit one until 2026-12-16: 101 sets (the beach, the park, rooms) lost their lightmaps and the
           // trees' clipped leaf cards showed their white fringe (105-ep5-part2)
-          const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, g.parser)) ?? gamePropMaterial(m, g.parser)));
+          // the venues' lightbake shaders on 4 sets (105-ep4-part9's hall): white with the unlit port until 2026-12-16.
+          // Their port (stageLighting.ts) loads with the first such set rather than with the reader
+          const lightbake = async (m: THREE.Material) => LIGHTBAKE_SHADER.test(m.userData?.unity?.shader ?? "")
+            ? (await import("../live/stageLighting")).propLightbakeMaterial(m, g.parser, loadStoryPropLighting) : null;
+          const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, g.parser)) ??
+            (await lightbake(m)) ?? gamePropMaterial(m, g.parser)));
           mesh.material = Array.isArray(mesh.material) ? out : out[0];
         })
       );

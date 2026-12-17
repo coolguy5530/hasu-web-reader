@@ -248,10 +248,6 @@ Other sessions have these. Check before starting something that overlaps.
   gone once the screen is black after line 178 (`Gg1dDzcMSkU` 4042 s), as it is under the movie that follows; the
   reader keeps the subtitles over its fade overlay. Find which window draws over which (the story UI's canvases) before
   hiding them under fades; the movie already hides them (`docs/story-reader.md`, "Movies").
-- **Lightbake story props** (#119) (found 2026-12-15): 4 raw-data props use the venues' `RS_LightBake_*` shaders (texture in
-  `_Base_color`, lightmap in `_Default_LightMap`), which `gamePropMaterial.ts` doesn't read, so they draw white:
-  `ppadv142_hall2` behind Kosuzu in 105 Episode 4 Part 9 line 1. `src/live/stageLighting.ts` already ports that
-  shading for venues (not exported as a material builder).
 - **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
   isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
   hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in

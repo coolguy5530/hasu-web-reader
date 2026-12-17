@@ -48,7 +48,7 @@ const PROP_SHADER_CULL: Record<string, string | number> = {
  */
 export const BUILTIN_UNLIT_TEXTURE = /^unity_builtin_extra:10752$/;
 
-function propSide(shader: string, floats: Record<string, number>): THREE.Side {
+export function propSide(shader: string, floats: Record<string, number>): THREE.Side {
   const cull = BUILTIN_UNLIT_TEXTURE.test(shader) ? 2 : PROP_SHADER_CULL[shader];
   return unityCullSide(typeof cull === "string" ? floats[cull] : cull, THREE.DoubleSide);
 }

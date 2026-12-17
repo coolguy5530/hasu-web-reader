@@ -104,6 +104,9 @@ story/
   reverb/<dsp>.flac                                           the bus snapshots' reverbs ([スナップショット設定]): CRI's own impulse
                                                               responses (scripts/capture_cri_reverb.py, src/engine/reverbImpulses.json),
                                                               16-bit FLAC, 48 kHz: reverb, i3dl2reverb, i3dl2reverb2_L/_R, 454 KB (2026-12-16)
+  scene/skybox_reflection_<0-5>.png                           the story scene's generated skybox reflection (level9 in the APK;
+                                                              scripts/export_story_reflection.py): 6 faces, 128², 16 KB; the 4 sets
+                                                              with RS_LightBake_Ref reflect it (2026-12-16)
   activity_record/series/<seriesId>.webp, parts/<scriptId>.webp
                                   catalog artwork (scripts/build_story_index.py)
 sound/effects/se_adv_<name>_NNNN.webm      SEs

@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -47,6 +48,7 @@ DEFAULT_INDEX = ROOT / ".inspect-tmp" / "ios_index.jsonl"
 DEFAULT_OUT = ROOT / "public" / "assets" / "3d" / "costume"
 MIRROR = np.diag([-1.0, 1.0, 1.0, 1.0])
 BUILTIN_QUAD = 10210  # Unity's Quad in `Library/unity default resources`
+LIGHTBAKE_SHADER = re.compile(r"(^|/)RS_LightBake_")
 DATA_TEXTURE_HINTS = ("controlmap", "mask", "normal", "gloss", "matcap", "_nml", "_ctrl")
 # Material slots that hold data rather than colour: these textures stay lossless whatever their file is
 # called (some control maps are misspelled, e.g. `SCSch016MegPwS_Cos_contolmap2`).
@@ -365,6 +367,12 @@ class CostumeExporter:
         h = MeshHandler(mesh)
         h.process()
         nv = h.m_VertexCount
+        # the venues' lightbake shaders (RS_LightBake_*, on 4 story sets) read their light layers (_A_Lightmap) and
+        # metallic map on uv2
+        uv_sets = self.uv_sets
+        if any(LIGHTBAKE_SHADER.search(self.glb.gltf["materials"][mi]["extras"]["unity"]["shader"] or "")
+               for mi in (self.material(robj.assets_file, slots[k]) for k in range(drawn)) if mi is not None):
+            uv_sets = max(uv_sets, 3)
         pos = np.array(h.m_Vertices, dtype=np.float64).reshape(nv, -1)[:, :3] * [-1, 1, 1]
         attrs = {"POSITION": self.glb.accessor(pos, "VEC3", minmax=True)}
         if h.m_Normals:
@@ -373,7 +381,7 @@ class CostumeExporter:
         if h.m_Tangents:
             tan = np.array(h.m_Tangents, dtype=np.float64).reshape(nv, 4) * [-1, 1, 1, -1]
             attrs["TANGENT"] = self.glb.accessor(tan, "VEC4")
-        for i, uv in enumerate((h.m_UV0, h.m_UV1, h.m_UV2)[: self.uv_sets]):
+        for i, uv in enumerate((h.m_UV0, h.m_UV1, h.m_UV2)[:uv_sets]):
             if uv:
                 a = np.array(uv, dtype=np.float64).reshape(nv, -1)[:, :2].copy()
                 a[:, 1] = 1.0 - a[:, 1]   # Unity uv origin bottom-left -> glTF top-left
