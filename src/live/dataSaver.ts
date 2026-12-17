@@ -13,14 +13,22 @@ export const DATA_SAVER_KEY = "live-viewer:data-saver";
 type Connection = EventTarget & { type?: string; effectiveType?: string; saveData?: boolean };
 const connection = () => (navigator as { connection?: Connection }).connection;
 
-/** Mobile data (or the browser's own data saver, or a 2G/3G-speed link): true / false, or null when it can't tell. */
+/**
+ * Mobile data (or the browser's own data saver): true / false, or null when it can't tell: no `type` (Safari, Firefox,
+ * desktop Chrome), or none / unknown (no signal for a moment). The 2G/3G speed estimate only counts for links that are
+ * neither mobile data nor Wi-Fi / Ethernet (it moves with a busy Wi-Fi's speed).
+ */
 export function meteredConnection(): boolean | null {
   const c = connection();
   if (!c) return null;
-  if (c.saveData) return true;
-  if (c.type === undefined) return null; // desktop Chrome: a speed estimate, but not what the link is
-  return c.type === "cellular" || c.effectiveType === "slow-2g" || c.effectiveType === "2g" || c.effectiveType === "3g";
+  if (c.saveData || c.type === "cellular") return true;
+  if (c.type === "wifi" || c.type === "ethernet") return false;
+  if (c.type === undefined || c.type === "none" || c.type === "unknown") return null;
+  return c.effectiveType === "slow-2g" || c.effectiveType === "2g" || c.effectiveType === "3g";
 }
+
+/** What the "data saver on" notice can give as the reason. */
+export const onCellular = () => connection()?.type === "cellular";
 
 /** Calls back when the connection changes (Wi-Fi ⇄ mobile data); returns the unsubscribe. */
 export function onConnectionChange(cb: () => void): () => void {

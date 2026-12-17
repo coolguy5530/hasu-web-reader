@@ -308,16 +308,17 @@ Decisions:
 What was built (2026-12-16, #137; `src/live/dataSaver.ts`, `LiveViewer.tsx`). The preset called Minimal above is
 Practice in the Quality menu:
 
-- A concert on a touch screen shows Practice while `navigator.connection` says mobile data (`type` cellular,
-  `saveData`, or `effectiveType` 2g/3g), switching both ways on `change`, with a notice each time ("Data saver on
-  (mobile data) · Turn off", "On Wi-Fi: data saver off"). Computers aren't switched (the decision is
+- A concert on a touch screen shows Practice while `navigator.connection` says mobile data (`type` cellular or
+  `saveData`; `effectiveType` 2g/3g only for links other than Wi-Fi / Ethernet, as it moves with a busy Wi-Fi's speed),
+  switching both ways on `change` (none / unknown, a moment without signal, keeps the last value), with a notice each
+  time ("Data saver on (mobile data) · Turn off", "On Wi-Fi: data saver off"). Computers aren't switched (the decision is
   for phones; they'd still preload every costume).
 - A phone whose browser doesn't say (iPhone Safari, Firefox; `(pointer: coarse)` + `userAgentData.mobile` or a
   Mobi/iPhone UA, so not iPads) is asked once over the first load: "On mobile data?" with Save data / No thanks. The
-  stage loads as Practice until the answer, so the venue isn't fetched before a No. A remembered yes shows the notice on
-  each visit.
+  stage loads as Practice until the answer, so the venue isn't fetched before a No. A remembered yes shows the notice ("Data
+  saver on · Turn off") on each visit.
 - `live-viewer:data-saver` holds the answer; "0" also when a quality is picked by hand (the Quality menu, Advanced,
-  Practice mode or P, Turn off): from then on the data saver doesn't decide on that device. Plays the role of the
+  Practice mode or P, Turn off; on concerts, as With×MEETS keeps its own quality): from then on the data saver doesn't decide on that device. Plays the role of the
   plan's `qualityChosen` flag: `live-viewer:practice` couldn't, as it's saved on every visit.
 - No `dataSaver` detail or Advanced checkbox: on a phone Practice already is the data saver. Phones load only the
   costumes around the playhead (`LiveStage.lowMemory`, the 15 s lookahead), Practice's lights off keep the venue
@@ -326,7 +327,7 @@ Practice in the Quality menu:
 - Measured on fes-20231030 (Android layout, 60 s playing from 600 s, local assets): 14.9 MB on Light (phones' Auto
   default) vs 8.3 MB with the data saver; the difference is the sub-bones (6.6 MB/min there). The plan's 200 MB vs
   35–40 MB compared a computer's background preload, which phones haven't done since lowMemory.
-- Not done: With×MEETS (no Practice there; phones open it on Light) and the Cache API layer (the last decision above, still open).
+- Not done: With×MEETS (no Practice there; phones open it on Light) and the Cache API layer (the last decision above, #165).
 
 Effort: detection + defaults + prompt + notice ~half a day; lazy costumes / no sub-bones / no venue
 autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).

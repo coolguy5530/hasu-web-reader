@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
-import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onConnectionChange, onWifi } from "./dataSaver";
+import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
 import { memberSymbolUrl } from "./memberSymbols";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
@@ -367,16 +367,38 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // data saver (dataSaver.ts): a concert on a phone on mobile data shows Practice until a quality is picked by hand
   const [saverAnswer, setSaverAnswer] = useState(loadDataSaverAnswer);
   const [metered, setMetered] = useState(meteredConnection);
-  useEffect(() => onConnectionChange(() => setMetered(meteredConnection())), []);
   const [touch] = useState(isTouch);
   const [mobilePhone] = useState(isMobilePhone);
   const saverAllowed = choreo && touch && !practiceOn && !manual && saverAnswer !== "0";
   /** Asking "On mobile data?" (the connection can't be read); Practice meanwhile, so nothing big loads before the answer. */
   const saverAsk = saverAllowed && metered === null && saverAnswer === null && mobilePhone;
-  const saverOn = saverAllowed && (metered ?? (saverAnswer === "1" || saverAsk));
+  /** Whether the data saver shows Practice on a connection that is (or isn't, or can't be told to be) mobile data. */
+  const saverFor = (m: boolean | null) => saverAllowed && (m ?? (saverAnswer === "1" || (saverAnswer === null && mobilePhone)));
+  const saverOn = saverFor(metered);
+  /** The data saver switched by itself (a connection change, or a remembered yes at load): "Data saver on/off". */
+  const [saverNote, setSaverNote] = useState<"on" | "off" | null>(() => (saverOn && !saverAsk ? "on" : null));
+  const saverForRef = useRef(saverFor);
+  saverForRef.current = saverFor;
+  useEffect(() => {
+    let last = meteredConnection();
+    return onConnectionChange(() => {
+      // no signal for a moment (none / unknown) keeps what it was
+      const next = meteredConnection() ?? last;
+      if (next === last) return;
+      const [was, now] = [saverForRef.current(last), saverForRef.current(next)];
+      last = next;
+      setMetered(next);
+      if (was !== now) setSaverNote(now ? "on" : "off");
+    });
+  }, []);
+  useEffect(() => {
+    if (!saverNote) return;
+    const id = window.setTimeout(() => setSaverNote(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [saverNote]);
   useEffect(() => save(DATA_SAVER_KEY, saverAnswer), [saverAnswer]);
-  /** A quality picked by hand: the data saver no longer decides for this device. */
-  const qualityPicked = () => setSaverAnswer("0");
+  /** A concert quality picked by hand: the data saver no longer decides for this device (With×MEETS has its own). */
+  const qualityPicked = () => choreo && setSaverAnswer("0");
   const practice = choreo && (practiceOn || saverOn);
   const detail = practice ? QUALITY.practice.detail : manual ?? QUALITY[autoStep].detail;
   /** The quality drawn, by name: practice, a chosen preset or "custom", or the step Auto has reached. */
@@ -457,22 +479,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (!saverOn) setPracticeOn((v) => !v);
     qualityPicked();
   };
-  /** The data saver switched by itself (a connection change, or a remembered Yes at load): "Data saver on/off". */
-  const [saverNote, setSaverNote] = useState<"on" | "off" | null>(null);
-  const lastSaverRef = useRef<boolean | null>(null);
-  // only the connection (and the visit starting) switches it by itself; picking a quality or answering is the user's
-  useEffect(() => {
-    const prev = lastSaverRef.current;
-    if (prev === null ? saverOn && !saverAsk : prev !== saverOn) setSaverNote(saverOn ? "on" : "off");
-  }, [metered]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    lastSaverRef.current = saverOn;
-  }, [saverOn]);
-  useEffect(() => {
-    if (!saverNote) return;
-    const id = window.setTimeout(() => setSaverNote(null), 10000);
-    return () => window.clearTimeout(id);
-  }, [saverNote]);
   const [autoNote, setAutoNote] = useState<{ from: Step; to: Step } | null>(null);
 
   // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
@@ -2307,7 +2313,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               )}
               {saverNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-surface/95 py-1 pl-3 pr-1 text-fg shadow-lg ring-1 ring-line">
-                  <span>{saverNote === "on" ? "Data saver on (mobile data)" : onWifi() ? "On Wi-Fi: data saver off" : "Data saver off"}</span>
+                  <span>{saverNote === "on" ? (onCellular() ? "Data saver on (mobile data)" : "Data saver on") : onWifi() ? "On Wi-Fi: data saver off" : "Data saver off"}</span>
                   {saverNote === "on" && (
                     <button
                       onClick={() => {

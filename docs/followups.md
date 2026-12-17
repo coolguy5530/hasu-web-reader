@@ -41,7 +41,7 @@ Other sessions have these. Check before starting something that overlaps.
   then nothing in 日本語 mode for 4.3 s). Fix in `write_subs` (e.g. carry the Japanese across the
   same-speaker split), then `--redo subs` and re-upload the changed `subs.json` **(ask)**. Also: three
   members talking at once (BGP at about 1996 s and 2005 s) lose one line, as `activeCues` shows two.
-- **Cache API layer for live chunks and costumes** (left over from #137's plan, 2026-12-16): the data saver itself is
+- **Cache API layer for live chunks and costumes** (#165) (left over from #137's plan, 2026-12-16): the data saver itself is
   built (Practice on mobile data, `docs/choreo-viewer-performance.md` section 3); still open is caching motion,
   sub-bones, lip-sync and GLBs by path, since signed URLs change on every request and loops re-download them.
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
