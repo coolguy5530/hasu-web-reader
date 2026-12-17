@@ -294,7 +294,26 @@ Other sessions have these. Check before starting something that overlaps.
   10th pull at BR 3% / SR 97%). Each tier has the cards with `rarity`, `name`, `description` (the member), `pickup`,
   `limited` and `odds`, in units of 1/10,000,000 (each tier's cards add up to 10,000,000). Check with the user that this is
   the dump they mean. Card art and the pull animation have to come from the game's bundles. It would sit in the
-  game-style menu, where the game's own Gacha banner was.
+  game-style menu below, where the game's own Gacha banner was.
+- **The game's home screen and menu, on hold** (draft PR #95, branch `home-game-menu`, worktree
+  `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
+  screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and
+  活動記録 (story). Built on #88, reviewed, CI green. The user doesn't like how it looks, so it isn't merged; ask what
+  to change before picking it up again. An earlier version (a tab over the site's own page) was dropped too: the menu
+  looked good, the tab looked out of place. What's done and reusable:
+  - Everything read from the game, written up in the branch's `docs/ui.md`, "The game's home": the HeadFootCanvas
+    prefab (Footer / CommonFooter, HomeMenu) from the APK's built-in `data.unity3d`, read with UnityPy and type trees
+    generated from the game's `libil2cpp.so` (`TypeTreeGeneratorAPI`; pass assembly names without `.dll` and align
+    `m_Enabled`, `.inspect-tmp/home-menu/tools/tree2.py`, full dump in `.inspect-tmp/home-menu/prefabs.txt`); the menu's
+    open/close tweens disassembled (`HomeMenu.PlayOpenAnimation` 0x4B2AAF4, `PlayCloseAnimation` 0x4B2ADD4); the MENU
+    button's ☰→✕ clips decoded (FooterMenuBtn_In / _Out).
+  - `scripts/export_home_menu_ui.py` exports the footer and menu sprites. Four are new and only in the main checkout's
+    `public/assets/live/ui/home/`, not the bucket: `ui_footer_bg`, `ui_footer_returnbtn`, `ui_footer_homebtn`,
+    `ui_homemenu_contentwindow_kado60` **(ask)** before uploading.
+  - Screenshots (phone, small phone, desktop): docs bucket `docs/media/home-game-menu/`; landscape and interrupted
+    close in `.inspect-tmp/home-menu/shots/`.
+  - The branch also removes #88's wallpaper entrance and has two fixes worth keeping either way: the front page's clips
+    load only once on screen (`src/home/clips.tsx`), and `HOME_UI` lives in one place.
 
 ## Repo and infrastructure
 
