@@ -85,7 +85,7 @@ function hideOverlays() {
     const b = el.getBoundingClientRect();
     if (b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom) el.style.visibility = "hidden";
   }
-  const keep = [document.getElementById("stageFullcolor"), canvas.parentElement?.parentElement?.querySelector(":scope > .fixed.inset-0[aria-hidden='true']")];
+  const keep = [document.getElementById("stageFullcolor"), document.querySelector(".story-fade")];
   for (const el of keep) if (el) el.style.visibility = "visible";
   // the novel view is the game's picture too (its page is drawn over the frozen 3D view, under the fades)
   for (const el of document.querySelectorAll(".novel-view, .novel-view *")) el.style.visibility = "";

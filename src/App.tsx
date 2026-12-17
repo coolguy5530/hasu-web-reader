@@ -584,6 +584,7 @@ export default function App() {
   // A movie ([動画表示]) is up: it covers the message window, as the game's StoryTransitionWindow does
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
+  const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   const playOpening =
     settings.enable3DStage &&
@@ -1816,11 +1817,18 @@ export default function App() {
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
                 openingSkipRef={openingSkipRef}
+                fadeRef={storyFadeRef}
                 onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
                 renderNovelPage={renderNovelPage}
               />
               </div>
+              {/* The story's fades (StageCanvas sets its colour and opacity): over the whole stage, so in full screen
+                  they cover the letterbox bars too, and never the page (a fixed layer inside StageCanvas covered the
+                  whole window until 2026-12-16: container-type doesn't make the stage its containing block). Right
+                  after the picture, before the overlays below: over the 3D view, novel view and movie, under the
+                  subtitles and controls (scripts/smoke.mjs checks its size) */}
+              <div ref={storyFadeRef} aria-hidden="true" className="story-fade pointer-events-none absolute inset-0" style={{ opacity: 0 }} />
               {diagnosticsOpen && (
                 <StoryDiagnostics
                   sample={stageDiagnosticsRef}

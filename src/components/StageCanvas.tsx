@@ -117,6 +117,8 @@ interface StageCanvasProps {
   onOpeningChange?: (playing: boolean, skipped: boolean) => void;
   /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
+  /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
+  fadeRef: React.RefObject<HTMLDivElement | null>;
   /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
   onMovieChange?: (shown: boolean) => void;
   /**
@@ -913,6 +915,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpening = false,
   onOpeningChange,
   openingSkipRef,
+  fadeRef,
   onMovieChange,
   renderNovelPage,
 }) => {
@@ -983,8 +986,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const charMovesRef = useRef(
     new Map<string, { from: THREE.Vector3; to: THREE.Vector3; start: number; dur: number }>()
   );
-  // 暗転 / ブラックアウト / 円 fades: a full-stage colour overlay
-  const fadeRef = useRef<HTMLDivElement | null>(null);
   const propsRef = useRef<Map<string, LoadedProp>>(new Map());
   const gltfLoaderRef = useRef(new GLTFLoader());
   const texLoaderRef = useRef(new THREE.TextureLoader());
@@ -2868,9 +2869,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           {renderNovelPage({ cleared: novelView.cleared })}
         </div>
       )}
-      {/* fixed: the reader's stage (a size container, so the containing block) rather than this box, so a fade
-          covers the letterbox bars round the picture in full screen too */}
-      <div ref={fadeRef} aria-hidden="true" className="pointer-events-none fixed inset-0" style={{ opacity: 0 }} />
       {ripples.map((r) => (
         <span
           key={r.id}
