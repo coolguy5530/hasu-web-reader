@@ -116,7 +116,7 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   interpolated from the lines around it. On nine parts across the three videos (2026-12-15) 67–100% of the chunks
   agreed and most lines matched at 0.5–0.87.
 - `scripts/story_capture.mjs` takes the reader's frames: headless Chrome opens the line before, waits for its stage
-  (the Next button's `aria-busy`), clicks Next (line 1: "Click to start with sound" when the browser blocks autoplay, as headless Chrome did
+  (the Next button's `aria-busy`) and its voice to stop, clicks Next (line 1: "Click to start with sound" when the browser blocks autoplay, as headless Chrome did
   on 2026-12-15: the stage stays paused behind it until a click), waits for the new line's stage (opened at line 1, a part
   first plays its opening, which line 1 captures wait out and later lines skip with Next, the Next button carrying
   `data-opening` while it plays), then for the line's voice to play (the scenario's `voiceUrl`; the reader starts the

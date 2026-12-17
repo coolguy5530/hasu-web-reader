@@ -60,7 +60,9 @@ await context.addInitScript(() => {
     if (!this.__voiceWatched) {
       this.__voiceWatched = true;
       this.addEventListener("playing", () => {
-        if (this.currentSrc.includes("/story/voice/")) window.__voiceStarts.push({ t: performance.now(), src: this.currentSrc });
+        if (!this.currentSrc.includes("/story/voice/")) return;
+        window.__voiceEl = this;
+        window.__voiceStarts.push({ t: performance.now(), src: this.currentSrc });
       });
     }
     return play.apply(this, a);
@@ -88,17 +90,25 @@ const pageNow = (page) => page.evaluate(() => performance.now());
  */
 async function lineStartAt(page, voice, since) {
   const name = voice?.split("/").pop();
-  for (let i = 0; name && i < 250; i++) {
-    const t = await page.evaluate(
-      ([s, n]) => window.__voiceStarts.find((x) => x.t >= s && decodeURIComponent(x.src).includes(n))?.t ?? null,
-      [since, name]
-    );
-    if (t !== null) return t;
-    await page.waitForTimeout(20);
-  }
-  if (name) console.warn(`${name} didn't start in 5 s; timing from now`);
+  if (!name) return pageNow(page);
+  const found = await page
+    .waitForFunction(
+      ([s, n]) => window.__voiceStarts.find((x) => x.t >= s && decodeURIComponent(x.src).includes(n))?.t,
+      [since, name],
+      { polling: 20, timeout: 5000 }
+    )
+    .then((h) => h.jsonValue(), () => null);
+  if (found !== null) return found;
+  console.warn(`${name} didn't start in 5 s; timing from now`);
   return pageNow(page);
 }
+
+/**
+ * Until the line before's voice has stopped (at its sub-clip's end; 20 s at most): a line continuing the same file
+ * plays on from it without a new `playing` to time it by
+ */
+const voiceDone = (page) =>
+  page.waitForFunction(() => !window.__voiceEl || window.__voiceEl.paused, null, { polling: 50, timeout: 20000 }).catch(() => {});
 
 /** the part's opening playing (a part started from line 1 plays it before line 1; App marks the Next button) */
 const opening = async (page) => (await next(page).getAttribute("data-opening").catch(() => null)) === "true";
@@ -155,7 +165,11 @@ async function captureLine(i, line) {
   let bytes = 0;
   try {
     const sep = args.url.includes("?") ? "&" : "?";
-    const voice = async () => (await scenario)?.turns?.[line - 1]?.voiceUrl ?? null;
+    const voice = async () => {
+      const turns = (await scenario)?.turns;
+      if (!turns) console.warn(`line ${line}: the scenario wasn't read; timing from the stage as for a line without a voice`);
+      return turns?.[line - 1]?.voiceUrl ?? null;
+    };
     let lineStart = 0;
     await page.goto(`${args.url}${sep}line=${Math.max(1, line - 1)}`);
     if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
@@ -186,6 +200,7 @@ async function captureLine(i, line) {
       // the line before settled (its motion, cloth and look-at), then Next: the delay runs from the new line's start
       // (the reader holds its stage, motions and timers until its loads are in and its voice plays), not the click
       await page.waitForTimeout(2000);
+      await voiceDone(page);
       const since = await pageNow(page);
       await next(page).click();
       await page.waitForTimeout(100);

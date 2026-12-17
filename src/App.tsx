@@ -131,6 +131,9 @@ function translateSceneComment(commentJp: string | null): string {
     .replace("（夜）", " (Night)");
 }
 
+// a line's voice that doesn't start (a stalled download) holds its stage this long at most
+const LINE_START_TIMEOUT_MS = 2000;
+
 export default function App() {
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
@@ -586,7 +589,7 @@ export default function App() {
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
-  const stageLineStartRef = useRef<LineStart>({ turn: null, onStart: null });
+  const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   const playOpening =
@@ -805,12 +808,15 @@ export default function App() {
 
     // the stage's motions and timed events start with the voice (the game's message starts it in the same frame; the
     // media element takes 60 ms to open a cached file on a laptop, 0.8 s with the CPU slowed 6×, 2026-12-16)
+    let stageTimer = 0;
     const startStage = () => {
-      stageLineStartRef.current.turn = currentTurn;
-      stageLineStartRef.current.onStart?.();
+      window.clearTimeout(stageTimer);
+      lineStartSignalRef.current.turn = currentTurn;
+      lineStartSignalRef.current.onStart?.();
     };
     const startLine = () => {
       if (currentTurn.voiceUrl) {
+        stageTimer = window.setTimeout(startStage, LINE_START_TIMEOUT_MS);
         AudioMixer.playVoice(currentTurn.voiceUrl, {
           startSec: currentTurn.voiceStartSec || 0,
           endSec: currentTurn.voiceEndSec ?? null,
@@ -834,6 +840,9 @@ export default function App() {
 
     return () => {
       deferredLineStartRef.current = null;
+      window.clearTimeout(stageTimer);
+      // (a start from an earlier visit to the line isn't this one's)
+      lineStartSignalRef.current.turn = null;
       if (readingTimerRef.current.id !== null) {
         window.clearTimeout(readingTimerRef.current.id);
         readingTimerRef.current.id = null;
@@ -1827,7 +1836,7 @@ export default function App() {
                 audioMixer={AudioMixer}
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
-                lineStartRef={stageLineStartRef}
+                lineStartSignal={lineStartSignalRef}
                 onLoadProgress={setStageLoadProgress}
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
