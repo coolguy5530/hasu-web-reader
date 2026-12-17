@@ -408,6 +408,62 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None
     return out
 
 
+def check_pose(r: Renderer, t, frame, pose, seg=None):
+    """Whether a camera fits a frame: the members' outline at it against their silhouettes in the frame (IoU at
+    240 x 135), or None where the frame shows no members to tell by."""
+    if seg is None:
+        seg = cv2.resize(members_mask(frame), (240, 135), interpolation=cv2.INTER_AREA) > 0.5
+    m = cv2.resize(r.render(t, pose, "members")[..., 0], (240, 135), interpolation=cv2.INTER_AREA) > 127
+    if seg.mean() < 0.005 and m.mean() < 0.005:
+        return None
+    u = (m | seg).sum()
+    return float((m & seg).sum() / u) if u else 0.0
+
+
+def cmd_verify(a):
+    """Drops tracked shots whose camera doesn't fit: each run of solved frames is checked at a few frames by the members'
+    outline (check_pose); runs below --min-iou at most of them, or with no members to tell by and no anchor, are
+    cleared, and so are their keyframes."""
+    wdir = work(a.live)
+    shots = json.loads((wdir / "shots.json").read_text())
+    stream, lead = shots["stream"], shots["lead"]
+    r = Renderer(a.port)
+    kdir = wdir.parent / f"keyframes-{live_index(a.live)['stage']}"
+    want = {int(x) for x in a.segments.split(",")} if a.segments else None
+    for s in shots["segments"]:
+        f = wdir / f"poses_{s['index']:02d}.npz"
+        if (want is not None and s["index"] not in want) or not f.exists():
+            continue
+        z = np.load(f)
+        vt, poses, status, inliers = z["vt"], z["poses"].copy(), z["status"].copy(), z["inliers"].copy()
+        on = status > 0
+        edges_ = np.flatnonzero(np.diff(np.r_[0, on.astype(np.int8), 0]))
+        cuts = sorted({int(round((c - s["vstart"]) * FPS)) for c in s["cuts"]})
+        runs = []  # runs of solved frames, split at the cuts too (a wrong seed can chain across them)
+        for b0, b1 in zip(edges_[::2], edges_[1::2]):
+            inner = [c for c in cuts if b0 < c < b1]
+            runs += list(zip([b0] + inner, inner + [b1]))
+        kept = dropped = 0
+        for b0, b1 in runs:
+            probes = sorted({b0 + (b1 - b0) // 4, b0 + (b1 - b0) // 2, b0 + 3 * (b1 - b0) // 4})
+            scores = [check_pose(r, vt[i] + lead, read_frames(stream, vt[i], 1)[0], poses[i]) for i in probes]
+            known = [x for x in scores if x is not None]
+            anchored = (status[b0:b1] == 2).any()
+            good = anchored or (known and np.median(known) >= a.min_iou)
+            if good:
+                kept += b1 - b0
+                continue
+            dropped += b1 - b0
+            poses[b0:b1], status[b0:b1], inliers[b0:b1] = np.nan, 0, 0
+            for kf in kdir.glob("kf_*.npz"):
+                kv = float(kf.name.split("_")[1].removesuffix(".npz"))
+                if vt[b0] - 1e-3 <= kv <= vt[b1 - 1] + 1e-3:
+                    kf.unlink()
+            print(f"  {s['index']}: dropped {vt[b0]:.2f}-{vt[b1 - 1]:.2f} (outline IoU {[None if x is None else round(x, 2) for x in scores]})", flush=True)
+        np.savez(f, vt=vt, poses=poses, status=status, inliers=inliers)
+        print(f"segment {s['index']}: kept {kept}, dropped {dropped} frames", flush=True)
+
+
 # -- shots ------------------------------------------------------------------------------------------------------------
 def segments(live: str, lead: float) -> list[dict]:
     idx = live_index(live)
@@ -589,6 +645,7 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
                 poses[mine], status[mine], inliers[mine] = p, 3, k
                 print(f"  seeded from the neighbouring segment at {vt[mine]:.2f} ({k} inliers)", flush=True)
     tried = set()  # shots whose neighbours across the cut were tried
+    rejected = set()  # shots whose camera failed the outline check: not tried again this run
     kf_tried = {}  # shot -> keyframes it was tried against
     progress = True
     while progress:
@@ -604,7 +661,7 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
                 split.append((b0, b1))
         shots = split
         for b0, b1 in shots:
-            if (status[b0:b1] > 0).any():
+            if (status[b0:b1] > 0).any() or (b0, b1) in rejected:
                 continue
             frames = None
             seed = None
@@ -668,6 +725,17 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
                     if j % 150 == 0:
                         print(f"    {vt[j]:.2f}: {k} inliers, fov {p[7]:.1f} ({time.time() - t_start:.0f}s)", flush=True)
             got = np.nonzero(status[b0:b1] > 0)[0]
+            # a seed or a track gone wrong shows as the members' outline missing theirs (cross-cut matches can
+            # pair a close-up's members with a wide shot's); without members to tell by, only an anchor counts
+            if not (status[b0:b1] == 2).any():
+                probes = sorted({b0 + int(got[len(got) // 4]), b0 + int(got[len(got) // 2]), b0 + int(got[3 * len(got) // 4])})
+                scores = [check_pose(r, vt[i] + lead, frames[i - b0], poses[i]) for i in probes]
+                known = [x for x in scores if x is not None]
+                if not known or np.median(known) < 0.15:
+                    print(f"  shot {vt[b0]:.2f}-{vt[b1 - 1]:.2f}: camera rejected (outline IoU {scores})", flush=True)
+                    poses[b0:b1], status[b0:b1], inliers[b0:b1] = np.nan, 0, 0
+                    rejected.add((b0, b1))
+                    continue
             for j in got[:: int(FPS)]:
                 kfs.add(float(vt[b0 + j]), frames[j], poses[b0 + j], depth_at(b0 + j))
             progress = True
@@ -1038,7 +1106,7 @@ def main():
     faulthandler.register(signal.SIGUSR1)  # kill -USR1: where a long run is
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("shots", "anchor", "track", "observe", "compose", "export"):
+    for name in ("shots", "anchor", "track", "verify", "observe", "compose", "export"):
         p = sub.add_parser(name)
         p.add_argument("live")
         p.add_argument("--lead", type=float, default=0.23)
@@ -1046,14 +1114,16 @@ def main():
         if name == "anchor":
             p.add_argument("--time", type=float, required=True)
             p.add_argument("--points", required=True)
-        if name in ("track", "observe", "compose"):
+        if name in ("track", "verify", "observe", "compose"):
             p.add_argument("--segments")
             p.add_argument("--redo", action="store_true")
+        if name == "verify":
+            p.add_argument("--min-iou", type=float, default=0.5)
         if name in ("compose", "export"):
             p.add_argument("--mode", choices=("stills", "motion"), default="motion")
     a = ap.parse_args()
-    {"shots": cmd_shots, "anchor": cmd_anchor, "track": cmd_track, "observe": cmd_observe, "compose": cmd_compose,
-     "export": cmd_export}[a.cmd](a)
+    {"shots": cmd_shots, "anchor": cmd_anchor, "track": cmd_track, "verify": cmd_verify, "observe": cmd_observe,
+     "compose": cmd_compose, "export": cmd_export}[a.cmd](a)
 
 
 if __name__ == "__main__":
