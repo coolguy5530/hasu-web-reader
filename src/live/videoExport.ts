@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { LiveStage } from "./LiveStage";
 import { MEMBER_COLORS } from "./memberColors";
-import { activeCues, type SubMode, type Subtitles } from "./subtitles";
+import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
 import { drawKaraoke } from "./karaokeCanvas";
 import { preloadMemberSymbols } from "./memberSymbols";
 import type { KaraokeFile, KaraokeMode } from "./karaoke";
@@ -175,7 +175,7 @@ function drawSubtitles(
   t: number,
 ): number | null {
   if (mode === "off") return null;
-  const cues = activeCues(subs.cues, t, undefined, subs.maxDur);
+  const cues = activeCues(subs.cues, t, MAX_SUB_CUES, subs.maxDur);
   if (cues.length === 0) return null;
 
   const baseSize = Math.round(Math.min(width, height) * 0.038);
@@ -192,7 +192,9 @@ function drawSubtitles(
   }
   if (rows.length === 0) return null;
 
-  let y = height * 0.94 - (rows.length - 1) * baseSize * 1.25;
+  // the last line's baseline at 94% of the height, counting the lines a "\n" adds
+  const lines = rows.flatMap((row) => row.text.split("\n").map(() => row.size * 1.3));
+  let y = height * 0.94 - (lines.reduce((sum, h) => sum + h, 0) - lines[lines.length - 1]);
   const top = y - rows[0].size * 0.92;
   for (const row of rows) {
     for (const line of row.text.split("\n")) {

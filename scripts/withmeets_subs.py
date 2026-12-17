@@ -593,8 +593,9 @@ def speaker_for(cue: dict, segs: list[tuple[float, float, str]]) -> str | None:
 def carry_split_ja(cues: list[dict]) -> int:
     """A long line the subtitler splits (ids cue-N-1, cue-N-2, cue-N-2-1 …: one speaker) keeps its English
     per part, but the Japanese can stay whole in the first part and leave the rest empty (393 of 44,415 cues
-    over the 85 streams, 2026-12-16). An empty part shows the part before it's Japanese, or, when no part
-    kept any, the line's words (the last part carries the whole segment's text). Returns the cues filled."""
+    over the 85 streams, 2026-12-16). An empty part with English shows the part before it's Japanese, or,
+    when no part kept any, the parts' words (Gemini's words are whole lines: in all 345 split lines that kept
+    their Japanese, the words joined are that Japanese). Returns the cues filled."""
     groups: dict[tuple[str, str | None], list[dict]] = {}
     for cue in cues:
         m = re.match(r"cue-\d+(?=-)", cue.get("id") or "")
@@ -608,7 +609,8 @@ def carry_split_ja(cues: list[dict]) -> int:
         prev = ""
         for p in sorted(parts, key=lambda p: p["start_time"]):
             ja = (p.get("source_text") or "").strip()
-            if not ja and (prev or words):
+            en = (p.get("final_text") or p.get("translated_text") or "").strip()
+            if not ja and en and (prev or words):
                 p["source_text"] = prev or words
                 filled += 1
             prev = (p.get("source_text") or "").strip() or prev

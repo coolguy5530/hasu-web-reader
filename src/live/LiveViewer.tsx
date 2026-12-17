@@ -21,7 +21,7 @@ import { HomeLink } from "../components/HomeLink";
 import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
 import {
-  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, lastSubMode, loadSubtitles, storedSubMode,
+  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, MAX_SUB_CUES, activeCues, lastSubMode, loadSubtitles, storedSubMode,
   type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
 import { LiveKaraoke, type KaraokeHandle } from "./LiveKaraoke";
@@ -1768,7 +1768,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
     return name;
   }, [index, time, audioOnly]);
-  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, undefined, subs.maxDur) : []), [subs, subMode, time]);
+  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
 
   if (error) {
     return (

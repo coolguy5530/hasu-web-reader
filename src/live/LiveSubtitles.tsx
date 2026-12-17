@@ -45,8 +45,9 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "box" }: {
                 c.ja ? line(i, c, c.ja, true) : <span key={`${i}-ja`} />,
               ])}
             </div>
+            {/* the latest two: three cues' six rows overfill a portrait phone's 16:9 picture */}
             <div className="live-subs-narrow">
-              {cues.map((c, i) => (
+              {cues.slice(-2).map((c, i) => (
                 <div key={i} className="flex flex-col items-center gap-[0.5cqmin] text-center">
                   {line(i, c, c.en)}
                   {line(i, c, c.ja, true, true)}
