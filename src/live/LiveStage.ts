@@ -179,9 +179,9 @@ interface Rig {
   loading: boolean;
   nodes: (THREE.Object3D | null)[];
   /**
-   * The game's FaceBonesCopier (createFaceBonesCopier, liveFaceBonePairs): the face rig's spine takes the
+   * The game's FaceBonesCopier (createFaceBonesCopier, faceBonePairs): the face rig's spine takes the
    * body's UpperChest world pose, its neck, head and eyes the body's local rotations. null without a
-   * face rig to copy onto: the face then just follows the body head it's exported under.
+   * face rig to copy onto (or without the pairs the export records).
    */
   copyFaceBones: (() => void) | null;
   /** Expression/lip/blink driver, when the costume has a face rig export. */
@@ -324,40 +324,24 @@ const TMP_MAT = new THREE.Matrix4();
 
 /**
  * FaceBonesCopier's pairs for a costume (createFaceBonesCopier): the ones export_costume.py records from
- * the prefab's FaceBonesCopier (e.g. Kah_LEye on KahDeA_LEye), as GLTFLoader names the nodes. Costumes
- * exported by export_live_costume.py (before #121) don't record them: for those, the face rig's
- * `<Chr>_Spine_03/Neck/Head/LEye/REye` on the body Avatar's UpperChest, Neck, Head and eyes.
+ * the prefab's FaceBonesCopier (e.g. Kah_LEye on KahDeA_LEye; all 475 costumes have them, spine included),
+ * as GLTFLoader names the nodes.
  */
-function faceBonePairs(model: THREE.Object3D, av: AvatarJson): FaceBonePairs {
-  const recorded = recordedPairs(model);
-  if (!recorded) return liveFaceBonePairs(av);
+function faceBonePairs(model: THREE.Object3D): FaceBonePairs {
   const name = THREE.PropertyBinding.sanitizeNodeName;
   const out: FaceBonePairs = {};
-  for (const [k, [face, body]] of Object.entries(recorded) as [keyof FaceBonePairs, [string, string]][]) out[k] = [name(face), name(body)];
-  return out;
-}
-
-function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
-  const name = THREE.PropertyBinding.sanitizeNodeName; // the names GLTFLoader gives the nodes
-  const chr = av.nodes[av.hips].name.slice(0, 3); // e.g. "Koz" of KozLzA_Hips
-  const out: FaceBonePairs = {};
-  const fields = [["spine03", "UpperChest", "Spine_03"], ["neck", "Neck", "Neck"], ["head", "Head", "Head"],
-    ["leftEye", "LeftEye", "LEye"], ["rightEye", "RightEye", "REye"]] as const;
-  for (const [field, human, face] of fields) {
-    // the spine falls back to Chest, where those exports put the face rig for an Avatar without UpperChest
-    const body = av.bones[human] ?? (human === "UpperChest" ? av.bones.Chest : undefined);
-    if (body !== undefined) out[field] = [name(`${chr}_${face}`), name(av.nodes[body].name)];
+  for (const [k, [face, body]] of Object.entries(recordedPairs(model) ?? {}) as [keyof FaceBonePairs, [string, string]][]) {
+    out[k] = [name(face), name(body)];
   }
   return out;
 }
 
 /**
- * The face copier for a costume, or null. Only with its spine pair: the face rig stays where the prefab has
- * it (beside the body; under the body head in the old live exports, where copying the neck and head without
- * placing the spine would turn the face twice).
+ * The face copier for a costume, or null. Only with its spine pair: the face rig is beside the body, as the
+ * prefab has it, and nothing else would bring it to the body.
  */
-function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): { copy: () => void; pairs: FaceBonePairs } | null {
-  const pairs = faceBonePairs(model, av);
+function liveFaceCopier(model: THREE.Object3D): { copy: () => void; pairs: FaceBonePairs } | null {
+  const pairs = faceBonePairs(model);
   const spine = pairs.spine03;
   if (!spine || !model.getObjectByName(spine[0]) || !model.getObjectByName(spine[1])) return null;
   const copy = createFaceBonesCopier(model, pairs);
@@ -1731,7 +1715,7 @@ export class LiveStage {
       face: null,
       cloth: null,
     };
-    const own = liveFaceCopier(model, av);
+    const own = liveFaceCopier(model);
     built.copyFaceBones = own?.copy ?? null;
     built.facePairs = own?.pairs ?? null;
     if (donor && donorAv) {
@@ -1941,10 +1925,10 @@ export class LiveStage {
     const donorHair = hairNode(donorSlots);
     let faceRoot: THREE.Object3D | null = null;
     donor.traverse((o) => { if (!faceRoot && isFaceRoot(o)) faceRoot = o; });
-    const donorPairs = faceBonePairs(donor, donorAv); // read before the face rig (which records them) moves
-    // A face rig beside the body, as the prefab has it, hangs from no driven bone: it takes the place of the
-    // outfit's own (FaceBonesCopier then puts its spine on the outfit's UpperChest). The old live exports hang
-    // it under the head, a driven bone.
+    const donorPairs = faceBonePairs(donor); // read before the face rig (which records them) moves
+    const outfitPairs = built.facePairs ?? {}; // the outfit's own, before its face rig goes
+    // The face rig is beside the body, as the prefab has it, under no driven bone: it takes the place of the
+    // outfit's own (FaceBonesCopier then puts its spine on the outfit's UpperChest).
     let outfitFaceParent: THREE.Object3D | null = null;
     model.traverse((o) => { if (!outfitFaceParent && isFaceRoot(o)) outfitFaceParent = o.parent; });
     const besideBody = (a: THREE.Object3D) => a === (faceRoot as THREE.Object3D | null)?.parent && !!outfitFaceParent;
@@ -2043,10 +2027,11 @@ export class LiveStage {
     this.freeParts(drop, dropped, [model]);
     this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)), [model]);
 
-    // FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones
+    // FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones (its own recorded
+    // pairs: what GetBoneTransform finds on its Avatar)
     const pairs: FaceBonePairs = {};
     for (const [k, v] of Object.entries(donorPairs) as [keyof FaceBonePairs, [string, string]][]) {
-      pairs[k] = [v[0], name(toOutfit(v[1]))];
+      pairs[k] = [v[0], outfitPairs[k]?.[1] ?? name(toOutfit(v[1]))];
     }
     const spine = pairs.spine03;
     const ok = spine && model.getObjectByName(spine[0]) && model.getObjectByName(spine[1]);

@@ -160,7 +160,7 @@ class CostumeExporter:
         self.sampler_of: dict[tuple[int, int], int] = {}
         self.categories: dict[tuple[str, int], int] = {}  # renderer -> CharacterMeshCategory
         self.toon: dict[str, dict] = {}  # UberToon materials, for <id>_materials.json
-        self.mesh_report: list[dict] = []  # per renderer: GLB vs Unity Mesh counts (--check)
+        self.mesh_report: list[dict] = []  # per renderer: the Unity Mesh's counts (--check)
 
     # --- transforms ---------------------------------------------------------------------------
     def roots(self) -> list:
@@ -501,13 +501,12 @@ class CostumeExporter:
                 names.append(ch.name)
         # one primitive per sub-mesh, with the renderer's material for that slot
         idx = np.array(h.m_IndexBuffer, dtype=np.int64)
-        prims, tri_total = [], 0
+        prims = []
         for si, sm in enumerate(mesh.m_SubMeshes[:drawn]):
             stride = 2 if h.m_Use16BitIndices else 4
             first = sm.firstByte // stride
             tri = idx[first:first + sm.indexCount].reshape(-1, 3)[:, [0, 2, 1]]  # reverse winding
             tri = tri + int(getattr(sm, "baseVertex", 0) or 0)
-            tri_total += len(tri)
             prim = {"attributes": attrs,
                     "indices": self.glb.accessor(tri.reshape(-1), "SCALAR", ctype=5123 if nv <= 65535 else 5125),
                     "material": self.material(robj.assets_file, slots[si])}
@@ -535,8 +534,7 @@ class CostumeExporter:
         if category is not None:
             node.setdefault("extras", {})["meshCategory"] = category
         self.mesh_report.append({
-            "node": go["m_Name"], "mesh": mesh.m_Name, "vertices": int(nv), "triangles": int(tri_total),
-            "unity_vertices": int(mesh.m_VertexData.m_VertexCount),
+            "node": go["m_Name"], "mesh": mesh.m_Name, "unity_vertices": int(mesh.m_VertexData.m_VertexCount),
             "unity_triangles": int(sum(s.indexCount for s in mesh.m_SubMeshes[:drawn]) // 3),
         })
 
@@ -646,6 +644,27 @@ def main() -> None:
         sys.exit(f"{len(failed)} failed: {', '.join(failed)}")
 
 
+def check_counts(path: Path, report: list[dict]) -> list[str]:
+    """Each renderer's mesh as written (POSITION count, triangles over its primitives) vs the Unity Mesh."""
+    g = pygltflib.GLTF2().load_binary(str(path))
+    by_node: dict[str, list] = {}  # renderer names can repeat (a template's face meshes beside the costume's)
+    for n in g.nodes:
+        if n.mesh is not None:
+            by_node.setdefault(n.name, []).append(g.meshes[n.mesh])
+    problems = []
+    for r in report:
+        meshes = by_node.get(r["node"])
+        if not meshes:
+            problems.append(f"{r['node']}: not in the GLB")
+            continue
+        m = meshes.pop(0)
+        v = g.accessors[m.primitives[0].attributes.POSITION].count
+        t = sum(g.accessors[p.indices].count for p in m.primitives) // 3
+        if (v, t) != (r["unity_vertices"], r["unity_triangles"]):
+            problems.append(f"{r['node']}: GLB {v} v / {t} tris, Unity {r['unity_vertices']} / {r['unity_triangles']}")
+    return problems
+
+
 def export_one(cid: str, args, index) -> None:
     env, costume_file = index.load_closure(cid)
     glb = Glb()
@@ -653,16 +672,21 @@ def export_one(cid: str, args, index) -> None:
     ex.run()
     out = Path(args.out) / cid / f"{cid}.glb"
     out.parent.mkdir(parents=True, exist_ok=True)
-    glb.write(out)
+    # written beside the old one and put in place once checked: a failed check leaves the old GLB with its
+    # own _astc.glb and _materials.json
+    tmp = out.with_name(f"{out.name}.tmp")
+    glb.write(tmp)
+    if args.check:
+        problems = check_counts(tmp, ex.mesh_report)
+        if problems:
+            tmp.unlink()
+            raise ValueError("; ".join(problems))
+    tmp.replace(out)
     g = glb.gltf
     print(f"{cid}: {len(g['nodes'])} nodes, {len(g.get('meshes', []))} meshes, {len(g.get('materials', []))} materials, "
           f"{len(g.get('textures', []))} textures -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
     if args.check:
-        for r in ex.mesh_report:
-            if (r["vertices"], r["triangles"]) != (r["unity_vertices"], r["unity_triangles"]):
-                raise ValueError(f"{r['node']}: GLB {r['vertices']} v / {r['triangles']} tris, "
-                                 f"Unity {r['unity_vertices']} / {r['unity_triangles']}")
-        print(f"  check: {len(ex.mesh_report)} meshes match their Unity vertex and triangle counts")
+        print(f"  check: {len(ex.mesh_report)} meshes in the GLB match their Unity vertex and triangle counts")
     # costumes get their UberToon values and ASTC version too (props aren't loaded that way)
     if cid.startswith("3d_costume_"):
         out.with_name(f"{cid}_materials.json").write_text(json.dumps(

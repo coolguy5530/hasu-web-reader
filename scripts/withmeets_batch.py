@@ -196,7 +196,7 @@ def costume_dir(live_root: Path) -> Path:
 
 def export_costumes(todo: list[str], out: Path) -> None:
     if todo:
-        py("export_costume.py", *todo, "--out", costume_dir(out))
+        py("export_costume.py", *todo, "--out", costume_dir(out), "--index", INDEX)
         py("export_live_avatar.py", costume_dir(out), *todo)
         py("export_live_face.py", out, *todo)
 
