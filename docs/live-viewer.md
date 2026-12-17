@@ -1683,8 +1683,10 @@ MagicaCloth's structure and parameter meanings (read from the MagicaCloth2 2.18.
 is copied: it's a paid asset and this repo is public) and checked against Unity running the game's own cloth.
 - **Structure** (`PbdParticleSystem.frame` / `step`): per frame, the share of the body's motion the cloth shouldn't feel is
   taken out (1 − world inertia, more past the move / rotation speed limits; `movementInertiaSmoothing`, 0.5 on every
-  costume, means only the body's smoothed velocity is felt, which delays and softens the first swing). Then fixed 90 Hz
-  steps (at most 3 a frame) interpolate the animated pose and the cloth's center (its fixed particles, turned like them),
+  costume, means only the body's smoothed velocity is felt, which delays and softens the first swing). Then fixed 50 Hz
+  steps (at most 5 a frame: the game's `Inspix.MagicaCloth.MagicaClothCalculate.SetSimulationSettings`, called from
+  `StoryModelSpaceManager.Init` and `InLiveSettingChanger.SwitchToLiveSceneSetting`; MagicaCloth's own default, which
+  the reader ran at until 2026-12-17, is 90 Hz and 3) interpolate the animated pose and the cloth's center (its fixed particles, turned like them),
   carry particles with the center by local / depth inertia, damp, add gravity and solve once each, in order: tether,
   distance, angle (restoration and limit, three passes down the chains), triangle bending, collision, distance, motion.
   Velocity comes from the constrained move; what's shown is the last step extrapolated to the frame time. The pose the
@@ -1696,8 +1698,37 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
   and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half
-  stiffness; edge-mode collider pushes add no velocity (point-mode ones do, as in MagicaCloth: see below). Before these,
+  stiffness; collider pushes stay in the velocity, as in MagicaCloth (see below). Before these,
   damping was 5× too strong and the cloth hung dead after a move.
+- **Simulation power**: at a rate under its 90 Hz default MagicaCloth makes up for the longer steps
+  (`TimeManager.FrameUpdate`, t = 90 / 50 = 1.8): damping × t^0.3, distance and triangle-bending stiffness × t^0.5,
+  angle restoration × t^1.8, each clamped to 1. Checked against Unity running the game's cloth at 50 Hz
+  (`ClothMotionOracleProbe` sets the game's timing; `HASU_ORACLE_HZ=90 HASU_ORACLE_STEPS=3` gives the old one), 2026-12-17:
+  SP bones / skirt vertices, cm RMS (a bone-cloth skirt's vertices aren't comparable, below):
+
+  | capture | `main` before (90 Hz) vs the game | now vs the game | before vs Unity at 90 Hz |
+  |---|---|---|---|
+  | `1002102201` seated (`mot_00_20911`) | 0.12 / 1.72 | 0.07 / 0.63 | 0.06 / 0.66 |
+  | Hime `1002104301` seated | 0.44 / 0.87 | 0.03 / 0.47 | 0.03 / 0.89 |
+  | Sayaka `3001103209` in 慌てる (`mot_00_06660`) | 1.22 / 0.56 | 0.29 / 0.09 | 0.19 / 0.16 |
+  | Ceras `3024105201` in 慌てる | 0.48 | 0.11 | 0.08 |
+  | Ceras `3024105201` seated | 0.98 | 0.24 | 0.62 |
+
+  Getting there took more than the rate: at 50 Hz one 60 fps frame in six runs no step, and MagicaCloth then keeps
+  every history at the last frame that stepped (`frameOldTime` = that frame's `frameUpdateTime`, the base pose, the
+  center, each team's collider poses, still shifted with the world inertia; the inertia smoothing is measured only on
+  stepping frames; time past the step cap comes off `time`). A bone cloth with no step yet after a reset still shows its
+  base pose, which custom skinning moves off the bones' rest (Ceras's back skirt hung through the seat for that frame).
+  Sayaka's hair is still 0.4 cm off in the action against 0.2 at 90 Hz.
+- **Cost** (#116, 2026-12-17): 105-ep5-part2 line 1 has eight costumes on stage, ~2,500 particles. A headless bench
+  (`cloth.update` on those eight costumes, 240 frames) went from 14 to 8.3 ms a frame at 60 fps and from 23 to 13.6 ms at
+  30 fps, where the old 90 Hz ran 3 steps a frame and 50 Hz runs 1.67. Some of that keeps every particle bit for bit
+  (checked by hashing every particle and skirt vertex each frame): the skirt's skin joints and weights, the distance
+  links' rest lengths and the masses are read once rather than per link. Edge collisions test only colliders whose box
+  meets the edge's (MagicaCloth's own AABB test). Off-screen costumes aren't skipped, as in the game: every cloth's
+  camera culling is `AnimatorLinkage` (91 of 91 in 41 sampled costumes), which follows the nearest parent Animator, and
+  `Inspix.AvatarSettings.Start` sets the body and face Animators to `AlwaysAnimate` (culling off), including the 9 of 24
+  sampled bodies the prefab has at `CullUpdateTransforms`.
 - **The game's topology** (`proxy` in each cloth's JSON): `scripts/unity_cloth_export/ClothTopologyProbe.cs` dumps what
   MagicaCloth builds from the prebuilt data: proxy vertices, fixed / simulated, parents, depths (path length to the
   nearest fixed ancestor over the cloth's longest), roots, base lines, distance links and triangle-bending pairs.
@@ -1767,8 +1798,16 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   a contact plane at its current pose, and their average applied, scaled by the averaged normal's length (at most 1).
   Contacts within one particle radius set friction `1 − distance / radius`, and the push stays in the velocity. Ours pushed
   collider after collider and took the push out of the velocity: hair resting on several colliders sat too far out.
-  Edge mode (2, skirts) is still our own (point plus filtered edges; MagicaCloth's `SolverEdgeConstraint` averages edge
-  pushes per particle and runs no point test).
+- **Edge-mode collisions (mode 2, skirts) resolve like MagicaCloth's `SolverEdgeConstraint` / `SumEdgeConstraint`**
+  (since 2026-12-17; before, our own point test plus mass-weighted edge pushes, which swayed Hime's seated skirt at 50 Hz):
+  no point test; per proxy edge, each collider whose box (its previous and current step pose, each end grown by its
+  radius) meets the edge's takes the contact direction from the closest points to its previous step pose (a tapered
+  capsule's axis moved out by its radii and measured again), puts the contact plane at its current pose and pushes the
+  ends by their share, `(1 − s, s) / ((1 − s)² + s²)`; an edge averages its colliders' pushes (scaled by the averaged
+  normal's length), a particle its edges'. The push stays in the velocity. Edges within their mean radius of a collider
+  set the contact normal, but friction only when touching: MagicaCloth computes `1 − distance / radius`, and its
+  `InterlockUtility.Max` casts that to int before scaling it (`(int)value * ToFixed`), so anything under 1 is 0. Measured
+  in Unity: Sayaka's skirt with its friction 0.2 or 0 differs by 0.07 cm; ours with fractional friction sat 1.5 cm off.
 - **Motion oracle**: `scripts/unity_cloth_export/ClothMotionOracleProbe.cs` plays one of the game's own motions on the
   costume in Unity (Unity's Animator retargets it onto the costume's Avatar; manifest from `make_probe_manifest.py
   <out.json> <outDir> <costume> <motion>`, costume group first) and records, per frame, the animated pose MagicaCloth
@@ -1786,8 +1825,8 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   - The seven scripted captures above, on current cloth files (#19's numbers were measured on a local copy from before the
     topology export): bones 1.3–2.0 cm (1.5–2.3 before); MeshCloth skirts unchanged.
   - Mesh-connected bone-cloth skirts (`connectionMode` 1; below): Ceras `3024105201` seated 0.62 cm (5.99 before),
-    in 慌てる 0.08 cm (0.26); Kaho `3027103108` seated 0.95 cm (7.61). What is left is seated contact with the thighs
-    (edge-mode collision is still our own) and the first frames after the reset.
+    in 慌てる 0.08 cm (0.26); Kaho `3027103108` seated 0.95 cm (7.61), all at 90 Hz. At the game's 50 Hz with
+    MagicaCloth's edge collisions (2026-12-17, above): Ceras seated 0.24 cm, in 慌てる 0.11 cm.
   - Unity's skirt vertices of a bone-cloth skirt are not its result: the capture bakes them at the start of the next
     frame, after MagicaCloth has put the bones back to their initial local poses (our restored pose matches them to
     0.00 cm), so `cloth_check` flags them.

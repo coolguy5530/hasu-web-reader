@@ -41,6 +41,24 @@ public class ClothMotionOracleProbe
 
     const int RestFrames = 10;
 
+    /// <summary>
+    /// The game's MagicaCloth timing, 50 Hz and at most 5 steps a frame (Inspix.MagicaCloth.MagicaClothCalculate.
+    /// SetSimulationSettings, called by StoryModelSpaceManager.Init and InLiveSettingChanger.SwitchToLiveSceneSetting).
+    /// HASU_ORACLE_HZ / HASU_ORACLE_STEPS override it (90 / 3 are MagicaCloth's defaults, which captures before
+    /// 2026-12-17 ran at). Call in play mode: MagicaManager ignores it before.
+    /// </summary>
+    internal static void SetGameTiming()
+    {
+        int hz = int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_HZ"), out var h) ? h : 50;
+        int steps = int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_STEPS"), out var s) ? s : 5;
+        var mm = Type.GetType("MagicaCloth2.MagicaManager, MagicaClothV2");
+        Assert.IsNotNull(mm, "MagicaManager not found");
+        mm.GetMethod("SetSimulationFrequency").Invoke(null, new object[] { hz });
+        mm.GetMethod("SetMaxSimulationCountPerFrame").Invoke(null, new object[] { steps });
+        Probe.Log($"MagicaCloth timing: {mm.GetMethod("GetSimulationFrequency").Invoke(null, null)} Hz, " +
+                  $"{mm.GetMethod("GetMaxSimulationCountPerFrame").Invoke(null, null)} steps a frame at most");
+    }
+
     [UnityTest, Timeout(1800000)]
     public IEnumerator RecordMotionOracle()
     {
@@ -110,7 +128,7 @@ public class ClothMotionOracleProbe
                 dcl?.GetType().GetField("use")?.SetValue(dcl, false);
             }
         }
-        // HASU_ORACLE_ABLATE=restore,limit,bend,collide,backstop: switch those constraints off on the skirt (paired with
+        // HASU_ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity,friction: switch those constraints off on the skirt (paired with
         // cloth_check's CLOTH_* knobs, to find which one our solver does differently)
         var ablate = (Environment.GetEnvironmentVariable("HASU_ORACLE_ABLATE") ?? "").Split(',').Where(x => x.Length > 0).ToHashSet();
         var ablateTargetEnv = Environment.GetEnvironmentVariable("HASU_ORACLE_ABLATE_TARGET") ?? "Skirt";
@@ -126,6 +144,7 @@ public class ClothMotionOracleProbe
             if (ablate.Contains("collide")) Set(Sub("colliderCollisionConstraint"), "mode", 0);
             if (ablate.Contains("backstop")) Set(Sub("motionConstraint"), "useBackstop", false);
             if (ablate.Contains("gravity")) sd.GetType().GetField("gravity").SetValue(sd, 0f);
+            if (ablate.Contains("friction")) Set(Sub("colliderCollisionConstraint"), "friction", 0f);
         }
         Probe.Log("ablate: " + string.Join(",", ablate) + " on " + ablateTarget);
         float deadline = Time.realtimeSinceStartup + 20f;
@@ -139,6 +158,7 @@ public class ClothMotionOracleProbe
         }
         foreach (var cl in cloths) cl.GetType().GetMethod("SetParameterChange")?.Invoke(cl, null);
         yield return null;
+        SetGameTiming();
         Probe.Log($"motion oracle {g.name} {motionName}: {cloths.Length} MagicaCloth, {validCount} IsValid");
         // HASU_ORACLE_LOG_SKIN=<cloth name>: which transforms each proxy vertex is skinned to (team-level arrays)
         var logSkin = Environment.GetEnvironmentVariable("HASU_ORACLE_LOG_SKIN");

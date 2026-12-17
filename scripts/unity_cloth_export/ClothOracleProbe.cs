@@ -93,6 +93,7 @@ public class ClothOracleProbe
             }
             foreach (var cl in cloths) cl.GetType().GetMethod("SetParameterChange")?.Invoke(cl, null);
             yield return null;
+            ClothMotionOracleProbe.SetGameTiming(); // the game's 50 Hz (install ClothMotionOracleProbe.cs alongside)
             Probe.Log($"oracle {g.name}: {cloths.Length} MagicaCloth, {validCount} IsValid, preBuild {keepPreBuild}");
 
             Transform FindSuffix(string suf) => allTransforms.FirstOrDefault(t => t.name.EndsWith(suf));

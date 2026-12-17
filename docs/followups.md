@@ -214,9 +214,6 @@ Other sessions have these. Check before starting something that overlaps.
   filter and paraffin on the characters (`storyPost.ts`), the background's position at `背景移動 1.4,-0.6,27`, and the
   framing (the game's Ceras looks a little larger). Lines 147–148 (`屋内夜`, 植物園) are close.
   ![lines 134 and 140, recording left](https://storage.googleapis.com/hasu-archive-docs/docs/media/abyss-school-gate-colour-vs-youtube.jpg)
-- **The day scene is CPU-bound** (#116) (measured 2026-12-17): 105 Episode 5 Part 2 line 1 takes about 15 ms of CPU a frame even
-  on the Mac, and runs at about 27 fps on the Android emulator and 31–33 fps on the iPhone simulator, before #105 as after
-  (the night and room scenes hold 60 fps). Profile what that line does per frame (cast count, cloth, look-at, props).
 - **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
   (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
   the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
@@ -280,9 +277,10 @@ Other sessions have these. Check before starting something that overlaps.
   since #3; it has changed again in #19, #20 and #24.
 - **Costume cloth, what's left after #24 (2026-12-15)** (#136) ("Costume cloth" in `docs/live-viewer.md`; the Unity
   oracle captures are in `.inspect-tmp/cloth-seated/`):
-  - Seated thigh contact: bone-skirt chains still 1–1.5 cm off Unity seated (Ceras `3024105201` 0.62 cm
-    RMS overall, Kaho `3027103108` 0.95). Port MagicaCloth's edge-mode collision (`SolverEdgeConstraint`:
-    per-edge pushes averaged per particle, no point test); ours is still our own.
+  - Edge-mode collision is MagicaCloth's since #116 (2026-12-17, at the game's 50 Hz): Ceras seated 0.24 cm. Kaho
+    `3027103108` seated isn't re-captured at 50 Hz yet; Sayaka `3001103209`'s hair is 0.4 cm off in the action (0.2 at
+    90 Hz). MagicaCloth never clears a particle's collision normal between steps (ours does: no measurable difference on
+    the five captures).
   - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
     captures), before it settles.
   - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.
