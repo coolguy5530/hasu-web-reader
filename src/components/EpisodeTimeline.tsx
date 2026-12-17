@@ -6,6 +6,13 @@ import type { EpisodeSummary } from "../types/scenario";
 import { isMidPart, type LibraryV1 } from "../readerLibrary";
 
 /**
+ * The story picker's keyboard focus ring, in the reader's accent (it keeps the reader's look: docs/ui.md). The inset
+ * one is for cards and parts in the scrolling rows, which would clip a ring drawn outside them.
+ */
+export const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9db8ff]";
+export const FOCUS_INSET = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#9db8ff]";
+
+/**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
  * header over its card art, then a horizontal timeline with one node per part, the part's thumbnail
  * above the node and "PART n" below. Parts that aren't compiled into the reader yet are shown locked.
@@ -136,7 +143,7 @@ export const PartTimeline: React.FC<{
               onMouseEnter={() => ep && onPrewarm(ep)}
               onFocus={() => ep && onPrewarm(ep)}
               title={ep ? `${ep.partTitleEn}${progressNote}` : `${p.label}: not in the reader yet`}
-              className="group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center text-center disabled:cursor-not-allowed"
+              className={`group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center disabled:cursor-not-allowed ${FOCUS_INSET}`}
             >
               <div
                 className={`relative aspect-[828/238] w-full overflow-hidden rounded-xl border transition ${

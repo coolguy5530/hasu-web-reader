@@ -4,7 +4,7 @@ import { assetUrl, dataUrl } from "../remoteAssets";
 import { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
-import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
+import { EpisodeTimeline, FOCUS, FOCUS_INSET, PartTimeline } from "./EpisodeTimeline";
 import { scrollCarouselTo } from "./scrollCarousel";
 
 /**
@@ -19,6 +19,7 @@ import { scrollCarouselTo } from "./scrollCarousel";
  * Data: public/data/story_index.json (scripts/build_story_index.py). A part is readable when the
  * reader's catalog has it; the others are shown locked, the way the game shows parts that aren't
  * released yet. If the index can't be loaded, the catalog's episodes are listed instead.
+ * Its colours and fonts stay the reader's own, closer to the game's (the user, 2026-12-16; docs/ui.md).
  */
 
 let cachedIndex: StoryIndex | null = null;
@@ -365,7 +366,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       );
                       setSeriesId(first?.id ?? null);
                     }}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${FOCUS} ${
                       segment === seg.id ? "bg-[#9db8ff] text-[#0b111c]" : "text-slate-300 hover:text-white"
                     }`}
                   >
@@ -411,47 +412,52 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                 <>
                   {/* year carousel */}
                   <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      aria-label="Oldest year"
-                      disabled={yearIdx <= 0}
-                      onClick={() => selectYear(years[0].fiscalYear)}
-                      className="rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30"
-                    >
-                      <ChevronsLeft className="h-4 w-4" />
-                    </button>
-                    <div className="flex items-center">
-                      {years.map((y, i) => (
-                        <React.Fragment key={y.fiscalYear}>
-                          {i > 0 && <span aria-hidden="true" className="h-px w-3 sm:w-6 bg-slate-700" />}
-                          <button
-                            type="button"
-                            onClick={() => selectYear(y.fiscalYear)}
-                            className={`rounded-full px-3 py-1 text-xs sm:text-sm font-bold transition ${
-                              y.fiscalYear === year
-                                ? "bg-[#9db8ff] text-[#0b111c] shadow-[0_0_12px_rgba(157,184,255,0.35)]"
-                                : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
-                            }`}
-                          >
-                            {y.yearText}
-                          </button>
-                        </React.Fragment>
-                      ))}
+                    {/* « years » stay on one row (Now reading may wrap below): below 375 px the years are tighter
+                        and the lines between them give way, so the row fits a 320 px phone */}
+                    <div className="flex min-w-0 max-w-full items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Oldest year"
+                        disabled={yearIdx <= 0}
+                        onClick={() => selectYear(years[0].fiscalYear)}
+                        className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
+                      >
+                        <ChevronsLeft className="h-4 w-4" />
+                      </button>
+                      <div className="flex min-w-0 items-center">
+                        {years.map((y, i) => (
+                          <React.Fragment key={y.fiscalYear}>
+                            {i > 0 && <span aria-hidden="true" className="h-px w-3 min-w-0.5 shrink sm:w-6 bg-slate-700" />}
+                            <button
+                              type="button"
+                              onClick={() => selectYear(y.fiscalYear)}
+                              aria-pressed={y.fiscalYear === year}
+                              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition min-[375px]:px-3 sm:text-sm ${FOCUS} ${
+                                y.fiscalYear === year
+                                  ? "bg-[#9db8ff] text-[#0b111c] shadow-[0_0_12px_rgba(157,184,255,0.35)]"
+                                  : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
+                              }`}
+                            >
+                              {y.yearText}
+                            </button>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Latest year"
+                        disabled={yearIdx === years.length - 1}
+                        onClick={() => selectYear(years[years.length - 1].fiscalYear)}
+                        className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
+                      >
+                        <ChevronsRight className="h-4 w-4" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      aria-label="Latest year"
-                      disabled={yearIdx === years.length - 1}
-                      onClick={() => selectYear(years[years.length - 1].fiscalYear)}
-                      className="rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30"
-                    >
-                      <ChevronsRight className="h-4 w-4" />
-                    </button>
                     {currentSeries && (
                       <button
                         type="button"
                         onClick={() => focusSeries(currentSeries)}
-                        className="ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-[#9db8ff] hover:text-white"
+                        className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-[#9db8ff] hover:text-white ${FOCUS}`}
                       >
                         Now reading
                       </button>
@@ -475,7 +481,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                           type="button"
                           onClick={() => setSeriesId(s.id)}
                           aria-pressed={isSel}
-                          className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-all duration-300 ${
+                          // only width, opacity and colours animate (the width settles the centring), not the focus ring
+                          className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-[width,opacity,border-color,box-shadow] duration-300 ${FOCUS_INSET} ${
                             isSel
                               ? "w-32 sm:w-36 border-[#9db8ff] shadow-[0_0_0_2px_rgba(157,184,255,0.3)]"
                               : "w-24 sm:w-28 border-slate-700/70 opacity-70 hover:opacity-100"
@@ -525,7 +532,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                         type="button"
                         onClick={() => setSeriesId(s.id)}
                         aria-pressed={isSel}
-                        className={`relative overflow-hidden rounded-2xl border text-left transition ${
+                        className={`relative overflow-hidden rounded-2xl border text-left transition ${FOCUS_INSET} ${
                           isSel
                             ? "border-[#9db8ff] shadow-[0_0_0_2px_rgba(157,184,255,0.3)]"
                             : "border-slate-700/70 opacity-80 hover:opacity-100"
@@ -597,7 +604,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
           onClick={onClose}
           aria-label="Collapse chapters"
           title="Collapse chapters (Esc)"
-          className="group flex w-full shrink-0 items-center justify-center gap-1.5 border-t border-slate-800/70 bg-[#080d15]/90 py-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200"
+          className={`group flex w-full shrink-0 items-center justify-center gap-1.5 border-t border-slate-800/70 bg-[#080d15]/90 py-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200 ${FOCUS_INSET}`}
         >
           <span className="h-1 w-8 rounded-full bg-slate-600 transition group-hover:bg-slate-400" />
           <ChevronUp className="h-3.5 w-3.5 opacity-70 transition group-hover:opacity-100" />

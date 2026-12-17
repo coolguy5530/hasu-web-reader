@@ -90,3 +90,12 @@ saved filter, order and language, Esc closing the popup and then the list, focus
 opener, the live on screen scrolled into view and closing the list when tapped, the lazy cells. New: Try again when
 the list fails to load; Clear the filter when a filter leaves nothing. Dropped: the sort button's long tooltip about
 the game's other sort (With Stars, each player's own).
+
+## Story picker and the reader (`src/components/StorySelector.tsx`, `src/App.tsx`)
+
+The story picker (the reader's 活動記録 drawer) and the reader's own chrome keep their look: the periwinkle accent
+(`#9db8ff` / `#7c9ff5`), the fonts, the pills. A redo in the site's tokens (#179's first version, 2026-12-16) was
+rejected: the old styling is closer to the game's own assets, colour and font. So the reader gets fixes only, in its
+own colours: a keyboard focus ring (`#9db8ff`) on the segments, years, cards and parts, room inside the carousels so
+the ring isn't clipped, and the year row (« 102期 … 105期 ») kept on one line at 320 px (it used to leave « alone on
+a line). The front page, the archive list and the credits page use the tokens above; the reader doesn't.
