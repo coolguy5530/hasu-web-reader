@@ -21,10 +21,11 @@ using UnityEngine.Playables;
 //           or {"fps":60,"out":"<dir>","clipBundle":"<bundle>","clips":["face_0002_01"],"prefabBundle":"<face bundle>","prefab":"face","renderer":"Face"}
 //   writes <out>/<clip>.json: {"clip","fps","frames","length","paths":[hash..],"data":[frame-major: per path px,py,pz, qx,qy,qz,qw, sx,sy,sz]}
 //   or, for a renderer, {"clip","fps","frames","length","shapes":[name..],"data":[frame-major: per shape weight 0-100]}
-//   (Unity axes; a frame f is at f / fps, the last whole frame within the clip)
+//   (Unity axes; a frame f is at f / fps, the last whole frame within the clip). Several jobs in one run: {"jobs":[...]}.
 public static class MvSample
 {
     [Serializable] class PathName { public uint hash; public string name; }
+    [Serializable] class Jobs { public Job[] jobs; }
     [Serializable] class Job
     {
         public float fps = 60; public string @out; public string clipBundle; public string[] clips; public PathName[] paths;
@@ -41,15 +42,28 @@ public static class MvSample
 
     static void RunInner()
     {
-        var job = JsonUtility.FromJson<Job>(File.ReadAllText(Environment.GetEnvironmentVariable("MS_JOB") ?? throw new Exception("missing env MS_JOB")));
+        var text = File.ReadAllText(Environment.GetEnvironmentVariable("MS_JOB") ?? throw new Exception("missing env MS_JOB"));
+        var list = JsonUtility.FromJson<Jobs>(text)?.jobs;
+        if (list == null || list.Length == 0) list = new[] { JsonUtility.FromJson<Job>(text) };
+        // a bundle file loads once per process
+        var bundles = new Dictionary<string, AssetBundle>();
+        AssetBundle Load(string path) => bundles.TryGetValue(path, out var b) ? b
+            : bundles[path] = AssetBundle.LoadFromFile(path) ?? throw new Exception($"can't load {path}");
+        var missing = new List<string>();
+        foreach (var job in list) RunJob(job, Load, missing);
+        if (missing.Count > 0) throw new Exception($"clips not found: {string.Join(", ", missing)}");
+        Debug.Log("[MvSample] done");
+    }
+
+    static void RunJob(Job job, Func<string, AssetBundle> load, List<string> missing)
+    {
         Directory.CreateDirectory(job.@out);
         GameObject root;
         SkinnedMeshRenderer smr = null;
         string[] shapes = Array.Empty<string>();
         if (!string.IsNullOrEmpty(job.prefab))
         {
-            var pab = AssetBundle.LoadFromFile(job.prefabBundle) ?? throw new Exception($"can't load {job.prefabBundle}");
-            var prefab = pab.LoadAllAssets<GameObject>().FirstOrDefault(g => g.name == job.prefab && g.transform.parent == null)
+            var prefab = load(job.prefabBundle).LoadAllAssets<GameObject>().FirstOrDefault(g => g.name == job.prefab && g.transform.parent == null)
                 ?? throw new Exception($"no `{job.prefab}` in {job.prefabBundle}");
             root = UnityEngine.Object.Instantiate(prefab);
             root.name = job.prefab;
@@ -69,12 +83,10 @@ public static class MvSample
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         animator.applyRootMotion = false;
 
-        var ab = AssetBundle.LoadFromFile(job.clipBundle) ?? throw new Exception($"can't load {job.clipBundle}");
-        var clips = ab.LoadAllAssets<AnimationClip>().GroupBy(c => c.name).ToDictionary(g => g.Key, g => g.First());
-        var missing = new List<string>();
+        var clips = load(job.clipBundle).LoadAllAssets<AnimationClip>().GroupBy(c => c.name).ToDictionary(g => g.Key, g => g.First());
         foreach (var name in job.clips)
         {
-            if (!clips.TryGetValue(name, out var clip)) { missing.Add(name); continue; }
+            if (!clips.TryGetValue(name, out var clip)) { missing.Add($"{name} ({job.clipBundle})"); continue; }
             foreach (var n in nodes) { n.localPosition = Vector3.zero; n.localRotation = Quaternion.identity; n.localScale = Vector3.one; }
             if (smr) for (int i = 0; i < shapes.Length; i++) smr.SetBlendShapeWeight(i, 0);
             var graph = PlayableGraph.Create("mvsample");
@@ -112,7 +124,6 @@ public static class MvSample
                 $"{{\"clip\":\"{name}\",\"fps\":{F(job.fps)},\"frames\":{frames},\"length\":{F(clip.length)},{header},\"data\":[{sb}]}}");
             Debug.Log($"[MvSample] {name}: {frames} frames, {nodes.Length} paths");
         }
-        if (missing.Count > 0) throw new Exception($"clips not in {job.clipBundle}: {string.Join(", ", missing)}");
-        Debug.Log("[MvSample] done");
+        UnityEngine.Object.DestroyImmediate(root);
     }
 }
