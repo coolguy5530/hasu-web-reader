@@ -58,6 +58,27 @@ more than once: every `renderer.render()` recomputed all ~7,400 world matrices (
 times in the pools' depth pass), and `applyPose` forced each member's whole model through it again.
 Fixed by #71 and #72 (K and L below).
 
+### Re-measured (2026-12-16), with the cloth, crowd and effects
+
+`scripts/live_perf.mjs` (headless Chrome, ANGLE/Metal on an M5 Max) drives `update(t)` itself and times each
+frame: `cpu` until update returns, `frame` until a 1-pixel readback returns (the GPU done too). It runs variants
+in turn within each run (`--variants`), because other sessions kept the machine at load average ~40 that day:
+compare the numbers within one table, not with the ones above. "Phone class" is the Light preset at a 390 × 844
+DPR 3 portrait page (a 573 × 322 canvas) with CDP's CPU throttle at 4×; nothing here throttles the GPU. The dev
+server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip-stored GLBs with their
+`Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
+
+| per frame, median | desktop, Game (992 × 606) | phone class, Light |
+| --- | --- | --- |
+| playback | cpu 11.2 ms, frame 16.7 ms, 638 draws | cpu 39.7 ms, frame 42.8 ms, 226 draws |
+| playback without the cloth | cpu 9.0 ms, frame 14.1 ms | cpu 23.8 ms, frame 26.8 ms |
+| bloom off / pools off / half resolution | frame 16.6 / 16.3 / 16.8 ms (no change) | — |
+
+The members' MagicaCloth (`src/engine/cloth.ts`, added after the measurements above) is now the largest single
+cost: 2.2 ms of a desktop frame and 16 ms (40%) of a phone-class one. The rest of the CPU is still three.js's
+scene walk and draw calls (the pools' depth pass and the members' occluder pass each walk the whole scene) and the
+world matrices. Dropping GPU work changes nothing measurable at these sizes on this GPU.
+
 ## 1. Quality options (drop detail for speed)
 
 Proposed UI: a **Quality** select in the View section (`Game` / `Balanced` / `Light` / `Minimal`,
@@ -106,6 +127,24 @@ While the user drags the timeline or holds the arrow keys, temporarily drop to a
 (no bloom, no pools/depth pass, simple member shading, 50 % resolution), then restore the full look
 ~200 ms after the last seek and render one full-quality frame. Same idea as video editors' proxy
 playback. Scrubbing feels instant; what you stop on looks like the game.
+
+**Done for the cloth (2026-12-16, #140); the rest measured and left out.** Measured on a drag over BGP 47:32 ± 4 s
+(`live_perf.mjs` `scrub`), the cheap look listed above saves nothing a frame shows: bloom off, pools off, half
+resolution, effects and crowd off together took a desktop scrub frame from 16.8 to 15.4 ms (each alone within the
+noise), and Light, what phones run, has bloom and the moving lights off already. What a drag does cost is the
+cloth: a drag seeks forward in steps under 0.25 s, and each such step runs up to three 90 Hz cloth steps (a jump
+over 0.25 s, or back, starts the cloth over from the pose instead). So while the scrub bar is dragged
+(`LiveStage.scrubbed()`, and 200 ms after its last seek), every frame starts the cloth over from the pose; nothing
+else changes. Scrub frames, median (p95), four runs of 90 frames:
+
+| | without | with |
+| --- | --- | --- |
+| desktop, Game | 16.8 ms (21.2) | 15.8 ms (17.9) |
+| phone class, Light | 40.3 ms (70.7) | 36.0 ms (46.2) |
+
+Where the drag stops, the frame is now the one a click there gives (0 px different at 47:32 and 45:00, dragged
+forward and back). Before, a forward drag left the skirts where the drag's steps had swung them, 3.5–4% of the
+frame's pixels away from a click or a backward drag to the same time.
 
 ### C. Batch the static venue
 
@@ -304,7 +343,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | # | Item | Impact | Effort | Fidelity risk |
 | --- | --- | --- | --- | --- |
 | 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
-| 2 | B. Scrub LOD | high for scrubbing | low–medium | none at rest |
+| 2 | ~~B. Scrub LOD~~ **done for the cloth (#140)**: phone-class scrub p95 70.7 → 46.2 ms; bloom, pools and resolution measured, no gain | high for scrubbing | low–medium | none at rest (a click's frame) |
 | 3 | ~~Quality presets + Auto (section 1)~~ **done (#30, Auto #43)** | high on weak machines | medium | opt-in |
 | 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; track-driven ones not yet | medium (camera moves) | low | none |
 | 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |
