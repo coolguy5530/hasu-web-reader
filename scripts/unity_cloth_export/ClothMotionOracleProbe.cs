@@ -47,7 +47,7 @@ public class ClothMotionOracleProbe
     /// HASU_ORACLE_HZ / HASU_ORACLE_STEPS override it (90 / 3 are MagicaCloth's defaults, which captures before
     /// 2026-12-17 ran at). Call in play mode: MagicaManager ignores it before.
     /// </summary>
-    internal static void SetGameTiming()
+    static void SetGameTiming()
     {
         int hz = int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_HZ"), out var h) ? h : 50;
         int steps = int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_STEPS"), out var s) ? s : 5;

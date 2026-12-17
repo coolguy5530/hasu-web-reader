@@ -421,11 +421,7 @@ function segmentParamXYZ(px: number, py: number, pz: number, ax: number, ay: num
 
 /** Parameter in [0, 1] of the point on segment a-b closest to (px, py, pz). */
 function segmentParam(px: number, py: number, pz: number, a: THREE.Vector3, b: THREE.Vector3): number {
-  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
-  const ab2 = abx * abx + aby * aby + abz * abz;
-  if (ab2 <= 1e-12) return 0;
-  const u = ((px - a.x) * abx + (py - a.y) * aby + (pz - a.z) * abz) / ab2;
-  return u < 0 ? 0 : u > 1 ? 1 : u;
+  return segmentParamXYZ(px, py, pz, a.x, a.y, a.z, b.x, b.y, b.z);
 }
 
 // ---- Body colliders (sphere, uniform/tapered capsule, plane) ------------------------------------
@@ -548,6 +544,9 @@ class PbdCollider {
     this.stepTurn.copy(this.prevQ).invert().premultiply(this.curQ);
     this.curNormal.copy(this.worldNormal);
     if (shift?.active) this.curNormal.applyQuaternion(shift.rot);
+  }
+  /** edgeBox for this step (after setStep): edge mode only */
+  updateEdgeBox(): void {
     // the previous step's pose and this one's, each end grown by its radius (MagicaCloth's WorkData.aabb)
     const a = this.curA, b = this.type === "capsule" ? this.curB : this.curA;
     const pb = this.type === "capsule" ? this.prevB : this.prevA, rb = this.type === "capsule" ? this.worldRB : this.worldRA;
@@ -559,7 +558,7 @@ class PbdCollider {
     eb[4] = Math.max(this.prevA.y + ra, a.y + ra, pb.y + rb, b.y + rb);
     eb[5] = Math.max(this.prevA.z + ra, a.z + ra, pb.z + rb, b.z + rb);
   }
-  /** The sphere or capsule over the previous step and this one (setStep), for detectEdge: min x, y, z, max x, y, z */
+  /** The sphere or capsule over the previous step and this one (updateEdgeBox), for detectEdge: min x, y, z, max x, y, z */
   readonly edgeBox = new Float64Array(6);
   /** The collider's turn from the previous step to this one; the plane's normal with the cloth's inertia shift. */
   private readonly stepTurn = new THREE.Quaternion();
@@ -1174,6 +1173,9 @@ class PbdParticleSystem {
     this.hostNode.matrixWorld.decompose(this.compPos, this.compRot, _vE);
     this.centerOldFrame.copy(this.centerFrame); this.centerRotOldFrame.copy(this.centerRotFrame);
     this.centerNow.copy(this.centerFrame); this.centerRotNow.copy(this.centerRotFrame);
+    // every history now holds this frame's pose, as after a frame with steps
+    for (let k = 0; k < this.colliders.length; k++) this.colliders[k].copyWorldTo(this.colOld[k]);
+    this.frameUpdateTime = this.time;
   }
 
   /**
@@ -1232,9 +1234,10 @@ class PbdParticleSystem {
     if (this.needsReset) this.resetToAnim();
     const { cfg } = this;
     this.colliderShift.active = false;
-    this.colliders.forEach((c, k) => {
+    for (let k = 0; k < this.colliders.length; k++) {
+      const c = this.colliders[k];
       if (wasReset || c.jumped) c.copyWorldTo(this.colOld[k]);
-    });
+    }
     if (frameDt <= 0) {
       if (!wasReset) this.followRigidly();
       return;
@@ -1317,7 +1320,7 @@ class PbdParticleSystem {
       this.baseRotPrev.set(this.animRot);
       this.centerOldFrame.copy(this.centerFrame);
       this.centerRotOldFrame.copy(this.centerRotFrame);
-      this.colliders.forEach((c, k) => c.copyWorldTo(this.colOld[k]));
+      for (let k = 0; k < this.colliders.length; k++) this.colliders[k].copyWorldTo(this.colOld[k]);
     }
   }
 
@@ -1328,7 +1331,7 @@ class PbdParticleSystem {
     const span = this.time - this.frameOldTime;
     const fi = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - this.frameOldTime) / span)) : 1;
     const fiPrev = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - dt - this.frameOldTime) / span)) : 1;
-    this.colliders.forEach((c, k) => c.setStep(fiPrev, fi, this.colOld[k], this.colliderShift));
+    for (let k = 0; k < this.colliders.length; k++) this.colliders[k].setStep(fiPrev, fi, this.colOld[k], this.colliderShift);
 
     // Center this step, and its motion since the last step
     const cOld = _vC.copy(this.centerNow);
@@ -1889,6 +1892,7 @@ class PbdParticleSystem {
     const sum = this.edgeSum, cnt = this.edgeCnt, fric = this.edgeFric, nsum = this.edgeNormal;
     sum.fill(0); cnt.fill(0); fric.fill(0); nsum.fill(0);
     const E = _edgeE, box = _edgeBox, N = _vColN;
+    for (const col of this.colliders) if (col.enabled && col.type !== "plane") col.updateEdgeBox();
     for (const ed of this.edges) {
       if (ed.bend || (!ed.isParentChild && ed.stiffness < 0.4)) continue;
       const a = ed.a, b = ed.b, oa = a * 3, ob = b * 3;
@@ -1934,11 +1938,9 @@ class PbdParticleSystem {
         // it ((int)value * ToFixed): anything under 1 is 0, so only an edge touching a collider gets friction (1)
         const f = minD <= 0 ? 1 : 0;
         cnx /= cl; cny /= cl; cnz /= cl;
-        for (const [i, moves] of [[a, moveA], [b, moveB]] as const) {
-          if (!moves) continue;
-          fric[i] = Math.max(fric[i], f); // the normal counts even without friction
-          nsum[i * 3] += cnx; nsum[i * 3 + 1] += cny; nsum[i * 3 + 2] += cnz;
-        }
+        // (the normal counts even without friction)
+        if (moveA) { fric[a] = Math.max(fric[a], f); nsum[oa] += cnx; nsum[oa + 1] += cny; nsum[oa + 2] += cnz; }
+        if (moveB) { fric[b] = Math.max(fric[b], f); nsum[ob] += cnx; nsum[ob + 1] += cny; nsum[ob + 2] += cnz; }
       }
     }
     for (let i = 0; i < n; i++) {

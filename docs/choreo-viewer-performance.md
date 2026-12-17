@@ -132,7 +132,7 @@ playback. Scrubbing feels instant; what you stop on looks like the game.
 (`live_perf.mjs` `scrub`), the cheap look listed above saves nothing a frame shows: bloom off, pools off, half
 resolution, effects and crowd off together took a desktop scrub frame from 16.8 to 15.4 ms (each alone within the
 noise), and Light, what phones run, has bloom and the moving lights off already. What a drag does cost is the
-cloth: a drag seeks forward in steps under 0.25 s, and each such step runs up to three 90 Hz cloth steps (a jump
+cloth: a drag seeks forward in steps under 0.25 s, and each such step runs up to five 50 Hz cloth steps (the game's rate since #180; three at 90 Hz before) (a jump
 over 0.25 s, or back, starts the cloth over from the pose instead). So while the scrub bar is dragged
 (`LiveStage.scrubbed()`, and 200 ms after its last seek), every frame starts the cloth over from the pose, and a
 PJSK stand-in's springs aren't stepped; nothing else changes. The arrow keys seek 1 or 5 s, jumps already; the frame

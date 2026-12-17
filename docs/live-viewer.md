@@ -1722,7 +1722,8 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   Sayaka's hair is still 0.4 cm off in the action against 0.2 at 90 Hz.
 - **Cost** (#116, 2026-12-17): 105-ep5-part2 line 1 has eight costumes on stage, ~2,500 particles. A headless bench
   (`cloth.update` on those eight costumes, 240 frames) went from 14 to 8.3 ms a frame at 60 fps and from 23 to 13.6 ms at
-  30 fps, where the old 90 Hz ran 3 steps a frame and 50 Hz runs 1.67. Some of that keeps every particle bit for bit
+  30 fps, where the old 90 Hz ran 3 steps a frame and 50 Hz runs 1.67 (under 12.5 fps the game's cap of 5 runs more than
+  the old cap of 3 did). Some of that keeps every particle bit for bit
   (checked by hashing every particle and skirt vertex each frame): the skirt's skin joints and weights, the distance
   links' rest lengths and the masses are read once rather than per link. Edge collisions test only colliders whose box
   meets the edge's (MagicaCloth's own AABB test). Off-screen costumes aren't skipped, as in the game: every cloth's

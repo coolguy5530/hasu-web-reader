@@ -279,8 +279,8 @@ Other sessions have these. Check before starting something that overlaps.
   oracle captures are in `.inspect-tmp/cloth-seated/`):
   - Edge-mode collision is MagicaCloth's since #116 (2026-12-17, at the game's 50 Hz): Ceras seated 0.24 cm. Kaho
     `3027103108` seated isn't re-captured at 50 Hz yet; Sayaka `3001103209`'s hair is 0.4 cm off in the action (0.2 at
-    90 Hz). MagicaCloth never clears a particle's collision normal between steps (ours does: no measurable difference on
-    the five captures).
+    90 Hz). MagicaCloth 2.18.5 clears a particle's collision normal only on a reset (`SimulationManagerNormal`, read 2026-12-17);
+    ours clears it each step: no measurable difference on the five captures.
   - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
     captures), before it settles.
   - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.
