@@ -23,6 +23,16 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 
 - The VS Code browser is the default: it stays visible, but has no Opus decoder, so voices, SEs and
   BGM are silent there (`BGM decode failed` warnings are expected).
+- Phone layouts: check them in the VS Code browser too, not on an emulator or simulator. Open the page, then set
+  the device through CDP in `runPlaywrightCode` (2026-12-16: held at 390×844, DPR 3, coarse pointer, and the
+  portrait reader's 4:3 stage and subtitle band rendered):
+  `const s = await page.context().newCDPSession(page); await s.send("Emulation.setDeviceMetricsOverride",
+  { width: 390, height: 844, deviceScaleFactor: 3, mobile: true }); await s.send("Emulation.setTouchEmulationEnabled",
+  { enabled: true, maxTouchPoints: 5 });` (`Emulation.clearDeviceMetricsOverride` undoes it). The iPhone simulator
+  is for Safari-only behaviour (audio unlock, `dvh`, fullscreen) when the user asks; the Android emulator only for
+  Android Chrome behaviour, not speed: its software GPU ran the reader at 0.5–2.3 fps (2026-12-16), so its frame
+  times measure the emulator. For GPU cost, time the passes with WebGL timer queries in headless Chrome at phone
+  canvas sizes.
 - A visible Chrome can't be launched from Claude Code on this machine (sandbox). For one, the user starts it
   with `--remote-debugging-port`; attach with `agent-browser --cdp <port>`. Headless Chrome does run from the
   session with the sandbox off and `--no-sandbox` (Chrome's own sandbox fails inside the session's), as
