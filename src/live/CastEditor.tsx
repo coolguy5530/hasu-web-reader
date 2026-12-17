@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
-import { CostumePreview } from "./costumePreview";
-import { isTouch, type LiveStage } from "./LiveStage";
+import { CostumePreview, type PreviewSource } from "./costumePreview";
+import { isTouch } from "./touch";
 import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 
@@ -207,8 +207,8 @@ interface PickerProps {
   recorded: string[];
   liveId: string;
   catalog: CostumeCatalog | null;
-  /** Builds the preview's models (LiveStage.previewModel); without it the preview is the costume's picture. */
-  stage: LiveStage | null;
+  /** Builds the preview's models (LiveStage, the story's stage); without it the preview is the costume's picture. */
+  stage: PreviewSource | null;
   onChange: (o: CastOverride) => void;
   /** The story reader: its words ("in this story"), no motion choice. */
   story?: boolean;
@@ -235,7 +235,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
         ref={triggerRef}
         onClick={() => {
           onOpen();
-          setOpen({ recordedNow: props.stage?.recordedCostume(props.slot) ?? null });
+          setOpen({ recordedNow: props.stage?.recordedCostume?.(props.slot) ?? null });
         }}
         className={`touch:p-2.5 ${costume || head ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
         title="Costume, head & hair, and whose motion she dances"
@@ -378,7 +378,7 @@ export function CostumePickerDialog({
           {stage && previewKey && !draft.pjsk ? (
             <CostumePreviewPane stage={stage} worn={previewKey} tint={MEMBER_COLORS[characterOf(draft.head ?? outfit!)]} />
           ) : (
-            !stage && <StillPreview catalog={catalog} outfit={outfit} head={draft.head} pjsk={draft.pjsk ? pjsk?.models.find((m) => m.id === draft.pjsk) ?? null : null} />
+            (!stage || draft.pjsk) && <StillPreview catalog={catalog} outfit={outfit} head={draft.head} pjsk={draft.pjsk ? pjsk?.models.find((m) => m.id === draft.pjsk) ?? null : null} />
           )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex gap-1.5 overflow-x-auto border-b border-white/10 px-3 py-2 text-xs sm:flex-wrap sm:px-4">
@@ -492,14 +492,14 @@ export function CostumePickerDialog({
                           <div className={`truncate text-xs font-medium ${c.exported ? "text-white" : "text-slate-500"}`}>{label}</div>
                           {ja && <div className="hidden truncate text-[10px] text-slate-400 sm:block" title={ja}>{ja}</div>}
                           {(c.hair !== usualHair || wearable.length > 1) && (
-                            <div className="mt-0.5 flex gap-1">
+                            <div className="mt-0.5 flex flex-wrap gap-1">
                               {c.hair !== usualHair && (
-                                <span className="rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
+                                <span className="whitespace-nowrap rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
                                   <span className="hidden sm:inline">Hairstyle</span><span className="sm:hidden">Hair</span> {c.hair}
                                 </span>
                               )}
                               {wearable.length > 1 && (
-                                <span className="rounded bg-white/15 px-1 text-[10px] text-slate-100">{wearable.length}<span className="hidden sm:inline"> hairstyles</span> ▾</span>
+                                <span className="whitespace-nowrap rounded bg-white/15 px-1 text-[10px] text-slate-100">{wearable.length}<span className="hidden sm:inline"> hairstyles</span> ▾</span>
                               )}
                             </div>
                           )}
@@ -639,7 +639,7 @@ function StillPreview({ catalog, outfit, head, pjsk }: {
  * The picker's preview (costumePreview.ts): the picked costume standing in her character's poses, on a soft
  * glow of the shown character's colour. Drag to turn her.
  */
-function CostumePreviewPane({ stage, worn, tint }: { stage: LiveStage; worn: string; tint: string | undefined }) {
+function CostumePreviewPane({ stage, worn, tint }: { stage: PreviewSource; worn: string; tint: string | undefined }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<CostumePreview | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");

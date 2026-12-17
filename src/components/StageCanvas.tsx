@@ -34,8 +34,12 @@ import { solveContactIk } from "../engine/castSwap/contactIk";
 import { StoryStill, storyEase } from "../engine/storyStill";
 import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
-import { outfitOf } from "../live/wardrobe";
-import { costumeInstance, dressed, wornAsset } from "../storyWardrobe";
+import { characterOf, outfitOf } from "../live/wardrobe";
+import type { PreviewSource } from "../live/costumePreview";
+import type { PreviewModel } from "../live/LiveStage";
+import { isTouch } from "../live/touch";
+import { setStoryPreviewSource } from "../storyPreview";
+import { costumeGlb, costumeInstance, dressed, emotionDataUrl, wornAsset } from "../storyWardrobe";
 import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
@@ -364,10 +368,6 @@ const VOICE_AUDIBLE_LEVEL = 0.08;
 
 const sharedGltfLoader = new GLTFLoader();
 
-/**
- * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
- * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
- */
 /** A timeline's events grouped by the moment they run at (the sum of the waits before them, seconds). */
 function groupMoments(events: IntraEvent[]): { atSec: number; events: IntraEvent[] }[] {
   const moments: { atSec: number; events: IntraEvent[] }[] = [];
@@ -392,7 +392,11 @@ export function openingSeconds(turn: DialogueTurn): number {
   return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
 }
 
-/** `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing. */
+/**
+ * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
+ * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
+ * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
+ */
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
   loader.setKTX2Loader(costumeKtx2Loader());
@@ -405,7 +409,151 @@ function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
 const noAstcVersion = new Set<string>();
+
+let previewSeq = 0;
+/** A costume GLB loaded as a copy of its own and not kept: the costume picker's preview frees it when it's done. */
+async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
+  const instance = `preview-${++previewSeq}`;
+  try {
+    return await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
+  } finally {
+    for (const key of [...gltfCache.keys()]) if (key.endsWith(`#${instance}`)) gltfCache.delete(key);
+  }
+}
+
+/** Free a loaded glTF's GPU resources (a copy no one else draws): its meshes' geometry and materials, its textures. */
+async function disposeGltf(gltf: any) {
+  gltf.scene.traverse((o: THREE.Object3D) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry.dispose();
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m?.dispose();
+  });
+  const count = gltf.parser.json.textures?.length ?? 0;
+  const textures = await Promise.all(
+    Array.from({ length: count }, (_, i) => gltf.parser.getDependency("texture", i).catch(() => null))
+  );
+  for (const t of textures) (t as THREE.Texture | null)?.dispose();
+}
+
+/** The toon light globals the story's lighting sets (the preview borrows the renderer under the default light). */
+const LIGHT_GLOBALS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"] as const;
+/** The preview's face: a smile (微笑み, which every member's EmotionData has), blinking as the game's EmotionHandler does. */
+const PREVIEW_EMOTION = "NORMAL_HOHOEMI";
 const sharedTexLoader = new THREE.TextureLoader();
+
+/**
+ * A costume's loaded glTF scene made ready to draw, once per scene (a second call waits for the first): the game's
+ * materials (prepareGameCostume) on a costume from export_costume.py, else the older GLBs' toon look; the hips' rest
+ * height, helper bones and rest pose recorded before any motion. The stage's characters and the costume picker's
+ * preview (storyPreview.ts) both use it.
+ */
+async function prepareCostumeScene(
+  gltf: any,
+  eyeHighlightUrl: string | null,
+  toonParams: Record<string, ToonMaterialParams>,
+  texLoader: THREE.TextureLoader
+): Promise<THREE.Object3D> {
+  // Process materials on the GLTF scene once
+  const modelScene = gltf.scene as THREE.Object3D;
+  if (!modelScene.userData.__toonProcessed && isGameCostume(modelScene)) {
+    modelScene.userData.__toonProcessed = true;
+    restHipsHeight(modelScene);
+    createSubBoneController(modelScene); // records the helper bones' rest pose, before any motion
+    modelScene.userData.__restPose = snapshotPose(modelScene); // for a cloth built after motion started
+    // Shared, so a second sync of the same costume (React StrictMode mounts twice) waits
+    // for the textures too instead of using a half-prepared model.
+    modelScene.userData.__toonReady = prepareGameCostume(modelScene, (index) =>
+      gltf.parser.getDependency("texture", index)
+    );
+  }
+  await modelScene.userData.__toonReady;
+  if (!modelScene.userData.__toonProcessed) {
+    modelScene.userData.__toonProcessed = true;
+    // Record the hips' rest height before any motion moves them (retargeting scales by it).
+    restHipsHeight(modelScene);
+    createSubBoneController(modelScene);
+    const eyeHiTex = eyeHighlightUrl
+      ? loadTextureCached(texLoader, eyeHighlightUrl, false)
+      : null;
+
+    // Every texture embedded in the GLB, by image name. A game material can reference a
+    // texture that its own GLB material doesn't carry (e.g. Brow's 2nd shadow is Face_col1).
+    const texByName = new Map<string, THREE.Texture>();
+    modelScene.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
+        for (const t of [m?.map, m?.aoMap] as Array<THREE.Texture | null | undefined>) {
+          if (t?.name && !texByName.has(t.name)) texByName.set(t.name, t);
+        }
+      }
+    });
+    // Shadow-colour textures ride in the glTF occlusion slot, which GLTFLoader marks as
+    // non-colour data. They are colour textures like the main map, so decode them as sRGB.
+    const asColorTex = (t: THREE.Texture | null | undefined) => {
+      if (t && t.colorSpace !== THREE.SRGBColorSpace) {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.needsUpdate = true;
+      }
+      return t ?? null;
+    };
+
+    modelScene.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      if (node.name.includes("_outline")) {
+        node.visible = false;
+        return;
+      }
+      if (node.name === "IndoorShoes") {
+        node.visible = false;
+        return;
+      }
+      const mat = Array.isArray(node.material) ? node.material[0] : node.material;
+      const matName = mat?.name || "";
+      const mainTex = mat?.map as THREE.Texture | null;
+      const shadowTex = mat?.aoMap as THREE.Texture | null;
+
+      if (matName.includes("EyeHi") || matName.includes("Highlight")) {
+        const hiTex = mainTex || eyeHiTex;
+        if (hiTex) {
+          node.material = createEyeHighlightMaterial(hiTex);
+          node.renderOrder = 2;
+        }
+        return;
+      }
+      if (node.name === "Eye" || node.name.startsWith("Eye_")) {
+        if (mainTex) {
+          node.material = new THREE.MeshBasicMaterial({ map: mainTex });
+          node.renderOrder = 1;
+        }
+        return;
+      }
+      if (node.name.includes("EyeShadow")) {
+        node.material = new THREE.MeshBasicMaterial({
+          color: 0x000000,
+          transparent: true,
+          opacity: 0.15,
+          depthWrite: false,
+        });
+        node.renderOrder = 5;
+        return;
+      }
+      if (mainTex && shadowTex) {
+        const params = toonParams[matName] ?? null;
+        const byName = (n?: string | null) => (n ? texByName.get(n) : undefined);
+        node.material = createUberToonMaterial({
+          mainTex,
+          shadowTex: asColorTex(byName(params?.shadow1Tex) ?? shadowTex),
+          shadow2ndTex: asColorTex(byName(params?.shadow2Tex) ?? shadowTex),
+          params,
+        });
+      } else if (mainTex) {
+        node.material = new THREE.MeshBasicMaterial({ map: mainTex });
+      }
+    });
+  }
+  return modelScene;
+}
 
 /** Game material values for a costume GLB (`<name>_materials.json` beside it); empty if absent. */
 function loadToonParamsCached(glbUrl: string): Promise<Record<string, ToonMaterialParams>> {
@@ -999,6 +1147,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   stagePausedRef.current = stagePaused;
   // Scrolled out of view or covered: nothing to draw, but the timeline keeps pace with the voice.
   const skipRenderRef = useRef(false);
+  // The renderer is lent to the costume picker's preview (storyPreview.ts): the stage doesn't draw meanwhile
+  const lentRef = useRef(false);
+  // The line's toon light (applyLighting), put back when the preview gives the renderer back
+  const storyLightRef = useRef<Parameters<typeof setToonLighting>[0]>(STORY_LIGHTING);
   skipRenderRef.current = obscured || !inView;
   // Virtual stage clock (seconds): advances only while the stage is unpaused, so camera pans,
   // character walks, blink/lip timers, and skeletal animations freeze cleanly when the tab is
@@ -1284,7 +1436,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
 
       if (force && skipRenderRef.current) novelCapturePendingRef.current = true;
-      const draw = !skipRenderRef.current && (force || !frozen || novelCapturePendingRef.current);
+      const draw = !lentRef.current && !skipRenderRef.current && (force || !frozen || novelCapturePendingRef.current);
       if (draw) {
         novelCapturePendingRef.current = false;
         novelStaleRef.current = false;
@@ -1400,6 +1552,45 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const resizeObs = new ResizeObserver(handleResize);
     resizeObs.observe(container);
 
+    // the costume picker's 3D preview (costumePreview.ts) on this renderer, with costumes built as the stage builds them
+    const previewSource: PreviewSource = {
+      lowMemory: isTouch(),
+      lendRenderer: (target) => {
+        lentRef.current = true;
+        controls.enabled = false;
+        const ratio = renderer.getPixelRatio();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // full resolution for one small figure
+        setToonLighting(STORY_LIGHTING);
+        const canvas = renderer.domElement;
+        const home = { parent: canvas.parentElement ?? container, next: canvas.nextSibling };
+        // the preview sizes its drawing to the canvas's box (setSize without the style): the box fills its pane
+        const style = { width: canvas.style.width, height: canvas.style.height };
+        canvas.style.width = canvas.style.height = "100%";
+        target.appendChild(canvas);
+        let lent = true;
+        return {
+          renderer,
+          release: () => {
+            if (!lent) return;
+            lent = false;
+            lentRef.current = false;
+            if (rendererRef.current !== renderer) return; // unmounted meanwhile
+            controls.enabled = cameraModeRef.current === "orbit";
+            setToonLighting(storyLightRef.current);
+            renderer.setPixelRatio(ratio);
+            Object.assign(canvas.style, style);
+            home.parent.insertBefore(canvas, home.next);
+            renderer.setScissorTest(false);
+            renderer.autoClear = true;
+            handleResize();
+            redrawRef.current?.();
+          },
+        };
+      },
+      previewModel: buildPreviewModel,
+    };
+    setStoryPreviewSource(previewSource);
+
     const io = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
@@ -1412,6 +1603,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     io.observe(container);
 
     return () => {
+      setStoryPreviewSource(null);
       if (frameId !== 0) cancelAnimationFrame(frameId);
       wakeLoopRef.current = null;
       renderOnceRef.current = null;
@@ -1692,11 +1884,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const applyLighting = (lighting: StageSnapshot["lighting"] | undefined) => {
     const rot = lighting?.rotation ?? STORY_LIGHTING.lightEulerUnity;
     const col = lighting?.color ?? STORY_LIGHTING.color;
-    setToonLighting({
-      lightEulerUnity: rot,
-      color: col,
-      ambientSH: STORY_LIGHTING.ambientSH,
-    });
+    storyLightRef.current = { lightEulerUnity: rot, color: col, ambientSH: STORY_LIGHTING.ambientSH };
+    if (!lentRef.current) setToonLighting(storyLightRef.current); // (the preview's, while it has the renderer)
     if (dirLightRef.current) {
       dirLightRef.current.color.setRGB(col[0], col[1], col[2]);
     }
@@ -1748,6 +1937,46 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       THREE.MathUtils.degToRad(-rot[1]),
       THREE.MathUtils.degToRad(rot[2])
     );
+  };
+
+  /**
+   * A costume for the picker's preview: its own copy, prepared as the stage prepares a character's (prepareCostumeScene),
+   * smiling and blinking with her character's EmotionData. `free` disposes the copy.
+   */
+  const buildPreviewModel = async (key: string): Promise<PreviewModel | null> => {
+    const id = outfitOf(key); // (the story has no grafted heads)
+    const glbUrl = costumeGlb(id);
+    const emotionUrl = emotionDataUrl(characterOf(id));
+    const [gltf, emotionData, toonParams] = await Promise.all([
+      loadCostumeGltfOnce(glbUrl),
+      emotionUrl ? loadEmotionDataCached(emotionUrl) : null,
+      loadToonParamsCached(glbUrl),
+    ]);
+    // the exported materials, for the silhouette's cut-outs (texture alpha), before the game's replace them
+    const exported = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+    gltf.scene.traverse((o: THREE.Object3D) => {
+      if ((o as THREE.Mesh).isMesh) exported.set(o as THREE.Mesh, (o as THREE.Mesh).material);
+    });
+    const model = await prepareCostumeScene(gltf, null, toonParams, texLoaderRef.current);
+    const cutouts: PreviewModel["cutouts"] = [];
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.visible) return;
+      const src = exported.get(mesh); // none for the outline twins: drawn solid
+      cutouts.push({ mesh, src: src ? (Array.isArray(src) ? src : [src]) : [], array: Array.isArray(src) });
+    });
+    const emotion = new StoryEmotion(model, emotionData ?? NO_EMOTION_DATA);
+    emotion.play(PREVIEW_EMOTION, false);
+    return {
+      model,
+      face: null,
+      faceCostume: id,
+      copyFaceBones: createFaceBonesCopier(model),
+      subBones: createSubBoneController(model),
+      cutouts,
+      animateFace: (dt) => emotion.update(dt),
+      free: () => void disposeGltf(gltf),
+    };
   };
 
   // PJSK cast swap: attach, swap or remove the stand-in model the user cast for this character
@@ -1845,104 +2074,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           loadToonParamsCached(cState.glbUrl),
         ]);
 
-        // Process materials on the GLTF scene once
-        const modelScene = gltf.scene as THREE.Object3D;
-        if (!modelScene.userData.__toonProcessed && isGameCostume(modelScene)) {
-          modelScene.userData.__toonProcessed = true;
-          restHipsHeight(modelScene);
-          createSubBoneController(modelScene); // records the helper bones' rest pose, before any motion
-          modelScene.userData.__restPose = snapshotPose(modelScene); // for a cloth built after motion started
-          // Shared, so a second sync of the same costume (React StrictMode mounts twice) waits
-          // for the textures too instead of using a half-prepared model.
-          modelScene.userData.__toonReady = prepareGameCostume(modelScene, (index) =>
-            gltf.parser.getDependency("texture", index)
-          );
-        }
-        await modelScene.userData.__toonReady;
-        if (!modelScene.userData.__toonProcessed) {
-          modelScene.userData.__toonProcessed = true;
-          // Record the hips' rest height before any motion moves them (retargeting scales by it).
-          restHipsHeight(modelScene);
-          createSubBoneController(modelScene);
-          const eyeHiTex = cState.eyeHighlightUrl
-            ? loadTextureCached(texLoaderRef.current, cState.eyeHighlightUrl, false)
-            : null;
-
-          // Every texture embedded in the GLB, by image name. A game material can reference a
-          // texture that its own GLB material doesn't carry (e.g. Brow's 2nd shadow is Face_col1).
-          const texByName = new Map<string, THREE.Texture>();
-          modelScene.traverse((node) => {
-            if (!(node instanceof THREE.Mesh)) return;
-            for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
-              for (const t of [m?.map, m?.aoMap] as Array<THREE.Texture | null | undefined>) {
-                if (t?.name && !texByName.has(t.name)) texByName.set(t.name, t);
-              }
-            }
-          });
-          // Shadow-colour textures ride in the glTF occlusion slot, which GLTFLoader marks as
-          // non-colour data. They are colour textures like the main map, so decode them as sRGB.
-          const asColorTex = (t: THREE.Texture | null | undefined) => {
-            if (t && t.colorSpace !== THREE.SRGBColorSpace) {
-              t.colorSpace = THREE.SRGBColorSpace;
-              t.needsUpdate = true;
-            }
-            return t ?? null;
-          };
-
-          modelScene.traverse((node) => {
-            if (!(node instanceof THREE.Mesh)) return;
-            if (node.name.includes("_outline")) {
-              node.visible = false;
-              return;
-            }
-            if (node.name === "IndoorShoes") {
-              node.visible = false;
-              return;
-            }
-            const mat = Array.isArray(node.material) ? node.material[0] : node.material;
-            const matName = mat?.name || "";
-            const mainTex = mat?.map as THREE.Texture | null;
-            const shadowTex = mat?.aoMap as THREE.Texture | null;
-
-            if (matName.includes("EyeHi") || matName.includes("Highlight")) {
-              const hiTex = mainTex || eyeHiTex;
-              if (hiTex) {
-                node.material = createEyeHighlightMaterial(hiTex);
-                node.renderOrder = 2;
-              }
-              return;
-            }
-            if (node.name === "Eye" || node.name.startsWith("Eye_")) {
-              if (mainTex) {
-                node.material = new THREE.MeshBasicMaterial({ map: mainTex });
-                node.renderOrder = 1;
-              }
-              return;
-            }
-            if (node.name.includes("EyeShadow")) {
-              node.material = new THREE.MeshBasicMaterial({
-                color: 0x000000,
-                transparent: true,
-                opacity: 0.15,
-                depthWrite: false,
-              });
-              node.renderOrder = 5;
-              return;
-            }
-            if (mainTex && shadowTex) {
-              const params = toonParams[matName] ?? null;
-              const byName = (n?: string | null) => (n ? texByName.get(n) : undefined);
-              node.material = createUberToonMaterial({
-                mainTex,
-                shadowTex: asColorTex(byName(params?.shadow1Tex) ?? shadowTex),
-                shadow2ndTex: asColorTex(byName(params?.shadow2Tex) ?? shadowTex),
-                params,
-              });
-            } else if (mainTex) {
-              node.material = new THREE.MeshBasicMaterial({ map: mainTex });
-            }
-          });
-        }
+        const modelScene = await prepareCostumeScene(gltf, cState.eyeHighlightUrl, toonParams, texLoaderRef.current);
 
         // The cloth, built once on the shared scene (after prepareGameCostume's outline twins, which then share
         // the skirt's deformed geometry) and always from the rest pose. The frame loop reads it from the scene,

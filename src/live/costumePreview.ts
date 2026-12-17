@@ -5,7 +5,7 @@ import { setToonTime } from "../engine/gameToonMaterial";
 import { retargetMotionClips } from "../engine/UberToonMaterial";
 import { assetUrl } from "../remoteAssets";
 import { FaceRig, blinkAt, type Mouth } from "./face";
-import type { LiveStage, PreviewModel } from "./LiveStage";
+import type { PreviewModel } from "./LiveStage";
 import { characterOf, faceOf } from "./wardrobe";
 
 /**
@@ -17,8 +17,9 @@ import { characterOf, faceOf } from "./wardrobe";
  *    stays up until the new one is ready.
  *  - A flat silhouette of her is drawn behind her, offset (the viewer's shadowTexture / shadowColor).
  *  - Drag to turn her, wheel or pinch to zoom in towards her face, between limits (CameraSettingData).
- *  - It draws with the stage's own renderer (LiveStage.lendRenderer), as the game's render studio shares the
- *    GPU, so a costume already on stage is a clone sharing its textures (LiveStage.previewModel).
+ *  - It draws with the stage's own renderer (PreviewSource.lendRenderer), as the game's render studio shares the
+ *    GPU, so a costume already on stage is a clone sharing its textures (LiveStage.previewModel). The choreo viewer's
+ *    LiveStage is one source; the story reader's StageCanvas is the other (storyPreview.ts).
  *
  * The poses are the members' signature standing poses from the story motions: the ones a story scene lines all
  * nine 102nd-104th term members up in (mot_00_90170-90178, one `<name>汎用N` each), taken from the standalone
@@ -53,6 +54,18 @@ const CLOSED_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
 /** The picker's background (Tailwind slate-950). */
 const BACKGROUND = "#020617";
 
+/** Where the preview's renderer and models come from: the choreo viewer's LiveStage, or the story reader's stage. */
+export interface PreviewSource {
+  /** Its renderer, drawing into `container` until release() (the stage doesn't draw meanwhile). */
+  lendRenderer(container: HTMLElement): { renderer: THREE.WebGLRenderer; release: () => void };
+  /** A worn key's model, posed by the preview. */
+  previewModel(key: string): Promise<PreviewModel | null>;
+  /** Keep just the shown model (phones). */
+  readonly lowMemory: boolean;
+  /** The costume a performer slot wears at the moment (the choreo viewer's recording). */
+  recordedCostume?(cid: number): string | null;
+}
+
 const motionLoader = new GLTFLoader();
 const motions = new Map<number, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
 function loadMotion(id: number) {
@@ -79,6 +92,8 @@ interface Shown {
   pivot: THREE.Group;
   model: THREE.Object3D;
   face: FaceRig | null;
+  /** The source's own face animation, where it has no face JSON (PreviewModel.animateFace). */
+  animateFace: ((dt: number) => void) | null;
   copyFaceBones: (() => void) | null;
   /** The game's SubBoneController (the story motion's arms and legs -> the costume's helper bones). */
   subBones: (() => void) | null;
@@ -129,7 +144,7 @@ export class CostumePreview {
   onStatus: ((status: "loading" | "ready" | "failed") => void) | null = null;
 
   /** Draws in `container` with the stage's renderer, lent until dispose(). */
-  constructor(container: HTMLElement, private stage: LiveStage) {
+  constructor(container: HTMLElement, private stage: PreviewSource) {
     const lent = stage.lendRenderer(container);
     this.renderer = lent.renderer;
     this.release = lent.release;
@@ -258,6 +273,7 @@ export class CostumePreview {
           }));
           return {
             key, cid: characterOf(m.faceCostume), pivot, model: m.model, face: m.face ? new FaceRig(m.face, m.model) : null,
+            animateFace: m.animateFace ?? null,
             copyFaceBones: m.copyFaceBones, subBones: m.subBones, smile, host: { mixer: new THREE.AnimationMixer(m.model) }, clips: undefined,
             retryAt: 0, silhouette, height: 1.55, free: m.free,
           };
@@ -369,6 +385,7 @@ export class CostumePreview {
       s.subBones?.();
       s.copyFaceBones?.();
       s.face?.apply({ next: s.smile, last: s.smile, w: 1 }, CLOSED_MOUTH, blinkAt(7, this.time));
+      s.animateFace?.(dt);
     }
     this.draw(s);
   };
