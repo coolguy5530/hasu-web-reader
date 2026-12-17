@@ -175,7 +175,7 @@ function drawSubtitles(
   t: number,
 ): number | null {
   if (mode === "off") return null;
-  const cues = activeCues(subs.cues, t, 2, subs.maxDur);
+  const cues = activeCues(subs.cues, t, undefined, subs.maxDur);
   if (cues.length === 0) return null;
 
   const baseSize = Math.round(Math.min(width, height) * 0.038);

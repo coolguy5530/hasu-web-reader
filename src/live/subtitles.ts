@@ -80,8 +80,10 @@ export async function loadSubtitles(url: string): Promise<Subtitles> {
 /**
  * The cues on screen at time t, oldest first, at most `max` (the latest when several overlap). A
  * backchannel under another member's line is left out: it would stack an "Uh-huh." under the sentence.
+ * Three, not two: three members greeting at once (Bloom Garden Party at 1996 s and 2005 s) lost one line.
+ * Over all 85 streams three or more cues are up for 37 s of 44 h, at most 2.6 s at a time (2026-12-16).
  */
-export function activeCues(cues: SubCue[], t: number, max = 2, maxDur = 30): SubCue[] {
+export function activeCues(cues: SubCue[], t: number, max = 3, maxDur = 30): SubCue[] {
   // last cue starting at or before t
   let lo = 0;
   let hi = cues.length - 1;

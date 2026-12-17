@@ -35,12 +35,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Subtitle cues with no Japanese** (#138) (checked 2026-12-15): when autosub splits a long line, the Japanese
-  can stay whole in the first, short cue and the next cues get `ja: ""` (388 of 43,939 With×MEETS cues,
-  5 of 476 in Bloom Garden Party; e.g. fes-20260330 at 1915.7 s: a 35-character line on screen for 0.8 s,
-  then nothing in 日本語 mode for 4.3 s). Fix in `write_subs` (e.g. carry the Japanese across the
-  same-speaker split), then `--redo subs` and re-upload the changed `subs.json` **(ask)**. Also: three
-  members talking at once (BGP at about 1996 s and 2005 s) lose one line, as `activeCues` shows two.
+- **Subtitle cues with no Japanese: re-upload** (#170) (2026-12-16): `write_subs` now carries the Japanese across
+  a split line (#138; 393 empty `ja` → 0); the 76 regenerated `subs.json` that differ from the bucket's
+  (`.inspect-tmp/p2-138/out/new/` in the #138 worktree) go up once the user says so **(ask)**.
 - **Cache API layer for live chunks and costumes** (#165) (left over from #137's plan, 2026-12-16): the data saver itself is
   built (Practice on mobile data, `docs/choreo-viewer-performance.md` section 3); still open is caching motion,
   sub-bones, lip-sync and GLBs by path, since signed URLs change on every request and loops re-download them.

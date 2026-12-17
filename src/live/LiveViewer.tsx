@@ -1768,7 +1768,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
     return name;
   }, [index, time, audioOnly]);
-  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, 2, subs.maxDur) : []), [subs, subMode, time]);
+  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, undefined, subs.maxDur) : []), [subs, subMode, time]);
 
   if (error) {
     return (
