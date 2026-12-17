@@ -309,6 +309,8 @@ const MEMBER_MARGIN = 0.4;
 const OUTLINE_MIN_PX = 60;
 /** The top of the head above the head joint (m), for a member's height on screen. */
 const HEAD_TOP = 0.15;
+/** Scrub LOD (LiveStage.scrubbed): how long after a drag's last seek the cloth stays unsimulated. */
+const SCRUB_HOLD_MS = 200;
 /** frameMembers: room round the joints (m) for hair, a skirt and fingertips, and the share of the frame they fill. */
 const FRAME_MARGIN = 0.12;
 const FRAME_FILL = 0.9;
@@ -556,6 +558,8 @@ export class LiveStage {
    */
   private dirty = true;
   private drawnT = NaN;
+  /** performance.now() until which the timeline counts as being dragged (scrubbed()). */
+  private scrubUntil = 0;
   private drawnKey = "";
   /**
    * Draws the mirrored main view: the main camera's world matrix conjugated by the x mirror, looking
@@ -3181,6 +3185,17 @@ export class LiveStage {
     return big(this.camera);
   }
 
+  /**
+   * Scrub LOD: the timeline is being dragged (call on each of the drag's seeks). For SCRUB_HOLD_MS after, the cloth
+   * isn't simulated: each frame starts it over from the pose, as a jump does, instead of stepping it through the small
+   * seeks a drag makes (up to three 90 Hz steps a frame, the costliest frames on a phone's CPU); a PJSK stand-in's
+   * springs aren't stepped either. Where the drag stops the cloth is as a click there leaves it. (The hold, not the
+   * pointer's release, ends it: the drag's last seek may be drawn after the release.)
+   */
+  scrubbed() {
+    this.scrubUntil = performance.now() + SCRUB_HOLD_MS;
+  }
+
   /** Something changed that update(t) would draw differently: a load finished, a setting moved. */
   invalidate() {
     this.dirty = true;
@@ -3226,6 +3241,7 @@ export class LiveStage {
     this.store.prefetch(t);
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
+    const scrubbing = performance.now() < this.scrubUntil;
     for (const m of this.members.values()) {
       m.drawn = false;
       const entry = this.costumeEntryAt(m, t);
@@ -3302,7 +3318,7 @@ export class LiveStage {
             // (not while a stand-in is drawn: her hidden skirt and hair aren't copied; it resets when she's back)
             if (this.cloth) {
               const dt = Number.isFinite(rig.lastClothT) ? t - rig.lastClothT : 0;
-              if (dt < -0.05 || dt > 0.25) {
+              if (scrubbing || dt < -0.05 || dt > 0.25) {
                 rig.cloth.reset();
                 rig.cloth.update(0);
                 rig.lastClothT = t;
@@ -3347,7 +3363,8 @@ export class LiveStage {
               f.performer = performer;
             }
             const last = rig.pjskT ?? NaN;
-            const dt = Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
+            // (not stepped through a drag's seeks either: as for a jump, dt 0)
+            const dt = !scrubbing && Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
             rig.pjsk.update(dt);
             rig.pjskT = t;
           }

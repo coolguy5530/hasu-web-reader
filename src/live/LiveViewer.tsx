@@ -2426,7 +2426,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               scrubTo(e.clientX);
             }}
             onPointerMove={(e) => {
-              if (e.buttons & 1) scrubTo(e.clientX);
+              if (!(e.buttons & 1)) return;
+              stageRef.current?.scrubbed(); // a drag: the stage skips the cloth's steps meanwhile
+              scrubTo(e.clientX);
             }}
           >
             <div className={`absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded ${phone ? "bg-white/30" : "bg-slate-800"}`} />
