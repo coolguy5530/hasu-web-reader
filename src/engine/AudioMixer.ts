@@ -13,6 +13,8 @@ export interface VoicePlayOptions {
   onEnded?: () => void;
   /** Playback could not start (missing file, autoplay policy). */
   onError?: () => void;
+  /** The voice is playing (or already was: the next sub-clip of the recording playing on). */
+  onStarted?: () => void;
 }
 
 export interface LipSyncFrame {
@@ -306,6 +308,7 @@ export class AudioMixer {
       Math.abs(this.voiceAudio.currentTime - startSec) < 0.45
     ) {
       this.startSegmentMonitor(token);
+      opts.onStarted?.();
       return;
     }
 
@@ -328,7 +331,9 @@ export class AudioMixer {
       this.voiceAudio
         .play()
         .then(() => {
-          if (token === this.voiceToken) this.startSegmentMonitor(token);
+          if (token !== this.voiceToken) return;
+          this.startSegmentMonitor(token);
+          opts.onStarted?.();
         })
         .catch((err: unknown) => {
           // AbortError = superseded by a newer play/pause (user moved on); not a failure

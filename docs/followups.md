@@ -250,12 +250,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (#133) (2026-12-15, before #83 and #104): line 35
   shows a dark area where the game has the club room's grey wall, and line 71's character state lacks Kaho. Re-capture
   them on `main` before digging in.
-- **Motions and pans start before the line's gate opens** (#117) (2026-12-16): `StageCanvas` applies a line's snapshot (its
-  motions, camera pan, other tweens on the stage clock) first and starts the line's voice when its loads have settled
-  (`onGateReady` → `startLine`). Reading in order that's about 150 ms (103-ep15-part3 line 28); on a cold load or a slow
-  phone the pan or motion can be well along, or over, when the voice starts. The game starts them with the message.
-  Holding the stage clock (and motion time) until the gate opens would match it; touches the line timing other work
-  shares, so not done with the post-processing (#105).
 - **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
 - **Motion sound effects and `SE環境設定`** (#122) (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`

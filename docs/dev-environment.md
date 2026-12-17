@@ -117,9 +117,12 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   agreed and most lines matched at 0.5–0.87.
 - `scripts/story_capture.mjs` takes the reader's frames: headless Chrome opens the line before, waits for its stage
   (the Next button's `aria-busy`), clicks Next (line 1: "Click to start with sound" when the browser blocks autoplay, as headless Chrome did
-  on 2026-12-15: the stage stays paused behind it until a click), waits for the new line's stage (where the reader starts the line's voice and motions; opened at line 1, a part
+  on 2026-12-15: the stage stays paused behind it until a click), waits for the new line's stage (opened at line 1, a part
   first plays its opening, which line 1 captures wait out and later lines skip with Next, the Next button carrying
-  `data-opening` while it plays) plus `--delay`, hides the HTML over
+  `data-opening` while it plays), then for the line's voice to play (the scenario's `voiceUrl`; the reader starts the
+  line's motions, pans and timed events with it, story-reader.md; a line without one starts with its stage). `--delay`
+  after that on the page's clock it freezes the stage with the reader's hidden-tab pause (a screenshot takes 0.25–0.45 s
+  in headless Chrome, during which the canvas used to keep moving), hides the HTML over
   the canvas (controls, subtitles; not the fade layer) and captures the canvas. A frame that fails or comes out
   nearly empty (under 0.025 bytes per pixel: the stage still loading on a cold load, 2026-12-16) is captured once
   more; one still nearly empty is a warning (a black fade, or a stage that never loaded). The video frame is the line's video
@@ -128,9 +131,12 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
 - `--scale` is the reader's device pixel ratio (default 1: a 982×552 canvas). The depth of field's blur is at most 14
   drawing-buffer pixels, so at 1 it covers twice the share of the frame a 1080p recording's does; compare blur at
   `--scale 2` (story-reader.md, "Depth of field").
-- The reader's line starts its motions and camera pans when it applies the line's state, a little before its gate opens
-  and the capture's delay starts (about 150 ms reading in order, 2026-12-16), and the capture adds its own latency: a
-  fast motion can look 0.3–0.5 s ahead of the game (103-ep15-part3 line 28: the reader at +1.0 s is the game at +1.4 s).
+- Before 2026-12-16 the reader started a line's motions and pans ahead of its voice and the capture's screenshot ran on
+  0.25–0.45 s past its delay, so a fast motion looked 0.3–0.5 s ahead of the game (103-ep15-part3 line 28: the reader
+  at +1.0 s was the game at +1.4 s) and repeated captures differed. Since #117 the frame is at the delay ±0.02 s of
+  stage time after the voice, line 28 at +1.0 s matches the recording's pose, and four captures of it differ by a mean
+  absolute 5.0 per pixel (the reader before #117, captured the same way: 9.7; line 12's 9.2 is a blink and a smile,
+  which are random).
 
 ## Phones
 

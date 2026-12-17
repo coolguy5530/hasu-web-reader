@@ -90,6 +90,15 @@ export interface StageLoadProgress {
   assetName: string;
 }
 
+/** The line App has started (`turn`) and the stage's callback for it (StageCanvasProps.lineStartRef) */
+export interface LineStart {
+  turn: DialogueTurn | null;
+  onStart: (() => void) | null;
+}
+
+// a voice that doesn't start (a stalled download) holds the line's stage this long at most
+const LINE_START_TIMEOUT_MS = 2000;
+
 interface StageCanvasProps {
   turn: DialogueTurn;
   cameraMode: "adv" | "orbit";
@@ -104,6 +113,11 @@ interface StageCanvasProps {
   /** Called with the turn once that line's stage assets (background, cast, their motions,
    * props) have loaded or failed: the reader holds the line until then. */
   onStageReady?: (turn: DialogueTurn) => void;
+  /**
+   * App's start of a line (its voice playing, or the reading timer without one), after onStageReady: App sets `turn`
+   * and calls `onStart`. Until then the stage stands still and the line's timed events wait, so they start with it.
+   */
+  lineStartRef?: React.MutableRefObject<LineStart>;
   /** Reports per-line asset loading progress for Cleista's top-center loading status pill. */
   onLoadProgress?: (progress: StageLoadProgress | null) => void;
   /** Set to a function that reads the stage's counters, for the diagnostics panel (StoryDiagnostics). */
@@ -910,6 +924,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   audioMixer,
   onAdvance,
   onStageReady,
+  lineStartRef,
   onLoadProgress,
   diagnosticsRef,
   playOpening = false,
@@ -943,6 +958,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // character walks, blink/lip timers, and skeletal animations freeze cleanly when the tab is
   // hidden and resume without a dt catch-up jump (matching Cleista's live2d.js & effect-clock.js).
   const stageNowSecRef = useRef(0);
+  // The stage stands still from a line's snapshot until its voice plays (lineStartRef): the game runs the commands
+  // before a message and the message itself in one StoryCore.Execute (5.1.0 RVA 0x4150918), so the line's motions,
+  // blends and pans start with its voice, not while its loads settle or its voice file opens (#117)
+  const lineHoldRef = useRef(false);
   const wakeLoopRef = useRef<(() => void) | null>(null);
   const renderOnceRef = useRef<(() => void) | null>(null);
   const intraTimersRef = useRef<PausableTimer[]>([]);
@@ -1117,6 +1136,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     }
 
     const renderFrame = (dt: number, force = false): boolean => {
+      if (lineHoldRef.current) dt = 0;
       stageNowSecRef.current += dt;
       const frozen = novelFrozenRef.current && cameraModeRef.current === "adv";
       const now = stageNowSecRef.current;
@@ -2212,6 +2232,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   useEffect(() => {
     const snap: StageSnapshot = turn.stateBefore;
     let cancelled = false;
+    lineHoldRef.current = true;
 
     // Clear any leftover timers from the previous turn
     for (const task of intraTimersRef.current) {
@@ -2699,21 +2720,40 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     const moments = groupMoments(turn.intraEvents);
 
-    // The line's beat: its voice and text (App, on onStageReady) and its timed events
-    const startLine = () => {
-      // Start a timed line-start fade now that the stage is ready
+    // The line's beat: its voice and text (App, on onStageReady) and its timed events, which with the stage and a
+    // line-start fade wait until the voice plays (lineStartRef): they started at the gate, ahead of the voice by the
+    // time its file takes to open (0.06–0.09 s on a laptop, 0.7 s with the CPU slowed 6×, 2026-12-16) and, on a cold
+    // load, by the gate's own wait (3.9 s for 103-ep15-part3 line 28 opened directly)
+    let lineStarted = false;
+    let lineStartTimer = 0;
+    const beginLine = () => {
+      if (cancelled || lineStarted) return;
+      lineStarted = true;
+      window.clearTimeout(lineStartTimer);
+      if (lineStartRef?.current.onStart === beginLine) lineStartRef.current.onStart = null;
       if (initialFadeDur > 0.001) {
         applyFade(snap.fade, initialFadeDur);
       }
-
+      lineHoldRef.current = false;
+      setTimerHold("line", false);
+    };
+    const startLine = () => {
+      lineHoldRef.current = true;
+      setTimerHold("line", true);
       // Draw one frame immediately so the loaded stage is painted before lifting any cover (a frozen novel picture
       // only on a jump: read in order it changes when the script captures it)
       if (!novelFrozenRef.current || needsCapture) renderOnceRef.current?.();
       onStageReadyRef.current?.(turn);
 
-      // Arm the line's timed intraEvents now that the beat is starting
+      // Arm the line's timed intraEvents (held until the line starts)
       for (const { atSec, events } of moments) {
         scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev)), Math.max(0, atSec * 1000));
+      }
+      // (already started when App's line didn't wait for ours: the 3D stage off, or switched back on)
+      if (!lineStartRef || lineStartRef.current.turn === turn) beginLine();
+      else {
+        lineStartRef.current.onStart = beginLine;
+        lineStartTimer = window.setTimeout(beginLine, LINE_START_TIMEOUT_MS);
       }
     };
 
@@ -2798,8 +2838,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       gateSettled = true;
       firstGateDoneRef.current = true;
       onLoadProgressRef.current?.(null);
-      if (playsOpening && !timedOut) startOpening();
-      else {
+      if (playsOpening && !timedOut) {
+        lineHoldRef.current = false;
+        startOpening();
+      } else {
         // an opening over a stage still loading would show nothing: line 1 opens at its message instead (App puts
         // back the line's sound, which it held for the opening)
         charHoldUntilRef.current.clear();
@@ -2821,6 +2863,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      lineHoldRef.current = false;
+      window.clearTimeout(lineStartTimer);
+      if (lineStartRef?.current.onStart === beginLine) lineStartRef.current.onStart = null;
       charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
       if (openingStarted && !openingDone) {
@@ -2833,6 +2878,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (task.id !== null) window.clearTimeout(task.id);
       }
       intraTimersRef.current = [];
+      setTimerHold("line", false);
     };
   }, [turn, enable3D]);
 

@@ -36,6 +36,7 @@ import {
   openingSeconds,
   StageLoadProgress,
   startTieredEpisodePreloader,
+  type LineStart,
   type StoryStageDiagnostics,
 } from "./components/StageCanvas";
 import { StoryDiagnostics } from "./components/StoryDiagnostics";
@@ -584,6 +585,8 @@ export default function App() {
   // A movie ([動画表示]) is up: it covers the message window, as the game's StoryTransitionWindow does
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
+  // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
+  const stageLineStartRef = useRef<LineStart>({ turn: null, onStart: null });
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   const playOpening =
@@ -800,6 +803,12 @@ export default function App() {
       }
     };
 
+    // the stage's motions and timed events start with the voice (the game's message starts it in the same frame; the
+    // media element takes 60 ms to open a cached file on a laptop, 0.8 s with the CPU slowed 6×, 2026-12-16)
+    const startStage = () => {
+      stageLineStartRef.current.turn = currentTurn;
+      stageLineStartRef.current.onStart?.();
+    };
     const startLine = () => {
       if (currentTurn.voiceUrl) {
         AudioMixer.playVoice(currentTurn.voiceUrl, {
@@ -807,10 +816,15 @@ export default function App() {
           endSec: currentTurn.voiceEndSec ?? null,
           autoContinue: autoPlayRef.current && sharesVoiceWithNext(currentTurn),
           onEnded: finish,
-          onError: finishAfterReading,
+          onError: () => {
+            startStage();
+            finishAfterReading();
+          },
+          onStarted: startStage,
         });
       } else {
         AudioMixer.stopVoice();
+        startStage();
         finishAfterReading();
       }
     };
@@ -1813,6 +1827,7 @@ export default function App() {
                 audioMixer={AudioMixer}
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
+                lineStartRef={stageLineStartRef}
                 onLoadProgress={setStageLoadProgress}
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
