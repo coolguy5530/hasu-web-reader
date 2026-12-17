@@ -46,9 +46,15 @@ const PROP_SHADER_CULL: Record<string, string | number> = {
  * props: drawn double-sided until 2026-12-16, Ginko's and Hime's room walls hid the cast; a stale black _Color left
  * ppadv767_noise black and a stale _Surface made the drinks transparent.
  */
+/**
+ * The venues' lightbake shaders: the RS_LightBake_* family, RS_LightMap_Unlit(CutOut) and RS_FlowerSeal
+ * (src/live/stageLighting.ts; 4 story sets use them, which StageCanvas draws with that port).
+ */
+export const LIGHTBAKE_SHADER = /(^|\/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)/;
+
 export const BUILTIN_UNLIT_TEXTURE = /^unity_builtin_extra:10752$/;
 
-function propSide(shader: string, floats: Record<string, number>): THREE.Side {
+export function propSide(shader: string, floats: Record<string, number>): THREE.Side {
   const cull = BUILTIN_UNLIT_TEXTURE.test(shader) ? 2 : PROP_SHADER_CULL[shader];
   return unityCullSide(typeof cull === "string" ? floats[cull] : cull, THREE.DoubleSide);
 }

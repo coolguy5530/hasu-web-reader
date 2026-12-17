@@ -864,6 +864,22 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   them with the unlit port (texture × colour) until then: no lightmap, so 105 Episode 5 Part 2's forest
   (`ppadv145_beach`, its trees at `_EmissiveIntensity` 4.34 over a dark teal lightmap) was a flat bright green, and no
   alpha clip, so the leaf cards showed the white round their strokes (lines 1 and 135).
+- **Sets with the venues' lightbake shaders** (2026-12-16, #119). 4 sets use `RS_LightBake_*`: `ppadv142_hall2` (105
+  Episode 4 Part 9's concert hall, 16 parts), `ppadv143_hall3` (104 Episode 7 Part 9), `ppadv167_schoolgate_event_10512`
+  (105 Episode 9 Part 12) and `ppadv168_ishikawalibrary` (105 Episode 11 Part 4). They're drawn with the live viewer's
+  port (`createLightbakeMaterial`, through `propLightbakeMaterial` in `src/live/stageLighting.ts`): base (`_Base_color`)
+  × the material's own `_Default_LightMap` on uv1 + the light layers (`_A_Lightmap` on uv2). Until then the unlit
+  port read neither slot and they drew white. Render state from the shaders' forward passes: `Add_Both.Alpha` blends,
+  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, the rest are opaque. `export_costume.py` writes uv2 for
+  renderers with these shaders (re-exported 2026-12-16; before, the 3 sets with `_A_Lightmap` had no uv2).
+  The URP Lit variants (`RS_LightBake_Ref`: the floors, 167's windows and walls, 168's mirror ball) take that as their
+  albedo and are lit by the story scene (level9, the APK's `data.unity3d`; no reflection probes there): the story light
+  (`toonGlobals`), the vertex ambient probe (`m_AmbientProbe`, Skybox ambient at intensity 1; URP's SH, then
+  LinearToSRGB, from the Metal program's vertex stage) × the diffuse, and the generated skybox reflection
+  (`m_GeneratedSkyboxReflection`, 128² ETC2 double-LDR so × 2, `story/scene/skybox_reflection_<0-5>.png` from
+  `scripts/export_story_reflection.py`; mips filtered from mip 0 as the venues' probes, not Unity's GGX mips). Left out:
+  `_NormalMap`. Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): the hall's organ and
+  walls match 105 Episode 4 Part 9 lines 1 and 5.
 
 ## Look-at (`Tecotec.CharaLookCommand`, `ModelHandler.OnIKPass`)
 

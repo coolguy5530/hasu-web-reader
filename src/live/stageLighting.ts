@@ -22,8 +22,9 @@
  * lerp(F0, grazing, (1 - N·V)⁴) + (albedo × 0.96(1 - m) + F0 × spec) × N·L × light, F0 = lerp(0.04,
  * albedo, m), grazing = saturate(smoothness + 1 - 0.96(1 - m)), pr = 1 - smoothness, r = max(pr²,
  * 1/128), spec = clamp(r² / (d² × max(L·H², 0.1) × (4r + 2)) - 6.1e-5, 0, 1000), d = N·H²(r² - 1) +
- * 1.00001. Left out: the ambient term (vertex SH × diffuse: zero, as the scenes save Skybox ambient at
- * intensity 0, which Unity applies at run time; memberToon.ts LIVE_LIGHTING) and _NormalMap.
+ * 1.00001. Left out in the venues: the ambient term (vertex SH × diffuse: zero, as the scenes save Skybox
+ * ambient at intensity 0, which Unity applies at run time; memberToon.ts LIVE_LIGHTING); the story's sets
+ * have it (AMBIENT_SH, propLightbakeMaterial). Left out everywhere: _NormalMap.
  * The project renders in gamma space, so textures are sampled raw and the result is written as is.
  *
  * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
@@ -35,6 +36,7 @@
  */
 import type { ActivationJson } from "./venueActivations";
 import * as THREE from "three";
+import { LIGHTBAKE_SHADER, propSide } from "../engine/gamePropMaterial";
 import { resolveSegments, type Segment } from "./segments";
 
 export interface RendererTrack {
@@ -87,6 +89,10 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef AMBIENT_SH
+uniform vec4 uSH[7]; // unity_SHAr, SHAg, SHAb, SHBr, SHBg, SHBb, SHC
+varying vec3 vAmbient;
+#endif
 #include <batching_pars_vertex>
 void main() {
   vUv0 = uv;
@@ -101,17 +107,31 @@ void main() {
   vec4 wp = model * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vWorldNormal = normalize(mat3(model) * normal);
+#ifdef AMBIENT_SH
+  // URP's vertex SH (L0L1 + L2, then LinearToSRGB: a gamma-space project), on the normal in Unity's axes
+  vec4 n = vec4(vWorldNormal.x, vWorldNormal.y, -vWorldNormal.z, 1.0); // the story's world mirrors z
+  vec4 q = n.xyzz * n.yzzx;
+  vec3 sh = vec3(dot(uSH[0], n), dot(uSH[1], n), dot(uSH[2], n))
+    + vec3(dot(uSH[3], q), dot(uSH[4], q), dot(uSH[5], q)) + uSH[6].xyz * (n.x * n.x - n.y * n.y);
+  vAmbient = max(mix(1.055 * pow(abs(sh), vec3(0.4166667)) - 0.055, sh * 12.92321, step(sh, vec3(0.0031308))), 0.0);
+#endif
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
 /**
  * A reflection probe's cube along a world-space direction. uEnvFlip: -1 for the export's faces (Unity's
- * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes).
+ * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes). MIRROR_Z: the
+ * story's world, which mirrors Unity's z instead (gameToonMaterial.setUnityWorldMirror), with an exported cube
+ * (uEnvFlip unused).
  */
 const PROBE_GLSL = /* glsl */ `
 uniform float uEnvFlip;
 vec3 sampleProbe(samplerCube env, vec3 dir, float lod) {
+#ifdef MIRROR_Z
+  return textureLod(env, vec3(dir.x, dir.y, -dir.z), lod).rgb;
+#else
   return textureLod(env, vec3(uEnvFlip * dir.x, dir.y, dir.z), lod).rgb;
+#endif
 }`;
 
 const FRAG = /* glsl */ `
@@ -143,6 +163,9 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef AMBIENT_SH
+varying vec3 vAmbient;
+#endif
 ${PROBE_GLSL}
 void main() {
   vec4 base = texture2D(uBase, vUv0 * uRepeat.xy + uRepeat.zw);
@@ -159,7 +182,8 @@ void main() {
   vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
   vec3 core = c * vc * dlm + layers;
 #ifdef PBR
-  // URP Lit with core as the albedo: no ambient, no main light (see the header), probe reflection
+  // URP Lit with core as the albedo: the main light where it reaches, the ambient probe in the story (see the
+  // header), the probe's reflection
   float k = texture2D(uMetalMap, uMetalUv2 > 0.5 ? vUv2 : vUv1).r;
   float metallic = clamp(k * uMetallic, 0.0, 1.0);
   float smoothness = clamp(k * uSmoothness, 0.0, 1.0);
@@ -183,6 +207,9 @@ void main() {
     float spec = clamp(r * r / (d * d * max(lh * lh, 0.1) * (4.0 * r + 2.0)) - 6.103515625e-5, 0.0, 1000.0);
     lit = (core * oneMinusReflectivity + f0 * spec) * clamp(dot(n, uLightDir), 0.0, 1.0) * uLightColor;
   }
+#ifdef AMBIENT_SH
+  lit += vAmbient * core * oneMinusReflectivity; // the ambient probe × the diffuse (zero in the venues)
+#endif
   core = env * (1.0 / (r * r + 1.0)) * mix(f0, vec3(grazing), fresnel) + lit;
 #endif
 #ifdef ALPHA_BASE_ONLY
@@ -213,9 +240,6 @@ const linearToSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92321 : 1.0
 
 const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
   c ? new THREE.Vector3(c[0], c[1], c[2]) : new THREE.Vector3(d, d, d);
-
-/** The lightbake shaders: the RS_LightBake_* family, RS_LightMap_Unlit(CutOut) and RS_FlowerSeal. */
-const LIGHTBAKE_SHADER = /(^|\/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)/;
 
 /**
  * Is this exported venue material one of the lightbake shaders? By name: a few leave _Default_LightMap
@@ -982,6 +1006,83 @@ export async function createLightbakeMaterial(
     depthWrite: src.depthWrite,
   });
   m.userData = { ...src.userData, lightbake: true };
+  return m;
+}
+
+/**
+ * The lightbake shaders' render state on the story's sets, from their forward passes (m_State and programs, 5.1.0
+ * iOS bundles, 2026-12-16), read as export_live_stage.py reads the venues': Blend SrcAlpha OneMinusSrcAlpha with no
+ * depth writes, or AlphaToMask with programs that discard at _Base_color.a < _Threshold. The others are opaque;
+ * the culling is gamePropMaterial's (propSide).
+ */
+const PROP_LIGHTBAKE_STATE: Record<string, "blend" | "clip"> = {
+  "Shader Graphs/RS_LightBake_Add_Both.Alpha": "blend",
+  "Shader Graphs/RS_LightBake_Add_BothCutout": "clip",
+  "Shader Graphs/RS_LightBake_Add_Movie": "clip",
+};
+
+/** The story scene's lighting (level9's RenderSettings and light, StageCanvas), read by the URP Lit variants. */
+export interface StoryPropLighting {
+  /** The generated skybox reflection, which URP gives renderers no probe covers (the story has no probes). */
+  reflection: ReflectionProbe;
+  /** The main light: towards it in the page's world, and its colour (uniforms that follow the story's light). */
+  lightDir: THREE.IUniform;
+  lightColor: THREE.IUniform;
+  /** The ambient probe: a SphericalHarmonicsL2's 27 coefficients, 9 per channel. */
+  ambientProbe: number[];
+}
+
+/**
+ * A SphericalHarmonicsL2 as the shader constants Unity sets from it, unity_SHAr, SHAg, SHAb, SHBr, SHBg, SHBb,
+ * SHC: SHA = (L1 x, y, z, L0 - L2₀), SHB = (L2 xy, yz, 3 L2₀, xz), SHC = L2 x²-y² per channel.
+ */
+function unitySH(sh: number[]): THREE.Vector4[] {
+  const c = (ch: number, i: number) => sh[ch * 9 + i];
+  return [
+    ...[0, 1, 2].map((ch) => new THREE.Vector4(c(ch, 3), c(ch, 1), c(ch, 2), c(ch, 0) - c(ch, 6))),
+    ...[0, 1, 2].map((ch) => new THREE.Vector4(c(ch, 4), c(ch, 5), 3 * c(ch, 6), c(ch, 7))),
+    new THREE.Vector4(c(0, 8), c(1, 8), c(2, 8), 1),
+  ];
+}
+
+/**
+ * The lightbake material for a story set exported by export_costume.py (`material.extras.unity`, each texture slot
+ * {index, scale, offset}; 4 sets, among them 105 Episode 4's hall), or null when the material uses another shader.
+ * The URP Lit variants are lit by the story scene (lighting, asked for only when a set has these shaders) rather
+ * than a venue's probes and ChLight.
+ */
+export async function propLightbakeMaterial(
+  src: THREE.Material,
+  parser: { getDependency: (type: string, index: number) => Promise<unknown> },
+  storyLighting: () => Promise<StoryPropLighting>,
+): Promise<THREE.ShaderMaterial | null> {
+  const unity = src.userData?.unity;
+  const shader: string = unity?.shader ?? "";
+  if (!LIGHTBAKE_SHADER.test(shader)) return null;
+  const floats: Record<string, number> = unity.floats ?? {};
+  const tex: Record<string, { index: number }> = unity.textures ?? {};
+  const state = PROP_LIGHTBAKE_STATE[shader];
+  const desc = new THREE.MeshStandardMaterial({
+    name: src.name, side: propSide(shader, floats), transparent: state === "blend", depthWrite: state !== "blend",
+    alphaTest: state === "clip" ? (floats._Threshold ?? 0.5) : 0,
+  });
+  desc.userData = {
+    unityShader: shader,
+    unity: { floats, colors: unity.colors ?? {}, textures: Object.fromEntries(Object.entries(tex).map(([k, v]) => [k, v.index])) },
+  };
+  // a texture that fails to load draws white rather than losing the whole set (as gamePropMaterial)
+  const texture = (i: number) => (parser.getDependency("texture", i) as Promise<THREE.Texture>).catch(() => WHITE);
+  // only the URP Lit variants read the scene's lighting (their reflection's faces download with the first)
+  const lighting = /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? await storyLighting() : undefined;
+  const m = await createLightbakeMaterial(desc, texture, lighting?.reflection);
+  desc.dispose();
+  if (lighting && m.defines.PBR !== undefined) {
+    m.defines.AMBIENT_SH = "";
+    m.defines.MIRROR_Z = "";
+    m.uniforms.uSH = { value: unitySH(lighting.ambientProbe) };
+    m.uniforms.uLightDir = lighting.lightDir;
+    m.uniforms.uLightColor = lighting.lightColor;
+  }
   return m;
 }
 
