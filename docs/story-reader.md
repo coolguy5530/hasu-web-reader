@@ -381,6 +381,14 @@ at offset 0 from their start value. They used to fire at the end of the previous
 text was still up. One voice file can span several consecutive lines; the build splits it into
 sub-clips by those cumulative waits (`voiceStartSec`/`voiceEndSec`).
 
+`StoryCore.Execute` (5.1.0 RVA 0x4150918) runs commands in a loop within one call, returning only when one is still
+busy, so everything from the last wait to the message (motions, camera moves, the message's voice) starts in the same
+frame. The reader matches it: from applying a line's snapshot until the line's voice plays (`AudioMixer.playVoice`'s
+`onStarted`; at once for a line without one), `StageCanvas` holds its stage clock (motions, blends, pans, cloth) and the
+line's timed events and line-start fade (#117). Before 2026-12-16 they ran from the snapshot: on 103-ep15-part3 line 28
+they were 0.09 s ahead of the voice read in order on a laptop, 0.8 s with the CPU slowed 6× (the voice file opening),
+and 3.9 s on a cold load (the stage gate's wait). A voice that hasn't started after 2 s lets the stage go on without it.
+
 **Audio commands** (5.1.0 RVAs). A sound command's numbers and names are separate operand lists (`rValues`, `sValues`;
 `Operands.GetRValue` 0x4146A88 reads 0 past the end), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume
 0.3 over 3 s. None of these holds the timeline (`IsWaitPlayEnd` false).

@@ -6,10 +6,11 @@
 // Headless Chrome through Playwright (--no-sandbox: the Claude session's sandbox stops Chrome's own; the GPU
 // through ANGLE/Metal; the session's HTTPS_PROXY). For each line it opens the line before, waits for its stage (the
 // Next button's aria-busy, App's stageReady) and 2 s more, clicks Next (reading in order, as the game plays: motions
-// and transitions start on the line), waits for the new line's stage, then --delay s, hides the page's controls and
-// subtitles over the canvas and writes <out>/L<line>.png from the canvas. Line 1 is opened directly, started (its
-// start button) and taken --delay s after its stage is ready. --delays gives each line its own. One browser context
-// for all lines, so assets download once. A failed or nearly empty frame is captured once more.
+// and transitions start on the line), waits for the new line's voice to play (the reader starts the line's motions,
+// pans and timed events with it; a line without a voice starts with its stage), then --delay s on the page's clock,
+// hides the page's controls and subtitles over the canvas and writes <out>/L<line>.png from the canvas. Line 1 is
+// opened directly and started (its start button). --delays gives each line its own. One browser context for all
+// lines, so assets download once. A failed or nearly empty frame is captured once more.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -51,6 +52,22 @@ const browser = await chromium.launch({
   ],
 });
 const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
+// when each line voice starts playing, on the page's clock (performance.now()), and which
+await context.addInitScript(() => {
+  window.__voiceStarts = [];
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...a) {
+    if (!this.__voiceWatched) {
+      this.__voiceWatched = true;
+      this.addEventListener("playing", () => {
+        if (!this.currentSrc.includes("/story/voice/")) return;
+        window.__voiceEl = this;
+        window.__voiceStarts.push({ t: performance.now(), src: this.currentSrc });
+      });
+    }
+    return play.apply(this, a);
+  };
+});
 let failed = false;
 
 const next = (page) => page.getByRole("button", { name: "Next line" }).first();
@@ -63,6 +80,35 @@ async function waitForStage(page) {
   }
   return false;
 }
+
+const pageNow = (page) => page.evaluate(() => performance.now());
+
+/**
+ * When the line started, on the page's clock: its voice file (`voice`, the scenario's voiceUrl) playing, first after
+ * `since` (5 s at most, then now: a line before's voice can start late on a cold load), or now for a line without
+ * one (it starts with its stage)
+ */
+async function lineStartAt(page, voice, since) {
+  const name = voice?.split("/").pop();
+  if (!name) return pageNow(page);
+  const found = await page
+    .waitForFunction(
+      ([s, n]) => window.__voiceStarts.find((x) => x.t >= s && decodeURIComponent(x.src).includes(n))?.t,
+      [since, name],
+      { polling: 20, timeout: 5000 }
+    )
+    .then((h) => h.jsonValue(), () => null);
+  if (found !== null) return found;
+  console.warn(`${name} didn't start in 5 s; timing from now`);
+  return pageNow(page);
+}
+
+/**
+ * Until the line before's voice has stopped (at its sub-clip's end; 20 s at most): a line continuing the same file
+ * plays on from it without a new `playing` to time it by
+ */
+const voiceDone = (page) =>
+  page.waitForFunction(() => !window.__voiceEl || window.__voiceEl.paused, null, { polling: 50, timeout: 20000 }).catch(() => {});
 
 /** the part's opening playing (a part started from line 1 plays it before line 1; App marks the Next button) */
 const opening = async (page) => (await next(page).getAttribute("data-opening").catch(() => null)) === "true";
@@ -91,44 +137,78 @@ function hideOverlays() {
   for (const el of document.querySelectorAll(".novel-view, .novel-view *")) el.style.visibility = "";
 }
 
+/**
+ * At `at` on the page's clock, the reader's hidden-tab pause (document.hidden): its stage clock, timers and fades stop
+ * where they are, so the screenshot (0.25–0.45 s in headless Chrome, 2026-12-16) shows that moment, not one up to that
+ * much later
+ */
+function freezeAt(at) {
+  return new Promise((resolve) =>
+    setTimeout(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      // (React applies the pause on its next render)
+      setTimeout(resolve, 200);
+    }, Math.max(0, at - performance.now()))
+  );
+}
+
 /** One line's capture in a fresh page; the PNG's size in bytes (0 when it failed). */
 async function captureLine(i, line) {
   const page = await context.newPage();
+  // the part's scenario, as the page loads it: the line's voice
+  let scenario = null;
+  page.on("response", (res) => {
+    if (!scenario && /\/data\/scenarios\/[^/?]+\.json/.test(res.url())) scenario = res.json().catch(() => null);
+  });
   let bytes = 0;
-  let lineStartedMs = 0; // how long the line has been playing before the delay starts
   try {
     const sep = args.url.includes("?") ? "&" : "?";
+    const voice = async () => {
+      const turns = (await scenario)?.turns;
+      if (!turns) console.warn(`line ${line}: the scenario wasn't read; timing from the stage as for a line without a voice`);
+      return turns?.[line - 1]?.voiceUrl ?? null;
+    };
+    let lineStart = 0;
     await page.goto(`${args.url}${sep}line=${Math.max(1, line - 1)}`);
     if (!(await waitForStage(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
     if (line === 1) {
       // headless Chrome blocks autoplay: line 1 waits behind "Click to start with sound" with the stage paused (its
       // camera pan, motions and timers held); the click starts it like a reader's tap
       // it mounts with its own React state (firstTurnReady), a frame or two after the Next button settles; without
-      // it (autoplay allowed) the line is already playing, so the wait comes off the delay
+      // it (autoplay allowed) the line may be playing already
       const start = page.locator("#stageStart");
-      const t0 = Date.now();
-      if (await start.waitFor({ timeout: 500 }).then(() => true, () => false)) await start.click();
-      else lineStartedMs = Date.now() - t0;
-      // a part started from line 1 plays its opening first (as the game does): line 1 starts when it ends
+      let since = 0;
+      if (await start.waitFor({ timeout: 500 }).then(() => true, () => false)) {
+        since = await pageNow(page);
+        await start.click();
+      }
+      // a part started from line 1 plays its opening first (as the game does): line 1 starts when it ends (its voice
+      // after the opening's own, which end with it)
       if (await opening(page)) {
         await waitOpeningEnd(page);
-        lineStartedMs = 0;
+        since = (await pageNow(page)) - 500;
       }
+      lineStart = await lineStartAt(page, await voice(), since);
     } else {
       // opened at line 1, the part plays its opening first: skip it (Next does, like a tap in the game)
       if (await opening(page)) {
         await next(page).click();
         await waitOpeningEnd(page);
       }
-      // the line before settled (its motion, cloth and look-at), then Next: the delay runs from the new line's
-      // stage being in (App holds the line's voice, motion and timers until then), not from the click
+      // the line before settled (its motion, cloth and look-at), then Next: the delay runs from the new line's start
+      // (the reader holds its stage, motions and timers until its loads are in and its voice plays), not the click
       await page.waitForTimeout(2000);
+      await voiceDone(page);
+      const since = await pageNow(page);
       await next(page).click();
       await page.waitForTimeout(100);
       // a line after a novel text first plays its lead-in (fades, a new picture), the Next button marked as for an opening
       if (!(await waitOpeningEnd(page))) console.warn(`line ${line}: the stage wasn't ready in 90 s; capturing anyway`);
+      lineStart = await lineStartAt(page, await voice(), since);
     }
-    await page.waitForTimeout(Math.max(0, delaysMs[i] - lineStartedMs));
+    await page.evaluate(freezeAt, lineStart + delaysMs[i]);
     await page.evaluate(hideOverlays); // just before the capture: the new line mounts its own subtitles and pills
     bytes = (await page.locator("canvas").first().screenshot({ path: join(out, `L${line}.png`) })).length;
   } catch (e) {

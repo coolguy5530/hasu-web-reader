@@ -13,6 +13,8 @@ export interface VoicePlayOptions {
   onEnded?: () => void;
   /** Playback could not start (missing file, autoplay policy). */
   onError?: () => void;
+  /** The voice is playing (or already was: the next sub-clip of the recording playing on). */
+  onStarted?: () => void;
 }
 
 export interface LipSyncFrame {
@@ -76,6 +78,8 @@ export class AudioMixer {
 
   // --- voice ---
   private voiceAudio: HTMLAudioElement;
+  // a line's onStarted still waiting for its voice: a replay of the voice while it opens takes it over
+  private voiceStartedPending: (() => void) | null = null;
   private ctx: AudioContext | null = null;
   private voiceGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
@@ -284,6 +288,12 @@ export class AudioMixer {
     this.currentEndSec = endSec;
     this.currentAutoContinue = Boolean(opts.autoContinue);
     this.onVoiceEnded = opts.onEnded ?? null;
+    const onStarted = opts.onStarted ?? (url === this.currentVoiceUrl ? this.voiceStartedPending : null);
+    this.voiceStartedPending = onStarted ?? null;
+    const started = () => {
+      this.voiceStartedPending = null;
+      onStarted?.();
+    };
 
     if (!url) {
       this.clearSegmentMonitor();
@@ -306,6 +316,7 @@ export class AudioMixer {
       Math.abs(this.voiceAudio.currentTime - startSec) < 0.45
     ) {
       this.startSegmentMonitor(token);
+      started();
       return;
     }
 
@@ -328,7 +339,9 @@ export class AudioMixer {
       this.voiceAudio
         .play()
         .then(() => {
-          if (token === this.voiceToken) this.startSegmentMonitor(token);
+          if (token !== this.voiceToken) return;
+          this.startSegmentMonitor(token);
+          started();
         })
         .catch((err: unknown) => {
           // AbortError = superseded by a newer play/pause (user moved on); not a failure
