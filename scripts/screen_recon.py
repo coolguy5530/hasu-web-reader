@@ -331,21 +331,30 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None
     ys = np.nonzero(seg.any(1))[0]
     frac = max((ys[-1] - ys[0] + 1) / sh, 0.1)
 
-    def iou(pose):
+    def iou(pose, coarse=False):
+        if coarse:  # the global sweep at a quarter of the pixels
+            m = body_mask(joints, pose, sw // 2, sh // 2).astype(bool)
+            u = (m | seg_c).sum()
+            return (m & seg_c).sum() / u if u else 0.0
         m = body_mask(joints, pose, sw, sh).astype(bool)
         u = (m | seg).sum()
         return (m & seg).sum() / u if u else 0.0
 
+    seg_c = cv2.resize(seg.astype(np.uint8), (sw // 2, sh // 2), interpolation=cv2.INTER_NEAREST) > 0
+
+    # cameras around the group and around each member (close-ups frame a few), fov from how tall they show
+    targets = [c] + [np.array(j.get("UpperChest", j.get("Chest", j["Hips"]))) for _, j in joints if "Hips" in j]
     cands = []
-    for d in (2.5, 4, 6, 9, 14, 22, 35, 55):
-        for az in range(-75, 76, 25):
-            for el in (-10, 5, 20, 40):
-                a, e = np.radians(az), np.radians(el)
-                pos = c + d * np.array([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)])
-                fov = float(np.clip(np.degrees(2 * np.arctan(height / frac / 2 / d)), 6, 100))
-                pose = look_at(pos, c, fov)
-                if pose is not None:
-                    cands.append((iou(pose), pose))
+    for tgt in targets:
+        for d in (1.8, 2.5, 3.5, 5, 7, 10, 14, 20, 30, 45, 65):
+            for az in range(-90, 91, 15):
+                for el in (-10, 0, 10, 20, 32, 45):
+                    a, e = np.radians(az), np.radians(el)
+                    pos = tgt + d * np.array([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)])
+                    fov = float(np.clip(np.degrees(2 * np.arctan(height / frac / 2 / d)), 5, 100))
+                    pose = look_at(pos, tgt, fov)
+                    if pose is not None:
+                        cands.append((iou(pose, coarse=True), pose))
     cands.sort(key=lambda x: -x[0])
 
     def to_x(pose):
@@ -355,7 +364,7 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None
         return np.concatenate([x[3:6], Rotation.from_rotvec(x[:3]).as_quat(), [np.clip(x[6], 4, 110)]])
 
     refined = []
-    for sc, pose in cands[:8]:
+    for sc, pose in cands[:12]:
         x0 = to_x(pose)
         st = np.array([0.04, 0.04, 0.04, 0.05 * np.linalg.norm(pose[:3] - c) + 0.2] * 1 + [0] * 0)
         simplex = [x0] + [x0 + np.eye(7)[k] * s_ for k, s_ in enumerate([0.04, 0.04, 0.04, 0.5, 0.5, 0.5, 3.0])]
@@ -383,7 +392,7 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None
             best = (-res.fun, to_pose(res.x))
     if debug is not None and best is not None:
         debug["pose"], debug["seg"], debug["mesh"] = best[1], seg, cv2.resize(r.render(t, best[1], "members")[..., 0], (sw, sh)) > 127
-    if best is None or best[0] < 0.7:
+    if best is None or best[0] < 0.6:
         log(f"    members search: mesh IoU {0 if best is None else best[0]:.2f}, not enough")
         return None
     iou_m, p = best
@@ -624,7 +633,7 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
             # the members: their silhouettes against their recorded joints, then LoFTR against the viewer's render
             if seed is None and (b0, b1, "members") not in tried:
                 tried.add((b0, b1, "members"))
-                for j in sorted({(b1 - b0) // 2, 0, b1 - b0 - 1}, key=lambda j: j != (b1 - b0) // 2):
+                for j in [(b1 - b0) // 2]:  # the middle frame (a search takes a minute or more)
                     tj = vt[b0 + j] + lead
                     res = search_members(r, tj, frame_at(b0 + j), r.joints(tj))
                     if res is not None:
