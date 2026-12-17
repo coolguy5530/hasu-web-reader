@@ -15,7 +15,7 @@ const checks = [
     url: `${base}/?story=103-ep1-part1&line=12`,
     ready: (page) => page.getByText(/^12 \/ \d+$/).first().waitFor({ timeout: TIMEOUT }),
     // the fade layer covers the stage (inside its border), not the page: it covered the whole window until 2026-12-16
-    layout: (page) =>
+    verify: (page) =>
       page.evaluate(() => {
         const stage = document.querySelector(".cleista-stage");
         const fade = document.querySelector(".story-fade");
@@ -32,18 +32,21 @@ const checks = [
   {
     name: "live fes-20260330 at 21:11",
     url: `${base}/live.html?live=fes-20260330&t=1271`,
-    // every costume the live wears loaded or failed, not just the ones on stage: LiveStage.preload fetches the
-    // rest two at a time, with seconds between one .glb and the next while a costume is set up, so a quiet
-    // network isn't a loaded page (CI settled with 3 of 22 costumes and failed on one requested 14 s later, #157)
+    // every costume the live wears loaded or failed, not just the ones on stage (LiveViewer's modelsLoading):
+    // LiveStage.preload fetches the rest two at a time, with seconds between one .glb and the next while a
+    // costume is set up, so a quiet network isn't a loaded page (CI settled with 3 of 22 costumes and failed on
+    // one requested 14 s later, #157)
     ready: (page) =>
       page.waitForFunction(
         () => {
           const m = window.__liveStage?.loadedModels();
-          return !!m && m.loaded > 0 && m.loaded + m.missing === m.total;
+          return !!m && m.total > 0 && m.loaded + m.missing === m.total;
         },
         null,
         { timeout: SETTLE, polling: 500 },
       ),
+    verify: (page) =>
+      page.evaluate(() => window.__liveStage.loadedModels()).then((m) => (m.missing ? `${m.missing} of ${m.total} costumes didn't load` : null)),
     detail: (page) => page.evaluate(() => window.__liveStage.loadedModels()).then((m) => `${m.loaded}/${m.total} costumes`),
   },
 ];
@@ -78,8 +81,14 @@ async function run(browser, check) {
   const problems = [];
   /** Every .glb by full URL: "pending", its HTTP status, or why it failed (a failure is never overwritten). */
   const glbs = new Map();
-  /** When each .glb was first requested, to tell one that hung from one the page asked for after settling. */
+  /** When each .glb was first requested, to tell one that hung from one the page asked for just now. */
   const requestedAt = new Map();
+  /** The .glb that didn't load, by file name (no signature); a pending one with how long it's been waiting. */
+  const glbProblem = () => {
+    const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
+    const why = (u, s) => (s === "pending" ? `pending ${((Date.now() - requestedAt.get(u)) / 1000).toFixed(1)} s` : s);
+    return bad.length ? `.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${why(u, s)})`).join(", ")}` : null;
+  };
   const isGlb = (u) => /\.glb(\?|$)/.test(u);
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => isAppFailure(m.type(), m.text()) && problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`));
@@ -108,10 +117,9 @@ async function run(browser, check) {
       if (quietSince && Date.now() - quietSince > 2000) break;
       await page.waitForTimeout(250);
     }
-    const settledAt = Date.now();
     await page.waitForTimeout(1000);
-    const layoutProblem = await check.layout?.(page);
-    if (layoutProblem) problems.push(layoutProblem);
+    const checkProblem = await check.verify?.(page);
+    if (checkProblem) problems.push(checkProblem);
     // the canvas alone: subtitles, pills and panels drawn over it mustn't count as a picture
     await page.addStyleTag({ content: "* { visibility: hidden !important } canvas { visibility: visible !important }" });
     // the biggest canvas is the stage; a clip, not locator.screenshot, which waits for the element to sit still
@@ -121,17 +129,17 @@ async function run(browser, check) {
     });
     if (!clip?.width) throw new Error("no canvas on the page");
     const spread = await imageSpread(page, await page.screenshot({ clip, timeout: TIMEOUT }));
-    const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
     if (glbs.size === 0) problems.push("no .glb was requested");
-    // the file name without its signature; how long after settling it was asked for, if it was
-    const late = (u) => (requestedAt.get(u) > settledAt ? `, requested ${((requestedAt.get(u) - settledAt) / 1000).toFixed(1)} s after settling` : "");
-    if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${s}${late(u)})`).join(", ")}`);
+    const glb = glbProblem();
+    if (glb) problems.push(glb);
     if (!(spread >= 8)) problems.push(`canvas looks blank (luminance spread ${spread.toFixed(1)})`);
     const detail = [`${glbs.size} .glb`, await check.detail?.(page), `spread ${spread.toFixed(1)}`].filter(Boolean).join(", ");
     return { problems, timedOut, detail };
   } catch (e) {
     timedOut = true;
     problems.unshift(String(e).split("\n")[0]);
+    const glb = glbProblem(); // which model it was waiting for
+    if (glb) problems.push(glb);
     return { problems, timedOut, detail: "" };
   } finally {
     await page.close();
