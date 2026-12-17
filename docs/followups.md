@@ -350,10 +350,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
-- **CI's live smoke check is flaky** (#157) (2026-12-16/17): `scripts/smoke.mjs`'s `live fes-20260330 at 21:11` failed twice
-  (#102, #112) on a costume `.glb` left `pending` (signed URL, `3d_costume_3033105103_astc` and `3d_costume_3001105201_astc`)
-  and passed on a re-run; nothing in either PR touched the live viewer. Find out why a request never completes on the
-  runner (a slow signer redirect, the 120 s settle, a large ASTC file) before it hides a real failure.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it

@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
 const TIMEOUT = 120_000;
-/** For every .glb to arrive: the live page loads ~50 models (cold on CI). */
+/** For every .glb to arrive: the live page loads 56 (22 costumes; 75–95 s cold on CI). */
 const SETTLE = 180_000;
 
 const checks = [
@@ -32,15 +32,19 @@ const checks = [
   {
     name: "live fes-20260330 at 21:11",
     url: `${base}/live.html?live=fes-20260330&t=1271`,
+    // every costume the live wears loaded or failed, not just the ones on stage: LiveStage.preload fetches the
+    // rest two at a time, with seconds between one .glb and the next while a costume is set up, so a quiet
+    // network isn't a loaded page (CI settled with 3 of 22 costumes and failed on one requested 14 s later, #157)
     ready: (page) =>
       page.waitForFunction(
         () => {
-          const s = window.__liveStage;
-          return !!s && s.rigsLoading() === 0 && (window.__liveReport?.().stats?.rigs ?? 0) > 0;
+          const m = window.__liveStage?.loadedModels();
+          return !!m && m.loaded > 0 && m.loaded + m.missing === m.total;
         },
         null,
-        { timeout: TIMEOUT, polling: 500 },
+        { timeout: SETTLE, polling: 500 },
       ),
+    detail: (page) => page.evaluate(() => window.__liveStage.loadedModels()).then((m) => `${m.loaded}/${m.total} costumes`),
   },
 ];
 
@@ -74,10 +78,16 @@ async function run(browser, check) {
   const problems = [];
   /** Every .glb by full URL: "pending", its HTTP status, or why it failed (a failure is never overwritten). */
   const glbs = new Map();
+  /** When each .glb was first requested, to tell one that hung from one the page asked for after settling. */
+  const requestedAt = new Map();
   const isGlb = (u) => /\.glb(\?|$)/.test(u);
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => isAppFailure(m.type(), m.text()) && problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`));
-  page.on("request", (r) => isGlb(r.url()) && !glbs.has(r.url()) && glbs.set(r.url(), "pending"));
+  page.on("request", (r) => {
+    if (!isGlb(r.url()) || glbs.has(r.url())) return;
+    glbs.set(r.url(), "pending");
+    requestedAt.set(r.url(), Date.now());
+  });
   page.on("response", (r) => {
     if (!isGlb(r.url())) return;
     const prev = glbs.get(r.url());
@@ -98,6 +108,7 @@ async function run(browser, check) {
       if (quietSince && Date.now() - quietSince > 2000) break;
       await page.waitForTimeout(250);
     }
+    const settledAt = Date.now();
     await page.waitForTimeout(1000);
     const layoutProblem = await check.layout?.(page);
     if (layoutProblem) problems.push(layoutProblem);
@@ -112,9 +123,12 @@ async function run(browser, check) {
     const spread = await imageSpread(page, await page.screenshot({ clip, timeout: TIMEOUT }));
     const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
     if (glbs.size === 0) problems.push("no .glb was requested");
-    if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop()} (${s})`).join(", ")}`);
+    // the file name without its signature; how long after settling it was asked for, if it was
+    const late = (u) => (requestedAt.get(u) > settledAt ? `, requested ${((requestedAt.get(u) - settledAt) / 1000).toFixed(1)} s after settling` : "");
+    if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${s}${late(u)})`).join(", ")}`);
     if (!(spread >= 8)) problems.push(`canvas looks blank (luminance spread ${spread.toFixed(1)})`);
-    return { problems, timedOut, detail: `${glbs.size} .glb, spread ${spread.toFixed(1)}` };
+    const detail = [`${glbs.size} .glb`, await check.detail?.(page), `spread ${spread.toFixed(1)}`].filter(Boolean).join(", ");
+    return { problems, timedOut, detail };
   } catch (e) {
     timedOut = true;
     problems.unshift(String(e).split("\n")[0]);
