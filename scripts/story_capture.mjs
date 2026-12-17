@@ -2,7 +2,7 @@
 // Frames of the story reader a fixed time into given lines, for comparing against the YouTube recordings
 // (scripts/compare_story_youtube.py runs it; docs/dev-environment.md):
 //   node scripts/story_capture.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep4-part3" \
-//     --lines 3,20 --delay 1.5 --out /tmp/frames [--width 1600 --height 1000]
+//     --lines 3,20 --delay 1.5 --out /tmp/frames [--width 1600 --height 1000] [--scale 2]
 // Headless Chrome through Playwright (--no-sandbox: the Claude session's sandbox stops Chrome's own; the GPU
 // through ANGLE/Metal; the session's HTTPS_PROXY). For each line it opens the line before, waits for its stage (the
 // Next button's aria-busy, App's stageReady) and 2 s more, clicks Next (reading in order, as the game plays: motions
@@ -30,9 +30,13 @@ const delaysMs = args.delays ? args.delays.split(",").map((d) => Number(d) * 100
 const out = args.out ?? "/tmp/story-frames";
 const width = Number(args.width ?? 1600);
 const height = Number(args.height ?? 1000);
-if (!args.url || !lines.length || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
+// device pixels per CSS pixel: 2 draws the canvas like a phone or a Retina screen (the reader caps its pixel ratio at 2).
+// URP's Bokeh blur is at most 14 px of the drawing buffer's height at any size, so at 1 (552 px tall) it covers twice
+// the share of the frame it does on a 1080p screen.
+const scale = Number(args.scale ?? 1);
+if (!args.url || !lines.length || !(scale > 0) || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
     || delaysMs.some((d) => !Number.isFinite(d) || d < 0)) {
-  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000]");
+  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000] [--scale 2]");
   process.exit(1);
 }
 mkdirSync(out, { recursive: true });
@@ -46,7 +50,7 @@ const browser = await chromium.launch({
     ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),
   ],
 });
-const context = await browser.newContext({ viewport: { width, height } });
+const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
 let failed = false;
 
 const next = (page) => page.getByRole("button", { name: "Next line" }).first();

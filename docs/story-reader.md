@@ -606,8 +606,8 @@ page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 
 unvoiced novel line's reading time is the game's 0.06 s a character.
 Checked against the recording (`compare_story_youtube.py 105-ep5-part7 --lines 7,9,31,63,95,140`): all of the part's 40 s
 chunks agree on one offset, lines drift 1.6 s over its 10 minutes (the build's auto timing matches the game's), and
-the pages, colours, layout and pictures match; the game's `セピア` / `モノクロ` and preset post effects aren't drawn
-by the reader in any part (line 95's sky is monochrome in the game, line 31's black background has the preset's glow).
+the pages, colours, layout and pictures match; the game's `セピア` / `モノクロ` aren't drawn by the reader in any part
+(line 95's sky is monochrome in the game). The preset post effects are since 2026-12-16 ("Post-processing" below).
 `story_capture.mjs` keeps the novel view in its frames and waits out a lead-in like an opening.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
@@ -648,6 +648,13 @@ by the reader in any part (line 95's sky is monochrome in the game, line 31's bl
   (`split_mnemonic` in `build_scenarios.py`).
 - Hand props are ordinary `ppadv` prop bundles, exported with `scripts/export_costume.py <id> --out
   public/assets/3d/ppadv` (most use `Universal Render Pipeline/Unlit`: texture × `_BaseColor`).
+- **Sets with the room background shader.** 101 props (2,441 renderers, the local exports on 2026-12-16), the beach,
+  the park, the forest and most rooms the story stages its scenes in, use `Ip0013/BG/unlit_lightmap_uv2_cull`, the
+  With×MEETS rooms' shader: base × `_TintBaseColor` × the material's own `_LightMap` on the second UV set × `_EmissiveIntensity`,
+  discarding below `_AlphaClipThreshold` (`src/engine/roomBgMaterial.ts`, shared with the live viewer). The reader drew
+  them with the unlit port (texture × colour) until then: no lightmap, so 105 Episode 5 Part 2's forest
+  (`ppadv145_beach`, its trees at `_EmissiveIntensity` 4.34 over a dark teal lightmap) was a flat bright green, and no
+  alpha clip, so the leaf cards showed the white round their strokes (lines 1 and 135).
 
 ## Look-at (`Tecotec.CharaLookCommand`, `ModelHandler.OnIKPass`)
 
@@ -720,7 +727,7 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
   it on (in the line's loading gate). Not done: a timed `被写界深度変更` among a line's opening commands (9 in the data)
   jumps to its end value, like the other opening tweens except camera pans. Cost, measured headless on this
   Mac (readPixels-synced): 1.15 → 1.85 ms a frame at a phone-sized 734×412 canvas, 1.46 → 2.06 ms at 982×552.
-- The scene target is half-float with 4× MSAA, so unlike the 8-bit canvas it keeps NaN and Inf, and the resolve
+- The scene target is half-float with MSAA (4× until 2026-12-16, 2× since, the game's `UniversalRP-HighQuality` setting), so unlike the 8-bit canvas it keeps NaN and Inf, and the resolve
   turns a pixel with one NaN sample into NaN. One such texel reached every bokeh tap that covers it, and the composite
   drew a black disc up to maxRadius (14 px) across. The Project SEKAI stand-ins' shaders wrote them at edge pixels
   (100–350 a frame in 105-ep4-part3's opening, 2026-12-16; fixed at the source, pjsk-cast-swap.md, "Edge pixels under
@@ -730,6 +737,49 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
   NaN), and finite values over 1 pass through unchanged.
 - Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
   behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).
+- **The blur is in drawing-buffer pixels**, so how much of the frame it covers depends on the resolution, in the game
+  as in the reader. The comparison's default capture (a 982×552 canvas at device pixel ratio 1) blurs twice the share of
+  the frame a 1080p recording does: 105-ep5-part2 lines 1 and 135 and 105-ep4-part3 line 45 look blurrier than the
+  game at `--scale 1` and match it at `--scale 2` (a phone's or Retina canvas; 2026-12-16).
+- Since 2026-12-16 the scene target belongs to `StoryPost` (post-processing below), which hands the DOF the image after
+  soft focus and bloom and grades its result, as URP's post pass sits between the two in the game.
+
+## Post-processing (`プリセットポストエフェクト開始 / 終了`, `src/engine/storyPost.ts`)
+
+The story camera draws through the game's own post-processing as well as URP's (2026-12-16, 5.1.0): the renderer it
+uses (`UniversalRP-HighQuality` → `ForwardRenderer` in the APK's `data.unity3d`: HDR on, LDR colour grading, MSAA 2×)
+carries `Guru2.SRP.PostProcess.ScPostProcessRenderFeature`. `storyPost.ts` ports its passes from the GLES3 programs
+in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) and the passes' code:
+
+- **Soft focus, always** (`ScGaussFilterPass`, Execute 0x7D6B9F8; the Resources `ScPostProcessData`: UsedSoftFocus,
+  intensity 0.321, scatter 1.4): a half-size copy blurred by two diagonal 9-tap Gauss passes, then
+  lerp(image, blur, 0.321) before the depth of field. Without a preset the code runs its GaussY pass twice (no X); kept.
+- **The presets** (`PresetPostProcessStartCommand`, Set 0x413E6D8: `Story/PresetPostProcess/PostProcessPresetMap` maps
+  屋外/屋内 × 朝/昼/夕方/夜 and 屋内部室カーテン締め切り to a weight-1 global volume; 終了 removes it). Each profile has
+  `ScBloomVolume` (URP's soft-knee threshold on the gamma values, 1.15 → 1.375, scatter 5.1, intensity 0.8), URP
+  `ColorAdjustments` with only saturation overridden (+20; 0 in the evening ones), `ScColorFilterVolume` (screen-space
+  gradations: a blue additive over the top of the frame by day, orange in the evening, warm indoors, and an overlay that
+  darkens toward the bottom) and, in 屋外夕方 / 屋外夜 / 屋内夕方, `ScParaffinVolume`, the same filter on the characters
+  only, times lerp(1, the soft-focus image, 0.5) (night: a lavender tint). `ScGTToneMappingVolume` is inactive in
+  every profile. Only 87 parts use the command (78 of them in the 105th term, 3 in 102, 6 bonus).
+- **The character mask** for the paraffin (`ScCharacterMaskPass`, 0x7D6A600): every renderer under a character draws
+  0.4 into a quarter-size target cleared to 1, with its own depth (props in front don't hide them). The bearer
+  (`ScCharacterBearer.Start`, 0x7D73D48) filters renderers by `CharacterMaskTargetShaderNames`, but that list is empty,
+  it passes null, and `ScMaterialProxy.Factory` (0x7D699E0) then takes every renderer. The reader gives the cast's
+  meshes (not its outline or depth twins) a layer and draws them with one material.
+- Order: mask, scene, soft focus and bloom composite, URP's depth of field, URP's grading, the Sc uber pass (colour filter
+  and paraffin; their 1/8-size gradation targets are evaluated per pixel here). Without half-float targets nothing runs.
+  The last pass writes alpha 1, like the game's B10G11R11 camera target, so the toon outlines' edge alpha no longer
+  shows the page through the canvas (the see-through specks the live viewer fixed in #30).
+- `build_scenarios.py` emits a `post_effect` event for 終了 as well (it set only the snapshot until 2026-12-16; 18 parts
+  end a preset mid-line).
+- Checked against the recordings: 105-ep5-part2 lines 1, 33, 135 (forest and room; the top-left of line 1 is (16, 60, 93)
+  against the video's (19, 58, 89), was (7, 46, 31); line 33's yellow scarf (235, 211, 66) against (237, 213, 64), was
+  (232, 214, 113)), 105-ep6-part2 12/24 (evening), 105-ep5-part4 34/67 (night, the lavender cast), 105-ep5-part6 18/35,
+  105-ep6-part7 40/76, and without a preset 104-ep2-part6 10/30, 105-ep4-part3 45/90.
+- 105-ep5-part2 lines 67 and 101 (the sea, `ppadv112_beach`, URP Unlit over `story_bg_image_125`) still show a paler,
+  cloudier sky than the game's deep blue sea and sky: the reader's shot is tighter and higher (fov 10, the line's camera
+  pan) and frames another part of the sky dome. Camera framing, not colour.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

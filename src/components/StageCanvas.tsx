@@ -27,11 +27,13 @@ import { FaceFlush } from "../engine/faceFlush";
 import { StoryLookAt } from "../engine/storyLookAt";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { StoryDof } from "../engine/storyDof";
+import { StoryPost } from "../engine/storyPost";
 import { solveContactIk } from "../engine/castSwap/contactIk";
 import { StoryStill, storyEase } from "../engine/storyStill";
 import { StoryMovie } from "../engine/storyMovie";
 import { getCastState, loadPjskCatalog, useCastState } from "../castSwapStore";
 import { gamePropMaterial } from "../engine/gamePropMaterial";
+import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import { AudioMixer } from "../engine/AudioMixer";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
@@ -947,6 +949,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
   const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
   const storyDofRef = useRef<StoryDof | null>(null);
+  const storyPostRef = useRef<StoryPost | null>(null);
   const storyStillRef = useRef<StoryStill | null>(null);
   // [動画表示] movies: a <video> between the canvas and the fade overlay
   const movieElRef = useRef<HTMLVideoElement | null>(null);
@@ -1001,7 +1004,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     rendererRef.current = renderer;
-    storyDofRef.current = new StoryDof(renderer);
+    storyPostRef.current = new StoryPost(renderer);
+    storyPostRef.current.compile();
+    storyDofRef.current = new StoryDof(renderer, storyPostRef.current.supported);
     gpuPreparedRef.current = new WeakMap();
     // a restored context has none of the programs and textures: warm models up again
     const onContextRestored = () => {
@@ -1054,6 +1059,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let resetDeltaOnNextFrame = false;
 
     /** Steps the stage and draws it, unless covered or frozen by novel mode (`force`: draw anyway, a capture). */
+    // the cast's model roots (the paraffin's character mask; read only while a preset has it)
+    function* castRoots() {
+      for (const c of charactersRef.current.values()) yield c.rootGroup;
+    }
+
     const renderFrame = (dt: number, force = false): boolean => {
       stageNowSecRef.current += dt;
       const frozen = novelFrozenRef.current && cameraModeRef.current === "adv";
@@ -1148,9 +1158,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (draw) {
         novelCapturePendingRef.current = false;
         novelStaleRef.current = false;
-        // the story's depth of field, on the story camera only (a free orbit view isn't the shot it was set for)
+        // the game's post-processing (soft focus, the presets' grading and colour filter: storyPost.ts) and the story's
+        // depth of field, on the story camera only (a free orbit view isn't the shot it was set for)
         const dof = cameraModeRef.current === "adv" ? storyDofRef.current : null;
-        if (!dof?.render(renderer, scene, camera, now)) renderer.render(scene, camera);
+        if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots())) renderer.render(scene, camera);
         storyStillRef.current?.render(renderer, camera.aspect, now);
       }
       return draw;
@@ -1275,6 +1286,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
       storyDofRef.current?.dispose();
       storyDofRef.current = null;
+      storyPostRef.current?.dispose();
+      storyPostRef.current = null;
       storyStillRef.current?.dispose();
       storyStillRef.current = null;
       renderer.dispose();
@@ -2009,7 +2022,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       await Promise.all(
         rawMeshes.map(async (mesh) => {
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          const out = await Promise.all(mats.map((m) => gamePropMaterial(m, g.parser)));
+          // the sets' background shader (base × the material's own lightmap, alpha-clipped) or an unlit port. Drawn
+          // with the unlit one until 2026-12-16: 101 sets (the beach, the park, rooms) lost their lightmaps and the
+          // trees' clipped leaf cards showed their white fringe (105-ep5-part2)
+          const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, g.parser)) ?? gamePropMaterial(m, g.parser)));
           mesh.material = Array.isArray(mesh.material) ? out : out[0];
         })
       );
@@ -2145,6 +2161,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // 1. Background & Lighting
       applyLighting(snap.lighting);
       storyDofRef.current?.set(snap.lighting?.dof, 0, stageNowSecRef.current);
+      storyPostRef.current?.setPreset(snap.lighting?.postEffect);
       applyBackgroundState(
         snap.background.url,
         snap.background.position,
@@ -2483,6 +2500,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           // 被写界深度開始 / 終了 at once, 被写界深度変更 over its time
           storyDofRef.current?.set(ev.lighting?.dof, Number(ev.duration || 0), stageNowSecRef.current);
           break;
+        case "post_effect":
+          // プリセットポストエフェクト開始 / 終了, at once
+          storyPostRef.current?.setPreset(ev.lighting?.postEffect);
+          break;
         case "light_rotate":
         case "light_color":
           applyLighting(
@@ -2555,6 +2576,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         applyFade({ active: covered, color: covered ? firstFade!.color ?? "#000000" : "#000000", duration: 0 }, 0);
         applyLighting({ ...snap.lighting, rotation: [0, 0, 0], color: [1, 1, 1] });
         storyDofRef.current?.set({ ...snap.lighting.dof, enabled: false }, 0, stageNowSecRef.current);
+        storyPostRef.current?.setPreset(null);
         applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
         applyCameraFov(STORY_CAMERA_FOV, 0);
         setCameraTarget([0, 0, -10], [0, 0, 0], 0);

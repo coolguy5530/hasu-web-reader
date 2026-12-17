@@ -13,7 +13,6 @@ const PROP_SHADER_CULL: Record<string, string | number> = {
   "Universal Render Pipeline/Lit": "_Cull",
   "Universal Render Pipeline/Unlit": "_Cull",
   "Universal Render Pipeline/Particles/Unlit": "_Cull",
-  "Ip0013/BG/unlit_lightmap_uv2_cull": "_Cull",
   "Shader Graphs/RS_Ocean": "_Cull",
   "MELPOT/Toon/UberToonShader": "_CullMode",
   "ADV/SimpleHorizontalLiquid": 0,

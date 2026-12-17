@@ -18,7 +18,8 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
  * largest CoC, CoC-premultiplied colour), the 42-tap bokeh blur, a 4-tap tent, then the composite over the full-size
  * image. The game renders in gamma space, so the shader's UNITY_COLORSPACE_GAMMA branches apply: the prefilter turns
  * the (CoC-premultiplied) colour linear, the blur runs linear, and the composite turns the image linear, blends and
- * writes it back as gamma. The scene target holds what the canvas would (see the constructor).
+ * writes it back as gamma. Its input is StoryPost's scene image after soft focus and bloom (storyPost.ts), which grades
+ * its output.
  */
 
 export interface DofParams {
@@ -181,7 +182,6 @@ const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) 
   );
 
 export class StoryDof {
-  private readonly scene: THREE.WebGLRenderTarget;
   private readonly coc: THREE.WebGLRenderTarget;
   private readonly ping: THREE.WebGLRenderTarget;
   private readonly pong: THREE.WebGLRenderTarget;
@@ -191,7 +191,6 @@ export class StoryDof {
   private readonly blurPass: FullScreenQuad;
   private readonly postBlurPass: FullScreenQuad;
   private readonly compositePass: FullScreenQuad;
-  private readonly size = new THREE.Vector2();
   /** the volume's values now, and the change command's tween */
   private enabled = false;
   private current: DofParams = { focusDistance: 10, focalLength: 50, aperture: 5.6 };
@@ -203,27 +202,19 @@ export class StoryDof {
   private readonly supported: boolean;
   private compiled = false;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
-    this.supported = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");
-    const samples = Math.min(4, renderer.capabilities.maxSamples);
-    const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type);
-    depthTexture.format = THREE.DepthStencilFormat; // the toon materials use stencil
-    // half float: an 8-bit target with the sRGB colour space below gets an SRGB8_ALPHA8 resolve texture under an RGBA8
-    // multisampled buffer, and the resolve fails (black frame)
-    this.scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples, depthTexture, stencilBuffer: true });
-    // The canvas's values, not linear ones: the toon materials write gamma values as they are, three's own materials
-    // (the background, props) encode for the output, and three r170 encodes for a render target only when it's flagged
-    // as an XR one (its colour space then plays the canvas's: WebGLPrograms outputColorSpace, three.js#23278). The
-    // flag changes nothing else for a target without external textures.
-    this.scene.texture.colorSpace = THREE.SRGBColorSpace;
-    (this.scene as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+  /**
+   * @param renderer the canvas's renderer
+   * @param supported half-float colour targets can be rendered to (the scene target is one; StoryPost knows)
+   */
+  constructor(private readonly renderer: THREE.WebGLRenderer, supported: boolean) {
+    this.supported = supported;
     this.coc = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: false });
     const half = { type: THREE.HalfFloatType, depthBuffer: false };
     this.ping = new THREE.WebGLRenderTarget(1, 1, half);
     this.pong = new THREE.WebGLRenderTarget(1, 1, half);
     const c = this.common;
-    this.cocPass = pass(COC, { ...c, tDepth: { value: depthTexture }, uNear: { value: 0.3 }, uFar: { value: 1000 } });
-    this.prefilterPass = pass(PREFILTER, { ...c, tColor: { value: this.scene.texture }, tCoC: { value: this.coc.texture } });
+    this.cocPass = pass(COC, { ...c, tDepth: { value: null }, uNear: { value: 0.3 }, uFar: { value: 1000 } });
+    this.prefilterPass = pass(PREFILTER, { ...c, tColor: { value: null }, tCoC: { value: this.coc.texture } });
     this.blurPass = pass(BLUR, {
       ...c,
       tSource: { value: this.ping.texture },
@@ -237,7 +228,7 @@ export class StoryDof {
     });
     this.compositePass = pass(
       COMPOSITE,
-      { ...c, tColor: { value: this.scene.texture }, tDof: { value: this.ping.texture }, tCoC: { value: this.coc.texture } }
+      { ...c, tColor: { value: null }, tDof: { value: this.ping.texture }, tCoC: { value: this.coc.texture } }
     );
   }
 
@@ -287,15 +278,21 @@ export class StoryDof {
     }
   }
 
-  /** Draw the frame with depth of field and return true, or false when it's off (draw normally then). */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number): boolean {
-    if (!this.enabled) return false;
+  /** Whether the volume is on (the story camera then draws the frame through apply). */
+  get active(): boolean {
+    return this.enabled;
+  }
+
+  /**
+   * URP's Bokeh pass over `color` (the camera's image, gamma values; `depth` its depth), written to `out` (null: the
+   * canvas). The game runs it in URP's post-processing pass, after the Sc soft focus and bloom composite (event 549)
+   * and before the colour grading (StoryPost).
+   */
+  apply(renderer: THREE.WebGLRenderer, color: THREE.Texture, depth: THREE.DepthTexture, w: number, h: number,
+        camera: THREE.PerspectiveCamera, now: number, out: THREE.WebGLRenderTarget | null): void {
     this.advance(now);
-    renderer.getDrawingBufferSize(this.size);
-    const w = Math.max(1, Math.floor(this.size.x)), h = Math.max(1, Math.floor(this.size.y));
     const wh = Math.max(1, Math.floor(w / 2)), hh = Math.max(1, Math.floor(h / 2));
-    if (this.scene.width !== w || this.scene.height !== h) {
-      this.scene.setSize(w, h);
+    if (this.coc.width !== w || this.coc.height !== h) {
       this.coc.setSize(w, h);
       this.ping.setSize(wh, hh);
       this.pong.setSize(wh, hh);
@@ -324,10 +321,10 @@ export class StoryDof {
     const cocU = (this.cocPass.material as THREE.ShaderMaterial).uniforms;
     cocU.uNear.value = camera.near;
     cocU.uFar.value = camera.far;
+    cocU.tDepth.value = depth;
+    (this.prefilterPass.material as THREE.ShaderMaterial).uniforms.tColor.value = color;
+    (this.compositePass.material as THREE.ShaderMaterial).uniforms.tColor.value = color;
 
-    const prevTarget = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.scene);
-    renderer.render(scene, camera); // autoClear clears it
     const autoClear = renderer.autoClear;
     renderer.autoClear = false; // every pass below covers its whole target
     renderer.setRenderTarget(this.coc);
@@ -338,15 +335,13 @@ export class StoryDof {
     this.blurPass.render(renderer);
     renderer.setRenderTarget(this.ping);
     this.postBlurPass.render(renderer);
-    renderer.setRenderTarget(prevTarget);
+    renderer.setRenderTarget(out);
     this.compositePass.render(renderer);
     renderer.autoClear = autoClear;
-    return true;
   }
 
   dispose(): void {
-    for (const t of [this.scene, this.coc, this.ping, this.pong]) t.dispose();
-    this.scene.depthTexture?.dispose();
+    for (const t of [this.coc, this.ping, this.pong]) t.dispose();
     for (const p of [this.cocPass, this.prefilterPass, this.blurPass, this.postBlurPass, this.compositePass]) {
       (p.material as THREE.Material).dispose();
       p.dispose();
