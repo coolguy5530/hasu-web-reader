@@ -1,5 +1,6 @@
 import type { AmbienceBed } from "../types/scenario";
 import { BgmLoop } from "./bgmLoop";
+import { BusSnapshotFx } from "./busSnapshot";
 
 export type Vowel = "A" | "I" | "U" | "E" | "O";
 
@@ -41,8 +42,10 @@ interface SeTrack {
   fade: Fade | null;
   /** [SEボリューム変更]: scriptVol fading to a new level */
   volFade: Fade | null;
-  /** a voice's own gain, into the voice gain (Web Audio: iOS ignores an element's volume) */
+  /** the track's own gain (script volume × fade), into the voice gain or the SE bus (Web Audio: iOS ignores an
+   * element's volume) */
   out: GainNode | null;
+  /** the element routed through Web Audio, into `out` (and from there the bus snapshot's reverb send) */
   source: MediaElementAudioSourceNode | null;
   /** a voice's: called when it plays to its end (the line it took over from finishes then) */
   onEnded: (() => void) | null;
@@ -115,6 +118,12 @@ export class AudioMixer {
   /** called when the AudioContext starts running (autoplay allowed, or the first gesture) */
   private audioStartListeners = new Set<() => void>();
 
+  // --- DSP bus snapshot (スナップショット設定: reverb on voices and SEs) ---
+  /** the SE elements' dry path into Web Audio (they're routed through it so the snapshot's reverb can take them) */
+  private seBus: GainNode | null = null;
+  private busFx: BusSnapshotFx | null = null;
+  private busSnapshot: string | null = null;
+
   private readonly unlock = () => {
     this.ensureContext();
     for (const t of this.ambience.values()) {
@@ -186,6 +195,7 @@ export class AudioMixer {
     } else {
       this.voiceAudio.volume = clamp01(master * this.voiceVolume);
     }
+    if (this.seBus) this.seBus.gain.value = master * this.seVolume;
     this.applyBgmVolume();
     for (const t of this.tracks) this.applySeVolume(t);
   }
@@ -199,7 +209,7 @@ export class AudioMixer {
   private applySeVolume(t: SeTrack) {
     if (t.out) {
       t.el.volume = 1;
-      t.out.gain.value = t.scriptVol * t.gain; // the voice gain after it applies master × voice volume
+      t.out.gain.value = t.scriptVol * t.gain; // the voice gain / SE bus after it applies master × user volume
       return;
     }
     const user = t.kind === "voice" ? this.voiceVolume : this.seVolume;
@@ -225,12 +235,20 @@ export class AudioMixer {
         source.connect(analyser);
         analyser.connect(gain);
         gain.connect(ctx.destination);
+        const seBus = ctx.createGain();
+        seBus.connect(ctx.destination);
+        // the reverb returns into the voice gain and the SE bus, so the user's volumes scale it with the dry sound
+        const busFx = new BusSnapshotFx(ctx, gain, seBus);
+        source.connect(busFx.voiceInput);
+        busFx.apply(this.busSnapshot);
         ctx.addEventListener("statechange", () => {
           if (ctx.state === "running") for (const cb of this.audioStartListeners) cb();
         });
         this.ctx = ctx;
         this.analyser = analyser;
         this.voiceGain = gain;
+        this.seBus = seBus;
+        this.busFx = busFx;
         this.timeData = new Float32Array(analyser.fftSize);
         this.freqData = new Uint8Array(analyser.frequencyBinCount);
         this.applyVolumes();
@@ -239,11 +257,14 @@ export class AudioMixer {
         this.ctx = null;
         this.analyser = null;
         this.voiceGain = null;
+        this.seBus = null;
+        this.busFx = null;
         this.ctxFailed = true;
         if (this.currentBgmUrl && !this.bgmFallback) this.attachBgm(this.bgmToken);
       }
     }
-    if (this.ctx && this.ctx.state === "suspended") {
+    // "interrupted" (Safari, after a call or the screen locking) needs a resume too: the SEs play through the context
+    if (this.ctx && this.ctx.state !== "running" && this.ctx.state !== "closed") {
       this.ctx.resume().catch(() => {});
     }
   }
@@ -733,8 +754,21 @@ export class AudioMixer {
         track.out = this.ctx.createGain();
         track.source.connect(track.out);
         track.out.connect(this.voiceGain);
+        if (this.busFx) track.out.connect(this.busFx.voiceInput);
       } catch {
         track.source = null;
+        track.out = null;
+      }
+    } else if (kind !== "voice" && this.ctx && this.seBus && this.busFx) {
+      // into the SE bus (master × SE volume) and the bus snapshot's SE reverb send
+      try {
+        track.source = this.ctx.createMediaElementSource(el);
+        track.out = this.ctx.createGain();
+        track.source.connect(track.out);
+        track.out.connect(this.seBus);
+        track.out.connect(this.busFx.seInput);
+      } catch {
+        track.source = null; // stays on the element's own output (its volume), without reverb
         track.out = null;
       }
     }
@@ -901,7 +935,26 @@ export class AudioMixer {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // DSP bus snapshot
+  // -------------------------------------------------------------------------
+
+  /** スナップショット設定 / 解除: the game's CRI bus snapshot by name (null: none), applied at once like the game's
+   * 0 ms fade (src/engine/busSnapshot.ts). `cutTails` (a jump, not the script's own change) drops the reverb still
+   * ringing. */
+  public setBusSnapshot(name: string | null, cutTails = false) {
+    if (name === this.busSnapshot && !cutTails) return;
+    this.busSnapshot = name;
+    this.busFx?.apply(name, cutTails);
+  }
+
+  /** Build a part's reverbs once it's loaded, so its first snapshot command doesn't stall a frame making them. */
+  public prepareBusSnapshots(names: Iterable<string>) {
+    this.busFx?.prepare(names);
+  }
+
   public stopAll() {
+    this.setBusSnapshot(null, true);
     this.stopVoice();
     this.detachBgm();
     this.currentBgmUrl = null;

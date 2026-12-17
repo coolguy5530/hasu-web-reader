@@ -684,8 +684,9 @@ def compile_script(
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
-        # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs)
-        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play",
+        # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs; a bus
+        # snapshot switches with the line's message and its sounds, not before the stage is in)
+        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play", "bus_snapshot",
                           "novel_begin", "novel_end", "novel_bg", "novel_clear"):
             turn["intraEvents"].append(ev)
 
@@ -1466,6 +1467,22 @@ def compile_script(
             attach_event({"type": "novel_clear", "fadeSec": fade})
             if fade > 0:
                 advance_time(fade)
+            continue
+
+        # [スナップショット設定 <name>] / [スナップショット解除]: a CRI DSP bus snapshot (BusSnapshotApplyCommand /
+        # BusSnapshotResetCommand; DoExecute 5.1.0 RVA 0x412FD4C -> StorySoundManager.SetSnapshot 0x416473C ->
+        # CriAtomEx.ApplyDspBusSnapshot(name, 0 ms)). The name is GetSValue(0); 解除 passes null. In the game's ACF
+        # bathroom / smallhall / largehall put reverb on the voices and SEs (not BGM): src/engine/busSnapshot.ts.
+        # It takes no time (DoGetPlayTime 0) and holds until the next one, so it's part of the line's state.
+        # SetSnapshot returns early when the name doesn't change, so no event then.
+        if cmd in ("スナップショット設定", "スナップショット解除"):
+            name = args[0] if cmd == "スナップショット設定" and args else None
+            if name != state["audio"].get("busSnapshot"):
+                if name:
+                    state["audio"]["busSnapshot"] = name
+                else:
+                    state["audio"].pop("busSnapshot", None)  # absent = none, so parts without one don't change
+                attach_event({"type": "bus_snapshot", "snapshot": name})
             continue
 
         # 8. Wait

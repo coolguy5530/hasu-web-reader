@@ -212,6 +212,61 @@ under node (`scripts/vgmstream_wasm.cjs`; native binaries are blocked on this Ma
 loops an `AudioBufferSourceNode` with `loopStart`/`loopEnd`, which is also what Cleista does
 (`audio/native-loop.js`). Tracks without a re-export still use the MP3, looped whole.
 
+**Bus snapshots (reverb).** `[スナップショット設定 bathroom|smallhall|largehall]` and `[スナップショット解除]` (35 and 39
+scripts; 21 bathroom, 34 smallhall, 9 largehall uses) put reverb on the voices and SEs: bathroom for the baths (103
+Episode 1 Part 3's dorm bath), smallhall for big rooms (the school's 大倉庫 and 第二音楽堂, the cinema), largehall for
+the movie on the cinema screen in 103 Episode 18 Part 6 (and once each in 104 Episode 10 Part 7, 105 Episode 10 Part 7).
+`BusSnapshotApplyCommand` / `BusSnapshotResetCommand` share `BusSnapshotCommand.DoExecute` (5.1.0 RVA 0x412FD4C): the name
+is `GetSValue(0)` (`SnapShotName`, 0x412F9FC; the reset's, 0x412FFF0, returns null), then
+`StorySoundManager.SetSnapshot` (0x416473C; returns early if the name is the one applied) calls
+`SoundManager.SetBusSnapshot(name, 0)` (0x418E83C) = `CriAtomEx.ApplyDspBusSnapshot(name, 0 ms)`, and 5 frames later
+re-applies the player's bus volumes (`SetBusVolumeByContents`). It takes no time (`DoGetPlayTime` 0); when skipping
+(`skip`), only the latest snapshot command at or before the program counter applies (`LatestSnapshotCommand`,
+0x412FB10), which is what the line's `stateBefore` does here. The snapshots are in the ACF the game registers at start
+(`SoundNameMaster.AcfPath` `/acf/School_Sound.acf`; in the APK as `assets/Sound/acf/School_Sound.acf`, not in the
+catalog). `scripts/export_bus_snapshots.py` reads its `DspSettingSnapshotTable` into `src/engine/busSnapshots.json`.
+Each snapshot is a copy of the `main` DSP bus setting (21 buses) that only changes bus-link levels; the effect
+parameters are the same in all of them:
+
+| snapshot | voice (`VO_Design_Common`) | story SE (`SE_Design_Other` / `_Ambient`) | reverb |
+| --- | --- | --- | --- |
+| bathroom | → `Effect_Common_VO_Rev2` 1.0, returns 0.26 | → `Effect_Common_SE_Rev2` 1.0, returns 0.22 | `CRIWARE/Reverb` [2000 ms, 10 m, pre-delay 20 ms, low cut 0, high cut 8000 Hz] |
+| smallhall | → `Effect_Common_VO_Rev1` 1.0, returns 0.10 | → `Effect_Common_SE_Rev1` 1.0, returns 0.36 | `CRIWARE/I3DL2Reverb` (I3DL2 "Generic": Room −1000, RoomHF −100, 1.49 s, HF ratio 0.83, Reflections −2602 at 7 ms, Reverb 200 at 11 ms, 100 / 100 %, 5000 Hz) |
+| largehall | → `Effect_Common_VO_Rev1` 1.0, returns 0.26 | → `Effect_Common_SE_Rev1` 1.0, returns 0.32 | as smallhall |
+
+With no snapshot the sends are 0 and the returns 1.0 (so a tail still in a reverb at `解除` comes back at 1.0, as in
+the game). BGM (`BGM_Design_*`) has no reverb send. Which bus a cue plays on is in its ACB (`SeqCommandTable` command
+0x6F: string index + level × 10000): every `vo_adv_*` cue on `VO_Design_Common`, every `adv` SE on `SE_Design_Other`
+or `SE_Design_Ambient`, which have the same sends in every snapshot.
+`src/engine/busSnapshot.ts` builds the buses in Web Audio (send gain → `ConvolverNode` → return gain, into the
+voice gain or the SE bus, so the player's volumes scale it with the dry sound); SEs go through Web Audio for it
+(`createMediaElementSource`, each with its own gain, so iOS's fixed element volume doesn't matter), and `[ボイス再生]`'s
+voices take the voice reverb too (the voice cue sheet's bus). A jump to another line drops the tail still ringing
+(only the script's own `解除` lets it come back at the 1.0 return); a part's reverbs are made when it loads. CRI's DSP
+code isn't portable, so the impulse responses are synthesized from the parameters: `CRIWARE/Reverb` a 2 s RT60 decay
+from pre-delay + the room's crossing time (20 + 29 ms), building up over another crossing, unit energy, 8 kHz cut;
+`CRIWARE/I3DL2Reverb` (and `I3DL2Reverb2`, the SE bus's instance) the I3DL2 model's levels as energies (late tail
+−8 dB from 18 ms, reflections −36 dB at 7 ms, RoomHF as a high cut); two independent channels. An impulse through the
+module in Chrome (`OfflineAudioContext`) gives −16.3 dB per channel for bathroom's voice and −30.8 dB for smallhall's.
+
+Checked against the official recordings with `.inspect-tmp/story-snapshot/tools/` (2026-12-16): deconvolving the
+video's audio with each line's dry voice clip, placed where it plays, gives the game's wet path (a no-snapshot stretch
+of the same part gives the noise floor to subtract). Wet energy 50–800 ms after the voice, mono, re the dry voice:
+- bathroom: −12.9 dB in the video (103 Episode 1 Part 3; 103 Episode 7 Part 2 −12.6), −15.4 dB from the reader's
+  impulse response, −14.6 dB recorded from the reader in headless Chrome (same estimator, same lines with the snapshot
+  stripped). The decay matches from 200 to 600 ms; the video's starts ~2.5 dB higher and falls off faster after
+  ~600 ms.
+- smallhall: −22.5 dB in the video (103 Episode 3 Part 4; four parts give −22.5 to −27.6, mean −24.3), −33.4 dB from
+  the reader's impulse response: **the game's hall reverb is ~9 dB louder** than the I3DL2 levels give (it would match
+  if CRI didn't apply Room's −10 dB to the late tail), and it builds up over its first ~60–100 ms where the model
+  starts at 18 ms. Recording the reader there is too close to the other lines' crosstalk to measure. largehall isn't
+  measured (103 Episode 18 Part 6's movie scene is under loud BGM).
+How loud CRI's DSPs come out isn't in the data, so the reader keeps the parameters' levels; matching the recordings
+(about +9 dB on the I3DL2 reverb, +2.5 dB on the bath reverb) would be a number from the video, which needs the user's
+go-ahead (CLAUDE.md), or CRI's own impulse responses (`docs/followups.md`). The SE reverb was checked to play (103
+Episode 1 Part 3 line 94's `se_adv_bath_onomatopoeia_0003` keeps a tail with the snapshot, none without).
+![reverb decay, reader vs the official recordings](https://storage.googleapis.com/hasu-archive-docs/docs/media/snapshot-reverb-compare.png)
+
 ## Story scripts (`data-inspect/story_main_txt/story_main_<scriptId>.txt`)
 
 One `[command args…]` per line, with `#` comments; scene names come from `#背景` comments.
@@ -265,7 +320,8 @@ Commands `scripts/build_scenarios.py` handles:
   `TransitionBlackOutXFromLeftIn/OutCommand.DoExecute`, 5.1.0 RVAs 0x41456F8 / 0x4145E00; drawn as the black fade; unhandled until 2026-12-16,
   its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
-  `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below)
+  `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below),
+  `スナップショット設定 <name>` / `スナップショット解除` (reverb, "Bus snapshots" above)
 - **Timing**: `待機 秒数指定 <sec>`
 - **Movies**: `動画表示 <name>`, `動画非表示` (see "Movies" below)
 - **Novel mode**: `ノベル開始`, `ノベル終了`, `ノベル背景更新`, `ノベルテキスト削除`, `ノベルテキスト追加 <text> [voiceId]`

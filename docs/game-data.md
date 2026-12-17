@@ -91,7 +91,7 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
 The 5.1.0 `global-metadata.dat` (string literals, field default / `FieldRVA` data) is in
 `.inspect-tmp/llll-alfa/re/assets/bin/Data/Managed/Metadata/`. The 5.1.0 APK itself (its
 `assets/bin/Data/data.unity3d` holds the built-in Unity data: story scene, URP assets,
-PlayerSettings, `resources.assets`) is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk`.
+PlayerSettings, `resources.assets`) is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk`. Its `assets/Sound/` holds the CRI ACF (`acf/School_Sound.acf`: the DSP buses, their effects and the story's bus snapshots, read by `scripts/export_bus_snapshots.py`) and the title screen's banks; `lib/arm64-v8a/libcri_ware_unity.so` is CRI's native runtime (stripped; its DSPs, e.g. `CRIWARE/Reverb`, `CRIWARE/I3DL2Reverb`, live there).
 Script MonoBehaviours there have no type trees: find them by the raw header (GameObject, enabled,
 Script PPtr, name) and decode fields in `dump.cs` order.
 
