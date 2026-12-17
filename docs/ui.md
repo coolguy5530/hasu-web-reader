@@ -40,7 +40,7 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 | `action` | `#65defc` | links, focus, selection, the one accent | 12.3:1 (`ink` on it: 12.3:1) |
 
 `action` is the first stop of the game's own accent: every `GradientColor` in its archive list and popups runs
-`#65defc` to `#938aff` (`src/live/LiveBrowser.tsx`, `GAME_GRADIENT`). Radii: 6 px controls (`rounded-md`), 8 px
+`#65defc` to `#938aff` (`src/live/LiveBrowser.tsx`, its header comment). Radii: 6 px controls (`rounded-md`), 8 px
 images (`rounded-lg`), 12 px dialogs (`rounded-xl`).
 
 ## Front page (`src/Home.tsx`)
@@ -60,3 +60,33 @@ middle four sit beside the montage and the list.
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
 note with a reload link when a data file fails to load (the old page stayed blank).
+
+## Archive list (`src/live/LiveBrowser.tsx`)
+
+The game's archive screen (`live.html` with no live, or over a live from the viewer's header), redone 2026-12-16
+(#154). The thumbnails are the focal point: they're the game's own art with the date drawn in, so the cell adds only
+the name, a flat status label, the playing time and AFTER under the picture. Dials stay at 2 / 2 / 1: the only motion
+is the game's own scrolling of long names (`MarqueeText`, off under reduced motion).
+
+- **Columns follow the width** (as many 184 px thumbnails as fit, never fewer than two): 2 on a phone, 3 at 768 px,
+  4 in the panel over a live on a desktop, 5 for the whole page at 1280 px. It used to be 2 everywhere, 550 px wide
+  on a desktop.
+- **Status is a flat label under the name** (3D, motion, video only, not available, status unknown, with the
+  data-notes warning), not a coloured pill on the picture: 165 of the 398 cells said "3D" in amber. Locked cells keep
+  their greyed picture (a real state, not selection) and aren't links.
+- **The live on screen** has an `action` line inside its picture and 視聴中 / Now viewing in `action` where the
+  status goes, instead of an amber tag and glow. The line is inside because each cell's `content-visibility` paint
+  containment clips anything drawn outside it.
+- **The type tabs** are underlined in `action`; the sort field and its direction are one button (the field alone
+  was a pill that looked like a button but wasn't).
+- **The filter popup keeps the game's look** (`ArchiveFilterPopup`): the gradient header with its diamonds, the
+  #73a1ff pill section labels, radio rings with a gradient dot, the gradient OK. A redo in the site's look (a bottom
+  sheet of segmented rows) was tried and the user kept the game's instead, as closer to the game (2026-12-16). It's
+  the one place the full `#65defc`→`#938aff` gradient stays.
+- No blur behind the panel (it's opaque) and no eyebrow line (the tabs already name Fes×LIVE and With×MEETS).
+
+Kept: every filter (live type, AFTER only with With×MEETS, the three data rows, each member), the tabs' counts, the
+saved filter, order and language, Esc closing the popup and then the list, focus kept inside and handed back to the
+opener, the live on screen scrolled into view and closing the list when tapped, the lazy cells. New: Try again when
+the list fails to load; Clear the filter when a filter leaves nothing. Dropped: the sort button's long tooltip about
+the game's other sort (With Stars, each player's own).
