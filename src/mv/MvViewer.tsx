@@ -1,0 +1,214 @@
+/**
+ * live.html?mv=<id>: Hasu members dancing a Project Sekai 3D MV (docs/pjsk-mv.md, phase 3; not linked anywhere yet).
+ * The page's audio element is the clock. After the song ends the MV's timeline can run on a few seconds (its camera
+ * does), and some browsers can't play the vocal at all (the VS Code browser has no AAC), so then the clock runs on wall
+ * time instead, to the timeline's end.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pause, Play, Video, Move3d } from "lucide-react";
+import { HomeLink } from "../components/HomeLink";
+import { loadCostumeCatalog } from "../live/wardrobe";
+import { MvSource } from "./source";
+import { MvStage } from "./MvStage";
+import { castToken, defaultCast, parseCast } from "./cast";
+import type { MvJson } from "./format";
+
+const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+function setQuery(patch: Record<string, string | null>) {
+  const q = new URLSearchParams(window.location.search);
+  for (const [k, v] of Object.entries(patch)) (v === null ? q.delete(k) : q.set(k, v));
+  history.replaceState(null, "", `${window.location.pathname}?${q}`);
+}
+
+export default function MvViewer({ mvId }: { mvId: string }) {
+  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  const holder = useRef<HTMLDivElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const stageRef = useRef<MvStage | null>(null);
+  const source = useMemo(() => new MvSource(mvId.padStart(4, "0")), [mvId]);
+  const [meta, setMeta] = useState<MvJson | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [vocal, setVocal] = useState<string | null>(params.get("vocal"));
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(Number(params.get("t") ?? 0) || 0);
+  const [mode, setMode] = useState<"mv" | "free">("mv");
+  const [loading, setLoading] = useState(true);
+  // playing on wall time: past the end of the audio, or with no audio that plays
+  const wall = useRef<{ from: number; at: number } | null>(null);
+  // the time while paused on wall time, or asked for before the audio could seek (the URL's t=, a seek while it loads)
+  const pending = useRef<number | null>(Number(params.get("t") ?? 0) || null);
+  // the vocal can't be played here (an unsupported codec or a failed load)
+  const noAudio = useRef(false);
+
+  useEffect(() => {
+    const stage = new MvStage(holder.current!, source);
+    stageRef.current = stage;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [m, catalog] = await Promise.all([source.meta(), loadCostumeCatalog()]);
+        if (cancelled) return;
+        const v = m.vocals.find((x) => x.assetbundleName === params.get("vocal")) ?? m.vocals.find((x) => x.type === "sekai") ?? m.vocals[0] ?? null;
+        setVocal(v?.assetbundleName ?? null);
+        const cast = parseCast(params.get("cast"), m.positions.length) ?? defaultCast(m, v, catalog);
+        setQuery({ cast: castToken(cast) });
+        setMeta(m);
+        document.title = `${m.title ?? m.name} — Project Sekai MV — Hasunosora Archive`;
+        await stage.load(cast);
+        if (!cancelled) setLoading(false);
+      } catch (e) {
+        if (!cancelled) setError(String(e));
+      }
+    })();
+    let raf = 0;
+    const tick = () => {
+      const a = audio.current;
+      let t = a ? a.currentTime : 0;
+      if (pending.current !== null) t = pending.current;
+      const w = wall.current;
+      if (w) t = w.from + (performance.now() - w.at) / 1000;
+      const end = stageMeta.current?.duration ?? 0;
+      if (w && t >= end) {
+        wall.current = null;
+        pending.current = end;
+        setPlaying(false);
+        t = end;
+      }
+      stage.update(t);
+      stage.render();
+      setTime(t);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      stage.dispose();
+    };
+  }, [source, params]);
+
+  const stageMeta = useRef<MvJson | null>(null);
+  stageMeta.current = meta;
+
+  useEffect(() => {
+    if (vocal) setQuery({ vocal });
+  }, [vocal]);
+
+  const duration = meta?.duration ?? 0;
+  const audioCovers = (t: number) => {
+    const a = audio.current;
+    return !!a && !noAudio.current && !(Number.isFinite(a.duration) && t >= a.duration);
+  };
+  const startWall = (t: number) => {
+    pending.current = null;
+    wall.current = { from: t, at: performance.now() };
+    setPlaying(true);
+  };
+  const play = (t: number) => {
+    const a = audio.current;
+    if (!a || !audioCovers(t)) return startWall(t);
+    void a.play().then(() => setPlaying(true)).catch(() => {
+      noAudio.current = true; // play silently rather than not at all
+      startWall(t);
+    });
+  };
+  const toggle = () => {
+    const a = audio.current;
+    if (playing) {
+      a?.pause();
+      if (wall.current) pending.current = time;
+      wall.current = null;
+      setPlaying(false);
+    } else play(time >= duration - 0.05 ? (seek(0), 0) : time);
+  };
+  const seek = (t: number) => {
+    const a = audio.current;
+    if (wall.current || !audioCovers(t)) {
+      a?.pause();
+      if (playing) wall.current = { from: t, at: performance.now() };
+      else pending.current = t;
+    } else if (a && a.readyState >= 1) {
+      a.currentTime = t;
+      pending.current = null;
+    } else pending.current = t;
+    setTime(t);
+    setQuery({ t: t > 0 ? t.toFixed(1) : null });
+  };
+
+  return (
+    <div className="flex h-[100dvh] flex-col bg-ink text-fg">
+      <header className="flex items-center gap-3 border-b border-line px-3 py-2">
+        <HomeLink className="h-8 w-8 rounded-md text-muted hover:text-fg" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">{meta ? meta.title ?? meta.name : "Project Sekai MV"}</div>
+          {meta?.title && <div className="truncate text-xs text-muted">{meta.name}</div>}
+        </div>
+        {meta && meta.vocals.length > 1 && (
+          <select
+            aria-label="Vocal"
+            className="max-w-[45%] rounded-md border border-line bg-surface px-2 py-1 text-xs"
+            value={vocal ?? ""}
+            onChange={(e) => setVocal(e.target.value)}
+          >
+            {meta.vocals.map((v) => (
+              <option key={v.assetbundleName} value={v.assetbundleName}>{v.type.replace(/_/g, " ")} · {v.assetbundleName}</option>
+            ))}
+          </select>
+        )}
+      </header>
+      <div className="relative min-h-0 flex-1">
+        <div ref={holder} className="absolute inset-0" />
+        {(loading || error) && (
+          <div className="absolute inset-0 flex items-center justify-center text-sm text-muted">
+            {error ? `Couldn't load this MV: ${error}` : "Loading…"}
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-3 border-t border-line px-3 py-2">
+        <button aria-label={playing ? "Pause" : "Play"} onClick={toggle} disabled={loading} className="rounded-md p-1 text-fg disabled:opacity-40">
+          {playing ? <Pause size={20} /> : <Play size={20} />}
+        </button>
+        <input
+          aria-label="Seek"
+          type="range" min={0} max={duration || 1} step={0.01} value={Math.min(time, duration || 1)}
+          onChange={(e) => seek(Number(e.target.value))}
+          className="flex-1 accent-action"
+        />
+        <span className="w-24 text-right font-mono text-xs text-muted">{fmt(time)} / {fmt(duration)}</span>
+        <button
+          aria-label={mode === "mv" ? "Free camera" : "MV camera"}
+          title={mode === "mv" ? "Free camera" : "MV camera"}
+          onClick={() => {
+            const next = mode === "mv" ? "free" : "mv";
+            setMode(next);
+            stageRef.current?.setCameraMode(next);
+          }}
+          className="rounded-md p-1 text-muted hover:text-fg"
+        >
+          {mode === "mv" ? <Move3d size={18} /> : <Video size={18} />}
+        </button>
+      </div>
+      <audio
+        ref={audio}
+        src={vocal ? source.vocalUrl(vocal) : undefined}
+        preload="auto"
+        onEnded={() => {
+          const a = audio.current;
+          if (a && a.duration < duration) startWall(a.duration);
+          else setPlaying(false);
+        }}
+        onError={() => {
+          noAudio.current = true;
+        }}
+        onLoadedMetadata={() => {
+          const a = audio.current;
+          const t = pending.current;
+          pending.current = null;
+          if (a && t !== null && t < a.duration) a.currentTime = t;
+          else if (t !== null) pending.current = t; // past the song: stays on wall time
+        }}
+      />
+    </div>
+  );
+}
