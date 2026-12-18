@@ -323,6 +323,8 @@ export default function CharacterViewer() {
       silent = true;
       stage.setClock(null);
     };
+    // another song of the same live, or a new point in it, moves the sound there (another performer: it's already there)
+    if (Math.abs(a.currentTime - (song.start + stage.time)) > 0.25) a.currentTime = song.start + stage.time;
     stage.setClock(clock);
     stage.onSeek = (t) => {
       a.currentTime = song.start + t;
@@ -1197,6 +1199,8 @@ function SongRow({ song, on, stage, disabled, onPlay }: {
           if (on && stage) stage.seek(at);
           else setAim(at);
         }}
+        // captured, so a mouse let go off the slider still starts the song
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
         onPointerUp={commit}
         onKeyUp={commit}
         aria-label={`${song.label}: where to start`}

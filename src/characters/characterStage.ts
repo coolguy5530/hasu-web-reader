@@ -453,7 +453,8 @@ export class CharacterStage {
     old.dispose();
     if (this.source?.kind === "live") this.source = null;
     const s = this.current;
-    if (s) {
+    // another performance holds her last pose until its chunks are in (pose() shows her meanwhile, s.posed)
+    if (s && !keep) {
       s.nodes.forEach((n, i) => {
         if (n && s.rest[i]) {
           n.quaternion.copy(s.rest[i].q);
@@ -699,9 +700,11 @@ export class CharacterStage {
     this.idolInput.enabled = on;
     this.controls.enabled = !on;
     if (on) {
+      this.fovBeforeFanCam = this.camera.fov;
       this.framed = null;
       this.follow = null;
     } else {
+      this.camera.fov = this.fovBeforeFanCam; // the lens slider's
       this.camera.clearViewOffset();
       this.camera.aspect = (this.container.clientWidth || 1) / (this.container.clientHeight || 1);
       this.camera.updateProjectionMatrix();
@@ -713,6 +716,8 @@ export class CharacterStage {
     this.dirty = true;
     this.onFanCam?.(on);
   }
+
+  private fovBeforeFanCam = 0;
 
   get fanCam(): boolean {
     return this.fanCamOn;
@@ -732,7 +737,7 @@ export class CharacterStage {
     this.camera.lookAt(pos[0] + fwd[0], pos[1] + fwd[1], pos[2] + fwd[2]);
     this.camera.fov = pose.fov;
     this.fitFanCam();
-    this.dirty = true; // a camera that trails her moves each frame
+    if (this.idolCam.settling) this.dirty = true; // paused, it still eases to its goal
   }
 
   /**
@@ -1211,7 +1216,7 @@ export class CharacterStage {
     }
     if (this.livePending && src?.kind === "live") this.dirty = true; // the last pose waited for a chunk: again
     if (src?.kind === "live" && s && this.framed) this.followHer(s, dt);
-    if (this.fanCamOn && s) this.fanCamStep(s, dt);
+    if (this.fanCamOn && s && !this.paused) this.dirty = true; // a camera that trails her moves each frame
     if (!this.dirty) return;
     this.dirty = false;
     if (s && this.seeked && now - this.seekedAt < SCRUB_HOLD_MS) {
@@ -1227,6 +1232,7 @@ export class CharacterStage {
       this.pose(s, this.run);
       s.cloth?.update(step);
     }
+    if (this.fanCamOn && s) this.fanCamStep(s, dt); // on this frame's pose
     this.draw();
   };
 
