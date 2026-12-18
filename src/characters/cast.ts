@@ -74,7 +74,8 @@ export function signatureOf(cid: number): { id: string; intro: boolean } {
 const CHARA_UI = "/assets/live/ui/chara";
 export const cardUrl = (m: CastMember) => `${CHARA_UI}/image_chara_face_${m.card}.webp`;
 export const plateUrl = (m: CastMember) => (m.plate ? `${CHARA_UI}/learning_member_name_${m.cid}.webp` : null);
-export const unitLogoUrl = (logo: string) => `${CHARA_UI}/image_unit_logo_${logo}.webp`;
+/** A unit's logo; "gacha": its white version from the gacha banners (exported for DOLLCHESTRA, for dark pages). */
+export const unitLogoUrl = (logo: string, kind: "unit" | "gacha" = "unit") => `${CHARA_UI}/image_${kind === "gacha" ? "gacha_" : ""}unit_logo_${logo}.webp`;
 
 /**
  * Story backgrounds to pick from: the 24 the story scripts show most, most first (counted over public/data/scenarios'

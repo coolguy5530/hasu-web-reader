@@ -2,7 +2,7 @@ import { useLayoutEffect, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAROUSEL_ARROW, useCarouselPaging } from "../components/scrollCarousel";
-import { UNITS, cardUrl } from "../characters/cast";
+import { UNITS, cardUrl, unitLogoUrl } from "../characters/cast";
 import { letterOf } from "../live/castLetters";
 
 const BASE = import.meta.env.BASE_URL;
@@ -11,9 +11,20 @@ const BASE = import.meta.env.BASE_URL;
  * The front page's Members row: the members as the game's own select cards (the sprites the character viewer's
  * member picker shows, live/ui/chara/), by unit in the game's order with the unit's name over each group, swiped
  * sideways like the Story row (arrows where the pointer is a mouse). A card opens the character viewer on her
- * (characters.html?who=<her letter>, in the outfit the viewer gives her); the heading opens it as it starts. The unit
- * logos aren't used: they're drawn for a light background (DOLLCHESTRA's is black), and the page is dark.
+ * (characters.html?who=<her letter>, in the outfit the viewer gives her); the heading opens it as it starts.
  */
+
+/**
+ * Each unit's logo over its group, 28 px tall, at the sprites' own sizes (so the row doesn't shift as they load):
+ * the game's unit logos, and for DOLLCHESTRA, whose unit logo is black and lost on the dark page, the game's white one
+ * from its gacha banners (image_gacha_unit_logo_102, scripts/export_character_ui.py).
+ */
+const LOGOS: Record<string, { url: string; w: number; h: number }> = {
+  "101": { url: unitLogoUrl("101"), w: 636, h: 193 },
+  "102": { url: unitLogoUrl("102", "gacha"), w: 720, h: 130 },
+  "103": { url: unitLogoUrl("103"), w: 413, h: 242 },
+  "105": { url: unitLogoUrl("105"), w: 266, h: 263 },
+};
 export function MembersRow({ className, style }: { className?: string; style?: CSSProperties }) {
   const { row, ends, measure, page } = useCarouselPaging<HTMLDivElement>();
   useLayoutEffect(measure, [measure]);
@@ -45,10 +56,17 @@ export function MembersRow({ className, style }: { className?: string; style?: C
       >
         {UNITS.map((u) => (
           <div key={u.en} className="shrink-0">
-            <p className="mb-1.5 flex items-baseline gap-1.5 whitespace-nowrap text-xs">
-              <span lang="ja" className="font-jp">{u.ja}</span>
-              {u.en !== u.ja && <span className="text-muted">{u.en}</span>}
-            </p>
+            <div className="mb-1.5 flex h-7 items-end">
+              {u.logo && LOGOS[u.logo] ? (
+                <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className="h-7 w-auto" />
+              ) : (
+                // the 106th term has no unit, so no logo
+                <p className="flex items-baseline gap-1.5 whitespace-nowrap text-xs">
+                  <span lang="ja" className="font-jp">{u.ja}</span>
+                  {u.en !== u.ja && <span className="text-muted">{u.en}</span>}
+                </p>
+              )}
+            </div>
             <ul className="flex gap-4" aria-label={u.en}>
               {u.members.map((m) => (
                 <li key={m.cid} className="w-24 shrink-0 snap-start">
