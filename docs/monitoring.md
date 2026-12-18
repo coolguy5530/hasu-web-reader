@@ -17,12 +17,13 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Tab | Shows | From |
 | --- | --- | --- |
 | Overview | lives opened per day and the most opened lives (localhost traffic left out); opened-from host breakdown; the signer's requests by status class, p95 latency and instances; bucket sizes | signer request logs (Logging API), Cloud Run and Cloud Storage metrics (Monitoring API) |
-| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, with an audio stall, with ASTC; by device and connection, by browser cache (first visit or JS cached), per day, per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API) |
+| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; by device and connection, by browser cache (first visit or JS cached), per day, per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API) |
 | Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site; load reports are left out (they're the Loads tab's) | Logging API |
 
 The overview and Loads are cached for 2 minutes. Lives opened counts the signer's requests for
-`live/<id>/index.json`, i.e. viewer loads, split by the page's host. Loads reads up to the newest 20,000
-reports in the window (it says so when it hits that).
+`live/<id>/index.json`, i.e. viewer loads, split by the page's host. Loads reads up to the newest 5,000
+reports in the window (it says so when it hits that; a few `entries.list` pages, as the Logging API allows 60
+reads a minute per project). Past that, `hasu_load_time` on the dashboard still has every visit's time.
 
 **Sign-in.** The page uses Sign in with Google (Google Identity Services). The server checks the ID
 token itself (`auth.mjs`): RS256 against Google's published keys, audience = `GOOGLE_CLIENT_ID`,
@@ -64,8 +65,10 @@ Tests: `node services/admin/server.test.mjs`.
 Once per visit to the story reader (`?story=`, `?script=` and the other reader links) or a live
 (`live.html?live=`), `src/loadReport.ts` sends one JSON beacon (`navigator.sendBeacon`, a text/plain string,
 so no CORS preflight) to the signer's `POST /load-report` (`services/asset-signer/loadReport.mjs`). It goes
-30 s after the first line or frame, or as soon as the page is hidden or closed; a page hidden before the first
-line or frame is reported as `outcome: "left"` with the time it was open. Pages opened in a background tab and
+30 s after the first line or frame, when the page is hidden after it, or when the page is closed. Outcomes:
+`shown`; `hidden`, shown but the page spent part of the load in the background (people switch apps and come
+back; its time includes the wait, so it's counted but kept out of p50/p95); `left`, closed (`pagehide`) before the
+first line or frame, with the time it was open. A tab the phone discards in the background sends nothing. Pages opened in a background tab and
 pages without a signer (`VITE_ASSET_BASE_URL` unset) send nothing; localhost doesn't either unless built with
 `VITE_LOAD_REPORT_LOCAL=1`, and the signer drops reports from localhost origins anyway
 (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`).
@@ -79,7 +82,7 @@ The signer keeps only known fields of known shapes (anything else is dropped) an
 | Field | What |
 | --- | --- |
 | `event`, `site` | `load-report`; the page's host (from `Origin`) |
-| `page`, `id`, `outcome`, `ms` | `story` / `live`; the part slug or live id; `shown` / `left`; ms to the first line/frame, or until left |
+| `page`, `id`, `outcome`, `ms` | `story` / `live`; the part slug or live id; `shown` / `hidden` / `left`; ms to the first line/frame, or until left |
 | `timedOut` | live only: the gate timed out |
 | `ttfb` | the HTML's time to first byte |
 | `kinds.<kind>` | `js`, `data`, `costume`, `motion`, `audio`, `video`, `stage`, `image`, `other` (by bucket path, `assetKind`): requests started before the first line/frame: `n`, `ms` (time any was downloading), `end` (when the last arrived), `bytes` |
@@ -96,8 +99,8 @@ balancer in front could), so for the signer → GCS redirect Chrome reports `tra
 wraps `fetch` and adds each cross-origin response's `Content-Length` (CORS-safelisted). That counts browser-cache
 hits too (a response can't tell), counts a download when its headers arrive (finished or not), and misses what
 doesn't use fetch: `TextureLoader` images and `<audio>` (the live's `audio.m4a`, the story's voices and BGM). The
-site's own JS and data are same-origin, so their `transferSize` is real (0 = from cache; the Loads tab's
-"browser cache" split uses that).
+site's own JS and data are same-origin, so their `transferSize` is real; it counts only when it's above the body's
+size (a 304 revalidation's headers and cache hits count 0), and the Loads tab's "browser cache" split uses that.
 
 **Privacy.** The event has no IP, user agent, URL or id: the coarse classes above only. Cloud Run's own request
 log line for the POST does carry the IP and user agent (as it does for every asset request), so `setup.sh` adds the

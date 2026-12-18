@@ -3,7 +3,9 @@
  * line or frame on real devices, and where the time goes. One small JSON beacon per visit goes to the
  * signer's `/load-report` (services/asset-signer/loadReport.mjs), which logs it for the admin site's Loads
  * tab (docs/monitoring.md). It's sent 30 s after the first line or frame (so it counts the audio stalls
- * right after), or as soon as the page is hidden or closed; hidden before the first view = "left".
+ * right after), or when the page is hidden after it or closed. Outcomes: "shown"; "hidden", shown but the
+ * page was in the background meanwhile (its time includes that, so it's kept out of the percentiles);
+ * "left", closed before the first view. A page hidden while loading waits: people switch apps and come back.
  *
  * Bytes don't come from Resource Timing: the bucket (storage.googleapis.com) sends no Timing-Allow-Origin,
  * so its entries have durations but every size reads 0. A fetch tap reads each cross-origin response's
@@ -58,6 +60,8 @@ interface State {
   page: Page;
   id: string | null;
   shownAt: number | null;
+  /** the page was hidden before the first view */
+  wasHidden: boolean;
   astc?: boolean;
   timedOut?: boolean;
   sent: boolean;
@@ -71,6 +75,7 @@ interface State {
 }
 
 let state: State | null = null;
+let observer: PerformanceObserver | null = null;
 
 /** Start measuring this visit (call once, first thing in the entry point). */
 export function startLoadReport(page: Page, id: string | null) {
@@ -78,14 +83,15 @@ export function startLoadReport(page: Page, id: string | null) {
   if (state || !BASE || typeof navigator.sendBeacon !== "function" || document.visibilityState === "hidden") return;
   if (local && import.meta.env.VITE_LOAD_REPORT_LOCAL !== "1") return;
   const s: State = (state = {
-    page, id, shownAt: null, sent: false, timer: 0, entries: [], fetched: [], stalls: 0, stallMs: 0, netStalls: 0,
+    page, id, shownAt: null, wasHidden: false, sent: false, timer: 0, entries: [], fetched: [], stalls: 0, stallMs: 0, netStalls: 0,
   });
 
   // the observer gets every entry, past the timeline's 250-entry buffer a live fills
   try {
-    new PerformanceObserver((list) => {
+    observer = new PerformanceObserver((list) => {
       if (s.entries.length < MAX_ENTRIES) s.entries.push(...(list.getEntries() as PerformanceResourceTiming[]));
-    }).observe({ type: "resource", buffered: true });
+    });
+    observer.observe({ type: "resource", buffered: true });
   } catch {
     // no Resource Timing: the report goes without per-kind timings
   }
@@ -129,7 +135,11 @@ export function startLoadReport(page: Page, id: string | null) {
     return play.call(this);
   };
 
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && send());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") return;
+    if (s.shownAt !== null) send();
+    else s.wasHidden = true;
+  });
   window.addEventListener("pagehide", send);
 }
 
@@ -174,7 +184,9 @@ function summarize(s: State, until: number) {
     const o = (out[k] ??= { n: 0, ms: 0, end: 0, bytes: 0 });
     o.n++;
     o.end = Math.max(o.end, e.responseEnd);
-    o.bytes += e.transferSize; // same-origin (the site's JS and data); 0 for the bucket, counted below
+    // same-origin (the site's JS and data) downloads; a 304's headers alone (transferSize under the body's size)
+    // and cache hits count 0, as does the bucket (counted below)
+    o.bytes += e.transferSize > e.encodedBodySize ? e.transferSize : 0;
     (spans[k] ??= []).push([e.startTime, e.responseEnd]);
   }
   for (const f of s.fetched) {
@@ -200,7 +212,7 @@ function send() {
     v: 1,
     page: s.page,
     id: s.id ?? undefined,
-    outcome: s.shownAt !== null ? "shown" : "left",
+    outcome: s.shownAt === null ? "left" : s.wasHidden ? "hidden" : "shown",
     ms: Math.round(until),
     timedOut: s.timedOut,
     ttfb: nav ? Math.round(nav.responseStart) : undefined,
@@ -216,6 +228,9 @@ function send() {
     stallMs: Math.round(s.stallMs),
     netStalls: s.netStalls,
   };
+  observer?.disconnect();
+  s.entries = [];
+  s.fetched = [];
   try {
     navigator.sendBeacon(`${BASE}/load-report`, JSON.stringify(body)); // a string: text/plain, no preflight
   } catch {

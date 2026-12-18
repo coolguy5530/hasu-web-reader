@@ -20,6 +20,7 @@ import { createLogging, createMetadataAuth, createMonitoring } from "./gcp.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 const SIGNER = "hasu-asset-signer";
+const LOADS_MAX = 5000;
 
 function log(severity, message, fields = {}) {
   const line = JSON.stringify({ severity, message, ...fields });
@@ -63,7 +64,8 @@ export function percentile(values, p) {
 
 /**
  * The signer's load-report events (#197, services/asset-signer/loadReport.mjs) -> per page (story, live):
- * time to the first line / frame at p50 and p95 (loads that got there), how many left before it, split by
+ * time to the first line / frame at p50 and p95 (loads that got there with the page in front all along), how
+ * many left before it or were backgrounded meanwhile, split by
  * device and connection type, by browser cache (cold: the site's JS was downloaded), per day, per part or
  * live, and per asset kind (the medians of busy time, when the last one arrived, and bytes).
  */
@@ -73,13 +75,14 @@ export function summarizeLoads(entries, days, now) {
   for (const e of entries) {
     const r = e.jsonPayload;
     if (r?.event !== "load-report" || !r.page || !Number.isFinite(r.ms)) continue;
-    const pg = (pages[r.page] ??= { all: [], groups: {}, cache: {}, days: Object.fromEntries(range.map((d) => [d, []])), ids: {}, kinds: {}, astc: 0, stalled: 0, left: 0 });
-    const shown = r.outcome === "shown";
-    pg.all.push(r);
-    if (!shown) pg.left++;
+    const pg = (pages[r.page] ??= { loads: 0, ms: [], groups: {}, cache: {}, days: Object.fromEntries(range.map((d) => [d, []])), ids: {}, kinds: {}, astc: 0, stalled: 0, left: 0, hidden: 0 });
     const group = (pg.groups[`${r.device ?? "?"}\t${r.net ?? "unknown"}`] ??= { ms: [], left: 0 });
-    if (!shown) group.left++;
-    if (!shown) continue;
+    pg.loads++;
+    if (r.outcome === "left") pg.left++, group.left++;
+    // "hidden": shown, but the page spent part of the load in the background, so its time isn't the load's
+    if (r.outcome === "hidden") pg.hidden++;
+    if (r.outcome !== "shown") continue;
+    pg.ms.push(r.ms);
     group.ms.push(r.ms);
     const js = r.kinds?.js;
     (pg.cache[!js ? "unknown" : js.bytes > 0 ? "cold" : "warm"] ??= []).push(r.ms);
@@ -98,14 +101,14 @@ export function summarizeLoads(entries, days, now) {
   const stats = (ms) => ({ n: ms.length, p50: percentile(ms, 50), p95: percentile(ms, 95) });
   return Object.fromEntries(
     Object.entries(pages).map(([page, pg]) => {
-      const shown = pg.all.length - pg.left;
       return [page, {
-        loads: pg.all.length,
+        loads: pg.loads,
         left: pg.left,
-        ...stats(pg.all.filter((r) => r.outcome === "shown").map((r) => r.ms)),
+        hidden: pg.hidden,
+        ...stats(pg.ms),
         astc: pg.astc,
         stalled: pg.stalled,
-        shown,
+        shown: pg.ms.length,
         groups: Object.entries(pg.groups)
           .map(([key, g]) => {
             const [device, net] = key.split("\t");
@@ -200,9 +203,9 @@ export function createAdminHandler({
   const loads = cached(120_000, async (days) => {
     const entries = await logEntries(
       `${signerLogs} AND jsonPayload.event="load-report" AND timestamp>="${since(days)}"`,
-      { max: 20_000 }
+      { max: LOADS_MAX } // a few entries.list pages: the Logging API allows 60 reads a minute per project
     );
-    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= 20_000, pages: summarizeLoads(entries, days, clock()) };
+    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, pages: summarizeLoads(entries, days, clock()) };
   });
 
   const events = cached(30_000, async (hours, minSeverity) => {

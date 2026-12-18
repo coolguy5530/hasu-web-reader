@@ -109,6 +109,7 @@ const loads = summarizeLoads(
     lr("2026-12-10T02:00:00Z", { ms: 4000, kinds: { js: { n: 4, bytes: 0 }, costume: { n: 3, ms: 2000, end: 3800, bytes: 30e6 } }, stalls: 2 }),
     lr("2026-12-09T02:00:00Z", { ms: 9000, device: "desktop", net: "unknown" }),
     lr("2026-12-10T03:00:00Z", { ms: 15000, outcome: "left" }),
+    lr("2026-12-10T03:00:00Z", { ms: 30000, outcome: "hidden" }), // backgrounded meanwhile: counted, not timed
     lr("2026-12-10T03:00:00Z", { page: "live", id: "fes-20250629", ms: 6000 }),
     { timestamp: "2026-12-10T03:00:00Z", jsonPayload: { event: "admin-login" } },
   ],
@@ -117,8 +118,9 @@ const loads = summarizeLoads(
 );
 assert.deepEqual(Object.keys(loads).sort(), ["live", "story"]);
 const story = loads.story;
-assert.equal(story.loads, 4);
+assert.equal(story.loads, 5);
 assert.equal(story.left, 1);
+assert.equal(story.hidden, 1);
 assert.equal(story.shown, 3);
 assert.deepEqual([story.n, story.p50, story.p95], [3, 4000, 9000]);
 assert.deepEqual(story.groups[0], { device: "phone", net: "4g", left: 1, n: 2, p50: 2000, p95: 4000 });

@@ -27,7 +27,7 @@ const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !==
 export function sanitizeLoadReport(raw) {
   if (!raw || typeof raw !== "object" || raw.v !== 1) return null;
   const page = oneOf(raw.page, PAGES);
-  const outcome = oneOf(raw.outcome, ["shown", "left"]);
+  const outcome = oneOf(raw.outcome, ["shown", "hidden", "left"]);
   const ms = int(raw.ms);
   if (!page || !outcome || ms === undefined) return null;
   const kinds = {};
@@ -97,10 +97,15 @@ export function createLoadReportHandler({
     if (!host || !allowed.has(host)) return done(403);
     let size = 0;
     const chunks = [];
-    for await (const c of req) {
-      size += c.length;
-      if (size > MAX_BODY) return done(413);
-      chunks.push(c);
+    try {
+      for await (const c of req) {
+        size += c.length;
+        if (size > MAX_BODY) return done(413);
+        chunks.push(c);
+      }
+    } catch {
+      // the client went away mid-body (a phone losing signal): nothing to answer, and never an unhandled rejection
+      return;
     }
     if (ignored.has(host)) return done(204);
     let report;

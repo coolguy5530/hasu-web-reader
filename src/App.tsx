@@ -642,9 +642,9 @@ export default function App() {
   // the first line is on screen: this visit's load time (src/loadReport.ts; once per page load)
   useEffect(() => {
     if (firstTurnReady && scenario && !scenarioLoadingSlug) {
-      loadShown({ id: scenario.slug ?? slugForScriptId(scenario.scriptId), astc: astcSupported() });
+      loadShown({ id: scenario.slug ?? slugForScriptId(scenario.scriptId), astc: settings.enable3DStage ? astcSupported() : undefined });
     }
-  }, [firstTurnReady, scenario, scenarioLoadingSlug]);
+  }, [firstTurnReady, scenario, scenarioLoadingSlug, settings.enable3DStage]);
 
   // Cleista top-center loading status pill (#stageJpLoading) with 80ms show grace & 200ms hide debounce
   const rawStatusText = useMemo(() => {

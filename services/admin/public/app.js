@@ -101,6 +101,8 @@ function drawCharts(root) {
     const draw = pending.get(el.dataset.chart);
     if (draw) el.innerHTML = draw(Math.max(240, Math.floor(el.clientWidth)));
   }
+  // forget charts no tab shows any more (a tab re-rendered), keeping the other tabs' for resizes
+  for (const id of pending.keys()) if (!document.querySelector(`.chart[data-chart="${id}"]`)) pending.delete(id);
 }
 let resizeTimer;
 window.addEventListener("resize", () => {
@@ -129,7 +131,6 @@ const partError = (part) => `<p class="error">Couldn't read this: ${esc(part.err
 let overviewDays = 14;
 async function renderOverview() {
   const el = $("#overview");
-  pending.clear();
   el.innerHTML = `<div class="toolbar">Last <select id="days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === overviewDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="reload">Reload</button><span id="gen"></span></div><p class="dim">Loading…</p>`;
   $("#days").onchange = (e) => ((overviewDays = Number(e.target.value)), renderOverview());
   $("#reload").onclick = renderOverview;
@@ -182,9 +183,10 @@ const PAGE_NAMES = { story: ["Story reader", "line", "part"], live: ["Choreo vie
 const KIND_ORDER = ["js", "data", "costume", "motion", "stage", "audio", "video", "image", "other"];
 
 let loadsDays = 7;
+let loadsSeq = 0;
 async function renderLoads() {
   const el = $("#loads");
-  pending.clear();
+  const seq = ++loadsSeq;
   el.innerHTML = `<div class="toolbar">Last <select id="ld-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === loadsDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="ld-reload">Reload</button><span id="ld-gen"></span></div><p class="dim">Loading…</p>`;
   const wire = () => {
     $("#ld-days").onchange = (e) => ((loadsDays = Number(e.target.value)), renderLoads());
@@ -195,10 +197,11 @@ async function renderLoads() {
   try {
     o = await api(`/api/loads?days=${loadsDays}`);
   } catch (e) {
-    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    if (seq === loadsSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
     return;
   }
-  $("#ld-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 20,000 reports" : ""}`;
+  if (seq !== loadsSeq) return; // a newer choice of days is loading
+  $("#ld-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
   const panels = [];
   for (const [page, [name, first, unit]] of Object.entries(PAGE_NAMES)) {
     const p = o.pages[page];
@@ -211,6 +214,7 @@ async function renderLoads() {
       <div class="stat"><b>${fmtSec(p.p95)}</b><span>p95</span></div>
       <div class="stat"><b>${fmtInt(p.loads)}</b><span>visits</span></div>
       <div class="stat"><b>${pct(p.left, p.loads)}</b><span>left before the first ${first}</span></div>
+      <div class="stat"><b>${pct(p.hidden, p.loads)}</b><span>backgrounded while loading (not in p50/p95)</span></div>
       <div class="stat"><b>${pct(p.stalled, p.shown)}</b><span>with an audio stall (first 30 s)</span></div>
       <div class="stat"><b>${pct(p.astc, p.shown)}</b><span>ASTC</span></div>
     </div></div>`);

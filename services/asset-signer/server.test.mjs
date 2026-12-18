@@ -291,6 +291,8 @@ assert.equal(sanitizeLoadReport({ ...report, device: "<script>" }).device, "desk
 assert.equal(sanitizeLoadReport({ ...report, ms: -1 }), null);
 assert.equal(sanitizeLoadReport({ ...report, page: "admin" }), null);
 assert.equal(sanitizeLoadReport({ ...report, v: 2 }), null);
+assert.equal(sanitizeLoadReport({ ...report, outcome: "hidden" }).outcome, "hidden");
+assert.equal(sanitizeLoadReport({ ...report, outcome: "gone" }), null);
 assert.equal(sanitizeLoadReport({ ...report, ms: 9e9 }).ms, 600_000);
 
 const logged = [];
@@ -322,6 +324,13 @@ await post(JSON.stringify(report)); // 3rd: over the cap
 assert.equal(logged.length, 2);
 reportNow += 60_000;
 await post(JSON.stringify(report));
+assert.equal(logged.length, 3);
+// a client that drops mid-body: no reply, no unhandled rejection
+const broken = { method: "POST", url: "/load-report", headers: { origin: "https://coolguy5530.github.io" }, async *[Symbol.asyncIterator]() {
+  yield Buffer.from("{");
+  throw Object.assign(new Error("aborted"), { code: "ECONNRESET" });
+} };
+await reportHandler(broken, { writeHead() { throw new Error("no reply expected"); }, end() {} });
 assert.equal(logged.length, 3);
 // GET /load-report is an asset path, not a report: refused as an unknown prefix
 assert.equal((await invoke(reportHandler, { url: "/load-report", headers: { origin: "https://coolguy5530.github.io" } })).status, 403);
