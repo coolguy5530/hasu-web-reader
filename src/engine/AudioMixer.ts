@@ -65,6 +65,49 @@ const makeFade = (from: number, to: number, durSec: number, start: number, onDon
 /** Decoded BGM kept in memory: the current track plus one prefetched (~35 MB each). */
 const BGM_BUFFER_CACHE = 2;
 
+/**
+ * WebKit (every iPhone browser, 2026-12-17 on iOS 27) hands a MediaElementAudioSourceNode silence for a WebM
+ * element (the voices are Opus .webm) while the element itself plays out loud; AAC and MP3 come through, and so
+ * does the WebM in Chrome (desktop and Android). Where the analyser hasn't heard a voice yet, the voice clip is
+ * decoded and its loudness read from that at the element's time instead (#210, docs/story-reader.md).
+ */
+const VOICE_ENVELOPE_CACHE = 3;
+/** the analyser's window (fftSize) and half of it as the envelope's step, in samples */
+const ENVELOPE_WINDOW = 1024;
+const ENVELOPE_HOP = 512;
+/** what counts as the analyser hearing the voice (-80 dBFS; WebKit's silent source reads exactly 0) */
+const MEDIA_SOURCE_HEARD_RMS = 1e-4;
+
+/** A clip's loudness: the RMS of the ENVELOPE_WINDOW samples up to each multiple of ENVELOPE_HOP. */
+interface VoiceEnvelope {
+  rms: Float32Array;
+  sampleRate: number;
+}
+
+function voiceEnvelope(buf: AudioBuffer): VoiceEnvelope {
+  const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+  const n = buf.length;
+  const steps = Math.ceil(n / ENVELOPE_HOP);
+  // each step's sum of squares (channels averaged); a window is the two steps before its end
+  const rms = new Float32Array(steps + 1);
+  let prev = 0;
+  for (let k = 0; k < steps; k++) {
+    let sum = 0;
+    for (let i = k * ENVELOPE_HOP, end = Math.min(n, i + ENVELOPE_HOP); i < end; i++) {
+      let s = 0;
+      for (const ch of chans) s += ch[i];
+      s /= chans.length;
+      sum += s * s;
+    }
+    rms[k + 1] = Math.sqrt((prev + sum) / ENVELOPE_WINDOW);
+    prev = sum;
+  }
+  return { rms, sampleRate: buf.sampleRate };
+}
+
+/** ~-48 dBFS closed .. ~-18 dBFS fully open */
+const levelOfRms = (rms: number) => clamp01((20 * Math.log10(rms + 1e-8) + 48) / 30);
+
 const audioContextCtor = (): typeof AudioContext | undefined =>
   window.AudioContext ||
   (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -98,6 +141,12 @@ export class AudioMixer {
   private vowel: Vowel = "A";
   private vowelCandidate: Vowel = "A";
   private vowelCandidateSince = 0;
+  /** the analyser has heard a voice: the element's audio reaches Web Audio, no decoded envelopes needed */
+  private mediaSourceHeard = false;
+  /** decoded voice clips' loudness by URL, least recently used first (null: the decode failed) */
+  private voiceEnvelopes = new Map<string, Promise<VoiceEnvelope | null>>();
+  /** the current voice's envelope once decoded */
+  private voiceEnvelopeReady: { url: string; env: VoiceEnvelope | null } | null = null;
 
   // --- music & sound effects ---
   /** fallback when Web Audio can't play the track (no AudioContext, decode failure) */
@@ -311,6 +360,7 @@ export class AudioMixer {
     this.stopScriptVoice();
     this.ensureContext();
     this.applyVolumes();
+    this.loadVoiceEnvelope(url);
 
     // Seamlessly continuing into the next sub-clip of the same multi-line recording: playing on from its start, or held
     // (holdVoice) while the line's stage came in, anywhere in this line's part of it, so nothing is heard twice
@@ -500,24 +550,69 @@ export class AudioMixer {
     }, SEGMENT_TICK_MS);
   }
 
+  /** Until the analyser has heard a voice, decode this one for its loudness envelope (see VOICE_ENVELOPE_CACHE). */
+  private loadVoiceEnvelope(url: string) {
+    const ctx = this.ctx;
+    if (this.mediaSourceHeard || !ctx || this.voiceEnvelopeReady?.url === url) return;
+    this.voiceEnvelopeReady = null;
+    let env = this.voiceEnvelopes.get(url);
+    if (env) {
+      this.voiceEnvelopes.delete(url); // re-insert as most recently used
+    } else {
+      env = fetch(url)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.arrayBuffer();
+        })
+        .then((data) => ctx.decodeAudioData(data))
+        .then(voiceEnvelope)
+        .catch((e) => {
+          console.warn(`[AudioMixer] voice decode for lip-sync failed: ${url}`, e);
+          return null;
+        });
+    }
+    this.voiceEnvelopes.set(url, env);
+    for (const key of this.voiceEnvelopes.keys()) {
+      if (this.voiceEnvelopes.size <= VOICE_ENVELOPE_CACHE) break;
+      this.voiceEnvelopes.delete(key);
+    }
+    void env.then((e) => {
+      if (this.currentVoiceUrl === url) this.voiceEnvelopeReady = { url, env: e };
+    });
+  }
+
   /** Loudness + vowel estimate of the voice for 3D lip-sync (call once per frame). */
   public getLipSync(): LipSyncFrame {
     if (!this.isVoicePlaying()) return { level: 0, vowel: this.vowel };
     const analyser = this.analyser;
     const timeData = this.timeData;
     const freqData = this.freqData;
-    if (!analyser || !timeData || !freqData || !this.ctx || this.ctx.state !== "running") {
-      // No analysis available: a gentle procedural flap rather than a frozen mouth
+    // No analysis available: a gentle procedural flap rather than a frozen mouth
+    const flap = (): LipSyncFrame => {
       const t = performance.now() / 1000;
       return { level: 0.25 + 0.25 * Math.abs(Math.sin(t * 9.5) * Math.sin(t * 3.7)), vowel: "A" };
-    }
+    };
+    if (!analyser || !timeData || !freqData || !this.ctx || this.ctx.state !== "running") return flap();
 
     analyser.getFloatTimeDomainData(timeData);
     let sum = 0;
     for (let i = 0; i < timeData.length; i++) sum += timeData[i] * timeData[i];
     const rms = Math.sqrt(sum / timeData.length);
-    const db = 20 * Math.log10(rms + 1e-8);
-    const level = clamp01((db + 48) / 30); // ~-48 dBFS closed .. ~-18 dBFS fully open
+    if (rms > MEDIA_SOURCE_HEARD_RMS && !this.mediaSourceHeard) {
+      this.mediaSourceHeard = true;
+      this.voiceEnvelopes.clear();
+      this.voiceEnvelopeReady = null;
+    }
+    if (!this.mediaSourceHeard) {
+      // the analyser hears nothing (WebKit and WebM): the decoded clip's loudness at the element's time
+      const ready = this.voiceEnvelopeReady;
+      if (!ready || ready.url !== this.currentVoiceUrl) return { level: 0, vowel: this.vowel }; // still decoding
+      if (!ready.env) return flap();
+      const { rms: env, sampleRate } = ready.env;
+      const k = Math.round((this.voiceAudio.currentTime * sampleRate) / ENVELOPE_HOP);
+      return { level: levelOfRms(env[Math.min(env.length - 1, k)] ?? 0), vowel: this.vowel };
+    }
+    const level = levelOfRms(rms);
 
     if (level > 0.08) {
       analyser.getByteFrequencyData(freqData);
