@@ -4,6 +4,7 @@ import {
   Share2, Shirt, Smile, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
+import { MemberBadge } from "../components/MemberBadge";
 import { copyText } from "../components/copyText";
 import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS } from "../live/memberColors";
@@ -1107,7 +1108,7 @@ function LivesPanel({ cid, current, stage, onPick }: {
                     aria-pressed={by === m.characterId}
                     className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-sm ${by === m.characterId ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "bg-[#f0f2f5] hover:bg-[var(--mc-soft)]"}`}
                   >
-                    <span className="h-3 w-3 rounded-full ring-1 ring-white/70" style={{ background: MEMBER_COLORS[m.characterId] }} aria-hidden />
+                    <MemberBadge characterId={m.characterId} size={16} decorative className="ring-1 ring-white/70" />
                     <span className="font-jp">{who?.ja.split(" ").pop() ?? m.name}</span>
                   </button>
                 );
