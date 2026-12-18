@@ -11,7 +11,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-archive-assets/<path>`. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
-| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com` (built 2026-12-17). The signer sends browsers here instead of `storage.googleapis.com` when `SIGNING_MODE=cdn`. See "Cloud CDN" below. |
+| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
@@ -20,9 +20,10 @@ browser (Pages or localhost)
    │ GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb   (Origin: coolguy5530.github.io)
    ▼
 Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBlob
-   │ 302 Location: https://storage.googleapis.com/hasu-archive-assets/3d/costume/x/x.glb?X-Goog-Signature=…
+   │ 302 Location: https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&Signature=…  (Cloud CDN, below;
+   │               unversioned requests: https://storage.googleapis.com/hasu-archive-assets/…?X-Goog-Signature=…)
    ▼
-GCS serves the bytes directly (CORS GET/HEAD from *, gzip Content-Encoding for GLB/JSON)
+the CDN (or GCS) serves the bytes (CORS GET/HEAD from *, gzip Content-Encoding for GLB/JSON)
 ```
 
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
@@ -513,7 +514,8 @@ Quick check that it's up:
 ```sh
 curl -sI -H "Origin: http://localhost:5173" \
   https://hasu-asset-signer-396219585185.us-central1.run.app/3d/metadata/motions.json
-# expect: HTTP/2 302, location: https://storage.googleapis.com/hasu-archive-assets/…
+# expect: HTTP/2 302, location: https://storage.googleapis.com/hasu-archive-assets/… (no ?v=, so GCS;
+# with ?v=x: https://249.242.233.8.bc.googleusercontent.com/…)
 ```
 
 Don't use `/healthz` for this: the handler has the route, but on Cloud Run the request is answered
@@ -579,6 +581,9 @@ upload scripts do), or purge it:
 against output of Google's published Python sample. Expiry and caching are unchanged from GCS mode: versioned
 links are dated at the 6-day window's start and expire 7 days later, so they're identical across instances for
 the whole window and browsers reuse the file.
+
+**Live since 2026-12-18 01:15 UTC** (revision `hasu-asset-signer-00007-q2z`). The rollback was tested on the way:
+`cdn` (00005), `gcs` (00006: every link back on GCS), `cdn` again (00007).
 
 **Checked 2026-12-17 against the CDN directly** (production on GCS links), from this Mac (US) through the session
 proxy:
