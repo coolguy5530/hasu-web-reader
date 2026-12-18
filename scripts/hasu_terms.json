@@ -1,10 +1,12 @@
 {
-  "_comment": "Series-specific terms that JMdict does not cover. Ranked ahead of JMdict entries for the same text. Terms with kanji are indexed by their kanji spelling only unless indexKana is true.",
+  "_comment": "Series-specific terms that JMdict does not cover. Ranked ahead of JMdict entries for the same text. Terms with kanji are indexed by their kanji spelling only unless indexKana is true. Add new terms at the end: a term's lexicon id is its position (x0, x1, ...), so inserting one renumbers every later term in every scenario. Readings of names the game gives no kana for are checked against the voice clips (#184).",
   "tags": {
     "char": "Link! Like! Love Live! character",
     "place": "place name",
     "org": "organization / school",
-    "unit": "school idol unit"
+    "unit": "school idol unit",
+    "group": "group of club members",
+    "event": "school event"
   },
   "terms": [
     { "kanji": ["日野下花帆"], "kana": ["ひのしたかほ"], "pos": ["char"], "gloss": ["Kaho Hinoshita (103rd-term first-year; Cerise Bouquet)"] },
@@ -51,6 +53,45 @@
     { "kanji": ["金沢"], "kana": ["かなざわ"], "pos": ["place"], "gloss": ["Kanazawa (capital of Ishikawa Prefecture)"] },
     { "kanji": ["金沢市"], "kana": ["かなざわし"], "pos": ["place"], "gloss": ["Kanazawa City"] },
     { "kanji": ["金沢駅"], "kana": ["かなざわえき"], "pos": ["place"], "gloss": ["Kanazawa Station"] },
-    { "kanji": ["石川県"], "kana": ["いしかわけん"], "pos": ["place"], "gloss": ["Ishikawa Prefecture"] }
+    { "kanji": ["石川県"], "kana": ["いしかわけん"], "pos": ["place"], "gloss": ["Ishikawa Prefecture"] },
+
+    { "kanji": ["夕霧"], "kana": ["ゆうぎり"], "pos": ["char"], "gloss": ["Yugiri (Tsuzuri's family name)"] },
+    { "kanji": ["大沢"], "kana": ["おおさわ"], "pos": ["char"], "gloss": ["Osawa (Rurino's family name)"] },
+    { "kanji": ["百生"], "kana": ["ももせ"], "pos": ["char"], "gloss": ["Momose (Ginko's family name)"] },
+    { "kanji": ["徒町"], "kana": ["かちまち"], "pos": ["char"], "gloss": ["Kachimachi (Kosuzu's family name; she calls herself by it)"] },
+    { "kanji": ["安養寺"], "kana": ["あんようじ"], "pos": ["char"], "gloss": ["Anyoji (Hime's family name)"] },
+    { "kanji": ["泉"], "kana": ["いずみ"], "pos": ["char"], "gloss": ["Izumi (Izumi Katsuragi)"] },
+    { "kanji": ["桂城"], "kana": ["かつらぎ"], "pos": ["char"], "gloss": ["Katsuragi (Izumi's family name)"] },
+    { "kanji": ["セラス柳田リリエンフェルト"], "kana": ["セラスやなぎだリリエンフェルト"], "pos": ["char"], "gloss": ["Ceras Yanagida Lilienfeld (105th-term first-year)"] },
+    { "kanji": ["柳田"], "kana": ["やなぎだ"], "pos": ["char"], "gloss": ["Yanagida (Ceras's middle name)"] },
+    { "kana": ["リリエンフェルト"], "pos": ["char"], "gloss": ["Lilienfeld (Ceras's family name)"] },
+    { "kanji": ["大賀美"], "kana": ["おおがみ"], "pos": ["char"], "gloss": ["Ogami (Sachi's family name)"] },
+    { "kanji": ["大道広実"], "kana": ["おおみちひろみ"], "pos": ["char"], "gloss": ["Hiromi Omichi (a school idol trainee Kosuzu's age)"] },
+    { "kanji": ["広実"], "kana": ["ひろみ"], "pos": ["char"], "gloss": ["Hiromi (Hiromi Omichi)"] },
+    { "kanji": ["大道"], "kana": ["おおみち"], "pos": ["char"], "gloss": ["Omichi (Hiromi's family name)"] },
+    { "kanji": ["立科海莉"], "kana": ["たてしなかいり"], "pos": ["char"], "gloss": ["Kairi Tateshina (Ceras's junior at Mizukawa Girls')"] },
+    { "kanji": ["海莉"], "kana": ["かいり"], "pos": ["char"], "gloss": ["Kairi (Kairi Tateshina)"] },
+    { "kanji": ["立科"], "kana": ["たてしな"], "pos": ["char"], "gloss": ["Tateshina (Kairi's family name)"] },
+    { "kanji": ["雪佳"], "kana": ["せっか"], "pos": ["char"], "gloss": ["Sekka (Kosuzu's former classmate)"] },
+    { "kanji": ["襟川つぐみ"], "kana": ["えりかわつぐみ"], "pos": ["char"], "gloss": ["Tsugumi Erikawa (school idol at Niigata Prefectural Harusato High School)"] },
+    { "kanji": ["襟川"], "kana": ["えりかわ"], "pos": ["char"], "gloss": ["Erikawa (Tsugumi's family name)"] },
+
+    { "kanji": ["三連華"], "kana": ["さんれんか"], "pos": ["group"], "gloss": ["Sanrenka (Kaho, Sayaka and Rurino; \"Hasu no Sanrenka\")"] },
+    { "kanji": ["大三角"], "kana": ["だいさんかく"], "pos": ["group"], "gloss": ["Dai-Sankaku (Kozue, Tsuzuri and Megumi; \"Hasu no Dai-Sankaku\")"] },
+    { "kanji": ["小三角"], "kana": ["しょうさんかく"], "pos": ["group"], "gloss": ["Sho-Sankaku (Ginko, Kosuzu and Hime; \"Hasu no Sho-Sankaku\")"] },
+    { "kanji": ["小四辺形"], "kana": ["しょうしへんけい"], "pos": ["group"], "gloss": ["Sho-Shihenkei (\"Hasu no Sho-Shihenkei\")"] },
+    { "kanji": ["芸楽部"], "kana": ["げいがくぶ"], "pos": ["org"], "gloss": ["Performing Arts Club (the School Idol Club's name before school idols)"] },
+    { "kanji": ["撫子祭"], "kana": ["なでしこさい"], "pos": ["event"], "gloss": ["Nadeshiko Festival (Hasunosora's June culture festival)"] },
+    { "kanji": ["竜胆祭"], "kana": ["りんどうさい"], "pos": ["event"], "gloss": ["Rindou Festival (Hasunosora school festival)"] },
+    { "kanji": ["蓮華祭"], "kana": ["れんげさい"], "pos": ["event"], "gloss": ["Renge Festival (Hasunosora school festival that closes the year)"] },
+    { "kanji": ["大倉庫"], "kana": ["だいそうこ"], "pos": ["place"], "gloss": ["the big storehouse (Hasunosora)"] },
+    { "kanji": ["瑞河"], "kana": ["みずかわ"], "pos": ["org"], "gloss": ["Mizukawa; short for Mizukawa Girls' High School"] },
+    { "kanji": ["瑞河女子高等学校"], "kana": ["みずかわじょしこうとうがっこう"], "pos": ["org"], "gloss": ["Mizukawa Girls' High School (Izumi's and Ceras's former school)"] },
+    { "kanji": ["瑞蓮祭"], "kana": ["ずいれんさい"], "pos": ["event"], "gloss": ["Zuiren Festival (Mizukawa and Hasunosora's festival)"] },
+    { "kanji": ["晴里"], "kana": ["はるさと"], "pos": ["org"], "gloss": ["Harusato (Niigata Prefectural Harusato High School)"] },
+    { "kanji": ["近江町市場"], "kana": ["おうみちょういちば"], "pos": ["place"], "gloss": ["Omicho Market (Kanazawa)"] },
+    { "kanji": ["近江町"], "kana": ["おうみちょう"], "pos": ["place"], "gloss": ["Omicho (Kanazawa)"] },
+    { "kanji": ["卯辰山"], "kana": ["うたつやま"], "pos": ["place"], "gloss": ["Mount Utatsu (Kanazawa)"] },
+    { "kanji": ["敦賀"], "kana": ["つるが"], "pos": ["place"], "gloss": ["Tsuruga (city in Fukui Prefecture)"] }
   ]
 }
