@@ -966,26 +966,33 @@ def align_song_lyrics(
                 mora_times[(li, ri, mi)] = (st, en)
 
     # A line the aligner can't hear (SONG_FIXES "spread") is spread over the voice the vocal stem shows inside its
-    # window, each mora's share by its romaji's length: Natsumeki Pain's quiet English "Let's enjoy summer time!" in
-    # fes-20250829, which the Japanese model crushed into 0.5 s of a 1.3 s voice.
-    for li in spread or ():
+    # window (its longest voiced run, between the neighbouring lines), each mora's share by its CTC tokens: Natsumeki
+    # Pain's quiet English "Let's enjoy summer time!" in fes-20250829, which the Japanese model crushed into 0.5 s of a
+    # 1.4-1.5 s voice. Without a vocal stem (--no-demucs) there's no voice to go by, so the aligner's timing stays.
+    for li in sorted(spread or ()) if vocal_stem is not None else ():
         rs = line_ranges.get(li)
-        if not rs or li not in windows:
+        if not rs:
             continue
         f0, f1 = frame_window(windows[li])
-        f0, f1 = max(0, f0), min(T, f1)
         voiced = np.convolve((vocal_db[f0:f1] >= VOCAL_SILENCE_DB).astype(float), np.ones(5) / 5, mode="same") >= 0.6
-        idx = np.nonzero(voiced)[0]
-        if len(idx) < 2:
+        runs, start = [], None
+        for k, v in enumerate(np.append(voiced, False)):
+            if v and start is None:
+                start = k
+            elif not v and start is not None:
+                runs.append((start, k))
+                start = None
+        prev_end = max((m[3] for m in line_flat(li - 1)), default=-math.inf)
+        next_start = min((m[2] for m in line_flat(li + 1)), default=math.inf)
+        a, b = (slice_start_s + (f0 + k) * frame_dur for k in max(runs, key=lambda r: r[1] - r[0], default=(0, 0)))
+        a, b = max(a, prev_end), min(b, next_start)
+        weights = np.array([max(1, t1 - t0) for *_, t0, t1 in rs], dtype=float)
+        if b - a < MIN_MORA_DUR_S * 2 * len(rs):
+            print(f"  [spread] line {li}: only {max(0.0, b - a):.2f} s of voice in its window; left as aligned")
             continue
-        a = slice_start_s + (f0 + idx[0]) * frame_dur
-        b = slice_start_s + (f0 + idx[-1] + 1) * frame_dur
-        weights = [max(1, len(lines_in[li]["runs"][ri]["m"][mi]["r"])) for _, ri, mi, _, _ in rs]
-        t = a
-        for (_, ri, mi, _, _), wgt in zip(rs, weights):
-            d = (b - a) * wgt / sum(weights)
-            mora_times[(li, ri, mi)] = (t, t + d)
-            t += d
+        edges = a + (b - a) * np.concatenate([[0.0], np.cumsum(weights) / weights.sum()])
+        for (_, ri, mi, _, _), st, en in zip(rs, edges[:-1], edges[1:]):
+            mora_times[(li, ri, mi)] = (float(st), float(en))
 
     # The song's last line drifting into the applause or the MC after it: placed over FINAL_DRIFT_S after the line
     # before (KEY of Like!, 上昇気流 and three Dream Believers, 51–69 s, some past the song's end, 2026-12-16) it was
@@ -1273,7 +1280,11 @@ def main() -> None:
         keep = list(fix.get("lines", range(len(lyrics_doc["lines"]))))
         stray = (set(fix.get("windows", {})) | set(fix.get("insert", {})) | set(fix.get("spread", ()))) - set(keep)
         if stray:
-            raise ValueError(f"SONG_FIXES for {args.live} {sid}: windows or inserts on lines it drops: {sorted(stray)}")
+            raise ValueError(f"SONG_FIXES for {args.live} {sid}: windows, inserts or spreads on lines it drops: "
+                             f"{sorted(stray)}")
+        if set(fix.get("spread", ())) - set(fix.get("windows", {})):
+            raise ValueError(f"SONG_FIXES for {args.live} {sid}: a spread line needs a window: "
+                             f"{sorted(set(fix['spread']) - set(fix.get('windows', {})))}")
         lines_in: list[dict[str, Any]] = []
         windows: dict[int, tuple[float, float]] = {}
         spread: set[int] = set()
