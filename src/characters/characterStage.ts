@@ -1067,7 +1067,7 @@ export class CharacterStage {
 
   /**
    * Move on: dragging her moves her and the ring at her feet turns her, and the handle beside her lifts and slides her.
-   * With others on the stage she can be dragged and turned without it, as Cleista's viewer has it (draggable).
+   * Without it she can still be dragged and turned while her feet are on the screen (draggable).
    */
   setMoveMode(on: boolean) {
     this.moveMode = on;
@@ -1075,9 +1075,18 @@ export class CharacterStage {
     this.dirty = true;
   }
 
-  /** The selected member can be dragged and turned on the stage: Move on, or others on the stage with her. */
+  /**
+   * The selected member can be dragged and turned on the stage: Move on, or her feet (the ring) on the screen. Cleista's
+   * viewer lets her be dragged whenever there are others on the stage; here she's dragged alone too (the user's ask),
+   * and a close shot, which she fills, keeps its drags for turning the view.
+   */
   private get draggable(): boolean {
-    return this.moveMode || this.actors.length > 1;
+    if (this.moveMode) return true;
+    if (!this.current) return false;
+    const at = this.placeAt;
+    this.camera.updateMatrixWorld();
+    const v = new THREE.Vector3(at.x, at.y, at.z).project(this.camera);
+    return v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1;
   }
 
   setFloorGrid(on: boolean) {
@@ -1229,7 +1238,13 @@ export class CharacterStage {
     if (this.dragging || e.button > 0 || !e.isPrimary) return;
     const ray = this.ray(e);
     if (!ray) return;
-    if (!this.draggable || !this.current) return; // alone and Move off: a drag turns the view
+    if (!this.current) return;
+    if (!this.draggable) {
+      // a close shot, Move off: drags turn the view, and a tap on another member chooses her
+      const other = this.actors.length > 1 ? this.actorAt(ray, true) : null;
+      if (other) this.tapping = { id: e.pointerId, x: e.clientX, y: e.clientY, actor: other };
+      return;
+    }
     let at = this.placeAt;
     const knob = this.overKnob(e);
     if (knob === "slide") {
@@ -1741,8 +1756,8 @@ export class CharacterStage {
       // it stays on the floor when she's lifted, fainter the higher she is
       (a.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - a.place.y / 2);
     }
-    // the ring while she can be moved, the handle with Move on (pictures hide both)
-    this.ring.visible = this.draggable && !this.picture;
+    // the ring at her feet (off the screen where they are), the handle with Move on (pictures hide both)
+    this.ring.visible = !this.picture;
     this.lifter.visible = this.moveMode && this.ring.visible && !!s;
     this.floor.visible = this.lifter.visible && this.floorGrid;
     if (this.lifter.visible) this.placeLifter();
