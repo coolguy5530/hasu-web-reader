@@ -539,7 +539,7 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
 
 - **Timestamped link copy** (`src/live/ShareButton.tsx`): copies `?live=<id>&t=<s>&cast=…` with no server upload.
 - **Hide UI, PNG Screenshot & Photo Studio** (`src/live/screenshot.ts`, `src/live/ScreenshotPopover.tsx`, `src/live/PhotoStudio.tsx`): tiled 1×/2×/4× resolution + 2×/4× supersampled PNG save/copy, drag-select crop, framing guides, lighting/lens/gaze controls, camera bookmarks, and 6-expression contact sheets.
-- **Offline MP4 Export** (`src/live/videoExport.ts`, `src/live/VideoExportDialog.tsx`): renders offline frame-by-frame with WebCodecs + `mediabunny` (720p–4K, 30/60/120 fps, H.264/HEVC/AV1), decodes & muxes `audio.m4a` locally via `OfflineAudioContext`, supports burned-in subtitles and File System Access API streaming.
+- **Offline MP4 Export** (`src/live/videoExport.ts`, `src/live/VideoExportDialog.tsx`): renders offline frame-by-frame with WebCodecs + `mediabunny` (720p–4K, 30/60/120 fps, H.264/HEVC/AV1), decodes & muxes `audio.m4a` locally via `OfflineAudioContext`, supports burned-in subtitles and File System Access API streaming. It films whatever view is on, My camera's work included (`docs/live-viewer.md`, "My camera"; the dialog offers the work's span as a range).
 
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
 `services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run

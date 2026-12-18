@@ -14,6 +14,9 @@
  *   0.068·i), a scroll point (sellect) on the ring under the chosen one, and Back (ic_close) 152 above
  *   the centre.
  *
+ * My camera (the viewer's own, myCamera.ts; #187) is a fifth cell after Focus, at 30°, with a lucide icon: the game
+ * has no sprite for it.
+ *
  * Units are the canvas's (CanvasScaler reference 1920 × 1080, so 1080 across the screen's short side),
  * scaled to the stage. The members' icons are the game's normal face icons (CameraFocusTargetSelectNodeView
  * calls CommonCharaIcon.UpdateIconNormal → GetIconFaceAddress, icon_face_<id>_01, not the chibi
@@ -21,12 +24,13 @@
  * member).
  */
 import { useState } from "react";
+import { Clapperboard } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { MEMBER_COLORS } from "./LiveStage";
 import type { FixedView } from "./fixedCamera";
 
-export type DialView = "dynamic" | FixedView | "focus";
+export type DialView = "dynamic" | FixedView | "focus" | "mycam";
 
 const DISC = 810;
 const RING = 540;
@@ -36,9 +40,9 @@ const NODE = 100;
 const MEMBER_ICON = 72; // the cells are 12.2° (72 units) apart on the arc
 const TYPE_ARC = { offset: 0.3, interval: 0.1333 };
 const FOCUS_ARC = { offset: 0.33, interval: 0.068 };
-const LABELS: Record<DialView, string> = { dynamic: "Dynamic", arena: "Arena", stand: "Stand", focus: "Focus" };
-const SPRITES: Record<DialView, string> = { dynamic: "ic_dynamic", arena: "ic_arena", stand: "ic_sky", focus: "ic_focus" };
-const ORDER: DialView[] = ["dynamic", "arena", "stand", "focus"];
+const LABELS: Record<DialView, string> = { dynamic: "Dynamic", arena: "Arena", stand: "Stand", focus: "Focus", mycam: "My camera" };
+const SPRITES: Record<Exclude<DialView, "mycam">, string> = { dynamic: "ic_dynamic", arena: "ic_arena", stand: "ic_sky", focus: "ic_focus" };
+const ORDER: DialView[] = ["dynamic", "arena", "stand", "focus", "mycam"];
 
 /** A cell's centre for scroll position p, relative to the disc's centre (y up), in canvas units. */
 const onArc = (p: number, r = RADIUS) => [r * Math.cos(Math.PI - p * Math.PI), r * Math.sin(Math.PI - p * Math.PI)];
@@ -62,7 +66,7 @@ function MemberIcon({ src, srcSet, size, color, frame }: { src: string; srcSet: 
 /** compact: in a phone's one-row play bar, with the other buttons there. */
 export function ViewButton({ uiBase, onClick, active, compact = false }: { uiBase: string; onClick: () => void; active: boolean; compact?: boolean }) {
   return (
-    <button onClick={onClick} className={`relative flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] ${TAP_MIN_44}`} aria-label="Camera views" title="Camera: Dynamic / Arena / Stand views and the idol camera">
+    <button onClick={onClick} className={`relative flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] ${TAP_MIN_44}`} aria-label="Camera views" title="Camera: Dynamic, Arena and Stand views, the idol camera, My camera">
       <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" className={`${compact ? "h-5 w-5" : "h-7 w-7"} ${active ? "" : "opacity-90"}`} />
       <span className={`font-['Poppins'] font-medium leading-tight text-white ${compact ? "text-[10px]" : "text-[11px]"}`}>View</span>
     </button>
@@ -128,6 +132,13 @@ export function CameraDial(props: {
               >
                 {face ? (
                   <MemberIcon src={props.iconUrl(focused!)} srcSet={props.iconSrcSet(focused!)} size={Math.round(px(NODE))} color={MEMBER_COLORS[focused!]} frame={2} />
+                ) : v === "mycam" ? (
+                  <>
+                    <Clapperboard className="shrink-0" style={{ width: px(56), height: px(42), marginTop: px(20) }} strokeWidth={1.75} aria-hidden />
+                    <span className="whitespace-nowrap font-['Poppins'] font-medium leading-none" style={{ fontSize: px(16), marginTop: px(6) }}>
+                      {LABELS[v]}
+                    </span>
+                  </>
                 ) : (
                   <>
                     <img src={assetUrl(`${uiBase}/${SPRITES[v]}.png`)} alt="" className="object-contain" style={{ width: px(56), height: px(42), marginTop: px(20), opacity: ok ? 1 : 0.35 }} />

@@ -34,6 +34,8 @@ import {
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
+import { MyCameraStrip, type SheetState } from "./MyCameraStrip";
+import { compileWork, decodeMoves, encodeMoves, insertClip, parseFile, toFile, type FixedCam, type MyClip } from "./myCamera";
 import LiveBrowser, { loadLiveIndex } from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
@@ -335,6 +337,36 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [cameraMoved, setCameraMoved] = useState(false);
   /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
   const [onAir, setOnAirState] = useState(false);
+  /** My camera (myCamera.ts, docs/live-viewer.md "My camera"): the visitor's own camera work plays, its strip over the seek bar. */
+  const [myCam, setMyCamState] = useState(false);
+  const myCamKey = `${storageKey}:mycam`;
+  /** The work: clips on one track, sorted, not overlapping. Kept on the device per live (the file's JSON). */
+  /**
+   * Don't write the work to the device until the visitor edits it: the clips shown are a link's and they have work of
+   * their own here, or what's stored couldn't be read (a newer version's, say), which mustn't be erased.
+   */
+  const myFromLink = useRef(false);
+  const [myClips, setMyClipsState] = useState<MyClip[]>(() => {
+    try {
+      const raw = localStorage.getItem(myCamKey);
+      return raw ? parseFile(JSON.parse(raw)).clips : [];
+    } catch {
+      myFromLink.current = true;
+      return [];
+    }
+  });
+  const setMyClips = useCallback((c: MyClip[]) => {
+    myFromLink.current = false;
+    setMyClipsState(c);
+  }, []);
+  const [mySel, setMySel] = useState<number | null>(null);
+  /** A clip to select once it's in the list (a recording just added). */
+  const mySelectRef = useRef<MyClip | null>(null);
+  const [mySheet, setMySheet] = useState<SheetState | null>(null);
+  /** Recording the free camera: the span so far. */
+  const [myRec, setMyRec] = useState<{ start: number; duration: number } | null>(null);
+  /** A line under the strip for a moment: what loading a file did, a save that failed. */
+  const [myNote, setMyNote] = useState<string | null>(null);
   /**
    * The choreography tools (mirror, practice mode, the Arena / Stand views) are for Fes×LIVE dances. A With×MEETS
    * is mostly talk in a room: they're hidden there and treated as off, whatever a live's saved settings say.
@@ -601,6 +633,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * phones on the page too (play and the skips in the middle, the time, settings and full screen along the bottom).
    */
   const overlay = fs !== null || phone;
+  /** A landscape phone (Tailwind's `short`): the page has no room under the picture. */
+  const [shortScreen, setShortScreen] = useState(() => matchMedia("(max-height: 519px)").matches);
+  useEffect(() => {
+    const mq = matchMedia("(max-height: 519px)");
+    const on = () => setShortScreen(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  /** My camera's strip goes under the picture, on the page, rather than over it with the controls (an upright phone). */
+  const myStripDocked = phone && fs === null && !shortScreen;
   const [chromeShown, setChromeShown] = useState(true);
   /** The keyboard shortcuts dialog (? or the keyboard button) is open. */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -705,7 +747,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
   };
   // the controls stay up while the gear panel is open
-  const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen;
+  const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen && !mySheet;
   // once the gate is gone and the lighting is known (so the note doesn't grow a line later)
   const dataNotesOpen = dataNotes.length > 0 && stageSettled && gatePhase === "done";
   // a phone shows it under the picture (over it, it covers the play and skip buttons); elsewhere over the picture, away
@@ -1072,9 +1114,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       // `stage`: the 3D venue on (1) or off (0), where the live has one (a link opens it the way it was filmed)
       const stageParam = params.get("stage");
       if ((stageParam === "1" || stageParam === "0") && index.stage) setStageChoice(stageParam === "1");
-      // `view`: a camera preset, the broadcast's cameras (`onair`) or the game's Arena / Stand view, where offered
+      // `view`: a camera preset, the broadcast's cameras (`onair`), the game's Arena / Stand view, where offered, or
+      // My camera (`mycam`); `mycam`: a link's ready-made moves (myCamera.ts decodeMoves), which open My camera. They
+      // become the visitor's work here unless they have their own, which stays until they edit the link's
       const view = params.get("view");
-      if (view === "onair" && hasOnAir) setOnAir(true);
+      const linkMoves = decodeMoves(params.get("mycam"));
+      if (linkMoves?.length) {
+        let own = false;
+        try {
+          own = !!localStorage.getItem(`live-viewer:${liveId}:mycam`);
+        } catch {}
+        myFromLink.current = own;
+        setMyClipsState(linkMoves);
+        setParam("mycam", ""); // the address bar doesn't carry it: the Share button adds the moves on screen
+      }
+      if (linkMoves?.length || view === "mycam") setMyCam(true);
+      else if (view === "onair" && hasOnAir) setOnAir(true);
       else if (view === "arena" || view === "stand") {
         if (fixedViews.includes(view)) selectFixedView(view);
       } else if (CAMERAS.some((c) => c === view)) setCamera(view as CameraPreset);
@@ -1196,6 +1251,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             !storeRef.current?.isReady(t) || clock.waiting || pending.length > 0 || stage.stageLoading ||
             // phones load costumes as needed: any being set up still hitches frames
             (stage.lowMemory ? stage.rigsLoading() > 0 : loaded.loaded + loaded.missing < loaded.total);
+          const rec = stage.recorder;
+          if (rec?.broken) finishRecording(); // a seek or a loop's wrap ends it
+          else if (rec) setMyRec(rec.recording);
           const staged = stage.onStageMembers();
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
           if (now - lastDiag > 500) {
@@ -1266,7 +1324,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // switched by hand: otherwise it follows the visitor's own quality, as it does here)
   const linkStage = index?.stage && !audioOnly && stageChoice !== null ? stageChoice : undefined;
   // following a member or the fan cam is no preset: the link then names no view rather than a wrong one
-  const linkView = follow !== null || fanCam ? undefined : onAir ? "onair" : fixedView ?? (camera === "front" ? undefined : camera);
+  const linkView = follow !== null || fanCam ? undefined : onAir ? "onair" : myCam ? "mycam" : fixedView ?? (camera === "front" ? undefined : camera);
   useEffect(() => {
     if (!linkApplied) return;
     setParam("stage", linkStage === undefined ? "" : linkStage ? "1" : "0");
@@ -1284,7 +1342,54 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (fixedView) {
       if (stage.fixedView !== fixedView) stage.setFixedView(fixedView);
     } else if (onAir) stage.setOnAir(true);
-  }, [camera, fixedView, onAir, follow, fanCam, index]);
+    else if (myCam) stage.setMyCamera(true);
+  }, [camera, fixedView, onAir, myCam, follow, fanCam, index]);
+
+  // My camera's fixed cameras for a cut: the venue's Arena and Stand views at their default framing, where offered,
+  // and the stream's own created fixed cameras (index.json cameras)
+  const myCameras = useMemo(() => {
+    const out: { id: string; label: string; cam: FixedCam }[] = [];
+    const venue = stageCameras(index?.stage);
+    if (venue) for (const v of fixedViews) out.push({ id: v, label: v === "arena" ? "Arena" : "Stand", cam: { position: venue[v].position, euler: venue[v].euler, fov: venue[v].fov } });
+    for (const c of index?.cameras ?? []) out.push({ id: `f${c.index}`, label: `Camera ${c.index}`, cam: { position: c.position, euler: c.euler, fov: c.fov } });
+    return out;
+  }, [index, fixedViews]);
+
+  // the work compiled into a song camera timeline for the stage's player (after the stage is built, above)
+  useEffect(() => {
+    if (!index) return;
+    const work = compileWork(myClips, { members: index.members.map((m) => m.characterId), fixed: Object.fromEntries(myCameras.map((c) => [c.id, c.cam])) });
+    stageRef.current?.setMyCameraWork(work);
+  }, [myClips, myCameras, index]);
+
+  // kept on the device per live (not a link's moves while the visitor has their own)
+  useEffect(() => {
+    if (myFromLink.current) return;
+    // a moment after the last change: a drag changes the work on every pointer move
+    const id = window.setTimeout(() => {
+      try {
+        if (myClips.length) localStorage.setItem(myCamKey, JSON.stringify(toFile(liveId, myClips)));
+        else localStorage.removeItem(myCamKey);
+      } catch {
+        setMyNote("Couldn't keep it on this device. Save a file.");
+      }
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [myClips, myCamKey, liveId]);
+
+  useEffect(() => {
+    const c = mySelectRef.current;
+    if (!c) return;
+    mySelectRef.current = null;
+    const i = myClips.indexOf(c);
+    if (i >= 0) setMySel(i);
+  }, [myClips]);
+
+  useEffect(() => {
+    if (!myNote) return;
+    const id = window.setTimeout(() => setMyNote(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [myNote]);
 
   useEffect(() => {
     if (stageRef.current) stageRef.current.mirror = mirror;
@@ -1483,7 +1588,75 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [seek],
   );
 
+  /** End a recording in progress: its clip joins the work, selected. */
+  const finishRecording = useCallback(() => {
+    const clip = stageRef.current?.stopRecording() ?? null;
+    setMyRec(null);
+    if (!clip) return;
+    myFromLink.current = false;
+    mySelectRef.current = clip;
+    setMyClipsState((cs) => insertClip(cs, clip));
+  }, []);
+
+  /** Another view takes over from My camera (before the stage hears of it): a recording keeps what it took. */
+  const leaveMyCam = useCallback(() => {
+    if (stageRef.current?.recorder) finishRecording();
+    setMyCamState(false);
+    setMySheet(null);
+  }, [finishRecording]);
+
+  /** My camera (LiveStage.setMyCamera): the visitor's camera work plays; off hands the view back to the preset. */
+  const setMyCam = useCallback((on: boolean) => {
+    if (!on) {
+      leaveMyCam();
+      stageRef.current?.setMyCamera(false);
+      return;
+    }
+    setMyCamState(true);
+    setOnAirState(false);
+    setFixedViewState(null);
+    setFollow(null);
+    setFanCam(false);
+    stageRef.current?.setMyCamera(true);
+  }, [leaveMyCam]);
+
+  /** Record: the free camera has the view and is sampled while the live plays (it starts playing). */
+  const startRecording = () => {
+    const stage = stageRef.current;
+    const clock = clockRef.current;
+    if (!stage || !clock || gateRef.current.open) return;
+    setMySheet(null);
+    setMySel(null);
+    stage.startRecording();
+    setMyRec({ start: clock.time, duration: 0 });
+    if (clock.paused) togglePlay();
+  };
+
+  const saveMyFile = () => {
+    const blob = new Blob([JSON.stringify(toFile(liveId, myClips), null, 1)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${liveId}-my-camera.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const loadMyFile = async (f: File) => {
+    try {
+      const r = parseFile(JSON.parse(await f.text()));
+      setMyClips(r.clips);
+      setMySel(null);
+      const notes = [`Loaded ${r.clips.length} clip${r.clips.length === 1 ? "" : "s"}`];
+      if (r.live && r.live !== liveId) notes.push("made for another live");
+      if (r.skipped) notes.push(`${r.skipped} left out`);
+      setMyNote(notes.join(", "));
+    } catch (e) {
+      setMyNote(e instanceof SyntaxError ? "Not a My camera file" : e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const setCamera = useCallback((p: CameraPreset) => {
+    leaveMyCam();
     setCameraState(p);
     setCameraMoved(false);
     setOnAirState(false);
@@ -1497,12 +1670,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       setFanCam(false);
     }
     stage?.setCamera(p);
-  }, []);
+  }, [leaveMyCam]);
 
   const setOnAir = useCallback((on: boolean) => {
     setOnAirState(on);
     const stage = stageRef.current;
     if (on) {
+      leaveMyCam();
       // the stream's camera replaces following a member, the fan cam and the Arena / Stand view
       setFixedViewState(null);
       setFollow(null);
@@ -1510,9 +1684,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       stage?.fanCam(null);
     }
     stage?.setOnAir(on);
-  }, []);
+  }, [leaveMyCam]);
 
   const setFollowMember = useCallback((cid: number | null) => {
+    leaveMyCam(); // stage.setCamera below takes the view back from My camera
     setFollow(cid);
     setFanCam(false);
     const stage = stageRef.current;
@@ -1527,30 +1702,32 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       stage.setCamera(camera);
       setCameraMoved(false); // the view is back on the preset (around her, or the stage)
     }
-  }, [camera]);
+  }, [camera, leaveMyCam]);
 
   /** Fan cam: the game's idol camera on one member (LiveStage.fanCam, idolCamera.ts). */
   const startFanCam = useCallback((cid: number | null) => {
     setFollow(cid);
     setFanCam(cid !== null);
     if (cid !== null) {
+      leaveMyCam();
       setFixedViewState(null);
       setOnAirState(false);
       stageRef.current?.setOnAir(false);
     }
     stageRef.current?.fanCam(cid);
-  }, []);
+  }, [leaveMyCam]);
 
   /** The game's Arena / Stand view (LiveStage.setFixedView, fixedCamera.ts); null hands the view back to the preset. */
   const selectFixedView = useCallback((v: FixedView | null) => {
     setFixedViewState(v);
     if (v) {
+      leaveMyCam();
       setOnAirState(false);
       setFanCam(false);
       setFollow(null);
     }
     stageRef.current?.setFixedView(v);
-  }, []);
+  }, [leaveMyCam]);
 
   const toggleHidden = (cid: number) => {
     savedHidden.current = null; // her own choice from here on
@@ -1608,19 +1785,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   /** Photo Studio set the camera itself (its Subject, a bookmark, Reset): the stage is on its free orbit, so the camera
    * buttons and the link's view say so too. */
   const photoStudioTookCamera = useCallback(() => {
+    leaveMyCam();
     setOnAirState(false);
     setFixedViewState(null);
     setFanCam(false);
     setFollow(null);
     setCameraMoved(true);
-  }, []);
+  }, [leaveMyCam]);
 
   const openPhotoStudio = useCallback((scale: number, ss: number) => {
+    if (stageRef.current?.recorder) finishRecording();
     clockRef.current?.pause();
     setPlaying(false);
     setPhotoMode(false);
     setPhotoStudio({ scale, ss });
-  }, []);
+  }, [finishRecording]);
 
   const exportReady = useCallback((t: number) => {
     const stage = stageRef.current;
@@ -1706,6 +1885,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "6" && hasOnAir) setOnAir(!onAir);
       else if (k === "7" && fixedViews.length) selectFixedView(fixedView === "arena" ? null : "arena");
       else if (k === "8" && fixedViews.length) selectFixedView(fixedView === "stand" ? null : "stand");
+      else if (k === "9" && index) setMyCam(!myCam);
+      else if ((k === "delete" || k === "backspace") && myCam && mySel !== null && !mySheet && myClips[mySel]) {
+        setMyClips(myClips.filter((_, i) => i !== mySel));
+        setMySel(null);
+      }
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "r") {
@@ -1747,6 +1931,40 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return name;
   }, [index, time, audioOnly]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
+
+  /** My camera's strip (MyCameraStrip.tsx); `docked`: on an upright phone's page, its sheet at the screen's bottom. */
+  const myStrip = (docked: boolean) => (
+    <>
+      <MyCameraStrip
+        clips={myClips}
+        onChange={setMyClips}
+        time={time}
+        duration={duration}
+        seek={seek}
+        members={index!.members}
+        focusable={() => stageRef.current?.focusableMembers() ?? []}
+        cameras={myCameras}
+        recording={myRec}
+        onRecord={startRecording}
+        onStop={finishRecording}
+        onSave={saveMyFile}
+        onLoad={(f) => void loadMyFile(f)}
+        onClear={() => {
+          if (!window.confirm("Clear all your camera work for this live?")) return;
+          setMyClips([]);
+          setMySel(null);
+        }}
+        selected={mySel}
+        onSelect={setMySel}
+        sheet={mySheet}
+        onSheet={setMySheet}
+        window={phone ? 30 : 60}
+        docked={docked}
+        panelClass={`absolute z-30 ${fs || phone ? "bottom-full mb-2" : "top-full mt-2 wide:top-auto wide:bottom-full wide:mt-0 wide:mb-2"} max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-lg bg-slate-900/95 shadow-2xl ring-1 ring-slate-700`}
+      />
+      {myNote && <p className="pb-1 text-xs text-slate-200" role="status">{myNote}</p>}
+    </>
+  );
 
   if (error) {
     return (
@@ -1791,6 +2009,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         { what: "Front, back, left, right, top", keys: [["1"], ["5"]], range: true },
         ...(hasOnAir ? [{ what: "Dynamic (the stream's own cameras)", keys: [["6"]] }] : []),
         ...(fixedViews.length ? [{ what: "Arena view", keys: [["7"]] }, { what: "Stand view", keys: [["8"]] }] : []),
+        { what: "My camera", keys: [["9"]] },
+        { what: "Delete the selected clip (My camera)", keys: [["Delete"]] },
         { what: "Stop following", keys: [["F"]] },
         { what: "Fan cam on the member you follow", keys: [["V"]] },
       ],
@@ -1971,6 +2191,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             liveId={liveId}
             title={index?.title}
             getTime={() => clockRef.current?.time ?? time}
+            extraParams={{ mycam: myCam ? encodeMoves(myClips) : "" }}
+            note={myCam && myClips.some((c) => c.kind === "path") ? "Recorded moves stay out of links. Save a file to share them." : null}
           />
         </div>
         <span className="hidden shrink-0 text-xs text-slate-500 wide:inline">
@@ -2082,6 +2304,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 {playRate}×{slowHeld && " (holding Z)"}
               </span>
             )}
+            {myRec && (
+              <button onClick={finishRecording} className={`pointer-events-auto relative flex items-center gap-1 rounded bg-rose-600 px-1.5 py-0.5 font-medium text-white ${TAP_MIN_44}`} aria-label="Stop recording">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+                REC {fmt(myRec.duration)} · Stop
+              </button>
+            )}
             {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">Mirrored</span>}
             {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
             {follow !== null && (
@@ -2121,7 +2349,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-action text-ink" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !myCam && !fixedView && !fanCam ? "bg-action text-ink" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -2180,7 +2408,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <div
               className={`absolute z-20 transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+6.5rem)] right-[max(0.75rem,env(safe-area-inset-right))]" : "bottom-2 right-2"} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}
             >
-              <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam} />
+              <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam || myCam} />
             </div>
           )}
           {index && camMenuOpen && stageBox.w > 0 && (
@@ -2194,13 +2422,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   [64, 96, 128, 192].map((w) => `${assetUrl(`${ASSET_BASE}/ui/face/icon_face_${cid}_01_${w}.webp`)} ${w}w`).join(", ") +
                   `, ${assetUrl(`${ASSET_BASE}/ui/face/icon_face_${cid}_01.webp`)} 256w`
                 }
-                allowed={{ dynamic: hasOnAir, arena: fixedViews.includes("arena"), stand: fixedViews.includes("stand"), focus: index.members.length > 0 }}
-                current={onAir ? "dynamic" : fixedView ?? (fanCam ? "focus" : null)}
+                allowed={{ dynamic: hasOnAir, arena: fixedViews.includes("arena"), stand: fixedViews.includes("stand"), focus: index.members.length > 0, mycam: true }}
+                current={onAir ? "dynamic" : myCam ? "mycam" : fixedView ?? (fanCam ? "focus" : null)}
                 members={index.members}
                 onStage={onStage}
                 focused={fanCam ? follow : null}
                 onSelect={(v) => {
                   if (v === "dynamic") setOnAir(true);
+                  else if (v === "mycam") setMyCam(true);
                   else selectFixedView(v);
                   setCamMenuOpen(false);
                 }}
@@ -2396,6 +2625,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               : "border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]"
           } ${gatePhase === "open" ? (overlay ? "invisible" : "pointer-events-none opacity-40") : ""}`}
         >
+          {myCam && index && !myStripDocked && (
+            // My camera's strip, over the seek bar (phones: the footer is a column with the seek bar last)
+            <div className={phone ? "order-last" : ""}>{myStrip(false)}</div>
+          )}
           <div
             ref={scrubRef}
             className={`relative cursor-pointer touch-none ${phone ? "order-last h-7" : "h-7 touch:h-10"}`}
@@ -2575,7 +2808,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {phone && index && (
                 // the game's View button, in its footer's right group
                 <div className="px-1">
-                  <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam} compact />
+                  <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam || myCam} compact />
                 </div>
               )}
               {phone && (
@@ -2594,6 +2827,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </footer>
       </div>
 
+      {myCam && index && myStripDocked && !cleanView && (
+        // an upright phone's page: under the picture, which it would half cover there (its sheet docks at the bottom)
+        <div {...gateInert} className="border-b border-slate-800 px-3 pt-2">
+          {myStrip(true)}
+        </div>
+      )}
       <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
         {/* the sidebar under the picture (phones, portrait tablets): its first row, as the camera presets fill the picture's top */}
         {dataNotesOpen && notesUnder && (
@@ -2944,7 +3183,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         karaokeMode={karaokeMode}
         fileName={(a, b) => captureFileName(a, b)}
         ready={exportReady}
+        myCamera={myCam && myClips.length ? { start: myClips[0].start, end: Math.min(duration || Infinity, myClips[myClips.length - 1].start + myClips[myClips.length - 1].duration) } : null}
         onBeginExport={() => {
+          if (stageRef.current?.recorder) finishRecording();
           clockRef.current?.pause();
           clipRenderRef.current = true;
         }}

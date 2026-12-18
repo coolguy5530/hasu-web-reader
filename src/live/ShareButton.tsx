@@ -6,14 +6,19 @@ import { TAP_MIN_44 } from "../components/tapArea";
 /**
  * YouTube-style link sharing for the choreo viewer: copies a link to this live, optionally
  * starting at the time on screen when the popover opened ("Start at m:ss", on by default).
- * Keeps the page's other parameters (`cast`, `hide`, `stage`, `view`).
+ * Keeps the page's other parameters (`cast`, `hide`, `stage`, `view`), plus `extra` ("" removes one: My camera's
+ * `mycam`, which the address bar doesn't carry).
  */
 
-function shareUrl(liveId: string, t: number | null): string {
+function shareUrl(liveId: string, t: number | null, extra: Record<string, string>): string {
   const url = new URL(window.location.href);
   url.hash = "";
   url.searchParams.delete("devKey");
   url.searchParams.delete("clip");
+  for (const [k, v] of Object.entries(extra)) {
+    if (v) url.searchParams.set(k, v);
+    else url.searchParams.delete(k);
+  }
   url.searchParams.set("live", liveId);
   if (t !== null) url.searchParams.set("t", String(Math.round(Math.max(0, t))));
   else url.searchParams.delete("t");
@@ -24,10 +29,15 @@ export default function ShareButton({
   liveId,
   title,
   getTime,
+  extraParams,
+  note,
 }: {
   liveId: string;
   title?: string;
   getTime: () => number;
+  extraParams?: Record<string, string>;
+  /** A line under the link (what it leaves out). */
+  note?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
@@ -37,7 +47,8 @@ export default function ShareButton({
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const url = useMemo(() => (open ? shareUrl(liveId, withTime ? at : null) : ""), [open, liveId, withTime, at]);
+  const extraKey = JSON.stringify(extraParams ?? {});
+  const url = useMemo(() => (open ? shareUrl(liveId, withTime ? at : null, JSON.parse(extraKey)) : ""), [open, liveId, withTime, at, extraKey]);
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   useEffect(() => {
@@ -151,6 +162,7 @@ export default function ShareButton({
             />
             Start at <span className="font-mono text-action">{fmtSec(at)}</span>
           </label>
+          {note && <p className="mt-2 text-slate-400">{note}</p>}
           {copyFailed && <div className="mt-1 text-amber-300">Couldn't copy: the link is selected, press Ctrl/⌘+C.</div>}
           {canNativeShare && (
             <button
