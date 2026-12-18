@@ -1366,6 +1366,27 @@ context doesn't reload the page.
   ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
   `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
+## Furigana and word lookup (`scripts/jp_lexer.py`, `scripts/hasu_terms.json`)
+
+The build splits each line into words (`tokensJp`) with a Yomitan-style parser over JMdict plus `hasu_terms.json`,
+the series' names and terms, which rank ahead of JMdict; each part carries the entries its words use (`lexicon`). The
+reader's furigana is the first entry's reading over the word's kanji (`splitFurigana` in
+`src/components/JapaneseLookupText.tsx`). A name missing from the list comes out split into dictionary words with
+their readings: 徒町 as 徒 むだ + 町 まち in 642 places, 広実 as 広 + 実 じつ (#184).
+
+- **New terms go at the end of the list**: a term's id is its position (`x0`, `x1`, …), so inserting one renumbers
+  every later term in every part.
+- **Readings**: the scripts carry no ruby and the master data has no kana for the side characters, places and
+  events. For #184 (2026-12-18, 37 terms) each reading was checked against the voice clips with
+  `scripts/check_term_readings.py` (the karaoke aligner's CTC model scores each candidate reading on the shortest
+  voiced lines), next to the romanized names in the aligned translations. The voices settled what those disagree on:
+  大道広実 おおみち ひろみ (Korean: 다이도), 雪佳 せっか (one English translation: Yukika), and the festivals'
+  祭 さい (竜胆祭, 撫子祭, 蓮華祭, 瑞蓮祭). The model hears g and k alike (it scores 夕霧 as ゆうきり), so
+  襟川 えりかわ rests on the Korean translation's 에리카와.
+- **Rebuilding all parts** (`npm run build-scenarios`): 103-ep1-part1's curated English (`en_curated`) comes from
+  `../hasu-dub/ep1-part1-script.txt`, so on a machine without that checkout leave 10300101 out (pass the other ids),
+  or its curated English is dropped. With that, a rebuild on 2026-12-18 reproduced the other 396 parts byte for byte.
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:
