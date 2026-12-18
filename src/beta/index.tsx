@@ -115,7 +115,7 @@ function BetaFeedback() {
     setState("idle");
     setError("");
     setOpen(true);
-    if (!me) fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((d) => d?.email && setMe(d.email)).catch(() => {});
+    if (!me) fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((d) => d?.name && setMe(d.name)).catch(() => {});
   }
 
   useEffect(() => {
@@ -135,7 +135,7 @@ function BetaFeedback() {
         body: JSON.stringify({ text, screenshot: withShot ? shot : null, context: context() }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(res.status === 401 ? "You're signed out. Reload the page to sign in again." : data.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(res.status === 401 ? "You're signed out. Open your invite link again." : data.error || `HTTP ${res.status}`);
       setState("sent");
       setText("");
       closeTimer.current = window.setTimeout(() => setOpen(false), 1200);
