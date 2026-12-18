@@ -2,7 +2,8 @@
 // tester list, writes reports) and the admin site (services/admin/: edits both):
 //   site/...            the built `beta` branch (services/beta/deploy-site.sh)
 //   testers.json        { testers: [{ id, name, token, added }] }: who's let in, each by their own invite link
-//                       (?invite=<token>); the bucket is private and only the admin site shows the tokens
+//                       (?invite=<token>); the bucket is private, and the tokens show only on the admin site (and
+//                       in hasu-beta's request logs, docs/beta.md)
 //   reports/<id>.json   one feedback report; <id> starts with its UTC time, so names sort oldest first
 //   reports/<id>.jpg    its screenshot, if it has one
 import { randomBytes } from "node:crypto";
@@ -45,7 +46,9 @@ export function createBetaStore(storage, { clock = () => Date.now() } = {}) {
           if (next.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
             throw Object.assign(new Error(`${name} is already on the list.`), { status: 409 });
           }
-          const id = randomBytes(4).toString("hex");
+          let id;
+          do id = randomBytes(4).toString("hex");
+          while (list.some((t) => t.id === id)); // a session signs only the id: two testers can't share one
           next = [...next, { id, name, token: randomBytes(24).toString("base64url"), added: new Date(clock()).toISOString() }];
         }
         try {

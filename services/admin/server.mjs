@@ -464,6 +464,8 @@ export function createAdminHandler({
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
           const { add, remove } = await readJsonBody(req);
           if (add != null && !cleanName(add)) return send(res, 400, { error: "Give a name of 1 to 40 characters." });
+          // the log names who was removed: the id means nothing once they're off the list
+          const removed = remove ? (await beta.testers()).find((t) => t.id === remove)?.name || remove : undefined;
           let testers;
           try {
             testers = await beta.editTesters({ add, remove });
@@ -471,7 +473,7 @@ export function createAdminHandler({
             if (e.status === 409) return send(res, 409, { error: e.message });
             throw e;
           }
-          log("NOTICE", `beta testers edited by ${email}`, { event: "admin-beta-testers", email, add: add || undefined, remove: remove || undefined });
+          log("NOTICE", `beta testers edited by ${email}`, { event: "admin-beta-testers", email, add: add || undefined, remove: removed });
           return send(res, 200, { testers, siteUrl: betaSiteUrl });
         }
         if (req.method === "GET" && path === "/api/beta/feedback") return send(res, 200, await beta.reports());

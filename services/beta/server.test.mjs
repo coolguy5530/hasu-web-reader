@@ -169,6 +169,19 @@ r = await get("/characters.html?invite=nope");
 assert.equal(r.status, 200);
 assert.equal(r.headers.get("set-cookie"), null);
 assert.match(await r.text(), /doesn't work anymore/);
+// ...but a browser already in just loses the token
+r = await get("/characters.html?chara=1041&invite=nope", fromInvite);
+assert.deepEqual([r.status, r.headers.get("location"), r.headers.get("set-cookie")], [302, "/characters.html?chara=1041", null]);
+// a tester list that couldn't be read yet: try again, not "doesn't work anymore"
+{
+  const down = createBetaHandler({ sessionSecret: SECRET, storage, store: { testers: async () => Promise.reject(new Error("bucket down")) }, clock });
+  const s = http.createServer(down);
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  const res = await fetch(`http://127.0.0.1:${s.address().port}/?invite=${friend.token}`, { redirect: "manual" });
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), /Try again/);
+  s.close();
+}
 
 // a tester's session: the site, with its cache headers
 r = await get("/characters.html?chara=1041", as(friend));

@@ -541,12 +541,13 @@ async function renderFeedback() {
 
 /** A tester's invite link: the site's root, or the page pasted in `page` (any beta address), plus their token. */
 function inviteLink(siteUrl, token, page) {
-  let u;
+  // the path is set on the site's URL, never parsed against it: a pasted "//host/..." path must stay on the site
+  const u = new URL(siteUrl);
   try {
     const p = new URL(page);
-    u = new URL(p.pathname + p.search + p.hash, siteUrl);
+    [u.pathname, u.search, u.hash] = [p.pathname, p.search, p.hash];
   } catch {
-    u = new URL("/", siteUrl);
+    u.pathname = "/";
   }
   u.searchParams.set("invite", token);
   return u.href;

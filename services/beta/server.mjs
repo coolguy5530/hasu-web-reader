@@ -39,6 +39,7 @@ const INVITE_PAGE_HEADERS = {
 const MESSAGES = {
   signedOut: "This is the testers' copy. Open the invite link you were sent; after that, any beta link works in this browser.",
   badInvite: "That invite link doesn't work anymore. Ask for a new one.",
+  unavailable: "Couldn't check your invite just now. Try again in a minute.",
 };
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -135,30 +136,40 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
   }
 
   const caps = createCaps({ clock });
-  const cookie = (req, value, maxAge = BETA_SESSION_SECONDS) =>
-    sessionCookie(value, { name: BETA_COOKIE, sameSite: "Lax", secure: !isLocal(req), maxAge });
 
-  async function invitePage(req, res, message) {
+  async function invitePage(req, res, message, status = 200) {
     const body = (await readFile(join(PUBLIC_DIR, "invite.html"), "utf8")).replace("%MESSAGE%", message);
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...INVITE_PAGE_HEADERS });
+    res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...INVITE_PAGE_HEADERS });
     res.end(req.method === "HEAD" ? undefined : body);
   }
 
-  /** ?invite=<token>: a valid one signs this browser in and redirects to the same address without the token. */
-  async function acceptInvite(req, res, url) {
-    const token = url.searchParams.get("invite");
-    const tester = (await testerList()).byToken.get(token);
-    if (!tester) {
+  /**
+   * ?invite=<token>: a valid one signs this browser in, and redirects to the same address without the token. A
+   * browser already signed in that follows someone else's dead link (forwarded in a group chat) just loses the token.
+   */
+  async function acceptInvite(req, res, url, signedIn) {
+    const list = await testerList();
+    const tester = list.byToken.get(url.searchParams.get("invite"));
+    if (!tester && !signedIn) {
+      // nothing read yet (a bucket error since the start): the link may be fine, so don't call it dead
+      if (!list.until) return invitePage(req, res, MESSAGES.unavailable, 503);
       log("WARNING", "beta invite refused", { event: "beta-login", outcome: "refused" });
       return invitePage(req, res, MESSAGES.badInvite);
     }
-    log("NOTICE", `beta invite opened: ${tester.name}`, { event: "beta-login", outcome: "ok", tester: tester.name });
+    if (tester) log("NOTICE", `beta invite opened: ${tester.name}`, { event: "beta-login", outcome: "ok", tester: tester.name });
     url.searchParams.delete("invite");
     // the session holds the tester's id (signSession's "email" is just the identity it signs). One leading slash:
-    // "//host" (from a raw "/\host") would send the browser to another site.
+    // a path like "/.//host" parses to "//host", which would send the browser to another site.
     res.writeHead(302, {
       Location: url.pathname.replace(/^\/+/, "/") + url.search,
-      "Set-Cookie": cookie(req, signSession(tester.id, sessionSecret, { clock, seconds: BETA_SESSION_SECONDS })),
+      ...(tester && {
+        "Set-Cookie": sessionCookie(signSession(tester.id, sessionSecret, { clock, seconds: BETA_SESSION_SECONDS }), {
+          name: BETA_COOKIE,
+          sameSite: "Lax",
+          secure: !isLocal(req),
+          maxAge: BETA_SESSION_SECONDS,
+        }),
+      }),
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
       ...COMMON,
@@ -215,10 +226,10 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
         res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache", ...COMMON });
         return res.end(await readFile(join(PUBLIC_DIR, "invite.css")));
       }
-      if ((req.method === "GET" || req.method === "HEAD") && url.searchParams.has("invite")) return await acceptInvite(req, res, url);
 
       const { byId } = await testerList();
       const tester = byId.get(readSession(parseCookies(req.headers.cookie)[BETA_COOKIE], sessionSecret, byId, { clock }));
+      if ((req.method === "GET" || req.method === "HEAD") && url.searchParams.has("invite")) return await acceptInvite(req, res, url, Boolean(tester));
 
       if (path.startsWith("/api/")) {
         if (!tester) return send(res, 401, { error: "open your invite link" });
