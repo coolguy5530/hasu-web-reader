@@ -264,7 +264,6 @@ export default function Home() {
 
             <StoryCarousel
               series={chapters}
-              segments={story?.segments ?? []}
               reading={resumedPart?.s.id ?? null}
               summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
               className={rise(3).className}

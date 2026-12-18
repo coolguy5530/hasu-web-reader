@@ -1,30 +1,36 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { scrollCarouselTo } from "../components/scrollCarousel";
-import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
+import type { StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 
 const BASE = import.meta.env.BASE_URL;
 /** How long after the row's last scroll event it counts as settled (a swipe's momentum, a term's smooth jump). */
 const SETTLE_MS = 150;
+/** How long each chapter stays before the row moves on by itself. */
+const AUTO_MS = 6000;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 /**
  * The front page's Story row: the chapters as the game's own cards (its 活動記録 screen: the main story's monthly cards,
  * then the special chapters' wide ones), each with its term and month and its title in Japanese and English, in order,
  * swiped sideways (arrows where the pointer is a mouse). Above it, the terms (102期 to 105期 with their school year, then
- * the special chapters under the game's segment label) jump to their first card and mark the one the row is in. Under
+ * the two special chapters, "Specials") jump to their first card and mark the one the row is in. Under
  * it, the synopsis of the chapter the row is on (the game's Japanese; English by Hasu-KO where there is one): once the
  * row settles, the first card in full view, else the one a mouse points at or a term jumped to. "More" adds the
  * Japanese and the parts as the game's own part thumbnails (a frame from each), each opening its part; it closes when
  * the chapter changes, so the page below doesn't jump. A card opens the chapter's first part in the reader, the one
  * being read continues it (?resume=1); the heading opens the reader's chapter menu. The row starts at the chapter being
  * read, marked. The pictures load lazily.
+ *
+ * Like the montage above it (home/clips.tsx), the row moves on by itself: the next chapter every AUTO_MS, back to the
+ * first after the last. Not with reduced motion (it starts paused), and it waits while it's off screen or the tab is
+ * hidden, while a mouse is over it or focus is in it, and while More is open; a swipe or a term starts the count over.
+ * The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG 2.2.2 asks for the button).
  */
-export function StoryCarousel({ series, segments, reading, summary, className, style }: {
+export function StoryCarousel({ series, reading, summary, className, style }: {
   /** the chapters with a card, in order */
   series: StoryIndexSeries[];
-  /** the game's segment labels (story_index.json), for the special chapters' tab */
-  segments: StoryIndex["segments"];
   /** the chapter of the part left mid-way (readerLibrary.lastRead) */
   reading: number | null;
   /** "398 parts, 102期–105期, voiced and in 3D" */
@@ -33,6 +39,7 @@ export function StoryCarousel({ series, segments, reading, summary, className, s
   style?: CSSProperties;
 }) {
   const row = useRef<HTMLOListElement>(null);
+  const box = useRef<HTMLElement>(null);
   // whether there's more to either side, for the arrows
   const [ends, setEnds] = useState({ start: true, end: false });
   // the chapter the synopsis is about (null: the one being read, or the first), and whether More is open
@@ -43,7 +50,7 @@ export function StoryCarousel({ series, segments, reading, summary, className, s
   shownId.current = shown?.id ?? null;
   const settle = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(settle.current), []);
-  const terms = useMemo(() => termsOf(series, segments), [series, segments]);
+  const terms = useMemo(() => termsOf(series), [series]);
   const cardOf = (id: number) => row.current?.querySelector<HTMLElement>(`[data-series="${id}"]`) ?? null;
   /** Another chapter for the synopsis (More closes, so the page below keeps its place). */
   const pick = (id: number) => setView((v) => (v.id === id ? v : { id, more: false }));
@@ -89,14 +96,52 @@ export function StoryCarousel({ series, segments, reading, summary, className, s
     scrollCarouselTo(el, card, "start", true);
     pick(first.id);
   };
-  const arrow = "flex h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
+  // moving on by itself: whether it's on (the pause button), and what it waits for
+  const [auto, setAuto] = useState(() => !matchMedia(REDUCED_MOTION).matches);
+  const [hover, setHover] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [onScreen, setOnScreen] = useState(false);
+  const [visible, setVisible] = useState(() => !document.hidden);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting), { threshold: 0.25 });
+    if (box.current) io.observe(box.current);
+    const vis = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", vis);
+    };
+  }, []);
+  const moving = auto && !hover && !focused && !view.more && onScreen && visible && series.length > 1;
+  // the next chapter after AUTO_MS, counted again whenever the chapter changes (by itself, a swipe, a term, a mouse)
+  useEffect(() => {
+    if (!moving || !shown) return;
+    const t = window.setTimeout(() => {
+      const el = row.current;
+      const next = series[(series.findIndex((s) => s.id === shown.id) + 1) % series.length];
+      const card = cardOf(next.id);
+      if (el && card) scrollCarouselTo(el, card, "start", true);
+      pick(next.id);
+    }, AUTO_MS);
+    return () => window.clearTimeout(t);
+  }, [moving, shown?.id, series]); // eslint-disable-line react-hooks/exhaustive-deps
+  const arrow = "h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
   const shownTerm = shown ? termKey(shown) : null;
   // the synopsis in English where there's a translation (102期 has none), the game's Japanese under it with More
   const en = shown?.descriptionEn || null;
   const lead = en ?? shown?.description;
   const more = view.more;
   return (
-    <section className={className} style={style}>
+    <section
+      ref={box}
+      className={className}
+      style={style}
+      onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      // focus anywhere in the row waits (a keyboard user reading a synopsis); a click's focus doesn't count
+      onFocus={(e) => e.target.matches(":focus-visible") && setFocused(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocused(false)}
+    >
       <div className="flex items-end gap-2">
         <a href={`${BASE}?menu=1`} className="group min-w-0 flex-1">
           <h2 className="flex items-baseline gap-2">
@@ -105,12 +150,17 @@ export function StoryCarousel({ series, segments, reading, summary, className, s
           </h2>
           <span className="mt-0.5 block text-sm text-muted">{summary}</span>
         </a>
-        {/* a mouse can't swipe: arrows where the pointer is fine */}
-        <div className="-mr-2 hidden shrink-0 text-muted [@media(pointer:fine)]:flex">
-          <button type="button" onClick={() => page(-1)} disabled={ends.start} aria-label="Earlier chapters" className={arrow}>
+        <div className="-mr-2 flex shrink-0 text-muted">
+          {series.length > 1 && (
+            <button type="button" onClick={() => setAuto((a) => !a)} aria-label={auto ? "Stop moving through the chapters" : "Move through the chapters"} className={`flex ${arrow}`}>
+              {auto ? <Pause size={18} /> : <Play size={18} />}
+            </button>
+          )}
+          {/* a mouse can't swipe: arrows where the pointer is fine */}
+          <button type="button" onClick={() => page(-1)} disabled={ends.start} aria-label="Earlier chapters" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
             <ChevronLeft size={20} />
           </button>
-          <button type="button" onClick={() => page(1)} disabled={ends.end} aria-label="Later chapters" className={arrow}>
+          <button type="button" onClick={() => page(1)} disabled={ends.end} aria-label="Later chapters" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
             <ChevronRight size={20} />
           </button>
         </div>
@@ -240,19 +290,19 @@ export function StoryCarousel({ series, segments, reading, summary, className, s
 const termKey = (s: StoryIndexSeries) => (s.segment === 0 ? `y${s.fiscalYear}` : `s${s.segment}`);
 
 /**
- * The row's terms in order: the main story's years (102期 with its school year, 2022 from April), then the special
- * chapters as one, under the game's segment label. Each with its first chapter, where its tab jumps.
+ * The row's terms in order: the main story's years (102期 with its school year, 2022 from April), then the two special
+ * chapters (AdvSeries segment 1, "Chapter PERENNIAL" and "Chapter BRIGHT SEEDS") as one, "Specials" (the user found
+ * "Chapter" on its own unclear). Each with its first chapter, where its tab jumps.
  */
-function termsOf(series: StoryIndexSeries[], segments: StoryIndex["segments"]) {
+function termsOf(series: StoryIndexSeries[]) {
   const out: { key: string; label: string; sub: string; year: boolean; first: StoryIndexSeries }[] = [];
   for (const s of series) {
     const key = termKey(s);
     if (out.some((t) => t.key === key)) continue;
-    const label = segments.find((g) => g.id === s.segment)?.label ?? "Chapter";
     out.push(
       s.segment === 0
         ? { key, label: s.yearText, sub: String(s.fiscalYear), year: true, first: s }
-        : { key, label, sub: "\u00a0", year: false, first: s },
+        : { key, label: "Specials", sub: "\u00a0", year: false, first: s },
     );
   }
   return out;

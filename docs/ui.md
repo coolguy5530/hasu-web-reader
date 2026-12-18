@@ -14,8 +14,9 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 
 ## Direction
 
-- **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`); nothing else moves while
-  idle. The entrance (at most once a day, skippable; the user asked to keep it, 2026-12-17: the game's home wallpaper
+- **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`), and the Story row moves on
+  to the next chapter every 6 s like them (the user asked, 2026-12-18; a pause button, still under reduced motion);
+  nothing else moves while idle. The entrance (at most once a day, skippable; the user asked to keep it, 2026-12-17: the game's home wallpaper
   full screen, drifting in with the title rising over it, then settling into the montage's frame) is the one
   page-wide animation, and only under `motion-safe`.
 - **The game is the identity.** Only the game's own pictures and colours: member colours
@@ -57,12 +58,14 @@ reading, Story (a carousel of the main story's 44 chapters as the game's monthly
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
 untitled cards the user found gave no context; 2026-12-18, the user asked for it to be more interesting: the terms above it as the 活動記録 screen's year row (pills joined by a line, as the reader's
 drawer copies it; the user found plain tabs boring and asked for something more like the game): 102期 to 105期 with their
-school year, then the special chapters under the game's label "Chapter" (the members who joined each year, as face icons,
+school year, then the two special chapters as "Specials" (our build's segment label "Chapter" alone was unclear; the members who joined each year, as face icons,
 were tried and dropped: a term's cast is more than its newcomers); a tap jumps, the term the row is in is filled,
 and under it the synopsis of the chapter the row is on (the game's Japanese, English by Hasu-KO where there is one; the first
 card in full view once the row settles, or the one a mouse points at), three lines, with More for the Japanese and the
 chapter's parts as the game's own part thumbnails, each a frame from that part (More closes when the chapter changes, so the
-page below doesn't jump); `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
+page below doesn't jump). The row moves on by itself every 6 s like the montage, wrapping after the last chapter, with a
+pause button; it waits off screen, in a hidden tab, under a mouse or keyboard focus and with More open, and starts paused
+under reduced motion; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
 with its archive thumbnail, or its clip and line when it's one of the hand-picked four), This week (lives and streams within 3 days of today's date in earlier years, each opening
 past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
 `src/home/calendar.tsx`, `public/data/home_calendar.json` from `scripts/build_home_calendar.py`), the concerts as a
