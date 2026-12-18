@@ -28,14 +28,16 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
   stage.setResolution(1);
   stage.scene.background.set("#1c2230");
   // update(t) over and over steps the cloth by 0 s, which leaves it in its reset shape (long sleeves sticking out
-  // behind her): play the LEAD seconds before t, as a viewer playing into t does. Their chunks first.
+  // behind her): play the LEAD seconds before t, as a viewer playing into t does. Their chunks first, and t's
+  // (ready: loaded, or known not to exist)
   const LEAD = 2;
   const from = t - LEAD;
-  const chunk = Math.floor(from / stage.index.chunkSeconds);
+  const loaded = (at) => stage.store.isReady(at) && stage.lips.ready(at) && (!stage.subBones || stage.subs.ready(at));
   for (const start = performance.now(); ; await new Promise((r) => setTimeout(r, 250))) {
     stage.update(from);
-    if (stage.store.isReady(from) && stage.lips.chunks.get(chunk) && (!stage.subBones || stage.subs.chunks.get(chunk))) break;
-    if (performance.now() - start > 60000) throw new Error(`the motion before t (${from} s) didn't load`);
+    stage.update(t);
+    if (loaded(from) && loaded(t)) break;
+    if (performance.now() - start > 60000) throw new Error(`the motion from ${from} to ${t} s didn't load`);
   }
   const crop = document.createElement("canvas");
   [crop.width, crop.height] = size;

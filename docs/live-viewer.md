@@ -1736,9 +1736,10 @@ work, and the traps:
   settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
   They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`
   again on 2026-12-15 after the hips fix above (it showed her 0.85 m up, #52). On 2026-12-18 (#148) a re-render of all
-  467 differed from all of them: the cloth (MagicaCloth since 2026-12-14 instead of none in the old pictures), a slight
-  smile and lighter face shading at 900 s, the figure half a pixel lower, `2007102201`'s overskirt opaque instead of
-  see-through.
+  467 differed visibly from 34 (`scripts/diff_costume_thumbs.py`'s thresholds below): capes, drapes and sleeves
+  hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
+  instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
+  900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching.
 - **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
   so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
   pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is

@@ -71,7 +71,8 @@ function codeFiles() {
       const spec = m[1] ?? m[2];
       if (!spec.startsWith(".")) continue; // packages: three's version is added below
       const base = normalize(join(dirname(f), spec.replace(/\?.*$/, "")));
-      const hit = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, join(base, "index.ts")]
+      // as Vite resolves them, `./x.js` naming x.ts included
+      const hit = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, join(base, "index.ts"), base.replace(/\.js$/, ".ts"), base.replace(/\.js$/, ".tsx")]
         .find((p) => existsSync(join(ROOT, p)) && statSync(join(ROOT, p)).isFile());
       if (!hit) throw new Error(`${f}: can't resolve ${spec}`);
       todo.push(hit);
@@ -115,6 +116,7 @@ function record(reportPath) {
   const day = new Date().toISOString().slice(0, 10);
   const dir = store();
   const thumbs = {};
+  const unchecked = [];
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".webp")).sort()) {
     const id = f.slice(0, -5);
     const have = md5(readFileSync(join(dir, f)));
@@ -125,7 +127,13 @@ function record(reportPath) {
     else if (r && r.newMd5 === have) thumbs[id] = { md5: have, costume, checked: day }; // the re-render, uploaded
     else if (r) thumbs[id] = { md5: have, stale: `differs from a re-render on ${day}` };
     else if (prev?.checked && prev.md5 === have && sameGlobal && prev.costume === costume) thumbs[id] = prev;
-    else thumbs[id] = { md5: have, stale: prev?.stale ?? `not re-rendered since its inputs changed (${day})` };
+    else if (prev?.checked) unchecked.push(id); // its inputs or picture changed and nothing re-rendered it
+    else thumbs[id] = { md5: have, stale: prev?.stale ?? `not compared with a re-render (${day})` };
+  }
+  if (unchecked.length) {
+    // recording them as stale would only warn: a change would pass CI without the re-render it calls for
+    throw new Error(`${unchecked.length} checked thumbnails changed inputs (or pictures) and aren't in the report: re-render and `
+      + `compare them too (${unchecked.slice(0, 10).join(", ")}${unchecked.length > 10 ? ", …" : ""})`);
   }
   const manifest = {
     about: "scripts/check_costume_thumbs.mjs: each live/costume-thumb picture's MD5 and, if it matched a re-render, the inputs it was checked with",

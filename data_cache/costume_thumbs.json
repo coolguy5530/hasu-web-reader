@@ -2,7 +2,7 @@
  "about": "scripts/check_costume_thumbs.mjs: each live/costume-thumb picture's MD5 and, if it matched a re-render, the inputs it was checked with",
  "inputs": {
   "code": {
-   "scripts/costume_thumbs_driver.js": "1700b460b761",
+   "scripts/costume_thumbs_driver.js": "f4743363e609",
    "scripts/render_costume_thumbs.mjs": "f3a8679cb89e",
    "src/engine/castSwap/utjSpringBone.ts": "acf82b8a2652",
    "src/engine/cloth.ts": "7f405034a6d2",

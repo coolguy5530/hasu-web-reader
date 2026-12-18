@@ -6,7 +6,7 @@ store), then:
 
   uv run --with pillow --with numpy python -I scripts/diff_costume_thumbs.py --new <new dir> --out <report dir>
 
---old defaults to the main checkout's public/assets/live/costume-thumb/, the local store, which has to match
+--old defaults to the local store (public/assets/live/costume-thumb/; the main checkout's from a worktree), which has to match
 the bucket (compare MD5s with `gcloud storage ls -L` first). Writes <out>/report.json (per costume: the
 measures below, whether it changed, both MD5s) and <out>/sheet.png (the changed ones, worst first: bucket,
 re-render, difference). scripts/check_costume_thumbs.mjs --record reads the report.
@@ -26,14 +26,24 @@ import argparse
 import base64
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-STORE = Path(__file__).resolve().parent.parent / "public/assets/live/costume-thumb"
+ROOT = Path(__file__).resolve().parent.parent
 BACKDROP = np.array([0x1C, 0x22, 0x30], dtype=np.int16)  # costume_thumbs_driver.js's scene background
 PIXEL = 48  # a channel difference that counts as a redrawn pixel
+
+
+def store() -> Path:
+    """The local store's thumbnails: this checkout's, or in a worktree the main checkout's (CLAUDE.md, "Workflow")."""
+    local = ROOT / "public/assets/live/costume-thumb"
+    if local.is_dir():
+        return local
+    out = subprocess.run(["git", "-C", str(ROOT), "worktree", "list", "--porcelain"], capture_output=True, text=True, check=True).stdout
+    return Path(out.splitlines()[0].removeprefix("worktree ")) / "public/assets/live/costume-thumb"
 
 
 def md5(p: Path) -> str:
@@ -91,11 +101,14 @@ def sheet(rows: list[tuple[str, np.ndarray, np.ndarray, dict]], out: Path, per_r
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--new", type=Path, required=True, help="the re-rendered thumbnails")
-    ap.add_argument("--old", type=Path, default=STORE, help="the bucket's thumbnails (default: the local store)")
+    ap.add_argument("--old", type=Path, help="the bucket's thumbnails (default: the local store)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--solid", type=float, default=0.004, help="share of the picture redrawn in patches that counts as changed")
     ap.add_argument("--changed", type=float, default=0.02, help="share of redrawn pixels that counts as changed")
     args = ap.parse_args()
+    args.old = args.old or store()
+    if not any(args.old.glob("3d_costume_*.webp")):
+        raise SystemExit(f"no thumbnails in {args.old}")
     args.out.mkdir(parents=True, exist_ok=True)
     report, rows = {}, []
     for p in sorted(args.new.glob("3d_costume_*.webp")):
@@ -107,6 +120,9 @@ def main() -> None:
         else:
             old = np.asarray(Image.open(q).convert("RGB"), dtype=np.int16)
             new = np.asarray(Image.open(p).convert("RGB"), dtype=np.int16)
+            if old.shape != new.shape:
+                report[cid] = {**entry, "oldMd5": md5(q), "differs": True, "size": [old.shape[1::-1], new.shape[1::-1]]}
+                continue
             m = measure(old, new)
             entry.update(oldMd5=md5(q), **m, differs=bool(m["solid"] > args.solid or m["changed"] > args.changed))
             if entry["differs"]:
