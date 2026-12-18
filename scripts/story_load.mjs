@@ -17,6 +17,8 @@
 // arrived by then and what started more than 0.15 s before and was still coming (a gate that timed out), not the
 // downloads the stage starts as its gate settles (the cast the line doesn't show, the preloader).
 import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 
 const args = { override: [] };
 const argv = process.argv.slice(2);
@@ -52,10 +54,29 @@ if (net === undefined) {
   process.exit(1);
 }
 const cpu = Number(args.cpu ?? 4);
-const overrides = args.override.map((o) => {
+// overrides are served gzip-encoded (as the bucket stores GLB/JSON) from a local server the matching requests are
+// redirected to, so they go through the throttle and their bytes are counted like the bucket's
+const overrides = args.override.map((o, i) => {
   const at = o.indexOf("=");
-  return { substr: o.slice(0, at), body: readFileSync(o.slice(at + 1)) };
+  return { substr: o.slice(0, at), path: `/${i}`, body: gzipSync(readFileSync(o.slice(at + 1)), { level: 9 }) };
 });
+let overrideBase = null;
+if (overrides.length) {
+  const server = createServer((req, res) => {
+    const o = overrides.find((x) => req.url === x.path);
+    if (!o) return res.writeHead(404).end();
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Encoding": "gzip",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "no-store",
+    });
+    res.end(o.body);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  server.unref();
+  overrideBase = `http://127.0.0.1:${server.address().port}`;
+}
 
 const { chromium } = await import("playwright");
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
@@ -114,15 +135,15 @@ if (overrides.length) {
   await cdp.send("Fetch.enable", { patterns: overrides.map((o) => ({ urlPattern: `*${o.substr}*`, requestStage: "Request" })) });
   cdp.on("Fetch.requestPaused", async (e) => {
     const o = overrides.find((x) => e.request.url.includes(x.substr));
-    if (!o) return cdp.send("Fetch.continueRequest", { requestId: e.requestId });
+    if (!o || e.request.url.startsWith(overrideBase)) return cdp.send("Fetch.continueRequest", { requestId: e.requestId });
+    o.original = e.request.url;
     await cdp.send("Fetch.fulfillRequest", {
       requestId: e.requestId,
-      responseCode: 200,
+      responseCode: 302,
       responseHeaders: [
-        { name: "Content-Type", value: "application/octet-stream" },
+        { name: "Location", value: `${overrideBase}${o.path}` },
         { name: "Access-Control-Allow-Origin", value: "*" },
       ],
-      body: o.body.toString("base64"),
     });
   });
 }
@@ -141,6 +162,9 @@ cdp.on("Network.requestWillBeSent", (e) => {
     prev.bytes = e.redirectResponse.encodedDataLength ?? 0;
   }
   const r = { url: e.request.url, start: e.timestamp - t0, end: null, bytes: 0, status: null };
+  // (an override's download counts as the file it stands in for)
+  const o = overrideBase && overrides.find((x) => e.request.url === `${overrideBase}${x.path}`);
+  if (o) r.overrideOf = o.original;
   reqs.set(e.requestId, r);
   log.push(r);
 });
@@ -162,8 +186,9 @@ cdp.on("Network.loadingFailed", (e) => {
 });
 
 const next = () => page.getByRole("button", { name: "Next line" }).first();
-const busy = async () => (await next().getAttribute("aria-busy").catch(() => "true")) !== "false";
-const opening = async () => (await next().getAttribute("data-opening").catch(() => null)) === "true";
+// (each poll gives up at once when the button isn't there, rather than after Playwright's 30 s)
+const busy = async () => (await next().getAttribute("aria-busy", { timeout: 50 }).catch(() => "true")) !== "false";
+const opening = async () => (await next().getAttribute("data-opening", { timeout: 50 }).catch(() => null)) === "true";
 const sinceNav = async () => (await page.evaluate(() => performance.now())) / 1000;
 
 await page.goto(args.url, { waitUntil: "commit" });
@@ -234,7 +259,7 @@ function byKind(run) {
   for (const r of run.requests) {
     if (r.url.startsWith("blob:") || r.url.startsWith("data:")) continue;
     const add = (g) => {
-      const e = (g[kind(r.url)] ??= [0, 0]);
+      const e = (g[kind(r.overrideOf ?? r.url)] ??= [0, 0]);
       e[0] += r.bytes || 0;
       e[1] += 1;
     };

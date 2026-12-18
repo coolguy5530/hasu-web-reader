@@ -1079,18 +1079,22 @@ about 2,200 Japanese characters of the transcript are laid out under the stage o
   in line 1's gate. Across all parts the median gate was 19.6 MB of ASTC costumes, of which 9.0 MB are shown on line 1 (p90
   41 → 34 MB, the most 87 MB; bucket sizes, gzip as stored). Since #196 the gate waits only for the members a line shows
   (`charactersShown`: visible in its state, or at the end of a moment of its opening or timeline). The others load one at a
-  time once the gate settles, and their commands wait for their models, as a spawn's do. A spawn hidden again in the same
-  moment is applied hidden (`settleSpawns`), so a model that arrives late never flashes on.
+  time once the gate settles (a hidden spawn in the opening joins the same queue), and their commands wait for their
+  models, as a spawn's do. A spawn hidden again in the same moment is applied hidden (`settleSpawns`), so a model that
+  arrives late never flashes on: frames every second through 105-ep6-part5's opening and line 1 on throttled 4G, while
+  its eight hidden members came in, showed only Ceras.
 - **On 4G the first gate timed out** (15 s): 104-ep3-part3's and 105-ep6-part5's openings were skipped and line 1 opened
   with members missing.
 - **The preloader shared the connection with the gate**: line 2–6's costumes, voices and motions started 120 ms after
-  the gate's own downloads. Now it waits until the line's stage is in, with only the line's voice coming along. Within
-  its window, hidden members come after the lookahead's voices, motions and sounds. A member's motion used to start
-  downloading only once her costume had loaded; now both start together.
+  the gate's own downloads. Now new preloads wait until the line's stage is in, with only the line's own sound (voice,
+  BGM, SEs) coming along; downloads already running go on. Within its window, members a line doesn't show come after
+  the lookahead's voices, motions and sounds. A member's motion used to start downloading only once her costume had
+  loaded; now both start together.
 
 After those changes (same phone, same throttle, a local production build): 105-ep6-part5 had **7.4 MB** before line 1
-and was ready at **8.9 s** with its opening played (was 49.9 MB, 17.8 s and timed out); 103-ep17-part1 had 10.0 MB at
-11.8 s (16.5 MB, 19.1 s). 104-ep3-part3 shows three members on line 1 (12.9 MB of ASTC costumes) and still timed out.
+and was ready at **8.8 s** with its opening played (was 49.9 MB, 17.8 s and timed out), and 22.8 MB by line 1's voice
+(was 50.0); 103-ep17-part1 had 12.1 MB at 13.4 s (16.5 MB, 19.1 s), its BGM (2.1 MB) among them. 104-ep3-part3 shows three
+members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
