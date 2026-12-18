@@ -405,24 +405,33 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None
             break
         p = q
         out = (q, k, rms)
+    if check_pose(r, t, frame, out[0], seg=cv2.resize(members_mask(frame), (240, 135), interpolation=cv2.INTER_AREA) > 0.5) is False:
+        log("    members search: outline check failed")
+        return None
     return out
 
 
 def check_pose(r: Renderer, t, frame, pose, seg=None):
-    """Whether a camera fits a frame: the members' outline at it against their silhouettes in the frame (IoU at
-    240 x 135), or None where the frame shows no members to tell by."""
+    """Whether a camera fits a frame, by the members: their outline at it against their silhouettes in the frame (at
+    240 x 135, each dilated 2 px for the recorded positions' small errors): True where most of the outline lands on
+    silhouettes (>= 80%) and most silhouette on outline (>= 60%; a member the broadcast shows can be off in the viewer),
+    None where neither shows members. Calibrated 2026-12-17 on hand-checked frames: right cameras 0.85-1.00 / 0.66-0.99,
+    wrong ones 0.48-0.63 for the first (IoU alone didn't separate them: small members score low when right)."""
     if seg is None:
         seg = cv2.resize(members_mask(frame), (240, 135), interpolation=cv2.INTER_AREA) > 0.5
     m = cv2.resize(r.render(t, pose, "members")[..., 0], (240, 135), interpolation=cv2.INTER_AREA) > 127
     if seg.mean() < 0.005 and m.mean() < 0.005:
         return None
-    u = (m | seg).sum()
-    return float((m & seg).sum() / u) if u else 0.0
+    k = np.ones((5, 5), np.uint8)
+    sd, md = cv2.dilate(seg.astype(np.uint8), k) > 0, cv2.dilate(m.astype(np.uint8), k) > 0
+    prec = (m & sd).sum() / max(m.sum(), 1)
+    rec = (seg & md).sum() / max(seg.sum(), 1)
+    return bool(prec >= 0.8 and rec >= 0.6)
 
 
 def cmd_verify(a):
-    """Drops tracked shots whose camera doesn't fit: each run of solved frames is checked at a few frames by the members'
-    outline (check_pose); runs below --min-iou at most of them, or with no members to tell by and no anchor, are
+    """Drops tracked shots whose camera doesn't fit: each run of solved frames (split at cuts) is checked at three
+    frames by the members' outline (check_pose); runs failing most, or with no members to tell by and no anchor, are
     cleared, and so are their keyframes."""
     wdir = work(a.live)
     shots = json.loads((wdir / "shots.json").read_text())
@@ -449,7 +458,7 @@ def cmd_verify(a):
             scores = [check_pose(r, vt[i] + lead, read_frames(stream, vt[i], 1)[0], poses[i]) for i in probes]
             known = [x for x in scores if x is not None]
             anchored = (status[b0:b1] == 2).any()
-            good = anchored or (known and np.median(known) >= a.min_iou)
+            good = anchored or (known and sum(known) * 2 > len(known))
             if good:
                 kept += b1 - b0
                 continue
@@ -459,7 +468,7 @@ def cmd_verify(a):
                 kv = float(kf.name.split("_")[1].removesuffix(".npz"))
                 if vt[b0] - 1e-3 <= kv <= vt[b1 - 1] + 1e-3:
                     kf.unlink()
-            print(f"  {s['index']}: dropped {vt[b0]:.2f}-{vt[b1 - 1]:.2f} (outline IoU {[None if x is None else round(x, 2) for x in scores]})", flush=True)
+            print(f"  {s['index']}: dropped {vt[b0]:.2f}-{vt[b1 - 1]:.2f} (outline fits {scores})", flush=True)
         np.savez(f, vt=vt, poses=poses, status=status, inliers=inliers)
         print(f"segment {s['index']}: kept {kept}, dropped {dropped} frames", flush=True)
 
@@ -731,8 +740,8 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
                 probes = sorted({b0 + int(got[len(got) // 4]), b0 + int(got[len(got) // 2]), b0 + int(got[3 * len(got) // 4])})
                 scores = [check_pose(r, vt[i] + lead, frames[i - b0], poses[i]) for i in probes]
                 known = [x for x in scores if x is not None]
-                if not known or np.median(known) < 0.15:
-                    print(f"  shot {vt[b0]:.2f}-{vt[b1 - 1]:.2f}: camera rejected (outline IoU {scores})", flush=True)
+                if not known or sum(known) * 2 <= len(known):
+                    print(f"  shot {vt[b0]:.2f}-{vt[b1 - 1]:.2f}: camera rejected (outline fits {scores})", flush=True)
                     poses[b0:b1], status[b0:b1], inliers[b0:b1] = np.nan, 0, 0
                     rejected.add((b0, b1))
                     continue
@@ -1117,8 +1126,6 @@ def main():
         if name in ("track", "verify", "observe", "compose"):
             p.add_argument("--segments")
             p.add_argument("--redo", action="store_true")
-        if name == "verify":
-            p.add_argument("--min-iou", type=float, default=0.5)
         if name in ("compose", "export"):
             p.add_argument("--mode", choices=("stills", "motion"), default="motion")
     a = ap.parse_args()
