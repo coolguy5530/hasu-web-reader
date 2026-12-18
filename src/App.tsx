@@ -634,6 +634,8 @@ export default function App() {
   const openingSkipRef = useRef<(() => void) | null>(null);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
   const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
+  // the line came on by auto mode, not a tap (the stage seeks a cut-short line's motions only on a tap, as the game's)
+  const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
@@ -807,6 +809,7 @@ export default function App() {
     const kind = navKindRef.current;
     lastTurnNavKindRef.current = kind;
     navKindRef.current = "seek";
+    autoAdvanceRef.current = false; // (StageCanvas, a child, read it in its own turn effect, which runs first)
     setLineFinished(false);
     setVoiceEnded(false);
     if (readingTimerRef.current.id !== null) {
@@ -981,6 +984,7 @@ export default function App() {
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
       navKindRef.current = "advance";
+      autoAdvanceRef.current = true;
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
@@ -2039,6 +2043,7 @@ export default function App() {
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
                 lineStartSignal={lineStartSignalRef}
+                autoAdvanceRef={autoAdvanceRef}
                 onLoadProgress={setStageLoadProgress}
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
