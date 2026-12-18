@@ -1421,8 +1421,35 @@ their readings: 徒町 as 徒 むだ + 町 まち in 643 places, 広実 as 広 +
   祭 さい (竜胆祭, 撫子祭, 蓮華祭, 瑞蓮祭). The model hears g and k alike (it scores 夕霧 as ゆうきり), so
   襟川 えりかわ rests on the Korean translation's 에리카와. 近江町's losses are close (おうみちょう 5 of 8 clips), but six of
   the eight transcriptions say "omichou"/"omicho" and the English has Omicho on all 24 lines.
-- **Known gap**: punctuation ends a word, so a stammered name stays split: 105-ep4-part3 line 118's 「大道広、実」
-  reads 実 as じつ.
+- **Names written in kana** (2026-12-18): a term with kanji is indexed by its kanji only unless it has `indexKana`,
+  since kana spellings are often everyday words (めぐみ "blessing", かほ "flower garden"). The story writes a name in
+  kana often enough that 13 names have it (かほ 147, ひめ 98 as ひめっち, さち 58, いずみ in いずみん, めぐみ 18,
+  ふじしま 11, つづり, おとむね, こずえ, …). Not 雪佳: its せっか is せっかく 118 times. Nicknames and the side characters'
+  kana names are kana-only terms (indexed by their kana): めぐ (1,011 uses; めぐちゃん was め + ぐちゃ "messy"),
+  るり / ルリ (Rurino calls herself ルリ, 764), Tsuzuri's こず / すず / ぎん, Hime's いずみん / せらりん, つぐみ, つかさ,
+  れいか, the Choir Club's えな / しいな / びわこ, Kaho's siblings ふたば / みのり, せっちゃん. A name ranks first, but a
+  word's other dictionary entries stay in its lookup (つぐみ still pages to "thrush"). Left out: フラワー (Kaho's
+  "Flower!" is the word), マイカ (one part).
+- **Checking a new kana name**: a short kana name beats a split into single kana wherever its letters appear (a name
+  costs like a common word, Zipf 5), so read every place it matched, not one example per kind: on 2026-12-18 the
+  first rebuild had えな in みてえな ("like") and ばえばえな, and しいな in 緊張しいな ("the nervous type"), 5 of their 11
+  matches. Context can't be a general rule: of the 241 name matches that neither start a phrase nor come before a
+  suffix, 236 are real (ボクとこずは, めぐ党, 便利屋るりちゃん, るりめぐ). So such a name gets `"standalone": true`: it
+  matches only after punctuation or the start of a line, or before a name suffix (`NAME_SUFFIXES`: ちゃん, さん, …).
+  えな and しいな have it; all 6 of their real uses fit.
+- **Two rules in `jp_lexer.py` for names**: a name doesn't match through a small vowel inside it (気にしぃな is
+  気にしい + な, not しいな; a trailing one, かほぉ, is emphasis on the name), and a name's ちゃん before a lone か
+  is ちゃん + とか (めぐちゃんとか, 乙宗ちゃんとか: the costs preferred ちゃんと "properly"; ちゃんとかっこいい keeps it).
+- **Overrides** (`overrides` in `hasu_terms.json`): punctuation ends a word, so no term matches a stammered name, and
+  a name the dictionary reads as one longer word stays wrong (Tsuzuri's ぎん + が as 銀河, めぐ + みたい as めぐみ +
+  たい). An override replaces the parser's words where its text is whole words of the parse (ぎんが on its own, not
+  inside ぎんがみ 銀紙; セラ、ス but not セラ、スクール); a piece with a term looks up as that term, and a kanji piece
+  carries its own part of the reading (`rt` on the word, which the reader puts over its kanji). The reader puts ruby
+  on characters only, as JIS X 4051 / W3C JLREQ do, so 105-ep4-part3 line 118's 「大道広、実」 shows ひろ over 広 and
+  み over 実, the comma bare. On
+  2026-12-18 a scan of every part for a name broken by punctuation, a line break or a stretch mark found only that
+  line and 105-ep6-part5 line 110's 「セラ、ス」 (full names written with a space, 藤島 慈, already read: each half is a
+  term).
 - **Rebuilding all parts** (`npm run build-scenarios`): 103-ep1-part1's curated English (`en_curated`) comes from
   `hasu-dub/ep1-part1-script.txt` next to the checkout (`HASU_DUB_DIR`, the repo root's parent: from a worktree
   that's `hasu-web-reader.worktrees/`, where it never is), so unless it's there leave 10300101 out (pass the other

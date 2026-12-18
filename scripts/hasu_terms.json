@@ -1,5 +1,5 @@
 {
-  "_comment": "Series-specific terms that JMdict does not cover. Ranked ahead of JMdict entries for the same text. Terms with kanji are indexed by their kanji spelling only unless indexKana is true. Add new terms at the end: a term's lexicon id is its position (x0, x1, ...), so inserting one renumbers every later term in every scenario. Readings of names the game gives no kana for are checked against the voice clips (#184).",
+  "_comment": "Series-specific terms that JMdict does not cover. Ranked ahead of JMdict entries for the same text. Terms with kanji are indexed by their kanji spelling only unless indexKana is true. A standalone term only matches after punctuation or before a name suffix (ちゃん, さん, ...): for names whose kana sit inside everyday words (えな in みてえな, しいな in 緊張しいな). Add new terms at the end: a term's lexicon id is its position (x0, x1, ...), so inserting one renumbers every later term in every scenario. Readings of names the game gives no kana for are checked against the voice clips (#184).",
   "tags": {
     "char": "Link! Like! Love Live! character",
     "place": "place name",
@@ -10,7 +10,7 @@
   },
   "terms": [
     { "kanji": ["日野下花帆"], "kana": ["ひのしたかほ"], "pos": ["char"], "gloss": ["Kaho Hinoshita (103rd-term first-year; Cerise Bouquet)"] },
-    { "kanji": ["花帆"], "kana": ["かほ"], "pos": ["char"], "gloss": ["Kaho (Kaho Hinoshita)"] },
+    { "kanji": ["花帆"], "kana": ["かほ"], "pos": ["char"], "gloss": ["Kaho (Kaho Hinoshita)"], "indexKana": true },
     { "kanji": ["日野下"], "kana": ["ひのした"], "pos": ["char"], "gloss": ["Hinoshita (Kaho's family name)"] },
 
     { "kanji": ["村野さやか"], "kana": ["むらのさやか"], "pos": ["char"], "gloss": ["Sayaka Murano (103rd-term first-year; DOLLCHESTRA)"] },
@@ -21,27 +21,27 @@
     { "kanji": ["大沢瑠璃乃"], "kana": ["おおさわるりの"], "pos": ["char"], "gloss": ["Rurino Osawa (103rd-term first-year; Mira-Cra Park!)"] },
     { "kanji": ["瑠璃乃"], "kana": ["るりの"], "pos": ["char"], "gloss": ["Rurino (Rurino Osawa)"] },
 
-    { "kanji": ["乙宗梢"], "kana": ["おとむねこずえ"], "pos": ["char"], "gloss": ["Kozue Otomune (102nd-term second-year; Cerise Bouquet)"] },
-    { "kanji": ["梢"], "kana": ["こずえ"], "pos": ["char"], "gloss": ["Kozue (Kozue Otomune)"] },
-    { "kanji": ["乙宗"], "kana": ["おとむね"], "pos": ["char"], "gloss": ["Otomune (Kozue's family name)"] },
+    { "kanji": ["乙宗梢"], "kana": ["おとむねこずえ"], "pos": ["char"], "gloss": ["Kozue Otomune (102nd-term second-year; Cerise Bouquet)"], "indexKana": true },
+    { "kanji": ["梢"], "kana": ["こずえ"], "pos": ["char"], "gloss": ["Kozue (Kozue Otomune)"], "indexKana": true },
+    { "kanji": ["乙宗"], "kana": ["おとむね"], "pos": ["char"], "gloss": ["Otomune (Kozue's family name)"], "indexKana": true },
 
     { "kanji": ["夕霧綴理"], "kana": ["ゆうぎりつづり"], "pos": ["char"], "gloss": ["Tsuzuri Yugiri (102nd-term second-year; DOLLCHESTRA)"] },
-    { "kanji": ["綴理"], "kana": ["つづり"], "pos": ["char"], "gloss": ["Tsuzuri (Tsuzuri Yugiri)"] },
+    { "kanji": ["綴理"], "kana": ["つづり"], "pos": ["char"], "gloss": ["Tsuzuri (Tsuzuri Yugiri)"], "indexKana": true },
 
-    { "kanji": ["藤島慈"], "kana": ["ふじしまめぐみ"], "pos": ["char"], "gloss": ["Megumi Fujishima (102nd-term second-year; Mira-Cra Park!)"] },
-    { "kanji": ["慈"], "kana": ["めぐみ"], "pos": ["char"], "gloss": ["Megumi (Megumi Fujishima)"] },
-    { "kanji": ["藤島"], "kana": ["ふじしま"], "pos": ["char"], "gloss": ["Fujishima (Megumi's family name)"] },
+    { "kanji": ["藤島慈"], "kana": ["ふじしまめぐみ"], "pos": ["char"], "gloss": ["Megumi Fujishima (102nd-term second-year; Mira-Cra Park!)"], "indexKana": true },
+    { "kanji": ["慈"], "kana": ["めぐみ"], "pos": ["char"], "gloss": ["Megumi (Megumi Fujishima)"], "indexKana": true },
+    { "kanji": ["藤島"], "kana": ["ふじしま"], "pos": ["char"], "gloss": ["Fujishima (Megumi's family name)"], "indexKana": true },
 
     { "kanji": ["百生吟子"], "kana": ["ももせぎんこ"], "pos": ["char"], "gloss": ["Ginko Momose (104th-term first-year; Cerise Bouquet)"] },
     { "kanji": ["吟子"], "kana": ["ぎんこ"], "pos": ["char"], "gloss": ["Ginko (Ginko Momose)"] },
     { "kanji": ["徒町小鈴"], "kana": ["かちまちこすず"], "pos": ["char"], "gloss": ["Kosuzu Kachimachi (104th-term first-year; DOLLCHESTRA)"] },
-    { "kanji": ["小鈴"], "kana": ["こすず"], "pos": ["char"], "gloss": ["Kosuzu (Kosuzu Kachimachi)"] },
+    { "kanji": ["小鈴"], "kana": ["こすず"], "pos": ["char"], "gloss": ["Kosuzu (Kosuzu Kachimachi)"], "indexKana": true },
     { "kanji": ["安養寺姫芽"], "kana": ["あんようじひめ"], "pos": ["char"], "gloss": ["Hime Anyoji (104th-term first-year; Mira-Cra Park!)"] },
-    { "kanji": ["姫芽"], "kana": ["ひめ"], "pos": ["char"], "gloss": ["Hime (Hime Anyoji)"] },
+    { "kanji": ["姫芽"], "kana": ["ひめ"], "pos": ["char"], "gloss": ["Hime (Hime Anyoji)"], "indexKana": true },
     { "kana": ["セラス"], "pos": ["char"], "gloss": ["Ceras (Ceras Yanagida Lilienfeld; 105th-term first-year)"] },
     { "kanji": ["桂城泉"], "kana": ["かつらぎいずみ"], "pos": ["char"], "gloss": ["Izumi Katsuragi (105th-term first-year)"] },
     { "kanji": ["大賀美沙知"], "kana": ["おおがみさち"], "pos": ["char"], "gloss": ["Sachi Ogami (Hasunosora School Idol Club alumna)"] },
-    { "kanji": ["沙知"], "kana": ["さち"], "pos": ["char"], "gloss": ["Sachi (Sachi Ogami)"] },
+    { "kanji": ["沙知"], "kana": ["さち"], "pos": ["char"], "gloss": ["Sachi (Sachi Ogami)"], "indexKana": true },
 
     { "kanji": ["蓮ノ空女学院"], "kana": ["はすのそらじょがくいん"], "pos": ["org"], "gloss": ["Hasunosora Girls' High School (boarding school in Kanazawa, Ishikawa)"] },
     { "kanji": ["蓮ノ空"], "kana": ["はすのそら"], "pos": ["org"], "gloss": ["Hasunosora (lit. \"lotus sky\"); short for Hasunosora Girls' High School"] },
@@ -55,12 +55,12 @@
     { "kanji": ["金沢駅"], "kana": ["かなざわえき"], "pos": ["place"], "gloss": ["Kanazawa Station"] },
     { "kanji": ["石川県"], "kana": ["いしかわけん"], "pos": ["place"], "gloss": ["Ishikawa Prefecture"] },
 
-    { "kanji": ["夕霧"], "kana": ["ゆうぎり"], "pos": ["char"], "gloss": ["Yugiri (Tsuzuri's family name)"] },
+    { "kanji": ["夕霧"], "kana": ["ゆうぎり"], "pos": ["char"], "gloss": ["Yugiri (Tsuzuri's family name)"], "indexKana": true },
     { "kanji": ["大沢"], "kana": ["おおさわ"], "pos": ["char"], "gloss": ["Osawa (Rurino's family name)"] },
     { "kanji": ["百生"], "kana": ["ももせ"], "pos": ["char"], "gloss": ["Momose (Ginko's family name)"] },
     { "kanji": ["徒町"], "kana": ["かちまち"], "pos": ["char"], "gloss": ["Kachimachi (Kosuzu's family name; she calls herself by it)"] },
     { "kanji": ["安養寺"], "kana": ["あんようじ"], "pos": ["char"], "gloss": ["Anyoji (Hime's family name)"] },
-    { "kanji": ["泉"], "kana": ["いずみ"], "pos": ["char"], "gloss": ["Izumi (Izumi Katsuragi)"] },
+    { "kanji": ["泉"], "kana": ["いずみ"], "pos": ["char"], "gloss": ["Izumi (Izumi Katsuragi)"], "indexKana": true },
     { "kanji": ["桂城"], "kana": ["かつらぎ"], "pos": ["char"], "gloss": ["Katsuragi (Izumi's family name)"] },
     { "kanji": ["セラス柳田リリエンフェルト"], "kana": ["セラスやなぎだリリエンフェルト"], "pos": ["char"], "gloss": ["Ceras Yanagida Lilienfeld (105th-term first-year)"] },
     { "kanji": ["柳田"], "kana": ["やなぎだ"], "pos": ["char"], "gloss": ["Yanagida (Ceras's middle name)"] },
@@ -92,6 +92,31 @@
     { "kanji": ["近江町市場"], "kana": ["おうみちょういちば"], "pos": ["place"], "gloss": ["Omicho Market (Kanazawa)"] },
     { "kanji": ["近江町"], "kana": ["おうみちょう"], "pos": ["place"], "gloss": ["Omicho (Kanazawa)"] },
     { "kanji": ["卯辰山"], "kana": ["うたつやま"], "pos": ["place"], "gloss": ["Mount Utatsu (Kanazawa)"] },
-    { "kanji": ["敦賀"], "kana": ["つるが"], "pos": ["place"], "gloss": ["Tsuruga (city in Fukui Prefecture)"] }
+    { "kanji": ["敦賀"], "kana": ["つるが"], "pos": ["place"], "gloss": ["Tsuruga (city in Fukui Prefecture)"] },
+
+    { "kana": ["るり", "ルリ"], "pos": ["char"], "gloss": ["Ruri (Rurino's nickname; she calls herself ルリ)"] },
+    { "kana": ["めぐ"], "pos": ["char"], "gloss": ["Megu (Megumi's nickname: めぐちゃん)"] },
+    { "kana": ["こず"], "pos": ["char"], "gloss": ["Kozu (Tsuzuri's name for Kozue)"] },
+    { "kana": ["すず"], "pos": ["char"], "gloss": ["Suzu (Tsuzuri's name for Kosuzu)"] },
+    { "kana": ["ぎん"], "pos": ["char"], "gloss": ["Gin (Tsuzuri's name for Ginko)"] },
+    { "kana": ["いずみん"], "pos": ["char"], "gloss": ["Izumin (Hime's name for Izumi)"] },
+    { "kana": ["つぐみ"], "pos": ["char"], "gloss": ["Tsugumi (Tsugumi Erikawa)"] },
+    { "kanji": ["村野つかさ"], "kana": ["むらのつかさ"], "pos": ["char"], "gloss": ["Tsukasa Murano (Sayaka's older sister; figure skater)"] },
+    { "kana": ["つかさ"], "pos": ["char"], "gloss": ["Tsukasa (Tsukasa Murano, Sayaka's older sister)"] },
+    { "kana": ["れいか"], "pos": ["char"], "gloss": ["Reika (runs the shop where Tsuzuri, and later Hiromi, work)"] },
+    { "kana": ["えな"], "pos": ["char"], "gloss": ["Ena (Choir Club; with Shiina and Biwako)"], "standalone": true },
+    { "kana": ["しいな"], "pos": ["char"], "gloss": ["Shiina (Choir Club; with Ena and Biwako)"], "standalone": true },
+    { "kana": ["びわこ"], "pos": ["char"], "gloss": ["Biwako (Choir Club; with Ena and Shiina)"] },
+    { "kana": ["ふたば"], "pos": ["char"], "gloss": ["Futaba (one of Kaho's younger siblings)"] },
+    { "kana": ["みのり"], "pos": ["char"], "gloss": ["Minori (one of Kaho's younger siblings)"] },
+    { "kana": ["せっちゃん"], "pos": ["char"], "gloss": ["Secchan (a younger friend from Kaho's hometown)"] },
+    { "kana": ["せらりん"], "pos": ["char"], "gloss": ["Cerarin (Hime's name for Ceras)"] }
+  ],
+  "overrides_comment": "Words a line breaks that no term can match, replacing the parser's words wherever the text occurs: a stammered name (punctuation ends a word) or a name the dictionary reads as one longer word. A piece with a term looks up as that term; ruby is a kanji piece's own part of the reading (広 ひろ, 実 み: ruby goes on characters, not on the comma). A piece without one is parsed as usual.",
+  "overrides": [
+    { "text": "広、実", "words": [{ "t": "広", "term": "広実", "ruby": "ひろ" }, { "t": "、" }, { "t": "実", "term": "広実", "ruby": "み" }] },
+    { "text": "セラ、ス", "words": [{ "t": "セラ", "term": "セラス" }, { "t": "、" }, { "t": "ス", "term": "セラス" }] },
+    { "text": "ぎんが", "words": [{ "t": "ぎん", "term": "ぎん" }, { "t": "が" }] },
+    { "text": "めぐみたい", "words": [{ "t": "めぐ", "term": "めぐ" }, { "t": "みたい" }] }
   ]
 }
