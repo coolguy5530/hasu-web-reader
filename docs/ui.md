@@ -99,8 +99,9 @@ the game's other sort (With Stars, each player's own).
 
 The story picker (the reader's 活動記録 drawer) and the reader's own chrome keep their look: the periwinkle accent
 (now the one `action` shade; see below), the fonts, the pills. A redo in the site's tokens (#179's first version, 2026-12-16) was
-rejected: the old styling is closer to the game's own assets, colour and font. So the reader gets fixes only, in its
-own colours (`src/components/readerFocus.ts`), shown to the user before anything visible changes:
+rejected: the old styling is closer to the game's own assets, colour and font. So the reader got fixes only
+(`src/components/readerFocus.ts`), shown to the user before anything visible changed; the one change of colour since
+is the accent, made a single shade at the user's word (the end of this section):
 
 - A keyboard focus ring (`action`) on the drawer's segments, years, cards and parts (inside the cards and parts, which
   sit in scrolling rows that would clip it), the header's buttons, the search pill, the drawer's two links and the

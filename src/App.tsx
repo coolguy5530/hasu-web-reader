@@ -2043,7 +2043,7 @@ export default function App() {
                     setCastStripOpen((o) => !o);
                   }}
                   className={`pointer-events-auto mr-auto h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
-                    castStripOpen ? "bg-action text-slate-950" : "bg-white/95 hover:bg-white text-slate-900"
+                    castStripOpen ? "bg-action text-ink" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Who's in this scene: change their costume or who plays them (X)"
                 >
@@ -2065,7 +2065,7 @@ export default function App() {
                     // on: the same periwinkle as the bookmark beside it
                     className={`relative h-9 px-3 rounded-full text-xs font-semibold shadow-lg ${TAP_MIN_44} hidden sm:flex items-center gap-1.5 transition ${
                       settings.cameraMode === "orbit"
-                        ? "bg-action text-slate-950"
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Switch between Scripted ADV Camera and Free 3D Orbit Camera"
@@ -2086,7 +2086,7 @@ export default function App() {
                     }}
                     className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       lineBookmarked
-                        ? "bg-action text-slate-950"
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -2136,7 +2136,7 @@ export default function App() {
                     }}
                     className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       autoPlay
-                        ? "bg-action text-slate-950"
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Autoplay"
@@ -2177,7 +2177,7 @@ export default function App() {
                     }}
                     className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       settingsOpen
-                        ? "bg-action text-slate-950"
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Reader settings"

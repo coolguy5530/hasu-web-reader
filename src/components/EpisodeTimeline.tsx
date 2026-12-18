@@ -144,7 +144,7 @@ export const PartTimeline: React.FC<{
                   selected
                     ? "border-action shadow-[0_0_18px_var(--tw-shadow-color)] shadow-action/45"
                     : ep
-                      ? "border-slate-700 group-hover:border-action/80"
+                      ? "border-slate-700 group-hover:border-action/50"
                       : "border-slate-800"
                 }`}
               >
@@ -189,10 +189,11 @@ export const PartTimeline: React.FC<{
                 />
               <span
                 className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 ${
+                  // the part being read solid; a finished one a lighter fill, so the two stay apart
                   selected
-                    ? "border-action bg-action text-slate-950"
+                    ? "border-action bg-action text-ink"
                     : finished
-                      ? "border-action bg-action text-slate-950"
+                      ? "border-action/60 bg-action/45 text-white"
                       : ep
                         ? "border-action bg-slate-950 group-hover:bg-action/40"
                         : "border-slate-600 bg-slate-950"

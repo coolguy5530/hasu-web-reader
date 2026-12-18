@@ -1,6 +1,6 @@
 /**
- * The reader's keyboard focus ring, in its own accent (the reader keeps its look: docs/ui.md). The inset one is for
- * cards and parts in scrolling rows, which would clip a ring drawn outside them.
+ * The reader's keyboard focus ring, in the site's one accent `action` (docs/ui.md). The inset one is for cards and
+ * parts in scrolling rows, which would clip a ring drawn outside them.
  */
 export const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 export const FOCUS_INSET = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action";
