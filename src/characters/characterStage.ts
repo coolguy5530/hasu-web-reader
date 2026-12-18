@@ -232,7 +232,7 @@ export class CharacterStage {
     sun.position.set(3, 8, 6);
     this.scene.add(sun);
     this.scene.add(this.stand);
-    this.stand.add(this.shadow);
+    this.scene.add(this.shadow); // placed under her hips in world space each frame
     this.ring.visible = false;
     this.stand.add(this.ring);
     // the backdrop rides on the camera, drawn first and behind everything
@@ -346,6 +346,8 @@ export class CharacterStage {
     }
     this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
     this.settle(shown);
+    // nothing to play yet while a link's performance loads: hidden rather than in her bind pose
+    if (!want && this.awaitingPerformance) shown.model.visible = false;
     this.onStatus?.(shown.model.visible ? "ready" : "loading"); // a performance whose chunk isn't in yet says ready when it is
     this.onTime?.(this.time, this.duration, this.paused);
     this.evict();
@@ -362,7 +364,7 @@ export class CharacterStage {
     const token = ++this.motionToken;
     this.leavePerformance();
     this.want = { kind: "story", id, intro: opts.intro ?? true };
-    this.time = Math.max(0, opts.at ?? 0);
+    this.time = this.run = Math.max(0, opts.at ?? 0);
     const s = this.current;
     if (!s) return; // show() starts it
     const clips = await this.motionClips(s, id);
@@ -384,6 +386,7 @@ export class CharacterStage {
    */
   setPerformance(perf: Performance, at = 0) {
     ++this.motionToken;
+    this.awaitingPerformance = false;
     this.leavePerformance(perf);
     this.want = { kind: "live", perf };
     const s = this.current;
@@ -407,6 +410,14 @@ export class CharacterStage {
       changed: () => (this.dirty = true),
     });
   }
+
+  /** A link's performance is loading: a costume shown meanwhile waits hidden (setPerformance shows her). */
+  awaitPerformance() {
+    this.awaitingPerformance = true;
+  }
+  private awaitingPerformance = false;
+  /** The last performance pose waited for a chunk (tick tries again each frame). */
+  private livePending = false;
 
   /** The performance playing, if one is. */
   get performance(): Performance | null {
@@ -1000,6 +1011,7 @@ export class CharacterStage {
     if (src?.kind === "live") {
       s.solver = src.perf.solverFor(s.av);
       const posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
+      this.livePending = !posed; // drawn again next frame, until its chunks are in
       // hidden (not in her bind pose) until the recording's first chunk is in
       if (posed && !s.model.visible) {
         s.model.visible = true;
@@ -1040,7 +1052,7 @@ export class CharacterStage {
           .then(async (g) => {
             const clone = cloneSkinned(g.scene);
             await prepareRawProp(clone, g.parser);
-            if (!s.props.includes(group)) return;
+            if (!s.props.includes(group)) return disposeMaterials(clone); // dropped while it loaded
             group.add(clone);
             this.dirty = true;
           })
@@ -1049,8 +1061,12 @@ export class CharacterStage {
     }
   }
 
+  /** Take the story motion's props off her; their materials were made for them (the GLB's geometry stays cached). */
   private dropProps(s: Shown) {
-    for (const g of s.props) g.removeFromParent();
+    for (const g of s.props) {
+      g.removeFromParent();
+      disposeMaterials(g);
+    }
     s.props = [];
   }
 
@@ -1094,7 +1110,7 @@ export class CharacterStage {
       this.dirty = true;
       this.onTime?.(this.time, length, this.paused);
     }
-    if (src?.kind === "live" && s && !src.perf.ready(this.run)) this.dirty = true; // drawn again when its chunk is in
+    if (this.livePending && src?.kind === "live") this.dirty = true; // the last pose waited for a chunk: again
     if (src?.kind === "live" && s && this.framed) this.followHer(s, dt);
     if (!this.dirty) return;
     this.dirty = false;
@@ -1243,4 +1259,12 @@ function dragPlane(eye: THREE.Vector3, at: Place): THREE.Plane {
   const fx = to.x / flat, fz = to.z / flat;
   const normal = new THREE.Vector3(-fx * Math.sin(tilt), Math.cos(tilt), -fz * Math.sin(tilt));
   return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(at.x, 0, at.z));
+}
+
+/** Dispose the materials of the meshes under `root` (prepareRawProp made them for this clone). */
+function disposeMaterials(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
+    for (const x of Array.isArray(m) ? m : m ? [m] : []) x.dispose();
+  });
 }

@@ -12,6 +12,7 @@ import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
 import { CharacterStage, DEFAULT_FOV, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
 import { loadLive, type LiveInfo, type Performance } from "./performance";
+import { liveByChapter } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState } from "./link";
@@ -207,6 +208,13 @@ export default function CharacterViewer() {
   const colour = (cid !== null && MEMBER_COLORS[cid]) || "#65defc";
   const theme = useMemo(() => memberTheme(colour), [colour]);
   const firstShow = useRef(true);
+  /** The link's clock, for whichever motion or performance comes on first. */
+  const linkTime = useRef(initial.time);
+  const takeLinkTime = () => {
+    const t = linkTime.current ?? 0;
+    linkTime.current = null;
+    return t;
+  };
 
   // the stage, made once
   useEffect(() => {
@@ -225,6 +233,7 @@ export default function CharacterViewer() {
     s.onViewMoved = () => setFraming({ shot: null, angle: null });
     s.onMotionFailed = () => setToast("Couldn't load this motion");
     if (initial.place) s.setPlace(initial.place);
+    if (initial.performance) s.awaitPerformance();
     // a shot is fitted once she's on, to this screen; an exact view goes in as it is
     if (initial.shot) s.frame(initial.shot.shot, initial.shot.angle);
     else if (initial.view) s.setView(initial.view);
@@ -263,9 +272,8 @@ export default function CharacterViewer() {
 
   useEffect(() => {
     if (!stage || !motion || perfChoice) return;
-    const at = firstShow.current ? (initial.time ?? 0) : 0;
     setPerf(null);
-    void stage.setMotion(motion.id, { intro: motion.intro, at });
+    void stage.setMotion(motion.id, { intro: motion.intro, at: takeLinkTime() });
   }, [stage, motion, perfChoice, initial]);
 
   // a recorded performance: its live's index and setlist, then the performance on the stage
@@ -282,7 +290,7 @@ export default function CharacterViewer() {
           return;
         }
         const p = stage.createPerformance(info, song, perfChoice.by);
-        stage.setPerformance(p, firstShow.current ? (initial.time ?? 0) : 0);
+        stage.setPerformance(p, takeLinkTime());
         setPerf({ info, perf: p });
       })
       .catch(() => {
@@ -1027,7 +1035,7 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
                 );
               })}
             </div>
-            <h4 className="mb-1 mt-3 text-xs font-semibold">{liveByChapterText(info)}</h4>
+            <h4 className="mb-1 mt-3 text-xs font-semibold">{liveByChapter(info.index) ? "Chapters" : "Songs"}</h4>
             <ul className={`divide-y ${RULE}`}>
               {info.songs.map((song, i) => {
                 const on = current?.live === open && current.song === i && current.by === by;
@@ -1087,7 +1095,6 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
   );
 }
 
-const liveByChapterText = (info: LiveInfo) => (info.index.chapters?.length && !info.index.timelines.some((t) => (t as { kind?: string }).kind === "song") ? "Chapters" : "Songs");
 
 function StoryMotions({ cid, current, onPick }: { cid: number | null; current: string | null; onPick: (id: string, intro: boolean) => void }) {
   const [list, setList] = useState<MotionInfo[] | null>(null);
