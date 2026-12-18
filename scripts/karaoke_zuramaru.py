@@ -48,7 +48,11 @@ def load() -> dict:
 
 
 def save(doc: dict) -> None:
-    DATA.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    text = json.dumps(doc, indent=1, ensure_ascii=False)
+    # a member's spans on one line ([[a, b], ...]), not three lines a span
+    text = re.sub(r"\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]", r"[\1, \2]", text)
+    text = re.sub(r"\[\s*(\[[\d., -]+\](?:,\s*\[[\d., -]+\])*)\s*\]", lambda m: "[" + re.sub(r",\s+\[", ", [", m.group(1)) + "]", text)
+    DATA.write_text(text + "\n", encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -189,7 +193,7 @@ def song_span(live: str, song: int, start: float) -> tuple[float, float]:
     return float(tls[i]["start"]), end
 
 
-def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
+def offset(live: str, song: int, start: float, video: str, force: bool, search: tuple[float, float] = (-60.0, 60.0)) -> None:
     doc = load()
     members = doc["videos"][video]["members"]
     t0, t1 = song_span(live, song, start)
@@ -209,7 +213,7 @@ def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
         rs = [np.corrcoef(named[c], mouth[c])[0, 1] for c in common if named[c].std() > 0 and mouth[c].std() > 0]
         return float(np.mean(rs)) if rs else -1.0
 
-    coarse = np.arange(t0 - 60, t0 + 60, 0.1)
+    coarse = np.arange(t0 + search[0], t0 + search[1], 0.1)
     sc = np.array([score(o) for o in coarse])
     best = coarse[int(np.argmax(sc))]
     fine = np.arange(best - 0.3, best + 0.3, 0.02)
@@ -274,6 +278,7 @@ def main() -> None:
     p.add_argument("start", type=float)
     p.add_argument("video")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--search", default="-60,60", help="offsets to try, relative to the song's start (s)")
     p = sub.add_parser("compare")
     p.add_argument("live")
     p.add_argument("song", type=int)
@@ -286,7 +291,7 @@ def main() -> None:
         slots = [s.strip() for s in args.slots.split(",")]
         track(args.video, args.song, slots, args.title, args.frames or FRAMES / args.video)
     elif args.cmd == "offset":
-        offset(args.live, args.song, args.start, args.video, args.force)
+        offset(args.live, args.song, args.start, args.video, args.force, tuple(map(float, args.search.split(","))))
     else:
         compare(args.live, args.song, args.start, args.karaoke)
 
