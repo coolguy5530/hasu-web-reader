@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, dataUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
-import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
+import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
-import { StoryCarousel } from "./home/story";
+import { PartThumb, StoryCarousel } from "./home/story";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
@@ -264,6 +264,7 @@ export default function Home() {
 
             <StoryCarousel
               series={chapters}
+              segments={story?.segments ?? []}
               reading={resumedPart?.s.id ?? null}
               summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
               className={rise(3).className}
@@ -367,8 +368,3 @@ export default function Home() {
 }
 
 const seriesTitle = (s: StoryIndexSeries) => [s.yearText, s.titleEn ?? s.title].filter(Boolean).join(" ");
-
-function PartThumb({ part, className }: { part: StoryIndexPart; className: string }) {
-  if (!part.thumbnail) return <span className={`block bg-surface ${className}`} />;
-  return <img src={assetUrl(part.thumbnail)} alt="" className={`object-cover ${className}`} />;
-}
