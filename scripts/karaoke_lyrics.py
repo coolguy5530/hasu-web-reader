@@ -994,6 +994,14 @@ def parse_love_live_wiki_lyrics(wikitext: str) -> tuple[list[str], list[str]]:
     return kanji_lines, romaji_lines
 
 
+# The wiki's romaji where it isn't what's sung, keyed by (songId, the wiki's kanji line): (wrong, right), checked
+# against the aligner model's transcription of the lives' vocals (#139).
+ROMAJI_FIXES: dict[tuple[int, str], tuple[str, str]] = {
+    # 浮世 is sung うきよ ("ukiyou wo kakenukete" in fes-20240429 at 908 s); the wiki has "Ikiyo", and so does ZuraMaru.
+    (503, "浮世を駆け抜けて 咲き誇れ"): ("Ikiyo", "Ukiyo"),
+}
+
+
 def build_song_lyrics(
     song_id: int,
     title_ja: str,
@@ -1008,6 +1016,9 @@ def build_song_lyrics(
     out_lines: list[dict[str, Any]] = []
     for i, ja in enumerate(kanji_lines):
         ref_r = rom_list[i] if use_pair else None
+        fix = ROMAJI_FIXES.get((song_id, ja))
+        if ref_r and fix:
+            ref_r = ref_r.replace(*fix)
         runs = line_to_runs(ja, ref_romaji=ref_r)
         entry: dict[str, Any] = {"ja": ja, "runs": runs}
         if ref_r:

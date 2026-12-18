@@ -15,6 +15,7 @@ sys.path.insert(0, str(SCRIPTS))
 import karaoke_align  # noqa: E402
 import karaoke_ass  # noqa: E402
 import karaoke_lyrics  # noqa: E402
+import karaoke_zuramaru  # noqa: E402
 
 
 class TestKaraokeLyrics(unittest.TestCase):
@@ -195,6 +196,61 @@ class TestKaraokeAlignAndLip(unittest.TestCase):
         grid2, openings2, _ = karaoke_align.read_lip_window(live_dir, cs, 3955.0, 4040.0)
         self.assertEqual(karaoke_align.attribute_singers_for_span(grid2, openings2, 3960.0, 3972.0), [])
         self.assertEqual(karaoke_align.attribute_singers_for_span(grid2, openings2, 3983.0, 3993.0), [1021, 1031, 1041])
+
+
+class TestZuraMaruSingers(unittest.TestCase):
+    def test_attribute_singers_takes_the_video_unless_lip_disagrees(self) -> None:
+        grid = np.arange(0.0, 10.0, 0.02)
+        izumi, ceras = 1051, 1052
+        # lip/ can't tell: Ceras mouths Izumi's line (0.32 against 0.45), so lip/ alone says both
+        openings = {izumi: np.full(len(grid), 0.45), ceras: np.full(len(grid), 0.32)}
+        self.assertEqual(karaoke_align.attribute_singers_for_span(grid, openings, 2.0, 5.0), [izumi, ceras])
+        izumi_named = {izumi: np.ones(len(grid), bool), ceras: np.zeros(len(grid), bool)}
+        self.assertEqual(karaoke_align.attribute_singers(grid, openings, izumi_named, 2.0, 5.0), [izumi])
+        # a named singer's mouth stays shut: lip/'s
+        shut = {izumi: np.full(len(grid), 0.05), ceras: np.full(len(grid), 0.6)}
+        self.assertEqual(karaoke_align.attribute_singers(grid, shut, izumi_named, 2.0, 5.0), [ceras])
+        # a member the video doesn't name sings wide open: lip/'s
+        both = {izumi: np.full(len(grid), 0.6), ceras: np.full(len(grid), 0.7)}
+        self.assertEqual(karaoke_align.attribute_singers(grid, both, izumi_named, 2.0, 5.0), [izumi, ceras])
+        # the video names nobody there, or there's no video: lip/'s
+        nobody = {izumi: np.zeros(len(grid), bool), ceras: np.zeros(len(grid), bool)}
+        self.assertIsNone(karaoke_align.zuramaru_named(nobody, grid, 2.0, 5.0))
+        self.assertEqual(karaoke_align.attribute_singers(grid, openings, nobody, 2.0, 5.0), [izumi, ceras])
+        self.assertEqual(karaoke_align.attribute_singers(grid, openings, None, 2.0, 5.0), [izumi, ceras])
+        # a hand-off inside the span: whoever is named for at least half of it
+        handoff = {izumi: grid < 4.4, ceras: grid >= 4.4}
+        self.assertEqual(karaoke_align.zuramaru_named(handoff, grid, 2.0, 5.0), [izumi])
+
+    def test_name_threshold_splits_the_two_clusters(self) -> None:
+        rng = np.random.default_rng(0)
+        unnamed = rng.uniform(1.0, 1.35, 300)
+        named = rng.uniform(2.2, 2.9, 200)
+        ratio = np.concatenate([unnamed, named, [0.0, 0.0, 1.8]])  # black frames, one fade
+        t = karaoke_zuramaru.name_threshold(ratio)
+        self.assertTrue(1.35 < t < 2.2, t)
+        ts = np.arange(6) * karaoke_zuramaru.STEP
+        self.assertEqual(karaoke_zuramaru.spans_of(ts, np.array([0, 1, 1, 0, 1, 0], bool)), [[0.5, 1.5], [2.0, 2.5]])
+
+    def test_zuramaru_data(self) -> None:
+        doc = json.loads(karaoke_align.ZURAMARU_PATH.read_text(encoding="utf-8"))
+        self.assertIn("ZuraMaru", doc["source"])
+        for vid, v in doc["videos"].items():
+            for c, spans in v["members"].items():
+                self.assertIn(int(c), karaoke_align.MEMBER_NAMES, vid)
+                self.assertTrue(all(a < b for a, b in spans), vid)
+                self.assertTrue(all(b1 < a2 for (_, b1), (a2, _) in zip(spans, spans[1:])), vid)
+        for key, perf in doc["performances"].items():
+            _, song, _ = key.split("/")
+            self.assertIn(perf["video"], doc["videos"], key)
+            self.assertEqual(doc["videos"][perf["video"]]["songId"], int(song), key)
+            self.assertGreaterEqual(perf["corr"], karaoke_zuramaru.MIN_CORR, key)
+
+    def test_romaji_fixes(self) -> None:
+        doc = karaoke_lyrics.build_song_lyrics(503, "", "", ["浮世を駆け抜けて 咲き誇れ"], ["Ikiyo o kakenukete sakihokore"])
+        first = doc["lines"][0]["runs"][0]
+        self.assertEqual(first["k"], "浮世")
+        self.assertEqual([m["y"] for m in first["m"]], ["う", "き", "よ"])
 
 
 if __name__ == "__main__":

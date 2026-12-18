@@ -142,6 +142,9 @@ function translateSceneComment(commentJp: string | null): string {
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
 const LINE_START_TIMEOUT_MS = 2000;
+// auto mode reading on into the next part of the same recording: the voice plays on into the line while its stage comes
+// in for this long, then holds until it's ready (a cached line's gate settles well within it)
+const VOICE_HOLD_MS = 150;
 
 export default function App() {
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
@@ -299,6 +302,7 @@ export default function App() {
   const pausedByHiddenTabRef = useRef(false);
   // A line whose stage gate settled while the tab was hidden starts when the tab comes back.
   const deferredLineStartRef = useRef<(() => void) | null>(null);
+  const voiceHoldTimerRef = useRef(0);
   const runDeferredLineStart = () => {
     if (awaitingStartRef.current) return;
     const start = deferredLineStartRef.current;
@@ -638,7 +642,8 @@ export default function App() {
       settings.enable3DStage,
       setPreloadProgress,
       (url) => AudioMixer.prefetchBgm(url),
-      !stageIn
+      !stageIn,
+      (url) => AudioMixer.prefetchVoice(url)
     );
   }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageIn]);
   const playOpening =
@@ -798,12 +803,18 @@ export default function App() {
     }
     readingTimerRef.current.active = false;
 
+    window.clearTimeout(voiceHoldTimerRef.current);
     if (kind === "seek") {
       AudioMixer.stopOneShotSes();
       AudioMixer.stopVoice();
       AudioMixer.stopScriptVoice();
     } else if (!sharesVoiceWithNext(scenario?.turns[currentTurn.index - 1] ?? null)) {
       AudioMixer.stopVoice();
+    } else {
+      // The recording plays on into this line. If its stage is still loading (a slow network) it holds there, and goes
+      // on from where it is when the line starts, instead of running on and being brought back to the line's start
+      // (5 s heard twice at 1.6 Mbps, #193).
+      voiceHoldTimerRef.current = window.setTimeout(() => AudioMixer.holdVoice(), VOICE_HOLD_MS);
     }
 
     // The opening starts in silence: its own BGM / SE commands bring the sound in (StageCanvas); a lead-in's go on
@@ -838,6 +849,7 @@ export default function App() {
   // Start the line's voice (or unvoiced reading timer) once the stage gate settles (stageReady).
   useEffect(() => {
     if (!currentTurn || !stageReady) return;
+    window.clearTimeout(voiceHoldTimerRef.current);
     lineStartRef.current = performance.now();
 
     const finish = () => {
@@ -1996,6 +2008,7 @@ export default function App() {
               <div className={`cleista-stage-picture ${isFullscreen ? "is-fullscreen" : ""}`}>
               <StageCanvas
                 turn={currentTurn}
+                part={scenario}
                 cameraMode={settings.cameraMode}
                 enable3D={settings.enable3DStage}
                 resolution={settings.stageResolution}

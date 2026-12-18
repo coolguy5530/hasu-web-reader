@@ -18,15 +18,17 @@ Other sessions have these. Check before starting something that overlaps.
 ## Choreo viewer (`live.html`)
 
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
-  from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; `docs/live-viewer.md`, "Fes×LIVE
-  karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`):
-  Retrofuture's 切り拓く (fes-20250430 1830, fes-20251031 4500: only 切り is heard before a 6 s break, 拓く is
-  squeezed into 0.3 s); Natsumeki Pain's "Let's enjoy summer time!" (fes-20250829 2644, 2754: no member's mouth
-  moves, a voice at 2647.5–2648.7 may be it); Fanfare!!! 824–848 s (fes-20241028: sung, not in the wiki's lyrics, so
-  no lines show); the "la la la" outros of Dream Believers and KEY of Like! (no lines by design); 69 lines with
-  runs of 0.04 s morae in fast parts (BLAST!!, 37.5℃ no Fantasy, Do! Do! Do!: rap speed or misaligned?); 39 lines
-  whose readings still disagree with the wiki's romaji (月・火・水…), and readings that may be the wiki's typos
-  (On your mark's 浮世, now いきよ as the wiki romanizes it; fes-20240429 908).
+  from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
+  Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17; `docs/live-viewer.md`, "Fes×LIVE
+  karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
+  切り拓く (fes-20250430 1830, fes-20251031 4500: ZuraMaru's video has the studio sing the whole line in the 4 s
+  before the 6 s break, but the aligner still squeezes ひらく into its last 0.3 s; what does the live hold?);
+  Fanfare!!!'s skit in fes-20241028, where all three react with their mouths open, so Rurino's 「ひーひめっち！…」
+  (836 s) and Hime's 「ミラパのアクスタ…」 (844 s) show as the group; the "la la la" outros of Dream Believers and
+  KEY of Like! (no lines by design); 69 lines with runs of 0.04 s morae in fast parts (BLAST!!, 37.5℃ no Fantasy,
+  Do! Do! Do!: rap speed or misaligned?); 39 lines whose readings still disagree with the wiki's romaji (月・火・水…).
+  ZuraMaru's channel (837 videos) has lyric videos of more of the lives' songs than the 13 captured
+  (`scripts/karaoke_zuramaru.py` takes more; `.inspect-tmp/k139/zuramaru/videos.txt` lists them).
 
 - **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
   "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
@@ -209,6 +211,21 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **Memory within a part, and Safari reloads in the load reports** (after #211, 2026-12-17; docs/story-reader.md "Memory
+  on phones"): a part change now frees the last part's models, but a part's own peak is its whole cast (105-ep6-part6:
+  679 MB of JS, 509 MB of GPU textures in Chrome). About as much JS as GPU memory is three's decoded texture data, kept so a
+  lost context can re-upload it; freeing it after upload needs the stage rebuilt on `webglcontextrestored`. Not checked on
+  a real iPhone. The load report could carry the navigation type (`back_forward` with no back button: a Safari reload),
+  which needs the signer's `sanitizeLoadReport` to keep it. Five BGMs 105-ep6-part5 names are missing from the bucket.
+- **Crackly audio on an iPhone while a part loads** (#193) (2026-12-17; docs/story-reader.md "Slow networks"): the
+  user hears everything (music too) crackle and chop on Chrome for iOS over slow cellular until the part has loaded. Not
+  reproduced: Safari in the simulator renders it clean (0 dropouts in its own recording, even with the Mac's cores busy),
+  and WebKit ignores `latencyHint`. Next: the user's screen recording with sound, and whether turning the 3D stage off
+  makes it go away (load on the phone vs. the audio path).
+- **BGM still late on a very slow link** (#213) **(ask)** (2026-12-17; docs/story-reader.md "Slow networks"): at 1.6 Mbps the
+  first line's gate times out before its BGM (1.8 MB) is in, so it starts 44 s after the first voice (51 s before
+  #193's fix). The BGM is Opus at 192–231 kbps; re-encoding the 51 `.webm` at ~112 kbps would about halve it (the
+  bucket's `bgm/` is 201 MB with the 7 MP3s, ~95 MB to re-upload). Or fetch the line's audio ahead of the stage's GLBs.
 - **Cast editor: head & hair** (#198) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
   hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
   as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.

@@ -5,6 +5,7 @@ import { deviceLine, perfHints, type PerfAdvice } from "../engine/perfInfo";
 import type { StoryStageDiagnostics } from "./StageCanvas";
 import { Spark } from "./Spark";
 import { copyText } from "./copyText";
+import { AudioMixer } from "../AudioMixerSingleton";
 
 /** What to try in the story reader when frames are slow (perfInfo.perfHints). */
 const STORY_ADVICE: PerfAdvice = {
@@ -86,7 +87,10 @@ export function StoryDiagnostics({ sample, context, onClose }: {
     : [];
   const report = () => {
     const h = heap(); // MemoryInfo's fields are getters: copy them, a spread copies nothing
-    return { ...context(), at: new Date().toISOString(), stage: diag, hints, heap: h && { used: h.usedJSHeapSize, limit: h.jsHeapSizeLimit } };
+    return {
+      ...context(), at: new Date().toISOString(), stage: diag, hints, heap: h && { used: h.usedJSHeapSize, limit: h.jsHeapSizeLimit },
+      audio: AudioMixer.audioState(), navigation: navType,
+    };
   };
   const copy = async () => {
     const text = JSON.stringify(report(), null, 1);
@@ -101,6 +105,9 @@ export function StoryDiagnostics({ sample, context, onClose }: {
   const f = diag?.frames;
   const hasHeap = history.some((s) => s.heapMB !== null);
   const h = heap();
+  const audio = AudioMixer.audioState();
+  // "back_forward" with no back button pressed: Safari reloaded the page after its process was killed (#211)
+  const navType = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type ?? "?";
   const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
   const panel = (
     // the stage advances on a click: keep the panel's clicks to itself
@@ -156,6 +163,9 @@ export function StoryDiagnostics({ sample, context, onClose }: {
             ratio {diag.canvas.pixelRatio})
           </div>
           <div>JS heap: {h ? `${mb(h.usedJSHeapSize)} of ${mb(h.jsHeapSizeLimit)}` : "not exposed by this browser"}</div>
+          <div>
+            audio: context {audio.context}, BGM {audio.bgm} · page opened by {navType}
+          </div>
         </>
       )}
       <div className="mt-1.5 flex gap-1.5 font-sans">

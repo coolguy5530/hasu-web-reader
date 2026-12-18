@@ -203,6 +203,47 @@ SEs originally came from hamproductions; their ambience SEs were truncated (the 
 only loops SEs ≥ 3 s (durations in `data_cache/se_durations.json`, which the exporter updates).
 Episode 1's SEs are re-exported from the banks; that rule may no longer be needed.
 
+**Formats and rates.** Every audio file is 48 kHz (2026-12-17, the local store: 400 voices Opus mono ~55 kbps, 172 SEs
+Opus, 51 BGM Opus stereo at 192–231 kbps plus 7 older MP3s, 4 reverb FLACs), and so is the AudioContext in Chrome and
+in iOS Safari (the iPhone 18 Pro simulator, iOS 27; `baseLatency` 2.7 ms there): nothing is resampled on the way out.
+(Headless Chrome's fake output with `--mute-audio` runs at 24 kHz; that's the test setup, not the site.)
+
+**Slow networks** (#193, 2026-12-17). On an iPhone over slow cellular (Chrome, which is WebKit there like every iOS
+browser) the audio was "crackly, choppy throughout" while a part loaded, music included, and fine once it had loaded.
+The format has nothing to do with it (above). Measured with `scripts/story_audio_slow.mjs` (desktop Chrome at an
+iPhone's size, CPU slowed 4×, one shared 1.6 Mbps link with 150 ms to the first byte) and Safari in the iPhone
+simulator on the same link (`docs/dev-environment.md`, "A slow phone network"), 103 Episode 3 Part 1 in auto mode, after
+#196 (the gate waits only for the members a line shows):
+- **A voice heard twice** (fixed): in auto mode a recording shared by two lines plays on past the split into the next
+  line. The segment timer fires 30 ms before the split and the advance is immediate, so when the turn change lands
+  inside those 30 ms, `setAutoContinue(false)` (the new line doesn't share its recording onward) sees the voice short
+  of the split and doesn't pause it, and nothing else does; when it lands later, it pauses the voice 0.1–0.5 s past the
+  split (a slowed phone's render). Either way the next line's `playVoice` sought back to its start once its stage was
+  in: on `main` 3.1 s and 5.7 s heard twice at 1.6 Mbps and 0.1–0.5 s snags at 5 Mbps in every run, 6.9 s in Safari.
+  Now the voice holds where it is (`AudioMixer.holdVoice`) if the line's stage isn't ready 150 ms after the turn change
+  (`VOICE_HOLD_MS`), `setAutoContinue`'s pause is a hold too, and the line goes on from wherever the held recording is
+  inside its own part: 0 in 5 runs (1.6 and 5 Mbps, and a fast link, where the gate settles within the 150 ms). 45% of
+  the splits fall in speech (the split times are rounded, 3.5 s, 4.0 s), so a hold can stop mid-word, as manual reading
+  always has at the split. Not covered: a voice that runs past the line's own part before the hold (a main-thread stall
+  longer than the part) is still sought back.
+- **The BGM arriving late** (improved): it plays from a whole decoded file (BGM loops, below), 1.8 MB for this part's
+  first track, sharing the link with the stage. The gate now holds the line for its BGM's decode too (`StageCanvas`, like
+  the reverb): at 5 Mbps from +2.3 / +3.1 s after the first voice to −0.5 / −0.2 s (in before it); at 1.6 Mbps from
+  +51.3 s to +43.8 s, since the first line's gate times out (15 s) first. The part's opening is skipped then (its stage
+  isn't in), so its ambience never plays (no SE in any run at 1.6 or 5 Mbps).
+- **The crackle isn't reproduced** (open, #193). Safari's AudioContext plays in the simulator once a tap lands while the
+  page is idle (`ctx-state running` in the probe's log; a tap during a long task leaves it `interrupted`). The probe
+  records what the graph renders (every node connected to the destination also feeds a recording worklet;
+  `scripts/story_audio_dropouts.py` finds digital silence inside a sound, which is how a starved graph sounds): 158 s on
+  the slow link, 0 dropouts and no late render quanta; with 12 busy loops on the Mac's 18 cores (main-thread stalls up
+  to 9 s) still 0. Desktop Chrome: 2 late renders (0.1 s on `main`, 1.1 s with this change) in 25 runs, none on a fast
+  link. Voices don't stall either: each is 8–85 KB, prefetched; Safari's media element plays the prefetched file (one
+  request per voice in the server log), and no element went `waiting` mid-play in any run. Since the music, a decoded
+  buffer, crackles too, it is the AudioContext's output not keeping up on the phone (its CPU / GPU process, thermal
+  throttling), which the Mac's simulator doesn't recreate. WebKit renders in 128-frame quanta (`baseLatency` 2.7 ms in
+  the simulator, iOS 18.7) and ignores `latencyHint`: `interactive`, `balanced`, `playback`, 0.05 and 0.1 all give
+  2.7 ms, so a bigger buffer can't be asked for.
+
 **BGM loops.** The game plays BGM through CRI ADX2 (`CriAcb BgmAdvMorning0001`, cue
 `Morning_0001`, path `/BGM/adv/bgm_adv_morning_0001.acb`): an ACB cue sheet whose HCA wave
 streams from an AWB bank, with the loop region in the HCA header. The player plays from the
@@ -572,6 +613,38 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   `LipWeights` (never the same index twice) **on top of** the expression's mouth; 0.2 s after the
   last pulse the vowel keys snap back. `PlayLipSync` (per-vowel) is never called.
   `[キャラ口パク開始 c sec]` runs the same flap for `sec` seconds without a voice.
+- **What "audible" means in the reader** (`AudioMixer.getLipSync`): the game analyses the voice as it plays
+  (`StorySoundManager.SetLipSync` puts a `CriLipsAtomAnalyzer` on the voice's `CriAtomSource`); there's no
+  precomputed lip track for story voices. The reader routes the voice `<audio>` through
+  `createMediaElementSource` into an `AnalyserNode` and gates the flap on its RMS (`VOICE_AUDIBLE_LEVEL`, ours).
+  **WebKit gives that node silence for WebM** (#210, measured 2026-12-17 in iOS 27 Simulator Safari with
+  `.inspect-tmp/issue210/www/fmt.html`): the same clip read 0.0000 peak RMS as `.webm` (same-origin, cross-origin
+  and signer→CDN alike) and 0.040 as `.m4a` or `.mp3`, while the element played out loud. So it isn't CORS or the
+  redirect; the bucket's, the signer's 302 and the Cloud CDN's responses all carry `Access-Control-Allow-Origin: *`.
+  Android Chrome 133 and desktop Chrome read 0.04 for the WebM. Every voice is Opus `.webm`, so on iPhones (every
+  browser there is WebKit) the context ran, the analyser heard nothing and no mouth moved, since the first commit
+  (not a regression). Now, until the analyser has heard anything (above -80 dBFS) in the session, each voice clip
+  is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (21.25 ms windows every
+  10.6 ms, about the analyser's 1024 samples at 48 kHz), read at the element's `currentTime`. It's decoded at 8 kHz
+  (an `OfflineAudioContext`; the AudioContext's rate where that can't be made or fails a decode the AudioContext
+  manages), since loudness doesn't need the full band. Measured 2026-12-17 in iOS 27 Simulator Safari against decoding
+  at 48 kHz, median of 7 runs of `decodeAudioData` + `voiceEnvelope` on `vo_adv_10301007_0512_m1023_01@megumi`,
+  `vo_adv_10301106_0404_m1021_01@kozue` and `vo_adv_10301809_0514_m1022_02@tsuzuri_kozue_megumi` (stereo; the
+  others are mono):
+
+  | clip | decode (off the main thread) | envelope pass (main thread) | PCM held during it |
+  |---|---|---|---|
+  | median voice, 26 KB / 4.7 s | 7 ms, both rates | <1 ms | 0.9 → 0.2 MB |
+  | p99, 110 KB / 18.9 s | 29 → 23 ms | 1 → <1 ms | 3.6 → 0.6 MB |
+  | longest (of 36,250), 780 KB / 103 s | 137 → 136 ms | 15 → 2 ms | 39.6 → 6.6 MB |
+
+  In Chrome with the CPU throttled 6× (an older phone), the 48 kHz pass took 221 ms on the longest clip. The
+  open/shut gate (level > 0.08) differed from the 48 kHz envelope's on 3–5% of 10 ms frames, all at the threshold
+  (quiet tails, sibilants above 4 kHz), with no time shift: 0 ms matched best of ±20 ms. The preloader's lookahead decodes the
+  next lines' voices (`AudioMixer.prefetchVoice`), so a line's envelope is usually ready when it starts. After the
+  first audible analyser frame (Chrome, Firefox) no new decode starts. A failed decode gives the procedural flap
+  and is tried again on the next play; after two decode failures in a row (a WebKit that can't decode WebM) the
+  reader stops decoding and flaps.
 - `[顔紅潮操作 c lv fade]` (`SchoolTears.FlushingController`, `src/engine/faceFlush.ts`) fades
   `_SecondaryColor.a` on the face material (secondary texture `face_cheek_cry`) over 0.1–10 s.
   The shipped iOS UberToon programs never sample `_SecondaryTex`, so nothing is drawn (Android's
@@ -1098,7 +1171,7 @@ and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and time
 members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
 
-**Kept between visits** (#165, 2026-12-18): the game read a part from files already on the phone (its asset bundles,
+**Kept between visits** (#165, 2026-12-17): the game read a part from files already on the phone (its asset bundles,
 downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
 the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,
 "Asset versions and caching"; iPhone Safari stores and reads back a streamed copy, checked in the iOS 27 simulator).
@@ -1115,6 +1188,68 @@ phone, 103-ep17-part1 (MB before line 1's stage, and when it was in):
 What a revisit still downloads (2.3 MB) is what the cache doesn't keep: fonts (1.1 MB), JS (0.5 MB), backgrounds and
 stills (TextureLoader images), icons, the scenario and catalog. 103-ep17-part2 shows five costumes part 1 never loaded,
 so only the motions the two parts share came from the cache (0.3–0.7 MB); the next part gains as much as it shares.
+
+## Memory on phones, and Safari's reloads (#211)
+
+On phones the reader sometimes started over at "Loading Link! Like! Love Live! Bilingual 3D Scenario Player…" when a lot
+was loading (new members, a new set, the next part), and afterwards the BGM didn't play. That screen is App's while
+`scenario` or `currentTurn` is empty, and App never sets them back to null (the part's load only ever sets a new one; a
+failed load keeps the old part on screen), so it was a fresh page load: **Safari killing the tab's web process and
+reloading the page by itself.** `refreshAssets()` reloads only from the "Reload latest files" button, and a lost WebGL
+context doesn't reload the page.
+
+- **What Safari does** (iOS 27 simulator, 2026-12-17): `kill -9` of the tab's `com.apple.WebKit.WebContent` (what jetsam
+  does to a tab over its memory limit) reloads the page at once, in a new process. The reloaded page's navigation entry is
+  **`back_forward`**, not `reload` (a probe page beaconing `performance.getEntriesByType("navigation")[0].type`). The
+  reader's URL carries `?story=…&line=…` (replaceState on every line), so it comes back on the same line.
+- **Why it ran out:** nothing the stage loaded was ever freed. The module caches in `StageCanvas.tsx` (`gltfCache`,
+  `textureCache`) kept every costume, set, motion, background and still of every part read, members who left were only
+  hidden, and each GLB was held as its binary chunk plus GLTFParser's copy of each buffer view, besides the geometry and
+  decoded textures made from them. `scripts/story_memory.mjs` measures it: headless Chrome at an iPhone's 390×844 (DPR 3)
+  reads parts to their end in one page, and after a forced GC every 25 lines sums V8's heap and ArrayBuffer backing
+  stores, the WebGL textures, buffers and renderbuffers allocated and not deleted (by wrapping the WebGL calls; ASTC at 16
+  bytes a block), and the decoded AudioBuffers still alive. Reading 105-ep6-part5 to part8 (445 lines, 2026-12-17, dev
+  servers on the local store):
+
+  | MB (JS heap + buffers / GPU / decoded audio) | before | after |
+  | --- | --- | --- |
+  | part 5, last line | 1185 (834 / 351 / 0) | 804 (453 / 351 / 0) |
+  | part 6, last line | 2138 (1481 / 579 / 79) | 1267 (679 / 509 / 79) |
+  | part 7, line 1 | 2253 (1549 / 625 / 79) | 366 (148 / 139 / 79) |
+  | part 8, last line | **2895** (1888 / 938 / 69) | 1099 (477 / 553 / 69) |
+  | peak | 2895 (part 8's end) | **1267** (part 6's end) |
+
+  Before, it only grew; part 6 alone added ~800 MB (11 members in ASTC costumes, 322 MB of GLBs decompressed). No browser
+  tells a page its real footprint, and these are Chrome's numbers, but on an iPhone jetsam counts the web process's memory,
+  so 1.9 GB of JS memory alone, and climbing, ends with a kill. The stage looks the same as before after a part change and
+  when the same line is opened cold (105-ep6-part7 lines 1 and 4, part8 line 70 with its LessonRoom set).
+- **Fixes:** a new part frees what the last one loaded and it doesn't use (`partAssetUrls`, `evictUnusedAssets`, the
+  `part` effect before the turn effect in StageCanvas): members whose costume the new part doesn't dress them in leave the
+  stage with their hand props, set props are disposed (the new part's line places its own; one still loading for the last
+  part is dropped), members who stay let go of the motions they played, and cached models and textures that no string in
+  the new part's turns or manifest names (nor a costume its cast wears now; a member's own copy of a costume goes with
+  her) are disposed, except geometry, materials and textures the stage still draws. A model is disposed only after its
+  GPU warm-up (three's `compileAsync` throws from its timer if a material it polls is disposed). And a prepared GLB lets
+  go of its binary chunk and buffer views (`releaseGlbBinary`): motions as they load, costumes, props and tears once their
+  materials have every texture. That took part 5's JS from 834 to 453 MB with the same GPU memory. ASTC stays on: it
+  keeps the GPU textures at their game size.
+- **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
+  `"suspended"`, and `AudioMixer.autoplayBlocked` only took `"suspended"` as blocked. So the reloaded reader showed no
+  "Click to start with sound", played the line into a silent context, and `isBgmPlaying` said the loop played (it has a
+  source), so the BGM button offered "Pause". A tap there set `bgmUserPaused`, which only a new track clears: the BGM
+  paused for good. Now an interrupted context holds line 1 behind the start button like a suspended one, a loop on a
+  context that isn't running counts as paused, and every tap (`pointerup` too: iOS takes a touch's end as the gesture
+  that may start audio) starts the BGM if it should be playing, an `<audio>` fallback refused before any tap included.
+  Checked in the simulator: after a kill, the reader came back on line 20 behind the start button; one tap and the
+  context ran and the BGM played, on line 20.
+- **Diagnostics** (`?debug=1`): the panel and its report show the AudioContext's state, what the BGM is doing (and the
+  last decode failure), and how the page was opened (`back_forward` without a back button pressed: a Safari reload).
+- **Left:** within a part the peak is the part's whole cast (105-ep6-part6's 11 members: 679 MB of JS, 509 MB of GPU
+  textures). three keeps each texture's decoded data on the JS side after uploading it, about as big as the GPU texture,
+  so a lost WebGL context can be restored. Freeing it would need the stage rebuilt on `webglcontextrestored` (followups).
+  The load reports (#197) can't tell a Safari reload yet: the signer keeps only the fields it knows, and the navigation
+  type isn't one. Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
+  `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

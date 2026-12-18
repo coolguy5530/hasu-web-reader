@@ -65,9 +65,70 @@ const makeFade = (from: number, to: number, durSec: number, start: number, onDon
 /** Decoded BGM kept in memory: the current track plus one prefetched (~35 MB each). */
 const BGM_BUFFER_CACHE = 2;
 
+/**
+ * WebKit (every iPhone browser, 2026-12-17 on iOS 27) hands a MediaElementAudioSourceNode silence for a WebM
+ * element (the voices are Opus .webm) while the element itself plays out loud; AAC and MP3 come through, and so
+ * does the WebM in Chrome (desktop and Android). Where the analyser hasn't heard a voice yet, the voice clip is
+ * decoded and its loudness read from that at the element's time instead (#210, docs/story-reader.md). An envelope is
+ * small (~37 KB for a 100 s clip), so the preloader's whole lookahead window fits.
+ */
+const VOICE_ENVELOPE_CACHE = 24;
+/** decodes failing in a row before the reader stops trying (a WebKit that can't decode WebM): the procedural flap */
+const VOICE_DECODE_GIVE_UP = 2;
+/**
+ * Voices are decoded for their envelope at 8 kHz, not the clip's 48 kHz: 1/6 of the samples to hold and walk (the 103 s
+ * recording: 6.6 MB instead of 39.6, 2 ms instead of 15 on the main thread in iOS 27 Simulator Safari, 2026-12-17).
+ * Speech's energy is mostly below 4 kHz: against the 48 kHz envelope the open/shut gate differed on 3–5% of 10 ms
+ * frames, at its threshold, with no time shift (0 ms matched best of ±20 ms).
+ */
+const ENVELOPE_RATE = 8000;
+/** the envelope's step, about half the analyser's window (1024 samples at the context's 48 kHz); a window is two steps */
+const ENVELOPE_HOP_SEC = 512 / 48000;
+/** what counts as the analyser hearing the voice (-80 dBFS; WebKit's silent source reads exactly 0) */
+const MEDIA_SOURCE_HEARD_RMS = 1e-4;
+
+/** A clip's loudness: the RMS of the two steps up to each step's end (`rms[k]` ends at k / stepsPerSec seconds). */
+interface VoiceEnvelope {
+  rms: Float32Array;
+  stepsPerSec: number;
+}
+
+function voiceEnvelope(buf: AudioBuffer): VoiceEnvelope {
+  const n = buf.length;
+  const hop = Math.max(1, Math.round(buf.sampleRate * ENVELOPE_HOP_SEC));
+  // mixed down to mono (most voices are mono: no copy; a few long ones are stereo)
+  let mono = buf.getChannelData(0);
+  if (buf.numberOfChannels > 1) {
+    mono = Float32Array.from(mono);
+    for (let c = 1; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < n; i++) mono[i] += d[i];
+    }
+    for (let i = 0; i < n; i++) mono[i] /= buf.numberOfChannels;
+  }
+  const steps = Math.ceil(n / hop);
+  // each step's sum of squares; a window is the two steps before its end
+  const rms = new Float32Array(steps + 1);
+  let prev = 0;
+  for (let k = 0; k < steps; k++) {
+    let sum = 0;
+    for (let i = k * hop, end = Math.min(n, i + hop); i < end; i++) sum += mono[i] * mono[i];
+    rms[k + 1] = Math.sqrt((prev + sum) / (2 * hop));
+    prev = sum;
+  }
+  return { rms, stepsPerSec: buf.sampleRate / hop };
+}
+
+/** ~-48 dBFS closed .. ~-18 dBFS fully open */
+const levelOfRms = (rms: number) => clamp01((20 * Math.log10(rms + 1e-8) + 48) / 30);
+
 const audioContextCtor = (): typeof AudioContext | undefined =>
   window.AudioContext ||
   (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+const offlineAudioContextCtor = (): typeof OfflineAudioContext | undefined =>
+  window.OfflineAudioContext ||
+  (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
 
 export class AudioMixer {
   public masterVolume = 0.85;
@@ -91,11 +152,20 @@ export class AudioMixer {
   private currentAutoContinue = false;
   /** bumped on every play/stop so callbacks from a previous line never fire late */
   private voiceToken = 0;
+  /** paused by holdVoice, to go on where it is */
+  private voiceHeld = false;
   private onVoiceEnded: (() => void) | null = null;
   private segmentTimer: number | null = null;
   private vowel: Vowel = "A";
   private vowelCandidate: Vowel = "A";
   private vowelCandidateSince = 0;
+  /** the analyser has heard a voice: the element's audio reaches Web Audio, no decoded envelopes needed */
+  private mediaSourceHeard = false;
+  /** decoded voice clips' loudness by URL, least recently used first (a failed one is dropped, to try again) */
+  private voiceEnvelopes = new Map<string, Promise<VoiceEnvelope | null>>();
+  private voiceDecodeFailures = 0;
+  /** the current voice's envelope once decoded */
+  private voiceEnvelopeReady: { url: string; env: VoiceEnvelope | null } | null = null;
 
   // --- music & sound effects ---
   /** fallback when Web Audio can't play the track (no AudioContext, decode failure) */
@@ -107,6 +177,8 @@ export class AudioMixer {
   private bgmFallbackUrl: string | null = null;
   /** decoded tracks, least recently used first */
   private bgmBuffers = new Map<string, Promise<AudioBuffer | null>>();
+  /** without an AudioContext: tracks fetched into the HTTP cache */
+  private bgmFetches = new Map<string, Promise<void>>();
   private ctxFailed = false;
   /** bumped on every track change so a late decode never starts an old track */
   private bgmToken = 0;
@@ -135,6 +207,9 @@ export class AudioMixer {
     for (const t of this.ambience.values()) {
       if (t.el.paused) t.el.play().catch(() => {});
     }
+    // and the BGM, if it should be playing: an <audio> fallback whose play() was refused before any tap would
+    // otherwise wait for the next track (#211)
+    if (this.currentBgmUrl && !this.bgmUserPaused && !this.hiddenPausedState) this.startBgm();
   };
 
   constructor() {
@@ -156,11 +231,14 @@ export class AudioMixer {
     this.ensureContext();
     window.addEventListener("pointerdown", this.unlock, { capture: true });
     window.addEventListener("keydown", this.unlock, { capture: true });
+    // (iOS takes a touch's end as the gesture that may start audio, not its start)
+    window.addEventListener("pointerup", this.unlock, { capture: true });
   }
 
   /** True while the browser holds audio until the page gets a user gesture. */
   public get autoplayBlocked(): boolean {
-    if (this.ctx) return this.ctx.state === "suspended";
+    // Safari opens a page it reloaded by itself (its process killed for memory, #211) with the context "interrupted"
+    if (this.ctx) return this.ctx.state === "suspended" || (this.ctx.state as string) === "interrupted";
     const policy = (
       navigator as unknown as { getAutoplayPolicy?: (type: string) => string }
     ).getAutoplayPolicy?.("mediaelement");
@@ -296,6 +374,7 @@ export class AudioMixer {
     };
 
     if (!url) {
+      this.voiceHeld = false;
       this.clearSegmentMonitor();
       this.voiceAudio.pause();
       this.currentVoiceUrl = null;
@@ -306,36 +385,19 @@ export class AudioMixer {
     this.stopScriptVoice();
     this.ensureContext();
     this.applyVolumes();
+    this.loadVoiceEnvelope(url);
 
-    // Seamlessly continuing into the next sub-clip of the same multi-line recording
+    // Seamlessly continuing into the next sub-clip of the same multi-line recording: playing on from its start, or held
+    // (holdVoice) while the line's stage came in, anywhere in this line's part of it, so nothing is heard twice
     const sameUrl = this.currentVoiceUrl === url;
-    if (
-      sameUrl &&
-      !this.voiceAudio.paused &&
-      startSec > 0 &&
-      Math.abs(this.voiceAudio.currentTime - startSec) < 0.45
-    ) {
-      this.startSegmentMonitor(token);
-      started();
-      return;
-    }
-
-    this.clearSegmentMonitor();
-    if (!sameUrl) {
-      this.currentVoiceUrl = url;
-      this.voiceAudio.src = url;
-    }
-
+    const held = this.voiceHeld;
+    this.voiceHeld = false;
+    const at = this.voiceAudio.currentTime;
     const fail = () => {
       if (token === this.voiceToken) opts.onError?.();
     };
-    const seekAndPlay = () => {
-      if (token !== this.voiceToken) return;
-      try {
-        this.voiceAudio.currentTime = startSec;
-      } catch {
-        // not seekable yet; plays from 0
-      }
+    // play from where the element is, then watch for the line's end
+    const playHere = () => {
       this.voiceAudio
         .play()
         .then(() => {
@@ -347,6 +409,37 @@ export class AudioMixer {
           // AbortError = superseded by a newer play/pause (user moved on); not a failure
           if ((err as { name?: string })?.name !== "AbortError") fail();
         });
+    };
+    if (
+      sameUrl &&
+      startSec > 0 &&
+      (held
+        ? at > startSec - 0.45 && (endSec === null || at < endSec - 0.05)
+        : !this.voiceAudio.paused && Math.abs(at - startSec) < 0.45)
+    ) {
+      if (this.voiceAudio.paused) {
+        playHere();
+      } else {
+        this.startSegmentMonitor(token);
+        started();
+      }
+      return;
+    }
+
+    this.clearSegmentMonitor();
+    if (!sameUrl) {
+      this.currentVoiceUrl = url;
+      this.voiceAudio.src = url;
+    }
+
+    const seekAndPlay = () => {
+      if (token !== this.voiceToken) return;
+      try {
+        this.voiceAudio.currentTime = startSec;
+      } catch {
+        // not seekable yet; plays from 0
+      }
+      playHere();
     };
 
     if (this.voiceAudio.readyState >= 1) {
@@ -379,12 +472,29 @@ export class AudioMixer {
       !this.voiceAudio.paused &&
       this.voiceAudio.currentTime > this.currentEndSec
     ) {
-      this.voiceAudio.pause();
+      // past the split by the time it takes to get here (0.1–0.5 s on a slowed phone): the next part goes on from here;
+      // the line's part has played, so it's finished if the segment timer hadn't said so yet
+      this.holdVoice();
+      this.fireVoiceEnded();
     }
+  }
+
+  /**
+   * Pause the voice where it is, to go on from there with the next playVoice of the same recording: auto mode reading on
+   * into the next part of a recording while that line's stage is still loading (a slow network), which would otherwise
+   * run on into the line and be brought back to its start (#193).
+   */
+  public holdVoice() {
+    if (this.voiceAudio.paused || this.voiceAudio.ended) return;
+    this.voiceToken++;
+    this.clearSegmentMonitor();
+    this.voiceAudio.pause();
+    this.voiceHeld = true;
   }
 
   public replayVoice() {
     if (!this.currentVoiceUrl) return;
+    this.voiceHeld = false; // from the line's start, not where a hold left it
     this.playVoice(this.currentVoiceUrl, {
       startSec: this.currentStartSec,
       endSec: this.currentEndSec,
@@ -394,6 +504,7 @@ export class AudioMixer {
 
   public stopVoice() {
     this.voiceToken++;
+    this.voiceHeld = false;
     this.clearSegmentMonitor();
     this.onVoiceEnded = null;
     this.voiceAudio.pause();
@@ -411,6 +522,7 @@ export class AudioMixer {
    */
   public playScriptVoice(id: string, url: string, scriptVol = 1.0, fadeSec = 0) {
     let lineEnded: (() => void) | null = null;
+    this.voiceHeld = false;
     if (!this.voiceAudio.paused) {
       lineEnded = this.onVoiceEnded;
       this.onVoiceEnded = null;
@@ -463,24 +575,132 @@ export class AudioMixer {
     }, SEGMENT_TICK_MS);
   }
 
+  /** Lip-sync reads decoded envelopes: the analyser hasn't heard a voice yet, and decoding works here. */
+  private get needsVoiceEnvelopes(): boolean {
+    return !this.mediaSourceHeard && this.voiceDecodeFailures < VOICE_DECODE_GIVE_UP && this.ctx !== null;
+  }
+
+  /** decodes voices at ENVELOPE_RATE (an OfflineAudioContext never rendered); undefined before the first, null once
+   * it couldn't be made or failed a decode the AudioContext managed (then the AudioContext decodes them) */
+  private envelopeCtx: OfflineAudioContext | null | undefined;
+
+  /** A voice decoded for its envelope: at ENVELOPE_RATE, or at the AudioContext's rate where that doesn't work. */
+  private decodeForEnvelope(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+    if (this.envelopeCtx === undefined) {
+      const Offline = offlineAudioContextCtor();
+      try {
+        this.envelopeCtx = Offline ? new Offline(1, 1, ENVELOPE_RATE) : null;
+      } catch {
+        this.envelopeCtx = null;
+      }
+    }
+    const offline = this.envelopeCtx;
+    if (!offline) return ctx.decodeAudioData(data);
+    const copy = data.slice(0); // decodeAudioData takes the buffer
+    return offline.decodeAudioData(data).catch((e: unknown) =>
+      ctx.decodeAudioData(copy).then((buf) => {
+        console.warn("[AudioMixer] voices decode at the AudioContext's rate from now on (8 kHz failed)", e);
+        this.envelopeCtx = null;
+        return buf;
+      })
+    );
+  }
+
+  /** A voice clip's loudness envelope, fetched and decoded once (see VOICE_ENVELOPE_CACHE). */
+  private voiceEnvelopeOf(ctx: AudioContext, url: string): Promise<VoiceEnvelope | null> {
+    let env = this.voiceEnvelopes.get(url);
+    if (env) {
+      this.voiceEnvelopes.delete(url); // re-insert as most recently used
+    } else {
+      // force-cache: the copy the preloader or an earlier play downloaded
+      const p: Promise<VoiceEnvelope | null> = fetch(url, { cache: "force-cache" })
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.arrayBuffer();
+        })
+        .then((data) =>
+          this.decodeForEnvelope(ctx, data).then(
+            (buf) => {
+              this.voiceDecodeFailures = 0;
+              return buf;
+            },
+            (e: unknown) => {
+              this.voiceDecodeFailures++;
+              throw e;
+            }
+          )
+        )
+        .then((buf) => (this.mediaSourceHeard ? null : voiceEnvelope(buf)))
+        .catch((e: unknown) => {
+          console.warn(`[AudioMixer] voice decode for lip-sync failed: ${url}`, e);
+          if (this.voiceEnvelopes.get(url) === p) this.voiceEnvelopes.delete(url);
+          return null;
+        });
+      env = p;
+    }
+    this.voiceEnvelopes.set(url, env);
+    for (const key of this.voiceEnvelopes.keys()) {
+      if (this.voiceEnvelopes.size <= VOICE_ENVELOPE_CACHE) break;
+      if (key !== this.currentVoiceUrl && key !== url) this.voiceEnvelopes.delete(key);
+    }
+    return env;
+  }
+
+  /** The voice about to play: its envelope for getLipSync, where lip-sync reads one. */
+  private loadVoiceEnvelope(url: string) {
+    const ctx = this.ctx;
+    if (!ctx || !this.needsVoiceEnvelopes) return;
+    if (this.voiceEnvelopeReady?.url === url && this.voiceEnvelopeReady.env) return;
+    this.voiceEnvelopeReady = null;
+    void this.voiceEnvelopeOf(ctx, url).then((env) => {
+      if (this.currentVoiceUrl === url) this.voiceEnvelopeReady = { url, env };
+    });
+  }
+
+  /**
+   * The preloader's lookahead for a voice: its envelope, where lip-sync reads one, so it's ready when the line starts
+   * (the download warms the HTTP cache for the element too); null where it isn't needed.
+   */
+  public prefetchVoice(url: string): Promise<void> | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.needsVoiceEnvelopes) return null;
+    return this.voiceEnvelopeOf(ctx, url).then(() => {});
+  }
+
   /** Loudness + vowel estimate of the voice for 3D lip-sync (call once per frame). */
   public getLipSync(): LipSyncFrame {
     if (!this.isVoicePlaying()) return { level: 0, vowel: this.vowel };
     const analyser = this.analyser;
     const timeData = this.timeData;
     const freqData = this.freqData;
-    if (!analyser || !timeData || !freqData || !this.ctx || this.ctx.state !== "running") {
-      // No analysis available: a gentle procedural flap rather than a frozen mouth
+    // No analysis available: a gentle procedural flap rather than a frozen mouth
+    const flap = (): LipSyncFrame => {
       const t = performance.now() / 1000;
       return { level: 0.25 + 0.25 * Math.abs(Math.sin(t * 9.5) * Math.sin(t * 3.7)), vowel: "A" };
-    }
+    };
+    if (!analyser || !timeData || !freqData || !this.ctx || this.ctx.state !== "running") return flap();
 
     analyser.getFloatTimeDomainData(timeData);
     let sum = 0;
     for (let i = 0; i < timeData.length; i++) sum += timeData[i] * timeData[i];
     const rms = Math.sqrt(sum / timeData.length);
-    const db = 20 * Math.log10(rms + 1e-8);
-    const level = clamp01((db + 48) / 30); // ~-48 dBFS closed .. ~-18 dBFS fully open
+    if (rms > MEDIA_SOURCE_HEARD_RMS && !this.mediaSourceHeard) {
+      this.mediaSourceHeard = true;
+      this.voiceEnvelopes.clear();
+      this.voiceEnvelopeReady = null;
+    }
+    if (!this.mediaSourceHeard) {
+      // the analyser hears nothing (WebKit and WebM): the decoded clip's loudness at the element's time
+      const ready = this.voiceEnvelopeReady;
+      if (ready?.url === this.currentVoiceUrl && ready.env) {
+        const { rms: env, stepsPerSec } = ready.env;
+        const k = Math.round(this.voiceAudio.currentTime * stepsPerSec);
+        return { level: levelOfRms(env[Math.min(env.length - 1, k)] ?? 0), vowel: this.vowel };
+      }
+      if (ready?.url === this.currentVoiceUrl || !this.needsVoiceEnvelopes) return flap(); // failed, or can't decode
+      return { level: 0, vowel: this.vowel }; // still decoding
+    }
+    const level = levelOfRms(rms);
 
     if (level > 0.08) {
       analyser.getByteFrequencyData(freqData);
@@ -572,6 +792,7 @@ export class AudioMixer {
 
   private detachBgm() {
     this.bgmToken++;
+    this.bgmError = null;
     this.bgmLoop?.destroy();
     this.bgmLoop = null;
     this.bgmAudio.pause();
@@ -593,6 +814,8 @@ export class AudioMixer {
         .then((data) => ctx.decodeAudioData(data))
         .catch((e) => {
           console.warn(`[AudioMixer] BGM decode failed, falling back to <audio loop>: ${url}`, e);
+          // (the track playing: a lookahead's failure shows when its line comes)
+          if (url === this.currentBgmUrl) this.bgmError = `${(e as Error)?.name ?? ""} ${(e as Error)?.message ?? e} (context ${ctx.state})`;
           this.bgmBuffers.delete(url);
           return null;
         });
@@ -609,10 +832,18 @@ export class AudioMixer {
    * AudioContext (no Web Audio) only the HTTP cache is warmed. */
   public prefetchBgm(url: string): Promise<void> {
     if (this.ctx) return this.decodeBgm(this.ctx, url).then(() => {});
-    return fetch(url, { cache: "force-cache" })
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then(() => {})
-      .catch(() => {});
+    // once per track (each line's stage gate asks for its BGM)
+    let p = this.bgmFetches.get(url);
+    if (!p) {
+      p = fetch(url, { cache: "force-cache" })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then(() => {})
+        .catch(() => {
+          this.bgmFetches.delete(url);
+        });
+      this.bgmFetches.set(url, p);
+    }
+    return p;
   }
 
   /** Decode the current track and start its loop (on a suspended context it starts sounding when
@@ -631,6 +862,7 @@ export class AudioMixer {
         this.useBgmFallback();
         return;
       }
+      this.bgmError = null;
       this.bgmLoop = new BgmLoop(ctx, ctx.destination, buf, this.bgmLoopPoints);
       this.applyVolumes();
       if (!this.bgmUserPaused && !this.hiddenPausedState) this.bgmLoop.play();
@@ -658,9 +890,24 @@ export class AudioMixer {
 
   public isBgmPlaying(): boolean {
     if (!this.currentBgmUrl) return false;
-    if (this.bgmLoop) return !this.bgmLoop.paused;
+    // a loop on a context that isn't running is silent: shown paused, so the play button starts it (a tap on "pause"
+    // would pause it for good, #211)
+    if (this.bgmLoop) return !this.bgmLoop.paused && this.ctx?.state === "running";
     if (this.bgmFallback) return !this.bgmAudio.paused;
     return !this.bgmUserPaused && !this.hiddenPausedState; // pending: what will happen on decode
+  }
+
+  private bgmError: string | null = null;
+
+  /** For the diagnostics panel: the AudioContext's state and what the BGM is doing. */
+  public audioState(): { context: string; bgm: string } {
+    const bgm = !this.currentBgmUrl ? "none"
+      : this.bgmUserPaused ? "paused by the reader"
+      : this.hiddenPausedState ? "paused (tab hidden)"
+      : this.bgmLoop ? (this.bgmLoop.paused ? "paused" : "playing")
+      : this.bgmFallback ? (this.bgmAudio.paused ? "paused (<audio>)" : "playing (<audio>)")
+      : "decoding";
+    return { context: this.ctx?.state ?? "none", bgm: this.bgmError ? `${bgm}; last decode failed: ${this.bgmError}` : bgm };
   }
 
   public toggleBgmPlayPause(): boolean {
@@ -701,11 +948,10 @@ export class AudioMixer {
 
   public pauseForHiddenTab() {
     const voiceWasPlaying = this.isVoicePlaying();
-    const bgmWasPlaying = this.isBgmPlaying();
     const activeSeIds: string[] = [];
     const oneShotTracks: SeTrack[] = [];
     if (voiceWasPlaying) this.voiceAudio.pause();
-    if (bgmWasPlaying) this.pauseBgm();
+    this.pauseBgm(); // (a loop on a suspended context too: resumeFromHiddenTab starts it again)
     for (const [id, t] of this.ambience.entries()) {
       if (!t.el.paused) {
         t.el.pause();
@@ -995,6 +1241,7 @@ export class AudioMixer {
     this.fadeTimer = null;
     window.removeEventListener("pointerdown", this.unlock, { capture: true });
     window.removeEventListener("keydown", this.unlock, { capture: true });
+    window.removeEventListener("pointerup", this.unlock, { capture: true });
     this.voiceAudio.removeAttribute("src");
     this.voiceAudio.load();
     this.bgmAudio.removeAttribute("src");
