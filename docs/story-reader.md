@@ -1172,7 +1172,14 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   0.4 into a quarter-size target cleared to 1, with its own depth (props in front don't hide them). The bearer
   (`ScCharacterBearer.Start`, 0x7D73D48) filters renderers by `CharacterMaskTargetShaderNames`, but that list is empty,
   it passes null, and `ScMaterialProxy.Factory` (0x7D699E0) then takes every renderer. The reader gives the cast's
-  meshes (not its outline or depth twins) a layer and draws them with one material.
+  meshes (not its outline or depth twins) a layer and draws them with one material. Its programs compile in the line's
+  gate with the member's own (`prepareMask`, from `prepareGpu`); a mesh new since (a hand prop) compiles when a frame
+  first needs it, asynchronously (it joins the mask once ready; the rest of the cast is drawn meanwhile), or at once on
+  a frame that stays on screen (`still`: a frozen novel picture). Project SEKAI stand-ins warm theirs the same way. Until 2026-12-18 they all compiled the first time a
+  paraffin preset met them, and the frozen picture could be that one frame: 105 Episode 5 Part 7's school gate (lines 134–146, the part's first 屋外夕方) kept Ceras under the background's filter, a greyish pink
+  where the recording's paraffin makes her golden (#131); her forehead in the recording, halved by the novel view's
+  overlay, (115, 102, 91), the reader's (112, 106, 100), now (116, 105, 94). The game's hair stays a shade more golden
+  ((92, 82, 78) against (95, 86, 83)); the background matched already (the wall's top (52, 38, 32) against (54, 38, 31)).
 - Order: scene, mask, soft focus and bloom composite, URP's depth of field, URP's grading, the Sc uber pass (colour filter
   and paraffin; their 1/8-size gradation targets are evaluated per pixel here). Without half-float targets nothing runs.
   The game draws the mask first; the reader draws it right after the scene with `renderer.info.render.frame` stepped back
