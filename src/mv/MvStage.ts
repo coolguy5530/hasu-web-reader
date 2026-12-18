@@ -1,0 +1,283 @@
+/**
+ * The Project Sekai MV player's scene (docs/pjsk-mv.md, phase 3): Hasu members dancing an MV's positions on a plain
+ * floor, under the MV camera or a free one, clocked by the page's audio element (update(t) each frame).
+ *
+ * Each position plays its Character<n> track's dance, baked by Unity into humanoid muscles (MvBake.cs), through the
+ * member's own Avatar (HumanoidSolver, as the live viewer poses the stream), so nothing here retargets by hand. Her
+ * place on stage follows the game: the model is one unit tall scaled by the dancer's height, so the formation
+ * (`Position`, inside the model) and her body scale together. A Hasu member's equivalent height is her hip height
+ * against the PJSK body's (humanScale / 0.574), which keeps her hips over the spot the formation puts them on.
+ *
+ * After pjsk-hasu's MvStage.ts, without the MV's stage, effects, post effects and props (phase 4).
+ */
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { useLiveLighting } from "../live/memberToon";
+import { HumanoidSolver, qmul, qrot, type Quat, type Vec3 } from "../live/humanoid";
+import { applyHumanoidPose, type PosedRig } from "../live/humanoidPose";
+import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
+import type { PreviewModel } from "../live/LiveStage";
+import { outfitOf } from "../live/wardrobe";
+import { clonePerformer, loadHasuPerformer, type HasuPerformer } from "./hasuPerformer";
+import { FaceDriver } from "./faceTransfer";
+import { applyMvCamera } from "./mvCamera";
+import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
+import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
+import type { MvSource } from "./source";
+
+/** The PJSK body's humanScale (MvBake on 01/0001/ladies_m; every figure's is the same) */
+const PJSK_HUMAN_SCALE = 0.574181;
+/** the game's main camera near and far (pjsk-hasu: camera-render.json's `main` rig) */
+const MV_NEAR = 0.1, MV_FAR = 500;
+
+export type CameraMode = "mv" | "free";
+
+interface Slot {
+  position: number;
+  costume: string | null;
+  /** bumped by every dress(): a load that finishes after a newer one started is dropped */
+  token: number;
+  performer: HasuPerformer | null;
+  rig: PosedRig | null;
+  face: FaceDriver | null;
+  motionTrack: MvTrack | null;
+  faceTrack: MvTrack | null;
+}
+
+const _m = new Float32Array(95);
+
+export class MvStage implements PreviewSource {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(30, 1, MV_NEAR, MV_FAR);
+  private controls: OrbitControls;
+  private resizeObserver: ResizeObserver;
+  private meta: MvJson | null = null;
+  private slots: Slot[] = [];
+  private motions = new Map<string, MotionClip>();
+  private faces = new Map<string, FaceClip>();
+  private cameras = new Map<string, CameraClip>();
+  private time = 0;
+  private disposed = false;
+  /** The costume picker's preview has the renderer (lendRenderer): the stage doesn't draw. */
+  private lent = false;
+  readonly lowMemory = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  cameraMode: CameraMode = "mv";
+  /** secondary hair, ribbon and skirt physics (engine/cloth.ts) */
+  cloth = true;
+  onSlotChange: (position: number, state: "loading" | "ready" | "error", message?: string) => void = () => {};
+
+  constructor(private container: HTMLElement, private source: MvSource) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    useLiveLighting();
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.display = "block";
+    this.scene.background = new THREE.Color("#0d0f17");
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#2a2f3d", 1.4));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshBasicMaterial({ color: "#1b2030" }));
+    floor.rotation.x = -Math.PI / 2;
+    this.scene.add(floor);
+    const grid = new THREE.GridHelper(24, 24, "#3a4258", "#262c3c");
+    (grid.material as THREE.Material).transparent = true;
+    (grid.material as THREE.Material).opacity = 0.5;
+    this.scene.add(grid);
+    this.camera.position.set(0, 1.4, 7);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.target.set(0, 1.0, 0);
+    this.controls.enableDamping = true;
+    this.controls.enabled = false;
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    if (import.meta.env.DEV) (window as unknown as { __mvStage?: MvStage }).__mvStage = this;
+  }
+
+  private resize() {
+    if (this.lent) return;
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setCameraMode(mode: CameraMode) {
+    this.cameraMode = mode;
+    this.controls.enabled = mode === "free";
+  }
+
+  /** Load the MV's data and dress its positions: cast[n] is position n's costume id, or null for nobody. */
+  async load(cast: (string | null)[]): Promise<MvJson> {
+    const meta = await this.source.meta();
+    this.meta = meta;
+    const usable = meta.tracks.filter((t) => t.clips.every((c) => !meta.motions[c.clip]?.still));
+    this.slots = meta.positions.map((_, position) => ({
+      position, costume: null, token: 0, performer: null, rig: null, face: null,
+      motionTrack: trackFor(usable, position, "motion", "female"),
+      faceTrack: trackFor(usable, position, "face", "female"),
+    }));
+    // everything at once: the costumes (the biggest part) don't wait for the clips
+    const clips: Promise<unknown>[] = Object.entries(meta.camera.clips).map(async ([name, c]) =>
+      this.cameras.set(name, await this.source.camera(name, c.frames, c.fps)));
+    for (const s of this.slots) {
+      for (const c of s.motionTrack?.clips ?? []) {
+        const m = meta.motions[c.clip];
+        if (m) clips.push(this.source.motion(c.clip, m.frames, m.fps).then((x) => this.motions.set(c.clip, x)));
+      }
+      for (const c of s.faceTrack?.clips ?? []) {
+        const f = meta.faces[c.clip];
+        if (f) clips.push(this.source.face(c.clip, f.frames, f.fps, f.shapes).then((x) => this.faces.set(c.clip, x)));
+      }
+    }
+    await Promise.all([...clips, ...this.slots.map((s) => this.dress(s, cast[s.position] ?? null))]);
+    return meta;
+  }
+
+  /** Put costume `costume` (or nobody) on position n. */
+  async setCostume(position: number, costume: string | null) {
+    const s = this.slots[position];
+    if (s) await this.dress(s, costume);
+  }
+
+  private async dress(s: Slot, costume: string | null) {
+    if (s.costume === costume && (s.performer || !costume)) return;
+    const token = ++s.token;
+    s.costume = costume;
+    s.performer?.dispose();
+    s.performer = null;
+    s.rig = null;
+    s.face = null;
+    if (!costume) return;
+    this.onSlotChange(s.position, "loading");
+    try {
+      const p = await loadHasuPerformer(costume);
+      if (this.disposed || s.token !== token) return p.dispose();
+      const av = p.avatar;
+      const byName = (n: string) => p.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
+      s.performer = p;
+      s.rig = { solver: new HumanoidSolver(av, true), nodes: av.nodes.map((n) => byName(n.name)), model: p.model };
+      s.face = new FaceDriver(p);
+      p.setLight(null);
+      this.scene.add(p.model);
+      this.onSlotChange(s.position, "ready");
+    } catch (e) {
+      if (s.token !== token) return;
+      console.warn(`[mv] position ${s.position} (${costume}):`, e);
+      this.onSlotChange(s.position, "error", String(e));
+    }
+  }
+
+  /** Song time t, in seconds of the audio file (the MV timeline's 0 s is the audio's 0 s; docs/pjsk-mv.md, "Audio"). */
+  update(t: number) {
+    this.time = t;
+  }
+
+  /** Draw one frame at the time last set by update(). */
+  render() {
+    if (this.disposed || this.lent) return;
+    const t = this.time;
+    for (const s of this.slots) this.pose(s, t);
+    if (this.cameraMode === "mv" && this.meta) applyMvCamera(this.camera, this.meta.camera.track, this.cameras, t);
+    else this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private pose(s: Slot, t: number) {
+    const p = s.performer, rig = s.rig;
+    if (!p || !rig || !s.motionTrack) return;
+    const entry = activeClip(s.motionTrack.clips, t);
+    const clip = entry ? this.motions.get(entry.clip) : undefined;
+    if (!entry || !clip) return;
+    const ct = clipTimeOf(entry, (clip.frames - 1) / clip.fps, t);
+    const { i, j, w } = sampleSpan(clip.frames, ct, clip.fps);
+    for (let k = 0; k < 95; k++) {
+      const a = clip.muscles[i * 95 + k];
+      _m[k] = a + (clip.muscles[j * 95 + k] - a) * w;
+    }
+    const b = clip.body;
+    const lerp3 = (o: number): Vec3 => [0, 1, 2].map((k) => b[i * 21 + o + k] + (b[j * 21 + o + k] - b[i * 21 + o + k]) * w) as Vec3;
+    const nlerp4 = (o: number): Quat => {
+      const qa = [0, 1, 2, 3].map((k) => b[i * 21 + o + k]);
+      const qb = [0, 1, 2, 3].map((k) => b[j * 21 + o + k]);
+      const sgn = qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3] < 0 ? -1 : 1;
+      const q = qa.map((v, k) => v + (qb[k] * sgn - v) * w);
+      const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+      return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
+    };
+    const bodyPos = lerp3(0), bodyRot = nlerp4(3);
+    const formP = lerp3(7), formR = nlerp4(10), offP = lerp3(14), offR = nlerp4(17);
+    const s_h = rig.solver.av.scale;
+    const height = s_h / PJSK_HUMAN_SCALE;
+    // hips = H·P + R_P·(H·O + R_O·(bodyPosition · s)), rotation R_P·R_O·bodyRotation (Unity space)
+    const inner = qrot(offR, [bodyPos[0] * s_h, bodyPos[1] * s_h, bodyPos[2] * s_h]);
+    const mid = qrot(formR, [offP[0] * height + inner[0], offP[1] * height + inner[1], offP[2] * height + inner[2]]);
+    const rootT: Vec3 = [formP[0] * height + mid[0], formP[1] * height + mid[1], formP[2] * height + mid[2]];
+    const rootQ = qmul(qmul(formR, offR), bodyRot);
+    const pose = rig.solver.solve(_m, rootT, rootQ);
+    applyHumanoidPose(rig, pose);
+    const fe = s.faceTrack ? activeClip(s.faceTrack.clips, t) : null;
+    const fc = fe ? this.faces.get(fe.clip) ?? null : null;
+    s.face?.update(fc, fe && fc ? clipTimeOf(fe, (fc.frames - 1) / fc.fps, t) : 0, t);
+    p.afterPose(t, this.cloth);
+  }
+
+  /** PreviewSource: the renderer for the costume picker's preview, drawing into `container` until release(). */
+  lendRenderer(container: HTMLElement): { renderer: THREE.WebGLRenderer; release: () => void } {
+    this.lent = true;
+    const controls = this.controls.enabled;
+    this.controls.enabled = false;
+    const putBack = borrowCanvas(this.renderer.domElement, container, this.container);
+    return {
+      renderer: this.renderer,
+      release: () => {
+        if (!this.lent) return;
+        this.lent = false;
+        if (this.disposed) return;
+        this.controls.enabled = controls;
+        putBack();
+        this.renderer.setScissorTest(false);
+        this.renderer.autoClear = true;
+        this.resize();
+      },
+    };
+  }
+
+  /**
+   * PreviewSource: a costume for the picker's preview, outside the scene. One a position already wears is cloned (its
+   * geometry and textures shared, nothing downloaded again); any other is loaded. No head grafting here: the key is the
+   * outfit.
+   */
+  async previewModel(key: string): Promise<PreviewModel | null> {
+    const costume = outfitOf(key);
+    const worn = this.slots.find((s) => s.costume === costume && s.performer)?.performer;
+    let p: HasuPerformer;
+    try {
+      p = worn ? clonePerformer(worn) : await loadHasuPerformer(costume);
+    } catch (e) {
+      console.warn(`[mv] preview ${costume}:`, e);
+      return null;
+    }
+    return {
+      model: p.model, face: p.faceJson, copyFaceBones: p.copyFaceBones, faceCostume: costume,
+      subBones: p.subBones, cutouts: p.cutouts, free: () => p.dispose(),
+    };
+  }
+
+  /** The costume each position wears now. */
+  costumes(): (string | null)[] {
+    return this.slots.map((s) => s.costume);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.resizeObserver.disconnect();
+    this.controls.dispose();
+    for (const s of this.slots) s.performer?.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}

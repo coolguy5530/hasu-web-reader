@@ -103,7 +103,9 @@ choreo viewer, `live.html`), the way the game showed them.
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
 - **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode
   live player, Project Sekai videos. (The Project Sekai cast swap was merged into the reader on
-  2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.)
+  2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`. The Project Sekai 3D MV section, pjsk-hasu merged
+  in, is planned for `main` (user, 2026-12-16), on MV data we export from the game's bundles, never Cleista's
+  exports: `docs/pjsk-mv.md`.)
 - **After writing to the bucket**, regenerate and commit `src/assetVersions.ts`
   (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
   run `uv run scripts/update_asset_versions.py`) and deploy, or the CDN and browsers keep the old files for
@@ -131,6 +133,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting
   and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
   helper bones and constraints, the PJSK shaders, spring bones.
+- `docs/pjsk-mv.md`: the planned Project Sekai 3D MV section (pjsk-hasu merged in): the game's MV bundles,
+  what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
