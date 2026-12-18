@@ -265,11 +265,6 @@ Other sessions have these. Check before starting something that overlaps.
   motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
   play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
   motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
-- **Subtitles when the voice ends (ask)** (#124) (2026-12-17): the game's fades draw under the message (`Transition` canvas
-  sorting order 0, `UI` 1); its text goes when the line's voice ends (`DoHideMessage` as PlayVoice's `onFinish`), on
-  90% of voiced lines a median 0.93 s before the next one (`docs/story-reader.md`, "Message text"). The reader hides the
-  subtitles then in auto mode only; whether it should outside auto mode too (the game does, but the subtitles carry the
-  translation) is the user's call.
 - **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
   isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
   hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in

@@ -868,7 +868,8 @@ From the 5.1.0 code and the APK's `resources.assets` (2026-12-17):
 - **In the reader** (`App.tsx`, `voiceEnded`): in auto mode the subtitles hide when the line's voice plays to the end
   of its recording (`AudioMixer`'s `onEnded` with `voiceEndSec` null), until the next line, Voice (replay; the text
   then stays), Next or a tap on the part's last line (where auto mode turns itself off), or the Auto button. Outside auto
-  mode they stay up while the reader waits for Next. Novel lines keep their translation (`AddNovelTextCommand` isn't a
+  mode they stay up while the reader waits for Next (the user's call, 2026-12-18: the game clears the text there
+  too, but the subtitles carry the translation someone may still be reading). Novel lines keep their translation (`AddNovelTextCommand` isn't a
   message; the game's page keeps the text). The fade layer stays under the
   subtitles, as the game's `Transition` canvas is under `UI`. Not ported: a `[ボイス再生]` that cuts a line's voice
   ends the line when it ends (the reader's `playScriptVoice` hands the line's `onEnded` over), where the game's
