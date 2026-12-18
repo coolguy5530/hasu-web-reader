@@ -421,10 +421,11 @@ HALL = "3d_stage_37"
 # cyan, not the dump's blue (hall list (0, 0.38, 2.0), BGP's (0.23, 0.53, 2.0), her penlight stamp (0.19, 0.49, 0.85)):
 # DOLLCHESTRA's songs, Sayaka and Tsuzuri, light the crowd cyan and red half and half (KNOT, 2023-11-29 1040 s: 15
 # cyan sticks, median RGB (0.17, 0.89, 0.92), 27 red, 2 blue; 青とシャボン, 2024-01-31 780 s: 37 cyan (0.21, 0.92,
-# 0.95), 36 red, 9 blue or violet). 103期3月度's crowd holds the same cyan ((0.14, 1.0, 0.95), about 16% of the sticks: one
-# entry in six) and almost no blue (about 2%). Izumi's (0.15, 1.50, 1.23) is the dump colour that reproduces it
-# (mid-stick (0.12, 1.0, 0.98)). Until #145 the cyan was read as a seventh entry for Sachi (#70), which left Sayaka's
-# blue at one entry in seven.
+# 0.95), 36 red, 9 blue or violet). 103期3月度's crowd holds the same cyan ((0.13, 1.0, 0.96), about 16% of the sticks
+# counted) and almost no blue (about 2%). Izumi's (0.15, 1.50, 1.23) is the dump colour that reproduces it (mid-stick
+# (0.12, 1.0, 0.98)). With the six, the game's seat hash gives Sayaka's entry 20.3% of stage 26's sticks (the order is
+# BGP's, not tuned to the count). Until #145 the cyan was read as a seventh entry for Sachi (#70), which left Sayaka's
+# blue at 18.6%. Awaiting the user's approval (#145).
 LIVE_MEMBER_COLOURS = {"fes-20240328": {1032: 1051}}
 # One-colour clips a live's broadcast shows inside a segment whose timeline the dump lacks, by the live's folder:
 # (timeline, video seconds the change starts, member whose colour the whole crowd takes, transitionFrameNoiseScale).
@@ -522,17 +523,13 @@ def member_colours_map(index: UA.BundleIndex) -> dict[int, list]:
             **dict(paired(DEFAULT_LIST_MEMBERS[HALL], hall, HALL))}
 
 
-def composed_list(index: UA.BundleIndex, own: list, stage: str, order, swaps=None) -> tuple[list, list] | None:
-    """-> (black entry + the members' colours in `order`, each at the colour of swaps.get(member, member),
-    [(member, colour)]), None if a member has no colour or the venue's list doesn't start with its black entry."""
+def composed_list(index: UA.BundleIndex, own: list, stage: str, order) -> tuple[list, list] | None:
+    """-> (black entry + the members' colours in `order`, [(member, colour)]), None if a member has no colour or the
+    venue's list doesn't start with its black entry."""
     colours = member_colours_map(index)
-    swaps = swaps or {}
     if own[0][:3] != [0.0, 0.0, 0.0] or any(m not in colours for m in order):
         return None
-    for who, like in swaps.items():
-        if like not in colours:
-            raise SystemExit(f"LIVE_MEMBER_COLOURS: no colour for {like}, whose colour {who} takes")
-    palette = [(m, colours[swaps.get(m, m)]) for m in order]
+    palette = [(m, colours[m]) for m in order]
     return [own[0], *(c for _m, c in palette)], palette
 
 
@@ -557,22 +554,23 @@ def paired(members: tuple[int, ...], venue: list, stage: str) -> list:
 
 def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path, live_id: str = ""
                    ) -> tuple[list | None, bool, frozenset[int], list | None, str]:
-    """base_penlights, with the live's LIVE_MEMBER_COLOURS swaps (whichever list it gets)."""
+    """base_penlights, with the live's LIVE_MEMBER_COLOURS swapped in (whichever list it gets; the other entries
+    unchanged)."""
     penlights, other, members, palette, why = base_penlights(index, live, masterdata)
     swaps = LIVE_MEMBER_COLOURS.get(live_id, {})
-    if not swaps or palette is None:
-        if swaps:
-            print(f"  note: {live_id}'s LIVE_MEMBER_COLOURS not applied: no list for its members")
+    if not swaps:
         return penlights, other, members, palette, why
-    if any(m not in members for m in swaps):
-        raise SystemExit(f"LIVE_MEMBER_COLOURS: {live_id} swaps a colour for someone outside its roster")
-    own = venue_list(index, live.get("stage"))
-    built = composed_list(index, own, live.get("stage"), [m for m, _c in palette], swaps)
-    if built is None:
-        raise SystemExit(f"{live_id}: can't apply LIVE_MEMBER_COLOURS to its list")
+    if palette is None or any(m not in members for m in swaps):
+        raise SystemExit(f"LIVE_MEMBER_COLOURS: {live_id} has no list for its members, or swaps someone outside them")
+    colours = member_colours_map(index)
+    if any(like not in colours for like in swaps.values()):
+        raise SystemExit(f"LIVE_MEMBER_COLOURS: {live_id} takes the colour of a member with none")
+    palette = [(m, colours[swaps[m]] if m in swaps else c) for m, c in palette]
+    # the venue's own list when base_penlights kept it: its black entry, then the swapped palette
+    black = (penlights or venue_list(index, live.get("stage")))[0]
     names = character_names(masterdata)
     why += "; " + ", ".join(f"{names.get(who, who)} at {names.get(like, like)}'s colour" for who, like in swaps.items())
-    return built[0], other, members, built[1], why
+    return [black, *(c for _m, c in palette)], other, members, palette, why
 
 
 def character_names(masterdata: Path) -> dict[int, str]:

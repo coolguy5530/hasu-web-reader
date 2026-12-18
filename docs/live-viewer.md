@@ -1400,8 +1400,8 @@ rest of the quality). RVAs are 5.1.0.
   `SetNextPenlightColorIfNeeded` (0x501F6BC) resizes a `NativeList<Color>` to the list's length, copies each
   `ColorWithWeight`'s colour (offset 0x10; the weight at 0x20 is never read) and hands `ToArray()` to
   `PenlightColorsBufferData.SetValue` (re-checked 2026-12-18, #145). The weights only feed
-  `AudiencePenlightClip.GetColor` (its `LotteryWithWeight`), which `AudiencePenlightMixerBehaviour.ProcessFrame`
-  (0x4FE54C4) uses to pick a shared material for each `MeshRenderer` penlight it registered (`RegisterAudience`), not
+  `AudiencePenlightClip.GetColor` (0x4FE4DFC, its `LotteryWithWeight`), which `AudiencePenlightMixerBehaviour.ProcessFrame`
+  (0x4FE5348; the call at 0x4FE54C4) uses to pick a shared material for each `MeshRenderer` penlight it registered (`RegisterAudience`), not
   for the indirect crowd. So a live's mix is its list: a member listed once has one entry's share. The salt is the only difference between the two
   programs: `AudiencePenlightLeft` 0xc8a (3210), `AudiencePenlightRight` 0x4d2 (1234), and
   `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
@@ -1443,7 +1443,7 @@ rest of the quality). RVAs are 5.1.0.
   segments played their own clips, so the default wasn't what showed. With the colour data certain (BGP, its own clips), the viewer's sticks match the broadcast
   within a few hundredths (2300 s: blue (0.22, 0.40, 1.0) against (0.24, 0.42, 0.95), magenta (1.0, 0.20, 0.96) against
   (0.91, 0.22, 0.80); the broadcast's floors sit higher from video compression and bloom).
-- **Sayaka's colour in 103期3月度** (#145, 2026-12-18; replaces #70's Sachi entry): the live's broadcast crowd holds a
+- **Sayaka's colour in 103期3月度** (#145, 2026-12-18, awaiting the user's approval; replaces #70's Sachi entry): the live's broadcast crowd holds a
   cyan (median RGB 0.13, 1.0, 0.96) in every section where the crowd is lit (before the show 60 s, the Overture 70 s,
   ツバサ・ラ・リベルテ 1015 s, 抱きしめる花びら 1620 s, Legato 2235 s), about 16% of the sticks counted, and almost no
   blue (about 2%). #70 read the cyan as a seventh entry for Sachi (it's her graduation show) and kept Sayaka at the
