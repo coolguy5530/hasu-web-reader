@@ -38,14 +38,19 @@ INDEX_CACHE_VERSION = 4
 HIRA_START, HIRA_END = 0x3041, 0x3096
 KATA_START, KATA_END = 0x30A1, 0x30F6
 EMPHATIC = {"っ", "ッ", "ー"}
-SMALL_VOWELS = str.maketrans("ぁぃぅぇぉゎ", "あいうえおわ")
+SMALL_VOWEL_CHARS = "ぁぃぅぇぉゎ"
+SMALL_VOWELS = str.maketrans(SMALL_VOWEL_CHARS, "あいうえおわ")
+TRAILING_EMPHASIS = "っッー〜～ぁぃぅぇぉ"  # stripped at a phrase's end: 違いますっ, 部活かぁ
+ELONGATION_ONLY = re.compile(r"^[ー〜～っッ]+$")
+WORD_BREAKS = set(" 　\t\n\r、。，．,.!！?？「」『』（）()[]［］【】〈〉《》…‥・:：;；\"'“”‘’/／")
+# what follows a name in the story: a standalone term matches before one of these (or after punctuation)
+NAME_SUFFIXES = ("ちゃん", "さん", "くん", "せんぱい", "先輩", "センパイ", "っち", "様", "さま", "たち")
 
 
 def _small_vowel_inside(s: str) -> bool:
-    """A small vowel before the end (しぃな): one that stretches a word, not trailing emphasis (かほぉ)."""
-    return any(c in "ぁぃぅぇぉゎ" for c in s.rstrip("っッー〜～ぁぃぅぇぉゎ"))
-ELONGATION_ONLY = re.compile(r"^[ー〜～っッ]+$")
-WORD_BREAKS = set(" 　\t\n\r、。，．,.!！?？「」『』（）()[]［］【】〈〉《》…‥・:：;；\"'“”‘’/／")
+    """A small vowel before the end (しぃな): one that stretches a word, not trailing emphasis (かほぉ). Only
+    hiragana ones: text_variants makes its big-vowel variant from those alone."""
+    return any(c in SMALL_VOWEL_CHARS for c in s.rstrip(TRAILING_EMPHASIS))
 
 
 def is_kana(ch: str) -> bool:
@@ -146,7 +151,7 @@ def text_variants(s: str, phrase_end: bool = True) -> list[tuple[str, int]]:
     if big != s:
         base_forms.append((big, 1))
     # Trailing emphasis: 違いますっ -> 違います, すごーい〜 -> すごーい
-    stripped = s.rstrip("っッー〜～ぁぃぅぇぉ")  # 部活かぁ -> 部活か, それなのにぃ -> それなのに
+    stripped = s.rstrip(TRAILING_EMPHASIS)  # 部活かぁ -> 部活か, それなのにぃ -> それなのに
     if phrase_end and stripped and stripped != s:
         base_forms.append((stripped, 1))
     expanded: list[tuple[str, int]] = []
@@ -448,6 +453,8 @@ class Entry:
     classes: frozenset = field(default_factory=frozenset)
     common: bool = False
     uk: bool = False
+    # hasu_terms "standalone": only after punctuation or before a name suffix (Lexer._parse_plain)
+    standalone: bool = False
 
     def form_info(self, form: str) -> tuple[bool, bool, bool, bool]:
         """(is_kanji_form, form_common, form_rare, form_search_only)"""
@@ -561,6 +568,7 @@ class Dictionary:
                 }],
                 custom=True,
             ))
+            e.standalone = bool(t.get("standalone"))
             self.entries[eid] = e
             # Names written in kanji are only indexed by their kanji spelling so that ordinary
             # kana words (e.g. めぐみ "blessing") are not mistaken for a character name.
@@ -788,12 +796,7 @@ class Lexer:
         return by_length
 
     def parse(self, text: str) -> list[dict[str, Any]]:
-        tokens = self._parse_plain(text)
-        for o_text, pieces in self.d.overrides:
-            start = text.find(o_text)
-            while start != -1:
-                tokens = self._override(text, tokens, start, start + len(o_text), pieces)
-                start = text.find(o_text, start + len(o_text))
+        tokens = self._override(text, self._parse_plain(text))
         # A name's ちゃん before とか (めぐちゃんとか, 乙宗ちゃんとか): the costs prefer ちゃんと "properly" + か. Only a lone か
         # after it, so ちゃんとかっこいい (properly cool) stays.
         for i in range(len(tokens) - 2, 0, -1):
@@ -802,30 +805,43 @@ class Lexer:
                 tokens[i:i + 2] = self._parse_plain("ちゃん") + self._parse_plain("とか")
         return tokens
 
-    def _override(self, text: str, tokens: list[dict[str, Any]], start: int, end: int,
-                  pieces: list[tuple[str, str | None, str | None, str | None]]) -> list[dict[str, Any]]:
-        """Replace the words over text[start:end] with an override's pieces; the rest of a word it cuts is re-parsed."""
-        bounds, pos = [], 0
-        for tok in tokens:
-            bounds.append((pos, pos + len(tok["t"])))
+    def _override(self, text: str, tokens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Put each override's pieces in where its text is whole words of the parse (ぎんが on its own, not inside
+        ぎんがみ 銀紙; セラ、ス but not セラ、スクール); the first override to claim a span wins."""
+        first_at, last_at, pos = {}, {}, 0  # token index by its start / end offset
+        for i, tok in enumerate(tokens):
+            first_at[pos] = i
             pos += len(tok["t"])
-        first = next(i for i, (a, b) in enumerate(bounds) if b > start)
-        last = next(i for i, (a, b) in enumerate(bounds) if b >= end)
-        new = self._parse_plain(text[bounds[first][0]:start]) if bounds[first][0] < start else []
-        for piece, eid, form, ruby in pieces:
-            if eid is None:
-                new += self._parse_plain(piece)
-            else:
-                new.append({"t": piece, "m": [{"e": eid, "f": form}], **({"rt": ruby} if ruby else {})})
-        if end < bounds[last][1]:
-            new += self._parse_plain(text[end:bounds[last][1]])
+            last_at[pos] = i
+        spans: list[tuple[int, int, list[tuple[str, str | None, str | None, str | None]]]] = []
+        for o_text, pieces in self.d.overrides:
+            at = text.find(o_text)
+            while at != -1:
+                a, b = first_at.get(at), last_at.get(at + len(o_text))
+                if a is not None and b is not None and not any(a <= sb and sa <= b for sa, sb, _ in spans):
+                    spans.append((a, b, pieces))
+                at = text.find(o_text, at + 1)
+        for a, b, pieces in sorted(spans, key=lambda s: s[0], reverse=True):
+            new: list[dict[str, Any]] = []
+            for piece, eid, form, ruby in pieces:
+                if eid is None:
+                    new += self._parse_plain(piece)
+                else:
+                    new.append({"t": piece, "m": [{"e": eid, "f": form}], **({"rt": ruby} if ruby else {})})
+            tokens = tokens[:a] + new + tokens[b + 1:]
         merged: list[dict[str, Any]] = []
-        for tok in tokens[:first] + new + tokens[last + 1:]:
+        for tok in tokens:
             if merged and "m" not in tok and "m" not in merged[-1]:
                 merged[-1] = {"t": merged[-1]["t"] + tok["t"]}  # plain text stays one segment, as _parse_plain leaves it
             else:
                 merged.append(tok)
         return merged
+
+    @staticmethod
+    def _stands_alone(text: str, start: int, end: int) -> bool:
+        """text[start:end] starts a phrase (えな。 at a line's start) or a name suffix follows it (しいなちゃん)."""
+        before = text[start - 1] if start else ""
+        return not before or before in WORD_BREAKS or not is_japanese(before) or text.startswith(NAME_SUFFIXES, end)
 
     def _parse_plain(self, text: str) -> list[dict[str, Any]]:
         n = len(text)
@@ -844,6 +860,11 @@ class Lexer:
             for length, matches in self.find_all(text[i:end], window_ends_phrase).items():
                 if not matches or (length == 1 and not is_japanese(ch)):
                     continue
+                if any(m.entry.standalone for m in matches) and not self._stands_alone(text, i, i + length):
+                    # みてえな is みてえ + な, not えな the name: its kana sit inside everyday words
+                    matches = [m for m in matches if not m.entry.standalone]
+                    if not matches:
+                        continue
                 edges[i].append((i + length, self.token_cost(text[i : i + length], matches, clause_start), matches))
 
         # Cheapest cost to finish the sentence from each position (backward pass).

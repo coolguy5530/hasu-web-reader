@@ -1,5 +1,5 @@
 {
-  "_comment": "Series-specific terms that JMdict does not cover. Ranked ahead of JMdict entries for the same text. Terms with kanji are indexed by their kanji spelling only unless indexKana is true. Add new terms at the end: a term's lexicon id is its position (x0, x1, ...), so inserting one renumbers every later term in every scenario. Readings of names the game gives no kana for are checked against the voice clips (#184).",
+  "_comment": "Series-specific terms that JMdict does not cover. Ranked ahead of JMdict entries for the same text. Terms with kanji are indexed by their kanji spelling only unless indexKana is true. A standalone term only matches after punctuation or before a name suffix (ちゃん, さん, ...): for names whose kana sit inside everyday words (えな in みてえな, しいな in 緊張しいな). Add new terms at the end: a term's lexicon id is its position (x0, x1, ...), so inserting one renumbers every later term in every scenario. Readings of names the game gives no kana for are checked against the voice clips (#184).",
   "tags": {
     "char": "Link! Like! Love Live! character",
     "place": "place name",
@@ -104,8 +104,8 @@
     { "kanji": ["村野つかさ"], "kana": ["むらのつかさ"], "pos": ["char"], "gloss": ["Tsukasa Murano (Sayaka's older sister; figure skater)"] },
     { "kana": ["つかさ"], "pos": ["char"], "gloss": ["Tsukasa (Tsukasa Murano, Sayaka's older sister)"] },
     { "kana": ["れいか"], "pos": ["char"], "gloss": ["Reika (runs the shop where Tsuzuri, and later Hiromi, work)"] },
-    { "kana": ["えな"], "pos": ["char"], "gloss": ["Ena (Choir Club; with Shiina and Biwako)"] },
-    { "kana": ["しいな"], "pos": ["char"], "gloss": ["Shiina (Choir Club; with Ena and Biwako)"] },
+    { "kana": ["えな"], "pos": ["char"], "gloss": ["Ena (Choir Club; with Shiina and Biwako)"], "standalone": true },
+    { "kana": ["しいな"], "pos": ["char"], "gloss": ["Shiina (Choir Club; with Ena and Biwako)"], "standalone": true },
     { "kana": ["びわこ"], "pos": ["char"], "gloss": ["Biwako (Choir Club; with Ena and Shiina)"] },
     { "kana": ["ふたば"], "pos": ["char"], "gloss": ["Futaba (one of Kaho's younger siblings)"] },
     { "kana": ["みのり"], "pos": ["char"], "gloss": ["Minori (one of Kaho's younger siblings)"] },

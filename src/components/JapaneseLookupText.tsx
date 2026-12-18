@@ -327,16 +327,6 @@ function splitFurigana(
   ownReading?: string
 ): { prefix: string; kanji: string; rt: string; suffix: string } | null {
   if (!entry || !match || !KANJI_RE.test(surface)) return null;
-  if (ownReading) {
-    // a piece of a broken name: its own part of the reading, over its kanji (scripts/jp_lexer.py overrides)
-    const first = surface.search(KANJI_RE);
-    let last = first;
-    for (let i = first; i < surface.length; i++) if (KANJI_RE.test(surface[i])) last = i;
-    return { prefix: surface.slice(0, first), kanji: surface.slice(first, last + 1), rt: ownReading, suffix: surface.slice(last + 1) };
-  }
-  const hw = buildHeadword(entry, match);
-  const reading = hw.reading;
-  if (!reading) return null;
 
   let firstK = -1;
   let lastK = -1;
@@ -351,6 +341,12 @@ function splitFurigana(
   const prefix = surface.slice(0, firstK);
   const kanji = surface.slice(firstK, lastK + 1);
   const suffix = surface.slice(lastK + 1);
+  // a piece of a broken name carries its own part of the reading (scripts/jp_lexer.py overrides: 広 ひろ、実 み)
+  if (ownReading) return { prefix, kanji, rt: ownReading, suffix };
+
+  const hw = buildHeadword(entry, match);
+  const reading = hw.reading;
+  if (!reading) return null;
 
   let rStart = 0;
   while (rStart < prefix.length && rStart < reading.length && reading[rStart] === prefix[rStart]) {
