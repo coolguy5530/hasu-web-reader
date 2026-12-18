@@ -131,9 +131,10 @@ export const MAX_LIFT = 3;
 const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
 /**
  * The lift handle beside her (Move on): a knob on a pole up from the floor, at her side as the camera sees it. Its
- * distance from her middle and height over her feet (m), its size on screen and how far off it can be grabbed (CSS px).
+ * distance from her middle and height over her feet (m), its size on screen, how far off it can be grabbed and how far
+ * it keeps from the screen's top and bottom, clear of the buttons over the stage and the play bar (CSS px).
  */
-const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30 };
+const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30, topPx: 90, bottomPx: 120 };
 /** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
 const DRAG_MIN_ANGLE = 30;
 
@@ -993,27 +994,44 @@ export class CharacterStage {
 
   /**
    * Beside her as the camera sees it, at a fixed size on screen; the pole runs up from the floor. Closer in where
-   * LIFT.side would put it off the screen's edge (a phone's full shot), but not inside the ring.
+   * LIFT.side would put it off the screen's edge (a phone's full shot), but not inside the ring; and lower or higher
+   * on its pole where her height would put it off the top or bottom (lifted under a view that stayed put).
    */
   private placeLifter() {
     const at = this.placeAt;
     const look = this.camera.getWorldDirection(new THREE.Vector3());
     const n = Math.hypot(look.x, look.z);
     const right = n > 1e-4 ? new THREE.Vector3(-look.z / n, 0, look.x / n) : new THREE.Vector3(1, 0, 0);
-    const ky = at.y + LIFT.height;
+    let ky = at.y + LIFT.height;
     this.camera.updateMatrixWorld();
     const w = this.renderer.domElement.clientWidth || 1;
+    const h = this.renderer.domElement.clientHeight || 1;
     const screenX = (side: number) => (new THREE.Vector3(at.x + right.x * side, ky, at.z + right.z * side).project(this.camera).x + 1) / 2 * w;
     const x0 = screenX(0), perM = (screenX(LIFT.side) - x0) / LIFT.side;
     const room = perM > 0 ? (w - LIFT.grabPx - x0) / perM : LIFT.side;
     const side = THREE.MathUtils.clamp(room, RING.outer + 0.05, LIFT.side);
     const kx = at.x + right.x * side, kz = at.z + right.z * side;
+    // on screen between LIFT.topPx from the top and LIFT.bottomPx from the bottom, found by halving
+    const screenY = (y: number) => (1 - new THREE.Vector3(kx, y, kz).project(this.camera).y) / 2 * h;
+    const top = LIFT.topPx, bottom = h - LIFT.bottomPx;
+    if (screenY(ky) < top || screenY(ky) > bottom) {
+      const high = screenY(ky) < top;
+      let lo = high ? 0 : ky, hi = high ? ky : ky + 10;
+      for (let i = 0; i < 20; i++) {
+        const mid = (lo + hi) / 2;
+        if (high ? screenY(mid) < top : screenY(mid) > bottom) {
+          if (high) hi = mid;
+          else lo = mid;
+        } else if (high) lo = mid;
+        else hi = mid;
+      }
+      ky = high ? lo : hi;
+    }
     this.lifter.position.set(kx, 0, kz);
     const { knob, pole } = this.lifter.userData as { knob: THREE.Sprite; pole: THREE.Mesh };
     knob.position.y = ky;
-    pole.scale.y = ky;
+    pole.scale.y = Math.max(ky, 1e-3);
     const dist = this.camera.position.distanceTo(new THREE.Vector3(kx, ky, kz));
-    const h = this.renderer.domElement.clientHeight || 1;
     const size = (LIFT.px / h) * 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     knob.scale.set(size, size, 1);
   }
