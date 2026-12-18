@@ -41,7 +41,9 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
   scrolling (stale screenshots).
 - `?debug=1` on either viewer opens the diagnostics panel (device, frame timings, texture memory);
   in the story reader also G, or Performance & diagnostics in the settings.
-- Headless Chromium / Playwright works for scripted checks of the real page.
+- Headless Chromium / Playwright works for scripted checks of the real page. Playwright's own browsers aren't downloaded on
+  this Mac: the scripts launch the installed Chrome (`executablePath`, sandbox off). CI's smoke test runs here too with
+  `SMOKE_CHROME=1 node scripts/smoke.mjs <baseUrl>` (a `vite preview`, a dev server or the deployed site); run it before a PR.
 - What a story part downloads before its first line on a throttled phone: `scripts/story_load.mjs --url <link> [--net
   4g|slow4g|none] [--override substr=file]`, then `--table run.json ...` (story-reader.md, "What a part downloads before
   its first line"). Against a branch, measure a production build (`npm run build`, `npx vite preview`), not `npm run dev`.
