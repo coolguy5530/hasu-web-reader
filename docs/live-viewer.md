@@ -1469,7 +1469,11 @@ rest of the quality). RVAs are 5.1.0.
   crowd in shot 1639.5–1642.5 s or after 1656 s before the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
   song's derived clips: Kozue's colour from 1620.5 s and Rurino's from 1640.5 s, 200-frame changes (by rate³: 22% /
   73% / 100% green at 1622.5 / 1623.5 / 1625 s, 42% / 100% pink at 1643 / 1644 s), the second until the song ends. In the viewer:
-  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The per-section colours of the 103rd and 104th lives (each MC's and
+  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The green reads as a nod to Sachi (the
+  user, 2026-12-18): the song is the one the second-years made for her graduation, and she has no penlight colour in
+  the game (`characters.tsv`'s `#77805e` is a grey olive; no stamp), so the clip uses Kozue's value. Whose colour the
+  game's clip meant is in no data, and no section of the song turns the crowd cyan (checked every 2 s, 1373–1676 s,
+  #145). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
