@@ -1106,14 +1106,14 @@ phone, 103-ep17-part1 (MB before line 1's stage, and when it was in):
 
 | | main | with the cache |
 | --- | --- | --- |
-| first visit | 12.5 MB, 13.4 s | 12.5 MB, 14.0 s |
-| again, the browser's HTTP cache emptied (what iPhone Safari's eviction or a new 6-day link window does) | 12.5 MB, 12.8 s | **2.3 MB, 4.5 s** |
+| first visit (three runs each) | 12.5 MB, 13.4–13.7 s | 12.5 MB, 13.1–14.0 s |
+| again, the browser's HTTP cache emptied (what iPhone Safari's eviction or a new 6-day link window does) | 12.5 MB, 12.8 s | **2.3 MB, 4.3–4.5 s** |
 | again, HTTP cache kept (desktop Chrome) | 0 MB, 2.3 s | 0 MB, 2.8 s |
-| the next part (103-ep17-part2), HTTP cache emptied | 15.0 MB, 16.4 s; 31.2 MB by line 1's voice | 14.6 MB, 14.8 s; 21.3 MB by its voice |
+| the next part (103-ep17-part2), HTTP cache emptied | 15.0 MB, 16.4 s | 14.6 MB, 14.8–15.1 s |
 
 What a revisit still downloads (2.3 MB) is what the cache doesn't keep: fonts (1.1 MB), JS (0.5 MB), backgrounds and
-stills (TextureLoader images), icons, the scenario and catalog. The next part's line 1 shows members part 1 didn't, so
-its gain comes after line 1 (the shared costumes and motions).
+stills (TextureLoader images), icons, the scenario and catalog. 103-ep17-part2 shows five costumes part 1 never loaded,
+so only the motions the two parts share came from the cache (0.3–0.7 MB); the next part gains as much as it shares.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
