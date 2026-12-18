@@ -15,6 +15,8 @@ export default {
         wide: { raw: "(min-width: 768px) and (min-height: 520px)" },
         // landscape phones: too short to pin the stage while the settings scroll under it
         short: { raw: "(max-height: 519px)" },
+        // a phone on its side, not just a short screen (a small phone upright can be under 520 px in a browser)
+        sideways: { raw: "(max-height: 519px) and (orientation: landscape)" },
         // touch screens: bigger targets, touch gestures instead of keyboard shortcuts
         touch: { raw: "(pointer: coarse)" },
         // below md (the raw screens above turn off Tailwind's max-* variants)

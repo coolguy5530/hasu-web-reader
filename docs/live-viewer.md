@@ -1592,7 +1592,7 @@ credits Izumi with 「徒町小鈴です！」 at 54 s), so a quote is checked a
 
 Each Members row has a member menu (draw her slot as another character) and a costume picker (a modal
 of thumbnails, plus whose recorded motion drives the slot; `CostumePickerDialog` is shared with the story reader's cast
-editor since 2026-12-17, docs/story-reader.md "Cast editor"). On a phone on its side (under 520 px tall, `short:`)
+editor since 2026-12-17, docs/story-reader.md "Cast editor"). On a phone on its side (under 520 px tall in landscape, `sideways:`)
 the picker keeps the desktop's preview-beside-grid layout inside the safe area, the characters in one scrolling row and
 every button 44 px (#209; checked at 844×390, 932×430 and 667×375 with iPhone insets). `LiveStage.setCast` applies them; the URL
 carries them in one compact `?cast=` (`wardrobe.ts` has the codec: a token per member in index.json order,
