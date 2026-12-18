@@ -137,6 +137,8 @@ const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
  * it keeps from the screen's top and bottom, clear of the buttons over the stage and the play bar (CSS px).
  */
 const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30, topPx: 90, bottomPx: 120 };
+/** How far to the right of the rightmost member another one comes on (m), as Cleista's 0.62 m with room for skirts. */
+const MEMBER_SPACING = 0.7;
 /** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
 const DRAG_MIN_ANGLE = 30;
 
@@ -496,6 +498,12 @@ export class CharacterStage {
     this.status(a, shown.model.visible ? "ready" : "loading"); // a performance whose chunk isn't in yet says ready when it is
     this.emitTime();
     this.evict(a);
+  }
+
+  /** The story motion the selected member plays (or is loading), and whether from its @a. */
+  get wanted(): { id: string; intro: boolean } | null {
+    const w = this.sel.want;
+    return w?.kind === "story" ? { id: w.id, intro: w.intro } : null;
   }
 
   /** A member's loading state, passed on to the page while she's the one selected. */
@@ -1179,11 +1187,18 @@ export class CharacterStage {
   }
 
   private down = (e: PointerEvent) => {
-    const s = this.current;
-    if (!this.moveMode || !s || this.dragging || e.button > 0 || !e.isPrimary) return;
+    this.tapping = null;
+    if (this.dragging || e.button > 0 || !e.isPrimary) return;
     const ray = this.ray(e);
     if (!ray) return;
-    const at = this.placeAt;
+    if (!this.moveMode) {
+      // with others on stage, a tap on one of them chooses her (a drag still turns the view)
+      const other = this.actors.length > 1 ? this.actorAt(ray, true) : null;
+      if (other) this.tapping = { id: e.pointerId, x: e.clientX, y: e.clientY, actor: other };
+      return;
+    }
+    if (!this.current) return;
+    let at = this.placeAt;
     if (this.overKnob(e)) {
       // the lift handle: up and down on an upright plane through the knob, square to the view
       e.stopPropagation();
@@ -1200,10 +1215,15 @@ export class CharacterStage {
     const p = ray.intersectPlane(floor, new THREE.Vector3());
     const d = p ? Math.hypot(p.x - at.x, p.z - at.z) : Infinity;
     const onRing = d >= RING.inner * 0.8 && d <= RING.grab;
-    const onHer = !onRing && !!ray.intersectBox(this.bodyBox(s), new THREE.Vector3());
-    if (!onRing && !onHer) return; // a drag anywhere else turns the view
+    const her = onRing ? null : this.actorAt(ray, false);
+    if (!onRing && !her) return; // a drag anywhere else turns the view
     e.stopPropagation(); // before the canvas's own drag (OrbitControls)
     e.preventDefault();
+    if (her && her !== this.sel) {
+      // another member grabbed: she's chosen, and moved
+      this.pick(her);
+      at = this.placeAt;
+    }
     const plane = dragPlane(this.camera.getWorldPosition(new THREE.Vector3()), at);
     const grab = this.floorAt(ray, plane, at) ?? { x: at.x, z: at.z };
     this.dragging = {
@@ -1244,10 +1264,99 @@ export class CharacterStage {
   };
 
   private up = (e: PointerEvent) => {
+    const t = this.tapping;
+    if (t && e.pointerId === t.id) {
+      this.tapping = null;
+      if (Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8 && this.actors.includes(t.actor)) this.pick(t.actor);
+    }
     if (!this.dragging || e.pointerId !== this.dragging.id) return;
     this.dragging = null;
     this.onPlace?.(this.place);
   };
+
+  /** A press on another member that may be a tap (choosing her) rather than a drag of the view. */
+  private tapping: { id: number; x: number; y: number; actor: Actor } | null = null;
+
+  /** The member a ray meets (the selected one first), or with `othersOnly` only one who isn't selected. */
+  private actorAt(ray: THREE.Ray, othersOnly: boolean): Actor | null {
+    const order = [this.sel, ...this.actors.filter((a) => a !== this.sel)];
+    let best: { a: Actor; d: number } | null = null;
+    for (const a of order) {
+      if ((othersOnly && a === this.sel) || !a.current?.model.visible) continue;
+      const hit = ray.intersectBox(this.bodyBox(a.current), new THREE.Vector3());
+      if (!hit) continue;
+      const d = hit.distanceTo(ray.origin);
+      // the selected one wins where they overlap, else the nearest
+      if (a === this.sel && !othersOnly) return a;
+      if (!best || d < best.d) best = { a, d };
+    }
+    return best?.a ?? null;
+  }
+
+  /** A member chosen on the stage: she's selected, and the page hears of it. */
+  private pick(a: Actor) {
+    this.select(a.id);
+    this.pickedAt = performance.now();
+    this.onPick?.(a.id);
+  }
+  private pickedAt = -Infinity;
+
+  /** A member was just chosen by a tap or a drag on the stage (that tap shouldn't also hide the controls). */
+  get justPicked(): boolean {
+    return performance.now() - this.pickedAt < 400;
+  }
+
+  // ---------------------------------------------------------------- the members
+
+  /** The members on the stage, in the order they came on: each one's id and the costume she wears (null while loading). */
+  get members(): { id: string; key: string | null }[] {
+    return this.actors.map((a) => ({ id: a.id, key: a.current?.key ?? null }));
+  }
+
+  get selected(): string {
+    return this.sel.id;
+  }
+
+  /**
+   * Another member on the stage, chosen: she stands 0.7 m to the right of whoever stands furthest right, facing the
+   * same way as the front; the page then shows her costume and motion (show, setMotion act on her). Her id.
+   */
+  addMember(): string {
+    const a = new Actor(`m${this.nextActor++}`);
+    const right = this.actors.reduce((r, b) => (b.place.x > r.place.x ? b : r), this.actors[0]);
+    this.actors.push(a);
+    this.scene.add(a.stand, a.shadow);
+    this.placeActor(a, { x: right.place.x + MEMBER_SPACING, z: right.place.z, yaw: 0, y: 0 });
+    this.select(a.id);
+    return a.id;
+  }
+
+  /** A member leaves the stage (not the last one); if she was selected, `next` is (else the one before her). */
+  removeMember(id: string, next?: string) {
+    const i = this.actors.findIndex((a) => a.id === id);
+    if (i < 0 || this.actors.length < 2) return;
+    const a = this.actors[i];
+    if (a === this.sel) this.select(next && next !== id ? next : this.actors[i === 0 ? 1 : i - 1].id);
+    this.actors.splice(i, 1);
+    this.dropActor(a);
+    this.dirty = true;
+  }
+
+  /** Choose the member the panels, keys and handles act on: the ring and handles go to her, a shot frames her. */
+  select(id: string) {
+    const a = this.actors.find((b) => b.id === id);
+    if (!a || a === this.sel) return;
+    this.sel = a;
+    a.stand.add(this.ring);
+    this.dragging = null;
+    this.onStatus?.(a.status);
+    if (this.framed && a.current) this.frame(this.framed.shot, this.framed.angle);
+    this.dirty = true;
+    this.emitTime();
+  }
+
+  /** A member was chosen on the stage (tapped, or grabbed with Move on): her id. */
+  onPick: ((id: string) => void) | null = null;
 
   /** Where a ray meets the drag's plane, carried back onto the floor (dragPlane). */
   private floorAt(ray: THREE.Ray, plane: THREE.Plane, anchor: Place): { x: number; z: number } | null {

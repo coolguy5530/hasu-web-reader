@@ -2049,6 +2049,20 @@ copy a link. Linked from the front page's footer.
   `focusCameraAreaLimit`) the camera waits at the arena view, as the game's does: in KNOT (fes-20231129) Kozue sits
   out at the side, about 6.7 m from the centre, and the fan cam on her shows the arena view without her. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
   performer's `cast` letter) and `fan=1`.
+- **Several members on stage** (phases 1 and 2 of the user's ask, 2026-12-18, after Cleista's "On stage" bar, read from
+  its `cast.js` / `cast-ui.js` / `page.js`, and Unity's and Blender's list-plus-selection): under the header, a face per
+  member (her select card's, in a circle; the chosen one ringed in the game's gradient, with × to take her off) and +,
+  which opens the Member window as "Add a member" (Esc, another tab or + again stops). She comes on 0.7 m right of the
+  rightmost member (Cleista: 0.62 m), in her latest live's outfit, her own standing pose, smiling. Tap a member on the
+  stage to choose her (with Move on, dragging one chooses and moves her). Every window, the keys and the ring / lift
+  handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
+  them in when one is chosen (her motion goes on, not restarted). The stage (`characterStage.ts`) holds an `Actor` per
+  member (her models, what drives her, her stand, shadow, expression); clock, camera, background and controls are
+  shared, and the clock runs on the chosen member's motion. At most 3 members on touch screens, 6 elsewhere (Cleista:
+  2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). A live is danced
+  with one member on stage for now (the Lives tab says so with others on; adding someone takes the dancer back to her
+  story motion). Not yet (phase 3): line up, frame everyone, lock places, a member on her own clock, links that carry
+  the group (a link is the chosen member's).
 - **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
   among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
   viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth) and mouse gestures.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  Aperture, Check, Copy, Download, Focus, Keyboard, Link2, Loader2, Move, Pause, PersonStanding, Play, Repeat, RotateCcw, Search,
+  Aperture, Check, Copy, Download, Focus, Keyboard, Link2, Loader2, Move, Pause, PersonStanding, Play, Plus, Repeat, RotateCcw, Search,
   Share2, Shirt, Smile, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
@@ -9,6 +9,7 @@ import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "../live/Sho
 import { copyText } from "../components/copyText";
 import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS } from "../live/memberColors";
+import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
@@ -74,6 +75,17 @@ const MOTIONS_SHOWN = 120;
 /** A recorded performance: the live, the song's place in its setlist, the performer. */
 type PerfChoice = { live: string; song: number; by: number };
 /** Arrow keys: a step right and forward as the camera sees the floor. */
+/** A member on the stage who isn't selected: what the page shows of her when she is (MemberRecord, the selected's state). */
+interface MemberRecord {
+  worn: string | null;
+  motion: { id: string; intro: boolean; signature: boolean } | null;
+  expression: string | null;
+  blink: boolean;
+}
+
+/** The most members on the stage at once: each is a costume, its cloth and its motion (Cleista's viewer allows 2, 4 or 6 by its graphics setting). */
+const MAX_MEMBERS = isTouch() ? 3 : 6;
+
 /** The keyboard shortcuts dialog's rows: the key handler in CharacterViewer is the source of truth. */
 const SHORTCUTS: ShortcutGroup[] = [
   {
@@ -272,6 +284,84 @@ export default function CharacterViewer() {
     return t;
   };
 
+  /**
+   * The members on the stage (the stage's actor ids) and the costume each wears, for the bar of faces. The page's
+   * own state (worn, motion, expression, blink) is the selected member's; the others' wait in `records`, swapped in
+   * when one is chosen (as Cleista's viewer keeps a record per member on stage).
+   */
+  const [members, setMembers] = useState<{ id: string; worn: string | null }[]>([{ id: "m1", worn: initial.worn }]);
+  const [selId, setSelId] = useState("m1");
+  const records = useRef(new Map<string, MemberRecord>());
+  /** Picking a member in the Member window adds her to the stage instead of changing the selected one. */
+  const [adding, setAdding] = useState(false);
+  /** A member chosen or added: her motion is put back as it was (the stage already plays it), not started again. */
+  const restoring = useRef(false);
+  /** A member just added: her face starts on its smile once her costume is on (as the first one's does). */
+  const smileNext = useRef(false);
+  useEffect(() => {
+    setMembers((ms) => ms.map((m) => (m.id === selId && m.worn !== worn ? { ...m, worn } : m)));
+  }, [worn, selId]);
+
+  const record = (): MemberRecord => ({ worn, motion, expression, blink });
+  const restore = (r: MemberRecord) => {
+    restoring.current = true;
+    setWorn(r.worn);
+    setMotion(r.motion);
+    setExpression(r.expression);
+    setBlink(r.blink);
+  };
+  // a performance stays with one member on stage (lives with several come later): she goes back to her story motion
+  const leaveLive = () => {
+    if (!perfChoice) return;
+    setPerfChoice(null);
+    setPerf(null);
+    if (stage && motion) void stage.setMotion(motion.id, { intro: motion.intro });
+  };
+  const selectMember = (id: string) => {
+    if (!stage || id === selId) return;
+    const next = records.current.get(id);
+    if (!next) return;
+    records.current.set(selId, record());
+    records.current.delete(id);
+    stage.select(id);
+    setSelId(id);
+    restore(next);
+  };
+  const selectRef = useRef(selectMember);
+  selectRef.current = selectMember;
+  const addMember = (next: number) => {
+    setAdding(false);
+    if (!stage || !catalog || members.length >= MAX_MEMBERS) return;
+    const costume = defaultCostume(catalog, next);
+    if (!costume) return;
+    leaveLive();
+    records.current.set(selId, record());
+    const id = stage.addMember();
+    setMembers((ms) => [...ms, { id, worn: costume }]);
+    setSelId(id);
+    smileNext.current = true;
+    setWorn(costume);
+    setMotion({ ...signatureOf(next), signature: true });
+    setExpression(null);
+    setBlink(true);
+  };
+  const removeMember = (id: string) => {
+    if (!stage || members.length < 2) return;
+    const i = members.findIndex((m) => m.id === id);
+    if (id === selId) {
+      const nextId = members[i === 0 ? 1 : i - 1].id;
+      const next = records.current.get(nextId);
+      records.current.delete(nextId);
+      stage.removeMember(id, nextId);
+      setSelId(nextId);
+      if (next) restore(next);
+    } else {
+      records.current.delete(id);
+      stage.removeMember(id);
+    }
+    setMembers((ms) => ms.filter((m) => m.id !== id));
+  };
+
   // the stage, made once
   useEffect(() => {
     let s: CharacterStage;
@@ -289,6 +379,7 @@ export default function CharacterViewer() {
     s.onViewMoved = () => setFraming({ shot: null, angle: null });
     s.onMotionFailed = () => setToast("Couldn't load this motion");
     s.onAbsent = (away) => away && setToast("She's not on stage here");
+    s.onPick = (id) => selectRef.current(id);
     if (initial.place) s.setPlace(initial.place);
     s.onFanCam = (on) => {
       setFanCam(on);
@@ -334,6 +425,10 @@ export default function CharacterViewer() {
 
   useEffect(() => {
     if (!stage || !motion || perfChoice) return;
+    const back = restoring.current;
+    restoring.current = false;
+    // a member chosen again: the stage still plays her motion
+    if (back && stage.wanted?.id === motion.id && stage.wanted.intro === motion.intro) return;
     setPerf(null);
     void stage.setMotion(motion.id, { intro: motion.intro, at: takeLinkTime() });
   }, [stage, motion, perfChoice, initial]);
@@ -489,9 +584,11 @@ export default function CharacterViewer() {
     if (!stage || status !== "ready") return;
     const list = stage.shown?.expressions ?? [];
     setExpressions(list.map((e) => ({ key: e.key, label: e.label })));
-    if (firstShow.current) {
+    if (firstShow.current || smileNext.current) {
+      const first = firstShow.current;
       firstShow.current = false;
-      if (!initial.expression) setExpression(list.find((e) => /^expression_smile(-0\d)?$/.test(e.key))?.key ?? null);
+      smileNext.current = false;
+      if (!first || !initial.expression) setExpression(list.find((e) => /^expression_smile(-0\d)?$/.test(e.key))?.key ?? null);
     }
   }, [stage, status, worn, initial]);
 
@@ -608,7 +705,10 @@ export default function CharacterViewer() {
   const onPointerUp = (e: React.PointerEvent) => {
     const t = tap.current;
     tap.current = null;
-    if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8 && performance.now() - t.t < 350) setChrome((c) => !c);
+    // (the stage hears the same tap after the page: one that chose a member doesn't also hide the controls)
+    if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8 && performance.now() - t.t < 350) {
+      setTimeout(() => !stage?.justPicked && setChrome((c) => !c), 0);
+    }
   };
 
   // keys: space or k plays and pauses, comma and full stop step a frame (as a video player's), Esc closes the window
@@ -629,7 +729,10 @@ export default function CharacterViewer() {
       } else if (e.key === "," || e.key === ".") {
         stage.setPaused(true);
         stage.seek(stage.time + (e.key === "," ? -1 : 1) / 30);
-      } else if (e.key === "Escape" && panel) setPanel(null);
+      } else if (e.key === "Escape" && panel) {
+        setPanel(null);
+        setAdding(false);
+      }
       else if (ARROWS[e.key] && !el.closest("[role=slider], input[type=range]")) {
         // the arrow keys move her across the floor as the camera sees it, Q and E turn her, Page Up/Down lift her (Shift: bigger steps)
         e.preventDefault();
@@ -673,6 +776,23 @@ export default function CharacterViewer() {
           </p>
         )}
         {!member && <h1 className="text-lg font-semibold">Characters in 3D</h1>}
+        <MemberBar
+          members={members}
+          selected={selId}
+          adding={adding}
+          full={members.length >= MAX_MEMBERS}
+          onSelect={selectMember}
+          onRemove={removeMember}
+          onAdd={() => {
+            if (adding) {
+              setAdding(false);
+              return;
+            }
+            setAdding(true);
+            setPanel("character");
+            setToast("Pick a member to add");
+          }}
+        />
       </header>
       <div className={`absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2 transition-opacity duration-200 motion-reduce:transition-none ${shown}`}>
         {/* moving and turning her, on the stage itself (as Cleista's viewer has her draggable): also in View */}
@@ -747,19 +867,20 @@ export default function CharacterViewer() {
         >
           <div className={`flex items-center gap-2 border-b ${RULE} pl-4 pr-1`}>
             <span className="h-4 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />
-            <h2 className="flex-1 py-2.5 text-sm font-semibold">{PANELS.find((p) => p.id === panel)?.label}</h2>
-            <button onClick={() => setPanel(null)} className={`flex h-11 w-11 items-center justify-center ${SOFT_TEXT} hover:text-[#1b2230]`} aria-label="Close">
+            <h2 className="flex-1 py-2.5 text-sm font-semibold">{panel === "character" && adding ? "Add a member" : PANELS.find((p) => p.id === panel)?.label}</h2>
+            <button onClick={() => { setPanel(null); setAdding(false); }} className={`flex h-11 w-11 items-center justify-center ${SOFT_TEXT} hover:text-[#1b2230]`} aria-label="Close">
               <X size={18} />
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
-            {panel === "character" && <CharacterPanel current={cid} catalog={catalog} onPick={pickCharacter} />}
+            {panel === "character" && <CharacterPanel current={adding ? null : cid} catalog={catalog} onPick={adding ? addMember : pickCharacter} />}
             {panel === "outfit" && cid !== null && (
               <OutfitPanel cid={cid} catalog={catalog} worn={worn ? outfitOf(worn) : null} onPick={setWorn} />
             )}
             {panel === "motion" && (
               <MotionPanel
                 cid={cid}
+                together={members.length > 1}
                 current={perfChoice ? null : (motion?.id ?? null)}
                 perf={perfChoice}
                 onPick={(id, intro) => {
@@ -800,7 +921,10 @@ export default function CharacterViewer() {
         {PANELS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
-            onClick={() => setPanel((p) => (p === id ? null : id))}
+            onClick={() => {
+              setPanel((p) => (p === id ? null : id));
+              setAdding(false);
+            }}
             aria-pressed={panel === id}
             className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${panel === id ? "font-semibold text-game-accent" : SOFT_TEXT}`}
           >
@@ -818,7 +942,10 @@ export default function CharacterViewer() {
         {PANELS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
-            onClick={() => setPanel((p) => (p === id ? null : id))}
+            onClick={() => {
+              setPanel((p) => (p === id ? null : id));
+              setAdding(false);
+            }}
             aria-pressed={panel === id}
             className={`flex h-16 w-16 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent ${panel === id ? "bg-game-accent text-white" : "hover:bg-game-pale"}`}
           >
@@ -827,6 +954,69 @@ export default function CharacterViewer() {
           </button>
         ))}
       </nav>
+    </div>
+  );
+}
+
+/**
+ * Who's on the stage: a face per member (her select card's, in a circle), the chosen one ringed in the game's gradient
+ * (its chosen-icon frame, ui_shop_frame_choice) with a button to take her off, and + to add another. Alone on stage,
+ * just the +.
+ */
+function MemberBar({ members, selected, adding, full, onSelect, onRemove, onAdd }: {
+  members: { id: string; worn: string | null }[];
+  selected: string;
+  adding: boolean;
+  full: boolean;
+  onSelect: (id: string) => void;
+  onRemove: (id: string) => void;
+  onAdd: () => void;
+}) {
+  const many = members.length > 1;
+  return (
+    <div className="pointer-events-auto mt-0.5 flex max-w-full items-center gap-1.5 overflow-x-auto py-1 pl-0.5 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="On stage">
+      {many && members.map((m) => {
+        const who = m.worn ? castMember(characterOf(faceOf(m.worn))) : undefined;
+        const on = m.id === selected;
+        return (
+          <span key={m.id} className="relative shrink-0">
+            <button
+              onClick={() => onSelect(m.id)}
+              aria-pressed={on}
+              aria-label={who?.en ?? "Loading"}
+              title={who?.en}
+              className={`block h-11 w-11 overflow-hidden rounded-full p-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${on ? "bg-game-grad" : "bg-white/90"}`}
+            >
+              {who ? (
+                <img src={assetUrl(cardUrl(who))} alt="" className="h-full w-full rounded-full bg-white object-cover object-[50%_18%] [transform:scale(1.35)_translateY(8%)]" />
+              ) : (
+                <span className="block h-full w-full rounded-full bg-white" />
+              )}
+            </button>
+            {on && (
+              <button
+                onClick={() => onRemove(m.id)}
+                aria-label={`Take ${who?.en ?? "her"} off the stage`}
+                title="Take her off the stage"
+                className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-game-slate text-white ring-2 ring-white"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </span>
+        );
+      })}
+      <button
+        onClick={onAdd}
+        disabled={full && !adding}
+        aria-pressed={adding}
+        aria-label={adding ? "Stop adding" : "Add a member"}
+        title={full && !adding ? `The stage holds ${MAX_MEMBERS} here` : adding ? "Stop adding" : "Add a member"}
+        className={`flex h-11 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-sm font-medium shadow-sm disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${adding ? "bg-game-accent text-white" : "bg-white/90 text-game-accent"} ${many ? "w-11 px-0" : ""}`}
+      >
+        <Plus size={18} />
+        {!many && <span>Add</span>}
+      </button>
     </div>
   );
 }
@@ -1113,8 +1303,10 @@ function OutfitPanel({ cid, catalog, worn, onPick }: { cid: number; catalog: Cos
 }
 
 /** The story's motions, or a live's songs danced from the recordings. */
-function MotionPanel({ cid, current, perf, stage, onPick, onPickPerformance }: {
+function MotionPanel({ cid, together, current, perf, stage, onPick, onPickPerformance }: {
   cid: number | null;
+  /** Several members on the stage: lives are danced by one at a time for now. */
+  together: boolean;
   current: string | null;
   perf: PerfChoice | null;
   stage: CharacterStage | null;
@@ -1126,7 +1318,13 @@ function MotionPanel({ cid, current, perf, stage, onPick, onPickPerformance }: {
     <div>
       <Tabs options={[{ id: "story", label: "Story" }, { id: "lives", label: "Lives" }]} value={tab} onChange={setTab} />
       <div className="mt-3">
-        {tab === "story" ? <StoryMotions cid={cid} current={current} onPick={onPick} /> : <LivesPanel cid={cid} current={perf} stage={stage} onPick={onPickPerformance} />}
+        {tab === "story" ? (
+          <StoryMotions cid={cid} current={current} onPick={onPick} />
+        ) : together ? (
+          <p className={`text-sm ${SOFT_TEXT}`}>A live is danced with one member on the stage for now: take the others off to pick one.</p>
+        ) : (
+          <LivesPanel cid={cid} current={perf} stage={stage} onPick={onPickPerformance} />
+        )}
       </div>
     </div>
   );
