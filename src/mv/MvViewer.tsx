@@ -5,9 +5,10 @@
  * time instead, to the timeline's end.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play, Video, Move3d } from "lucide-react";
+import { Pause, Play, Video, Move3d, Users } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
-import { loadCostumeCatalog } from "../live/wardrobe";
+import { loadCostumeCatalog, type CostumeCatalog } from "../live/wardrobe";
+import { DancersPanel } from "./DancersPanel";
 import { MvSource } from "./source";
 import { MvStage } from "./MvStage";
 import { castToken, defaultCast, parseCast } from "./cast";
@@ -34,6 +35,10 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const [time, setTime] = useState(Number(params.get("t") ?? 0) || 0);
   const [mode, setMode] = useState<"mv" | "free">("mv");
   const [loading, setLoading] = useState(true);
+  const [cast, setCast] = useState<(string | null)[]>([]);
+  const [defaults, setDefaults] = useState<(string | null)[]>([]);
+  const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
+  const [dancersOpen, setDancersOpen] = useState(false);
   // playing on wall time: past the end of the audio, or with no audio that plays
   const wall = useRef<{ from: number; at: number } | null>(null);
   // the time while paused on wall time, or asked for before the audio could seek (the URL's t=, a seek while it loads)
@@ -51,8 +56,12 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         if (cancelled) return;
         const v = m.vocals.find((x) => x.assetbundleName === params.get("vocal")) ?? m.vocals.find((x) => x.type === "sekai") ?? m.vocals[0] ?? null;
         setVocal(v?.assetbundleName ?? null);
-        const cast = parseCast(params.get("cast"), m.positions.length) ?? defaultCast(m, v, catalog);
+        const defaults = defaultCast(m, v, catalog);
+        const cast = parseCast(params.get("cast"), m.positions.length) ?? defaults;
         setQuery({ cast: castToken(cast) });
+        setCatalog(catalog);
+        setDefaults(defaults);
+        setCast(cast);
         setMeta(m);
         document.title = `${m.title ?? m.name} — Project Sekai MV — Hasunosora Archive`;
         await stage.load(cast);
@@ -144,6 +153,16 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           <div className="truncate text-sm font-semibold">{meta ? meta.title ?? meta.name : "Project Sekai MV"}</div>
           {meta?.title && <div className="truncate text-xs text-muted">{meta.name}</div>}
         </div>
+        {meta && (
+          <button
+            aria-label="Dancers"
+            title="Dancers"
+            onClick={() => setDancersOpen((o) => !o)}
+            className={`rounded-md p-1.5 ${dancersOpen ? "text-action" : "text-muted hover:text-fg"}`}
+          >
+            <Users size={18} />
+          </button>
+        )}
         {meta && meta.vocals.length > 1 && (
           <select
             aria-label="Vocal"
@@ -159,6 +178,21 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       </header>
       <div className="relative min-h-0 flex-1">
         <div ref={holder} className="absolute inset-0" />
+        {dancersOpen && (
+          <DancersPanel
+            cast={cast}
+            defaults={defaults}
+            catalog={catalog}
+            stage={stageRef.current}
+            onChange={(position, costume) => {
+              const next = cast.map((c, i) => (i === position ? costume : c));
+              setCast(next);
+              setQuery({ cast: castToken(next) });
+              void stageRef.current?.setCostume(position, costume);
+            }}
+            onClose={() => setDancersOpen(false)}
+          />
+        )}
         {(loading || error) && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-muted">
             {error ? `Couldn't load this MV: ${error}` : "Loading…"}

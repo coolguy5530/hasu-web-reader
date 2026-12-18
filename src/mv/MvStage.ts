@@ -15,7 +15,10 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useLiveLighting } from "../live/memberToon";
 import { HumanoidSolver, qmul, qrot, type Quat, type Vec3 } from "../live/humanoid";
 import { applyHumanoidPose, type PosedRig } from "../live/humanoidPose";
-import { loadHasuPerformer, type HasuPerformer } from "./hasuPerformer";
+import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
+import type { PreviewModel } from "../live/LiveStage";
+import { outfitOf } from "../live/wardrobe";
+import { clonePerformer, loadHasuPerformer, type HasuPerformer } from "./hasuPerformer";
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera } from "./mvCamera";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
@@ -41,7 +44,7 @@ interface Slot {
 
 const _m = new Float32Array(95);
 
-export class MvStage {
+export class MvStage implements PreviewSource {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(30, 1, MV_NEAR, MV_FAR);
@@ -54,6 +57,9 @@ export class MvStage {
   private cameras = new Map<string, CameraClip>();
   private time = 0;
   private disposed = false;
+  /** The costume picker's preview has the renderer (lendRenderer): the stage doesn't draw. */
+  private lent = false;
+  readonly lowMemory = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
   cameraMode: CameraMode = "mv";
   /** secondary hair, ribbon and skirt physics (engine/cloth.ts) */
   cloth = true;
@@ -87,6 +93,7 @@ export class MvStage {
   }
 
   private resize() {
+    if (this.lent) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h, false);
@@ -166,7 +173,7 @@ export class MvStage {
 
   /** Draw one frame at the time last set by update(). */
   render() {
-    if (this.disposed) return;
+    if (this.disposed || this.lent) return;
     const t = this.time;
     for (const s of this.slots) this.pose(s, t);
     if (this.cameraMode === "mv" && this.meta) applyMvCamera(this.camera, this.meta.camera.track, this.cameras, t);
@@ -211,6 +218,53 @@ export class MvStage {
     const fc = fe ? this.faces.get(fe.clip) ?? null : null;
     s.face?.update(fc, fe && fc ? clipTimeOf(fe, (fc.frames - 1) / fc.fps, t) : 0, t);
     p.afterPose(t, this.cloth);
+  }
+
+  /** PreviewSource: the renderer for the costume picker's preview, drawing into `container` until release(). */
+  lendRenderer(container: HTMLElement): { renderer: THREE.WebGLRenderer; release: () => void } {
+    this.lent = true;
+    const controls = this.controls.enabled;
+    this.controls.enabled = false;
+    const putBack = borrowCanvas(this.renderer.domElement, container, this.container);
+    return {
+      renderer: this.renderer,
+      release: () => {
+        if (!this.lent) return;
+        this.lent = false;
+        if (this.disposed) return;
+        this.controls.enabled = controls;
+        putBack();
+        this.renderer.setScissorTest(false);
+        this.renderer.autoClear = true;
+        this.resize();
+      },
+    };
+  }
+
+  /**
+   * PreviewSource: a costume for the picker's preview, outside the scene. One a position already wears is cloned (its
+   * geometry and textures shared, nothing downloaded again); any other is loaded. No head grafting here: the key is the
+   * outfit.
+   */
+  async previewModel(key: string): Promise<PreviewModel | null> {
+    const costume = outfitOf(key);
+    const worn = this.slots.find((s) => s.costume === costume && s.performer)?.performer;
+    let p: HasuPerformer;
+    try {
+      p = worn ? clonePerformer(worn) : await loadHasuPerformer(costume);
+    } catch (e) {
+      console.warn(`[mv] preview ${costume}:`, e);
+      return null;
+    }
+    return {
+      model: p.model, face: p.faceJson, copyFaceBones: p.copyFaceBones, faceCostume: costume,
+      subBones: p.subBones, cutouts: p.cutouts, free: () => p.dispose(),
+    };
+  }
+
+  /** The costume each position wears now. */
+  costumes(): (string | null)[] {
+    return this.slots.map((s) => s.costume);
   }
 
   dispose() {
