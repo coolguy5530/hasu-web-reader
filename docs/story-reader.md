@@ -189,10 +189,11 @@ does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snaps
 **A tap is that skip too** (2026-12-18, #182): `StoryUIWindow.OnClickMessageArea` → `SkipLine` →
 `StorySystem.SetSkipLine` (5.1.0 RVA 0x4169098) runs the commands up to the next message in skip mode
 (`StoryCore.Execute`), then always calls `StorySystem.SetMotionImmediately(ProgramCount, isBackward)` (0x4169410), which
-takes `GetMotionState` for that line and calls `ModelHandler.SetMotionImmediately` on every character (no blend). The
-game's story runs as one timeline, so only a tap reaches a message early; the reader waits at each line's end. So Next
-before the line before has played out (stage clock on it under its `durationSec` by more than 0.25 s; auto mode
-waits the whole `durationSec`) first sets each character to where that line, played through, leaves her at the new
+takes `GetMotionState` for that line and calls `ModelHandler.SetMotionImmediately` on every character (no blend; it
+ends with `MagicaClothController.ResetClothes`, so her cloth restarts there too). The game's story runs as one timeline,
+so only a tap reaches a message early; the reader waits at each line's end. So a tap on Next before the line before has
+played out (the stage clock on it under its `durationSec` by more than 0.25 s, or one of its timed events still waiting;
+never in auto mode, which plays it out: App's `autoAdvanceRef`) first sets each character to where that line, played through, leaves her at the new
 message (`skipSeeks` in `StageCanvas.tsx`: the last motion command the line before started, at its message or in its
 timeline, sought by the message time minus the command's, even one still running), and the new line's own motion then
 blends from that pose. Before, a motion command the tap cut off never ran and the next one blended from wherever the
