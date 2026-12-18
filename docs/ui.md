@@ -55,8 +55,11 @@ focus a Fes×LIVE row with a clip), and small true facts are drawn as instrument
 the moment marked; the members on stage as their badges). Order on a phone: title, the Fes×LIVE montage, Continue
 reading, Story (a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
-untitled cards the user found gave no context; 2026-12-18, the user asked for it to be more interesting: tabs for the terms
-above it (102期 to 105期 with their school year, then the special chapters under the game's label "Chapter"; a tap jumps, the term the row is in is underlined),
+untitled cards the user found gave no context; 2026-12-18, the user asked for it to be more interesting: the terms above it as the 活動記録 screen's year row (pills joined by a line, as the reader's
+drawer copies it; the user found plain tabs boring and asked for something more like the game): 102期 to 105期 with their
+school year and the members who joined the club that year as the game's face icons (CommonCharaIcon: the face in a ring of
+her colour; a character id starts with her term, 1031 Kaho 103期), then the special chapters under the game's label
+"Chapter" with their first card; a tap jumps, the term the row is in is filled,
 and under it the synopsis of the chapter the row is on (the game's Japanese, English by Hasu-KO where there is one; the first
 card in full view once the row settles, or the one a mouse points at), three lines, with More for the Japanese and the
 chapter's parts as the game's own part thumbnails, each a frame from that part (More closes when the chapter changes, so the

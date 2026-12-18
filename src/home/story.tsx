@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { scrollCarouselTo } from "../components/scrollCarousel";
+import { MemberIcon } from "../components/MemberIcon";
+import { MEMBER_COLORS } from "../live/memberColors";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 
 const BASE = import.meta.env.BASE_URL;
@@ -12,7 +14,8 @@ const SETTLE_MS = 150;
  * The front page's Story row: the chapters as the game's own cards (its 活動記録 screen: the main story's monthly cards,
  * then the special chapters' wide ones), each with its term and month and its title in Japanese and English, in order,
  * swiped sideways (arrows where the pointer is a mouse). Above it, the terms (102期 to 105期 with their school year, then
- * the special chapters under the game's segment label) jump to their first card and mark the one the row is in. Under
+ * the special chapters under the game's segment label), each with the members who joined that year as the game's face
+ * icons, jump to their first card and mark the one the row is in. Under
  * it, the synopsis of the chapter the row is on (the game's Japanese; English by Hasu-KO where there is one): once the
  * row settles, the first card in full view, else the one a mouse points at or a term jumped to. "More" adds the
  * Japanese and the parts as the game's own part thumbnails (a frame from each), each opening its part; it closes when
@@ -116,23 +119,48 @@ export function StoryCarousel({ series, segments, reading, summary, className, s
         </div>
       </div>
 
-      {/* the terms, as the 活動記録 screen's year tabs: a jump to the term's first chapter, the one the row is in underlined */}
+      {/* the terms, as the 活動記録 screen's year row (pills joined by a line, the reader's drawer copies it): each with the
+          members who joined the club that year as the game draws them, and a tap jumps to its first chapter; the term
+          the row is in is filled. The special chapters stand apart, with their first card */}
       {terms.length > 1 && (
-        <div className="-mx-2 mt-2 flex border-b border-line" role="group" aria-label="Jump to a term">
-          {terms.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => toTerm(t.first)}
-              aria-current={t.key === shownTerm ? "true" : undefined}
-              className={`-mb-px flex min-h-11 flex-auto flex-col items-center justify-center border-b-2 px-1 leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action ${
-                t.key === shownTerm ? "border-action text-fg" : "border-transparent text-muted hover:text-fg"
-              }`}
-            >
-              <span className={`text-sm ${t.jp ? "font-jp" : ""}`}>{t.label}</span>
-              <span className="text-[11px] tabular-nums text-muted">{t.sub}</span>
-            </button>
-          ))}
+        <div className="-mx-1 mt-3 flex items-start" role="group" aria-label="Jump to a term">
+          {terms.map((t, i) => {
+            const on = t.key === shownTerm;
+            const joined = !!terms[i + 1]?.members.length;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => toTerm(t.first)}
+                aria-current={on ? "true" : undefined}
+                className={`group flex min-h-11 flex-col items-center rounded-md pb-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${t.members.length ? "flex-1 basis-0" : "ml-1 flex-none px-0.5 xs:ml-2 xs:px-1"}`}
+              >
+                <span aria-hidden className="flex h-5 items-center">
+                  {t.members.length ? (
+                    t.members.map((cid, j) => (
+                      <span key={cid} className={`h-5 w-5 ${j ? "-ml-1.5" : ""}`}>
+                        <MemberIcon src={faceUrl(cid, 64)} srcSet={`${faceUrl(cid, 64)} 64w, ${faceUrl(cid, 96)} 96w`} size={20} color={MEMBER_COLORS[cid]} frame={1.5} />
+                      </span>
+                    ))
+                  ) : t.first.card ? (
+                    <img src={assetUrl(t.first.card)} alt="" className="h-5 w-[53px] rounded-sm object-cover" />
+                  ) : null}
+                </span>
+                <span className="relative mt-1.5 flex w-full justify-center">
+                  {/* the line to the next term, from this pill's centre to the next one's (the years' tabs are equally wide) */}
+                  {joined && <span aria-hidden className="absolute left-1/2 top-1/2 h-px w-full bg-line" />}
+                  <span
+                    className={`relative whitespace-nowrap rounded-full border px-1.5 py-px text-[11px] font-bold xs:px-2 xs:text-xs ${t.jp ? "font-jp" : ""} ${
+                      on ? "border-action bg-action text-ink" : "border-line bg-ink text-muted group-hover:border-muted group-hover:text-fg"
+                    }`}
+                  >
+                    {t.label}
+                  </span>
+                </span>
+                <span className="mt-0.5 text-[10px] tabular-nums text-muted">{t.sub}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -227,16 +255,32 @@ export function StoryCarousel({ series, segments, reading, summary, className, s
 const termKey = (s: StoryIndexSeries) => (s.segment === 0 ? `y${s.fiscalYear}` : `s${s.segment}`);
 
 /**
+ * The members who joined the club in a term (103 for 103期): a member's character id starts with it (1031 Kaho, 1032
+ * Sayaka, 1033 Rurino), in id order.
+ */
+const joinedIn = (term: number) =>
+  Object.keys(MEMBER_COLORS)
+    .map(Number)
+    .filter((cid) => Math.floor(cid / 10) === term)
+    .sort((a, b) => a - b);
+/** The game's face icon (icon_face_<id>_01, CommonCharaIcon), at one of the copies shrunk ahead of time. */
+const faceUrl = (cid: number, w: 64 | 96) => assetUrl(`/assets/live/ui/face/icon_face_${cid}_01_${w}.webp`);
+
+/**
  * The row's terms in order: the main story's years (102期 with its school year, 2022 from April), then the special
  * chapters as one, under the game's segment label. Each with its first chapter, where its tab jumps.
  */
 function termsOf(series: StoryIndexSeries[], segments: StoryIndex["segments"]) {
-  const out: { key: string; label: string; sub: string; jp: boolean; first: StoryIndexSeries }[] = [];
+  const out: { key: string; label: string; sub: string; jp: boolean; members: number[]; first: StoryIndexSeries }[] = [];
   for (const s of series) {
     const key = termKey(s);
     if (out.some((t) => t.key === key)) continue;
     const label = segments.find((g) => g.id === s.segment)?.label ?? "Chapter";
-    out.push(s.segment === 0 ? { key, label: s.yearText, sub: String(s.fiscalYear), jp: true, first: s } : { key, label, sub: "\u00a0", jp: false, first: s });
+    out.push(
+      s.segment === 0
+        ? { key, label: s.yearText, sub: String(s.fiscalYear), jp: true, members: joinedIn(parseInt(s.yearText, 10)), first: s }
+        : { key, label, sub: "\u00a0", jp: false, members: [], first: s },
+    );
   }
   return out;
 }
