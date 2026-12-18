@@ -1207,9 +1207,11 @@ context doesn't reload the page.
   when the same line is opened cold (105-ep6-part7 lines 1 and 4, part8 line 70 with its LessonRoom set).
 - **Fixes:** a new part frees what the last one loaded and it doesn't use (`partAssetUrls`, `evictUnusedAssets`, the
   `part` effect before the turn effect in StageCanvas): members whose costume the new part doesn't dress them in leave the
-  stage, set props are disposed (the new part's line places its own), and cached models and textures that no string in
-  the new part's turns or manifest names (nor a costume its cast wears now) are disposed. A model is disposed only after
-  its GPU warm-up (three's `compileAsync` throws from its timer if a material it polls is disposed). And a prepared GLB lets
+  stage with their hand props, set props are disposed (the new part's line places its own; one still loading for the last
+  part is dropped), members who stay let go of the motions they played, and cached models and textures that no string in
+  the new part's turns or manifest names (nor a costume its cast wears now; a member's own copy of a costume goes with
+  her) are disposed, except geometry, materials and textures the stage still draws. A model is disposed only after its
+  GPU warm-up (three's `compileAsync` throws from its timer if a material it polls is disposed). And a prepared GLB lets
   go of its binary chunk and buffer views (`releaseGlbBinary`): motions as they load, costumes, props and tears once their
   materials have every texture. That took part 5's JS from 834 to 453 MB with the same GPU memory. ASTC stays on: it
   keeps the GPU textures at their game size.

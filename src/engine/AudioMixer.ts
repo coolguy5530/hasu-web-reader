@@ -792,6 +792,7 @@ export class AudioMixer {
 
   private detachBgm() {
     this.bgmToken++;
+    this.bgmError = null;
     this.bgmLoop?.destroy();
     this.bgmLoop = null;
     this.bgmAudio.pause();
@@ -813,7 +814,8 @@ export class AudioMixer {
         .then((data) => ctx.decodeAudioData(data))
         .catch((e) => {
           console.warn(`[AudioMixer] BGM decode failed, falling back to <audio loop>: ${url}`, e);
-          this.bgmError = `${(e as Error)?.name ?? ""} ${(e as Error)?.message ?? e} (context ${ctx.state})`;
+          // (the track playing: a lookahead's failure shows when its line comes)
+          if (url === this.currentBgmUrl) this.bgmError = `${(e as Error)?.name ?? ""} ${(e as Error)?.message ?? e} (context ${ctx.state})`;
           this.bgmBuffers.delete(url);
           return null;
         });
@@ -860,6 +862,7 @@ export class AudioMixer {
         this.useBgmFallback();
         return;
       }
+      this.bgmError = null;
       this.bgmLoop = new BgmLoop(ctx, ctx.destination, buf, this.bgmLoopPoints);
       this.applyVolumes();
       if (!this.bgmUserPaused && !this.hiddenPausedState) this.bgmLoop.play();
