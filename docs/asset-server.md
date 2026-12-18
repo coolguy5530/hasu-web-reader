@@ -169,6 +169,12 @@ live/
       all 20 Fes×LIVEs since 2026-12-16 (91 songs, about 7.7 MB raw)
   ui/symbol/icon_charasymbol_<id>.webp  the 11 members' 80×80 symbol icons (export_live_charasymbols.py,
       from the game's charasymbol bundle): the lyrics' singer marks and every member badge (`MemberBadge`)
+  ui/chara/                the character viewer's game sprites (export_character_ui.py, 32 files, about 490 KB): the
+                           member select cards image_chara_face_<id><term>.webp (the 105th term's 050 for 13, and
+                           since 2026-12-17 the 102nd term's 040, which the viewer shows; their 050s stay unused),
+                           the name plates learning_member_name_<id>.webp (11) and the unit logos
+                           image_unit_logo_<unit>.webp (4), and DOLLCHESTRA's white logo from the gacha banners,
+                           image_gacha_unit_logo_102.webp (the front page's Members row, 2026-12-18)
   costume/<costumeId>/     the second costume export (export_live_costume.py), unused since #121: the
                            viewer loads 3d/costume/; to be deleted (docs/followups.md)
   costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer

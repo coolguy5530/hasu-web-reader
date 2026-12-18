@@ -41,7 +41,7 @@ beta re-reads the list every 60 s, and a session whose email is no longer on it 
 repo) are always let in. While the OAuth app is in Testing (`docs/monitoring.md`), a tester's Google account
 also has to be one of its test users in the Google Auth Platform console, or Google refuses before our server sees them.
 
-Send a tester the link to the page you want them to look at (e.g. `…/characters.html?chara=1041`); it survives the
+Send a tester the link to the page you want them to look at (e.g. `…/characters.html?who=g`, Ginko); it survives the
 sign-in.
 
 ## Feedback

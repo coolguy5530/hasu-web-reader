@@ -172,7 +172,7 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
-- **Hips through the nodes above them.** The solved hips are in the costume root's space (the Animator's): `LiveStage.applyPose` places them through
+- **Hips through the nodes above them.** The solved hips are in the costume root's space (the Animator's): `writePose` (`src/live/writePose.ts`, called by `LiveStage.applyPose`) places them through
   the rest transform of the nodes above them, which it leaves alone, as Unity does. Of the 475 live costumes only
   Tsuzuri's 3月度 `3d_costume_3018102201` has those nodes off the origin (Reference (0, -0.849, 0.056) under Model
   (0, 0.849, -0.056), cancelling); the viewer used to zero Reference alone and drew her 0.85 m up (fixed
@@ -1698,7 +1698,7 @@ work, and the traps:
   ground position (its position track).
 - **Head & hair** (`head`, the picker's second tab; token `+<code>`, e.g. `309k1+301d1` = Ceras's
   training wear with Kaho's head): a viewer composite with no game equivalent (the game only swaps whole
-  costumes). The rig key is `outfit+head` (`rigKey` / `outfitOf` / `faceOf`). `LiveStage.graftHead`
+  costumes). The rig key is `outfit+head` (`rigKey` / `outfitOf` / `faceOf`). `CostumeKit.graftHead`
   drops the outfit's `3d_face_*` subtree and hair meshes (material slot category 1 or `Hair*`), then
   moves the donor's face rig and `Hair_*` meshes in. Only bones the recording drives (the avatar's
   humanoid nodes and sub-bones) map to the outfit's by prefix swap; every other bone the hair is
@@ -1753,7 +1753,7 @@ work, and the traps:
   - **One renderer.** `LiveStage.lendRenderer` moves the stage's canvas into the picker, and the stage stops
     drawing until release. A costume already on stage is cloned (`cloneRig`: shared geometry and textures; its
     own skeleton, materials and object-space binds, recorded per mesh by `bindObjectSpace`), so it needs no
-    download or upload. Anything else is built by `buildModel` like a stage rig.
+    download or upload. Anything else is built by `CostumeKit.buildModel` like a stage rig.
   - **The grid has one tile per series**, its hairstyles (catalog `hair` = masterdata 髪型) in a balloon, like
     Sekai's colours. The hairstyle numbers are per character (Sayaka's usual is 09), so a tile is tagged only
     when its hairstyle isn't her most common one.
@@ -1956,3 +1956,108 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   with every axis; with some left alone, Unity sometimes reads the other Euler solution at large angles, which the game's
   skirt groups don't reach. They run after the animation and before the cloth reads its pose, every frame even with the
   cloth switched off.
+
+## Character viewer (`characters.html`, `src/characters/`)
+
+A page of its own (#161, 2026-12-16) for one character outside a story or a live: pick her and an outfit, play
+one of the game's story motions, choose her expression and a story background, frame the shot, save a picture or
+copy a link. Linked from the front page's footer.
+
+- **Look** (redone 2026-12-17 after the user found the first one "vibe coded" and asked for Cleista's fun and the
+  game's own pictures): the page wears the member shown. The game's sprites (`live/ui/chara/`,
+  `scripts/export_character_ui.py`): her member select card `image_chara_face_<id>050` (the 105th term's, the game's
+  last roster; for the 102nd term, who graduated, their 104th term's `040`, the uniform art the official site's member
+  pages show, rather than their graduation art: user's pick, 2026-12-17) for the Member picker, grouped under the unit logos
+  `image_unit_logo_<unit>`, and her name plate `learning_member_name_<id>` in the header (none for Maika and Aoi: their
+  name on their colour). Her member colour is the accent (CSS `--mc`, with `--mc-deep` darkened to 3:1 on white for
+  outlines, so Kosuzu's yellow still shows). The sections are light round-cornered windows over the stage, as the
+  game's menus are; on a phone a sheet above the tabs, on a wide screen a window beside a rail of tabs.
+- **Background**: a story background (`story/backgrounds/`) behind her, on a plane riding on the camera so it stays
+  put while the view turns, filling the frame at any lens (as the story draws its 3D characters over a still). The
+  picker offers the 24 the scripts show most; she opens in front of `story_bg_image_015` (the club room's door,
+  7188 lines). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
+- **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
+  which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
+  grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
+  costume kept on a phone, three elsewhere (as the costume picker's preview).
+- **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
+  `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
+  her. Each character opens on her own `<name>汎用` pose the scripts use most (Kaho 30011 花帆汎用2, 748 lines;
+  Izumi, Ceras, Maika and Aoi have none and get the costume picker's shared `立ち汎用` poses). They play as a script's
+  playType 2 does (`storyMotion.ts`): @a once, then @l on repeat, with the breathing layer at the costume picker's
+  weight (0.5). The standing poses' @a is 0.6-1.3 s (the move into the pose) and their @l 0.3 s (the pose held): the
+  game keeps a held pose alive with the breathing layer (2.47 s) and the blink, so the play bar's clock is @a then
+  one breath (or the @l if longer), and Repeat goes round that. The first version's clock was @a plus one @l: Kaho's
+  costume-picker pose (90171, started in its @l) ran 0.3 s. `storyMotionClock` (storyMotion.ts) pauses the actions and
+  sets their time from the clock each frame, all inside the AnimationMixer.
+- **No props with a story motion**: no game file links a motion to a prop (a script attaches props with its own
+  commands, [キャラ小物直接表示] / [キャラ小物表示], and plays motions separately), so a story motion plays with
+  nothing in her hands. A version that inferred them from how often the scripts held each prop during each motion
+  (`build_motion_items.py`, `motion_items.json`) was removed on 2026-12-18 at the user's decision: only props the
+  game's data names directly are shown (a performance's `items.json`).
+- **Lives** (Motion → Lives, then Fes×LIVE or With×MEETS): any live of that kind with a recording (`live_index.json`'s
+  `viewer`, newest first, hers first), then whose part and which song (or a With×MEETS chapter, `src/live/setlist.ts`,
+  the choreo viewer's setlist). Each song has its own slider: on the one playing it scrubs, on another it starts that
+  song from where it's let go. Picking another member while a song plays carries on from the same moment without a
+  pause: the live's motion, lip and helper-bone chunks are shared by every performer of it (one `LiveData` per live in
+  `performance.ts`), so only her avatar and face are new. Until those (and the live's expression and prop tracks, and
+  the models of the props she holds then) are in, she holds the last performer's frame, props and all, and the next
+  performer comes on whole: before 2026-12-17 she danced for about 0.6 s without her own avatar (no hand IK, the wrong
+  ground scale) and then popped (an 18 cm jump of the right hand with a 600 ms avatar fetch). A live's chunks and
+  tracks are let go of (`releaseLive`, downloads aborted) once the stage is on another live or a story motion; a
+  failed `expressions.json` / `items.json` fetch isn't kept (a 404 is: the live has none), so the next performance
+  of the live asks again. A performer with no frame at the playhead (off stage, or not in that song or chapter) isn't
+  drawn, as the game doesn't draw her, with a note; one who isn't there when the song begins dances round where she
+  comes on. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
+  viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
+  (`expressionRemap` onto another character's face), the game's auto blink and the hand props the stream spawned
+  (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the
+  spawn's root rotation, the height by the shown body, the ground by the recorded one), less where she stood when the
+  song began. On another character's body her arms take Unity's humanoid hand IK onto the performer's own hand goals
+  (`handIk.ts`, as the Project Sekai stand-ins do): the muscles alone put a narrower body's hands closer together, and
+  hands that met (clasped, on the hips) part. Story motions don't need it: their retargeting lands every member's hands
+  within about 1 cm of the game's own per-character solve (`retargetMotionClips`). The live's `audio.m4a` is the clock
+  (the stage follows `currentTime`; the play bar moves, pauses, loops and speeds it); a browser that won't play sound
+  before a tap counts frames silently and plays from the next tap. While a preset shot is on, the view slides across
+  the floor after her hips; the Face section's expressions wait (her face is the recording's). The play bar's fan cam
+  is the game's own player idol camera on her (`src/live/idolCamera.ts`, `IdolTargetingCamera`, dragged, pinched or
+  wheeled round her as in the choreo viewer), its picture fitted into the part of the stage the panels leave open (a view offset, so a
+  phone's open panel doesn't hide her; refitted as a panel opens or closes, paused too). The game's camera works in
+  the stage's world (`IdolFrontCraneCamera.FollowTarget`, 5.1.0 RVA 0x4425664: `position` = the SmoothDamped head +
+  the player's track `gapVector` + `defaultWorldPositionFromIdol`, which the class constructor sets to
+  `Vector3.forward × 5`; `localRotation` under AudienceRoot's 180° from the head's angles in its own frame,
+  `CalculateDefaultLocalRotation`), so it doesn't turn when she does. Here that world is her stand: the camera runs
+  in the frame of where she was moved and turned to and is carried out with it, so it stays 5 m out along her
+  turned +z (measured 2026-12-17: head to camera (0, 0, 5) m in her frame after moves of up to 7 m and turns of
+  90°; before, a 90° turn put it at her side, and 7 m out it lost her). The focus area and the arena view are the
+  live's stage: her stand's frame plus where the song's start put her (`Performance.stageOffset`: the spawn's root
+  and her first position, as `LiveStage.stageRoot` places her). Off it (hips beyond ±5 m x or ±10 m z, the game's
+  `focusCameraAreaLimit`) the camera waits at the arena view, as the game's does: in KNOT (fes-20231129) Kozue sits
+  out at the side, about 6.7 m from the centre, and the fan cam on her shows the arena view without her. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
+  performer's `cast` letter) and `fan=1`.
+- **Where she stands** (View → Move her or the move button on the stage, as Cleista's viewer has it, read from its `cast-keys.js` / `cast-pointer.js`
+  on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
+  her (5°, Shift 15°); with Move on, dragging her moves her and dragging the ring at her feet turns her (other drags
+  still turn the view). A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
+  Links carry it as `at=x,z,yaw`.
+- **Cloth** steps with the clock. After a jump (scrub, a new costume or motion) it's reset and run through the
+  motion's 0.6 s before the new time at 60 Hz, so a paused frame shows it hanging as if it had been playing; while
+  the play bar is dragged it only resets, and the run-up waits until the drag has been still 200 ms (as LiveStage's
+  scrub LOD, #167).
+- **Face**: the face rig's own expressions (the game's Japanese labels, the key in words beside them), each shown as
+  a picture of her face rendered from the costume on stage (`CharacterStage.renderFaces`: front on, eyes open, drawn
+  in one go on the stage's canvas when the Face section opens), the auto blink on the motion's clock (so a paused
+  frame doesn't blink), the mouth at rest.
+- **View**: Full body / Upper body / Face fit a box measured from her bones (feet or the floor to the top of the
+  head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
+  leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
+  right. The lens slider is Photo Studio's (`src/live/photo.ts`).
+- **Save PNG** is `captureStagePng` (the choreo viewer's), with a see-through option: each tile drawn over black
+  and over white and the alpha worked out from the difference (the canvas has no alpha, as LiveStage's, because
+  the game's opaque shaders write alpha that isn't coverage).
+- **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept
+  in the address bar; Copy link adds `t`/`p` (paused there), `s`, `r=0`, `b=0` and the view: `v`/`a` (the shot and
+  angle, fitted again to the screen that opens the link, so a desktop's Full body is a phone's too), or `cam`
+  (target, camera, fov) once the view was moved by hand. `src/characters/link.ts`.
+- Units and full names come from the masterdata (`units.tsv`, `unitcharacters.tsv`, `characters.tsv`) in
+  `src/characters/cast.ts`.

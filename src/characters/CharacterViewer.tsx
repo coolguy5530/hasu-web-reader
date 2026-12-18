@@ -1,0 +1,1558 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Aperture, Check, Copy, Download, Focus, Link2, Loader2, Move, Pause, PersonStanding, Play, Repeat, RotateCcw, Search,
+  Share2, Shirt, Smile, Users, X,
+} from "lucide-react";
+import { HomeLink } from "../components/HomeLink";
+import { MemberBadge } from "../components/MemberBadge";
+import { copyText } from "../components/copyText";
+import { assetUrl } from "../remoteAssets";
+import { MEMBER_COLORS } from "../live/memberColors";
+import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
+import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
+import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
+import { CharacterStage, DEFAULT_FOV, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
+import { loadLive, type LiveInfo, type Performance } from "./performance";
+import { liveByChapter, type LiveSong } from "../live/setlist";
+import { dataUrl } from "../remoteAssets";
+import { BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
+import { buildLink, parseLink, type LinkState } from "./link";
+
+/**
+ * The character viewer (characters.html): one character in 3D, outside a story or a live. Pick her and an outfit
+ * (the choreo viewer's costumes, public/data/live_costumes.json), play one of the game's story motions, choose her
+ * expression and the story background behind her, frame the shot, then save a picture or copy a link that opens the
+ * same scene.
+ *
+ * The page wears her: the game's member card, name plate and unit logos (cast.ts), her member colour as the accent,
+ * and the game's light, round-cornered windows (its home menu's `ui_homemenu_contentwindow_kado60`) over the stage.
+ * Phones first: the stage fills the screen, the play bar floats over its foot (YouTube's: tap the picture to hide or
+ * show the controls) and the sections open as a sheet above the tabs; on a wide screen they open in a window beside
+ * a rail of tabs. Shots fit the part of the stage the controls leave open.
+ */
+
+type Panel = "character" | "outfit" | "motion" | "face" | "view" | "save";
+
+const PANELS: { id: Panel; label: string; icon: typeof Users }[] = [
+  { id: "character", label: "Member", icon: Users },
+  { id: "outfit", label: "Outfit", icon: Shirt },
+  { id: "motion", label: "Motion", icon: PersonStanding },
+  { id: "face", label: "Face", icon: Smile },
+  { id: "view", label: "View", icon: Aperture },
+  { id: "save", label: "Save", icon: Download },
+];
+
+/** The windows' widths on a wide screen: the pickers with pictures get room for big tiles. */
+const PANEL_WIDTH: Record<Panel, string> = {
+  character: "min(30rem, 42vw)",
+  outfit: "min(46rem, 56vw)",
+  motion: "26rem",
+  face: "min(34rem, 46vw)",
+  view: "min(30rem, 40vw)",
+  save: "24rem",
+};
+
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+const SHOTS: { id: Shot; label: string }[] = [
+  { id: "full", label: "Full body" },
+  { id: "upper", label: "Upper body" },
+  { id: "face", label: "Face" },
+];
+const ANGLE_LABELS: { id: Angle; label: string }[] = [
+  { id: "front", label: "Front" },
+  { id: "left", label: "¾ left" },
+  { id: "right", label: "¾ right" },
+  { id: "side", label: "Side" },
+  { id: "back", label: "Back" },
+  { id: "above", label: "Above" },
+  { id: "below", label: "Below" },
+];
+/** Lens stops: the usual primes. */
+const LENS_STOPS = [14, 24, 35, 50, 85, 135, 200];
+const MOTIONS_SHOWN = 120;
+/** A recorded performance: the live, the song's place in its setlist, the performer. */
+type PerfChoice = { live: string; song: number; by: number };
+/** Arrow keys: a step right and forward as the camera sees the floor. */
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
+const bgUrl = (id: string) => assetUrl(`/assets/story/backgrounds/${id}.webp`);
+
+/** Text and lines on the light windows (docs/ui.md's ink, and a grey at 5.9:1 on white). */
+const WINDOW = "bg-white text-[#1b2230]";
+const SOFT_TEXT = "text-[#5b6474]";
+const RULE = "border-[#e3e6ec]";
+
+interface MotionInfo {
+  id: string;
+  /** null for a few the scenario build found no name for */
+  description: string | null;
+  characters: string[];
+  count: number;
+}
+
+let motionsPromise: Promise<MotionInfo[]> | null = null;
+/** The story motions' names and who uses them (3d/metadata/motions.json, from the scenario build), most used first. */
+function loadMotionList(): Promise<MotionInfo[]> {
+  motionsPromise ??= fetch(assetUrl("/assets/3d/metadata/motions.json"))
+    .then((r) => {
+      if (!r.ok) throw new Error(`motions.json: HTTP ${r.status}`);
+      return r.json() as Promise<MotionInfo[]>;
+    })
+    .then((list) => [...list].sort((a, b) => b.count - a.count));
+  motionsPromise.catch(() => (motionsPromise = null));
+  return motionsPromise;
+}
+
+/** A character's outfit when she's picked: the one she wore in the latest live, else any she can wear. */
+function defaultCostume(catalog: CostumeCatalog, cid: number): string | null {
+  const options = catalog.costumes.filter((c) => c.characterId === cid && c.exported);
+  const latest = (c: CatalogCostume) => c.wornIn.map((l) => l.slice(l.indexOf("-") + 1)).sort().pop() ?? "";
+  const recent = options.filter((c) => c.wornIn.length).sort((a, b) => latest(b).localeCompare(latest(a)))[0];
+  return (recent ?? options[0])?.id ?? null;
+}
+
+/** A costume's name: its masterdata series in English, and in Japanese. */
+function costumeLabel(catalog: CostumeCatalog | null, id: string): { en: string; ja: string } {
+  const c = catalog?.costumes.find((x) => x.id === id);
+  const series = c ? catalog!.series[String(c.seriesId)] : undefined;
+  return { en: series?.en ?? c?.nameJa ?? id.replace("3d_costume_", ""), ja: series?.ja ?? c?.nameJa ?? "" };
+}
+
+/** An expression's key in words: `expression_laugh-close` -> "laugh, eyes closed". */
+function expressionWords(key: string): string {
+  const words = key.replace(/^expression_/, "").replace(/laught/g, "laugh").replace(/samile/g, "smile").split("-");
+  const out: string[] = [];
+  for (const w of words) {
+    if (w === "close") out.push("eyes closed");
+    else if (w === "l" || w === "r") out.push(w === "l" ? "left" : "right");
+    else if (/^\d+$/.test(w)) out.push(String(Number(w)));
+    else out.push(w);
+  }
+  return out.join(" ");
+}
+
+/** m:ss.s: story motions run a few seconds. */
+const fmtTime = (s: number) => {
+  const t = Math.max(0, Math.floor(s * 10) / 10);
+  return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+};
+
+/**
+ * Her colour as CSS variables: --mc itself, --mc-on for text on it (ink or white, whichever reads better), --mc-deep
+ * for outlines and text on the white windows (darkened until it has 3:1 against white: Kosuzu's yellow has 1.4:1), and
+ * --mc-soft, a light tint for picture tiles.
+ */
+function memberTheme(hex: string): React.CSSProperties {
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const lum = ([r, g, b]: number[]) => {
+    const f = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const mix = (a: number[], b: number[], k: number) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  const css = (c: number[]) => `rgb(${c.join(" ")})`;
+  const c = rgb(hex);
+  const ink = rgb("#1b2230");
+  let deep = c;
+  for (let k = 0.1; contrast(lum(deep), 1) < 3 && k <= 1; k += 0.1) deep = mix(c, ink, k);
+  return {
+    "--mc": css(c),
+    "--mc-on": contrast(lum(c), lum(ink)) >= contrast(lum(c), 1) ? css(ink) : "#ffffff",
+    "--mc-deep": css(deep),
+    "--mc-soft": css(mix(c, [255, 255, 255], 0.84)),
+  } as React.CSSProperties;
+}
+
+export default function CharacterViewer() {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLElement>(null);
+  const tabsRef = useRef<HTMLElement>(null);
+  const [stage, setStage] = useState<CharacterStage | null>(null);
+  const [glError, setGlError] = useState<string | null>(null);
+  const initial = useMemo(() => parseLink(new URLSearchParams(window.location.search)), []);
+  const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [worn, setWorn] = useState<string | null>(initial.worn);
+  /** The motion; `signature`: her own pose, which follows her when another character is picked. */
+  const [motion, setMotion] = useState<{ id: string; intro: boolean; signature: boolean } | null>(
+    initial.motion ? { ...initial.motion, signature: false } : null,
+  );
+  /** A recorded performance chosen instead of the story motion (the motion stays for when it's left). */
+  const [perfChoice, setPerfChoice] = useState<PerfChoice | null>(initial.performance);
+  const [perf, setPerf] = useState<{ info: LiveInfo; perf: Performance } | null>(null);
+  const [moveMode, setMoveMode] = useState(false);
+  const [fanCam, setFanCam] = useState(initial.fanCam);
+  /** Where a picked performance starts (song seconds): a row's slider, or the playhead for another performer. */
+  const perfAt = useRef<number | null>(null);
+  const [motionLabel, setMotionLabel] = useState("");
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [expression, setExpression] = useState<string | null>(initial.expression);
+  const [background, setBackground] = useState<string | null>(initial.background);
+  const [blink, setBlink] = useState(initial.blink);
+  const [status, setStatus] = useState<StageStatus>("loading");
+  const [expressions, setExpressions] = useState<{ key: string; label: string }[]>([]);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [chrome, setChrome] = useState(true);
+  // a link's own view isn't one of the shots
+  const [framing, setFraming] = useState<{ shot: Shot | null; angle: Angle | null }>(
+    initial.shot ?? (initial.view ? { shot: null, angle: null } : { shot: "full", angle: "front" }),
+  );
+  const [fov, setFov] = useState(initial.shot ? DEFAULT_FOV : (initial.view?.fov ?? DEFAULT_FOV));
+  const [ratio, setRatio] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  /** Where the play bar's centre goes: the middle of the stage the window and rail leave open (CSS px). */
+  const [barCentre, setBarCentre] = useState<number | null>(null);
+  /** On a phone with a sheet open, the play bar sits on the sheet: its distance from the bottom (CSS px). */
+  const [barBottom, setBarBottom] = useState<number | null>(null);
+  const cid = worn ? characterOf(faceOf(worn)) : null;
+  const member = cid !== null ? castMember(cid) : undefined;
+  const colour = (cid !== null && MEMBER_COLORS[cid]) || "#65defc";
+  const theme = useMemo(() => memberTheme(colour), [colour]);
+  const firstShow = useRef(true);
+  /** The link's clock, for whichever motion or performance comes on first. */
+  const linkTime = useRef(initial.time);
+  const takeLinkTime = () => {
+    const t = linkTime.current ?? 0;
+    linkTime.current = null;
+    return t;
+  };
+
+  // the stage, made once
+  useEffect(() => {
+    let s: CharacterStage;
+    try {
+      s = new CharacterStage(boxRef.current!);
+    } catch (e) {
+      setGlError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    s.paused = initial.paused;
+    // a speed between the button's steps (a hand-edited link) goes to the nearest step
+    s.speed = SPEEDS.reduce((a, b) => (Math.abs(b - initial.speed) < Math.abs(a - initial.speed) ? b : a));
+    s.repeat = initial.repeat;
+    s.onStatus = setStatus;
+    s.onViewMoved = () => setFraming({ shot: null, angle: null });
+    s.onMotionFailed = () => setToast("Couldn't load this motion");
+    s.onAbsent = (away) => away && setToast("She's not on stage here");
+    if (initial.place) s.setPlace(initial.place);
+    s.onFanCam = (on) => {
+      setFanCam(on);
+      if (on) setFraming({ shot: null, angle: null }); // its own shot: none of the View panel's is on
+    };
+    if (initial.fanCam) s.setFanCam(true);
+    if (initial.performance) s.awaitPerformance();
+    // a shot is fitted once she's on, to this screen; an exact view goes in as it is
+    if (initial.shot) s.frame(initial.shot.shot, initial.shot.angle);
+    else if (initial.view) s.setView(initial.view);
+    setStage(s);
+    return () => s.dispose();
+  }, [initial]);
+
+  useEffect(() => {
+    let live = true;
+    loadCostumeCatalog()
+      .then((c) => live && setCatalog(c))
+      .catch((e) => {
+        console.warn("[viewer] costume catalog:", e);
+        if (live) setCatalogFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // no costume in the link: the member it names (who), else Kaho, in her latest live's; one the viewer can't load: her own latest
+  useEffect(() => {
+    if (!catalog) return;
+    if (!worn) setWorn((initial.member ? defaultCostume(catalog, initial.member) : null) ?? defaultCostume(catalog, 1031));
+    else if (!catalog.costumes.some((c) => c.id === outfitOf(worn) && c.exported)) {
+      setWorn(defaultCostume(catalog, characterOf(outfitOf(worn))) ?? defaultCostume(catalog, 1031));
+    }
+  }, [worn, catalog, initial]);
+
+  // no motion in the link: her standing pose, which follows her to the next character picked
+  useEffect(() => {
+    if (cid === null) return;
+    const p = signatureOf(cid);
+    if (!motion || (motion.signature && motion.id !== p.id)) setMotion({ ...p, signature: true });
+  }, [cid, motion]);
+
+  useEffect(() => {
+    if (!stage || !motion || perfChoice) return;
+    setPerf(null);
+    void stage.setMotion(motion.id, { intro: motion.intro, at: takeLinkTime() });
+  }, [stage, motion, perfChoice, initial]);
+
+  // a recorded performance: its live's index and setlist, then the performance on the stage
+  useEffect(() => {
+    if (!stage || !perfChoice) return;
+    let live = true;
+    // one that can't be played: the story motion instead, from its start (a link's clock was the song's)
+    const giveUpPerformance = () => {
+      stage.awaitPerformance(false);
+      linkTime.current = null;
+      perfAt.current = null;
+      setPerfChoice(null);
+    };
+    loadLive(perfChoice.live)
+      .then((info) => {
+        if (!live) return;
+        const song = info.songs[perfChoice.song];
+        if (!song || !info.index.members.some((m) => m.characterId === perfChoice.by)) {
+          setToast("That song or member isn't in this live");
+          giveUpPerformance();
+          return;
+        }
+        const p = stage.createPerformance(info, song, perfChoice.by);
+        const at = perfAt.current ?? takeLinkTime();
+        perfAt.current = null;
+        stage.setPerformance(p, at);
+        setPerf({ info, perf: p });
+      })
+      .catch(() => {
+        if (!live) return;
+        setToast("Couldn't load this live");
+        giveUpPerformance();
+      });
+    return () => {
+      live = false;
+    };
+  }, [stage, perfChoice, initial]);
+
+  // the live's audio is the performance's clock: played, paused, moved and looped with the play bar. A browser that
+  // won't play sound before a tap gets the clock counting frames, and the sound from the next tap on.
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!stage || !perf || !a) return;
+    const { song } = perf.perf;
+    let silent = false;
+    let pending = false;
+    const clock = () => (a.paused || a.seeking || a.readyState < 3 ? null : a.currentTime - song.start);
+    const goSilent = () => {
+      silent = true;
+      stage.setClock(null);
+    };
+    // another song of the same live, or a new point in it, moves the sound there (another performer: it's already there)
+    if (Math.abs(a.currentTime - (song.start + stage.time)) > 0.25) a.currentTime = song.start + stage.time;
+    stage.setClock(clock);
+    stage.onSeek = (t) => {
+      a.currentTime = song.start + t;
+    };
+    const tryPlay = () => {
+      pending = true;
+      if (Math.abs(a.currentTime - (song.start + stage.time)) > 0.05) a.currentTime = song.start + stage.time;
+      a.play().then(
+        () => (pending = false),
+        () => {
+          pending = false;
+          goSilent();
+        },
+      );
+    };
+    let raf = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      if (a.playbackRate !== stage.speed) a.playbackRate = stage.speed;
+      if (stage.paused || silent) {
+        if (!a.paused) a.pause();
+        return;
+      }
+      if (a.currentTime >= song.end - 0.03) {
+        if (stage.repeat) a.currentTime = song.start;
+        else {
+          a.pause();
+          stage.setPaused(true);
+        }
+        return;
+      }
+      if (a.paused && !pending) tryPlay();
+    };
+    raf = requestAnimationFrame(loop);
+    const onGesture = () => {
+      if (!silent || a.error) return;
+      silent = false;
+      stage.setClock(clock);
+      tryPlay(); // inside the tap, which lets it play
+    };
+    const onError = () => goSilent();
+    window.addEventListener("pointerdown", onGesture, true);
+    a.addEventListener("error", onError);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("pointerdown", onGesture, true);
+      a.removeEventListener("error", onError);
+      stage.setClock(null);
+      stage.onSeek = null;
+    };
+  }, [stage, perf]);
+
+  // the audio stops only when it's another live's or none (another performer of the same live carries on with it)
+  const audioUrl = perf?.perf.audioUrl;
+  useEffect(() => {
+    const a = audioRef.current;
+    return () => a?.pause();
+  }, [audioUrl]);
+
+  // the play bar's title: the story motion's name, or the song and who's dancing it
+  useEffect(() => {
+    if (perf) {
+      const { song, performer } = perf.perf;
+      const who = castMember(performer);
+      setMotionLabel(`${song.sub || song.label}${who ? ` · ${who.ja}` : ""}`);
+      return;
+    }
+    const id = motion?.id;
+    if (!id) return;
+    let live = true;
+    setMotionLabel(id.replace(/^mot_/, ""));
+    loadMotionList()
+      .then((list) => live && setMotionLabel(list.find((m) => m.id === id)?.description ?? id.replace(/^mot_/, "")))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [motion, perf]);
+
+  useEffect(() => stage?.setMoveMode(moveMode), [stage, moveMode]);
+
+  useEffect(() => {
+    if (stage && worn) void stage.show(worn);
+  }, [stage, worn]);
+
+  useEffect(() => stage?.setBackground(background), [stage, background]);
+  useEffect(() => {
+    stage?.setTint(colour);
+    stage?.setFaceColor(colour);
+  }, [stage, colour]);
+
+  // the face's expressions once a costume is on; the smile to start with (as the costume picker's preview)
+  useEffect(() => {
+    if (!stage || status !== "ready") return;
+    const list = stage.shown?.expressions ?? [];
+    setExpressions(list.map((e) => ({ key: e.key, label: e.label })));
+    if (firstShow.current) {
+      firstShow.current = false;
+      if (!initial.expression) setExpression(list.find((e) => /^expression_smile(-0\d)?$/.test(e.key))?.key ?? null);
+    }
+  }, [stage, status, worn, initial]);
+
+  useEffect(() => stage?.setExpression(expression), [stage, expression]);
+  useEffect(() => stage?.setBlink(blink), [stage, blink]);
+
+  const linkState = (): LinkState => ({
+    worn,
+    motion: motion ? { id: motion.id, intro: motion.intro } : null,
+    performance: perfChoice,
+    place: stage?.place ?? null,
+    expression,
+    background,
+    blink,
+    time: stage?.time ?? null,
+    paused: stage?.paused ?? false,
+    speed: stage?.speed ?? 1,
+    repeat: stage?.repeat ?? true,
+    shot: stage?.shot ?? null,
+    fanCam,
+    view: stage?.getView() ?? null,
+  });
+
+  // the address bar keeps the costume, motion, expression and background (Copy link adds the clock and the view); a
+  // shared link stays as it came (with its clock and view, for a reload) until one of them changes
+  useEffect(() => {
+    if (!worn) return;
+    // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
+    const sameMotion = perfChoice ? true : motion?.id === initial.motion?.id;
+    const unchanged = worn === initial.worn && sameMotion && expression === initial.expression
+      && background === initial.background && perfChoice === initial.performance;
+    if (unchanged) return;
+    const url = buildLink(linkState(), false);
+    if (url !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  }, [worn, motion, expression, background, perfChoice]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 2500);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  // shots fit what the header, window, rail, play bar and tabs leave open of the stage
+  useLayoutEffect(() => {
+    if (!stage) return;
+    const measure = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const rect = (el: HTMLElement | null) => (el && el.offsetParent !== null ? el.getBoundingClientRect() : null);
+      const header = rect(headerRef.current);
+      const p = rect(panelRef.current);
+      const bar = rect(barRef.current);
+      const rail = rect(railRef.current);
+      const tabs = rect(tabsRef.current);
+      const wide = !!rail;
+      const rightEdge = Math.min(rail?.left ?? w, wide && p ? p.left : w);
+      const bottomEdge = Math.min(bar?.top ?? h, !wide && p ? p.top : h, tabs?.top ?? h);
+      stage.setInsets({ top: header ? header.bottom : 0, bottom: h - bottomEdge, left: 0, right: w - rightEdge + (wide ? 12 : 0) });
+      setBarCentre(wide ? rightEdge / 2 : null);
+      setBarBottom(!wide && p ? h - p.top + 8 : null);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    for (const el of [headerRef.current, panelRef.current, barRef.current, railRef.current, tabsRef.current]) if (el) ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [stage, panel, barBottom, barCentre]); // again once the bar has moved (a move fires no ResizeObserver)
+
+  const share = async () => {
+    const url = buildLink(linkState(), true);
+    const touch = matchMedia("(pointer: coarse)").matches;
+    if (touch && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ url, title: member ? `${member.en} in 3D` : "Characters in 3D" });
+        return;
+      } catch (e) {
+        if ((e as { name?: string }).name === "AbortError") return;
+      }
+    }
+    setToast((await copyText(url)) ? "Link copied" : "Couldn't copy the link");
+  };
+
+  const pickCharacter = (next: number) => {
+    if (!catalog) return;
+    const costume = defaultCostume(catalog, next);
+    if (costume) setWorn(costume);
+  };
+
+  const frame = (shot: Shot | null, angle: Angle | null) => {
+    const s = shot ?? framing.shot ?? "full";
+    setFraming({ shot: s, angle });
+    stage?.frame(s, angle);
+  };
+
+  const applyFov = (next: number) => {
+    setFov(next);
+    stage?.setFanCam(false); // a lens of your own leaves the fan cam, as a shot or an angle does
+    stage?.setFov(next);
+  };
+
+  const resetView = () => {
+    applyFov(DEFAULT_FOV);
+    frame("full", "front");
+  };
+
+  // tap the picture (not a drag) to hide or show the controls over it
+  const tap = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onPointerDown = (e: React.PointerEvent) => {
+    tap.current = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    const t = tap.current;
+    tap.current = null;
+    if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8 && performance.now() - t.t < 350) setChrome((c) => !c);
+  };
+
+  // keys: space or k plays and pauses, comma and full stop step a frame (as a video player's), Esc closes the window
+  useEffect(() => {
+    if (!stage) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target instanceof Element ? e.target : document.body;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // keys in a field, and Space on a focused button or link, are theirs
+      if (el.closest("input, textarea, select") || (e.key === " " && el.closest("button, a, [role=button]"))) return;
+      if (e.key === " " || e.key === "k") {
+        e.preventDefault();
+        stage.setPaused(!stage.paused);
+      } else if (e.key === "," || e.key === ".") {
+        stage.setPaused(true);
+        stage.seek(stage.time + (e.key === "," ? -1 : 1) / 30);
+      } else if (e.key === "Escape" && panel) setPanel(null);
+      else if (ARROWS[e.key] && !el.closest("[role=slider], input[type=range]")) {
+        // the arrow keys move her across the floor as the camera sees it, Q and E turn her (Shift: bigger steps)
+        e.preventDefault();
+        stage.nudge(ARROWS[e.key][0], ARROWS[e.key][1], e.shiftKey);
+      } else if (e.key.toLowerCase() === "q" || e.key.toLowerCase() === "e") {
+        stage.turn(e.key.toLowerCase() === "q" ? -1 : 1, e.shiftKey);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [stage, panel]);
+
+  const costume = worn ? costumeLabel(catalog, outfitOf(worn)) : null;
+  const shown = chrome ? "opacity-100" : "pointer-events-none opacity-0";
+  const roundBtn = `flex h-11 w-11 items-center justify-center rounded-full ${WINDOW} hover:bg-[var(--mc-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)]`;
+
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-ink text-fg" style={theme}>
+      {/* the stage */}
+      <div ref={boxRef} className="absolute inset-0" onPointerDown={onPointerDown} onPointerUp={onPointerUp} />
+      {glError && (
+        <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">
+          This browser couldn&apos;t start 3D ({glError}).
+        </div>
+      )}
+
+      {/* who she is: the game's name plate, and what she's wearing */}
+      <header
+        ref={headerRef}
+        className={`pointer-events-none absolute left-0 top-0 flex max-w-[calc(100%-10.75rem)] flex-col items-start gap-1.5 pl-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-200 motion-reduce:transition-none ${shown}`}
+      >
+        {member && <NamePlate member={member} />}
+        {costume && (
+          <p className={`max-w-full truncate rounded-md px-2 py-1 text-xs ${WINDOW}`} title={costume.ja}>
+            {costume.en}
+            {costume.ja && <span className={`ml-1.5 hidden font-jp sm:inline ${SOFT_TEXT}`}>{costume.ja}</span>}
+          </p>
+        )}
+        {!member && <h1 className="text-lg font-semibold">Characters in 3D</h1>}
+      </header>
+      <div className={`absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2 transition-opacity duration-200 motion-reduce:transition-none ${shown}`}>
+        {/* moving and turning her, on the stage itself (as Cleista's viewer has her draggable): also in View */}
+        <button
+          onClick={() => {
+            if (!moveMode) setToast("Drag her to move her, the ring to turn her");
+            setMoveMode(!moveMode);
+          }}
+          className={`${roundBtn} ${moveMode ? "!bg-[var(--mc)] text-[var(--mc-on)]" : ""}`}
+          aria-pressed={moveMode}
+          aria-label="Move her"
+          title="Move her (arrow keys; Q and E turn her)"
+        >
+          <Move size={18} />
+        </button>
+        <button onClick={() => void share()} className={roundBtn} aria-label="Copy link" title="Copy link">
+          <Share2 size={18} />
+        </button>
+        <HomeLink className={roundBtn} size={18} />
+      </div>
+
+      {(status !== "ready" || catalogFailed) && !glError && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/3 flex justify-center">
+          <span className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm ${WINDOW}`}>
+            {catalogFailed ? "Couldn't load the costume list" : status === "loading" ? <><Loader2 size={15} className="animate-spin motion-reduce:animate-none" /> Loading…</> : "Couldn't load this costume"}
+          </span>
+        </div>
+      )}
+      {toast && (
+        <div className="pointer-events-none absolute inset-x-0 top-20 flex justify-center" role="status">
+          <span className={`rounded-lg px-3 py-2 text-sm ${WINDOW}`}>{toast}</span>
+        </div>
+      )}
+      {panel === "save" && ratio > 0 && <CropOverlay box={boxRef} ratio={ratio} />}
+
+      {stage && (
+        <PlayBar
+          elRef={barRef}
+          stage={stage}
+          visible={chrome}
+          label={motionLabel}
+          fanCam={fanCam}
+          onFanCam={(on) => stage.setFanCam(on)}
+          title={perf ? `${perf.info.index.title} · ${perf.perf.song.label}` : (motion?.id ?? "")}
+          centre={barCentre}
+          bottom={barBottom}
+        />
+      )}
+
+      {perf && <audio ref={audioRef} src={perf.perf.audioUrl} preload="auto" crossOrigin="anonymous" />}
+
+      {/* the open section: a sheet above the tabs on a phone, a window beside the rail on a wide screen */}
+      {panel && (
+        <section
+          ref={panelRef}
+          aria-label={PANELS.find((p) => p.id === panel)?.label}
+          className={`absolute inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] flex max-h-[50dvh] flex-col rounded-t-xl ${WINDOW} md:bottom-3 md:left-auto md:right-[92px] md:top-[68px] md:max-h-none md:w-[var(--panel-w)] md:rounded-xl`}
+          style={{ "--panel-w": PANEL_WIDTH[panel] } as React.CSSProperties}
+        >
+          <div className={`flex items-center gap-2 border-b ${RULE} pl-4 pr-1`}>
+            <span className="h-4 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />
+            <h2 className="flex-1 py-2.5 text-sm font-semibold">{PANELS.find((p) => p.id === panel)?.label}</h2>
+            <button onClick={() => setPanel(null)} className={`flex h-11 w-11 items-center justify-center ${SOFT_TEXT} hover:text-[#1b2230]`} aria-label="Close">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+            {panel === "character" && <CharacterPanel current={cid} catalog={catalog} onPick={pickCharacter} />}
+            {panel === "outfit" && cid !== null && (
+              <OutfitPanel cid={cid} catalog={catalog} worn={worn ? outfitOf(worn) : null} onPick={setWorn} />
+            )}
+            {panel === "motion" && (
+              <MotionPanel
+                cid={cid}
+                current={perfChoice ? null : (motion?.id ?? null)}
+                perf={perfChoice}
+                onPick={(id, intro) => {
+                  setPerfChoice(null);
+                  setMotion({ id, intro, signature: cid !== null && id === signatureOf(cid).id });
+                }}
+                stage={stage}
+                onPickPerformance={(p, at) => {
+                  perfAt.current = at ?? null;
+                  setPerfChoice(p);
+                }}
+              />
+            )}
+            {panel === "face" && stage && (
+              <FacePanel stage={stage} ready={status === "ready"} worn={worn} expressions={expressions} current={expression} blink={blink} recorded={!!perf} onPick={setExpression} onBlink={setBlink} />
+            )}
+            {panel === "view" && (
+              <ViewPanel
+                framing={framing} fov={fov} background={background} moveMode={moveMode}
+                onFrame={frame} onFov={applyFov} onBackground={setBackground} onReset={resetView}
+                onMoveMode={setMoveMode} onResetPlace={() => stage?.setPlace({ x: 0, z: 0, yaw: 0 })}
+              />
+            )}
+            {panel === "save" && stage && (
+              <SavePanel stage={stage} box={boxRef} ratio={ratio} onRatio={setRatio} fileName={() => fileName(member?.en, worn, motion?.id)} onShare={() => void share()} onStatus={setToast} />
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* the sections' tabs: along the foot on a phone, a rail at the side on a wide screen */}
+      <nav
+        ref={tabsRef}
+        aria-label="Sections"
+        className={`absolute inset-x-0 bottom-0 flex border-t ${RULE} ${WINDOW} pb-[env(safe-area-inset-bottom)] md:hidden`}
+      >
+        {PANELS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setPanel((p) => (p === id ? null : id))}
+            aria-pressed={panel === id}
+            className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${panel === id ? "font-semibold text-[var(--mc-deep)]" : SOFT_TEXT}`}
+          >
+            {panel === id && <span className="absolute inset-x-3 top-0 h-[3px] rounded-b bg-[var(--mc)]" aria-hidden />}
+            <Icon size={20} />
+            {label}
+          </button>
+        ))}
+      </nav>
+      <nav
+        ref={railRef}
+        aria-label="Sections"
+        className={`absolute right-3 top-1/2 hidden -translate-y-1/2 flex-col gap-1 rounded-xl p-1.5 md:flex ${WINDOW} transition-opacity duration-200 motion-reduce:transition-none ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
+        {PANELS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setPanel((p) => (p === id ? null : id))}
+            aria-pressed={panel === id}
+            className={`flex h-16 w-16 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)] ${panel === id ? "bg-[var(--mc)] text-[var(--mc-on)]" : "hover:bg-[var(--mc-soft)]"}`}
+          >
+            <Icon size={22} />
+            {label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/** Her name plate from the game (learning_member_name), or her name on her colour where the game has none. */
+function NamePlate({ member }: { member: CastMember }) {
+  const url = plateUrl(member);
+  if (url) return <img src={assetUrl(url)} alt={member.ja} className="h-9 w-auto md:h-11" width={216} height={36} />;
+  return <span className="rounded-full bg-[var(--mc)] px-4 py-1 font-jp text-base font-bold text-[var(--mc-on)]">{member.ja}</span>;
+}
+
+function fileName(who: string | undefined, worn: string | null, motion: string | undefined) {
+  return ["hasu", who?.split(" ")[0]?.toLowerCase(), worn ? outfitOf(worn).replace("3d_costume_", "") : null, motion?.replace(/^mot_/, "m")]
+    .filter(Boolean)
+    .join("-");
+}
+
+/** The play bar, floating over the foot of the stage in one row: play, the clock, scrub, speed, repeat. */
+function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, onFanCam }: {
+  /** The fan cam is on (the game's idol camera on her), and turning it on or off. */
+  fanCam: boolean;
+  onFanCam: (on: boolean) => void;
+  /** The bar's element (React 18 doesn't pass `ref` to a function component). */
+  elRef: React.Ref<HTMLDivElement>;
+  stage: CharacterStage;
+  visible: boolean;
+  /** What's playing: the motion's name, or the song and who dances it. */
+  label: string;
+  title: string;
+  /** The middle of the open stage on a wide screen (else the bar spans the phone's width). */
+  centre: number | null;
+  /** A phone's bar sitting on an open sheet: its distance from the bottom (else just above the tabs). */
+  bottom: number | null;
+}) {
+  const [clock, setClock] = useState({ time: stage.time, duration: stage.duration, paused: stage.paused });
+  const [speed, setSpeed] = useState(stage.speed);
+  const [repeat, setRepeat] = useState(stage.repeat);
+  useEffect(() => {
+    return stage.addTimeListener((time, duration, paused) =>
+      setClock((c) => (Math.abs(c.time - time) < 0.02 && c.duration === duration && c.paused === paused ? c : { time, duration, paused })));
+  }, [stage]);
+  const btn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)]";
+  return (
+    <div
+      ref={elRef}
+      className={`absolute z-10 px-2 transition-opacity duration-200 motion-reduce:transition-none md:px-0 ${visible ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      style={centre !== null
+        ? { left: centre, transform: "translateX(-50%)", bottom: 16, width: `min(46rem, ${Math.max(280, centre * 2 - 32)}px)` }
+        : { left: 0, right: 0, bottom: bottom ?? "calc(56px + env(safe-area-inset-bottom) + 8px)" }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+    >
+      {/* the motion's name: in the row after play on a wide screen (as Cleista's motion bar has it), on its own line
+          above the row on a phone, where the row has no room for it */}
+      <div className={`rounded-xl px-2 py-1 ${WINDOW}`} role="group" aria-label="Motion">
+        <div className="truncate px-1.5 pb-0.5 pt-1 font-jp text-sm font-semibold md:hidden" title={title || undefined}>
+          {label}
+        </div>
+        <div className="flex items-center gap-1">
+          <button className={`${btn} bg-[var(--mc)] text-[var(--mc-on)]`} onClick={() => stage.setPaused(!clock.paused)} aria-label={clock.paused ? "Play" : "Pause"}>
+            {clock.paused ? <Play size={18} fill="currentColor" /> : <Pause size={18} fill="currentColor" />}
+          </button>
+          <span className="hidden min-w-0 max-w-[40%] truncate px-1.5 font-jp text-sm font-semibold md:block" title={title || undefined}>
+            {label}
+          </span>
+          <span className="ml-1 shrink-0 text-xs tabular-nums">
+            {fmtTime(clock.time)}<span className={`${SOFT_TEXT} max-[359px]:hidden`}> / {fmtTime(clock.duration)}</span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0.01, clock.duration)}
+            step={0.01}
+            value={Math.min(clock.time, clock.duration)}
+            onChange={(e) => stage.seek(Number(e.target.value))}
+            aria-label="Motion time"
+            className="mx-2 h-11 min-w-0 flex-1 accent-[var(--mc-deep)]"
+          />
+          <button
+            className={`${btn} w-12 text-xs font-medium tabular-nums hover:bg-[var(--mc-soft)]`}
+            onClick={() => {
+              const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+              stage.speed = next;
+              setSpeed(next);
+            }}
+            aria-label={`Speed ${speed}×`}
+            title="Speed"
+          >
+            {speed}×
+          </button>
+          <button
+            className={`${btn} hover:bg-[var(--mc-soft)] ${fanCam ? "bg-[var(--mc)] text-[var(--mc-on)] hover:bg-[var(--mc)]" : SOFT_TEXT}`}
+            onClick={() => onFanCam(!fanCam)}
+            aria-pressed={fanCam}
+            aria-label="Fan cam"
+            title={fanCam ? "Fan cam: on (drag to turn it, pinch to zoom)" : "Fan cam: follow her"}
+          >
+            <Focus size={18} />
+          </button>
+          <button
+            className={`${btn} hover:bg-[var(--mc-soft)] ${repeat ? "text-[var(--mc-deep)]" : SOFT_TEXT}`}
+            onClick={() => {
+              stage.repeat = !repeat;
+              setRepeat(!repeat);
+            }}
+            aria-pressed={repeat}
+            aria-label="Repeat"
+            title={repeat ? "Repeat: on" : "Repeat: off"}
+          >
+            <Repeat size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Choices in one row, the picked one filled in her colour (shots, angles, sizes, Hers / All). */
+function Segmented<T extends string | number>({ options, value, onChange, cols }: {
+  options: { id: T; label: React.ReactNode }[];
+  value: T | null;
+  onChange: (v: T) => void;
+  cols?: number;
+}) {
+  return (
+    <div className="grid gap-1 rounded-lg bg-[#f0f2f5] p-1" style={{ gridTemplateColumns: `repeat(${cols ?? options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => (
+        <button
+          key={String(o.id)}
+          onClick={() => onChange(o.id)}
+          aria-pressed={value === o.id}
+          className={`min-h-[44px] rounded-md px-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)] ${value === o.id ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "hover:bg-white"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const pickedRing = (on: boolean) =>
+  on ? "outline outline-[3px] outline-offset-2 outline-[var(--mc-deep)]" : "hover:outline hover:outline-2 hover:outline-offset-2 hover:outline-[#c9ced8]";
+
+function CharacterPanel({ current, catalog, onPick }: { current: number | null; catalog: CostumeCatalog | null; onPick: (cid: number) => void }) {
+  return (
+    <div className="space-y-5">
+      {UNITS.map((u) => (
+        <section key={u.en} aria-label={u.en}>
+          <h3 className="mb-2 flex h-10 items-center">
+            {u.logo ? (
+              <img src={assetUrl(unitLogoUrl(u.logo))} alt={u.en} className="h-10 w-auto" />
+            ) : (
+              <span className="font-jp text-sm font-semibold">{u.ja}<span className={`ml-2 font-sans font-normal ${SOFT_TEXT}`}>{u.en}</span></span>
+            )}
+          </h3>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(120px,1fr))]">
+            {u.members.map((m) => {
+              const wearable = !catalog || catalog.costumes.some((c) => c.characterId === m.cid && c.exported);
+              return (
+                <button
+                  key={m.cid}
+                  onClick={() => onPick(m.cid)}
+                  disabled={!wearable}
+                  aria-pressed={m.cid === current}
+                  aria-label={`${m.ja} ${m.en}`}
+                  title={m.en}
+                  className={`rounded-lg disabled:opacity-40 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${pickedRing(m.cid === current)}`}
+                >
+                  <img src={assetUrl(cardUrl(m))} alt="" loading="lazy" width={263} height={323} className="h-auto w-full" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function OutfitPanel({ cid, catalog, worn, onPick }: { cid: number; catalog: CostumeCatalog | null; worn: string | null; onPick: (id: string) => void }) {
+  const costumes = useMemo(() => {
+    const out = (catalog?.costumes ?? []).filter((c) => c.characterId === cid);
+    return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
+  }, [catalog, cid]);
+  // her usual hairstyle (most of her costumes'): other ones are tagged
+  const usualHair = useMemo(() => {
+    const count = new Map<number, number>();
+    for (const c of costumes) count.set(c.hair, (count.get(c.hair) ?? 0) + 1);
+    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1;
+  }, [costumes]);
+  if (!catalog) return <p className={`text-sm ${SOFT_TEXT}`}>Loading costumes…</p>;
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
+      {costumes.map((c) => {
+        const { en, ja } = costumeLabel(catalog, c.id);
+        const on = c.id === worn;
+        return (
+          <button
+            key={c.id}
+            onClick={() => onPick(c.id)}
+            disabled={!c.exported}
+            aria-pressed={on}
+            title={`${ja || c.nameJa} (${c.id})`}
+            className={`flex flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${pickedRing(on)}`}
+          >
+            <div className="relative aspect-[3/4] w-full">
+              {c.thumb ? (
+                <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
+              ) : (
+                <div className="flex h-full items-center justify-center text-[#c9ced8]"><Shirt size={36} /></div>
+              )}
+              {on && (
+                <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--mc)] text-[var(--mc-on)]">
+                  <Check size={14} strokeWidth={3} />
+                </span>
+              )}
+              {c.hair !== usualHair && <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 text-[11px]">Hair {c.hair}</span>}
+            </div>
+            <div className="bg-white px-2 py-1.5">
+              <div className={`truncate text-sm ${c.exported ? "" : SOFT_TEXT}`}>{en}</div>
+              <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? ja : "Not available"}</div>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The story's motions, or a live's songs danced from the recordings. */
+function MotionPanel({ cid, current, perf, stage, onPick, onPickPerformance }: {
+  cid: number | null;
+  current: string | null;
+  perf: PerfChoice | null;
+  stage: CharacterStage | null;
+  onPick: (id: string, intro: boolean) => void;
+  onPickPerformance: (p: PerfChoice, at?: number) => void;
+}) {
+  const [tab, setTab] = useState<"story" | "lives">(perf ? "lives" : "story");
+  return (
+    <div>
+      <Segmented options={[{ id: "story", label: "Story" }, { id: "lives", label: "Lives" }]} value={tab} onChange={setTab} />
+      <div className="mt-3">
+        {tab === "story" ? <StoryMotions cid={cid} current={current} onPick={onPick} /> : <LivesPanel cid={cid} current={perf} stage={stage} onPick={onPickPerformance} />}
+      </div>
+    </div>
+  );
+}
+
+interface LiveEntry {
+  name: string;
+  liveStart: string;
+  thumbnail?: string;
+  characters: number[];
+  liveType: number;
+  viewer?: { id: string; songs?: number; members?: number };
+}
+
+let liveListPromise: Promise<LiveEntry[]> | null = null;
+/** The archive's lives the viewer has the recordings of (public/data/live_index.json), newest first. */
+function loadLiveList(): Promise<LiveEntry[]> {
+  liveListPromise ??= fetch(dataUrl("live_index.json"))
+    .then((r) => {
+      if (!r.ok) throw new Error(`live_index.json: HTTP ${r.status}`);
+      return r.json() as Promise<{ lives: LiveEntry[] }>;
+    })
+    .then((j) => j.lives.filter((l) => l.viewer?.id && (l.viewer.members ?? 1) > 0).sort((a, b) => b.liveStart.localeCompare(a.liveStart)));
+  liveListPromise.catch(() => (liveListPromise = null));
+  return liveListPromise;
+}
+
+const jstDate = (iso: string) => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(0, 10);
+
+/**
+ * Pick a live (the archive's, with the recording), then whose part and which song: she dances it from the
+ * recording, as the choreo viewer's cast editor puts any recording on any body.
+ */
+function LivesPanel({ cid, current, stage, onPick }: {
+  cid: number | null;
+  current: PerfChoice | null;
+  stage: CharacterStage | null;
+  onPick: (p: PerfChoice, at?: number) => void;
+}) {
+  const [list, setList] = useState<LiveEntry[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [hers, setHers] = useState(true);
+  const [open, setOpen] = useState<string | null>(current?.live ?? null);
+  const [info, setInfo] = useState<LiveInfo | null>(null);
+  const [by, setBy] = useState<number | null>(current?.by ?? null);
+  const [shown, setShown] = useState(MOTIONS_SHOWN);
+  /** Fes×LIVE (liveType 1) or With×MEETS (2): the game's archive keeps them apart the same way (LiveBrowser's tabs). */
+  const [kind, setKind] = useState<1 | 2>(1);
+  useEffect(() => {
+    let live = true;
+    loadLiveList()
+      .then((l) => {
+        if (!live) return;
+        setList(l);
+        const playing = current && l.find((x) => x.viewer?.id === current.live);
+        if (playing && (playing.liveType === 1 || playing.liveType === 2)) setKind(playing.liveType);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setInfo(null);
+    if (!open) return;
+    let live = true;
+    loadLive(open)
+      .then((i) => {
+        if (!live) return;
+        setInfo(i);
+        // whose part: hers when she performed, else the one asked for or the first
+        const members = i.index.members.map((m) => m.characterId);
+        setBy((b) => (b !== null && members.includes(b) ? b : cid !== null && members.includes(cid) ? cid : (members[0] ?? null)));
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [open, cid]);
+  const ofKind = list ? list.filter((l) => l.liveType === kind) : [];
+  const theirs = cid !== null ? ofKind.filter((l) => l.characters.includes(cid)) : [];
+  const lives = hers && theirs.length ? theirs : ofKind;
+  if (failed) return <p className={`text-sm ${SOFT_TEXT}`}>Couldn&apos;t load the lives.</p>;
+  if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading lives…</p>;
+  if (open) {
+    const entry = list.find((l) => l.viewer?.id === open);
+    const playingHere = current?.live === open ? current : null;
+    // another performer of the song playing carries on from where it is, playing or paused as it was
+    const pickMember = (m: number) => {
+      setBy(m);
+      if (playingHere && m !== playingHere.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.time ?? 0);
+    };
+    return (
+      <div>
+        <button onClick={() => setOpen(null)} className="mb-2 flex min-h-[44px] items-center gap-1 text-sm font-medium text-[var(--mc-deep)]">
+          ‹ All {kind === 1 ? "Fes×LIVE" : "With×MEETS"}
+        </button>
+        <h3 className="font-jp text-sm font-semibold">{entry?.name ?? info?.index.title ?? open}</h3>
+        {!info ? (
+          <p className={`mt-2 text-sm ${SOFT_TEXT}`}>Loading…</p>
+        ) : !info.index.members.length ? (
+          <p className={`mt-2 text-sm ${SOFT_TEXT}`}>No one&apos;s motion was recorded in this stream.</p>
+        ) : (
+          <>
+            <h4 className="mb-1.5 mt-3 text-xs font-semibold">Whose part</h4>
+            <div className="flex flex-wrap gap-1.5">
+              {info.index.members.map((m) => {
+                const who = castMember(m.characterId);
+                return (
+                  <button
+                    key={m.characterId}
+                    onClick={() => pickMember(m.characterId)}
+                    aria-pressed={by === m.characterId}
+                    className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-sm ${by === m.characterId ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "bg-[#f0f2f5] hover:bg-[var(--mc-soft)]"}`}
+                  >
+                    <MemberBadge characterId={m.characterId} size={16} decorative className="ring-1 ring-white/70" />
+                    <span className="font-jp">{who?.ja.split(" ").pop() ?? m.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <h4 className="mb-1 mt-3 text-xs font-semibold">{liveByChapter(info.index) ? "Chapters" : "Songs"}</h4>
+            <ul className={`divide-y ${RULE}`}>
+              {info.songs.map((song, i) => (
+                <SongRow
+                  key={i}
+                  song={song}
+                  on={!!playingHere && playingHere.song === i && playingHere.by === by}
+                  stage={stage}
+                  disabled={by === null}
+                  onPlay={(at) => by !== null && onPick({ live: open, song: i, by }, at)}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div>
+      <Segmented options={[{ id: 1 as const, label: "Fes×LIVE" }, { id: 2 as const, label: "With×MEETS" }]} value={kind} onChange={(k) => { setKind(k); setShown(MOTIONS_SHOWN); }} />
+      {theirs.length > 0 && (
+        <div className="mt-2">
+          <Segmented options={[{ id: "hers", label: "Hers" }, { id: "all", label: "All" }]} value={hers ? "hers" : "all"} onChange={(v) => setHers(v === "hers")} />
+        </div>
+      )}
+      <p className={`mt-2 text-xs ${SOFT_TEXT}`}>Danced from the recordings: {lives.length} of {ofKind.length}.</p>
+      <ul className={`mt-1 divide-y ${RULE}`}>
+        {lives.slice(0, shown).map((l) => (
+          <li key={l.viewer!.id}>
+            <button onClick={() => setOpen(l.viewer!.id)} className="flex min-h-[56px] w-full items-center gap-3 rounded-md px-1 py-1.5 text-left hover:bg-[#f5f6f8]">
+              {l.thumbnail ? (
+                <img src={assetUrl(`/assets/${l.thumbnail}`)} alt="" loading="lazy" className="h-10 w-[71px] shrink-0 rounded-md bg-[#f0f2f5] object-cover" />
+              ) : (
+                <span className="h-10 w-[71px] shrink-0 rounded-md bg-[#f0f2f5]" />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 font-jp text-sm leading-snug">{l.name}</span>
+                <span className={`block text-[11px] tabular-nums ${SOFT_TEXT}`}>{jstDate(l.liveStart)}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {lives.length > shown && (
+        <button onClick={() => setShown((n) => n + MOTIONS_SHOWN)} className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-[var(--mc-deep)] hover:bg-[var(--mc-soft)]">
+          Show more
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A song or chapter: tap to dance it from the start, or drag its slider to start (or, playing, move) anywhere in it.
+ * The playing one's slider follows the clock.
+ */
+function SongRow({ song, on, stage, disabled, onPlay }: {
+  song: LiveSong;
+  on: boolean;
+  stage: CharacterStage | null;
+  disabled: boolean;
+  onPlay: (at: number) => void;
+}) {
+  const length = Math.max(0.01, song.end - song.start);
+  const [t, setT] = useState(0);
+  /** A drag on a song that isn't playing: where it will start, once the drag lets go. */
+  const [aim, setAim] = useState<number | null>(null);
+  const commit = () => {
+    if (aim === null) return;
+    onPlay(aim);
+    setAim(null);
+  };
+  useEffect(() => {
+    if (!on || !stage) return;
+    setT(stage.time);
+    return stage.addTimeListener((time) => setT((x) => (Math.abs(x - time) < 0.25 ? x : time)));
+  }, [on, stage]);
+  return (
+    <li className={`relative rounded-md px-2 pb-1 pt-1.5 ${on ? "bg-[var(--mc-soft)]" : ""}`}>
+      {on && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
+      <button onClick={() => onPlay(0)} disabled={disabled} aria-pressed={on} className="flex min-h-[40px] w-full items-center gap-2 pl-1 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">{song.label}</span>
+          {song.sub && <span className={`block truncate font-jp text-[11px] ${SOFT_TEXT}`}>{song.sub}</span>}
+        </span>
+        <span className={`shrink-0 text-xs tabular-nums ${SOFT_TEXT}`}>{on ? `${fmtTime(t).replace(/\.\d$/, "")} / ` : ""}{fmtTime(length).replace(/\.\d$/, "")}</span>
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={length}
+        step={0.1}
+        value={on ? Math.min(t, length) : (aim ?? 0)}
+        disabled={disabled}
+        onChange={(e) => {
+          const at = Number(e.target.value);
+          if (on && stage) stage.seek(at);
+          else setAim(at);
+        }}
+        // captured, so a mouse let go off the slider still starts the song
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        aria-label={`${song.label}: where to start`}
+        className="h-6 w-full accent-[var(--mc-deep)]"
+      />
+    </li>
+  );
+}
+
+function StoryMotions({ cid, current, onPick }: { cid: number | null; current: string | null; onPick: (id: string, intro: boolean) => void }) {
+  const [list, setList] = useState<MotionInfo[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hers, setHers] = useState(true);
+  const [shown, setShown] = useState(MOTIONS_SHOWN);
+  useEffect(() => {
+    let live = true;
+    loadMotionList()
+      .then((l) => live && setList(l))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => setShown(MOTIONS_SHOWN), [query, hers, cid]);
+  const who = cid !== null ? castMember(cid)?.motionName : undefined;
+  const matches = useMemo(() => {
+    if (!list) return [];
+    const q = query.trim();
+    const pinned = cid !== null && !q ? signatureOf(cid).id : null;
+    return list.filter((m) =>
+      m.id !== pinned && (!hers || !who || m.characters.includes(who)) && (!q || m.description?.includes(q) || m.id.includes(q)));
+  }, [list, query, hers, who, cid]);
+  const signature = cid !== null ? signatureOf(cid) : null;
+  if (failed) return <p className={`text-sm ${SOFT_TEXT}`}>Couldn&apos;t load the motions.</p>;
+  if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading motions…</p>;
+  const signatureInfo = signature ? list.find((m) => m.id === signature.id) : undefined;
+  return (
+    <div>
+      <label className="flex items-center gap-2 rounded-lg bg-[#f0f2f5] px-3 focus-within:outline focus-within:outline-2 focus-within:outline-[var(--mc-deep)]">
+        <Search size={16} className={`shrink-0 ${SOFT_TEXT}`} />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="立ち, 手を振る, 30030…"
+          className="h-11 min-w-0 flex-1 bg-transparent font-jp text-sm outline-none placeholder:text-[#8a93a3]"
+          aria-label="Search motions"
+        />
+      </label>
+      {who && (
+        <div className="mt-2">
+          <Segmented options={[{ id: "hers", label: "Hers" }, { id: "all", label: "All" }]} value={hers ? "hers" : "all"} onChange={(v) => setHers(v === "hers")} />
+        </div>
+      )}
+      <p className={`mt-2 text-xs ${SOFT_TEXT}`}>The story&apos;s motions, most used first: {matches.length + (signatureInfo && !query ? 1 : 0)} of {list.length}.</p>
+      <ul className={`mt-1 divide-y ${RULE}`}>
+        {signature && signatureInfo && !query && (
+          <MotionRow m={signatureInfo} note="Her pose" active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)} />
+        )}
+        {matches.slice(0, shown).map((m) => (
+          <MotionRow key={m.id} m={m} active={current === m.id} onPick={() => onPick(m.id, true)} />
+        ))}
+      </ul>
+      {matches.length > shown && (
+        <button onClick={() => setShown((n) => n + MOTIONS_SHOWN)} className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-[var(--mc-deep)] hover:bg-[var(--mc-soft)]">
+          Show more
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MotionRow({ m, note, active, onPick }: { m: MotionInfo; note?: string; active: boolean; onPick: () => void }) {
+  return (
+    <li>
+      <button
+        onClick={onPick}
+        aria-pressed={active}
+        className={`relative flex min-h-[48px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active ? "bg-[var(--mc-soft)]" : "hover:bg-[#f5f6f8]"}`}
+      >
+        {active && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
+        <span className="min-w-0 flex-1 pl-1">
+          <span className="block truncate font-jp text-sm">{m.description ?? m.id}</span>
+          <span className={`block text-[11px] ${SOFT_TEXT}`}>{note ? `${note} · ` : ""}{m.id.replace(/^mot_/, "")}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** Her face in each of her expressions, rendered from the costume on stage. */
+function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, onPick, onBlink }: {
+  stage: CharacterStage;
+  ready: boolean;
+  worn: string | null;
+  expressions: { key: string; label: string }[];
+  current: string | null;
+  blink: boolean;
+  /** A performance plays: her face is the recording's. */
+  recorded: boolean;
+  onPick: (key: string | null) => void;
+  onBlink: (on: boolean) => void;
+}) {
+  const [faces, setFaces] = useState<Map<string, string>>(new Map());
+  // drawn once the panel is up and the costume is on (and again for another costume)
+  useEffect(() => {
+    if (!ready || !expressions.length) return;
+    setFaces(new Map());
+    const id = requestAnimationFrame(() => setFaces(new Map(stage.renderFaces(expressions.map((e) => e.key)).map((f) => [f.key, f.url]))));
+    return () => cancelAnimationFrame(id);
+  }, [stage, ready, worn, expressions]);
+  if (!expressions.length) return <p className={`text-sm ${SOFT_TEXT}`}>{ready ? "This costume has no expressions." : "Loading…"}</p>;
+  const active = current ?? "expression_normal";
+  return (
+    <div>
+      {recorded ? (
+        <p className={`mb-3 text-sm ${SOFT_TEXT}`}>While she dances a live, her face is the recording&apos;s.</p>
+      ) : (
+        <label className="mb-3 flex min-h-[44px] items-center gap-3 text-sm">
+          <input type="checkbox" checked={blink} onChange={(e) => onBlink(e.target.checked)} className="h-5 w-5 accent-[var(--mc-deep)]" />
+          Blink
+        </label>
+      )}
+      <div className={`grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-3 ${recorded ? "pointer-events-none opacity-50" : ""}`}>
+        {expressions.map((e) => {
+          const url = faces.get(e.key);
+          const on = e.key === active;
+          return (
+            <button
+              key={e.key}
+              onClick={() => onPick(e.key)}
+              aria-pressed={on}
+              className={`flex flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${pickedRing(on)}`}
+            >
+              <div className="aspect-square w-full">{url && <img src={url} alt="" className="h-full w-full" />}</div>
+              <div className="bg-white px-1.5 py-1">
+                <div className="truncate font-jp text-xs">{e.label}</div>
+                <div className={`truncate text-[11px] ${SOFT_TEXT}`}>{expressionWords(e.key)}</div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ViewPanel({ framing, fov, background, moveMode, onFrame, onFov, onBackground, onReset, onMoveMode, onResetPlace }: {
+  framing: { shot: Shot | null; angle: Angle | null };
+  fov: number;
+  background: string | null;
+  moveMode: boolean;
+  onFrame: (shot: Shot | null, angle: Angle | null) => void;
+  onFov: (fov: number) => void;
+  onBackground: (id: string | null) => void;
+  onReset: () => void;
+  onMoveMode: (on: boolean) => void;
+  onResetPlace: () => void;
+}) {
+  const mm = fovToMm(fov);
+  return (
+    <div className="space-y-5">
+      <div>
+        <h3 className="mb-1.5 text-xs font-semibold">Shot</h3>
+        <Segmented options={SHOTS} value={framing.shot} onChange={(s) => onFrame(s, framing.angle)} />
+      </div>
+      <div>
+        <h3 className="mb-1.5 text-xs font-semibold">Angle</h3>
+        <Segmented options={ANGLE_LABELS} value={framing.angle} onChange={(a) => onFrame(framing.shot, a)} cols={4} />
+      </div>
+      <div>
+        <h3 className="mb-1.5 flex text-xs font-semibold">
+          <span className="flex-1">Lens</span>
+          <span className="font-normal tabular-nums">{formatMm(mm)} mm</span>
+        </h3>
+        <input
+          type="range"
+          min={0}
+          max={LENS_STEPS}
+          step={1}
+          value={mmToLensStep(mm)}
+          aria-label="Lens"
+          aria-valuetext={`${formatMm(mm)} mm`}
+          onChange={(e) => onFov(mmToFov(lensStepToMm(Number(e.target.value))))}
+          className="h-11 w-full accent-[var(--mc-deep)]"
+        />
+        <Segmented options={LENS_STOPS.map((s) => ({ id: s, label: s }))} value={LENS_STOPS.find((s) => Math.abs(mm - s) < 0.5) ?? null} onChange={(s) => onFov(mmToFov(s))} />
+      </div>
+      <div>
+        <h3 className="mb-1.5 text-xs font-semibold">Where she stands</h3>
+        <div className="flex gap-1.5">
+          <button
+            onClick={() => onMoveMode(!moveMode)}
+            aria-pressed={moveMode}
+            className={`min-h-[44px] flex-1 rounded-lg px-3 text-sm ${moveMode ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "bg-[#f0f2f5] hover:bg-[var(--mc-soft)]"}`}
+          >
+            {moveMode ? "Moving: drag her, or the ring" : "Move her"}
+          </button>
+          <button onClick={onResetPlace} className="min-h-[44px] rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-[var(--mc-soft)]">
+            Back to centre
+          </button>
+        </div>
+        <p className={`mt-1.5 hidden text-xs md:block ${SOFT_TEXT}`}>Arrow keys move her, Q and E turn her (Shift: bigger steps).</p>
+      </div>
+      <div>
+        <h3 className="mb-1.5 text-xs font-semibold">Background</h3>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+          <button
+            onClick={() => onBackground(null)}
+            aria-pressed={background === null}
+            className={`flex aspect-video items-center justify-center rounded-md bg-[#1b2230] text-xs text-white ${pickedRing(background === null)}`}
+          >
+            None
+          </button>
+          {BACKGROUNDS.map((id) => (
+            <button
+              key={id}
+              onClick={() => onBackground(id)}
+              aria-pressed={background === id}
+              aria-label={`Background ${id.replace("story_bg_image_", "")}`}
+              title={id}
+              className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id)}`}
+            >
+              <img src={bgUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      </div>
+      <button onClick={onReset} className={`flex min-h-[44px] items-center gap-2 text-sm ${SOFT_TEXT} hover:text-[#1b2230]`}>
+        <RotateCcw size={15} /> Reset view
+      </button>
+    </div>
+  );
+}
+
+/** The picture's shape over the stage, the rest dimmed, while the Save section is open. */
+function CropOverlay({ box, ratio }: { box: React.RefObject<HTMLDivElement | null>; ratio: number }) {
+  const [crop, setCrop] = useState<ShotRegion | null>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const update = () => setCrop(frameCrop(el.clientWidth, el.clientHeight, ratio));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [box, ratio]);
+  if (!crop) return null;
+  return (
+    <div
+      className="pointer-events-none absolute border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.5)]"
+      style={{ left: crop.x, top: crop.y, width: crop.w, height: crop.h }}
+    />
+  );
+}
+
+/** A picture shape's outline, drawn to its proportions. */
+function ShapeGlyph({ ratio }: { ratio: number }) {
+  const w = ratio ? Math.min(22, 16 * ratio) : 22;
+  const h = ratio ? Math.min(16, 22 / ratio) : 14;
+  return <span className="inline-block shrink-0 rounded-[3px] border-2 border-current" style={{ width: w, height: h }} aria-hidden />;
+}
+
+function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: {
+  stage: CharacterStage;
+  box: React.RefObject<HTMLDivElement | null>;
+  ratio: number;
+  onRatio: (r: number) => void;
+  fileName: () => string;
+  onShare: () => void;
+  onStatus: (msg: string) => void;
+}) {
+  const [scale, setScale] = useState(2);
+  const [transparent, setTransparent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async (copy: boolean) => {
+    if (busy) return;
+    const el = box.current;
+    if (!el) return;
+    setBusy(true);
+    try {
+      await captureStagePng(stage, {
+        region: ratio > 0 ? frameCrop(el.clientWidth, el.clientHeight, ratio) : null,
+        scale,
+        ss: 1,
+        copy,
+        transparent,
+        fileName: fileName(),
+        onStatus: (msg, isError) => (isError || /^(Saved|Shared|Copied|Not saved)/.test(msg)) && onStatus(msg),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-5">
+      <div className="flex gap-2">
+        <button
+          onClick={() => void save(false)}
+          disabled={busy}
+          className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--mc)] text-sm font-semibold text-[var(--mc-on)] disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)]"
+        >
+          {busy ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> : <Download size={16} />} Save PNG
+        </button>
+        {canCopyPng() && (
+          <button onClick={() => void save(true)} disabled={busy} className="flex min-h-[48px] w-12 items-center justify-center rounded-lg bg-[#f0f2f5] hover:bg-[var(--mc-soft)]" aria-label="Copy picture" title="Copy picture">
+            <Copy size={16} />
+          </button>
+        )}
+      </div>
+      <button onClick={onShare} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-[var(--mc-soft)]">
+        <Link2 size={16} /> Copy link
+      </button>
+      <div>
+        <h3 className="mb-1.5 text-xs font-semibold">Shape</h3>
+        <div className="grid grid-cols-1 gap-1 rounded-lg bg-[#f0f2f5] p-1">
+          {RATIOS.map((r) => (
+            <button
+              key={r.label}
+              onClick={() => onRatio(r.value)}
+              aria-pressed={ratio === r.value}
+              className={`flex min-h-[44px] items-center gap-3 rounded-md px-3 text-left text-sm ${ratio === r.value ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "hover:bg-white"}`}
+            >
+              <span className="flex w-6 justify-center"><ShapeGlyph ratio={r.value} /></span>
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h3 className="mb-1.5 text-xs font-semibold">Size</h3>
+        <Segmented options={[1, 2, 4].map((s) => ({ id: s, label: `${s}×` }))} value={scale} onChange={setScale} />
+      </div>
+      <label className="flex min-h-[44px] items-center gap-3 text-sm">
+        <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="h-5 w-5 accent-[var(--mc-deep)]" />
+        See-through background
+      </label>
+    </div>
+  );
+}

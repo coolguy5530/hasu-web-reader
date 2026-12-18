@@ -16,6 +16,7 @@
  */
 import { dataUrl } from "../remoteAssets";
 import { RETIRED_SLOTS, type FaceJson } from "./face";
+import { LETTERS, cidOf, letterOf } from "./castLetters";
 
 export interface CastOverride {
   /** Costume id (`3d_costume_…`) worn for the whole live instead of the recorded periods. */
@@ -24,7 +25,7 @@ export interface CastOverride {
   source?: number;
   /**
    * Costume id whose head and hair (its face rig and hair meshes) are grafted onto the worn outfit (the
-   * cast costume, or each recorded one): LiveStage.graftHead. A viewer-made combination; the game has none.
+   * cast costume, or each recorded one): CostumeKit.graftHead. A viewer-made combination; the game has none.
    */
   head?: string;
 }
@@ -77,14 +78,8 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
   return catalogPromise;
 }
 
-/**
- * Character ids in letter order: a = 1021 Kozue … k = 1052 Ceras, l = 9012 Maika, m = 9013 Aoi. Written out
- * (not CAST_NAMES_EN's keys, which sort numerically) so a new character can only be appended: shared links
- * keep their letters.
- */
-const LETTERS = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 9012, 9013];
-const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCode(97 + LETTERS.indexOf(cid)) : null);
-const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
+// the characters' letters (castLetters.ts)
+export { letterOf, cidOf };
 const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);
 
 /**
