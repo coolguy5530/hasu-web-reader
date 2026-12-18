@@ -62,6 +62,9 @@ Tests: `node services/admin/server.test.mjs`.
 
 ## Load reports (#197)
 
+Live since 2026-12-18 01:32 UTC (signer revision `hasu-asset-signer-00008-qtg`, admin `hasu-admin-00003-5ml`); the
+first real reports came in within minutes. The one with id `deploy-check` was the rollout's test.
+
 Once per visit to the story reader (`?story=`, `?script=` and the other reader links) or a live
 (`live.html?live=`), `src/loadReport.ts` sends one JSON beacon (`navigator.sendBeacon`, a text/plain string,
 so no CORS preflight) to the signer's `POST /load-report` (`services/asset-signer/loadReport.mjs`). It goes
@@ -110,7 +113,8 @@ size (a 304 revalidation's headers and cache hits count 0), and the Loads tab's 
 **Privacy.** The event has no IP, user agent, URL or id: the coarse classes above only. Cloud Run's own request
 log line for the POST does carry the IP and user agent (as it does for every asset request), so `setup.sh` adds the
 `_Default` sink exclusion `hasu-load-report-requests`, which keeps those lines out of the log bucket (the event,
-a stdout line, isn't affected). Not sampled: a visit is ~1 KB of log. Each signer instance logs at most 120 reports
+a stdout line, isn't affected). Created 2026-12-18 01:30 UTC; it took about 5 minutes to apply (request lines until ~01:34 were stored,
+none after; they expire with the bucket's 30-day retention). Not sampled: a visit is ~1 KB of log. Each signer instance logs at most 120 reports
 a minute (5 instances max), which bounds what a flood of forged reports could cost.
 
 ## Cloud Monitoring (`services/monitoring/`)
