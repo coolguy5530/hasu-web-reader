@@ -1065,12 +1065,19 @@ export class CharacterStage {
     this.dirty = true;
   }
 
-  /** Move on: dragging her moves her and the ring at her feet turns her. */
+  /**
+   * Move on: dragging her moves her and the ring at her feet turns her, and the handle beside her lifts and slides her.
+   * With others on the stage she can be dragged and turned without it, as Cleista's viewer has it (draggable).
+   */
   setMoveMode(on: boolean) {
     this.moveMode = on;
-    this.ring.visible = on;
     if (!on) this.renderer.domElement.style.cursor = "";
     this.dirty = true;
+  }
+
+  /** The selected member can be dragged and turned on the stage: Move on, or others on the stage with her. */
+  private get draggable(): boolean {
+    return this.moveMode || this.actors.length > 1;
   }
 
   setFloorGrid(on: boolean) {
@@ -1222,13 +1229,7 @@ export class CharacterStage {
     if (this.dragging || e.button > 0 || !e.isPrimary) return;
     const ray = this.ray(e);
     if (!ray) return;
-    if (!this.moveMode) {
-      // with others on stage, a tap on one of them chooses her (a drag still turns the view)
-      const other = this.actors.length > 1 ? this.actorAt(ray, true) : null;
-      if (other) this.tapping = { id: e.pointerId, x: e.clientX, y: e.clientY, actor: other };
-      return;
-    }
-    if (!this.current) return;
+    if (!this.draggable || !this.current) return; // alone and Move off: a drag turns the view
     let at = this.placeAt;
     const knob = this.overKnob(e);
     if (knob === "slide") {
@@ -1258,6 +1259,11 @@ export class CharacterStage {
     const onRing = d >= RING.inner * 0.8 && d <= RING.grab;
     const her = onRing ? null : this.actorAt(ray, false);
     if (!onRing && !her) return; // a drag anywhere else turns the view
+    if (her && her !== this.sel && !this.moveMode) {
+      // another member, Move off: a tap chooses her (a drag still turns the view), as Cleista's
+      this.tapping = { id: e.pointerId, x: e.clientX, y: e.clientY, actor: her };
+      return;
+    }
     e.stopPropagation(); // before the canvas's own drag (OrbitControls)
     e.preventDefault();
     if (her && her !== this.sel) {
@@ -1277,10 +1283,12 @@ export class CharacterStage {
   private drag = (e: PointerEvent) => {
     const g = this.dragging;
     if (!g) {
-      // a mouse over a knob: an up-and-down cursor on the lift knob, a four-way one on the slide knob
-      if (this.moveMode && e.pointerType === "mouse" && e.target === this.renderer.domElement) {
+      // a mouse over a knob: an up-and-down cursor on the lift knob, a four-way one on the slide knob and on her
+      if (this.draggable && e.pointerType === "mouse" && e.target === this.renderer.domElement) {
         const knob = this.overKnob(e);
-        this.renderer.domElement.style.cursor = knob === "lift" ? "ns-resize" : knob === "slide" ? "move" : "";
+        const ray = knob ? null : this.ray(e);
+        const her = ray && this.current && this.actorAt(ray, false) === this.sel;
+        this.renderer.domElement.style.cursor = knob === "lift" ? "ns-resize" : knob === "slide" || her ? "move" : "";
       }
       return;
     }
@@ -1733,8 +1741,9 @@ export class CharacterStage {
       // it stays on the floor when she's lifted, fainter the higher she is
       (a.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - a.place.y / 2);
     }
-    // the lift handle goes with the ring (pictures hide both)
-    this.lifter.visible = this.ring.visible && !!s;
+    // the ring while she can be moved, the handle with Move on (pictures hide both)
+    this.ring.visible = this.draggable && !this.picture;
+    this.lifter.visible = this.moveMode && this.ring.visible && !!s;
     this.floor.visible = this.lifter.visible && this.floorGrid;
     if (this.lifter.visible) this.placeLifter();
     const backdrop = this.backdrop.visible;

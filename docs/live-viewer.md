@@ -2072,7 +2072,10 @@ copy a link. Linked from the front page's footer.
   floor grid, its Move her button and Height slider removed at the user's ask on 2026-12-18; read from its `cast-keys.js` / `cast-pointer.js`
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
   her (5°, Shift 15°); with Move on, dragging her moves her and dragging the ring at her feet turns her (other drags
-  still turn the view). A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
+  still turn the view). With others on the stage that works with Move off too, as Cleista's viewer has it (its
+  `stage.js` puts the ring under the chosen member and lets her be dragged whenever there's more than one, read
+  2026-12-18; added that day at the user's ask): the ring shows under the chosen one, and a tap on another chooses her
+  where a drag on her still turns the view. Move adds the handle and the floor grid; alone, a drag on her turns the view. A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
   She can be lifted off the floor, 0–3 m (added 2026-12-18 at the user's ask, to sit her on something or line her up
   with a background; Cleista's viewer has no height: its `cast.js` `cleanPlace` keeps x, z and yaw only, checked the
   same day): Page Up / Page Down (5 cm, Shift 25 cm) or, with Move on, the lift handle, a round
