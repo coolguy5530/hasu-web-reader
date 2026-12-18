@@ -1322,13 +1322,27 @@ stage `.h264` / `.wav` and redoes only subtitles and mux.
 - The real `<StageCanvas />` with an `offline` prop: no requestAnimationFrame loop, `step(dt)`
   advances the stage clock, fires the line's timed events due by then (on the stage clock instead of
   setTimeout), and draws; a line's gate waits for every load (no 5 s / 15 s timeout); fades are a
-  fullscreen quad in the canvas instead of the DOM overlay. The reader is unchanged without the prop.
+  fullscreen quad in the canvas instead of the DOM overlay, drawn last (over the post-processing and
+  stills). The reader is unchanged without the prop. Nothing else may step the stage: the reader's
+  `wakeLoopRef` starts a requestAnimationFrame loop whenever none runs, and before it was turned off
+  offline (2026-12-18) wall-clock frames ran the stage clock 1.25× ahead of the render's in 103-ep1-part5,
+  so fades and the movie landed in the wrong lines.
+- The part's opening (turn 0's preEvents, `playOpening`) plays before line 1 as the reader's does when a
+  part starts: the schedule is shifted by `openingSeconds` (7.2 s in 103-ep1-part1) and line 1's voice
+  starts when the stage ends the opening; its sound comes from the opening's own commands, as in App.
+- The movie ([動画表示], 103-ep1-part5's opening movie, 137.7 s): the stage records its start on the stage
+  clock and draws the `<video>` as a VideoTexture between the stills and the fade; the render loop seeks
+  the element to each frame's time before stepping (`offline.movieAt`), and its AAC soundtrack is decoded
+  and mixed at the master level (StoryMovie's). Needs H.264/AAC: Playwright's bundled Chromium has
+  neither, so the driver launches the installed Google Chrome (`channel: "chrome"`).
 - Line timing is auto mode's rules (`src/storySchedule.ts`, which App.tsx uses too): voice end +
   0.8 s or the script's duration, shared recordings chain with no gap, unvoiced lines get the
   reading time.
 - Audio: `src/render/offlineAudio.ts` has the StageAudio methods StageCanvas calls on AudioMixer,
   plus the voice/BGM/ambience calls App.tsx makes per line, and schedules them on an
-  OfflineAudioContext at the stage clock (default volumes from `DEFAULT_VOLUMES`). Lip-sync reads
+  OfflineAudioContext at the stage clock (default volumes from `DEFAULT_VOLUMES`), including script voices,
+  SE / BGM volume fades and the bus snapshots' reverb (AudioMixer's own `BusSnapshotFx`, applied at the
+  stage clock; tails always ring on, as a render never jumps). Lip-sync reads
   the scheduled voice's samples (RMS of the analyser's 1024-sample window). Decoding ~140 files in
   parallel fails intermittently in headless Chromium (EncodingError), so it decodes two at a time
   and the driver stops if any audio file didn't decode (a missing voice changes the timing).
@@ -1340,11 +1354,10 @@ stage `.h264` / `.wav` and redoes only subtitles and mux.
   video. So the fonts, furigana, stroke and typing are the reader's. An earlier ASS/libass version
   looked wrong (libass sizes fonts by line height, ~25% smaller; variable Inter at weight 400; no
   furigana). The reader's default translation is credited top right for 8 s.
-- Headless Chromium launched from Claude Code on macOS needs `--single-process` (the sandbox denies
-  the helper processes' MachPortRendezvousServer check-in) and the Bash sandbox lifted for the
-  launch. GPU WebGL2 works (ANGLE Metal).
-- `--single-process` holds one page at a time: the driver relaunches the browser between the stage
-  and subtitle passes. Vite's client websocket is stubbed out in the render pages, so an edit to
+- Chrome launched from Claude Code on macOS needs the Bash sandbox lifted (the sandbox denies the helper
+  processes' MachPortRendezvousServer check-in; the bundled headless shell got by with `--single-process`).
+  GPU WebGL2 works (ANGLE Metal).
+- The driver opens a fresh browser for the stage and subtitle passes. Vite's client websocket is stubbed out in the render pages, so an edit to
   `src/` or a dev-server restart can't reload a page mid-render (`NO_HMR=1` alone didn't stop the
   client connecting). A background dev server started from Claude Code dies at its timeout; give
   it the maximum.
