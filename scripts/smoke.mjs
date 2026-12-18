@@ -1,5 +1,7 @@
 // Headless smoke test for CI: one story line and one live render with real assets.
 // Usage: node scripts/smoke.mjs [baseUrl]   (a `vite preview` or dev server; default http://localhost:4173)
+// CI uses Playwright's own Chromium. Locally, where it isn't downloaded, `SMOKE_CHROME=1` runs the installed Google Chrome
+// (or `SMOKE_CHROME=<path to a Chrome binary>`), through HTTPS_PROXY when it's set (the Claude session's proxy).
 // Passes when each page shows its content, every .glb it asked for loaded, the canvas itself (overlays
 // hidden) has an image rather than one flat colour, and the page logged no errors or failed loads.
 import { chromium } from "playwright";
@@ -146,7 +148,14 @@ async function run(browser, check) {
   }
 }
 
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const chrome = process.env.SMOKE_CHROME;
+const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+const browser = await chromium.launch({
+  // (CI: SMOKE_CHROME unset, Playwright's Chromium and no proxy)
+  ...(chrome ? (/^(1|true|yes)$/i.test(chrome) ? { channel: "chrome" } : { executablePath: chrome }) : {}),
+  ...(chrome && proxy ? { proxy: { server: proxy, bypass: process.env.NO_PROXY || process.env.no_proxy } } : {}),
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+});
 let failed = 0;
 for (const check of checks) {
   let result = await run(browser, check);
