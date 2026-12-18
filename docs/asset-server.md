@@ -13,7 +13,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
-| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
 ```
 browser (Pages or localhost)
@@ -400,6 +400,9 @@ All asset URLs in the app and in the compiled scenario JSON are written as `/ass
 `<img>` / `<audio>` sources built by joining a bucket base and a file name don't pass through any
 of these, so that code calls `assetUrl` itself (the live viewer's audio, the member symbols).
 
+On top of them, `src/loadReport.ts` (story reader and live pages only, not localhost) adds a fetch wrapper that only
+reads each bucket response's `Content-Length` for the load report (docs/monitoring.md, "Load reports").
+
 Under those wrappers, a GET or HEAD that fails at the network level is retried after about 1 s and 3 s
 (±25%; not when offline or aborted). An HTTP error status isn't retried, and the bucket's 404s for files a
 live lacks (`dmx.json`, `renderers.json`) do reach the page as 404s. A dropped connection fails every download riding on it at once: on 2026-12-14
@@ -466,6 +469,10 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
+0. `POST /load-report`: a browser's load report (docs/monitoring.md, "Load reports"; `loadReport.mjs`), logged
+   as a `load-report` event and answered 204. Needs an allowed `Origin`; localhost origins
+   (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
+   413; at most 120 are logged per instance per minute.
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
@@ -484,7 +491,7 @@ Per request:
    With `SIGNING_MODE=cdn` it signs a Cloud CDN link instead, with the same dates and expiry (see "Cloud CDN"
    below); `CDN_BASE_URL`, `CDN_KEY_NAME` (`env.yaml`) and `CDN_SIGNING_KEY` (secret) must all be valid or the
    revision fails to start.
-6. 302 with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
+6. 302 (its CORS headers include `Timing-Allow-Origin: *`, for the load reports' Resource Timing) with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
    link expires), `max-age=900` otherwise. It never checks that the object exists: a
    missing file shows up as a 404 after the redirect: from the CDN host for versioned requests (cached for 60 s,
    so a file uploaded right after can 404 for another minute), from `storage.googleapis.com` otherwise.

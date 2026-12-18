@@ -1,4 +1,4 @@
-// The admin page: sign in, then Overview and Events tabs fed by the server's /api routes (server.mjs).
+// The admin page: sign in, then Overview, Loads and Events tabs fed by the server's /api routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmtInt = (n) => (n == null ? "–" : Number(n).toLocaleString());
@@ -101,6 +101,8 @@ function drawCharts(root) {
     const draw = pending.get(el.dataset.chart);
     if (draw) el.innerHTML = draw(Math.max(240, Math.floor(el.clientWidth)));
   }
+  // forget charts no tab shows any more (a tab re-rendered), keeping the other tabs' for resizes
+  for (const id of pending.keys()) if (!document.querySelector(`.chart[data-chart="${id}"]`)) pending.delete(id);
 }
 let resizeTimer;
 window.addEventListener("resize", () => {
@@ -129,7 +131,6 @@ const partError = (part) => `<p class="error">Couldn't read this: ${esc(part.err
 let overviewDays = 14;
 async function renderOverview() {
   const el = $("#overview");
-  pending.clear();
   el.innerHTML = `<div class="toolbar">Last <select id="days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === overviewDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="reload">Reload</button><span id="gen"></span></div><p class="dim">Loading…</p>`;
   $("#days").onchange = (e) => ((overviewDays = Number(e.target.value)), renderOverview());
   $("#reload").onclick = renderOverview;
@@ -174,6 +175,80 @@ async function renderOverview() {
   $("#reload").onclick = renderOverview;
 }
 
+// ---- Loads ----
+
+const fmtSec = (ms) => (ms == null ? "–" : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`);
+const pct = (n, of) => (of ? `${Math.round((100 * n) / of)}%` : "–");
+const PAGE_NAMES = { story: ["Story reader", "line", "part"], live: ["Choreo viewer", "frame", "live"] };
+const KIND_ORDER = ["js", "data", "costume", "motion", "stage", "audio", "video", "image", "other"];
+
+let loadsDays = 7;
+let loadsSeq = 0;
+async function renderLoads() {
+  const el = $("#loads");
+  const seq = ++loadsSeq;
+  el.innerHTML = `<div class="toolbar">Last <select id="ld-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === loadsDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="ld-reload">Reload</button><span id="ld-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#ld-days").onchange = (e) => ((loadsDays = Number(e.target.value)), renderLoads());
+    $("#ld-reload").onclick = renderLoads;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/loads?days=${loadsDays}`);
+  } catch (e) {
+    if (seq === loadsSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== loadsSeq) return; // a newer choice of days is loading
+  $("#ld-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const panels = [];
+  for (const [page, [name, first, unit]] of Object.entries(PAGE_NAMES)) {
+    const p = o.pages[page];
+    if (!p) {
+      panels.push(`<div class="panel wide"><h2>${name}</h2><p class="dim">No reports in this window.</p></div>`);
+      continue;
+    }
+    panels.push(`<div class="panel wide"><h2>${name}</h2><div class="stats">
+      <div class="stat"><b>${fmtSec(p.p50)}</b><span>time to the first ${first}, p50</span></div>
+      <div class="stat"><b>${fmtSec(p.p95)}</b><span>p95</span></div>
+      <div class="stat"><b>${fmtInt(p.loads)}</b><span>visits</span></div>
+      <div class="stat"><b>${pct(p.left, p.loads)}</b><span>left before the first ${first}</span></div>
+      <div class="stat"><b>${pct(p.hidden, p.loads)}</b><span>backgrounded while loading (not in p50/p95)</span></div>
+      <div class="stat"><b>${pct(p.stalled, p.shown)}</b><span>with an audio stall (first 30 s)</span></div>
+      <div class="stat"><b>${pct(p.astc, p.shown)}</b><span>ASTC</span></div>
+    </div></div>`);
+    panels.push(`<div class="panel"><h2>By device and connection</h2><table><tr><th>Device</th><th>Connection</th><th class="num">Visits</th><th class="num">p50</th><th class="num">p95</th><th class="num">Left</th></tr>${p.groups
+      .map((g) => `<tr><td>${esc(g.device)}</td><td>${esc(g.net)}</td><td class="num">${fmtInt(g.n + g.left)}</td><td class="num">${fmtSec(g.p50)}</td><td class="num">${fmtSec(g.p95)}</td><td class="num">${pct(g.left, g.n + g.left)}</td></tr>`)
+      .join("")}</table><p class="dim">Connection is the browser's estimate (Chrome and Android only; Safari: unknown).</p>
+      <h2>By browser cache</h2><table><tr><th></th><th class="num">Visits</th><th class="num">p50</th><th class="num">p95</th></tr>${["cold", "warm", "unknown"]
+        .filter((k) => p.cache[k])
+        .map((k) => `<tr><td>${k === "cold" ? "first visit (JS downloaded)" : k === "warm" ? "JS from cache" : "unknown"}</td><td class="num">${fmtInt(p.cache[k].n)}</td><td class="num">${fmtSec(p.cache[k].p50)}</td><td class="num">${fmtSec(p.cache[k].p95)}</td></tr>`)
+        .join("")}</table></div>`);
+    panels.push(`<div class="panel"><h2>Where the time goes (median per visit)</h2><table><tr><th>Kind</th><th class="num">In</th><th class="num">Busy</th><th class="num">Last done</th><th class="num">Bytes</th></tr>${KIND_ORDER.filter((k) => p.kinds[k])
+      .map((k) => {
+        const v = p.kinds[k];
+        return `<tr><td>${k}</td><td class="num">${pct(v.n, p.shown)}</td><td class="num">${fmtSec(v.ms)}</td><td class="num">${fmtSec(v.end)}</td><td class="num">${fmtBytes(v.bytes)}</td></tr>`;
+      })
+      .join("")}</table><p class="dim">Requests started before the first ${first}. Busy: time any of them was downloading. Last done: when the last one arrived. Bytes are the bucket's Content-Length (cache hits included) plus the site's own files; images and audio elements have none.</p></div>`);
+    panels.push(`<div class="panel"><h2>Per day</h2>${chart((width) =>
+      lineChart(
+        [
+          { label: "p50", color: "info", points: p.days.filter((d) => d.n).map((d) => [Date.parse(d.day), d.p50 / 1000]) },
+          { label: "p95", color: "warn", points: p.days.filter((d) => d.n).map((d) => [Date.parse(d.day), d.p95 / 1000]) },
+        ],
+        { width, unit: " s" }
+      )
+    )}</div>`);
+    panels.push(`<div class="panel"><h2>Most opened ${unit}s</h2><table><tr><th>${unit}</th><th class="num">Visits</th><th class="num">p50</th><th class="num">p95</th></tr>${p.ids
+      .map((r) => `<tr><td>${esc(r.id)}</td><td class="num">${fmtInt(r.n)}</td><td class="num">${fmtSec(r.p50)}</td><td class="num">${fmtSec(r.p95)}</td></tr>`)
+      .join("")}</table></div>`);
+  }
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  drawCharts(el);
+  wire();
+}
+
 // ---- Events ----
 
 async function renderEvents() {
@@ -206,7 +281,7 @@ async function renderEvents() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, events: renderEvents };
+const RENDER = { overview: renderOverview, loads: renderLoads, events: renderEvents };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

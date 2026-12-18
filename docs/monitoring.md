@@ -4,23 +4,26 @@ Two things watch the deployed site, both in project `hasu-archive` (since 2026-1
 `future-name-201021`, see `docs/asset-server.md`):
 
 - **`hasu-admin`**, a private read-only site at `https://hasu-admin-396219585185.us-central1.run.app`
-  (`services/admin/`), for looking at things: which lives people open, the signer's traffic,
-  p95 latency and instances, bucket sizes, and service logs.
+  (`services/admin/`), for looking at things: which lives people open, how long real visits take to
+  load, the signer's traffic, p95 latency and instances, bucket sizes, and service logs.
 - **Cloud Monitoring** (`services/monitoring/setup.sh`): log-based metrics, the `hasu-web-reader`
   dashboard, and alerts for being told when something breaks.
 
-Both read the signer's request and service logs (Cloud Run writes one per request) and Cloud
-Monitoring metrics.
+Both read the signer's request and service logs (Cloud Run writes one per request), the load reports
+browsers send it (below), and Cloud Monitoring metrics.
 
 ## The admin site (`services/admin/`)
 
 | Tab | Shows | From |
 | --- | --- | --- |
 | Overview | lives opened per day and the most opened lives (localhost traffic left out); opened-from host breakdown; the signer's requests by status class, p95 latency and instances; bucket sizes | signer request logs (Logging API), Cloud Run and Cloud Storage metrics (Monitoring API) |
-| Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site | Logging API |
+| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; by device and connection, by browser cache (first visit or JS cached), per day, per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API) |
+| Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site; load reports are left out (they're the Loads tab's) | Logging API |
 
-The overview is cached for 2 minutes. Lives opened counts the signer's requests for
-`live/<id>/index.json`, i.e. viewer loads, split by the page's host.
+The overview and Loads are cached for 2 minutes. Lives opened counts the signer's requests for
+`live/<id>/index.json`, i.e. viewer loads, split by the page's host. Loads reads up to the newest 5,000
+reports in the window (it says so when it hits that; a few `entries.list` pages, as the Logging API allows 60
+reads a minute per project). Past that, `hasu_load_time` on the dashboard still has every visit's time.
 
 **Sign-in.** The page uses Sign in with Google (Google Identity Services). The server checks the ID
 token itself (`auth.mjs`): RS256 against Google's published keys, audience = `GOOGLE_CLIENT_ID`,
@@ -57,14 +60,72 @@ does its own sign-in so it works from a phone).
 the image sets, and only on localhost). Behind this Mac's sandbox proxy, add `NODE_USE_ENV_PROXY=1`.
 Tests: `node services/admin/server.test.mjs`.
 
+## Load reports (#197)
+
+Once per visit to the story reader (`?story=`, `?script=` and the other reader links) or a live
+(`live.html?live=`), `src/loadReport.ts` sends one JSON beacon (`navigator.sendBeacon`, a text/plain string,
+so no CORS preflight) to the signer's `POST /load-report` (`services/asset-signer/loadReport.mjs`). It goes
+30 s after the first line or frame, when the page is hidden after it, or when the page is closed. Outcomes:
+`shown`; `hidden`, shown but the page spent part of the load in the background (people switch apps and come
+back; its time includes the wait, so it's counted but kept out of p50/p95); `left`, closed (`pagehide`) before the
+first line or frame, with the time it was open. A tab the phone discards in the background sends nothing. Pages opened in a background tab and
+pages without a signer (`VITE_ASSET_BASE_URL` unset) send nothing; localhost doesn't either unless built with
+`VITE_LOAD_REPORT_LOCAL=1`, and the signer drops reports from localhost origins anyway
+(`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`).
+
+"First line" is the story's loading cover lifting (`firstTurnReady`: the line's stage is ready, or the opening
+starts); "first frame" is the choreo viewer's first-load gate lifting (`timedOut: true` when it gave up after 20 s
+rather than everything arriving). Times are ms from navigation start, so they include the HTML and JS.
+
+The signer keeps only known fields of known shapes (anything else is dropped) and writes one INFO line:
+
+| Field | What |
+| --- | --- |
+| `event`, `site` | `load-report`; the page's host (from `Origin`) |
+| `page`, `id`, `outcome`, `ms` | `story` / `live`; the part slug or live id; `shown` / `hidden` / `left`; ms to the first line/frame, or until left |
+| `timedOut` | live only: the gate timed out |
+| `ttfb` | the HTML's time to first byte |
+| `bytesFrom` | `timing`: the bucket's bytes are Resource Timing's; `length`: the fetch tap's Content-Length (below) |
+| `kinds.<kind>` | `js`, `data`, `costume`, `motion`, `audio`, `video`, `stage`, `image`, `other` (by bucket path, `assetKind`): requests started before the first line/frame: `n`, `ms` (time any was downloading), `end` (when the last arrived), `bytes` |
+| `astc` | the costumes loaded as ASTC |
+| `device`, `os` | `phone` / `tablet` / `desktop` (coarse pointer and the screen's short side < 600 px); `ios` / `android` / `mac` / `windows` / `linux` / `other` |
+| `vw`, `vh`, `dpr` | viewport in CSS px, device pixel ratio |
+| `net`, `mem` | `navigator.connection.effectiveType` (Chrome/Android; `unknown` elsewhere), `navigator.deviceMemory` (Chrome) |
+| `stalls`, `stallMs`, `netStalls` | until the report: `waiting` events of a playing, audible media element (not a seek's), their total time, and `stalled` events. Every `<audio>`/`<video>` that calls `play()` is watched, the mixer's detached ones included. Web Audio underruns aren't measured (no portable API) |
+
+**Bytes.** Resource Timing can't size the bucket's responses: `storage.googleapis.com` sends no
+`Timing-Allow-Origin` (checked 2026-12-17 on a signed GET; GCS's CORS config can't add one, only a load
+balancer in front could), so for the signer → GCS redirect Chrome reports `transferSize`, `encodedBodySize`,
+`decodedBodySize` and all the sub-timings as 0 and only `startTime` and `duration` are real. So `loadReport.ts`
+wraps `fetch` and adds each cross-origin response's `Content-Length` (CORS-safelisted). That counts browser-cache
+hits too (a response can't tell), counts a download when its headers arrive (finished or not), and misses what
+doesn't use fetch: `TextureLoader` images and `<audio>` (the live's `audio.m4a`, the story's voices and BGM). The
+With Cloud CDN (`SIGNING_MODE=cdn`, #201) the files come from the CDN's load balancer, whose backend bucket
+can add the header (`gcloud compute backend-buckets update hasu-assets-cdn --custom-response-header="Timing-Allow-Origin: *"`,
+not applied as of 2026-12-17). The signer's 302 already sends `Timing-Allow-Origin: *`, since every hop of a
+redirect must. Once both do, the bucket's entries carry real sizes, and the report uses them instead of the tap
+(`bytesFrom: "timing"`: cache hits 0, everything counted, `<audio>` included). site's own JS and data are same-origin, so their `transferSize` is real; it counts only when it's above the body's
+size (a 304 revalidation's headers and cache hits count 0), and the Loads tab's "browser cache" split uses that.
+
+**Privacy.** The event has no IP, user agent, URL or id: the coarse classes above only. Cloud Run's own request
+log line for the POST does carry the IP and user agent (as it does for every asset request), so `setup.sh` adds the
+`_Default` sink exclusion `hasu-load-report-requests`, which keeps those lines out of the log bucket (the event,
+a stdout line, isn't affected). Not sampled: a visit is ~1 KB of log. Each signer instance logs at most 120 reports
+a minute (5 instances max), which bounds what a flood of forged reports could cost.
+
 ## Cloud Monitoring (`services/monitoring/`)
 
 `services/monitoring/setup.sh [email]` creates or updates everything by name (safe to re-run):
 
 - The log-based metric `hasu_live_opens` (labels `live`, `site` = the page's host). It counts from
   when it was created (2026-12-15 in `hasu-archive`; the old project's counts stay there).
+- The log-based distribution metric `hasu_load_time` (ms, from the load reports' `ms`; labels `page`,
+  `outcome`, `device`, `net`).
+- The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report`;
+  see "Load reports").
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95
-  latency and instances, hasu bucket sizes, and (since 2026-12-17) the Cloud CDN: asset bytes sent per day from
+  latency and instances, hasu bucket sizes, the daily p50 / p95 time to the first line / frame, and (since
+  2026-12-17) the Cloud CDN: asset bytes sent per day from
   the bucket vs the CDN by cache result, CDN requests by cache result (`HIT`/`MISS`; byte hit ratio = `HIT` bytes
   over all CDN bytes), origin fill bytes and 403s.
 - Alerts, emailed to the given address (default: the gcloud account):

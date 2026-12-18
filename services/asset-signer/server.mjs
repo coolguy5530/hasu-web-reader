@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
+import { LOAD_REPORT_PATH, createLoadReportHandler } from "./loadReport.mjs";
 
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
@@ -406,6 +407,9 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "Range, Content-Type",
   "Access-Control-Max-Age": "3600",
+  // lets the page's Resource Timing see this hop of a redirect (load reports, src/loadReport.ts); the file's
+  // sizes also need the host it redirects to to send it (the CDN can, storage.googleapis.com can't)
+  "Timing-Allow-Origin": "*",
 };
 
 export function createSignerHandler({
@@ -419,6 +423,12 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
+  loadReport = createLoadReportHandler({
+    allowedHosts,
+    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
+    clock,
+    cors: CORS_HEADERS,
+  }),
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
@@ -479,6 +489,8 @@ export function createSignerHandler({
       res.end('{"ok":true}');
       return;
     }
+
+    if (rawPathname === LOAD_REPORT_PATH && req.method === "POST") return loadReport(req, res);
 
     if (req.method === "OPTIONS") {
       if (!checkRequestOrigin(req.headers, allowedHosts)) {

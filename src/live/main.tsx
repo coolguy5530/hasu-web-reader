@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import LiveBrowser from "./LiveBrowser";
 import "../index.css";
 import { installRemoteAssets } from "../remoteAssets";
+import { startLoadReport } from "../loadReport";
 
 installRemoteAssets();
 
@@ -10,6 +11,7 @@ installRemoteAssets();
 // doesn't download three.js and the viewer).
 const LiveViewer = React.lazy(() => import("./LiveViewer"));
 const liveId = new URLSearchParams(window.location.search).get("live");
+if (liveId) startLoadReport("live", liveId);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
