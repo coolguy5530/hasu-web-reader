@@ -144,7 +144,9 @@ clips. In the raw data each motion is an asset bundle with container `mot_00_NNN
 (11 `AnimationClip`s + an `AnimatorController`); the index has 2,534 `mot_*` containers.
 Rotation keys (float32) are 97–99% of a motion GLB. Storing them as 16-bit normalized shorts was tried on 2026-12-17
 (#196): 0.95 → 0.39 GB in the bucket, at most 0.0035° off per bone. The user judged the small differences in motion not
-worth it, and the float motions were put back the same day (re-uploaded from the local store, `3d/motions` re-versioned).
+worth it, and the float motions were put back the same day: the 2,533 files the bucket lists, copied from the local store
+into a worktree's `public/assets/3d/motions` and uploaded from there (the store's folder also holds a dozen leftover
+`*.tmp` files that a direct upload of it would push), then `3d/motions` re-versioned.
 Motions stay float.
 
 What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
