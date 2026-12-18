@@ -283,6 +283,10 @@ Other sessions have these. Check before starting something that overlaps.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
   doesn't change it: the subtitles stay over the fade layer, as the game's message is over its fades.
+- **Subtitles stay up after the voice ends (the user's call, don't change without asking)** (#248) (2026-12-18,
+  undoing #228's auto-mode hide): the game empties a voiced line's text when its voice ends (90% of voiced lines, a median 0.93 s before
+  the next; "Message text" in `docs/story-reader.md`), so over a fade to black after a line the reader keeps text the
+  game has cleared (#124). Hiding it blinked the subtitles out at almost every line in auto mode.
 - **Checked only in emulators so far** (#120): the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
   the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
 - **Line snapshots after a manual read** (2026-12-18, after #132): a line's snapshot holds the build's (auto mode's) values
