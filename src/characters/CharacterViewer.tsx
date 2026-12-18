@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  Aperture, Check, Copy, Download, Focus, Link2, Loader2, Move, Pause, PersonStanding, Play, Repeat, RotateCcw, Search,
+  Aperture, Check, Copy, Download, Focus, Keyboard, Link2, Loader2, Move, Pause, PersonStanding, Play, Repeat, RotateCcw, Search,
   Share2, Shirt, Smile, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
 import { MemberBadge } from "../components/MemberBadge";
+import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "../live/ShortcutsDialog";
 import { copyText } from "../components/copyText";
 import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS } from "../live/memberColors";
@@ -73,6 +74,37 @@ const MOTIONS_SHOWN = 120;
 /** A recorded performance: the live, the song's place in its setlist, the performer. */
 type PerfChoice = { live: string; song: number; by: number };
 /** Arrow keys: a step right and forward as the camera sees the floor. */
+/** The keyboard shortcuts dialog's rows: the key handler in CharacterViewer is the source of truth. */
+const SHORTCUTS: ShortcutGroup[] = [
+  {
+    title: "Playback",
+    rows: [
+      { what: "Play / pause", keys: [["Space"], ["K"]] },
+      { what: "Back / forward a frame (pauses)", keys: [[","], ["."]] },
+    ],
+  },
+  {
+    title: "Where she stands",
+    rows: [
+      { what: "Move her (as the camera sees it)", keys: [["←"], ["→"], ["↑"], ["↓"]] },
+      { what: "Turn her", keys: [["Q"], ["E"]] },
+      { what: "Lift / lower her", keys: [["PgUp"], ["PgDn"]] },
+      { what: "Bigger steps", keys: [["Shift"]] },
+    ],
+  },
+  {
+    title: "General",
+    rows: [
+      { what: "Close the window", keys: [["Esc"]] },
+      { what: "Keyboard shortcuts", keys: [["?"]] },
+    ],
+  },
+];
+const MOUSE_HINTS: MouseHint[] = [
+  { view: "The view", gestures: "Drag to turn round her, scroll to zoom, right-drag or Shift-drag to slide" },
+  { view: "With Move on", gestures: "Drag her to move her, the ring at her feet to turn her, the arrows beside her to lift her" },
+];
+
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 const bgUrl = (id: string) => assetUrl(`/assets/story/backgrounds/${id}.webp`);
@@ -213,6 +245,8 @@ export default function CharacterViewer() {
   const [status, setStatus] = useState<StageStatus>("loading");
   const [expressions, setExpressions] = useState<{ key: string; label: string }[]>([]);
   const [panel, setPanel] = useState<Panel | null>(null);
+  /** The keyboard shortcuts dialog (? or the keyboard button, as the choreo viewer has it). */
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [chrome, setChrome] = useState(true);
   // a link's own view isn't one of the shots
   const [framing, setFraming] = useState<{ shot: Shot | null; angle: Angle | null }>(
@@ -585,6 +619,10 @@ export default function CharacterViewer() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       // keys in a field, and Space on a focused button or link, are theirs
       if (el.closest("input, textarea, select") || (e.key === " " && el.closest("button, a, [role=button]"))) return;
+      if (e.key === "?") {
+        if (!e.repeat) setShortcutsOpen((v) => !v);
+        return;
+      }
       if (e.key === " " || e.key === "k") {
         e.preventDefault();
         stage.setPaused(!stage.paused);
@@ -607,6 +645,7 @@ export default function CharacterViewer() {
     return () => window.removeEventListener("keydown", onKey);
   }, [stage, panel]);
 
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const costume = worn ? costumeLabel(catalog, outfitOf(worn)) : null;
   const shown = chrome ? "opacity-100" : "pointer-events-none opacity-0";
   const roundBtn = `flex h-11 w-11 items-center justify-center rounded-full ${WINDOW} hover:bg-game-pale focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent`;
@@ -624,7 +663,7 @@ export default function CharacterViewer() {
       {/* who she is: the game's name plate, and what she's wearing */}
       <header
         ref={headerRef}
-        className={`pointer-events-none absolute left-0 top-0 flex max-w-[calc(100%-10.75rem)] flex-col items-start gap-1.5 pl-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-200 motion-reduce:transition-none ${shown}`}
+        className={`pointer-events-none absolute left-0 top-0 flex max-w-[calc(100%-10.75rem)] flex-col [@media(pointer:fine)]:max-w-[calc(100%-13.75rem)] items-start gap-1.5 pl-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-200 motion-reduce:transition-none ${shown}`}
       >
         {member && <NamePlate member={member} />}
         {costume && (
@@ -649,6 +688,18 @@ export default function CharacterViewer() {
         >
           <Move size={18} />
         </button>
+        {/* keyboard shortcuts (?), where there's a keyboard to use them */}
+        <button
+          onClick={(e) => {
+            e.currentTarget.blur(); // Space next plays, not this button
+            setShortcutsOpen(true);
+          }}
+          className={`${roundBtn} touch:hidden`}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+        >
+          <Keyboard size={18} />
+        </button>
         <button onClick={() => void share()} className={roundBtn} aria-label="Copy link" title="Copy link">
           <Share2 size={18} />
         </button>
@@ -668,6 +719,7 @@ export default function CharacterViewer() {
         </div>
       )}
       {panel === "save" && ratio > 0 && <CropOverlay box={boxRef} ratio={ratio} />}
+      {shortcutsOpen && <ShortcutsDialog groups={SHORTCUTS} mouse={MOUSE_HINTS} onClose={closeShortcuts} />}
 
       {stage && (
         <PlayBar
