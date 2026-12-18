@@ -45,6 +45,10 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 - What a story part downloads before its first line on a throttled phone: `scripts/story_load.mjs --url <link> [--net
   4g|slow4g|none] [--override substr=file]`, then `--table run.json ...` (story-reader.md, "What a part downloads before
   its first line"). Against a branch, measure a production build (`npm run build`, `npx vite preview`), not `npm run dev`.
+- How much memory the story reader holds over a long read (parts read in one page, as a phone does): `scripts/story_memory.mjs
+  --url <link> [--parts 4] [--every 25]`, then `--table before.json after.json` (story-reader.md, "Memory on phones"). In
+  Safari, a page its tab reloaded after the process was killed reads `back_forward` as its navigation type; the story
+  diagnostics panel shows it, with the AudioContext's state.
 - Frame costs of the choreo viewer: `scripts/live_perf.mjs` (playback, a scrub and an orbit, CPU and GPU time per
   frame, variants measured in turn, a CPU throttle for phone-class numbers); `docs/choreo-viewer-performance.md`.
 

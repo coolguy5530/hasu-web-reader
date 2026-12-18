@@ -207,6 +207,9 @@ export class AudioMixer {
     for (const t of this.ambience.values()) {
       if (t.el.paused) t.el.play().catch(() => {});
     }
+    // and the BGM, if it should be playing: an <audio> fallback whose play() was refused before any tap would
+    // otherwise wait for the next track (#211)
+    if (this.currentBgmUrl && !this.bgmUserPaused && !this.hiddenPausedState) this.startBgm();
   };
 
   constructor() {
@@ -228,11 +231,14 @@ export class AudioMixer {
     this.ensureContext();
     window.addEventListener("pointerdown", this.unlock, { capture: true });
     window.addEventListener("keydown", this.unlock, { capture: true });
+    // (iOS takes a touch's end as the gesture that may start audio, not its start)
+    window.addEventListener("pointerup", this.unlock, { capture: true });
   }
 
   /** True while the browser holds audio until the page gets a user gesture. */
   public get autoplayBlocked(): boolean {
-    if (this.ctx) return this.ctx.state === "suspended";
+    // Safari opens a page it reloaded by itself (its process killed for memory, #211) with the context "interrupted"
+    if (this.ctx) return this.ctx.state === "suspended" || (this.ctx.state as string) === "interrupted";
     const policy = (
       navigator as unknown as { getAutoplayPolicy?: (type: string) => string }
     ).getAutoplayPolicy?.("mediaelement");
@@ -807,6 +813,7 @@ export class AudioMixer {
         .then((data) => ctx.decodeAudioData(data))
         .catch((e) => {
           console.warn(`[AudioMixer] BGM decode failed, falling back to <audio loop>: ${url}`, e);
+          this.bgmError = `${(e as Error)?.name ?? ""} ${(e as Error)?.message ?? e} (context ${ctx.state})`;
           this.bgmBuffers.delete(url);
           return null;
         });
@@ -880,9 +887,24 @@ export class AudioMixer {
 
   public isBgmPlaying(): boolean {
     if (!this.currentBgmUrl) return false;
-    if (this.bgmLoop) return !this.bgmLoop.paused;
+    // a loop on a context that isn't running is silent: shown paused, so the play button starts it (a tap on "pause"
+    // would pause it for good, #211)
+    if (this.bgmLoop) return !this.bgmLoop.paused && this.ctx?.state === "running";
     if (this.bgmFallback) return !this.bgmAudio.paused;
     return !this.bgmUserPaused && !this.hiddenPausedState; // pending: what will happen on decode
+  }
+
+  private bgmError: string | null = null;
+
+  /** For the diagnostics panel: the AudioContext's state and what the BGM is doing. */
+  public audioState(): { context: string; bgm: string } {
+    const bgm = !this.currentBgmUrl ? "none"
+      : this.bgmUserPaused ? "paused by the reader"
+      : this.hiddenPausedState ? "paused (tab hidden)"
+      : this.bgmLoop ? (this.bgmLoop.paused ? "paused" : "playing")
+      : this.bgmFallback ? (this.bgmAudio.paused ? "paused (<audio>)" : "playing (<audio>)")
+      : "decoding";
+    return { context: this.ctx?.state ?? "none", bgm: this.bgmError ? `${bgm}; last decode failed: ${this.bgmError}` : bgm };
   }
 
   public toggleBgmPlayPause(): boolean {
@@ -923,11 +945,10 @@ export class AudioMixer {
 
   public pauseForHiddenTab() {
     const voiceWasPlaying = this.isVoicePlaying();
-    const bgmWasPlaying = this.isBgmPlaying();
     const activeSeIds: string[] = [];
     const oneShotTracks: SeTrack[] = [];
     if (voiceWasPlaying) this.voiceAudio.pause();
-    if (bgmWasPlaying) this.pauseBgm();
+    this.pauseBgm(); // (a loop on a suspended context too: resumeFromHiddenTab starts it again)
     for (const [id, t] of this.ambience.entries()) {
       if (!t.el.paused) {
         t.el.pause();
@@ -1217,6 +1238,7 @@ export class AudioMixer {
     this.fadeTimer = null;
     window.removeEventListener("pointerdown", this.unlock, { capture: true });
     window.removeEventListener("keydown", this.unlock, { capture: true });
+    window.removeEventListener("pointerup", this.unlock, { capture: true });
     this.voiceAudio.removeAttribute("src");
     this.voiceAudio.load();
     this.bgmAudio.removeAttribute("src");
