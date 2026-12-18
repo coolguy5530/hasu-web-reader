@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import {
   checkRequestOrigin,
+  createCdnSigner,
   createSignerHandler,
+  createUrlSigner,
   encodeGcsPath,
   extractAuthAndPathname,
   prepareV4SignInput,
@@ -9,6 +11,7 @@ import {
   verifyDevKey,
   parseVersion,
   parseStableWindowSec,
+  signCdnUrl,
   stableWindow,
 } from "./server.mjs";
 
@@ -264,5 +267,47 @@ assert.ok(
     "content-type:video/mp4\nhost:storage.googleapis.com\nx-goog-content-length-range:0,15000000\n\ncontent-type;host;x-goog-content-length-range\n"
   )
 );
+
+// 6. Cloud CDN signed URLs (SIGNING_MODE=cdn). Vectors from Google's Python sample on
+// cloud.google.com/cdn/docs/using-signed-urls (2026-12-10) with the example key of its PHP sample,
+// expiring 2026-12-15T00:00:00Z (.inspect-tmp/cdn/google_sample.py, not committed)
+const exampleKey = "wpLL7f4VB9RNe_WI0BBGmA==";
+const exampleExpires = Date.UTC(2026, 11, 15) / 1000;
+assert.equal(
+  signCdnUrl("https://cdn.example.com/live/fes-20251031/audio.m4a?v=ab12cd34", "test-key", Buffer.from(exampleKey, "base64url"), exampleExpires),
+  "https://cdn.example.com/live/fes-20251031/audio.m4a?v=ab12cd34&Expires=1797292800&KeyName=test-key&Signature=uoj-UF2ltJvitmXIflLAp5hbymQ="
+);
+const cdnSign = createCdnSigner({ baseUrl: "https://cdn.example.com/", keyName: "test-key", key: exampleKey });
+assert.equal(
+  await cdnSign({
+    bucket: "hasu-archive-assets",
+    objectKey: "story/voice/vo_adv_10300101_0001_m1031_01@kaho.webm",
+    method: "GET",
+    now: new Date((exampleExpires - 3600) * 1000),
+    expiresSec: 3600,
+  }),
+  "https://cdn.example.com/story/voice/vo_adv_10300101_0001_m1031_01%40kaho.webm?Expires=1797292800&KeyName=test-key&Signature=4Vd9xej0NG2jkj57CDlA1MqoufU="
+);
+// a versioned link (the handler's stable window): v before Expires, dated at the window's start
+assert.match(
+  await cdnSign({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }),
+  new RegExp(`^https://cdn\\.example\\.com/3d/a\\.glb\\?v=ab12cd34&Expires=${w.start / 1000 + 604800}&KeyName=test-key&Signature=[A-Za-z0-9_-]{27}=$`)
+);
+// bad settings fail at startup; the default mode is gcs
+assert.throws(() => createCdnSigner({ baseUrl: "", keyName: "k", key: exampleKey }), /CDN_BASE_URL/);
+assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com/assets", keyName: "k", key: exampleKey }), /CDN_BASE_URL/);
+assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyName: "", key: exampleKey }), /CDN_KEY_NAME/);
+assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyName: "k", key: "short" }), /CDN_SIGNING_KEY/);
+assert.throws(() => createUrlSigner({ SIGNING_MODE: "cdn" }), /CDN_BASE_URL/);
+assert.throws(() => createUrlSigner({ SIGNING_MODE: "gcs-v2" }), /SIGNING_MODE/);
+const fakeGcs = async ({ objectKey }) => `https://storage.googleapis.com/hasu-archive-assets/${objectKey}?X-Goog-Signature=x`;
+assert.equal(createUrlSigner({}, { gcs: fakeGcs }), fakeGcs);
+// cdn mode: versioned requests go to the CDN, unversioned ones keep GCS links (nothing would bust 7 days of CDN cache)
+const mixed = createUrlSigner(
+  { SIGNING_MODE: "cdn", CDN_BASE_URL: "https://cdn.example.com", CDN_KEY_NAME: "test-key", CDN_SIGNING_KEY: exampleKey },
+  { gcs: fakeGcs }
+);
+assert.match(await mixed({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }), /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/);
+assert.match(await mixed({ objectKey: "3d/a.glb", method: "GET" }), /^https:\/\/storage\.googleapis\.com\//);
 
 console.log("All asset-signer tests passed.");

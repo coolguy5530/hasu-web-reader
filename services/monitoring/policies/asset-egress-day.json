@@ -1,0 +1,28 @@
+{
+  "displayName": "hasu assets: over 500 GiB sent in 24 h",
+  "documentation": { "content": "More than 500 GiB of assets went out in the last 24 hours, from the bucket directly (signed GCS links) or from the CDN. That's about $45-60 a day. On 2026-12-12 a spike of about 790 GiB cost $85. Check the admin site's traffic and the billing report.", "mimeType": "text/markdown" },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "bucket sent > 500 GiB in 24 h",
+    "conditionThreshold": {
+      "filter": "metric.type=\"storage.googleapis.com/network/sent_bytes_count\" AND resource.type=\"gcs_bucket\" AND resource.labels.bucket_name=\"hasu-archive-assets\"",
+      "aggregations": [{ "alignmentPeriod": "86400s", "perSeriesAligner": "ALIGN_DELTA", "crossSeriesReducer": "REDUCE_SUM" }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 536870912000,
+      "duration": "0s",
+      "trigger": { "count": 1 }
+    }
+  }, {
+    "displayName": "CDN sent > 500 GiB in 24 h",
+    "conditionThreshold": {
+      "filter": "metric.type=\"loadbalancing.googleapis.com/https/response_bytes_count\" AND resource.type=\"https_lb_rule\" AND resource.labels.url_map_name=\"hasu-assets-cdn\"",
+      "aggregations": [{ "alignmentPeriod": "86400s", "perSeriesAligner": "ALIGN_DELTA", "crossSeriesReducer": "REDUCE_SUM" }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 536870912000,
+      "duration": "0s",
+      "trigger": { "count": 1 }
+    }
+  }],
+  "alertStrategy": { "autoClose": "86400s" },
+  "notificationChannels": ["${CHANNEL}"]
+}

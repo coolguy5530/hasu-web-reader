@@ -64,12 +64,16 @@ Tests: `node services/admin/server.test.mjs`.
 - The log-based metric `hasu_live_opens` (labels `live`, `site` = the page's host). It counts from
   when it was created (2026-12-15 in `hasu-archive`; the old project's counts stay there).
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95
-  latency and instances, and hasu bucket sizes.
-- An alert, emailed to the given address (default: the gcloud account):
+  latency and instances, hasu bucket sizes, and (since 2026-12-17) the Cloud CDN: asset bytes sent per day from
+  the bucket vs the CDN by cache result, CDN requests by cache result (`HIT`/`MISS`; byte hit ratio = `HIT` bytes
+  over all CDN bytes), origin fill bytes and 403s.
+- Alerts, emailed to the given address (default: the gcloud account):
 
 | Alert | Fires when |
 | --- | --- |
 | hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
+| hasu CDN: 403s | the CDN load balancer (`hasu-assets-cdn`) refused more than 500 requests in 5 minutes (a real signing failure is every request, ~1,900 per 5 minutes at December's pace; scanners probing the public IP stay well under): usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
+| hasu assets: over 500 GiB sent in 24 h | the bucket's sent bytes or the CDN's response bytes pass 500 GiB over a rolling 24 hours (about $45–60). 2026-12-12 sent about 790 GiB ($85); Dec 13–15 340–500 GiB a day. Since 2026-12-17 |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
 is replaced, policies are patched. The share metric and alerts went with the share API (removed
