@@ -217,16 +217,25 @@ export async function captureStagePng(
   }
   const scratch = p.ss > 1 || opts.transparent ? document.createElement("canvas").getContext("2d", { willReadFrequently: true }) : null;
 
+  // a camera whose canvas is already a window onto a bigger frame (the character viewer's fan cam, fitted to what the
+  // panels leave open): the tiles are windows onto that frame, so the picture is what the screen shows
+  const v0 = camera.view?.enabled ? { ...camera.view } : null;
+  const vs = v0 ? fullW / Math.max(1, v0.width) : 1;
+  const frameW = v0 ? v0.fullWidth * vs : fullW;
+  const frameH = v0 ? v0.fullHeight * vs : fullH;
+  const fx0 = (v0 ? v0.offsetX * vs : 0) + x0;
+  const fy0 = (v0 ? v0.offsetY * vs : 0) + y0;
+
   let failed: unknown = null;
   try {
     renderer.setPixelRatio(1);
-    camera.aspect = fullW / Math.max(1, fullH);
+    camera.aspect = frameW / Math.max(1, frameH);
     for (let ty = 0; ty < H; ty += tile) {
       for (let tx0 = 0; tx0 < W; tx0 += tile) {
         const w = Math.min(tile, W - tx0);
         const h = Math.min(tile, H - ty);
         renderer.setSize(w, h, false);
-        camera.setViewOffset(fullW, fullH, x0 + tx0, y0 + ty, w, h);
+        camera.setViewOffset(frameW, frameH, fx0 + tx0, fy0 + ty, w, h);
         if (!scratch) {
           stage.renderOnce({ suppressBloom: multiTile });
           pen.drawImage(canvas, 0, 0, w, h, tx0, ty, w, h);
@@ -247,7 +256,8 @@ export async function captureStagePng(
   } catch (err) {
     failed = err;
   } finally {
-    camera.clearViewOffset();
+    if (v0) camera.setViewOffset(v0.fullWidth, v0.fullHeight, v0.offsetX, v0.offsetY, v0.width, v0.height);
+    else camera.clearViewOffset();
     camera.aspect = prevAspect;
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(ratio);

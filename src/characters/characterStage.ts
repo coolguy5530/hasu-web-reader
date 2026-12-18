@@ -388,6 +388,7 @@ export class CharacterStage {
    */
   async setMotion(id: string, opts: { intro?: boolean; at?: number } = {}) {
     const token = ++this.motionToken;
+    this.awaitingPerformance = false;
     this.leavePerformance();
     this.want = { kind: "story", id, intro: opts.intro ?? true };
     this.time = this.run = Math.max(0, opts.at ?? 0);
@@ -413,6 +414,7 @@ export class CharacterStage {
   setPerformance(perf: Performance, at = 0) {
     ++this.motionToken;
     this.awaitingPerformance = false;
+    this.restPending = null; // the performance poses every bone
     this.leavePerformance(perf);
     this.want = { kind: "live", perf };
     const s = this.current;
@@ -437,13 +439,19 @@ export class CharacterStage {
     });
   }
 
-  /** A link's performance is loading: a costume shown meanwhile waits hidden (setPerformance shows her). */
-  awaitPerformance() {
-    this.awaitingPerformance = true;
+  /** A link's performance is loading: a costume shown meanwhile waits hidden (setPerformance shows her); false: it won't come. */
+  awaitPerformance(on = true) {
+    this.awaitingPerformance = on;
   }
   private awaitingPerformance = false;
   /** The last performance pose waited for a chunk (tick tries again each frame). */
   private livePending = false;
+  /** The performer has no frame at the clock (off stage, or not in this song): she isn't drawn. */
+  private absent = false;
+  private absentShown = false;
+  private absentReported = false;
+  /** The performer went off stage at the clock, or came back (absent false). */
+  onAbsent: ((absent: boolean) => void) | null = null;
 
   /** The performance playing, if one is. */
   get performance(): Performance | null {
@@ -468,15 +476,13 @@ export class CharacterStage {
         this.outgoing = old;
       }
     } else this.retire(old, keep ?? null);
-    if (s && !keep) {
-      s.nodes.forEach((n, i) => {
-        if (n && s.rest[i]) {
-          n.quaternion.copy(s.rest[i].q);
-          n.position.copy(s.rest[i].p);
-        }
-      });
-    }
+    // her bones go back to rest when the story motion starts (startMotion): until its clips are in (or if they can't
+    // load) she holds the performance's last pose rather than her bind pose
+    if (s && !keep) this.restPending = s;
   }
+
+  /** The model whose bones go back to rest when the next story motion starts on it (leavePerformance). */
+  private restPending: Shown | null = null;
 
   /** The performance whose last frame she holds while the next one's first pose loads (leavePerformance). */
   private outgoing: Performance | null = null;
@@ -773,13 +779,20 @@ export class CharacterStage {
    */
   private fanCamStep(s: Shown, dt: number) {
     this.stand.updateMatrixWorld();
-    const local = (v: THREE.Vector3 | undefined) => (v ? toGltfT(this.stand.worldToLocal(v).toArray() as [number, number, number]) : null);
+    // a performance's stage: the stand's frame plus where the song's start put her (the focus area and arena view)
+    const [sx, sy, sz] = this.performance?.stageOffset ?? [0, 0, 0];
+    const local = (v: THREE.Vector3 | undefined): [number, number, number] | null => {
+      if (!v) return null;
+      const [x, y, z] = toGltfT(this.stand.worldToLocal(v).toArray() as [number, number, number]);
+      return [x + sx, y + sy, z + sz];
+    };
     const head = local(boneNode(s, "Head")?.getWorldPosition(new THREE.Vector3()));
     const hips = local(boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3()));
     const target = head && hips && s.model.visible ? { head, hips } : null;
     const pose = this.idolCam.step(target, this.run, dt);
     const m = this.stand.matrixWorld;
-    const pos = new THREE.Vector3(...toGltfT(pose.position)).applyMatrix4(m);
+    const [px, py, pz] = pose.position;
+    const pos = new THREE.Vector3(...toGltfT([px - sx, py - sy, pz - sz])).applyMatrix4(m);
     const fwd = new THREE.Vector3(...toGltfT(qrot(pose.rotation, [0, 0, 1]))).transformDirection(m);
     const up = new THREE.Vector3(...toGltfT(qrot(pose.rotation, [0, 1, 0]))).transformDirection(m);
     this.camera.position.copy(pos);
@@ -1150,6 +1163,18 @@ export class CharacterStage {
   }
 
   private startMotion(s: Shown, id: string, clips: THREE.AnimationClip[], intro = true) {
+    if (this.restPending) {
+      // a performance's pose gives way: bones the motion doesn't animate go back to rest
+      if (this.restPending === s) {
+        s.nodes.forEach((n, i) => {
+          if (n && s.rest[i]) {
+            n.quaternion.copy(s.rest[i].q);
+            n.position.copy(s.rest[i].p);
+          }
+        });
+      }
+      this.restPending = null;
+    }
     const clock = storyMotionClock(s.mixer, clips, id, { intro, breathing: BREATHING });
     this.source = clock ? { kind: "story", id, clock } : null;
     if (!clock) this.onMotionFailed?.(); // it loaded, but has no @l to play
@@ -1163,26 +1188,38 @@ export class CharacterStage {
       s.solver = src.perf.solverFor(s.av);
       const first = !src.perf.everPosed;
       const posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
-      this.livePending = !posed; // drawn again next frame, until its chunks are in
-      if (posed && this.outgoing) this.dropOutgoing(src.perf); // the next performer is on: the held frame's props go
+      const absent = !posed && !src.perf.waiting;
+      this.livePending = !posed && !absent; // drawn again next frame, until its chunks are in
+      this.absent = absent;
+      if ((posed || absent) && this.outgoing) this.dropOutgoing(src.perf); // the held frame (and its props) goes
       if (posed && first && s.cloth && !this.clothRunning) {
         // the frames she held didn't move the cloth with her: run it up to her first pose
         this.runClothUpTo(s, t);
         return;
       }
       // hidden (not in her bind pose) until the recording's first chunk is in; posed before (another performer, a
-      // story motion), she holds that pose meanwhile
+      // story motion), she holds that pose meanwhile. Not in the recording at t (off stage): not drawn, as the game
+      // doesn't draw a member who isn't on stage
       if (posed) s.posed = true;
       if (posed && !s.model.visible) {
         s.model.visible = true;
         this.onStatus?.("ready");
-      } else if (!posed && !s.posed && s.model.visible) {
+      } else if (absent && (s.model.visible || !this.absentShown)) {
+        s.model.visible = false;
+        this.onStatus?.("ready");
+      } else if (!posed && !absent && !s.posed && s.model.visible) {
         s.model.visible = false;
         this.onStatus?.("loading");
       }
+      this.absentShown = absent;
       return;
     }
-    s.model.visible = true;
+    this.absent = false;
+    if (!src) return; // a story motion's clips are loading: she holds her last pose (or stays hidden, without one)
+    if (!s.model.visible) {
+      s.model.visible = true;
+      this.onStatus?.("ready");
+    }
     s.posed = true;
     src?.clock.pose(t);
     s.subBones?.();
@@ -1195,11 +1232,13 @@ export class CharacterStage {
    */
   private async attachProps(s: Shown, id: string) {
     this.dropProps(s);
+    const token = this.propsToken;
     const table = await loadMotionItems();
     const entry = table[id];
     const items = entry?.byCharacter[String(s.cid)]?.props ?? entry?.props ?? [];
     for (const item of items) {
-      if (this.motionId !== id || this.current !== s) return; // another motion or costume meanwhile
+      // another motion or costume meanwhile, or the props were dropped or attached again (the same motion picked twice)
+      if (token !== this.propsToken || this.motionId !== id || this.current !== s) return;
       // a socket written for another costume's rig: the same bone on this one
       const parent = findItemParent(s.model, item) ?? (item.socketPath ? sameBoneOn(s.model, item.socketPath) : null);
       if (!parent) continue;
@@ -1222,8 +1261,12 @@ export class CharacterStage {
     }
   }
 
+  /** Counts dropProps calls: an attachProps from before one gives up. */
+  private propsToken = 0;
+
   /** Take the story motion's props off her; their materials were made for them (the GLB's geometry stays cached). */
   private dropProps(s: Shown) {
+    this.propsToken++; // an attach still waiting for motion_items.json lets go
     for (const g of s.props) {
       g.removeFromParent();
       disposeMaterials(g);
@@ -1233,7 +1276,8 @@ export class CharacterStage {
 
   private tick = (now: number) => {
     this.raf = requestAnimationFrame(this.tick);
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const frameS = (now - this.last) / 1000;
+    const dt = Math.min(0.1, frameS);
     this.last = now;
     if (!this.fanCamOn && this.controls.update()) this.dirty = true;
     const s = this.current;
@@ -1242,13 +1286,15 @@ export class CharacterStage {
     const src = this.source;
     const outside = src?.kind === "live" && !this.paused ? this.externalClock?.() ?? null : null;
     if (s && src && !this.paused && length > 0 && outside !== null) {
-      // the live's audio is the clock: follow it (a jump, its loop or a seek, runs the cloth up again)
+      // the live's audio is the clock: follow it (a jump, its loop or a seek, runs the cloth up again). A step the
+      // frame's own length explains is playback, however slow the frames (a phone at 2×): the cloth takes it in
+      // steps no longer than the frame-counting clock's, rather than being run up again every frame
       step = outside - this.run;
-      if (step < 0 || step > 0.25) {
+      if (step < 0 || step > Math.max(0.25, 2 * frameS * this.speed)) {
         step = 0;
         this.seeked = true;
         this.seekedAt = 0;
-      }
+      } else step = Math.min(step, 0.1 * this.speed);
       this.time = this.run = Math.min(Math.max(0, outside), length - 1e-3);
       this.dirty = true;
       this.emitTime();
@@ -1291,6 +1337,10 @@ export class CharacterStage {
     }
     if (this.fanCamOn && s) this.fanCamStep(s, dt); // on this frame's pose
     this.draw();
+    if (this.absent !== this.absentReported) {
+      this.absentReported = this.absent;
+      this.onAbsent?.(this.absent);
+    }
   };
 
   /**
@@ -1436,6 +1486,10 @@ function dragPlane(eye: THREE.Vector3, at: Place): THREE.Plane {
 function disposeMaterials(root: THREE.Object3D) {
   root.traverse((o) => {
     const m = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
-    for (const x of Array.isArray(m) ? m : m ? [m] : []) x.dispose();
+    for (const x of Array.isArray(m) ? m : m ? [m] : []) {
+      const map = (x as THREE.MeshBasicMaterial).map;
+      if (map?.userData.ownClone) map.dispose(); // gamePropMaterial's tiled copy (the GLB's own texture stays cached)
+      x.dispose();
+    }
   });
 }

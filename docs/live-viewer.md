@@ -2031,9 +2031,11 @@ copy a link. Linked from the front page's footer.
   `CalculateDefaultLocalRotation`), so it doesn't turn when she does. Here that world is her stand: the camera runs
   in the frame of where she was moved and turned to and is carried out with it, so it stays 5 m out along her
   turned +z (measured 2026-12-17: head to camera (0, 0, 5) m in her frame after moves of up to 7 m and turns of
-  90°; before, a 90° turn put it at her side, and 7 m out it lost her). Out of the focus area (hips beyond ±5 m x or
-  ±10 m z of her stand's centre, as the game's `focusCameraAreaLimit`) it waits at the arena view, as the game's
-  does. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
+  90°; before, a 90° turn put it at her side, and 7 m out it lost her). The focus area and the arena view are the
+  live's stage: her stand's frame plus where the song's start put her (`Performance.stageOffset`: the spawn's root
+  and her first position, as `LiveStage.stageRoot` places her). Off it (hips beyond ±5 m x or ±10 m z, the game's
+  `focusCameraAreaLimit`) the camera waits at the arena view, as the game's does: in KNOT (fes-20231129) Kozue sits
+  out at the side, about 6.7 m from the centre, and the fan cam on her shows the arena view without her. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
   performer's `cast` letter) and `fan=1`.
 - **Where she stands** (View → Move her or the move button on the stage, as Cleista's viewer has it, read from its `cast-keys.js` / `cast-pointer.js`
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn

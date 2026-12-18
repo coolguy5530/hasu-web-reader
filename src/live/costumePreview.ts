@@ -110,7 +110,7 @@ export function loadMotion(id: number | string) {
   return p;
 }
 /** A character's signature pose: its motion id, and whether its @a is a move into the pose (else it starts in @l). */
-export const poseOf = (cid: number) => SIGNATURE[cid] ?? SHARED_POSE;
+const poseOf = (cid: number) => SIGNATURE[cid] ?? SHARED_POSE;
 
 interface Shown {
   key: string;

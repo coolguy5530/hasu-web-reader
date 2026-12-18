@@ -76,6 +76,7 @@ export async function gamePropMaterial(mat: THREE.Material, parser: any): Promis
     // Unity samples uv * scale + offset with v up; the export flips v (v' = 1 - v), so in three's
     // terms that is repeat (sx, sy) and offset (ox, 1 - sy - oy)
     map = map.clone();
+    map.userData.ownClone = true; // this material's alone: dispose it with the material
     map.repeat.set(sx, sy);
     map.offset.set(ox, 1 - sy - oy);
     map.needsUpdate = true;

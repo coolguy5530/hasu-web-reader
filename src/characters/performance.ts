@@ -32,6 +32,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 
 /** The live costume a recording places members with when its index predates costumes[].root (LiveStage LEGACY_ROOT). */
 const LEGACY_ROTATION: Quat = [0, 0, 0, 1];
+const LEGACY_ROOT: Vec3 = [100, 0, 0];
 
 export interface LiveInfo {
   id: string;
@@ -196,6 +197,17 @@ export class Performance {
   private disposed = false;
   /** She has been posed from the recording at least once (until then the stage keeps her hidden). */
   everPosed = false;
+  /**
+   * The last pose() that returned false is waiting for something to load; false: what's loaded has no frame of hers
+   * at that time (off stage, or not in this song or chapter), so the stage doesn't draw her and stops asking each frame.
+   */
+  waiting = false;
+  /**
+   * Where she stood on the live's stage when the song began (Unity space, the stand's frame), which pose() takes off so
+   * she dances round the viewer's spot: the stage's own coordinates are the stand's plus it (the fan cam's focus area
+   * and arena view are the stage's).
+   */
+  stageOffset: Vec3 = [0, 0, 0];
 
   constructor(
     readonly live: LiveInfo,
@@ -344,18 +356,27 @@ export class Performance {
   pose(target: PerformanceTarget, t: number): boolean {
     const v = this.song.start + t;
     this.prefetch(t);
+    this.waiting = true;
     // where she stood when the song began, before anything (a mid-song start fetches the song's first chunk too)
     if (!this.origin) {
       const o: Vec3 = [0, 0, 0];
       if (this.starts.samplePosition(this.performer, this.song.start, o)) this.origin = o;
-      else {
+      else if (!this.starts.isReady(this.song.start)) {
         this.starts.prefetch(this.song.start);
+        return false;
+      } else if (this.store.samplePosition(this.performer, v, o)) {
+        this.origin = o; // not there when the song began (she comes on later): round where she is now
+      } else {
+        this.waiting = !this.store.isReady(v); // her chunk is in and she isn't in it: not on stage now
         return false;
       }
     }
     if (this.tracksLoading > 0) return false;
     const s = this.store.sample(this.performer, v);
-    if (!s) return false;
+    if (!s) {
+      this.waiting = !this.store.isReady(v);
+      return false;
+    }
     const c = this.period(v);
     const recorded = c?.costume ?? null;
     const recordedAv = recorded ? this.avatarOf(recorded) : null;
@@ -366,10 +387,15 @@ export class Performance {
     const ground = recordedAv?.scale ?? height;
     const rot = c?.rootRotation ?? LEGACY_ROTATION;
     const [ox, , oz] = this.origin;
+    // the spawn's root plus the song's start (LiveStage.stageRoot)
+    const start = qrot(rot, [ox * ground, 0, oz * ground]);
+    const root = c?.root ?? LEGACY_ROOT;
+    this.stageOffset = [root[0] + start[0], root[1] + start[1], root[2] + start[2]];
     const rootT = qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * height, (s.pos[2] - oz) * ground]);
     const rootQ = qmul(rot, s.rot);
     const pose = target.solver.solve(s.muscles, rootT, rootQ);
-    const otherBody = !recorded || characterOf(recorded) !== characterOf(target.faceCostume);
+    // another character's body (a grafted head doesn't change whose body dances)
+    const otherBody = !recorded || characterOf(recorded) !== characterOf(outfitOf(target.outfit));
     if (otherBody && recordedAv) {
       // her own body stands at her own height
       const ownT = qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * ground, (s.pos[2] - oz) * ground]);

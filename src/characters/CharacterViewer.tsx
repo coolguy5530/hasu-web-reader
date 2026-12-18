@@ -235,6 +235,7 @@ export default function CharacterViewer() {
     s.onStatus = setStatus;
     s.onViewMoved = () => setFraming({ shot: null, angle: null });
     s.onMotionFailed = () => setToast("Couldn't load this motion");
+    s.onAbsent = (away) => away && setToast("She's not on stage here");
     if (initial.place) s.setPlace(initial.place);
     s.onFanCam = (on) => {
       setFanCam(on);
@@ -288,13 +289,20 @@ export default function CharacterViewer() {
   useEffect(() => {
     if (!stage || !perfChoice) return;
     let live = true;
+    // one that can't be played: the story motion instead, from its start (a link's clock was the song's)
+    const giveUpPerformance = () => {
+      stage.awaitPerformance(false);
+      linkTime.current = null;
+      perfAt.current = null;
+      setPerfChoice(null);
+    };
     loadLive(perfChoice.live)
       .then((info) => {
         if (!live) return;
         const song = info.songs[perfChoice.song];
         if (!song || !info.index.members.some((m) => m.characterId === perfChoice.by)) {
           setToast("That song or member isn't in this live");
-          setPerfChoice(null);
+          giveUpPerformance();
           return;
         }
         const p = stage.createPerformance(info, song, perfChoice.by);
@@ -306,7 +314,7 @@ export default function CharacterViewer() {
       .catch(() => {
         if (!live) return;
         setToast("Couldn't load this live");
-        setPerfChoice(null);
+        giveUpPerformance();
       });
     return () => {
       live = false;
