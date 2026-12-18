@@ -91,6 +91,8 @@ export class AudioMixer {
   private currentAutoContinue = false;
   /** bumped on every play/stop so callbacks from a previous line never fire late */
   private voiceToken = 0;
+  /** paused by holdVoice, to go on where it is */
+  private voiceHeld = false;
   private onVoiceEnded: (() => void) | null = null;
   private segmentTimer: number | null = null;
   private vowel: Vowel = "A";
@@ -107,6 +109,8 @@ export class AudioMixer {
   private bgmFallbackUrl: string | null = null;
   /** decoded tracks, least recently used first */
   private bgmBuffers = new Map<string, Promise<AudioBuffer | null>>();
+  /** without an AudioContext: tracks fetched into the HTTP cache */
+  private bgmFetches = new Map<string, Promise<void>>();
   private ctxFailed = false;
   /** bumped on every track change so a late decode never starts an old track */
   private bgmToken = 0;
@@ -296,6 +300,7 @@ export class AudioMixer {
     };
 
     if (!url) {
+      this.voiceHeld = false;
       this.clearSegmentMonitor();
       this.voiceAudio.pause();
       this.currentVoiceUrl = null;
@@ -307,35 +312,17 @@ export class AudioMixer {
     this.ensureContext();
     this.applyVolumes();
 
-    // Seamlessly continuing into the next sub-clip of the same multi-line recording
+    // Seamlessly continuing into the next sub-clip of the same multi-line recording: playing on from its start, or held
+    // (holdVoice) while the line's stage came in, anywhere in this line's part of it, so nothing is heard twice
     const sameUrl = this.currentVoiceUrl === url;
-    if (
-      sameUrl &&
-      !this.voiceAudio.paused &&
-      startSec > 0 &&
-      Math.abs(this.voiceAudio.currentTime - startSec) < 0.45
-    ) {
-      this.startSegmentMonitor(token);
-      started();
-      return;
-    }
-
-    this.clearSegmentMonitor();
-    if (!sameUrl) {
-      this.currentVoiceUrl = url;
-      this.voiceAudio.src = url;
-    }
-
+    const held = this.voiceHeld;
+    this.voiceHeld = false;
+    const at = this.voiceAudio.currentTime;
     const fail = () => {
       if (token === this.voiceToken) opts.onError?.();
     };
-    const seekAndPlay = () => {
-      if (token !== this.voiceToken) return;
-      try {
-        this.voiceAudio.currentTime = startSec;
-      } catch {
-        // not seekable yet; plays from 0
-      }
+    // play from where the element is, then watch for the line's end
+    const playHere = () => {
       this.voiceAudio
         .play()
         .then(() => {
@@ -347,6 +334,37 @@ export class AudioMixer {
           // AbortError = superseded by a newer play/pause (user moved on); not a failure
           if ((err as { name?: string })?.name !== "AbortError") fail();
         });
+    };
+    if (
+      sameUrl &&
+      startSec > 0 &&
+      (held
+        ? at > startSec - 0.45 && (endSec === null || at < endSec - 0.05)
+        : !this.voiceAudio.paused && Math.abs(at - startSec) < 0.45)
+    ) {
+      if (this.voiceAudio.paused) {
+        playHere();
+      } else {
+        this.startSegmentMonitor(token);
+        started();
+      }
+      return;
+    }
+
+    this.clearSegmentMonitor();
+    if (!sameUrl) {
+      this.currentVoiceUrl = url;
+      this.voiceAudio.src = url;
+    }
+
+    const seekAndPlay = () => {
+      if (token !== this.voiceToken) return;
+      try {
+        this.voiceAudio.currentTime = startSec;
+      } catch {
+        // not seekable yet; plays from 0
+      }
+      playHere();
     };
 
     if (this.voiceAudio.readyState >= 1) {
@@ -379,12 +397,29 @@ export class AudioMixer {
       !this.voiceAudio.paused &&
       this.voiceAudio.currentTime > this.currentEndSec
     ) {
-      this.voiceAudio.pause();
+      // past the split by the time it takes to get here (0.1–0.5 s on a slowed phone): the next part goes on from here;
+      // the line's part has played, so it's finished if the segment timer hadn't said so yet
+      this.holdVoice();
+      this.fireVoiceEnded();
     }
+  }
+
+  /**
+   * Pause the voice where it is, to go on from there with the next playVoice of the same recording: auto mode reading on
+   * into the next part of a recording while that line's stage is still loading (a slow network), which would otherwise
+   * run on into the line and be brought back to its start (#193).
+   */
+  public holdVoice() {
+    if (this.voiceAudio.paused || this.voiceAudio.ended) return;
+    this.voiceToken++;
+    this.clearSegmentMonitor();
+    this.voiceAudio.pause();
+    this.voiceHeld = true;
   }
 
   public replayVoice() {
     if (!this.currentVoiceUrl) return;
+    this.voiceHeld = false; // from the line's start, not where a hold left it
     this.playVoice(this.currentVoiceUrl, {
       startSec: this.currentStartSec,
       endSec: this.currentEndSec,
@@ -394,6 +429,7 @@ export class AudioMixer {
 
   public stopVoice() {
     this.voiceToken++;
+    this.voiceHeld = false;
     this.clearSegmentMonitor();
     this.onVoiceEnded = null;
     this.voiceAudio.pause();
@@ -411,6 +447,7 @@ export class AudioMixer {
    */
   public playScriptVoice(id: string, url: string, scriptVol = 1.0, fadeSec = 0) {
     let lineEnded: (() => void) | null = null;
+    this.voiceHeld = false;
     if (!this.voiceAudio.paused) {
       lineEnded = this.onVoiceEnded;
       this.onVoiceEnded = null;
@@ -609,10 +646,18 @@ export class AudioMixer {
    * AudioContext (no Web Audio) only the HTTP cache is warmed. */
   public prefetchBgm(url: string): Promise<void> {
     if (this.ctx) return this.decodeBgm(this.ctx, url).then(() => {});
-    return fetch(url, { cache: "force-cache" })
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then(() => {})
-      .catch(() => {});
+    // once per track (each line's stage gate asks for its BGM)
+    let p = this.bgmFetches.get(url);
+    if (!p) {
+      p = fetch(url, { cache: "force-cache" })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then(() => {})
+        .catch(() => {
+          this.bgmFetches.delete(url);
+        });
+      this.bgmFetches.set(url, p);
+    }
+    return p;
   }
 
   /** Decode the current track and start its loop (on a suspended context it starts sounding when

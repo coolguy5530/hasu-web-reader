@@ -1,0 +1,177 @@
+// The deployed site on a slow phone network, locally (#193): a production build and a stand-in for the asset signer over
+// HTTP/2 + TLS, every response sharing one link of `--kbps`, each waiting `--rtt` ms for its first byte. It shapes the
+// network for any browser, so iOS Safari in the simulator gets the same link as Chrome (docs/dev-environment.md).
+//
+//   VITE_ASSET_BASE_URL=https://127.0.0.1:5293/a npx vite build --outDir .inspect-tmp/slow-network/dist
+//   node scripts/slow_network_serve.mjs --dist .inspect-tmp/slow-network/dist --kbps 1600 --rtt 150 --probe
+//
+// /a/<path> answers 302 -> /s/<path>, as the signer redirects to the signed bucket URL; /s/<path> serves the shared
+// store's file (the main checkout's public/assets/) with the bucket's CORS, Cache-Control and gzip (GLB / JSON); the
+// build's files get GitHub Pages' (max-age=600, gzip). `--probe` puts scripts/slow_network_probe.js first in index.html;
+// it posts the page's audio events to /__log. `--out` gets requests.jsonl (every response: when, how long, bytes, aborted)
+// and page.jsonl, emptied at start; the TLS key and certificate are made there once (trust cert.pem in the simulator:
+// `xcrun simctl keychain <udid> add-root-cert cert.pem`).
+import http2 from "node:http2";
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync, existsSync, appendFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, extname, normalize, dirname, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+
+const args = Object.fromEntries(
+  process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? [...a, [v.slice(2), all[i + 1]?.startsWith("--") ? "1" : all[i + 1] ?? "1"]] : a), [])
+);
+const dist = args.dist;
+const assets = args.assets ?? join(homedir(), "github/hasu-web-reader/public/assets");
+const port = Number(args.port ?? 5293);
+const out = args.out ?? ".inspect-tmp/slow-network";
+const RATE = (Number(args.kbps ?? 0) * 1000) / 8; // bytes/s; 0 = not shaped
+const RTT = Number(args.rtt ?? 0);
+const PROBE = Boolean(args.probe);
+if (!dist) throw new Error("--dist <production build> is required");
+mkdirSync(out, { recursive: true });
+const keyFile = join(out, "key.pem");
+const certFile = join(out, "cert.pem");
+if (!existsSync(certFile)) {
+  // iOS wants the address in subjectAltName
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "90",
+    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost", "-addext", "extendedKeyUsage=serverAuth"], { stdio: "ignore" });
+}
+const probeFile = join(dirname(fileURLToPath(import.meta.url)), "slow_network_probe.js");
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webm": "audio/webm",
+  ".mp3": "audio/mpeg", ".glb": "model/gltf-binary", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".flac": "audio/flac",
+  ".woff2": "font/woff2", ".svg": "image/svg+xml", ".ktx2": "image/ktx2", ".mp4": "video/mp4", ".ico": "image/x-icon" };
+const reqLog = join(out, "requests.jsonl");
+const pageLog = join(out, "page.jsonl");
+writeFileSync(reqLog, "");
+writeFileSync(pageLog, "");
+const pcmFile = join(out, "pcm.raw");
+writeFileSync(pcmFile, "");
+const t0 = Date.now();
+
+const bodies = new Map();
+function body(file, gzip) {
+  const key = `${file}|${gzip}`;
+  let b = bodies.get(key);
+  if (!b) {
+    b = readFileSync(file);
+    if (gzip && !(b[0] === 0x1f && b[1] === 0x8b)) b = gzipSync(b, { level: 6 }); // (the store keeps some as stored)
+    bodies.set(key, b);
+  }
+  return b;
+}
+
+// One shared link: each tick, every response that can take data gets an equal share of it.
+const active = new Set();
+let last = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const dt = (now - last) / 1000;
+  last = now;
+  const ready = [...active].filter((s) => !s.blocked);
+  if (!ready.length) return;
+  for (const s of ready) {
+    const left = s.buf.length - s.pos;
+    let n = left;
+    if (RATE > 0) {
+      s.credit = Math.min(s.credit + (RATE * dt) / ready.length, RATE);
+      n = Math.min(left, Math.floor(s.credit));
+      s.credit -= n;
+    }
+    if (n <= 0) continue;
+    const chunk = s.buf.subarray(s.pos, s.pos + n);
+    s.pos += n;
+    if (!s.res.write(chunk)) {
+      s.blocked = true;
+      s.res.once("drain", () => (s.blocked = false));
+    }
+    if (s.pos >= s.buf.length) {
+      active.delete(s);
+      s.res.end();
+      s.done(false);
+    }
+  }
+}, 10);
+
+function send(res, status, headers, buf, meta) {
+  const start = Date.now() - t0;
+  const log = (extra) => appendFileSync(reqLog, JSON.stringify({ t: start, ms: Date.now() - t0 - start, status, ...extra, ...meta }) + "\n");
+  setTimeout(() => {
+    if (res.destroyed || res.closed) return;
+    res.writeHead(status, headers);
+    if (!buf.length) {
+      res.end();
+      return log({});
+    }
+    const s = { res, buf, pos: 0, credit: 0, blocked: false, logged: false };
+    s.done = (aborted) => {
+      if (s.logged) return;
+      s.logged = true;
+      log({ sent: s.pos, of: buf.length, aborted });
+    };
+    res.on("close", () => {
+      if (active.delete(s)) s.done(true);
+    });
+    active.add(s);
+  }, RTT);
+}
+
+const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true });
+server.on("request", (req, res) => {
+  const u = new URL(req.url, "https://x");
+  const cors = { "access-control-allow-origin": "*" };
+  const meta = { path: decodeURIComponent(u.pathname).split("/").pop() || "/", range: req.headers.range };
+  if (u.pathname === "/__log" && req.method === "POST") {
+    let data = "";
+    req.on("data", (c) => (data += c));
+    req.on("end", () => {
+      appendFileSync(pageLog, data.trim() + "\n");
+      res.writeHead(204, cors);
+      res.end();
+    });
+    return;
+  }
+  if (u.pathname === "/__pcm" && req.method === "POST") {
+    // the page's rendered audio, 16-bit mono at the context's rate, each chunk at its frame (pcm.raw)
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const fd = openSync(pcmFile, "r+");
+      writeSync(fd, Buffer.concat(chunks), 0, undefined, Number(req.headers["x-frame"] ?? 0) * 2);
+      closeSync(fd);
+      res.writeHead(204, cors);
+      res.end();
+    });
+    return;
+  }
+  if (u.pathname === "/__probe.js") {
+    res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
+    return res.end(readFileSync(probeFile));
+  }
+  if (u.pathname.startsWith("/a/")) {
+    return send(res, 302, { ...cors, location: `/s/${u.pathname.slice(3)}${u.search}`, "cache-control": "private, max-age=86400" }, Buffer.alloc(0), meta);
+  }
+  const isAsset = u.pathname.startsWith("/s/");
+  let file = isAsset ? join(assets, normalize(decodeURIComponent(u.pathname.slice(3)))) : join(dist, normalize(decodeURIComponent(u.pathname)));
+  // only files under the two roots (it answers any page with CORS *)
+  const root = resolve(isAsset ? assets : dist);
+  if (resolve(file) !== root && !resolve(file).startsWith(root + sep)) return send(res, 404, cors, Buffer.alloc(0), meta);
+  if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
+  if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
+  const gzip = isAsset ? /\.(glb|json)$/.test(file) : /\.(json|js|css|html)$/.test(file);
+  let buf = body(file, gzip && !(PROBE && file.endsWith("index.html")));
+  if (PROBE && file.endsWith("index.html")) buf = Buffer.from(buf.toString().replace("<head>", '<head><script src="/__probe.js"></script>'));
+  const head = { ...cors, "content-type": types[extname(file)] ?? "application/octet-stream",
+    "cache-control": isAsset ? "public, max-age=604800" : "max-age=600", "accept-ranges": "bytes" };
+  if (gzip && !(PROBE && file.endsWith("index.html"))) head["content-encoding"] = "gzip";
+  const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? "");
+  if (range && !head["content-encoding"]) {
+    const size = buf.length;
+    const start = range[1] ? Number(range[1]) : size - Number(range[2]);
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    return send(res, 206, { ...head, "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 }, buf.subarray(start, end + 1), meta);
+  }
+  send(res, 200, { ...head, "content-length": buf.length }, buf, meta);
+});
+server.listen(port, "127.0.0.1", () => console.log(`https://127.0.0.1:${port} (${args.kbps ?? "unshaped"} kbps, ${RTT} ms) -> ${out}`));

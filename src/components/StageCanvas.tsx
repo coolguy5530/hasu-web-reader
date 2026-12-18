@@ -2609,6 +2609,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const reverbs = [snap.audio.busSnapshot, ...turn.intraEvents.map((ev) => (ev.type === "bus_snapshot" ? ev.snapshot : null))]
       .filter((n): n is string => Boolean(n));
     if (reverbs.length) addLoad("reverb", audioMixer.busSnapshotsReady(reverbs));
+    // the line's music, decoded (it plays from a whole file): on a slow network it came in tens of seconds into the
+    // scene (40 s at 1.6 Mbps, sharing the link with the cast's GLBs, #193)
+    const bgmUrls = new Set(
+      [snap.audio.bgmUrl, ...[...opening, ...turn.intraEvents].map((ev) => (ev.type === "bgm_play" ? ev.audio?.bgmUrl : null))]
+        .filter((u): u is string => Boolean(u))
+    );
+    for (const url of bgmUrls) addLoad("music", audioMixer.prefetchBgm(url));
 
     // The line's state at once (its first frame; again when an opening is cut short). `afterOpening`: the opening has
     // played up to line 1's message, so this brings in what runs with it (in order: expression blends, look-at
