@@ -442,6 +442,65 @@ export function openingSeconds(turn: DialogueTurn): number {
   return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
 }
 
+/** A motion a skip seeks a character to: its command (snapshot fields, `motionElapsedSec` = its time at the message). */
+interface SkipSeek {
+  motionId: string;
+  motionUrl: string;
+  startKey: string;
+  start: {
+    motionPlayType?: number | null;
+    immediate?: boolean;
+    motionNormalizedTime?: number | null;
+    motionBreathing?: number | null;
+    motionElapsedSec: number;
+  };
+}
+
+/** How far short of its end a line read in order must be left for Next to count as the game's skip (clock jitter). */
+const SKIP_SEEK_MIN_SEC = 0.25;
+
+/**
+ * Where the game's tap during `prev` leaves each character's motion at `next`'s message: SkipLine runs prev's remaining
+ * commands without playing a motion (CharaMotionCommand.DoExecute with skip), then sets every character to her last
+ * motion command at or before the message, as far in as it would have got (StorySystem.SetSkipLine → SetMotionImmediately
+ * → OnSkipAnimationCorrector.GetMotionState; docs/story-reader.md, "Story motions"). Only the motions prev's own commands
+ * started, at its message or later: an older one has run since before prev, in its loop, and is left as it is, as are a
+ * 即時再生 and a newly shown character's default pose at prev's message (held poses).
+ */
+function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek> {
+  const at = Number(next.timestampSec);
+  const seeks = new Map<string, SkipSeek>();
+  for (const c of Object.values(prev.stateBefore.characters)) {
+    if (c.motionStartTurn !== prev.index || c.motionImmediate || !c.motionUrl) continue;
+    seeks.set(c.name, {
+      motionId: c.motionId,
+      motionUrl: c.motionUrl,
+      startKey: c.motionCmd ?? c.motionId,
+      start: {
+        motionPlayType: c.motionPlayType,
+        motionBreathing: c.motionBreathing,
+        motionElapsedSec: at - Number(prev.timestampSec) + (c.motionElapsedSec ?? 0),
+      },
+    });
+  }
+  for (const ev of prev.intraEvents) {
+    if (ev.type !== "char_motion" || !ev.character || !ev.motionUrl) continue;
+    seeks.set(ev.character, {
+      motionId: ev.motionId,
+      motionUrl: ev.motionUrl,
+      startKey: ev.motionCmd ?? ev.motionId,
+      start: {
+        motionPlayType: ev.motionPlayType,
+        immediate: ev.immediate,
+        motionNormalizedTime: ev.motionNormalizedTime,
+        motionBreathing: ev.motionBreathing,
+        motionElapsedSec: at - Number(ev.timestampSec),
+      },
+    });
+  }
+  return seeks;
+}
+
 /**
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
@@ -1374,6 +1433,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const loadingCharsRef = useRef(new Set<string>());
   // Index of the turn shown before this one, to tell reading in order from a jump.
   const prevTurnIndexRef = useRef<number | null>(null);
+  // The line playing and the stage clock when it started (its timeline runs on that clock, held with the line), so
+  // Next can tell a line cut short (the game's skip) from one played out
+  const lineClockRef = useRef<{ index: number; startedAt: number } | null>(null);
   // キャラ移動 with a duration: characters walking to a new spot (Three.js coordinates)
   const charMovesRef = useRef(
     new Map<string, { from: THREE.Vector3; to: THREE.Vector3; start: number; dur: number }>()
@@ -1950,13 +2012,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   };
 
   // Apply a motion to a loaded character. `startKey` names the script command that started it
-  // (`motionCmd`), so the same motion started again is told apart from one still running.
+  // (`motionCmd`), so the same motion started again is told apart from one still running. `poseNow`: put its first
+  // frame on the bones at once, for a motion that starts blending in before the next frame (a skip's seek).
   const applyCharacterMotion = async (
     char: LoadedCharacter,
     motionId: string,
     motionUrl: string | null,
     startKey: string,
-    start: StoryMotionStart
+    start: StoryMotionStart,
+    poseNow = false
   ) => {
     if (!motionUrl || char.requestedMotion === startKey) return;
     char.requestedMotion = startKey;
@@ -1973,6 +2037,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
+      if (poseNow) {
+        updateStoryMotion(char, 0);
+        char.lookAt.savePose(); // (the next switch's restore() would put last frame's pose back)
+      }
       // the first motion snaps her out of the rest pose (nothing to blend from): the cloth starts there
       if (char.appliedMotion === null) char.clothReset = true;
       char.appliedMotion = startKey;
@@ -2227,7 +2295,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     turnIndex: number,
     arrivedInOrder: boolean,
     keepRunningMove = false,
-    seekMotion = false
+    seekMotion = false,
+    skipTo?: SkipSeek
   ) => {
     if (!sceneRef.current) return;
     lastCharStateRef.current.set(scripted.name, { state: scripted, turnIndex });
@@ -2380,6 +2449,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // `seekMotion` (a jump to line 1, or its opening cut short): the motion the opening started goes to where the game's
     // skip seeks it (motionElapsedSec at the message), even while it's still running from the opening or a later line
     if (seekMotion && startsHere && cState.motionElapsedSec) loaded.requestedMotion = null;
+    // `skipTo` (Next before the line before played out: the game's skip): first where the line before, played through,
+    // leaves her motion at this message, even the same command still running (skipSeeks); the line's own motion, if it
+    // starts one, then blends from that pose, not from where the cut-short line had got to
+    if (skipTo) {
+      loaded.requestedMotion = null;
+      await applyCharacterMotion(loaded, skipTo.motionId, skipTo.motionUrl, skipTo.startKey, motionStartFor(skipTo.start, true), true);
+      if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
+    }
     await Promise.all([
       applyCharacterMotion(
         loaded,
@@ -2791,6 +2868,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // from the stage on screen, and with the stage commands left to the line's snapshot, which is loaded behind the
     // frozen picture and shown when the lead-in captures it ([ノベル背景更新]); fades, sound and the page play out.
     const leadIn = playsOpening && turn.index > 0;
+    // Next before the line before has played out is the game's tap, a skip to this line's message (its story runs as
+    // one timeline, so only a tap gets there early): the characters' motions go to where the line before, played
+    // through, leaves them (skipSeeks). Read to its end, the stage is there already. (Not into a lead-in, which plays
+    // the commands up to the message itself.)
+    const prevTurn = arrivedInOrder && !leadIn ? part?.turns[turn.index - 1] : undefined;
+    const prevClock = lineClockRef.current;
+    const prevPlayedSec = prevClock?.index === turn.index - 1 ? stageNowSecRef.current - prevClock.startedAt : 0;
+    const skipTo =
+      prevTurn?.index === turn.index - 1 && Number(prevTurn.durationSec) - prevPlayedSec > SKIP_SEEK_MIN_SEC
+        ? skipSeeks(prevTurn, turn)
+        : new Map<string, SkipSeek>();
     // when each character's motion, expression or gaze last changes in the lead-in (charHoldUntilRef): a motion started
     // after an expression change still starts on time, the expression's transition then running late, frozen anyway
     const leadInCharStart = new Map<string, number>();
@@ -2926,7 +3014,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           }
         }
         const label = assetBasename(worn.glbUrl, worn.costumeId || worn.name);
-        track(label, syncCharacter(cState, turn.index, inOrder, afterOpening, seekMotions && !afterOpening));
+        track(
+          label,
+          syncCharacter(cState, turn.index, inOrder, afterOpening, seekMotions && !afterOpening, afterOpening ? undefined : skipTo.get(cState.name))
+        );
       }
       // Hide characters not present in snapshot
       for (const [name, loaded] of charactersRef.current.entries()) {
@@ -3012,7 +3103,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let hiddenQueue = Promise.resolve();
     const loadHidden = (c: CharacterState, inOrder: boolean) => {
       hiddenQueue = hiddenQueue
-        .then(() => (cancelled ? undefined : syncCharacter(c, turn.index, inOrder)))
+        .then(() => (cancelled ? undefined : syncCharacter(c, turn.index, inOrder, false, false, inOrder ? skipTo.get(c.name) : undefined)))
         .catch((err) => console.warn(`[StageCanvas] Character load failed for ${c.name}:`, err));
       pendingSpawns.set(c.name, hiddenQueue);
     };
@@ -3305,6 +3396,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const beginLine = () => {
       if (cancelled || lineStarted) return;
       lineStarted = true;
+      lineClockRef.current = { index: turn.index, startedAt: stageNowSecRef.current };
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       if (initialFadeDur > 0.001) {
         applyFade(snap.fade, initialFadeDur);

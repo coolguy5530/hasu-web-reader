@@ -186,6 +186,22 @@ the clips that play once and then round `@l` (`AdvCharaMotionBaseLayer.CurrentSt
 before the message is caught mid-transition from the motion before (`CreateTransitionMotionState`). The reader
 does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snapshot's `motionElapsedSec`; see
 "Story script commands", the opening); a jump to a later line still starts a motion from an earlier line at `@l`.
+**A tap is that skip too** (2026-12-18, #182): `StoryUIWindow.OnClickMessageArea` → `SkipLine` →
+`StorySystem.SetSkipLine` (5.1.0 RVA 0x4169098) runs the commands up to the next message in skip mode
+(`StoryCore.Execute`), then always calls `StorySystem.SetMotionImmediately(ProgramCount, isBackward)` (0x4169410), which
+takes `GetMotionState` for that line and calls `ModelHandler.SetMotionImmediately` on every character (no blend). The
+game's story runs as one timeline, so only a tap reaches a message early; the reader waits at each line's end. So Next
+before the line before has played out (stage clock on it under its `durationSec` by more than 0.25 s; auto mode
+waits the whole `durationSec`) first sets each character to where that line, played through, leaves her at the new
+message (`skipSeeks` in `StageCanvas.tsx`: the last motion command the line before started, at its message or in its
+timeline, sought by the message time minus the command's, even one still running), and the new line's own motion then
+blends from that pose. Before, a motion command the tap cut off never ran and the next one blended from wherever the
+cut-short line had got to: in 105 Episode 4 Part 3, Next 0.7 s into line 42 (Kosuzu still running in, `mot_00_40360`,
+her `mot_00_00010` stand due at 1 s) opened line 43's close-up on an empty frame, then slid her in from the left over
+0.5 s; the recording shows her in place at the cut. And a motion started mid-line that the next line keeps (9,466 such
+lines across the 103rd–105th terms) started over on the next line: 103 Episode 1 Part 1, Next 0.7 s into line 20, and
+Sayaka and Kaho sat down on the bus seat during line 21 instead of being seated. A motion older than the line before
+(in its loop) and a 即時再生 or a newly shown character's default pose at its message (held poses) aren't re-sought.
 `updateStoryMotion` replaces `mixer.update` in the render loop. Two three.js traps it handles:
 the mixer only writes a property when its animated value changes (a held pose stops being written
 after one frame), so anything that edits bones after `mixer.update` must put the mixer's values
