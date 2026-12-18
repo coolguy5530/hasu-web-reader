@@ -23,8 +23,8 @@
  *   depth-tested GreaterEqual against the receivers (an exact cull of the volume's empty footprint),
  *   and the receivers' depth is redrawn only when a view's camera or size changes (they never move).
  *   Most receivers end up in venue batches (venueBatch.ts), so the depth pass is a few multi-draws.
- * - Densyoku string lights (Shader Graphs/RS_DensyokuLight_2508, ...SphereLight_2603): the setter's
- *   _BaseColor on their mesh.
+ * - Densyoku string lights and objects (Shader Graphs/RS_DensyokuLight, _2506, _2508, _2510,
+ *   RS_DensyokuSphereLight_2603: each version its own program, densyokuProgram): the setter's _BaseColor on their mesh.
  * Renderers are enabled while dim > minimumDim (strobe applied first, CalculateStrobeFade 0x4FC4B6C).
  */
 import * as THREE from "three";
@@ -277,10 +277,19 @@ void main() {
 const DENSYOKU_VERT = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorld;
+#if defined(BULB) || defined(GATHER)
+varying vec3 vNormalV;
+varying vec3 vViewPos;
+#endif
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorld = vec3(-w.x, w.y, w.z); // Unity world space
   vUv = uv;
+#if defined(BULB) || defined(GATHER)
+  // view space: the facing term only needs the normal and the direction to the camera in one frame
+  vNormalV = normalMatrix * normal;
+  vViewPos = (viewMatrix * w).xyz;
+#endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
@@ -292,16 +301,49 @@ uniform vec4 _BaseColor;
 uniform float uTime;
 varying vec2 vUv;
 varying vec3 vWorld;
+#if defined(BULB) || defined(GATHER)
+varying vec3 vNormalV;
+varying vec3 vViewPos;
+// 1 - (1 - saturate(dot(N, V)))^power, V towards the camera (its forward axis for an orthographic one). The powers
+// are constants in the compiled programs (0.51, 0.15): the materials' _FresnelPower isn't in their cbuffer. The normal
+// isn't flipped on back faces (the programs take no front-facing input), so a Cull Off bulb's back is unlit
+float facing(float power) {
+  vec3 v = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-vViewPos);
+  return 1.0 - pow(1.0 - clamp(dot(normalize(vNormalV), v), 0.0, 1.0), power);
+}
+#endif
 void main() {
-  // RS_DensyokuLight_2508 fragment program (SPHERE: RS_DensyokuSphereLight_2603)
+  // The Shader Graphs' fragment programs, by version: RS_DensyokuLight_2508 (the default), SPHERE
+  // RS_DensyokuSphereLight_2603, OBJECT RS_DensyokuLight_2510, BULB RS_DensyokuLight_2506, GATHER RS_DensyokuLight
   vec3 lin = _BaseColor.xyz;
   vec3 srgb = exp2(log2(abs(lin)) * 0.416666657) * 1.05499995 - 0.0549999997;
   srgb = vec3(lin.x <= 0.0031308 ? lin.x * 12.9232101 : srgb.x, lin.y <= 0.0031308 ? lin.y * 12.9232101 : srgb.y,
               lin.z <= 0.0031308 ? lin.z * 12.9232101 : srgb.z);
-  vec3 c = srgb * texture2D(_Texture2D, vUv).xyz * _Intensity;
-#ifdef SPHERE
-  c = c * _BaseColor.w * 0.7;
+  float alpha = _BaseColor.w;
+#if defined(BULB)
+  // no texture: the facing term lights the bulb's middle, then a linear-light style mix by the dimmer
+  vec3 a = srgb * facing(0.51) * _Intensity;
+  // below 1/3 sRGB a channel goes negative, which the game's float target blends as is (it darkens what's behind)
+  vec3 c = _BaseColor.w * (srgb * 3.0 + a - 1.0) + a;
+#elif defined(GATHER)
+  // a Gather Texture 2D node: the red of three texels around the uv (Unity rows, bottom-up) as r, g and b
+  vec3 col = srgb * (facing(0.15) * _Intensity);
+  vec2 size = vec2(textureSize(_Texture2D, 0));
+  vec2 st = vec2(vUv.x, 1.0 - vUv.y) * size;
+  vec2 pb = (floor(st + vec2(0.5, -0.5)) + 0.5) / size;
+  vec4 prg = (floor(st.xyxy + vec4(-0.5, 0.5, 0.5, 0.5)) + 0.5) / size.xyxy;
+  vec3 g = vec3(textureLod(_Texture2D, vec2(prg.x, 1.0 - prg.y), 0.0).x, textureLod(_Texture2D, vec2(prg.z, 1.0 - prg.w), 0.0).x,
+                textureLod(_Texture2D, vec2(pb.x, 1.0 - pb.y), 0.0).x);
+  vec3 c = col * g;
+  alpha *= g.x;
 #else
+  vec3 c = srgb * texture2D(_Texture2D, vUv).xyz * _Intensity;
+#endif
+#if defined(SPHERE)
+  c = c * _BaseColor.w * 0.7;
+#elif defined(OBJECT)
+  c = c * _BaseColor.w;
+#elif !defined(BULB) && !defined(GATHER)
   vec3 x1 = -c * _BaseColor.w + 1.0;
   c = c * _BaseColor.w;
   x1 = x1 + x1;
@@ -316,8 +358,23 @@ void main() {
   vec3 loMask = vec3(lo.x ? 1.0 : 0.0, lo.y ? 1.0 : 0.0, lo.z ? 1.0 : 0.0);
   c = x3 * loMask + x1 * hiMask;
 #endif
-  gl_FragColor = vec4(c, _BaseColor.w);
+  gl_FragColor = vec4(c, alpha);
 }`;
+
+/**
+ * Which of DENSYOKU_FRAG's programs a Densyoku material's Shader Graph compiles to (its define; null: 2508's). Each
+ * version is its own program (5.1.0 bundles): 2508 overlays a scrolling noise texture, 2603's sphere and 2510's
+ * objects are texture × colour × dimmer (the sphere × 0.7), 2506's bulbs have no texture (a facing term), and the
+ * first version (hall 26) gathers three texels of its texture.
+ */
+function densyokuProgram(shader: string | undefined): "SPHERE" | "OBJECT" | "BULB" | "GATHER" | null {
+  const name = (shader ?? "").replace(/^Shader Graphs\//, "");
+  if (name.startsWith("RS_DensyokuSphereLight")) return "SPHERE";
+  if (name === "RS_DensyokuLight_2510") return "OBJECT";
+  if (name === "RS_DensyokuLight_2506") return "BULB";
+  if (name === "RS_DensyokuLight") return "GATHER";
+  return null;
+}
 
 // The moving heads' lens flares: Inspix.MimicLensFlareByBeamCylinder instantiates the MelpotLensFlare prefab
 // (APK resources.assets #15113: a Quad with LensFlareMaterial, shader Unlit/LensFlareShader #931) under each head's
@@ -1486,15 +1543,17 @@ export class DmxRenderer {
 
   private densyokuMaterial(m: DmxMaterialJson): THREE.ShaderMaterial {
     const f = m.floats;
-    const sphere = (m.shader ?? "").includes("Sphere");
+    const program = densyokuProgram(m.shader);
     const noise = Object.entries(m.textures).find(([slot]) => slot.startsWith("_Texture2DAsset"))?.[1][0];
+    // RS_DensyokuLight samples its texture through a Gather node, whose slot is named after the node
+    const tex = m.textures._Texture2D?.[0] ?? Object.entries(m.textures).find(([slot]) => slot.startsWith("_GatherTexture2D"))?.[1][0];
     return new THREE.ShaderMaterial({
       name: "dmx-densyoku",
       vertexShader: DENSYOKU_VERT,
       fragmentShader: DENSYOKU_FRAG,
-      defines: sphere ? { SPHERE: "" } : {},
+      defines: program ? { [program]: "" } : {},
       uniforms: {
-        _Texture2D: { value: this.texture(m.textures._Texture2D?.[0]) },
+        _Texture2D: { value: this.texture(tex) },
         uNoise: { value: this.texture(noise) },
         _Intensity: { value: f._Intensity ?? 1 },
         _BaseColor: { value: new THREE.Vector4(1, 1, 1, 0) },
@@ -1502,7 +1561,8 @@ export class DmxRenderer {
       },
       transparent: true,
       depthWrite: false,
-      side: sphere ? THREE.DoubleSide : THREE.FrontSide,
+      // Cull Off for the sphere and the bulbs, Back for the rest (the passes' render state)
+      side: program === "SPHERE" || program === "BULB" ? THREE.DoubleSide : THREE.FrontSide,
       blending: THREE.CustomBlending,
       blendSrc: THREE.SrcAlphaFactor,
       blendDst: THREE.OneFactor,
