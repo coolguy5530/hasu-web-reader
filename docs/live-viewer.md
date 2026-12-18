@@ -1989,11 +1989,11 @@ copy a link. Linked from the front page's footer.
   costume kept on a phone, three elsewhere (as the costume picker's preview).
 - **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
   `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
-  her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 8 frames across it in
-  one strip (`3d/motion_thumbs/`, `scripts/render_motion_thumbs.mjs`), rendered in the viewer on the member whose
+  her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 12 frames a second of
+  it (8 to 36; 8 in all looked laggy) in one strip (`3d/motion_thumbs/`, `scripts/render_motion_thumbs.mjs`), rendered in the viewer on the member whose
   motion it is (the name's prefix, else Kaho if she uses it, else the first of the cast who does) in the outfit the
-  viewer gives her, from the hips up round every frame (a whole body was too small at 48×60 px to read a gesture),
-  over white, blink off. The list slides the strip a frame a step over the motion's length, held to 1–4 s; reduced
+  viewer gives her, from the hips up (a whole body was too small at 48×60 px to read a gesture), following her across
+  the floor (framed round the whole walk, a walker was tiny), the cloth stepped on frame to frame, over white, blink off. The list slides the strip a frame a step over the motion's length, held to 1–4 s; reduced
   motion shows its first frame. Rendering took about 0.5 s a motion with the store's files on this Mac; live previews
   were ruled out (a page of 120 rows would fetch about 90 MB of motions). Each character opens on her own
   `<name>汎用` pose the scripts use most (Kaho 30011 花帆汎用2, 748 lines;

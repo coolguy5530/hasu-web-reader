@@ -94,9 +94,10 @@ has to be added there and redeployed.
   ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
                                   folders still hold unreferenced hamproductions GLBs/textures)
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
-  motion_thumbs/<motionId>.webp   the character viewer's motion thumbnails (2026-12-18): 8 frames of the motion in a
-                                  768×120 strip, rendered in the viewer (scripts/render_motion_thumbs.mjs), about 13 KB
-                                  each; index.json gives each one's length (s), which the list plays its loop over
+  motion_thumbs/<motionId>.webp   the character viewer's motion thumbnails (2026-12-18): 12 frames a second of the
+                                  motion (8 to 36) in one strip of 96×120 frames, rendered in the viewer
+                                  (scripts/render_motion_thumbs.mjs), about 47 KB each, 2,522 files, 109 MB; index.json
+                                  gives each one's [length (s), frames], which the list plays its loop with
   tears/3d_tears_<charId>/        11 tears prefabs ([涙生成], scripts/export_tears.py): <id>.glb (meshes, rig,
                                   toon materials), <id>.json (Animator controller, clips, particle systems),
                                   particle textures (.png)
