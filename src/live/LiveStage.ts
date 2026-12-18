@@ -52,7 +52,7 @@ import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "
 import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, focusable, type FocusTarget } from "./idolCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { TimelineCameraPlayer, lookRotation, type TimelineCameraJson } from "./timelineCamera";
-import { PathRecorder, type PathClip } from "./myCamera";
+import { PathRecorder, type KeyClip } from "./myCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
@@ -635,6 +635,11 @@ export class LiveStage {
   private myCamRecorder: PathRecorder | null = null;
   /** A My camera clip set the view at the last update (so its fov goes back to the viewer's when none does). */
   private myCamShown = false;
+  /**
+   * Framing: paused, the visitor dragged the view, so it's theirs (to Add key or Update a key) until the clock moves
+   * again (play, a seek), when the camera goes back to the work. The time it was taken at.
+   */
+  private myCamFreeAt: number | null = null;
   /** Members' bone positions (Unity world) for this frame, worked out on demand for the aimed lights and timeline camera. */
   private boneCache = new Map<number, Vec3[] | null>();
   /** What the aimed lights read from the stage (DmxEngine.aim), and boneWorldAt's muscle buffer. */
@@ -761,7 +766,13 @@ export class LiveStage {
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
     this.controls.addEventListener("change", () => this.invalidate());
-    this.controls.addEventListener("start", () => (this.cameraTouched = true)); // the user grabbed the view
+    this.controls.addEventListener("start", () => {
+      this.cameraTouched = true; // the user grabbed the view
+      if (this.myCam && !this.myCamRecorder && !this.playback.playing) {
+        this.myCamFreeAt = this.time; // My camera: framing
+        this.camera.up.set(0, 1, 0); // orbit about world up, as the free camera does (a pose's tilted up would roll it)
+      }
+    });
 
     this.scene.background = new THREE.Color("#10131b");
     // Scene lights for the plain look and costumes exported without their Unity materials; the
@@ -3644,6 +3655,7 @@ export class LiveStage {
     }
     this.myCam = on;
     this.myCamShown = false;
+    this.myCamFreeAt = null;
     this.controls.enabled = true;
     if (!on) {
       this.myCamRecorder = null;
@@ -3660,6 +3672,7 @@ export class LiveStage {
     if (!this.myCam) return;
     this.myCam = false;
     this.myCamShown = false;
+    this.myCamFreeAt = null;
     this.myCamRecorder = null;
   }
 
@@ -3673,6 +3686,7 @@ export class LiveStage {
   startRecording() {
     if (!this.myCam) this.setMyCamera(true);
     this.myCamRecorder = new PathRecorder();
+    this.camera.up.set(0, 1, 0); // orbit about world up (a key's or shot's tilted up would roll the recording)
     this.myCamShown = false; // keep the fov the camera has now: the recording starts from the view on screen
     this.controls.enabled = true;
     this.invalidate();
@@ -3683,12 +3697,17 @@ export class LiveStage {
     return this.myCamRecorder;
   }
 
-  /** End the recording and hand back what it took (null: nothing, or too short). */
-  stopRecording(): PathClip | null {
+  /** End the recording and hand back what it took as keys in `group` (null: nothing, or too short). */
+  stopRecording(group: string): KeyClip[] | null {
     const rec = this.myCamRecorder;
     this.myCamRecorder = null;
     this.invalidate();
-    return rec?.finish() ?? null;
+    return rec?.finish(group) ?? null;
+  }
+
+  /** My camera's view is the visitor's (framing, paused) rather than the work's. */
+  get myCameraFree(): boolean {
+    return this.myCamFreeAt !== null;
   }
 
   private applyMyCamera(t: number) {
@@ -3698,8 +3717,15 @@ export class LiveStage {
       this.myCamRecorder.add(t, this.cameraPose());
       return;
     }
+    if (this.myCamFreeAt !== null && (t !== this.myCamFreeAt || this.playback.playing)) this.myCamFreeAt = null; // back to the work
+    if (this.myCamFreeAt !== null) {
+      this.controls.enabled = true;
+      this.controls.update();
+      return;
+    }
     const pose = this.myCamPlayer.pose("my", t, 0, this.lookAtEnv.bone);
-    this.controls.enabled = !pose;
+    // paused, the view can be grabbed to frame a key (the controls' start event makes it the visitor's)
+    this.controls.enabled = !pose || !this.playback.playing;
     if (pose) {
       this.applyCameraPose(pose);
       this.myCamShown = true;
