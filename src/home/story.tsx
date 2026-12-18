@@ -5,13 +5,18 @@ import { scrollCarouselTo } from "../components/scrollCarousel";
 import type { StoryIndexSeries } from "../types/storyIndex";
 
 const BASE = import.meta.env.BASE_URL;
+/** How long after the last scroll event a jump (a term tapped) counts as finished. */
+const JUMP_SETTLE_MS = 150;
 
 /**
  * The front page's Story row: the chapters as the game's own cards (its 活動記録 screen: the main story's monthly cards,
  * then the special chapters' wide ones), each with its term and month and its title in Japanese and English, in order,
- * swiped sideways (arrows where the pointer is a mouse). A card opens the chapter's first part in the reader, the one
- * being read continues it (?resume=1); the heading opens the reader's chapter menu. The row starts at the chapter being
- * read, marked. The cards load lazily: the few on screen first.
+ * swiped sideways (arrows where the pointer is a mouse). Above it, the terms (102期 to 105期 with their school year, then
+ * the special chapters) jump to their first card and mark the one the row is in. Under it, the game's synopsis of the
+ * chapter the row is on: the first card in full view after a swipe, the one a mouse points at or a term jumped to;
+ * "More" adds the Japanese and the parts as the game's own part thumbnails (a frame from each), each opening its part.
+ * A card opens the chapter's first part in the reader, the one being read continues it (?resume=1); the heading opens
+ * the reader's chapter menu. The row starts at the chapter being read, marked. The pictures load lazily.
  */
 export function StoryCarousel({ series, reading, summary, className, style }: {
   /** the chapters with a card, in order */
@@ -26,14 +31,40 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   const row = useRef<HTMLOListElement>(null);
   // whether there's more to either side, for the arrows
   const [ends, setEnds] = useState({ start: true, end: false });
+  // the chapter the synopsis is about (null: the one being read, or the first)
+  const [current, setCurrent] = useState<number | null>(null);
+  const [more, setMore] = useState(false);
+  // a term's jump in flight: the row's scrolling doesn't pick the chapter until it settles
+  const jump = useRef<number | null>(null);
+  const shown = series.find((s) => s.id === current) ?? series.find((s) => s.id === reading) ?? series[0];
+  const terms = termsOf(series);
+  const cardOf = (id: number) => row.current?.querySelector<HTMLElement>(`[data-series="${id}"]`) ?? null;
+
   const measure = () => {
     const el = row.current;
     if (el) setEnds({ start: el.scrollLeft <= 1, end: el.scrollLeft >= el.scrollWidth - el.clientWidth - 1 });
   };
+  /** After a swipe: the chapter stays while its card is in full view, else it's the first card that is. */
+  const follow = () => {
+    const el = row.current;
+    if (!el) return;
+    const inView = (li: HTMLElement) => li.offsetLeft >= el.scrollLeft - 1 && li.offsetLeft + li.offsetWidth <= el.scrollLeft + el.clientWidth + 1;
+    const here = shown ? cardOf(shown.id) : null;
+    if (here && inView(here)) return;
+    const first = [...el.querySelectorAll<HTMLElement>("[data-series]")].find(inView);
+    if (first) setCurrent(Number(first.dataset.series));
+  };
+  const onScroll = () => {
+    measure();
+    if (jump.current != null) {
+      window.clearTimeout(jump.current);
+      jump.current = window.setTimeout(() => (jump.current = null), JUMP_SETTLE_MS);
+    } else follow();
+  };
   // start at the chapter being read, before the first paint (the cards' sizes are fixed, so the layout is known)
   useLayoutEffect(() => {
     const el = row.current;
-    const card = reading != null ? el?.querySelector<HTMLElement>(`[data-series="${reading}"]`) : null;
+    const card = reading != null ? cardOf(reading) : null;
     if (el && card) scrollCarouselTo(el, card, "start", false);
     measure();
   }, [reading, series.length]);
@@ -41,7 +72,19 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
     const el = row.current;
     if (el) el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
+  const toTerm = (first: StoryIndexSeries) => {
+    const el = row.current;
+    const card = cardOf(first.id);
+    if (!el || !card) return;
+    if (jump.current != null) window.clearTimeout(jump.current);
+    jump.current = window.setTimeout(() => (jump.current = null), JUMP_SETTLE_MS);
+    scrollCarouselTo(el, card, "start", true);
+    setCurrent(first.id);
+  };
   const arrow = "flex h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
+  const shownTerm = shown ? termKey(shown) : null;
+  // the synopsis in English where the game's has a translation (102期's has none), the Japanese under it with More
+  const lead = shown?.descriptionEn ?? shown?.description;
   return (
     <section className={className} style={style}>
       <div className="flex items-end gap-2">
@@ -62,18 +105,47 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
           </button>
         </div>
       </div>
+
+      {/* the terms, as the 活動記録 screen's year tabs: a jump to the term's first chapter, the one the row is in underlined */}
+      {terms.length > 1 && (
+        <div className="-mx-2 mt-2 flex border-b border-line" role="group" aria-label="Jump to a term">
+          {terms.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => toTerm(t.first)}
+              aria-current={t.key === shownTerm ? "true" : undefined}
+              className={`-mb-px flex min-h-11 flex-auto flex-col items-center justify-center border-b-2 px-1 leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action ${
+                t.key === shownTerm ? "border-action text-fg" : "border-transparent text-muted hover:text-fg"
+              }`}
+            >
+              <span className={`text-sm ${t.jp ? "font-jp" : ""}`}>{t.label}</span>
+              <span className="text-[11px] tabular-nums text-muted">{t.sub}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* padded a little all round so the cards' outline (the chapter being read, keyboard focus) isn't clipped */}
       <ol
         ref={row}
-        onScroll={measure}
-        className="-mx-5 mt-2 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
+        onScroll={onScroll}
+        className="relative -mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
       >
         {series.map((s) => {
           const first = s.parts.find((p) => p.available);
           const here = s.id === reading;
           const wide = s.cardShape === "wide";
+          const on = s.id === shown?.id;
           return (
-            <li key={s.id} data-series={s.id} className={`shrink-0 snap-start ${wide ? "w-56" : "w-28"}`}>
+            <li
+              key={s.id}
+              data-series={s.id}
+              className={`shrink-0 snap-start ${wide ? "w-56" : "w-28"}`}
+              // a mouse pointing at a card shows its synopsis (a tap opens the card anyway); the keyboard by focus
+              onPointerEnter={(e) => e.pointerType === "mouse" && setCurrent(s.id)}
+              onFocus={(e) => e.target.matches(":focus-visible") && setCurrent(s.id)}
+            >
               <a href={here ? `${BASE}?resume=1` : first ? `${BASE}?story=${first.slug}` : `${BASE}?menu=1`} className="group block focus-visible:outline-none">
                 <img
                   src={assetUrl(s.card!)}
@@ -81,7 +153,9 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                   loading="lazy"
                   className={`w-full rounded-lg bg-surface object-cover group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${here ? "outline outline-2 outline-offset-2 outline-action" : ""}`}
                 />
-                <span className="mt-2 block text-xs text-muted">
+                {/* the chapter the synopsis below is about, marked as the terms mark theirs */}
+                <span className={`mt-2 block h-0.5 rounded-full ${on ? "bg-action" : "bg-transparent"}`} />
+                <span className="mt-1.5 block text-xs text-muted">
                   {here ? <span className="font-medium text-action">Reading · </span> : null}
                   {s.yearText} {s.monthText}
                 </span>
@@ -94,6 +168,68 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
           );
         })}
       </ol>
+
+      {shown && lead && (
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="text-xs text-muted">
+            {[shown.yearText, shown.monthText].filter(Boolean).join(" ")} · {shown.parts.length} {shown.parts.length === 1 ? "part" : "parts"}
+          </p>
+          {/* three lines while closed, kept at three so the page doesn't jump between chapters */}
+          <p lang={shown.descriptionEn ? "en" : "ja"} className={`mt-1 text-sm leading-snug ${shown.descriptionEn ? "" : "font-jp"} ${more ? "" : "line-clamp-3 min-h-[3lh]"}`}>
+            {lead}
+          </p>
+          {more && (
+            <>
+              {shown.descriptionEn && (
+                <p lang="ja" className="mt-2 font-jp text-sm leading-snug text-muted">
+                  {shown.description}
+                </p>
+              )}
+              <ol className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+                {shown.parts.map((p) => (
+                  <li key={p.scriptId}>
+                    <a
+                      href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
+                      className="group block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                    >
+                      {p.thumbnail ? (
+                        <img src={assetUrl(p.thumbnail)} alt="" loading="lazy" className="aspect-[828/238] w-full rounded-md bg-surface object-cover" />
+                      ) : (
+                        <span className="block aspect-[828/238] w-full rounded-md bg-surface" />
+                      )}
+                      <span className="mt-1 block truncate text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">{p.label}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setMore((m) => !m)}
+            aria-expanded={more}
+            className="-ml-2 mt-1 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+          >
+            {more ? "Less" : "More"}
+          </button>
+        </div>
+      )}
     </section>
   );
+}
+
+const termKey = (s: StoryIndexSeries) => (s.segment === 0 ? `y${s.fiscalYear}` : `s${s.segment}`);
+
+/**
+ * The row's terms in order: the main story's years (102期 with its school year, 2022 from April), then the special
+ * chapters as one. Each with its first chapter, where its tab jumps.
+ */
+function termsOf(series: StoryIndexSeries[]) {
+  const out: { key: string; label: string; sub: string; jp: boolean; first: StoryIndexSeries }[] = [];
+  for (const s of series) {
+    const key = termKey(s);
+    if (out.some((t) => t.key === key)) continue;
+    out.push(s.segment === 0 ? { key, label: s.yearText, sub: String(s.fiscalYear), jp: true, first: s } : { key, label: "Chapters", sub: "\u00a0", jp: false, first: s });
+  }
+  return out;
 }
