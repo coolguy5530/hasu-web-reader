@@ -125,6 +125,16 @@ Other sessions have these. Check before starting something that overlaps.
   Also found: `export_live_stage.py` treats any material with `_AlphaClip` 1 as URP Lit (`_Cutoff`), but Shader Graph
   materials carry stale `_AlphaClip` too: the flowerbed (`Sc_bg039_Props_Flower`, `RS_LightBake_Add_Both_Flower`) is
   exported at 0.5 where its program clips at `_Threshold` 0.3 (little visible difference at 1478 s; needs a stage re-export).
+  **Ruled out (2026-12-18)**: older bundles (the iOS dump's three versions of the 3d_stage_39 scene bundle differ only in
+  `AudienceReferenceRoot.allPenlights`' order; each BGP timeline has one version) and an older client (the 5.0.1
+  dump's signatures for `Fixture`, `FixtureCue`, `FixturePropertyLayer`, `LowResolution`, the post-FX and camera
+  classes are 5.1.0's; 5.0.1 has no `.so`, so the bodies weren't compared). Texture sampling: the pools' gobo
+  textures have no mips in the game, but sampling only mip 0 changes the 1477.5 s bands by under 0.3/255. Next lead,
+  not tested: MSAA and alpha to coverage. The flowerbed's forward pass has `AlphaToMask` on (its DepthOnly pass
+  off), and the live view renders with MSAA 2x. So in the game the flowerbed's coverage and the depth URP copies
+  for the pools can differ from the viewer's alpha-tested single-sample depth (how URP 14's copy-depth resolves
+  MSAA samples, and whether a depth prepass runs instead, is still to be read). The decal oracle took its depth from Unity's own render, so whether it ran with MSAA 2x and
+  that pass decides whether it covered this.
 - **Costume thumbnails go stale silently** (#148) (2026-12-15, #52): `live/costume-thumb/` holds pictures of the viewer
   as it drew each costume on 2026-12-09 to 12-11, and nothing re-renders one when a viewer change moves or redraws
   a costume (the hips fix #37 left Tsuzuri's 3018102201 floating in the picker until #52). After such a change,
@@ -151,6 +161,16 @@ Other sessions have these. Check before starting something that overlaps.
   0, and the 24 washes whose `DecalRoot` the 5.1.0 scene stores inactive (`Wash_fr_1`–`12`, `Wash_55`–`60`,
   `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
+  **Ruled out (2026-12-18)**: texture sampling (the game's DMX textures have no mips and some clamp; matching it changes
+  these frames by 0.1/255 on average, `docs/live-viewer.md`, "Moving lights"); older data (the dump's three versions of
+  the 3d_stage_37 scene bundle differ only in `AudienceReferenceRoot.allPenlights`' order, Dream Believers'
+  timeline has one version, and the 5.0.1 client's `Fixture`, `FixtureCue`, `FixturePropertyLayer` and
+  `LowResolution` signatures are 5.1.0's). The viewer's state at 708.5 s is what the code gives: FixtureSequence and
+  ManualFixtureSequence both play "8.0 break", ManualFixtureSequence's sets the global to −0.82 (beam 3), spots
+  12–15 at dimmer 0.5 and 17–18 at 1. `PlayCues` sets both globals even with no cue playing (0 then), so the
+  last track always decides. The same frames show something else the viewer draws dark: the two dodecahedrons
+  (`Densyoku2510/Densyoku_9`, `_10`, `RS_DensyokuLight_2510`), drawn with the 2508 program and no noise texture.
+  #233 fixes that; it isn't the pools. Grid: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue143-ryudosai-708-5896.png`.
 - **103期3月度's crowd, what's left** (#145) (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
   since #75): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
   in seven).
@@ -160,6 +180,30 @@ Other sessions have these. Check before starting something that overlaps.
   Distant sticks are a few pixels wide: the emission texture's mip level or the bloom on small bright objects are
   the places to look. (The "too saturated" look reported after #56 was the 104th lives' colour data, fixed in #66:
   `docs/live-viewer.md`, "A venue's default isn't what the crowd showed".)
+  **Ruled out (2026-12-18)**, measured on 1920×1080 captures (median RGB of the crowd band's hue 40–70° pixels with
+  value > 0.55 and saturation > 0.25, rows 777–1080 of 1080): archive
+  2000 s (0.99, 0.99, 0.42), viewer (1, 0.93, 0.27); 3200 s (0.99, 1, 0.44) against (1, 0.95, 0.27); close-up 2300 s
+  (0.98, 0.94, 0.33) against (1, 0.95, 0.27). The broadcast's wide-shot yellow is Kosuzu's colour (1.498, 1.106,
+  0.309) at the emission texture's peak (0.68 × 2), clipped; the viewer's sits at about 0.44.
+  - Mips and sampling: the game's mips are brighter than three's from mip 6 on (`docs/live-viewer.md`, the crowd),
+    but the game's own mip chain (Bilinear, nearest mip) or mip 0 only moves the median by 0.01 at most. The
+    texture's orientation is right (flipped, the black handle ends up at the tips).
+  - Geometry: the vertex program has no widening of distant sticks, all three LODs draw the same meshes, and the
+    archive's stick coverage matches (pixels above value 0.5 / 0.7 / 0.9 in the 2000 s crowd band: 29.2k / 24.7k /
+    19.2k against 28.8k / 22.6k / 18.2k), so the difference is colour, not size.
+  - Video: x264 4:2:0 at CRF 0 / 23, and a 720p round trip, lift the viewer's blue to 0.28–0.30 only; BT.709 decoded
+    as 601 changes it by 0.03 at most; the archive's I-frames (1998.0, 2001.0 s) measure the same as its P-frames.
+  - Bloom: Screen-sized chains for screens 1280–5120 wide, iterations 4–7, intensity × 3 or × 6 and threshold 0.5
+    all leave the blue at 0.25–0.33 (× 3 matches the archive's crowd-band mean, × 6 overshoots it). All four volume
+    parameters are overridden in the data, `lowResolution` defaults to false, and none of BGP's 21 timelines has
+    an `InspixBloomTrack`. The archive does glow more (`docs/live-viewer.md`, Bloom).
+  - Older data: the iOS dump has three versions of the 3d_stage_39 scene bundle (and of 37), identical apart from
+    `AudienceReferenceRoot.allPenlights`' order; one version of each BGP timeline. The 5.0.1 client dump's
+    signatures for the audience, post-FX, camera and resolution classes are the same as 5.1.0's (5.0.1 has no
+    `.so` to compare bodies).
+  What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
+  isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
+  `…/issue144-flare-2300.png`.
 - **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
   `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures (and Densyoku
