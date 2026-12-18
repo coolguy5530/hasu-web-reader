@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import http from "node:http";
 import { signSession } from "../shared/auth.mjs";
 import { createBetaStore } from "../shared/betaStore.mjs";
-import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, decodeJpeg, siteObject } from "./server.mjs";
+import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, siteObject } from "./server.mjs";
 
 let now = Date.UTC(2026, 11, 17, 12);
 const clock = () => now;
@@ -71,12 +71,42 @@ assert.equal("extra" in ctx, false);
   assert.match(id, /^20261217T120000Z-[0-9a-f]{8}$/);
   now += 1000;
   const id2 = await store.addReport({ email: "b@example.com", text: "later" }, null);
-  assert.deepEqual((await store.reports()).map((r) => [r.text, r.screenshot, r.blocker]), [["later", false, false], ["hi", true, false]]);
+  const listed = await store.reports();
+  assert.equal(listed.total, 2);
+  assert.deepEqual(listed.reports.map((r) => [r.text, r.screenshot, r.blocker]), [["later", false, false], ["hi", true, false]]);
   assert.equal((await store.updateReport(id, { blocker: true, issueUrl: "https://github.com/x/y/issues/1", email: "forged" })).blocker, true);
-  assert.equal((await store.reports())[1].email, "b@example.com");
+  assert.equal((await store.reports()).reports[1].email, "b@example.com");
   assert.equal(await store.updateReport("../testers", { blocker: true }), null);
   assert.ok(await store.screenshot(id));
   assert.equal(await store.screenshot(id2), null);
+  // a write that lost a race (412) is read again and retried, keeping the other write's field
+  const put = storage.put;
+  let raced = false;
+  storage.put = async (name, body, type, opts) => {
+    if (!raced && name.endsWith(`${id}.json`)) {
+      raced = true;
+      const cur = JSON.parse(storage.objects.get(name).body);
+      await put(name, JSON.stringify({ ...cur, blocker: false }), type); // someone else's write in between
+    }
+    return put(name, body, type, opts);
+  };
+  assert.deepEqual(await store.updateReport(id, { resolved: true }).then((r) => [r.blocker, r.resolved]), [false, true]);
+  storage.put = put;
+  // only the newest `max` are read, the total still counts them all
+  const few = await store.reports({ max: 1 });
+  assert.deepEqual([few.reports.length, few.reports[0].text, few.total], [1, "later", 2]);
+}
+
+// ---- the caps: reserved before the write, handed back if it fails ----
+{
+  const caps = createCaps({ perTester: 2, all: 3, clock });
+  assert.deepEqual([caps.take("a"), caps.take("a"), caps.take("a")], [true, true, false]);
+  caps.give("a");
+  assert.equal(caps.take("a"), true);
+  assert.deepEqual([caps.take("b"), caps.take("c")], [true, false]); // 3 in all
+  now += 86_400_000;
+  assert.equal(caps.take("a"), true); // a new UTC day
+  now -= 86_400_000;
 }
 
 // ---- the handler, over HTTP ----
@@ -84,6 +114,7 @@ const storage = fakeStorage();
 const store = createBetaStore(storage, { clock });
 await storage.put("site/index.html", "<p>home</p>", "text/html");
 await storage.put("site/characters.html", "<p>chara</p>", "text/html");
+await storage.put("site/manifest.webmanifest", '{"name":"x"}', "application/manifest+json");
 await storage.put("site/static/index-abc.js", "console.log(1)", "text/javascript");
 await store.editTesters({ add: "friend@example.com" });
 // a stand-in for Google's signing key (../admin/server.test.mjs tests the token checks themselves)
@@ -118,6 +149,10 @@ assert.equal((await get("/static/index-abc.js")).status, 401);
 assert.equal((await get("/api/me")).status, 401);
 assert.equal((await get("/robots.txt")).status, 200);
 assert.equal((await get("/_beta/signin.js")).status, 200);
+// the manifests and icons at the root: browsers fetch a manifest without cookies
+assert.equal(await (await get("/manifest.webmanifest")).text(), '{"name":"x"}');
+assert.equal((await get("/favicon.ico")).status, 404); // public, just not in this fake bucket
+assert.equal((await get("/data/catalog.webmanifest")).status, 401); // the root only
 
 // a tester's session: the site, with its cache headers
 r = await get("/characters.html?chara=1041", as("friend@example.com"));
@@ -172,17 +207,26 @@ assert.equal((await post("/api/feedback", { text: "hi" })).status, 401);
 assert.equal((await post("/api/feedback", { text: "hi" }, { ...tester, origin: "https://evil.example.com" })).status, 403);
 assert.equal((await post("/api/feedback", { text: "  " }, tester)).status, 400);
 assert.equal((await post("/api/feedback", { text: "x", screenshot: "data:image/png;base64,AAAA" }, tester)).status, 400);
+assert.equal((await post("/api/feedback", null, tester)).status, 400); // a JSON null, not an object
+assert.equal((await post("/api/feedback", { text: "no context", context: null }, tester)).status, 200);
+// a failed write hands its place under the cap back
+const addReport = store.addReport;
+store.addReport = async () => {
+  throw new Error("bucket down");
+};
+assert.equal((await post("/api/feedback", { text: "lost" }, tester)).status, 502);
+store.addReport = addReport;
 r = await post("/api/feedback", { text: " The fan cam jumps ", screenshot: shot, context: { url: "https://beta/characters.html?chara=1041", errors: ["TypeError: x"] } }, tester);
 assert.equal(r.status, 200);
 const { id } = await r.json();
-const [report] = await store.reports();
+const report = (await store.reports()).reports.find((x) => x.id === id);
 assert.deepEqual(
   [report.id, report.email, report.text, report.screenshot, report.context.url, report.context.errors],
   [id, "friend@example.com", "The fan cam jumps", true, "https://beta/characters.html?chara=1041", ["TypeError: x"]]
 );
 assert.ok(storage.objects.has(`reports/${id}.jpg`));
-// 30 a day per tester
-for (let i = 1; i < 30; i++) assert.equal((await post("/api/feedback", { text: `n${i}` }, tester)).status, 200);
+// 30 a day per tester (2 sent above; the failed one doesn't count)
+for (let i = 2; i < 30; i++)assert.equal((await post("/api/feedback", { text: `n${i}` }, tester)).status, 200);
 assert.equal((await post("/api/feedback", { text: "one more" }, tester)).status, 429);
 assert.equal((await post("/api/feedback", { text: "the owner's" }, as("owner@example.com"))).status, 200);
 now += 86_400_000;

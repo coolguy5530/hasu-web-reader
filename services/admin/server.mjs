@@ -19,15 +19,11 @@ import {
 } from "../shared/auth.mjs";
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
 import { createBetaStore, isEmail, normalizeEmail } from "../shared/betaStore.mjs";
+import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 const SIGNER = "hasu-asset-signer";
 const LOADS_MAX = 5000;
-
-function log(severity, message, fields = {}) {
-  const line = JSON.stringify({ severity, message, ...fields });
-  (severity === "ERROR" || severity === "WARNING" ? console.error : console.log)(line);
-}
 
 const dayOf = (ts) => String(ts).slice(0, 10);
 const bump = (obj, key, n = 1) => (obj[key] = (obj[key] || 0) + n);
@@ -338,59 +334,6 @@ export function createAdminHandler({
     }));
   });
 
-  function send(res, status, body, headers = {}) {
-    const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
-    res.writeHead(status, {
-      "Content-Type": isJson ? "application/json; charset=utf-8" : "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...headers,
-    });
-    res.end(isJson ? JSON.stringify(body) : body);
-  }
-
-  async function readJsonBody(req, max = 16_384) {
-    let size = 0;
-    const chunks = [];
-    for await (const c of req) {
-      size += c.length;
-      if (size > max) throw Object.assign(new Error("body too large"), { status: 413 });
-      chunks.push(c);
-    }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-  }
-
-  const isLocal = (req) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(String(req.headers.host || ""));
-  const selfOrigin = (req) => `${isLocal(req) ? "http" : "https"}://${req.headers["x-forwarded-host"] || req.headers.host}`;
-
-  /**
-   * Requests that change something must be JSON (a cross-site form can't send that without a CORS
-   * preflight we never answer) from our own origin; the cookie is SameSite=Strict on top of that.
-   */
-  function sameOriginJson(req) {
-    const ct = String(req.headers["content-type"] || "");
-    const origin = req.headers.origin;
-    return ct.startsWith("application/json") && (!origin || origin === selfOrigin(req));
-  }
-
-  const PAGE_CSP = [
-    "default-src 'self'",
-    "script-src 'self' https://accounts.google.com/gsi/client",
-    "frame-src https://accounts.google.com/gsi/",
-    "connect-src 'self' https://accounts.google.com/gsi/",
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-    "img-src 'self' data: https://*.googleusercontent.com",
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-  ].join("; ");
-  const PAGE_HEADERS = {
-    "Content-Security-Policy": PAGE_CSP,
-    // GIS needs the origin in the referrer; no-referrer breaks its button
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-    "X-Content-Type-Options": "nosniff",
-    "X-Robots-Tag": "noindex, nofollow",
-  };
   const STATIC = {
     "/": ["index.html", "text/html; charset=utf-8"],
     "/app.js": ["app.js", "text/javascript; charset=utf-8"],
@@ -405,7 +348,7 @@ export function createAdminHandler({
         const [file, type] = STATIC[path];
         let body = await readFile(join(PUBLIC_DIR, file), "utf8");
         if (file === "index.html") body = body.replaceAll("%CLIENT_ID%", clientId || "").replaceAll("%DEV_LOGIN%", devLogin && isLocal(req) ? "1" : "");
-        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", ...PAGE_HEADERS });
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", ...SIGNIN_PAGE_HEADERS });
         return res.end(body);
       }
       if (req.method === "GET" && path === "/robots.txt") return send(res, 200, "User-agent: *\nDisallow: /\n");
@@ -470,7 +413,7 @@ export function createAdminHandler({
           log("NOTICE", `beta testers edited by ${email}`, { event: "admin-beta-testers", email, add: add || undefined, remove: remove || undefined });
           return send(res, 200, { emails });
         }
-        if (req.method === "GET" && path === "/api/beta/feedback") return send(res, 200, { reports: await beta.reports() });
+        if (req.method === "GET" && path === "/api/beta/feedback") return send(res, 200, await beta.reports());
         const shot = /^\/api\/beta\/feedback\/([^/]+)\.jpg$/.exec(path);
         if (req.method === "GET" && shot) {
           const got = await beta.screenshot(shot[1]);

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createGoogleKeys, parseAllowlist, parseCookies, readSession, sessionCookie, signSession, verifyGoogleIdToken } from "../shared/auth.mjs";
 import { createMetadataAuth, createStorage } from "../shared/gcp.mjs";
 import { SITE_PREFIX, createBetaStore } from "../shared/betaStore.mjs";
+import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 export const BETA_COOKIE = "hasu_beta";
@@ -20,17 +21,19 @@ const FEEDBACK_MAX_BODY = 4_000_000; // JSON with a base64 JPEG (the page sends 
 const SCREENSHOT_MAX_BYTES = 2_500_000;
 const PER_TESTER_PER_DAY = 30;
 const ALL_PER_DAY = 300;
-
-function log(severity, message, fields = {}) {
-  const line = JSON.stringify({ severity, message, ...fields });
-  (severity === "ERROR" || severity === "WARNING" ? console.error : console.log)(line);
-}
+/**
+ * Files at the site's root a browser fetches without cookies (a web app manifest is requested with credentials
+ * "omit"), served signed out: the manifests and icons, which say nothing a tester's page doesn't.
+ */
+const PUBLIC_FILE = /^\/[\w.-]+\.(webmanifest|ico|png)$/;
+const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v) => (Number.isFinite(v) ? v : null);
 
 /** The page's context for a report, kept to known fields and sizes. */
-export function cleanContext(c = {}) {
+export function cleanContext(c) {
+  if (!c || typeof c !== "object") c = {};
   return {
     url: str(c.url, 2000),
     ua: str(c.ua, 500),
@@ -69,6 +72,32 @@ export function cacheControl(object) {
   return "private, max-age=300";
 }
 
+/**
+ * Feedback caps per UTC day, in memory (one instance: deploy.sh sets --max-instances=1; a restart starts the day's
+ * counts over, fine for a few signed-in friends). take() reserves a report before the write, so concurrent sends
+ * can't all pass; give() hands it back if the write fails.
+ */
+export function createCaps({ perTester = PER_TESTER_PER_DAY, all = ALL_PER_DAY, clock = () => Date.now() } = {}) {
+  let day = "";
+  let counts = new Map();
+  let total = 0;
+  return {
+    take(email) {
+      const today = new Date(clock()).toISOString().slice(0, 10);
+      if (today !== day) (day = today), (counts = new Map()), (total = 0);
+      if ((counts.get(email) || 0) >= perTester || total >= all) return false;
+      counts.set(email, (counts.get(email) || 0) + 1);
+      total++;
+      return true;
+    },
+    give(email) {
+      if (!counts.get(email)) return;
+      counts.set(email, counts.get(email) - 1);
+      total--;
+    },
+  };
+}
+
 export function createBetaHandler({
   clientId,
   owners,
@@ -94,77 +123,20 @@ export function createBetaHandler({
     return allowed.set;
   }
 
-  // feedback caps, per UTC day, in memory (one instance: deploy.sh sets --max-instances=1)
-  let capDay = "";
-  let capCounts = new Map();
-  function underCap(email) {
-    const day = new Date(clock()).toISOString().slice(0, 10);
-    if (day !== capDay) (capDay = day), (capCounts = new Map());
-    const all = [...capCounts.values()].reduce((a, b) => a + b, 0);
-    return (capCounts.get(email) || 0) < PER_TESTER_PER_DAY && all < ALL_PER_DAY;
-  }
-  const countReport = (email) => capCounts.set(email, (capCounts.get(email) || 0) + 1);
-
-  function send(res, status, body, headers = {}) {
-    const isJson = typeof body !== "string";
-    res.writeHead(status, {
-      "Content-Type": isJson ? "application/json; charset=utf-8" : "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...headers,
-    });
-    res.end(isJson ? JSON.stringify(body) : body);
-  }
-
-  async function readJsonBody(req, max) {
-    let size = 0;
-    const chunks = [];
-    for await (const c of req) {
-      size += c.length;
-      if (size > max) throw Object.assign(new Error("body too large"), { status: 413 });
-      chunks.push(c);
-    }
-    try {
-      return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-    } catch {
-      throw Object.assign(new Error("bad JSON"), { status: 400 });
-    }
-  }
-
-  const isLocal = (req) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(String(req.headers.host || ""));
-  const selfOrigin = (req) => `${isLocal(req) ? "http" : "https"}://${req.headers["x-forwarded-host"] || req.headers.host}`;
-  /** Writes must be JSON (a cross-site form can't send that without a preflight we never answer) from our origin. */
-  const sameOriginJson = (req) =>
-    String(req.headers["content-type"] || "").startsWith("application/json") && (!req.headers.origin || req.headers.origin === selfOrigin(req));
+  const caps = createCaps({ clock });
   const cookie = (req, value, maxAge) =>
     sessionCookie(value, { name: BETA_COOKIE, sameSite: "Lax", secure: !isLocal(req), ...(maxAge != null ? { maxAge } : {}) });
 
-  const SIGNIN_HEADERS = {
-    "Content-Security-Policy": [
-      "default-src 'self'",
-      "script-src 'self' https://accounts.google.com/gsi/client",
-      "frame-src https://accounts.google.com/gsi/",
-      "connect-src 'self' https://accounts.google.com/gsi/",
-      "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-      "img-src 'self' data: https://*.googleusercontent.com",
-      "frame-ancestors 'none'",
-      "base-uri 'none'",
-    ].join("; "),
-    // GIS needs the origin in the referrer; no-referrer breaks its button
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-    "X-Content-Type-Options": "nosniff",
-  };
   const SIGNIN_STATIC = {
     "/_beta/signin.js": ["signin.js", "text/javascript; charset=utf-8"],
     "/_beta/signin.css": ["signin.css", "text/css; charset=utf-8"],
   };
-  const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
 
   async function signInPage(req, res) {
     const body = (await readFile(join(PUBLIC_DIR, "signin.html"), "utf8"))
       .replaceAll("%CLIENT_ID%", clientId || "")
       .replaceAll("%DEV_LOGIN%", devLogin && isLocal(req) ? "1" : "");
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SIGNIN_HEADERS, ...COMMON });
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SIGNIN_PAGE_HEADERS });
     res.end(req.method === "HEAD" ? undefined : body);
   }
 
@@ -173,16 +145,38 @@ export function createBetaHandler({
     if (!object) return send(res, 400, "Bad path");
     const got = await storage.get(object);
     if (!got) return send(res, 404, "Not found", COMMON);
+    // no Content-Length: fetch() may have decoded a gzip-stored object, so the bucket's length isn't these bytes
     res.writeHead(200, {
       "Content-Type": got.headers.get("content-type") || "application/octet-stream",
-      ...(got.headers.get("content-length") ? { "Content-Length": got.headers.get("content-length") } : {}),
       "Cache-Control": cacheControl(object),
       "X-Content-Type-Options": "nosniff",
       ...COMMON,
     });
-    if (req.method === "HEAD" || !got.body) return res.end();
+    if (req.method === "HEAD" || !got.body) {
+      await got.body?.cancel();
+      return res.end();
+    }
     // a read that breaks halfway ends the response (the browser sees a failed load, not a short file)
     await pipeline(Readable.fromWeb(got.body), res).catch((e) => log("WARNING", `site read broke: ${e.message}`, { event: "beta-error", object }));
+  }
+
+  async function feedback(req, res, email) {
+    const body = await readJsonBody(req, FEEDBACK_MAX_BODY);
+    const text = str(body.text, 4000).trim();
+    const jpeg = body.screenshot ? decodeJpeg(body.screenshot) : null;
+    if (body.screenshot && !jpeg) return send(res, 400, { error: "The screenshot couldn't be read." });
+    if (!text && !jpeg) return send(res, 400, { error: "Write something first." });
+    if (!caps.take(email)) return send(res, 429, { error: "That's a lot of reports today. Try again tomorrow." });
+    const context = cleanContext(body.context);
+    let id;
+    try {
+      id = await store.addReport({ email, text, context, createdAt: new Date(clock()).toISOString() }, jpeg);
+    } catch (e) {
+      caps.give(email);
+      throw e;
+    }
+    log("NOTICE", `beta feedback from ${email}`, { event: "beta-feedback", id, email, url: context.url, screenshot: Boolean(jpeg) });
+    return send(res, 200, { id });
   }
 
   return async function handle(req, res) {
@@ -204,7 +198,7 @@ export function createBetaHandler({
           if (!devLogin || !isLocal(req)) return send(res, 404, { error: "not found" });
           email = owners[0];
         } else {
-          const { credential } = await readJsonBody(req, 16_384);
+          const { credential } = await readJsonBody(req);
           try {
             email = await verifyGoogleIdToken(credential, { clientId, allowlist: await allowlist(), getKey, clock });
           } catch (e) {
@@ -227,29 +221,19 @@ export function createBetaHandler({
         if (req.method === "GET" && path === "/api/me") return send(res, 200, { email });
         if (req.method === "POST" && path === "/api/feedback") {
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
-          const body = await readJsonBody(req, FEEDBACK_MAX_BODY);
-          const text = str(body.text, 4000).trim();
-          const jpeg = body.screenshot ? decodeJpeg(body.screenshot) : null;
-          if (body.screenshot && !jpeg) return send(res, 400, { error: "The screenshot couldn't be read." });
-          if (!text && !jpeg) return send(res, 400, { error: "Write something first." });
-          if (!underCap(email)) return send(res, 429, { error: "That's a lot of reports today. Try again tomorrow." });
-          const context = cleanContext(body.context);
-          const id = await store.addReport({ email, text, context, createdAt: new Date(clock()).toISOString() }, jpeg);
-          countReport(email);
-          log("NOTICE", `beta feedback from ${email}`, { event: "beta-feedback", id, email, url: context.url, screenshot: Boolean(jpeg) });
-          return send(res, 200, { id });
+          return await feedback(req, res, email);
         }
         return send(res, 404, { error: "not found" });
       }
 
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "Method not allowed");
-      if (email) return await serveSite(req, res, path);
+      if (email || PUBLIC_FILE.test(path)) return await serveSite(req, res, path);
       // signed out: pages ask to sign in (at the same address, which reloads once signed in); files get a 401
       const isPage = path.endsWith("/") || path.endsWith(".html") || !/\.[a-z0-9]+$/i.test(path);
       return isPage ? await signInPage(req, res) : send(res, 401, "Sign in first", COMMON);
     } catch (e) {
-      log("ERROR", `beta request failed: ${e.message}`, { event: "beta-error", path, error: e.message, stack: e.stack });
-      if (!res.headersSent) send(res, e.status || 502, e.status ? { error: e.message } : { error: "upstream failed" });
+      if (!e.status) log("ERROR", `beta request failed: ${e.message}`, { event: "beta-error", path, error: e.message, stack: e.stack });
+      if (!res.headersSent) send(res, e.status || 502, { error: e.status ? e.message : "upstream failed" });
       else res.destroy();
     }
   };

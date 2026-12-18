@@ -287,7 +287,7 @@ assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
     beta: {
       testers: async () => testers,
       editTesters: async (e) => (edits.push(e), (testers = [...testers, e.add].filter(Boolean))),
-      reports: async () => reports,
+      reports: async () => ({ reports, total: reports.length }),
       updateReport: async (id, patch) => (id === reports[0].id ? { ...reports[0], blocker: patch.blocker } : null),
       screenshot: async (id) => (id === reports[0].id ? new Response(Buffer.from([0xff, 0xd8, 0xff])) : null),
     },

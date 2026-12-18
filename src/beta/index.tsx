@@ -81,7 +81,8 @@ function EdgeTab({ onOpen }: { onOpen: () => void }) {
         setY(Math.min(0.92, Math.max(0.08, d.startFrac + (e.clientY - d.startY) / innerHeight)));
       }}
       onPointerUp={() => {
-        if (drag.current?.moved) localStorage.setItem(TAB_KEY, String(y));
+        if (!drag.current) return; // pressed somewhere else (a camera drag) and let go over the tab
+        if (drag.current.moved) localStorage.setItem(TAB_KEY, String(y));
         else onOpen();
         drag.current = null;
       }}
@@ -104,8 +105,10 @@ function BetaFeedback() {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState("");
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const closeTimer = useRef(0);
 
   function start() {
+    clearTimeout(closeTimer.current); // a sent report's "Thanks!" mustn't close the next one
     // the picture first: the dialog isn't on the canvas, but taking it before anything changes keeps the moment
     setShot(captureStage());
     setWithShot(true);
@@ -135,7 +138,7 @@ function BetaFeedback() {
       if (!res.ok) throw new Error(res.status === 401 ? "You're signed out. Reload the page to sign in again." : data.error || `HTTP ${res.status}`);
       setState("sent");
       setText("");
-      setTimeout(() => setOpen(false), 1200);
+      closeTimer.current = window.setTimeout(() => setOpen(false), 1200);
     } catch (e) {
       setState("error");
       setError((e as Error).message);

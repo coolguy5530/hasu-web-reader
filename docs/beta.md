@@ -30,6 +30,7 @@ hasu-admin (services/admin/) ── Testers tab edits testers.json; Feedback tab
 | `hasu-beta` | Cloud Run, `us-central1`, project `hasu-archive`: `services/beta/`. 256 MiB, one instance at most, scales to zero (the first page after a quiet spell waits a second or two for it to start). |
 | `gs://hasu-archive-beta` | Private (public access prevention, uniform access), `us-central1`. `site/` the build, `testers.json`, `reports/` (`services/shared/betaStore.mjs`). |
 | The beta build | `VITE_BETA=1`: `__BETA__` in `vite.config.ts`. Adds `src/beta/` (the feedback button) and sends no load or read reports (they'd skew the admin's Loads and Reading for the real site). The site's own build has none of it: check with `grep -rl "Send feedback" dist` after `npm run build`. |
+| Signed out | Pages get the sign-in page; other files a 401, except the manifests and icons at the root (`*.webmanifest`, `*.ico`, `*.png`), which browsers fetch without cookies. |
 | Sign-in | `services/shared/auth.mjs`, shared with the admin site, and the same OAuth client. The cookie is `hasu_beta`, 7 days, **SameSite=Lax**: a link tapped in a chat app is a cross-site navigation, and a Strict cookie (the admin's) isn't sent on it, so testers would see the sign-in page every time. |
 
 ## Testers
@@ -54,9 +55,13 @@ unhandled rejections, `console.error`), and the tester's email (from the session
 - The picture is the page's biggest canvas. The beta build creates WebGL contexts with `preserveDrawingBuffer`
   (`src/beta/early.ts`) so the last frame can be read at any moment: a paused player only redraws when something
   changes, and without it the read came back black (checked 2026-12-17 on a paused live). It costs a buffer copy
-  per frame, in the beta only. Page chrome (buttons, subtitles drawn in HTML) isn't in the picture.
-- Limits: 30 reports per tester and 300 in all per UTC day (counted in memory, hence one instance), 4000 characters,
-  2.5 MB of JPEG.
+  per frame, in the beta only, so a tester's frame rate runs a little under the site's: keep that in mind for
+  performance reports. The alternative, each viewer rendering one frame for the button on demand, needs a hook in
+  every viewer (the character page included) and was left for later. Page chrome (buttons, subtitles drawn in
+  HTML) isn't in the picture.
+- Limits: 30 reports per tester and 300 in all per UTC day (counted in memory, hence one instance; a restart starts
+  the day's counts over), 4000 characters, 2.5 MB of JPEG.
+- The Feedback tab reads the newest 1,000 reports (it says so when there are more); its blocker count is over those.
 - On the admin's **Feedback** tab: mark a report a blocker or resolved; **Make issue** opens a prefilled GitHub issue
   (label `beta-feedback`; the tester's email isn't in it, since the repo is public); paste the issue's URL back so the
   report links to it. Agents read reports with `gcloud storage cat gs://hasu-archive-beta/reports/<id>.json` (and

@@ -469,8 +469,9 @@ async function renderFeedback() {
     return;
   }
   const blockers = data.reports.filter((r) => r.blocker && !r.resolved).length;
-  const n = data.reports.length;
-  $("#fb-sum").textContent = `${n} report${n === 1 ? "" : "s"} · ${blockers} open blocker${blockers === 1 ? "" : "s"}`;
+  const n = data.total ?? data.reports.length;
+  const shown = data.reports.length < n ? ` (the newest ${data.reports.length.toLocaleString()} shown and counted)` : "";
+  $("#fb-sum").textContent = `${n} report${n === 1 ? "" : "s"} · ${blockers} open blocker${blockers === 1 ? "" : "s"}${shown}`;
   const list = data.reports.filter((r) => (show === "all" ? true : show === "blockers" ? r.blocker && !r.resolved : !r.resolved));
   if (!list.length) {
     el.querySelector("p").outerHTML = `<p class="dim">Nothing here.</p>`;

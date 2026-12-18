@@ -52,25 +52,46 @@ export function createBetaStore(storage, { clock = () => Date.now() } = {}) {
       return id;
     },
 
-    /** The newest `max` reports, newest first. */
-    async reports({ max = 200 } = {}) {
-      const names = (await storage.list(REPORTS, { max: 10_000 })).map((o) => o.name).filter((n) => n.endsWith(".json"));
+    /**
+     * The newest `max` reports, newest first, and how many there are in all (the admin says when it shows fewer).
+     * Read 16 at a time: a beta's few testers make tens to hundreds.
+     */
+    async reports({ max = 1000 } = {}) {
+      const names = (await storage.list(REPORTS, { max: 100_000 })).map((o) => o.name).filter((n) => n.endsWith(".json"));
       const newest = names.sort().reverse().slice(0, max);
-      const out = await Promise.all(newest.map(async (n) => (await storage.getJson(n))?.data));
-      return out.filter(Boolean);
+      const out = new Array(newest.length);
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(16, newest.length) }, async () => {
+          while (next < newest.length) {
+            const i = next++;
+            out[i] = (await storage.getJson(newest[i]))?.data;
+          }
+        })
+      );
+      return { reports: out.filter(Boolean), total: names.length };
     },
 
-    /** Sets the admin's fields on a report: blocker, resolved, issueUrl. Null if there's no such report. */
+    /**
+     * Sets the admin's fields on a report: blocker, resolved, issueUrl. Null if there's no such report. Read-modify-
+     * write, retried if another write got in between (two quick toggles on one report).
+     */
     async updateReport(id, patch) {
       if (!REPORT_ID_RE.test(id)) return null;
-      const got = await storage.getJson(`${REPORTS}${id}.json`);
-      if (!got) return null;
-      const next = { ...got.data };
-      if (typeof patch.blocker === "boolean") next.blocker = patch.blocker;
-      if (typeof patch.resolved === "boolean") next.resolved = patch.resolved;
-      if (typeof patch.issueUrl === "string") next.issueUrl = patch.issueUrl.slice(0, 300);
-      await storage.put(`${REPORTS}${id}.json`, JSON.stringify(next), "application/json", { ifGenerationMatch: got.generation });
-      return next;
+      for (let attempt = 0; ; attempt++) {
+        const got = await storage.getJson(`${REPORTS}${id}.json`);
+        if (!got) return null;
+        const next = { ...got.data };
+        if (typeof patch.blocker === "boolean") next.blocker = patch.blocker;
+        if (typeof patch.resolved === "boolean") next.resolved = patch.resolved;
+        if (typeof patch.issueUrl === "string") next.issueUrl = patch.issueUrl.slice(0, 300);
+        try {
+          await storage.put(`${REPORTS}${id}.json`, JSON.stringify(next), "application/json", { ifGenerationMatch: got.generation });
+          return next;
+        } catch (e) {
+          if (e.status !== 412 || attempt >= 2) throw e;
+        }
+      }
     },
 
     /** The screenshot's Response (to stream), or null. */
