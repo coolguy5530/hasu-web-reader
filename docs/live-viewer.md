@@ -574,7 +574,8 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
 - **Timing and singers** (`scripts/karaoke_align.py <id>`; `uv run --group karaoke`): per song timeline, the audio
   slice (ffmpeg output seek), Demucs `htdemucs` vocals, then CTC forced alignment with
   `NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, kept off instrumental breaks and cheering by a silence prior
-  from the live's 30 Hz `lip/` mouths. The same `lip/` data names the singers: one member is a solo, 2–4 a unit,
+  from the live's 30 Hz `lip/` mouths. The same `lip/` data names the singers (with ZuraMaru's videos, below, where
+  it can't tell): one member is a solo, 2–4 a unit,
   5 or more the group (`[]`); a hand-off within a line splits it at a clause boundary rather than colouring part of
   a line. Morae are kept off the vocal stem's silences (40 dB under its 95th percentile for 0.2 s or more), and a
   line the alignment scatters over a gap (its tail thrown into a later outro or the next phrase) is aligned again on
@@ -587,7 +588,29 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   windows that hold a line where it's sung. Dream Believers and KEY of Like! end on about 25 s of "la la la… na na na"
   the wiki doesn't list, so their last lines are pinned before it ("Dream Believers I believe!" comes right after the
   last chorus line in all seven performances, not 27 s later); 竜胆祭's first Dream Believers (fes-20251031, 661 s)
-  stops at 801 s in verse 2 (the music, vocals and `lip/` all end; it's sung again in full at 3341 s).
+  stops at 801 s in verse 2 (the music, vocals and `lip/` all end; it's sung again in full at 3341 s). Lines the
+  wiki leaves out go in too (`insert`): Fanfare!!!'s spoken skit in fes-20241028 (824–848 s), seven lines as ZuraMaru
+  transcribes them (below), which the aligner's transcription of the live also hears. Natsumeki Pain's first two
+  "Let's enjoy summer time!" in fes-20250829 are held where ZuraMaru's video puts them (2581.3–2583.9 s, on their own
+  4 s after 私たちの夏だ, and 2646.8–2649.4 s, inside the voice no member's mouth shows). 浮世 in On your mark is sung
+  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`).
+- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17):
+  ZuraMaru (youtube.com/@ZuraMaru_5) makes colour-coded lyric videos that write each member's name over their portrait
+  while they sing, so a video says who sings when on the studio recording's clock, hand-offs inside a line included.
+  13 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
+  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s). A
+  name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
+  1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
+  the one that best correlates its names with the members' `lip/` mouths (0.61–0.88 for the 19 performances, the next
+  best more than 3 s away 0.15–0.66). `karaoke_align.py` then takes a line's (or clause's) singers from the video
+  unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
+  video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone
+  else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
+  Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
+  Of the 19 performances' 1,001 lines, 88 changed singers on 2026-12-17; the QC page flags a line where `lip/`
+  overruled the video ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
+  The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
+  Sakura Vers. one (0.846 against 0.750). `karaoke.json`'s `source.singers` credits ZuraMaru.
 - **Hand fixes** (`scripts/karaoke_ass.py`): export a song to Aegisub `.ass` (`\kf` morae, karaskel `#` furigana,
   one style per member) and import the edited timings and singers back.
 - **Drawing** (`src/live/karaokeCanvas.ts`, also used by MP4 export): one 2D canvas, two pre-rendered bitmaps per

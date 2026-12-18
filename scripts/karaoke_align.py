@@ -59,6 +59,7 @@ VOCAL_SILENCE_BOOST = 8.0
 # vocal stem's level, lip/ and the aligner model's own greedy transcription of the stem (what it hears, as romaji):
 #   "lines":   the wiki line indices this performance sings (the others never come).
 #   "windows": wiki line index -> (t0, t1) on the audio.m4a clock that the line is sung inside.
+#   "insert":  wiki line index -> [(ja, romaji, (t0, t1)), ...], lines the wiki leaves out, sung after that line.
 # Dream Believers (502) and KEY of Like! (715) end on about 25 s of "la la la… na na na" that the wiki doesn't list; the
 # aligner stretched the last lines over it (Dream Believers' "Dream Believers I believe!" 27 s late in three lives).
 # The transcription hears that line, and KEY of Like!'s last two, right after the line before, before the "la"s start.
@@ -73,12 +74,36 @@ SONG_FIXES: dict[tuple[str, int, int], dict[str, Any]] = {
     ("fes-20260330", 502, 3958): {"windows": {55: (4234.3, 4239.7)}},
     # ぜったい世界を is Megumi's solo, 夢中にする the three of them, then the "la"s.
     ("fes-20250126-2", 715, 303): {"windows": {31: (510.8, 514.0), 32: (513.6, 517.0)}},
-    # 824–848 s is sung, but not in the wiki's lyrics ("…watashi wa kawaii… ima made arigatou…"); 理屈じゃないよな… to
-    # 幸せものだ come before it, not stretched over it, and どこまでも伸びてく階段 after it.
-    ("fes-20241028", 684, 709): {"windows": {
-        22: (806.0, 810.6), 23: (810.3, 813.0), 24: (812.5, 817.0), 25: (816.5, 820.2), 26: (820.0, 823.5),
-        27: (848.0, 853.6),
-    }},
+    # 824–848 s is a spoken skit the wiki leaves out; 理屈じゃないよな… to 幸せものだ come before it, not stretched over
+    # it, and どこまでも伸びてく階段 after it. Its words are ZuraMaru's (youtube.com/@ZuraMaru_5, Fanfare!!! video
+    # YYfIjUm8XLI, 113.5-137 s, which this live sings at +710.1 s): their romaji, and their kanji but for two homophone
+    # slips their romaji and English settle (聞く for 効く, 同期生きぎれ for 動悸息切れ) and Megumi's 可愛いな～, which
+    # their romaji and English have as kawaii n~ma ("mwah"). The aligner's transcription of the live hears the same
+    # words (2026-12-17).
+    ("fes-20241028", 684, 709): {
+        "windows": {
+            22: (806.0, 810.6), 23: (810.3, 813.0), 24: (812.5, 817.0), 25: (816.5, 820.2), 26: (820.0, 823.5),
+            27: (848.0, 853.6),
+        },
+        "insert": {26: [
+            ("「めぐちゃん先輩、るりちゃん先輩、今日も可愛いな～」",
+             "Megu-chan senpai, Ruri-chan senpai, kyou mo kawaii na~", (823.4, 828.8)),
+            ("「そう、私は可愛い　んま～！！」", "Sou, watashi wa kawaii n~ma!!", (828.4, 832.8)),
+            ("「うう…今までありがとうございました。」", "Uu... ima made arigatou gozaimashita", (832.4, 836.3)),
+            ("「ひーひめっち！うわ、戻って来い！」", "Hi-Himecchi! Uwa, modotte koi!", (835.9, 839.3)),
+            ("「推しは万病に効くと言いますが、動悸息切れ発熱」",
+             "Oshi wa manbyou ni kiku to iimasu ga douki ikigire hatsunetsu", (838.9, 842.3)),
+            ("「このままでは心臓がいくつあっても足りない！」",
+             "Kono mama dewa shinzou ga ikutsu atte mo tarinai!", (841.9, 844.4)),
+            ("「ミラパのアクスタがいくつあっても足りな～い！」",
+             "Mira-pa! no akusuta ga ikutsu atte mo tarina~i!", (843.9, 847.4)),
+        ]},
+    },
+    # "Let's enjoy summer time!" comes on its own 4 s after 私たちの夏だ, not squeezed onto its end, and the second
+    # one inside the voice at 2647.5-2648.7 s: ZuraMaru's Natsumeki Pain (104 Ver.) video NPoTJp7UOFs shows them at
+    # 17-19 s and 82.5-84.5 s, which this live sings at +2564.6 s (its parts went to other members in the 105th
+    # version, so only its timing is used); the aligner hears "...joy sum..." at 2581.7 s and 2647.8 s.
+    ("fes-20250829", 588, 2564): {"windows": {3: (2581.3, 2583.9), 19: (2646.8, 2649.4)}},
     # 欲張っていこう ends at the vocal dip at 849.7 s and the shouted 行こう！ follows (it was packed 2 s later).
     ("fes-20250126-2", 697, 597): {"windows": {61: (844.3, 849.8), 62: (849.6, 852.3)}},
 }
@@ -205,13 +230,7 @@ def attribute_singers_for_span(
     """
     if not openings or t_end <= t_start:
         return []
-    a, b = t_start, t_end
-    if b - a > edge_trim_s * 3.0:
-        a += edge_trim_s
-        b -= edge_trim_s
-    m = (grid >= a) & (grid <= b)
-    if not m.any():
-        m = (grid >= t_start) & (grid <= t_end)
+    m = _span_mask(grid, t_start, t_end, edge_trim_s)
     if not m.any():
         return []
     scores = {cid: float(arr[m].mean()) for cid, arr in openings.items()}
@@ -219,11 +238,92 @@ def attribute_singers_for_span(
     if peak < active_thresh:
         return []
     active = sorted(cid for cid, sc in scores.items() if sc >= active_thresh and sc >= peak * rel_thresh)
-    total_singers = len(openings)
+    return _group_or(active, len(openings))
+
+
+def _span_mask(grid: np.ndarray, t_start: float, t_end: float, edge_trim_s: float = 0.08) -> np.ndarray:
+    a, b = t_start, t_end
+    if b - a > edge_trim_s * 3.0:
+        a += edge_trim_s
+        b -= edge_trim_s
+    m = (grid >= a) & (grid <= b)
+    return m if m.any() else (grid >= t_start) & (grid <= t_end)
+
+
+def _group_or(active: list[int], total_singers: int) -> list[int]:
     # Full group rule: units/subgroups are 2-4 members; 5+ active (or >= N-1 of 4+) is full-group chorus ([])
     if total_singers >= 4 and (len(active) >= 5 or len(active) >= total_singers - 1):
         return []
     return active
+
+
+# Singers from ZuraMaru's colour-coded lyric videos (youtube.com/@ZuraMaru_5; karaoke_zuramaru.py), which write a
+# member's name over their portrait while they sing. A line takes the video's singers unless lip/ clearly disagrees:
+# a named member's mouth stays shut (ZM_SHUT), or a member the video doesn't name opens theirs wide (ZM_CLEAR). In
+# between, lip/ is ambiguous (a member mouthing a line someone else sings, two members' openings close together).
+ZURAMARU_PATH = Path(__file__).with_name("karaoke_zuramaru.json")
+ZM_SHUT = 0.12
+ZM_CLEAR = 0.50
+
+
+def zuramaru_track(
+    live: str, song_id: int, start: float, grid: np.ndarray, openings: dict[int, np.ndarray], live_members: set[int],
+) -> tuple[dict[int, np.ndarray] | None, str]:
+    """cid -> whether ZuraMaru's video names the member at each `grid` time, or None (and why) where it can't be used.
+
+    Only where the video's lineup is the performance's: a 104th video's parts were handed to other members when the
+    105th sang the song (Natsumeki Pain), so its names would be the wrong people.
+    """
+    if not ZURAMARU_PATH.exists():
+        return None, "no karaoke_zuramaru.json"
+    doc = json.loads(ZURAMARU_PATH.read_text(encoding="utf-8"))
+    perf = doc["performances"].get(f"{live}/{song_id}/{int(round(start))}")
+    if not perf:
+        return None, "no video for this performance"
+    members = doc["videos"][perf["video"]]["members"]
+    cids = {int(c) for c in members}
+    # who sings it: a member whose mouth opens a few times in the slice (the end of an MC, 0.2-1% of it) doesn't;
+    # the song's singers open theirs 27-42% of it (2026-12-17)
+    singers = {c for c, arr in openings.items() if (arr > 0.22).mean() >= 0.05}
+    if not singers <= cids or not cids <= live_members:
+        return None, f"video {perf['video']}'s lineup isn't this performance's"
+    named = {}
+    for c, spans in members.items():
+        on = np.zeros(len(grid), dtype=bool)
+        for a, b in spans:
+            on |= (grid >= a + perf["offset"]) & (grid < b + perf["offset"])
+        named[int(c)] = on
+    return named, f"video {perf['video']} at offset {perf['offset']:.2f}"
+
+
+def zuramaru_named(named: dict[int, np.ndarray], grid: np.ndarray, t_start: float, t_end: float) -> list[int] | None:
+    """The members the video names for at least half of [t_start, t_end], or None where it names nobody."""
+    m = _span_mask(grid, t_start, t_end)
+    if not m.any():
+        return None
+    out = sorted(c for c, on in named.items() if on[m].mean() >= 0.5)
+    return out or None
+
+
+def attribute_singers(
+    grid: np.ndarray,
+    openings: dict[int, np.ndarray],
+    zm: dict[int, np.ndarray] | None,
+    t_start: float,
+    t_end: float,
+) -> list[int]:
+    """Singers of [t_start, t_end]: ZuraMaru's video's where lip/ agrees or can't tell, else lip/'s."""
+    lip = attribute_singers_for_span(grid, openings, t_start, t_end)
+    named = zuramaru_named(zm, grid, t_start, t_end) if zm else None
+    if named is None:
+        return lip
+    m = _span_mask(grid, t_start, t_end)
+    scores = {c: float(arr[m].mean()) for c, arr in openings.items()}
+    if any(scores.get(c, 0.0) < ZM_SHUT for c in named):
+        return lip
+    if any(s >= ZM_CLEAR for c, s in scores.items() if c not in named):
+        return lip
+    return _group_or(named, len(openings))
 
 
 _CLAUSE_END_TOKENS = {"て", "なら", "たら", "けど", "けれど", "から", "のに", "って", "ば", "よ", "ね", "さ", "わ"}
@@ -281,6 +381,7 @@ def split_singer_handoff_lines(
     line: dict[str, Any],
     grid: np.ndarray,
     openings: dict[int, np.ndarray],
+    zm: dict[int, np.ndarray] | None = None,
     min_clause_s: float = 0.85,
 ) -> list[dict[str, Any]]:
     """Split a karaoke line into separate clean lines at phrase boundaries when singers genuinely hand off.
@@ -334,12 +435,12 @@ def split_singer_handoff_lines(
         t0, t1 = clause_span(cl)
         if t1 <= t0:
             continue
-        c = attribute_singers_for_span(grid, openings, t0, t1)
+        c = attribute_singers(grid, openings, zm, t0, t1)
         if groups and not _distinct_singer_change(groups[-1][0], c):
             # Re-evaluate combined span so the shared duet/unit attribution uses full evidence
             comb_runs = groups[-1][1] + cl
             ct0, ct1 = clause_span(comb_runs)
-            comb_c = attribute_singers_for_span(grid, openings, ct0, ct1)
+            comb_c = attribute_singers(grid, openings, zm, ct0, ct1)
             groups[-1] = (comb_c, comb_runs)
         else:
             groups.append((c, cl))
@@ -735,11 +836,13 @@ def align_song_lyrics(
     vowels: dict[int, np.ndarray],
     vocal_stem: np.ndarray | None,
     windows: dict[int, tuple[float, float]] | None = None,
+    zm: dict[int, np.ndarray] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Align all lines/runs/morae of a song and return (karaoke_lines, qc_rows).
 
     `vocal_stem` is the 16 kHz separated vocals the emissions came from (None for the raw mix, which has no silences
-    to go by); `windows` maps a line index to the (t0, t1) it's sung in.
+    to go by); `windows` maps a line index to the (t0, t1) it's sung in; `zm` is ZuraMaru's video's names on the
+    `lip_grid` (zuramaru_track), or None.
     """
     T = log_probs.shape[0]
     vocal_db = frame_vocal_db(vocal_stem, T, frame_dur) if vocal_stem is not None else np.zeros(T)
@@ -912,14 +1015,14 @@ def align_song_lyrics(
         if line_first is None or line_last is None:
             continue
 
-        singers = attribute_singers_for_span(lip_grid, openings, line_first, line_last)
+        singers = attribute_singers(lip_grid, openings, zm, line_first, line_last)
         k_line: dict[str, Any] = {
             "s": round(line_first - LEAD_IN_S, 2),
             "e": round(line_last + LEAD_OUT_S, 2),
             "c": singers,
             "runs": timed_runs,
         }
-        out_lines.extend(split_singer_handoff_lines(k_line, lip_grid, openings))
+        out_lines.extend(split_singer_handoff_lines(k_line, lip_grid, openings, zm))
 
     # Fansub timing hygiene: clamp lead-in against prior line's sung end & link gaps < LINK_GAP_S
     for i in range(len(out_lines)):
@@ -953,6 +1056,9 @@ def align_song_lyrics(
         flags: list[str] = []
         if openings and lip_mean < 0.12:
             flags.append("low-lip")
+        named = zuramaru_named(zm, lip_grid, t0, t1) if zm else None
+        if named is not None and _group_or(named, len(openings)) != kl["c"]:
+            flags.append("lip/ over video (" + "+".join(MEMBER_NAMES[c][0] for c in named) + ")")
         if max_mora > 2.2:
             flags.append(f"long-mora({max_mora:.2f}s)")
         if (t1 - t0) > 12.0:
@@ -1048,6 +1154,8 @@ def main() -> None:
     ap.add_argument("--no-demucs", action="store_true", help="Skip vocal separation (use raw sliced mix)")
     ap.add_argument("--no-index", action="store_true", help="Do not add `karaoke` key to index.json")
     args = ap.parse_args()
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # (python -I leaves the script's folder off the path)
+    from karaoke_lyrics import line_to_runs  # SONG_FIXES' inserted lines
 
     store = args.store or default_store()
     live_dir = store / args.live
@@ -1120,12 +1228,24 @@ def main() -> None:
         log_probs, frame_dur, vocab, blank_id = compute_ctc_emissions(waveform, args.model)
         lyrics_doc = json.loads(lyrics_path.read_text(encoding="utf-8"))
         fix = SONG_FIXES.get((args.live, int(sid), int(round(song_start))), {})
-        keep = list(fix.get("lines", range(len(lyrics_doc["lines"]))))
-        lyrics_doc = {**lyrics_doc, "lines": [lyrics_doc["lines"][i] for i in keep]}
-        windows = {keep.index(li): w for li, w in fix.get("windows", {}).items()}
+        keep = set(fix.get("lines", range(len(lyrics_doc["lines"]))))
+        lines_in: list[dict[str, Any]] = []
+        windows: dict[int, tuple[float, float]] = {}
+        for li, line in enumerate(lyrics_doc["lines"]):
+            if li in keep:
+                if li in fix.get("windows", {}):
+                    windows[len(lines_in)] = fix["windows"][li]
+                lines_in.append(line)
+            for ja, romaji, w in fix.get("insert", {}).get(li, []):
+                windows[len(lines_in)] = w
+                lines_in.append({"ja": ja, "runs": line_to_runs(ja, ref_romaji=romaji), "refRomaji": romaji})
+        lyrics_doc = {**lyrics_doc, "lines": lines_in}
+        live_members = {int(m["characterId"]) for m in ix.get("members", [])}
+        zm, zm_note = zuramaru_track(args.live, int(sid), song_start, lip_grid, openings, live_members)
+        print(f"  [zm]    {'singers from ZuraMaru' if zm else 'lip/ only'}: {zm_note}")
         lines, qc = align_song_lyrics(
             lyrics_doc, log_probs, frame_dur, slice_start, vocab, blank_id, lip_grid, openings, vowels,
-            None if args.no_demucs else waveform, windows,
+            None if args.no_demucs else waveform, windows, zm,
         )
 
         song_entry = {
@@ -1144,7 +1264,12 @@ def main() -> None:
     all_songs = sorted(existing_songs.values(), key=lambda s: s["start"])
     karaoke_doc = {
         "version": 1,
-        "source": {"aligner": args.model, "verified": False},
+        "source": {
+            "aligner": args.model,
+            "singers": "lip/, and ZuraMaru's colour-coded lyric videos (youtube.com/@ZuraMaru_5) where their lineup "
+                       "is the performance's",
+            "verified": False,
+        },
         "songs": all_songs,
     }
     out_path.write_text(json.dumps(karaoke_doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
