@@ -103,14 +103,18 @@ function loadMotionList(): Promise<MotionInfo[]> {
   return motionsPromise;
 }
 
-let thumbsPromise: Promise<Record<string, number>> | null = null;
+/** A motion's thumbnail: its length (s) and how many frames its strip has. */
+type MotionThumb = [seconds: number, frames: number];
+let thumbsPromise: Promise<Record<string, MotionThumb>> | null = null;
 /**
- * The motions that have a thumbnail (3d/motion_thumbs/<id>.webp, scripts/render_motion_thumbs.mjs) and each one's
- * length (s), which its loop plays over; none if it can't load (the list goes on without them).
+ * The motions that have a thumbnail (3d/motion_thumbs/<id>.webp, scripts/render_motion_thumbs.mjs), with each one's
+ * length and frame count; none if it can't load (the list goes on without them).
  */
-function loadMotionThumbs(): Promise<Record<string, number>> {
+function loadMotionThumbs(): Promise<Record<string, MotionThumb>> {
   thumbsPromise ??= fetch(assetUrl("/assets/3d/motion_thumbs/index.json"))
-    .then((r) => (r.ok ? (r.json() as Promise<Record<string, number>>) : {}))
+    .then((r): Promise<Record<string, MotionThumb | number>> | Record<string, never> => (r.ok ? r.json() : {}))
+    // a bare length is the first 8-frame render's
+    .then((index) => Object.fromEntries(Object.entries(index).map(([id, v]): [string, MotionThumb] => [id, typeof v === "number" ? [v, 8] : v])))
     .catch(() => ({}));
   return thumbsPromise;
 }
@@ -923,6 +927,58 @@ function Segmented<T extends string | number>({ options, value, onChange, cols }
   );
 }
 
+/** The top of a panel that switches between whole lists (Story / Lives): tabs, underlined in her colour. */
+function Tabs<T extends string>({ options, value, onChange }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className={`flex border-b ${RULE}`} role="tablist">
+      {options.map((o) => (
+        <button
+          key={o.id}
+          role="tab"
+          aria-selected={value === o.id}
+          onClick={() => onChange(o.id)}
+          className={`relative min-h-[44px] flex-1 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)] ${value === o.id ? "font-semibold" : `${SOFT_TEXT} hover:text-[#1b2230]`}`}
+        >
+          {o.label}
+          {value === o.id && <span className="absolute inset-x-3 -bottom-px h-[3px] rounded-full bg-[var(--mc)]" aria-hidden />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A filter in a row of them: a pill, filled in her soft colour and ringed when on. */
+function Chip({ on, onClick, children, label }: { on: boolean; onClick: () => void; children: React.ReactNode; label?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      aria-label={label}
+      className={`flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${on ? "bg-[var(--mc-soft)] font-semibold ring-2 ring-inset ring-[var(--mc-deep)]" : "bg-white ring-1 ring-inset ring-[#e3e6ec] hover:bg-[#f5f6f8]"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Whose motions or lives a list shows: everyone, or one member (her badge and name), in a row that scrolls sideways. */
+function MemberFilter({ members, value, onChange }: { members: number[]; value: number | null; onChange: (cid: number | null) => void }) {
+  return (
+    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Whose">
+      <Chip on={value === null} onClick={() => onChange(null)}>All</Chip>
+      {members.map((cid) => {
+        const m = castMember(cid);
+        return (
+          <Chip key={cid} on={value === cid} onClick={() => onChange(cid)} label={m?.en}>
+            <MemberBadge characterId={cid} size={18} decorative />
+            <span className="font-jp">{m?.ja.split(" ").pop()}</span>
+          </Chip>
+        );
+      })}
+    </div>
+  );
+}
+
 const pickedRing = (on: boolean) =>
   on ? "outline outline-[3px] outline-offset-2 outline-[var(--mc-deep)]" : "hover:outline hover:outline-2 hover:outline-offset-2 hover:outline-[#c9ced8]";
 
@@ -1024,7 +1080,7 @@ function MotionPanel({ cid, current, perf, stage, onPick, onPickPerformance }: {
   const [tab, setTab] = useState<"story" | "lives">(perf ? "lives" : "story");
   return (
     <div>
-      <Segmented options={[{ id: "story", label: "Story" }, { id: "lives", label: "Lives" }]} value={tab} onChange={setTab} />
+      <Tabs options={[{ id: "story", label: "Story" }, { id: "lives", label: "Lives" }]} value={tab} onChange={setTab} />
       <div className="mt-3">
         {tab === "story" ? <StoryMotions cid={cid} current={current} onPick={onPick} /> : <LivesPanel cid={cid} current={perf} stage={stage} onPick={onPickPerformance} />}
       </div>
@@ -1068,7 +1124,8 @@ function LivesPanel({ cid, current, stage, onPick }: {
 }) {
   const [list, setList] = useState<LiveEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [hers, setHers] = useState(true);
+  /** Whose lives the list shows (null: everyone's); hers to start with, when she's in any. */
+  const [who, setWho] = useState<number | null | undefined>(undefined);
   const [open, setOpen] = useState<string | null>(current?.live ?? null);
   const [info, setInfo] = useState<LiveInfo | null>(null);
   const [by, setBy] = useState<number | null>(current?.by ?? null);
@@ -1107,8 +1164,10 @@ function LivesPanel({ cid, current, stage, onPick }: {
     };
   }, [open, cid]);
   const ofKind = list ? list.filter((l) => l.liveType === kind) : [];
-  const theirs = cid !== null ? ofKind.filter((l) => l.characters.includes(cid)) : [];
-  const lives = hers && theirs.length ? theirs : ofKind;
+  const inThem = new Set(ofKind.flatMap((l) => l.characters));
+  const members = UNITS.flatMap((u) => u.members.map((m) => m.cid)).filter((c) => inThem.has(c));
+  const whose = who === undefined ? (cid !== null && inThem.has(cid) ? cid : null) : who !== null && !inThem.has(who) ? null : who;
+  const lives = whose === null ? ofKind : ofKind.filter((l) => l.characters.includes(whose));
   if (failed) return <p className={`text-sm ${SOFT_TEXT}`}>Couldn&apos;t load the lives.</p>;
   if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading lives…</p>;
   if (open) {
@@ -1168,12 +1227,14 @@ function LivesPanel({ cid, current, stage, onPick }: {
   }
   return (
     <div>
-      <Segmented options={[{ id: 1 as const, label: "Fes×LIVE" }, { id: 2 as const, label: "With×MEETS" }]} value={kind} onChange={(k) => { setKind(k); setShown(MOTIONS_SHOWN); }} />
-      {theirs.length > 0 && (
-        <div className="mt-2">
-          <Segmented options={[{ id: "hers", label: "Hers" }, { id: "all", label: "All" }]} value={hers ? "hers" : "all"} onChange={(v) => setHers(v === "hers")} />
-        </div>
-      )}
+      <div className="flex gap-1.5" role="group" aria-label="Kind">
+        {([[1, "Fes×LIVE"], [2, "With×MEETS"]] as const).map(([k, label]) => (
+          <Chip key={k} on={kind === k} onClick={() => { setKind(k); setShown(MOTIONS_SHOWN); }}>{label}</Chip>
+        ))}
+      </div>
+      <div className="mt-1">
+        <MemberFilter members={members} value={whose} onChange={(c) => { setWho(c); setShown(MOTIONS_SHOWN); }} />
+      </div>
       <p className={`mt-2 text-xs ${SOFT_TEXT}`}>Danced from the recordings: {lives.length} of {ofKind.length}.</p>
       <ul className={`mt-1 divide-y ${RULE}`}>
         {lives.slice(0, shown).map((l) => (
@@ -1259,13 +1320,17 @@ function SongRow({ song, on, stage, disabled, onPlay }: {
   );
 }
 
+/** The members the story motions name (motions.json `characters`), in the game's order. */
+const STORY_MEMBERS = UNITS.flatMap((u) => u.members.map((m) => m.cid));
+
 function StoryMotions({ cid, current, onPick }: { cid: number | null; current: string | null; onPick: (id: string, intro: boolean) => void }) {
   const [list, setList] = useState<MotionInfo[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
-  const [hers, setHers] = useState(true);
+  /** Whose motions the list shows (null: everyone's): hers to start with. */
+  const [by, setBy] = useState<number | null>(cid);
   const [shown, setShown] = useState(MOTIONS_SHOWN);
-  const [thumbs, setThumbs] = useState<Record<string, number>>({});
+  const [thumbs, setThumbs] = useState<Record<string, MotionThumb>>({});
   useEffect(() => {
     let live = true;
     loadMotionList()
@@ -1276,16 +1341,17 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
       live = false;
     };
   }, []);
-  useEffect(() => setShown(MOTIONS_SHOWN), [query, hers, cid]);
-  const who = cid !== null ? castMember(cid)?.motionName : undefined;
+  useEffect(() => setBy(cid), [cid]);
+  useEffect(() => setShown(MOTIONS_SHOWN), [query, by, cid]);
+  const whose = by !== null ? castMember(by)?.motionName : undefined;
+  // her own pose pinned on top while the list is hers (or everyone's) and not searched
+  const signature = cid !== null && (by === null || by === cid) && !query.trim() ? signatureOf(cid) : null;
   const matches = useMemo(() => {
     if (!list) return [];
     const q = query.trim();
-    const pinned = cid !== null && !q ? signatureOf(cid).id : null;
     return list.filter((m) =>
-      m.id !== pinned && (!hers || !who || m.characters.includes(who)) && (!q || m.description?.includes(q) || m.id.includes(q)));
-  }, [list, query, hers, who, cid]);
-  const signature = cid !== null ? signatureOf(cid) : null;
+      m.id !== signature?.id && (!whose || m.characters.includes(whose)) && (!q || m.description?.includes(q) || m.id.includes(q)));
+  }, [list, query, whose, signature?.id]);
   if (failed) return <p className={`text-sm ${SOFT_TEXT}`}>Couldn&apos;t load the motions.</p>;
   if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading motions…</p>;
   const signatureInfo = signature ? list.find((m) => m.id === signature.id) : undefined;
@@ -1301,18 +1367,16 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
           aria-label="Search motions"
         />
       </label>
-      {who && (
-        <div className="mt-2">
-          <Segmented options={[{ id: "hers", label: "Hers" }, { id: "all", label: "All" }]} value={hers ? "hers" : "all"} onChange={(v) => setHers(v === "hers")} />
-        </div>
-      )}
-      <p className={`mt-2 text-xs ${SOFT_TEXT}`}>The story&apos;s motions, most used first: {matches.length + (signatureInfo && !query ? 1 : 0)} of {list.length}.</p>
+      <div className="mt-2">
+        <MemberFilter members={STORY_MEMBERS} value={by} onChange={setBy} />
+      </div>
+      <p className={`mt-1 text-xs ${SOFT_TEXT}`}>The story&apos;s motions, most used first: {matches.length + (signatureInfo ? 1 : 0)} of {list.length}.</p>
       <ul className={`mt-1 divide-y ${RULE}`}>
-        {signature && signatureInfo && !query && (
-          <MotionRow m={signatureInfo} note="Her pose" seconds={thumbs[signature.id]} active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)} />
+        {signature && signatureInfo && (
+          <MotionRow m={signatureInfo} note="Her pose" thumb={thumbs[signature.id]} active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)} />
         )}
         {matches.slice(0, shown).map((m) => (
-          <MotionRow key={m.id} m={m} seconds={thumbs[m.id]} active={current === m.id} onPick={() => onPick(m.id, true)} />
+          <MotionRow key={m.id} m={m} thumb={thumbs[m.id]} active={current === m.id} onPick={() => onPick(m.id, true)} />
         ))}
       </ul>
       {matches.length > shown && (
@@ -1327,7 +1391,7 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
 /** A thumbnail's loop takes the motion's own length, kept between these (s) so a long one still reads as moving. */
 const THUMB_LOOP = { min: 1, max: 4 };
 
-function MotionRow({ m, note, seconds, active, onPick }: { m: MotionInfo; note?: string; seconds?: number; active: boolean; onPick: () => void }) {
+function MotionRow({ m, note, thumb, active, onPick }: { m: MotionInfo; note?: string; thumb?: MotionThumb; active: boolean; onPick: () => void }) {
   return (
     <li>
       <button
@@ -1336,17 +1400,17 @@ function MotionRow({ m, note, seconds, active, onPick }: { m: MotionInfo; note?:
         className={`relative flex min-h-[48px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active ? "bg-[var(--mc-soft)]" : "hover:bg-[#f5f6f8]"}`}
       >
         {active && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
-        {seconds !== undefined && (
-          // the motion as a loop: its strip of 8 frames slid one frame a step; still on its first for reduced motion
+        {thumb && (
+          // the motion as a loop: its strip slid one frame a step; still on its first for reduced motion
           <span className="ml-1 h-[60px] w-12 shrink-0 overflow-hidden rounded-md bg-white ring-1 ring-inset ring-[#e3e6ec]" aria-hidden>
             <img
               src={assetUrl(`/assets/3d/motion_thumbs/${m.id}.webp`)}
               alt=""
               loading="lazy"
-              width={384}
+              width={48 * thumb[1]}
               height={60}
-              className="h-[60px] w-[384px] max-w-none animate-motion-strip motion-reduce:animate-none"
-              style={{ "--loop": `${Math.min(THUMB_LOOP.max, Math.max(THUMB_LOOP.min, seconds))}s` } as CSSProperties}
+              className="h-[60px] max-w-none animate-motion-strip motion-reduce:animate-none"
+              style={{ width: 48 * thumb[1], "--loop": `${Math.min(THUMB_LOOP.max, Math.max(THUMB_LOOP.min, thumb[0]))}s`, "--frames": thumb[1] } as CSSProperties}
             />
           </span>
         )}

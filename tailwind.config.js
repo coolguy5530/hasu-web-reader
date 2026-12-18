@@ -49,8 +49,8 @@ export default {
           "0%": { transform: "translateY(28px)", opacity: "0" },
           "100%": { transform: "translateY(0)", opacity: "1" },
         },
-        // the character viewer's motion thumbnails: a strip of 8 frames slid one frame a step (steps(8), its
-        // duration the motion's own, --loop set inline)
+        // the character viewer's motion thumbnails: a strip of frames slid one frame a step (steps(--frames), its
+        // duration the motion's own, --loop; both set inline)
         "motion-strip": {
           "100%": { transform: "translateX(-100%)" },
         },
@@ -61,7 +61,7 @@ export default {
         "look-swipe": "look-swipe 1.8s ease-in-out infinite",
         "hint-fade": "hint-fade 2.5s ease-in-out forwards",
         "intro-rise": "intro-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards",
-        "motion-strip": "motion-strip var(--loop, 2s) steps(8) infinite",
+        "motion-strip": "motion-strip var(--loop, 2s) steps(var(--frames, 8)) infinite",
       },
       // the site's colours (docs/ui.md): the page, raised surfaces (menus, dialogs), dividers, text, secondary text,
       // and the one colour for actions and selection
