@@ -117,6 +117,20 @@ is the accent, made a single shade at the user's word (the end of this section):
 - The year row (« 102期 … 105期 ») stays on one line from 320 px: the pills are tighter below 375 px (the `xs`
   screen in `tailwind.config.js`; arbitrary `min-[…]` variants don't compile with this config's raw screens) and the
   lines between them give way.
+- The buttons over the picture (#195, 2026-12-17): a phone's row was seven (back, cast, bookmark, play, sound,
+  settings, full screen) and at 320–360 px the cast button shrank to a 16–30 px pill and full screen was cut off by
+  the stage's edge. Below `sm` the row is six, Cleista's back, play, settings and full screen plus our cast and
+  bookmark (sound is the header's and the settings'), 12 px in from the stage's sides so it fits at 320 px, none of
+  them allowed to shrink, each with a 44 px `::after` on touch screens (`TAP_44_BARE`). From `sm` up it's the nine it
+  was (with the camera, subtitles and mute). Checked at 320, 360, 390 and 430 px in headless Chrome with touch
+  emulation.
+- The stage's cog opens the settings over the picture, in and out of full screen, as Cleista's does
+  (`#stageSettingsPanel`, `setStageSettingsOpen` in its `reader/index.js`, fetched 2026-12-17): under the buttons on
+  the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc (taken first, so the CSS full
+  screen stays), the focus back on the cog. A tap on the stage only closes it, as YouTube's settings sheet; a drag (the
+  free camera) leaves it open. Its second language and translation rows show only in full screen, as Cleista's
+  `stage-settings-fs-only`; the cog and the sliders never have both panels open. Until #195 the cog opened the panel under the progress bar outside full screen,
+  below the picture; that panel is now only the sliders button's. On phones the popover starts with Mute.
 
 The front page, the archive list and the credits page use the tokens above. The reader keeps its own surfaces, pills
 and fonts, but its accent is `action` throughout: it had two periwinkles, `#9db8ff` for text and outlines and a deeper
@@ -139,7 +153,8 @@ On touch screens the overlays' buttons get tap areas 44 px tall without changing
 `src/components/tapArea.ts`): taller, not wider, since the play bar's icons sit side by side with no gap and a wider
 area would hand one button's taps to the next. Where the play bar's buttons meet the seek bar under them, the seek bar
 takes the taps. The camera row's full-screen chip has none: it can wrap under the other chips, and its area would
-reach over them.
+reach over them. The buttons over the story's picture are 8 px apart, so theirs are 44 px wide too
+(`TAP_44_BARE`, #195).
 
 ## Credits page (`src/CreditsPage.tsx`)
 
