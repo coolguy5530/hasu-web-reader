@@ -153,7 +153,7 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
           onOpen();
           setOpen((o) => !o);
         }}
-        className={`touch:p-2.5 ${open || current !== slot ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+        className={`touch:p-2.5 ${open || current !== slot ? "text-action" : "text-slate-400 hover:text-white"}`}
         title="Replace her with another member (her motion on their body)"
       >
         <Users size={14} />
@@ -176,7 +176,7 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
                 {cid === slot && <span className="ml-1 text-xs text-slate-500">(herself)</span>}
               </span>
               {/* the tick keeps its place on every row, so the menu is as wide as its longest name and no wider */}
-              <Check size={13} className={cid === current ? "text-amber-300" : "invisible"} />
+              <Check size={13} className={cid === current ? "text-action" : "invisible"} />
             </button>
           ))}
         </div>
@@ -237,7 +237,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
           onOpen();
           setOpen({ recordedNow: props.stage?.recordedCostume?.(props.slot) ?? null });
         }}
-        className={`touch:p-2.5 ${costume || head ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+        className={`touch:p-2.5 ${costume || head ? "text-action" : "text-slate-400 hover:text-white"}`}
         title="Costume, head & hair, and whose motion she dances"
       >
         <Shirt size={14} />
@@ -341,7 +341,7 @@ export function CostumePickerDialog({
   })();
   const showHeads = heads && character !== PJSK;
   const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
-  const on = "ring-2 ring-amber-400 shadow-[0_0_0_4px_rgba(251,191,36,0.15)]";
+  const on = "ring-2 ring-action shadow-[0_0_0_4px_var(--tw-shadow-color)] shadow-action/15";
   const off = "ring-white/10 hover:ring-white/40";
   return (
     <div
@@ -351,7 +351,7 @@ export function CostumePickerDialog({
     >
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Costume picker" className="flex h-[min(52rem,100%)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-950/95 text-slate-200 shadow-2xl">
         <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-2.5">
-          {character === PJSK ? <Shirt size={16} className="text-amber-300" /> : <MemberIcon cid={whoseIs(draft.head ?? draft.costume)} size={20} />}
+          {character === PJSK ? <Shirt size={16} className="text-action" /> : <MemberIcon cid={whoseIs(draft.head ?? draft.costume)} size={20} />}
           <div className="min-w-0 flex-1 truncate font-medium">{herLabel}<span className="text-slate-400">: {tab === "head" ? "head & hair" : "costume"}</span></div>
           {showHeads && (
             <div className="flex rounded-full bg-white/5 p-0.5 text-xs ring-1 ring-white/10">
@@ -441,7 +441,7 @@ export function CostumePickerDialog({
                     >
                       <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
                         <span className="px-2.5 pb-2 text-sm font-semibold leading-tight text-white">{m.name}</span>
-                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>}
+                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>}
                       </div>
                       <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">Project SEKAI</div>
                     </button>
@@ -451,7 +451,7 @@ export function CostumePickerDialog({
                   <button
                     onClick={() => pick(undefined)}
                     onDoubleClick={() => wear(withPick(draft, undefined))}
-                    className={`${card} items-center justify-center border border-dashed border-white/15 p-3 ${!picked && !draft.pjsk ? `bg-amber-500/10 ${on}` : `bg-white/[0.03] ${off}`}`}
+                    className={`${card} items-center justify-center border border-dashed border-white/15 p-3 ${!picked && !draft.pjsk ? `bg-action/10 ${on}` : `bg-white/[0.03] ${off}`}`}
                   >
                     <RotateCcw size={18} className="mb-2 text-slate-400" />
                     <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : words.asRecorded}</span>
@@ -496,7 +496,7 @@ export function CostumePickerDialog({
                           <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>{words.here}</span>
                         )}
                         {group.some((x) => x.id === worn) && (
-                          <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
+                          <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>
                         )}
                         {/* the name over the picture's foot, on a shade */}
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
@@ -505,7 +505,8 @@ export function CostumePickerDialog({
                           {(c.hair !== usualHair || wearable.length > 1) && (
                             <div className="mt-0.5 flex flex-wrap gap-1">
                               {c.hair !== usualHair && (
-                                <span className="whitespace-nowrap rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
+                                // neutral, so it isn't taken for the periwinkle "wearing" badge on the same card
+                                <span className="whitespace-nowrap rounded bg-black/70 px-1 text-[10px] font-medium text-white ring-1 ring-inset ring-white/30" title="Not her usual hairstyle (masterdata 髪型)">
                                   <span className="hidden sm:inline">Hairstyle</span><span className="sm:hidden">Hair</span> {c.hair}
                                 </span>
                               )}
@@ -543,7 +544,7 @@ export function CostumePickerDialog({
                           }}
                           onDoubleClick={() => wear(withPick(draft, v.id))}
                           title={`${v.nameJa} (${v.id})`}
-                          className={`flex w-20 shrink-0 flex-col overflow-hidden rounded-md ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-white/10 hover:ring-white/40" : "cursor-not-allowed opacity-40 ring-white/5"}`}
+                          className={`flex w-20 shrink-0 flex-col overflow-hidden rounded-md ring-1 ${v.id === picked ? "ring-2 ring-action" : v.exported ? "ring-white/10 hover:ring-white/40" : "cursor-not-allowed opacity-40 ring-white/5"}`}
                         >
                           <div className="aspect-[3/4] w-full bg-[#1c2230]">
                             {v.thumb && <img src={thumbUrl(v.id)} alt="" className="h-full w-full object-cover" />}
@@ -561,7 +562,7 @@ export function CostumePickerDialog({
         <div className="flex items-center gap-2 border-t border-white/10 px-3 py-2.5 text-xs sm:flex-wrap sm:gap-3 sm:px-4">
           {/* one row on a phone: the label shrinks, the motion select loses its caption */}
           <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-full bg-white/5 ring-1 ring-white/10 sm:flex-none">
-            <span className="hidden bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300 sm:inline">{draft.pjsk ? "Project SEKAI" : tab === "head" ? "Head & hair" : "Costume"}</span>
+            <span className="hidden bg-action/20 px-2.5 py-1 font-medium text-action sm:inline">{draft.pjsk ? "Project SEKAI" : tab === "head" ? "Head & hair" : "Costume"}</span>
             <span className="truncate px-2.5 py-1">{draftLabel}</span>
           </div>
           {members.length > 1 && (
@@ -597,7 +598,7 @@ export function CostumePickerDialog({
           )}
           <button
             onClick={() => wear()}
-            className="rounded-full bg-amber-400 px-5 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+            className="rounded-full bg-action px-5 py-1.5 font-semibold text-ink hover:brightness-110"
             title={changed ? "Wear what the preview shows" : "Close"}
           >
             {changed ? "Wear" : "Done"}

@@ -75,7 +75,8 @@ export function formatGoogDate(date) {
 /**
  * The client's `?v=` (a content hash of the file's directory, src/assetVersions.ts), or "" if absent or
  * malformed. A new version gets a fresh signature (v is signed into the link): a URL the browser has never
- * cached, instead of the previous upload's bytes, which a versioned link keeps for up to 6 days.
+ * cached, instead of the previous upload's bytes, which a versioned link keeps for up to 6 days (and the CDN,
+ * which caches path + v, for up to 7).
  */
 export function parseVersion(rawUrl) {
   const qIdx = rawUrl.indexOf("?");
