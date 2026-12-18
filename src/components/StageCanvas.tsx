@@ -1923,6 +1923,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       immediate?: boolean;
       motionNormalizedTime?: number | null;
       motionBreathing?: number | null;
+      motionElapsedSec?: number;
     },
     startsNow: boolean
   ): StoryMotionStart => {
@@ -1934,6 +1935,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       blend: !immediate,
       normalizedTime: immediate ? src.motionNormalizedTime ?? undefined : undefined,
       breathing,
+      elapsedSec: src.motionElapsedSec,
     };
   };
 
@@ -2361,6 +2363,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const startTurn = cState.motionStartTurn;
     const startsHere =
       startTurn !== undefined && (startTurn === turnIndex || (arrivedInOrder && startTurn === turnIndex - 1));
+    // a jump to line 1 seeks the motion its opening started to the message, as the game's skip does, even when it is
+    // still running from a later line (Prev from line 2), not on from there
+    if (!arrivedInOrder && startsHere && cState.motionElapsedSec) loaded.requestedMotion = null;
     await Promise.all([
       applyCharacterMotion(
         loaded,
@@ -3287,6 +3292,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           if (task.id !== null) window.clearTimeout(task.id);
         }
         intraTimersRef.current = [];
+        // a motion the opening started goes to where the game's skip seeks it (the snapshot's motionElapsedSec at the
+        // message), not on from where the stage clock had got to
+        for (const cState of Object.values(snap.characters)) {
+          const loaded = cState.motionElapsedSec ? charactersRef.current.get(cState.name) : undefined;
+          if (loaded) loaded.requestedMotion = null;
+        }
         applySnapshot(() => {});
         if (leadIn) applyFade(snap.fade, 0);
         novelFrozenRef.current = Boolean(snap.novelMode);
