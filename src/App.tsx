@@ -1243,53 +1243,49 @@ export default function App() {
   };
 
   // A phone's stage (the index.css short-stage rule): a line too tall for the space under the top buttons is
-  // drawn a little smaller (to 85%), then without furigana, then without the Japanese line (the script under
-  // the stage has both), instead of running up behind the buttons. Measured on an unseen copy of the whole
-  // line, so it's settled once per line, not letter by letter as the line types out.
+  // drawn smaller, to 85%, then without furigana and as small as it takes, instead of running up behind the
+  // buttons. Both languages always stay (a long English line once dropped the Japanese one, #194). Measured on
+  // an unseen copy of the whole line, so it's settled once per line, not letter by letter as the line types out.
   const subMeasureRef = useRef<HTMLDivElement>(null);
-  const [subFit, setSubFit] = useState({ scale: 1, noRuby: false, noJp: false });
+  const [subFit, setSubFit] = useState({ scale: 1, noRuby: false });
   const subScale = subFit.scale;
   useLayoutEffect(() => {
     const stage = stageContainerRef.current;
     const clone = subMeasureRef.current;
     if (!stage || !clone) return;
-    const set = (next: { scale: number; noRuby: boolean; noJp: boolean }) =>
-      setSubFit((p) => (p.scale === next.scale && p.noRuby === next.noRuby && p.noJp === next.noJp ? p : next));
+    const set = (next: { scale: number; noRuby: boolean }) =>
+      setSubFit((p) => (p.scale === next.scale && p.noRuby === next.noRuby ? p : next));
     const fit = () => {
       const h = stage.clientHeight;
-      if (h > 320) return set({ scale: 1, noRuby: false, noJp: false });
+      if (h > 320) return set({ scale: 1, noRuby: false });
       const room = h - 52; // the button row: 14 px from the top, 36 px tall, a little air
-      const MIN = 0.85;
+      const RUBY_MIN = 85; // percent: furigana kept down to here
+      const MIN = 40; // the floor without furigana, past anything a line has needed
       // the text's height at a scale (the overlay's top padding is only its gradient, free to sit under the buttons)
-      const need = (cls: string[], scale: number) => {
-        clone.classList.add(...cls);
+      const need = (noRuby: boolean, scale: number) => {
+        clone.classList.toggle("subs-no-ruby", noRuby);
         clone.style.setProperty("--sub-scale", String(scale));
         const height = clone.offsetHeight - parseFloat(getComputedStyle(clone).paddingTop);
         clone.style.setProperty("--sub-scale", "1");
-        clone.classList.remove(...cls);
+        clone.classList.remove("subs-no-ruby");
         return height;
       };
-      // the largest scale (in hundredths, down to MIN) the line fits at, 0 if none. The text re-wraps as it
+      // the largest scale (in hundredths, down to min) the line fits at, 0 if none. The text re-wraps as it
       // shrinks, so its height isn't proportional to the scale: binary search over the hundredths, measuring each
-      const scaleFor = (cls: string[]) => {
-        if (need(cls, 1) <= room) return 1;
-        const min = Math.round(MIN * 100);
+      const scaleFor = (noRuby: boolean, min: number) => {
+        if (need(noRuby, 1) <= room) return 1;
         let lo = min - 1; // the answer is above lo (min - 1 means none fits)
         let hi = 100; // doesn't fit
         while (hi - lo > 1) {
           const mid = (lo + hi) >> 1;
-          if (need(cls, mid / 100) <= room) lo = mid;
+          if (need(noRuby, mid / 100) <= room) lo = mid;
           else hi = mid;
         }
         return lo >= min ? lo / 100 : 0;
       };
-      for (const step of [[], ["subs-no-ruby"], ["subs-no-ruby", "subs-no-jp"]]) {
-        const scale = scaleFor(step);
-        const last = step.length === 2;
-        if (scale || last) {
-          return set({ scale: scale || MIN, noRuby: step.length > 0, noJp: last });
-        }
-      }
+      const withRuby = scaleFor(false, RUBY_MIN);
+      if (withRuby) return set({ scale: withRuby, noRuby: false });
+      set({ scale: scaleFor(true, MIN) || MIN / 100, noRuby: true });
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -1954,14 +1950,14 @@ export default function App() {
                   ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
-                  : // a portrait phone makes it Cleista's 4:3 with the 16:9 picture at its top (index.css .cleista-stage-boxed)
-                    `cleista-stage-boxed relative w-full aspect-video border border-slate-800/90 ${
+                  : // the game's 16:9 on a phone too, the subtitles over the picture and fitted under the
+                    // buttons (subFit); a 4:3 box with a subtitle band under the picture was dropped (#194)
+                    `relative w-full aspect-video border border-slate-800/90 ${
                       settings.removeRoundedCorners ? "rounded-none" : "rounded-2xl"
                     }`
               }`}
             >
-              {/* Wherever the picture is letterboxed (full screen on an upright screen, a portrait phone's
-                  4:3 stage) the black bars advance like the picture (in the scripted camera, as StageCanvas
+              {/* Wherever the picture is letterboxed (full screen on an upright screen) the black bars advance like the picture (in the scripted camera, as StageCanvas
                   does), on a layer of their own behind it; elsewhere the picture covers it */}
               {settings.cameraMode === "adv" && (
                 <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
@@ -2535,7 +2531,7 @@ export default function App() {
                       }}
                       className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
                         subFit.noRuby ? "subs-no-ruby" : ""
-                      } ${subFit.noJp ? "subs-no-jp" : ""}`}
+                      }`}
                     >
                       {subtitleGrid(revealedChars)}
                     </div>

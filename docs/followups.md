@@ -224,10 +224,9 @@ Other sessions have these. Check before starting something that overlaps.
   hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
   times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
   timed by its characters.
-- **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage,
-  so outside full screen a portrait phone's 4:3 stage turns black or white under the 16:9 picture too, where the
-  subtitles are. In full screen it covering the letterbox bars is intended; whether the band should stay the stage's
-  colour is the user's call.
+- **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
+  Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
+  screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call).
 - **Checked only in emulators so far** (#120): the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
   the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
 - **105 Episode 5 Part 2's sea shots** (#132) (lines 67 and 101): the reader's shot is tighter and higher and shows a cloudier
