@@ -948,7 +948,8 @@ export function startTieredEpisodePreloader(
    * it again once the stage is in.
    */
   lineOnly = false,
-  /** a voice in the lookahead window, where lip-sync decodes it (AudioMixer.prefetchVoice; null: just download it) */
+  /** a voice in the lookahead window, decoded where voices play from decoded audio (AudioMixer.prefetchVoice; null:
+   * just download it) */
   prefetchVoice: (url: string) => Promise<void> | null = () => null
 ): () => void {
   const prewarmVoice = (url: string) => prefetchVoice(url) ?? prewarmAudioAsync(url);

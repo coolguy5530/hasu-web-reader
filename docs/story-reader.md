@@ -203,6 +203,38 @@ SEs originally came from hamproductions; their ambience SEs were truncated (the 
 only loops SEs ≥ 3 s (durations in `data_cache/se_durations.json`, which the exporter updates).
 Episode 1's SEs are re-exported from the banks; that rule may no longer be needed.
 
+**Voices and SEs on WebKit (#210).** WebKit (Safari, and every iPhone browser) hands a `MediaElementAudioSourceNode`
+silence for a WebM element, while the element plays out loud by itself. Measured 2026-12-17 in iOS 27 Simulator
+Safari, peak RMS of the same clip through `createMediaElementSource` → analyser over 2 s of playback: 0.0000 as
+`.webm` (same-origin, cross-origin and signer → Cloud CDN alike), 0.040 as `.m4a` or `.mp3`. Android Chrome 133 and
+desktop Chrome read 0.04 for the WebM. So it isn't CORS or the redirect: the bucket's, the signer's 302 and the CDN's
+responses all carry `Access-Control-Allow-Origin: *`. Every voice and SE is Opus `.webm`, so on iPhones, since the
+first commit:
+- no mouth moved: the analyser heard nothing;
+- mute, the voice and SE volumes, the script's SE fades and volume changes and the bus-snapshot reverb didn't apply:
+  the user confirmed it on an iPhone.
+
+The BGM was fine, since it was already decoded and played in Web Audio.
+
+On WebKit (`navigator.vendor` Apple: `webmSourceIsSilent`), voices and SEs now play on `BufferedAudio`
+(`src/engine/bufferedAudio.ts`). It's the part of `<audio>` AudioMixer uses (`src`, `play`/`pause`, `currentTime`,
+`paused`/`ended`, `loop`, `volume`, the `loadedmetadata`/`ended`/`error` events) on a decoded `AudioBuffer`. Its
+output goes where the element's source node went, so the voice's cuts, auto mode and holds run unchanged.
+
+- **Decoding:** clips are fetched with `force-cache` (the preloader's copy) and decoded at the context's rate. They're
+  kept within 32 MB of PCM (`CLIP_CACHE_BYTES`; Safari reloads a page that holds too much, #211).
+- **Preloading:** the preloader's lookahead decodes the next lines' voices (`AudioMixer.prefetchVoice`). A clip starts
+  once it's all in, unlike the element, which streams.
+- **Fallback:** a built-in 517-byte WebM checks that `decodeAudioData` takes WebM (`webmDecodes`). Where it doesn't,
+  everything goes back to elements (heard, around the mixer).
+- **Checked 2026-12-17 in iOS 27 Simulator Safari** with a temporary probe on the mixer: the voice, ambience beds and
+  one-shots play on `BufferedAudio` with the voice element paused. The signal after the voice gain and the SE bus drops
+  to 0 when muted, and the analyser moves the mouth (muted too, as the analyser comes before the voice gain). In auto
+  mode, a recording shared by lines 1–5 of 103 Episode 1 Part 1 played through without a jump back.
+
+Before this, #215 and #220 read the lip-sync loudness from a decoded copy of each voice while the element played; that
+code is gone.
+
 **Formats and rates.** Every audio file is 48 kHz (2026-12-17, the local store: 400 voices Opus mono ~55 kbps, 172 SEs
 Opus, 51 BGM Opus stereo at 96 kbps (192–231 kbps until 2026-12-17, below) plus 7 older MP3s, 4 reverb FLACs), and so is the AudioContext in Chrome and
 in iOS Safari (the iPhone 18 Pro simulator, iOS 27; `baseLatency` 2.7 ms there): nothing is resampled on the way out.
@@ -622,36 +654,9 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   `[キャラ口パク開始 c sec]` runs the same flap for `sec` seconds without a voice.
 - **What "audible" means in the reader** (`AudioMixer.getLipSync`): the game analyses the voice as it plays
   (`StorySoundManager.SetLipSync` puts a `CriLipsAtomAnalyzer` on the voice's `CriAtomSource`); there's no
-  precomputed lip track for story voices. The reader routes the voice `<audio>` through
-  `createMediaElementSource` into an `AnalyserNode` and gates the flap on its RMS (`VOICE_AUDIBLE_LEVEL`, ours).
-  **WebKit gives that node silence for WebM** (#210, measured 2026-12-17 in iOS 27 Simulator Safari with
-  `.inspect-tmp/issue210/www/fmt.html`): the same clip read 0.0000 peak RMS as `.webm` (same-origin, cross-origin
-  and signer→CDN alike) and 0.040 as `.m4a` or `.mp3`, while the element played out loud. So it isn't CORS or the
-  redirect; the bucket's, the signer's 302 and the Cloud CDN's responses all carry `Access-Control-Allow-Origin: *`.
-  Android Chrome 133 and desktop Chrome read 0.04 for the WebM. Every voice is Opus `.webm`, so on iPhones (every
-  browser there is WebKit) the context ran, the analyser heard nothing and no mouth moved, since the first commit
-  (not a regression). Now, until the analyser has heard anything (above -80 dBFS) in the session, each voice clip
-  is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (21.25 ms windows every
-  10.6 ms, about the analyser's 1024 samples at 48 kHz), read at the element's `currentTime`. It's decoded at 8 kHz
-  (an `OfflineAudioContext`; the AudioContext's rate where that can't be made or fails a decode the AudioContext
-  manages), since loudness doesn't need the full band. Measured 2026-12-17 in iOS 27 Simulator Safari against decoding
-  at 48 kHz, median of 7 runs of `decodeAudioData` + `voiceEnvelope` on `vo_adv_10301007_0512_m1023_01@megumi`,
-  `vo_adv_10301106_0404_m1021_01@kozue` and `vo_adv_10301809_0514_m1022_02@tsuzuri_kozue_megumi` (stereo; the
-  others are mono):
-
-  | clip | decode (off the main thread) | envelope pass (main thread) | PCM held during it |
-  |---|---|---|---|
-  | median voice, 26 KB / 4.7 s | 7 ms, both rates | <1 ms | 0.9 → 0.2 MB |
-  | p99, 110 KB / 18.9 s | 29 → 23 ms | 1 → <1 ms | 3.6 → 0.6 MB |
-  | longest (of 36,250), 780 KB / 103 s | 137 → 136 ms | 15 → 2 ms | 39.6 → 6.6 MB |
-
-  In Chrome with the CPU throttled 6× (an older phone), the 48 kHz pass took 221 ms on the longest clip. The
-  open/shut gate (level > 0.08) differed from the 48 kHz envelope's on 3–5% of 10 ms frames, all at the threshold
-  (quiet tails, sibilants above 4 kHz), with no time shift: 0 ms matched best of ±20 ms. The preloader's lookahead decodes the
-  next lines' voices (`AudioMixer.prefetchVoice`), so a line's envelope is usually ready when it starts. After the
-  first audible analyser frame (Chrome, Firefox) no new decode starts. A failed decode gives the procedural flap
-  and is tried again on the next play; after two decode failures in a row (a WebKit that can't decode WebM) the
-  reader stops decoding and flaps.
+  precomputed lip track for story voices. The reader routes the voice into an `AnalyserNode` and gates the flap on its
+  RMS (`VOICE_AUDIBLE_LEVEL`, ours). On iPhones that analyser heard nothing until #210 ("Voices and SEs on WebKit",
+  under Audio).
 - `[顔紅潮操作 c lv fade]` (`SchoolTears.FlushingController`, `src/engine/faceFlush.ts`) fades
   `_SecondaryColor.a` on the face material (secondary texture `face_cheek_cry`) over 0.1–10 s.
   The shipped iOS UberToon programs never sample `_SecondaryTex`, so nothing is drawn (Android's
