@@ -365,6 +365,10 @@ Other sessions have these. Check before starting something that overlaps.
 - **Load reports: real byte counts (ask)** (#197): live since 2026-12-18 (signer, admin's Loads tab, `hasu_load_time`, the
   request-log exclusion). With the CDN live, `Timing-Allow-Origin: *` on the backend bucket (`--custom-response-header`,
   docs/monitoring.md "Load reports") would give exact bytes, cache hits and `<audio>` included.
+- **Beta for testers, then a wide release** (#206) **(ask)** (2026-12-17): the character viewer (#161, PR #172, branch
+  `agents/p2-161`, not merged) goes to a few testers first. Not decided: how they reach it (a beta deploy off the
+  branch, an unlisted page, a link flag), who tests and how feedback comes back. The issue lists what the branch's
+  last review left to fix before then.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
