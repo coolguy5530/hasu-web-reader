@@ -85,7 +85,7 @@ _HEPBURN_2: dict[str, str] = {
     "みゃ": "mya", "みゅ": "myu", "みょ": "myo",
     "りゃ": "rya", "りゅ": "ryu", "りょ": "ryo",
     "ふぁ": "fa", "ふぃ": "fi", "ふぇ": "fe", "ふぉ": "fo",
-    "てぃ": "ti", "でぃ": "di", "とぅ": "tu", "どぅ": "du",
+    "てぃ": "ti", "でぃ": "di", "とぅ": "tu", "どぅ": "du", "てゅ": "tyu", "でゅ": "dyu", "ふゅ": "fyu",
     "うぃ": "wi", "うぇ": "we", "うぉ": "wo",
     "ゔぁ": "va", "ゔぃ": "vi", "ゔぇ": "ve", "ゔぉ": "vo",
     "つぁ": "tsa", "つぃ": "tsi", "つぇ": "tse", "つぉ": "tso",
@@ -455,6 +455,23 @@ def line_to_runs(ja_line: str, ref_romaji: str | None = None) -> list[dict[str, 
                     if post:
                         raw_items.append({"punct": post})
 
+    # A token that starts with a small kana belongs to the one before it: the tokenizer splits Do! Do! Do!'s おぅりゃりゃ
+    # into り | ゃ, which would read ri-ya instead of rya
+    merged: list[dict[str, Any]] = []
+    for item in raw_items:
+        prev = merged[-1] if merged else None
+        if (
+            prev is not None and "surface" in item and "surface" in prev and not item["explicit"] and not prev["explicit"]
+            and item["surface"][:1] in SMALL_DIGRAPH_KANA
+        ):
+            reading = None
+            if prev["reading"] is not None or item["reading"] is not None:
+                reading = (prev["reading"] or prev["surface"]) + (item["reading"] or item["surface"])
+            merged[-1] = {**prev, "surface": prev["surface"] + item["surface"], "reading": reading}
+            continue
+        merged.append(item)
+    raw_items = merged
+
     # Convert raw items into runs, attaching inert punctuation to adjacent runs' pre/post
     runs: list[dict[str, Any]] = []
     pending_pre = ""
@@ -494,11 +511,12 @@ def line_to_runs(ja_line: str, ref_romaji: str | None = None) -> list[dict[str, 
             pending_pre += surf
             continue
 
-        # Look ahead for gemination if this run ends in っ
+        # Look ahead for gemination if this run ends in っ; not past punctuation or a space, where it's a stop before a
+        # pause (Do! Do! Do!'s とっ、とっ、止まらん is "to, to, tomaran", not "tot")
         next_first_mora: str | None = None
         for nxt in raw_items[idx + 1 :]:
             if "punct" in nxt:
-                continue
+                break
             if "surface" in nxt:
                 nsrc = nxt["reading"] or nxt["surface"]
                 nm = split_kana_morae(nsrc)
