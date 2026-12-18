@@ -183,6 +183,52 @@ timeline on the EN CDN, a 403).
   beside the `main_camera_0110` its Timeline plays. The player plays only what the Timeline schedules (`tracks` in
   `mv.json`).
 
+## The site's format (`pjsk-mv/1`, `scripts/pjsk_mv_package.py`)
+
+The packager reads the export and writes the bucket's layout under `pjsk/mv/<id>/`, into the main checkout's
+`public/assets/` (the shared local store):
+- `mv.json`: the positions (`prefabType`, heel offset, `motionType`) and the dancers' tracks (a Character track's motion
+  or face clips, with start, clipIn, timeScale, duration and extrapolation; `variant` female or male for
+  `Character<n>_Female` / `_Male`). It also has each clip's frames and fps (`still` marks a layer), the camera track and
+  clips, the vocals, and cut-in parents and children.
+- `motion/<clip>.bin`: 30 fps. First every frame's 21 float32 (bodyPosition per humanScale, bodyRotation, `Position`
+  pos + rot, `PositionOffset` pos + rot), then every frame's 95 int16 muscles × 1/8192. Unity axes.
+- `face/<clip>.bin`: 60 fps, one uint8 per listed shape (only shapes that ever move), weight × 2.55.
+- `camera/<clip>.bin`: 60 fps, 9 float32: mainCam position and rotation, the vertical FOV at 16:9 (parameter z × 100)
+  and the focus distance (parameter scale.x). Unity axes.
+- `vocal/<ab>.m4a`.
+
+MV 0002 is 14 MB on disk. A viewer fetches about 7 MB: one vocal (2 MB), and one dance (0.94 MB) and face clip per
+position.
+
+## The player (`live.html?mv=<id>`, `src/mv/`; phase 3, not linked yet)
+
+- `MvViewer.tsx`: the page. It has the header, the dancers panel (`DancersPanel.tsx`: the site's costume picker with
+  the words "Default" and "this MV"), the vocal picker, the play bar, and the MV or free camera. Links are
+  `?mv=<id>&vocal=<ab>&cast=<code>.<code>…&t=<s>`. The `<audio>` element is the clock. Past the song's end (the
+  timeline runs on: 0002's camera to 126.6 s) and where the vocal can't play (the VS Code browser has no AAC), the
+  clock runs on wall time, so the MV plays silently rather than not at all.
+- `MvStage.ts`: each position plays its Character track's dance, the female variant (Hasu members), with the layers
+  (`still`) left out, through the member's own Avatar (`HumanoidSolver`, `live/humanoidPose.ts`'s `applyHumanoidPose`,
+  shared with `LiveStage`). Her hips go where the game's model would put them: the model is one unit tall, scaled by
+  the dancer's height H, which also scales the formation inside it. In Unity space, hips = H·P + R_P·(H·O + R_O·
+  (bodyPosition·s)), rotation R_P·R_O·bodyRotation. s is her humanScale, H = s / 0.574 (her hip height against the
+  PJSK body's), P/R_P is `Position`, O/R_O is `PositionOffset`. MV 0002 at 30 s spreads the five members over
+  x −4.3…4.7 m.
+- `mvCamera.ts`: the camera as in "The camera". Frames that jump (0.5 m, 20°, 5° of FOV) hold the earlier frame instead
+  of being blended across the cut. On a 390 × 844 phone in portrait, the vertical FOV widens to 98.8° (from the
+  clip's, at 16:9), so the stage's width stays what the game shows.
+- `hasuPerformer.ts`, `faceTransfer.ts`: pjsk-hasu's, with costumes from `3d/costume/` and faces through its mapping.
+  The character light (`setLight`) waits for the stage's light tracks; dancers are neutral until phase 4.
+- `cast.ts`: the default cast is the vocal's singers through the cast swap's pairs, read the other way round, then
+  the next members not yet cast, each in her most-worn stage costume.
+- Not yet: the MV's stage, props (the guitar positions hold nothing, the sitting one sits on air), effects and post
+  effects (phase 4); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
+  the export doesn't sample yet); cut-ins inside their parent MV; heel offsets.
+- Checked on 2026-12-18: all five of MV 0002's positions dance, with faces and cloth, under the MV camera and in free
+  view; the costume picker's preview and Wear; a phone at 390 × 844 (headless Chrome, as the VS Code browser drops the
+  size override). Not yet against the official MV video: YouTube asks the session to sign in (2026-12-18).
+
 ## Ingesting new MVs (a requirement, user 2026-12-16)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
