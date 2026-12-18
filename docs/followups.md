@@ -135,11 +135,6 @@ Other sessions have these. Check before starting something that overlaps.
   for the pools can differ from the viewer's alpha-tested single-sample depth (how URP 14's copy-depth resolves
   MSAA samples, and whether a depth prepass runs instead, is still to be read). The decal oracle took its depth from Unity's own render, so whether it ran with MSAA 2x and
   that pass decides whether it covered this.
-- **Costume thumbnails: upload the 2026-12-18 re-render (ask)** (#148): `scripts/check_costume_thumbs.mjs` now fails CI
-  when a PR changes what a checked thumbnail is drawn from (docs/live-viewer.md, "Keeping thumbnails current"). A
-  re-render of all 467 on 2026-12-18 (settled cloth, no foot shadow) differed from the bucket's pictures, which
-  predate the MagicaCloth port; `data_cache/costume_thumbs.json` records the changed ones as stale until they're
-  uploaded (a bucket write: waiting for the user's go-ahead), then recorded again.
 - **Light pools under the members too dim (check)** (#143) (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
   floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
   cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,
