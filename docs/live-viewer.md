@@ -1728,11 +1728,44 @@ work, and the traps:
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
   `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
-  driver in headless Chrome (about 20 s a costume). Upload with `upload_assets_gcs.sh live/costume-thumb`, or
-  just the changed files with `gcloud storage cp` and `update_asset_versions.py`. They're pictures of the viewer
-  at the time: nothing re-renders them when the viewer's posing or a costume's export changes. The 467 were
-  rendered 2026-12-09 to 12-11; `3d_costume_3018102201` again on 2026-12-15 after the hips fix above (it showed
-  her 0.85 m up, #52). A re-render of 8 others then matched the old pictures (mean difference 2/255).
+  driver in headless Chrome (all 467 in 17 minutes on 2026-12-18 against a local dev server serving the local
+  store, `VITE_ASSET_BASE_URL` unset; renders are byte-identical run to run). Upload with
+  `upload_assets_gcs.sh live/costume-thumb`, or just the changed files with `gcloud storage cp` and
+  `update_asset_versions.py`. The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
+  step (so the page's automatic quality or data saver can't change them) and plays the 2 s before t so the cloth has
+  settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
+  They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`
+  again on 2026-12-15 after the hips fix above (it showed her 0.85 m up, #52). On 2026-12-18 (#148) a re-render of all
+  467 differed visibly from 34 (`scripts/diff_costume_thumbs.py`'s thresholds below): capes, drapes and sleeves
+  hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
+  instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
+  900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching. The 34 were uploaded on 2026-12-18 (the
+  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`).
+- **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
+  so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
+  pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is
+  drawn by (`LiveStage.ts` and the modules it imports, followed automatically so a new import counts, minus a
+  listed set that can't reach a thumbnail: the venue, camera modes, the stand-ins; plus the driver, its runner and
+  three's version; `--files` lists them) and the asset folders it reads (`src/assetVersions.ts`: the costume's
+  `3d/costume/<id>/`, `live/cloth`, `live/face`, the hand item and fes-20251031's top folder and motion, lip and
+  sub chunks). CI fails when a PR changes an input of a checked picture, and when the recorded MD5s aren't the
+  bucket's (it recomputes `live/costume-thumb`'s version from them, as `update_asset_versions.py` does). Pictures
+  known to differ from a re-render but not uploaded yet only warn. When it fails:
+  1. Re-render into a folder of your own, not the store: `uv run scripts/costume_thumbs_receiver.py --out <dir>`,
+     a dev server on the local store, `node scripts/render_costume_thumbs.mjs --site <dev server>` (all of them
+     for a code change, `--ids` for costumes re-exported).
+  2. `uv run --with pillow --with numpy python -I scripts/diff_costume_thumbs.py --new <dir> --out <report dir>`:
+     what changed and a before/after sheet. A pixel counts as redrawn when nothing within 1 px of it in the other
+     picture is within 48/255; changed means more than 0.4% of the picture redrawn in patches (redrawn pixels whose
+     3×3 neighbours are too) or 2% at all, set by eye on the 2026-12-18 re-render: above it a cape, a drape or a coat
+     hem visibly hangs elsewhere; below it a hair strand or a hem a few pixels over, seen only side by side.
+  3. `node scripts/check_costume_thumbs.mjs --record <report dir>/report.json`: the ones that matched are recorded
+     with today's inputs, the changed ones as stale (CI warns about them).
+  4. Upload the changed ones (bucket write: ask first), regenerate `src/assetVersions.ts`, copy them into the store,
+     and record again: the uploaded pictures then count as checked.
+  Each picture is keyed on whole folders: re-uploading every cloth JSON (a new `live/cloth` version) flags all 467,
+  and so does any new file in `live/fes-20251031/` (karaoke, effects). A change outside the hashed files that still
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client
