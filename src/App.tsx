@@ -642,7 +642,8 @@ export default function App() {
       settings.enable3DStage,
       setPreloadProgress,
       (url) => AudioMixer.prefetchBgm(url),
-      !stageIn
+      !stageIn,
+      (url) => AudioMixer.prefetchVoice(url)
     );
   }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageIn]);
   const playOpening =

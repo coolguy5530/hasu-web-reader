@@ -69,9 +69,12 @@ const BGM_BUFFER_CACHE = 2;
  * WebKit (every iPhone browser, 2026-12-17 on iOS 27) hands a MediaElementAudioSourceNode silence for a WebM
  * element (the voices are Opus .webm) while the element itself plays out loud; AAC and MP3 come through, and so
  * does the WebM in Chrome (desktop and Android). Where the analyser hasn't heard a voice yet, the voice clip is
- * decoded and its loudness read from that at the element's time instead (#210, docs/story-reader.md).
+ * decoded and its loudness read from that at the element's time instead (#210, docs/story-reader.md). An envelope is
+ * small (~37 KB for a 100 s clip), so the preloader's whole lookahead window fits.
  */
-const VOICE_ENVELOPE_CACHE = 3;
+const VOICE_ENVELOPE_CACHE = 24;
+/** decodes failing in a row before the reader stops trying (a WebKit that can't decode WebM): the procedural flap */
+const VOICE_DECODE_GIVE_UP = 2;
 /** the analyser's window (fftSize) and half of it as the envelope's step, in samples */
 const ENVELOPE_WINDOW = 1024;
 const ENVELOPE_HOP = 512;
@@ -85,20 +88,24 @@ interface VoiceEnvelope {
 }
 
 function voiceEnvelope(buf: AudioBuffer): VoiceEnvelope {
-  const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
   const n = buf.length;
+  // mixed down to mono (the voices are mono, 48 kHz: no copy)
+  let mono = buf.getChannelData(0);
+  if (buf.numberOfChannels > 1) {
+    mono = Float32Array.from(mono);
+    for (let c = 1; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < n; i++) mono[i] += d[i];
+    }
+    for (let i = 0; i < n; i++) mono[i] /= buf.numberOfChannels;
+  }
   const steps = Math.ceil(n / ENVELOPE_HOP);
-  // each step's sum of squares (channels averaged); a window is the two steps before its end
+  // each step's sum of squares; a window is the two steps before its end
   const rms = new Float32Array(steps + 1);
   let prev = 0;
   for (let k = 0; k < steps; k++) {
     let sum = 0;
-    for (let i = k * ENVELOPE_HOP, end = Math.min(n, i + ENVELOPE_HOP); i < end; i++) {
-      let s = 0;
-      for (const ch of chans) s += ch[i];
-      s /= chans.length;
-      sum += s * s;
-    }
+    for (let i = k * ENVELOPE_HOP, end = Math.min(n, i + ENVELOPE_HOP); i < end; i++) sum += mono[i] * mono[i];
     rms[k + 1] = Math.sqrt((prev + sum) / ENVELOPE_WINDOW);
     prev = sum;
   }
@@ -143,8 +150,9 @@ export class AudioMixer {
   private vowelCandidateSince = 0;
   /** the analyser has heard a voice: the element's audio reaches Web Audio, no decoded envelopes needed */
   private mediaSourceHeard = false;
-  /** decoded voice clips' loudness by URL, least recently used first (null: the decode failed) */
+  /** decoded voice clips' loudness by URL, least recently used first (a failed one is dropped, to try again) */
   private voiceEnvelopes = new Map<string, Promise<VoiceEnvelope | null>>();
+  private voiceDecodeFailures = 0;
   /** the current voice's envelope once decoded */
   private voiceEnvelopeReady: { url: string; env: VoiceEnvelope | null } | null = null;
 
@@ -550,35 +558,70 @@ export class AudioMixer {
     }, SEGMENT_TICK_MS);
   }
 
-  /** Until the analyser has heard a voice, decode this one for its loudness envelope (see VOICE_ENVELOPE_CACHE). */
-  private loadVoiceEnvelope(url: string) {
-    const ctx = this.ctx;
-    if (this.mediaSourceHeard || !ctx || this.voiceEnvelopeReady?.url === url) return;
-    this.voiceEnvelopeReady = null;
+  /** Lip-sync reads decoded envelopes: the analyser hasn't heard a voice yet, and decoding works here. */
+  private get needsVoiceEnvelopes(): boolean {
+    return !this.mediaSourceHeard && this.voiceDecodeFailures < VOICE_DECODE_GIVE_UP && this.ctx !== null;
+  }
+
+  /** A voice clip's loudness envelope, fetched and decoded once (see VOICE_ENVELOPE_CACHE). */
+  private voiceEnvelopeOf(ctx: AudioContext, url: string): Promise<VoiceEnvelope | null> {
     let env = this.voiceEnvelopes.get(url);
     if (env) {
       this.voiceEnvelopes.delete(url); // re-insert as most recently used
     } else {
-      env = fetch(url)
+      // force-cache: the copy the preloader or an earlier play downloaded
+      const p: Promise<VoiceEnvelope | null> = fetch(url, { cache: "force-cache" })
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.arrayBuffer();
         })
-        .then((data) => ctx.decodeAudioData(data))
-        .then(voiceEnvelope)
-        .catch((e) => {
+        .then((data) =>
+          ctx.decodeAudioData(data).then(
+            (buf) => {
+              this.voiceDecodeFailures = 0;
+              return buf;
+            },
+            (e: unknown) => {
+              this.voiceDecodeFailures++;
+              throw e;
+            }
+          )
+        )
+        .then((buf) => (this.mediaSourceHeard ? null : voiceEnvelope(buf)))
+        .catch((e: unknown) => {
           console.warn(`[AudioMixer] voice decode for lip-sync failed: ${url}`, e);
+          if (this.voiceEnvelopes.get(url) === p) this.voiceEnvelopes.delete(url);
           return null;
         });
+      env = p;
     }
     this.voiceEnvelopes.set(url, env);
     for (const key of this.voiceEnvelopes.keys()) {
       if (this.voiceEnvelopes.size <= VOICE_ENVELOPE_CACHE) break;
-      this.voiceEnvelopes.delete(key);
+      if (key !== this.currentVoiceUrl && key !== url) this.voiceEnvelopes.delete(key);
     }
-    void env.then((e) => {
-      if (this.currentVoiceUrl === url) this.voiceEnvelopeReady = { url, env: e };
+    return env;
+  }
+
+  /** The voice about to play: its envelope for getLipSync, where lip-sync reads one. */
+  private loadVoiceEnvelope(url: string) {
+    const ctx = this.ctx;
+    if (!ctx || !this.needsVoiceEnvelopes) return;
+    if (this.voiceEnvelopeReady?.url === url && this.voiceEnvelopeReady.env) return;
+    this.voiceEnvelopeReady = null;
+    void this.voiceEnvelopeOf(ctx, url).then((env) => {
+      if (this.currentVoiceUrl === url) this.voiceEnvelopeReady = { url, env };
     });
+  }
+
+  /**
+   * The preloader's lookahead for a voice: its envelope, where lip-sync reads one, so it's ready when the line starts
+   * (the download warms the HTTP cache for the element too); null where it isn't needed.
+   */
+  public prefetchVoice(url: string): Promise<void> | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.needsVoiceEnvelopes) return null;
+    return this.voiceEnvelopeOf(ctx, url).then(() => {});
   }
 
   /** Loudness + vowel estimate of the voice for 3D lip-sync (call once per frame). */
@@ -606,11 +649,13 @@ export class AudioMixer {
     if (!this.mediaSourceHeard) {
       // the analyser hears nothing (WebKit and WebM): the decoded clip's loudness at the element's time
       const ready = this.voiceEnvelopeReady;
-      if (!ready || ready.url !== this.currentVoiceUrl) return { level: 0, vowel: this.vowel }; // still decoding
-      if (!ready.env) return flap();
-      const { rms: env, sampleRate } = ready.env;
-      const k = Math.round((this.voiceAudio.currentTime * sampleRate) / ENVELOPE_HOP);
-      return { level: levelOfRms(env[Math.min(env.length - 1, k)] ?? 0), vowel: this.vowel };
+      if (ready?.url === this.currentVoiceUrl && ready.env) {
+        const { rms: env, sampleRate } = ready.env;
+        const k = Math.round((this.voiceAudio.currentTime * sampleRate) / ENVELOPE_HOP);
+        return { level: levelOfRms(env[Math.min(env.length - 1, k)] ?? 0), vowel: this.vowel };
+      }
+      if (ready?.url === this.currentVoiceUrl || !this.needsVoiceEnvelopes) return flap(); // failed, or can't decode
+      return { level: 0, vowel: this.vowel }; // still decoding
     }
     const level = levelOfRms(rms);
 

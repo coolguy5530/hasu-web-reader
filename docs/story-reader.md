@@ -625,8 +625,11 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   browser there is WebKit) the context ran, the analyser heard nothing and no mouth moved, since the first commit
   (not a regression). Now, until the analyser has heard anything (above -80 dBFS) in the session, each voice clip
   is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (RMS of 1024 samples
-  every 512, like the analyser's window), read at the element's `currentTime`; the first audible analyser frame
-  (Chrome, Firefox) stops the decoding. A failed decode falls back to the procedural flap.
+  every 512, like the analyser's window), read at the element's `currentTime`. The preloader's lookahead decodes the
+  next lines' voices (`AudioMixer.prefetchVoice`), so a line's envelope is usually ready when it starts. After the
+  first audible analyser frame (Chrome, Firefox) no new decode starts. A failed decode gives the procedural flap
+  and is tried again on the next play; after two decode failures in a row (a WebKit that can't decode WebM) the
+  reader stops decoding and flaps.
 - `[顔紅潮操作 c lv fade]` (`SchoolTears.FlushingController`, `src/engine/faceFlush.ts`) fades
   `_SecondaryColor.a` on the face material (secondary texture `face_cheek_cry`) over 0.1–10 s.
   The shipped iOS UberToon programs never sample `_SecondaryTex`, so nothing is drawn (Android's
