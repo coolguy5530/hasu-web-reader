@@ -57,7 +57,8 @@ reading, Story (a carousel of the main story's 44 chapters as the game's monthly
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
 untitled cards the user found gave no context; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, the
 user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`, the ones the viewer's member picker shows,
-grouped by unit in the game's order under each unit's logo (28 px tall; the 106th term, in no unit, by name), swiped
+grouped by unit in the game's order under each unit's logo (28 px tall, Edel Note's square emblem 44 px so it reads, the
+cards' tops kept in line; the 106th term, in no unit, by name), swiped
 like the Story row with `useCarouselPaging`; a card opens `characters.html?who=<her letter>`, the heading the viewer as
 it starts. DOLLCHESTRA's unit logo is black and vanished on the dark page, so it's the game's white one from its gacha
 banners (`image_gacha_unit_logo_102`, the user's ask on 2026-12-18; the game has white ones for 101, 103 and 105 too,

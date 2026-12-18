@@ -15,15 +15,17 @@ const BASE = import.meta.env.BASE_URL;
  */
 
 /**
- * Each unit's logo over its group, 28 px tall, at the sprites' own sizes (so the row doesn't shift as they load):
- * the game's unit logos, and for DOLLCHESTRA, whose unit logo is black and lost on the dark page, the game's white one
- * from its gacha banners (image_gacha_unit_logo_102, scripts/export_character_ui.py).
+ * Each unit's logo over its group, at the sprites' own sizes (so the row doesn't shift as they load): the game's unit
+ * logos, and for DOLLCHESTRA, whose unit logo is black and lost on the dark page, the game's white one from its gacha
+ * banners (image_gacha_unit_logo_102, scripts/export_character_ui.py). The wide ones are 28 px tall; Edel Note's
+ * square emblem 44 px, which it needs to read. Every heading is as tall as the tallest, logos at its foot, so the
+ * cards' tops line up across the groups.
  */
-const LOGOS: Record<string, { url: string; w: number; h: number }> = {
+const LOGOS: Record<string, { url: string; w: number; h: number; tall?: boolean }> = {
   "101": { url: unitLogoUrl("101"), w: 636, h: 193 },
   "102": { url: unitLogoUrl("102", "gacha"), w: 720, h: 130 },
   "103": { url: unitLogoUrl("103"), w: 413, h: 242 },
-  "105": { url: unitLogoUrl("105"), w: 266, h: 263 },
+  "105": { url: unitLogoUrl("105"), w: 266, h: 263, tall: true },
 };
 export function MembersRow({ className, style }: { className?: string; style?: CSSProperties }) {
   const { row, ends, measure, page } = useCarouselPaging<HTMLDivElement>();
@@ -56,9 +58,9 @@ export function MembersRow({ className, style }: { className?: string; style?: C
       >
         {UNITS.map((u) => (
           <div key={u.en} className="shrink-0">
-            <div className="mb-1.5 flex h-7 items-end">
+            <div className="mb-1.5 flex h-11 items-end">
               {u.logo && LOGOS[u.logo] ? (
-                <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className="h-7 w-auto" />
+                <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className={`${LOGOS[u.logo].tall ? "h-11" : "h-7"} w-auto`} />
               ) : (
                 // the 106th term has no unit, so no logo
                 <p className="flex items-baseline gap-1.5 whitespace-nowrap text-xs">
