@@ -2039,7 +2039,13 @@ copy a link. Linked from the front page's footer.
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
   her (5°, Shift 15°); with Move on, dragging her moves her and dragging the ring at her feet turns her (other drags
   still turn the view). A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
-  Links carry it as `at=x,z,yaw`.
+  She can be lifted off the floor, 0–3 m (added 2026-12-18 at the user's ask, to sit her on something or line her up
+  with a background; Cleista's viewer has no height: its `cast.js` `cleanPlace` keeps x, z and yaw only, checked the
+  same day): Page Up / Page Down (5 cm, Shift 25 cm), View's Height slider, or, with Move on, the lift handle, a round
+  knob with up and down chevrons on a rod up from the floor beside her (the camera's right of her, 0.6 m out, pulled
+  in to stay on a phone's screen, 40 px on screen; a mouse gets an up-and-down cursor over it). The ring rises with
+  her feet; her shadow stays on the floor, fainter the higher she is. Links carry it as `at=x,z,yaw`, with a 4th
+  value, her height, when she's lifted.
 - **Cloth** steps with the clock. After a jump (scrub, a new costume or motion) it's reset and run through the
   motion's 0.6 s before the new time at 60 Hz, so a paused frame shows it hanging as if it had been playing; while
   the play bar is dragged it only resets, and the run-up waits until the drag has been still 200 ms (as LiveStage's

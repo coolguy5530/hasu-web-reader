@@ -112,17 +112,28 @@ interface Shown {
 type Source = { kind: "story"; id: string; clock: StoryMotionClock } | { kind: "live"; perf: Performance };
 type Want = { kind: "story"; id: string; intro: boolean } | { kind: "live"; perf: Performance };
 
-/** Where she stands: metres on the floor, facing in degrees (0: towards the camera's front view, +z). */
+/**
+ * Where she stands: metres on the floor, facing in degrees (0: towards the camera's front view, +z), and `y` metres
+ * up off it (to sit her on something in a background; Cleista's viewer keeps them on the floor).
+ */
 export interface Place {
   x: number;
   z: number;
   yaw: number;
+  y: number;
 }
 
-/** Arrow keys and Q/E: a step and a turn, Shift for big ones (Cleista's viewer's steps). */
+/** Arrow keys and Q/E: a step and a turn, Shift for big ones (Cleista's viewer's steps); Page Up/Down lift her as far. */
 const STEP = { move: 0.05, moveBig: 0.25, turn: 5, turnBig: 15 };
+/** How high she can be lifted (m). */
+export const MAX_LIFT = 3;
 /** The ring at her feet (Move on): its inner and outer radius and how far out it can still be grabbed (m). */
 const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
+/**
+ * The lift handle beside her (Move on): a knob on a pole up from the floor, at her side as the camera sees it. Its
+ * distance from her middle and height over her feet (m), its size on screen and how far off it can be grabbed (CSS px).
+ */
+const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30 };
 /** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
 const DRAG_MIN_ANGLE = 30;
 
@@ -139,8 +150,9 @@ export class CharacterStage {
   private source: Source | null = null;
   /** She stands on it (place); the model and a performance's held items are inside. */
   private stand = new THREE.Group();
-  private placeAt: Place = { x: 0, z: 0, yaw: 0 };
+  private placeAt: Place = { x: 0, z: 0, yaw: 0, y: 0 };
   private ring = footRing();
+  private lifter = liftHandle();
   /**
    * The fan cam: the game's idol camera (idolCamera.ts, IdolTargetingCamera) on her head, 5 m audience-side of it,
    * trailing her with its smoothing as she dances; its own drag, two-finger drag and pinch (IdolCameraInput) turn,
@@ -151,7 +163,7 @@ export class CharacterStage {
   private fanCamOn = false;
   /** Move on: dragging her moves her, dragging the ring turns her (else drags turn the view). */
   private moveMode = false;
-  private dragging: { id: number; kind: "move" | "turn"; from: Place; grab: { x: number; z: number }; angle: number; plane: THREE.Plane } | null = null;
+  private dragging: { id: number; kind: "move" | "turn" | "lift"; from: Place; grab: { x: number; y: number; z: number }; angle: number; plane: THREE.Plane } | null = null;
   /** The live's audio as the clock while a performance plays (song seconds, null while it isn't playing). */
   private externalClock: (() => number | null) | null = null;
   private token = 0;
@@ -251,6 +263,8 @@ export class CharacterStage {
     this.scene.add(this.shadow); // placed under her hips in world space each frame
     this.ring.visible = false;
     this.stand.add(this.ring);
+    this.lifter.visible = false; // shown with the ring, placed beside her each frame (draw)
+    this.scene.add(this.lifter);
     // the backdrop rides on the camera, drawn first and behind everything
     this.backdrop.renderOrder = -1;
     this.backdrop.visible = false;
@@ -918,8 +932,8 @@ export class CharacterStage {
   }
 
   setPlace(p: Place) {
-    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180 };
-    this.stand.position.set(this.placeAt.x, 0, this.placeAt.z);
+    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, 0, MAX_LIFT) };
+    this.stand.position.set(this.placeAt.x, this.placeAt.y, this.placeAt.z);
     this.stand.rotation.y = THREE.MathUtils.degToRad(this.placeAt.yaw);
     this.dirty = true;
   }
@@ -928,6 +942,7 @@ export class CharacterStage {
   setMoveMode(on: boolean) {
     this.moveMode = on;
     this.ring.visible = on;
+    if (!on) this.renderer.domElement.style.cursor = "";
     this.dirty = true;
   }
 
@@ -944,7 +959,7 @@ export class CharacterStage {
     fz /= n;
     const d = big ? STEP.moveBig : STEP.move;
     const p = this.placeAt;
-    this.setPlace({ x: p.x + (-fz * right + fx * forward) * d, z: p.z + (fx * right + fz * forward) * d, yaw: p.yaw });
+    this.setPlace({ ...p, x: p.x + (-fz * right + fx * forward) * d, z: p.z + (fx * right + fz * forward) * d });
     this.onPlace?.(this.place);
   }
 
@@ -952,6 +967,55 @@ export class CharacterStage {
   turn(dir: number, big = false) {
     this.setPlace({ ...this.placeAt, yaw: this.placeAt.yaw + dir * (big ? STEP.turnBig : STEP.turn) });
     this.onPlace?.(this.place);
+  }
+
+  /** A step up or down (dir 1 or -1), as Page Up and Page Down lift her. */
+  lift(dir: number, big = false) {
+    this.setPlace({ ...this.placeAt, y: this.placeAt.y + dir * (big ? STEP.moveBig : STEP.move) });
+    this.onPlace?.(this.place);
+  }
+
+  /** The lift handle's knob on screen (CSS px in the canvas), if it's shown and in front of the camera. */
+  private knobOnScreen(): { x: number; y: number } | null {
+    if (!this.lifter.visible) return null;
+    const el = this.renderer.domElement;
+    const v = this.lifter.userData.knob.getWorldPosition(new THREE.Vector3()).project(this.camera);
+    if (v.z > 1) return null;
+    return { x: (v.x + 1) / 2 * el.clientWidth, y: (1 - v.y) / 2 * el.clientHeight };
+  }
+
+  private overKnob(e: PointerEvent): boolean {
+    const k = this.knobOnScreen();
+    if (!k) return false;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return Math.hypot(e.clientX - r.left - k.x, e.clientY - r.top - k.y) <= LIFT.grabPx;
+  }
+
+  /**
+   * Beside her as the camera sees it, at a fixed size on screen; the pole runs up from the floor. Closer in where
+   * LIFT.side would put it off the screen's edge (a phone's full shot), but not inside the ring.
+   */
+  private placeLifter() {
+    const at = this.placeAt;
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const n = Math.hypot(look.x, look.z);
+    const right = n > 1e-4 ? new THREE.Vector3(-look.z / n, 0, look.x / n) : new THREE.Vector3(1, 0, 0);
+    const ky = at.y + LIFT.height;
+    this.camera.updateMatrixWorld();
+    const w = this.renderer.domElement.clientWidth || 1;
+    const screenX = (side: number) => (new THREE.Vector3(at.x + right.x * side, ky, at.z + right.z * side).project(this.camera).x + 1) / 2 * w;
+    const x0 = screenX(0), perM = (screenX(LIFT.side) - x0) / LIFT.side;
+    const room = perM > 0 ? (w - LIFT.grabPx - x0) / perM : LIFT.side;
+    const side = THREE.MathUtils.clamp(room, RING.outer + 0.05, LIFT.side);
+    const kx = at.x + right.x * side, kz = at.z + right.z * side;
+    this.lifter.position.set(kx, 0, kz);
+    const { knob, pole } = this.lifter.userData as { knob: THREE.Sprite; pole: THREE.Mesh };
+    knob.position.y = ky;
+    pole.scale.y = ky;
+    const dist = this.camera.position.distanceTo(new THREE.Vector3(kx, ky, kz));
+    const h = this.renderer.domElement.clientHeight || 1;
+    const size = (LIFT.px / h) * 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    knob.scale.set(size, size, 1);
   }
 
   private ray(e: PointerEvent): THREE.Ray | null {
@@ -983,9 +1047,21 @@ export class CharacterStage {
     if (!this.moveMode || !s || this.dragging || e.button > 0 || !e.isPrimary) return;
     const ray = this.ray(e);
     if (!ray) return;
-    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const p = ray.intersectPlane(floor, new THREE.Vector3());
     const at = this.placeAt;
+    if (this.overKnob(e)) {
+      // the lift handle: up and down on an upright plane through the knob, square to the view
+      e.stopPropagation();
+      e.preventDefault();
+      const knob = (this.lifter.userData.knob as THREE.Sprite).getWorldPosition(new THREE.Vector3());
+      const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0);
+      if (look.lengthSq() < 1e-8) look.set(0, 0, -1);
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(look.normalize(), knob);
+      const grab = ray.intersectPlane(plane, new THREE.Vector3()) ?? knob;
+      this.dragging = { id: e.pointerId, kind: "lift", from: { ...at }, plane, grab: { x: grab.x, y: grab.y, z: grab.z }, angle: 0 };
+      return;
+    }
+    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y); // the floor she stands on, lifted with her
+    const p = ray.intersectPlane(floor, new THREE.Vector3());
     const d = p ? Math.hypot(p.x - at.x, p.z - at.z) : Infinity;
     const onRing = d >= RING.inner * 0.8 && d <= RING.grab;
     const onHer = !onRing && !!ray.intersectBox(this.bodyBox(s), new THREE.Vector3());
@@ -996,21 +1072,34 @@ export class CharacterStage {
     const grab = this.floorAt(ray, plane, at) ?? { x: at.x, z: at.z };
     this.dragging = {
       id: e.pointerId, kind: onRing ? "turn" : "move", from: { ...at }, plane,
-      grab: { x: grab.x - at.x, z: grab.z - at.z },
+      grab: { x: grab.x - at.x, y: 0, z: grab.z - at.z },
       angle: p ? Math.atan2(p.x - at.x, p.z - at.z) : 0,
     };
   };
 
   private drag = (e: PointerEvent) => {
     const g = this.dragging;
-    if (!g || e.pointerId !== g.id) return;
+    if (!g) {
+      // a mouse over the lift handle: an up-and-down cursor
+      if (this.moveMode && e.pointerType === "mouse" && e.target === this.renderer.domElement) {
+        this.renderer.domElement.style.cursor = this.overKnob(e) ? "ns-resize" : "";
+      }
+      return;
+    }
+    if (e.pointerId !== g.id) return;
     const ray = this.ray(e);
     if (!ray) return;
-    if (g.kind === "move") {
+    if (g.kind === "lift") {
+      const q = ray.intersectPlane(g.plane, new THREE.Vector3());
+      if (q) {
+        this.setPlace({ ...g.from, y: g.from.y + q.y - g.grab.y });
+        this.onPlace?.(this.place); // the height slider follows
+      }
+    } else if (g.kind === "move") {
       const f = this.floorAt(ray, g.plane, g.from);
-      if (f) this.setPlace({ x: f.x - g.grab.x, z: f.z - g.grab.z, yaw: g.from.yaw });
+      if (f) this.setPlace({ ...g.from, x: f.x - g.grab.x, z: f.z - g.grab.z });
     } else {
-      const p = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      const p = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -g.from.y), new THREE.Vector3());
       if (p) {
         const a = Math.atan2(p.x - g.from.x, p.z - g.from.z);
         this.setPlace({ ...g.from, yaw: g.from.yaw + THREE.MathUtils.radToDeg(a - g.angle) });
@@ -1035,7 +1124,7 @@ export class CharacterStage {
     const fz = flat > 1e-6 ? -n.z / flat : 1;
     const ahead = new THREE.Vector3(fx * n.y, flat, fz * n.y);
     const right = new THREE.Vector3(-fz, 0, fx);
-    const rel = q.sub(new THREE.Vector3(anchor.x, 0, anchor.z));
+    const rel = q.sub(new THREE.Vector3(anchor.x, anchor.y, anchor.z));
     const across = rel.dot(right);
     const along = rel.dot(ahead);
     if (Math.hypot(across, along) > 12) return null; // off towards the horizon
@@ -1345,7 +1434,12 @@ export class CharacterStage {
         const p = hips.getWorldPosition(new THREE.Vector3());
         this.shadow.position.set(p.x, 0.002, p.z);
       }
+      // it stays on the floor when she's lifted, fainter the higher she is
+      (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - this.placeAt.y / 2);
     }
+    // the lift handle goes with the ring (pictures hide both)
+    this.lifter.visible = this.ring.visible && !!s;
+    if (this.lifter.visible) this.placeLifter();
     const backdrop = this.backdrop.visible;
     if (this.matte) {
       this.scene.background = this.matte === "black" ? MATTE_BLACK : MATTE_WHITE;
@@ -1391,16 +1485,57 @@ function footRing(): THREE.Group {
 }
 
 /**
+ * The lift handle while Move is on: a round knob with up and down chevrons (drag it to lift her) on a thin pole up
+ * from the floor, so how high she is reads at a glance. placeLifter puts it beside her; the knob draws over everything.
+ */
+function liftHandle(): THREE.Group {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  g.beginPath();
+  g.arc(64, 64, 58, 0, Math.PI * 2);
+  g.fillStyle = "#ffffff";
+  g.fill();
+  g.lineWidth = 4;
+  g.strokeStyle = "rgba(27,34,48,0.25)";
+  g.stroke();
+  g.strokeStyle = "#1b2230";
+  g.lineWidth = 9;
+  g.lineCap = g.lineJoin = "round";
+  for (const dir of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(42, 64 + dir * 10);
+    g.lineTo(64, 64 + dir * 32);
+    g.lineTo(86, 64 + dir * 10);
+    g.stroke();
+  }
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const knob = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false }));
+  knob.renderOrder = 3;
+  // a rod 1 m tall from its foot (placeLifter scales it to the knob), thick enough to read on a light background
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.008, 1, 8).translate(0, 0.5, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }),
+  );
+  pole.renderOrder = 2;
+  const group = new THREE.Group();
+  group.add(pole, knob);
+  group.userData = { knob, pole };
+  return group;
+}
+
+/**
  * The plane a drag along the floor runs on: the floor itself while the camera looks down at her from at least
  * DRAG_MIN_ANGLE, else tilted up towards the camera by what's missing, so a low camera's rays still meet it near her
  * (floorAt carries the point back down onto the floor).
  */
 function dragPlane(eye: THREE.Vector3, at: Place): THREE.Plane {
-  const to = new THREE.Vector3(at.x - eye.x, -eye.y, at.z - eye.z);
+  const to = new THREE.Vector3(at.x - eye.x, at.y - eye.y, at.z - eye.z);
   const down = Math.asin(Math.max(-1, Math.min(1, -to.y / (to.length() || 1))));
   const tilt = Math.max(0, THREE.MathUtils.degToRad(DRAG_MIN_ANGLE) - Math.max(0, down));
   const flat = Math.hypot(to.x, to.z) || 1;
   const fx = to.x / flat, fz = to.z / flat;
   const normal = new THREE.Vector3(-fx * Math.sin(tilt), Math.cos(tilt), -fz * Math.sin(tilt));
-  return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(at.x, 0, at.z));
+  return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(at.x, at.y, at.z));
 }

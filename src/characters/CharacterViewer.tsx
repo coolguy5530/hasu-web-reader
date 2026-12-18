@@ -11,7 +11,7 @@ import { MEMBER_COLORS } from "../live/memberColors";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
-import { CharacterStage, DEFAULT_FOV, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
+import { CharacterStage, DEFAULT_FOV, MAX_LIFT, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
@@ -184,6 +184,8 @@ export default function CharacterViewer() {
   const [perfChoice, setPerfChoice] = useState<PerfChoice | null>(initial.performance);
   const [perf, setPerf] = useState<{ info: LiveInfo; perf: Performance } | null>(null);
   const [moveMode, setMoveMode] = useState(false);
+  /** How high she's lifted (m), for the View panel's slider: the stage reports it as she's moved. */
+  const [lift, setLift] = useState(initial.place?.y ?? 0);
   const [fanCam, setFanCam] = useState(initial.fanCam);
   /** Where a picked performance starts (song seconds): a row's slider, or the playhead for another performer. */
   const perfAt = useRef<number | null>(null);
@@ -238,6 +240,7 @@ export default function CharacterViewer() {
     s.onMotionFailed = () => setToast("Couldn't load this motion");
     s.onAbsent = (away) => away && setToast("She's not on stage here");
     if (initial.place) s.setPlace(initial.place);
+    s.onPlace = (p) => setLift(p.y);
     s.onFanCam = (on) => {
       setFanCam(on);
       if (on) setFraming({ shot: null, angle: null }); // its own shot: none of the View panel's is on
@@ -571,11 +574,14 @@ export default function CharacterViewer() {
         stage.seek(stage.time + (e.key === "," ? -1 : 1) / 30);
       } else if (e.key === "Escape" && panel) setPanel(null);
       else if (ARROWS[e.key] && !el.closest("[role=slider], input[type=range]")) {
-        // the arrow keys move her across the floor as the camera sees it, Q and E turn her (Shift: bigger steps)
+        // the arrow keys move her across the floor as the camera sees it, Q and E turn her, Page Up/Down lift her (Shift: bigger steps)
         e.preventDefault();
         stage.nudge(ARROWS[e.key][0], ARROWS[e.key][1], e.shiftKey);
       } else if (e.key.toLowerCase() === "q" || e.key.toLowerCase() === "e") {
         stage.turn(e.key.toLowerCase() === "q" ? -1 : 1, e.shiftKey);
+      } else if (e.key === "PageUp" || e.key === "PageDown") {
+        e.preventDefault(); // not the page's scroll
+        stage.lift(e.key === "PageUp" ? 1 : -1, e.shiftKey);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -614,13 +620,13 @@ export default function CharacterViewer() {
         {/* moving and turning her, on the stage itself (as Cleista's viewer has her draggable): also in View */}
         <button
           onClick={() => {
-            if (!moveMode) setToast("Drag her to move her, the ring to turn her");
+            if (!moveMode) setToast("Drag her to move her, the ring to turn her, the arrows to lift her");
             setMoveMode(!moveMode);
           }}
           className={`${roundBtn} ${moveMode ? "!bg-[var(--mc)] text-[var(--mc-on)]" : ""}`}
           aria-pressed={moveMode}
           aria-label="Move her"
-          title="Move her (arrow keys; Q and E turn her)"
+          title="Move her (arrow keys; Q and E turn her, Page Up and Down lift her)"
         >
           <Move size={18} />
         </button>
@@ -701,9 +707,18 @@ export default function CharacterViewer() {
             )}
             {panel === "view" && (
               <ViewPanel
-                framing={framing} fov={fov} background={background} moveMode={moveMode}
+                framing={framing} fov={fov} background={background} moveMode={moveMode} lift={lift}
                 onFrame={frame} onFov={applyFov} onBackground={setBackground} onReset={resetView}
-                onMoveMode={setMoveMode} onResetPlace={() => stage?.setPlace({ x: 0, z: 0, yaw: 0 })}
+                onMoveMode={setMoveMode}
+                onLift={(y) => {
+                  if (!stage) return;
+                  stage.setPlace({ ...stage.place, y });
+                  setLift(stage.place.y);
+                }}
+                onResetPlace={() => {
+                  stage?.setPlace({ x: 0, z: 0, yaw: 0, y: 0 });
+                  setLift(0);
+                }}
               />
             )}
             {panel === "save" && stage && (
@@ -1363,16 +1378,18 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, moveMode, onFrame, onFov, onBackground, onReset, onMoveMode, onResetPlace }: {
+function ViewPanel({ framing, fov, background, moveMode, lift, onFrame, onFov, onBackground, onReset, onMoveMode, onLift, onResetPlace }: {
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   background: string | null;
   moveMode: boolean;
+  lift: number;
   onFrame: (shot: Shot | null, angle: Angle | null) => void;
   onFov: (fov: number) => void;
   onBackground: (id: string | null) => void;
   onReset: () => void;
   onMoveMode: (on: boolean) => void;
+  onLift: (y: number) => void;
   onResetPlace: () => void;
 }) {
   const mm = fovToMm(fov);
@@ -1412,13 +1429,28 @@ function ViewPanel({ framing, fov, background, moveMode, onFrame, onFov, onBackg
             aria-pressed={moveMode}
             className={`min-h-[44px] flex-1 rounded-lg px-3 text-sm ${moveMode ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "bg-[#f0f2f5] hover:bg-[var(--mc-soft)]"}`}
           >
-            {moveMode ? "Moving: drag her, or the ring" : "Move her"}
+            {moveMode ? "Moving: drag her, the ring or the arrows" : "Move her"}
           </button>
           <button onClick={onResetPlace} className="min-h-[44px] rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-[var(--mc-soft)]">
             Back to centre
           </button>
         </div>
-        <p className={`mt-1.5 hidden text-xs md:block ${SOFT_TEXT}`}>Arrow keys move her, Q and E turn her (Shift: bigger steps).</p>
+        <h3 className="mb-1.5 mt-3 flex text-xs font-semibold">
+          <span className="flex-1">Height</span>
+          <span className="font-normal tabular-nums">{Math.round(lift * 100)} cm</span>
+        </h3>
+        <input
+          type="range"
+          min={0}
+          max={MAX_LIFT * 100}
+          step={1}
+          value={Math.round(lift * 100)}
+          aria-label="Height"
+          aria-valuetext={`${Math.round(lift * 100)} cm`}
+          onChange={(e) => onLift(Number(e.target.value) / 100)}
+          className="h-11 w-full accent-[var(--mc-deep)]"
+        />
+        <p className={`mt-1.5 hidden text-xs md:block ${SOFT_TEXT}`}>Arrow keys move her, Q and E turn her, Page Up and Down lift her (Shift: bigger steps).</p>
       </div>
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Background</h3>
