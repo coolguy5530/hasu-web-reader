@@ -1471,9 +1471,11 @@ rest of the quality). RVAs are 5.1.0.
   73% / 100% green at 1622.5 / 1623.5 / 1625 s, 42% / 100% pink at 1643 / 1644 s), the second until the song ends. In the viewer:
   1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The green reads as a nod to Sachi (the
   user, 2026-12-18): the song is the one the second-years made for her graduation, and she has no penlight colour in
-  the game (`characters.tsv`'s `#77805e` is a grey olive; no stamp), so the clip uses Kozue's value. Whose colour the
-  game's clip meant is in no data, and no section of the song turns the crowd cyan (checked every 2 s, 1373–1676 s,
-  #145). The per-section colours of the 103rd and 104th lives (each MC's and
+  the game (`characters.tsv`'s `#77805e` is a grey olive; no stamp), so the clip uses Kozue's value. The pink after
+  it reads as sakura (the user, 2026-12-18: the song's petals, at her graduation). It stays Rurino's value, which is
+  what the broadcast shows: a vivid magenta-pink (sticks at hue 295–300° at 1645–1671 s), not a pale cherry-blossom
+  pink. Whose colours the game's clips meant is in no data, and no section of the song turns the crowd cyan (checked
+  every 2 s, 1373–1676 s, #145). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no

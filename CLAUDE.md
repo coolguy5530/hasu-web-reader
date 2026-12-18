@@ -22,7 +22,7 @@ choreo viewer, `live.html`), the way the game showed them.
   the broadcasts measure as, not the play-off arena's own default list (#66; `docs/live-viewer.md`, "A venue's
   default isn't what the crowd showed"). And Sayaka's penlight colour in 103期3月度: Izumi's value, the cyan the broadcast
   crowd and the 103rd's other broadcasts show for her (#145, awaiting the user's approval; it replaces #70's
-  approved Sachi entry), and its 抱きしめる花びら finale (all green, read as a nod to Sachi, then all pink),
+  approved Sachi entry), and its 抱きしめる花びら finale (all green, read as a nod to Sachi, then all pink, read as sakura),
   timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which the game never showed: words from Love
   Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
   ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). Every such case is listed in `docs/data-not-from-the-dump.md`.)

@@ -438,7 +438,8 @@ LIVE_MEMBER_COLOURS = {"fes-20240328": {1032: 1051}}
 # rate³, 22% / 73% / 100% green at 1622.5 / 1623.5 / 1625 s and 42% / 100% pink at 1643 / 1644 s. The timing is the broadcast's, the colours the members' (approved by the
 # user, 2026-12-15, docs/data-not-from-the-dump.md). The green is read as a nod to Sachi (the user, 2026-12-18): the
 # song is the one the second-years made for her graduation, and she has no penlight colour in the game, so the clip
-# borrows Kozue's; which colour the clip meant is in no data.
+# borrows Kozue's; which colour the clip meant is in no data. The pink after it is read as sakura (the user,
+# 2026-12-18; the song's petals, at her graduation): Rurino's value, the vivid pink the broadcast shows, kept.
 LIVE_EXTRA_CLIPS = {"fes-20240328": (("3d_timeline_0031716261", 1620.5, 1021, 200),
                                      ("3d_timeline_0031716261", 1640.5, 1033, 200))}
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
