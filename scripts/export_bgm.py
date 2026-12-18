@@ -11,7 +11,9 @@ For each BGM id this finds its ACB among the extracted banks (scripts/extract_cr
 by cue name, pairs it with its AWB (the ACB embeds a copy of the AWB's AFS2 header), decodes
 the whole stream with vgmstream (official wasm build, run under node by
 scripts/vgmstream_wasm.cjs; native binaries are blocked on this machine), and writes:
-  public/assets/bgm/<id>.webm     Opus at 48 kHz, the HCA's rate, so sample positions carry over
+  public/assets/bgm/<id>.webm     Opus at 48 kHz, the HCA's rate, so sample positions carry over; stereo
+                                  96 kbps (the game's HCA is ~255 kbps; 192 kbps until 2026-12-18, #196: half
+                                  the download, no audible difference in a listening check against the HCA)
   data_cache/bgm_loops.json       {id: {sampleRate, samples, loopStart, loopEnd}} (samples)
 build_scenarios.py turns the loop into `audio.bgmLoop` (seconds) for src/engine/bgmLoop.ts.
 
@@ -141,7 +143,7 @@ def export(bgm_id: str, acbs, awbs, js: Path) -> dict | None:
         encoded = work / f"{bgm_id}.webm"
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(work / f"{bgm_id}.wav"),
-             "-c:a", "libopus", "-b:a", "192k", str(encoded)],
+             "-c:a", "libopus", "-b:a", "96k", str(encoded)],
             check=True,
         )
         OUT_DIR.mkdir(parents=True, exist_ok=True)
