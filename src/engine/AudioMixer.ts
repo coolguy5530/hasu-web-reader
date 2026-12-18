@@ -91,6 +91,8 @@ export class AudioMixer {
   private currentAutoContinue = false;
   /** bumped on every play/stop so callbacks from a previous line never fire late */
   private voiceToken = 0;
+  /** paused by holdVoice, to go on where it is */
+  private voiceHeld = false;
   private onVoiceEnded: (() => void) | null = null;
   private segmentTimer: number | null = null;
   private vowel: Vowel = "A";
@@ -296,6 +298,7 @@ export class AudioMixer {
     };
 
     if (!url) {
+      this.voiceHeld = false;
       this.clearSegmentMonitor();
       this.voiceAudio.pause();
       this.currentVoiceUrl = null;
@@ -307,14 +310,32 @@ export class AudioMixer {
     this.ensureContext();
     this.applyVolumes();
 
-    // Seamlessly continuing into the next sub-clip of the same multi-line recording
+    // Seamlessly continuing into the next sub-clip of the same multi-line recording: playing on from its start, or held
+    // (holdVoice) while the line's stage came in, anywhere in this line's part of it, so nothing is heard twice
     const sameUrl = this.currentVoiceUrl === url;
+    const held = this.voiceHeld;
+    this.voiceHeld = false;
+    const at = this.voiceAudio.currentTime;
     if (
       sameUrl &&
-      !this.voiceAudio.paused &&
       startSec > 0 &&
-      Math.abs(this.voiceAudio.currentTime - startSec) < 0.45
+      (held
+        ? at > startSec - 0.45 && (endSec === null || at < endSec - 0.05) && !this.voiceAudio.ended
+        : !this.voiceAudio.paused && Math.abs(at - startSec) < 0.45)
     ) {
+      if (this.voiceAudio.paused) {
+        this.voiceAudio
+          .play()
+          .then(() => {
+            if (token !== this.voiceToken) return;
+            this.startSegmentMonitor(token);
+            started();
+          })
+          .catch((err: unknown) => {
+            if ((err as { name?: string })?.name !== "AbortError" && token === this.voiceToken) opts.onError?.();
+          });
+        return;
+      }
       this.startSegmentMonitor(token);
       started();
       return;
@@ -379,12 +400,27 @@ export class AudioMixer {
       !this.voiceAudio.paused &&
       this.voiceAudio.currentTime > this.currentEndSec
     ) {
-      this.voiceAudio.pause();
+      // past the split by the time it takes to get here (0.1–0.5 s on a slowed phone): the next part goes on from here
+      this.holdVoice();
     }
+  }
+
+  /**
+   * Pause the voice where it is, to go on from there with the next playVoice of the same recording: auto mode reading on
+   * into the next part of a recording while that line's stage is still loading (a slow network), which would otherwise
+   * run on into the line and be brought back to its start (#193).
+   */
+  public holdVoice() {
+    if (this.voiceAudio.paused || this.voiceAudio.ended) return;
+    this.voiceToken++;
+    this.clearSegmentMonitor();
+    this.voiceAudio.pause();
+    this.voiceHeld = true;
   }
 
   public replayVoice() {
     if (!this.currentVoiceUrl) return;
+    this.voiceHeld = false; // from the line's start, not where a hold left it
     this.playVoice(this.currentVoiceUrl, {
       startSec: this.currentStartSec,
       endSec: this.currentEndSec,
@@ -394,6 +430,7 @@ export class AudioMixer {
 
   public stopVoice() {
     this.voiceToken++;
+    this.voiceHeld = false;
     this.clearSegmentMonitor();
     this.onVoiceEnded = null;
     this.voiceAudio.pause();
@@ -411,6 +448,7 @@ export class AudioMixer {
    */
   public playScriptVoice(id: string, url: string, scriptVol = 1.0, fadeSec = 0) {
     let lineEnded: (() => void) | null = null;
+    this.voiceHeld = false;
     if (!this.voiceAudio.paused) {
       lineEnded = this.onVoiceEnded;
       this.onVoiceEnded = null;

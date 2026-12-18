@@ -143,6 +143,32 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   absolute 5.0 per pixel (the reader before #117, captured the same way: 9.7; line 12's 9.2 is a blink and a smile,
   which are random).
 
+## A slow phone network
+
+`scripts/slow_network_serve.mjs` serves a production build and a stand-in for the asset signer (302 to the file, the
+bucket's CORS, caching and gzip) over HTTP/2 + TLS, every response sharing one link of `--kbps` with `--rtt` ms before
+each first byte. It shapes the network for any browser, so the iPhone simulator's Safari gets the same link as Chrome
+(CDP's throttling only reaches Chrome). The assets come from the main checkout's `public/assets/`, so a part's files must
+be there (`npm run cache-assets -- <scriptId>`).
+
+- Build against it: `VITE_ASSET_BASE_URL=https://127.0.0.1:5293/a npx vite build --outDir .inspect-tmp/slow-network/dist`.
+- Chrome: `node scripts/story_audio_slow.mjs --dist .inspect-tmp/slow-network/dist --story 103-ep3-part1 --kbps 1600
+  --rtt 150 --cpu 4 --secs 150 --name slow` (auto mode; `--manual` presses Next after each voice), then
+  `uv run scripts/story_audio_report.py .inspect-tmp/slow-network/slow-page.jsonl`: voices heard twice, when the BGM
+  started, SEs, stalls mid-play, audio-thread underruns, main-thread stalls. The page probe
+  (`scripts/slow_network_probe.js`) and `requests.jsonl` (every response's time, bytes, range) have the rest.
+- Safari: run the server alone with `--probe`, trust its certificate once (`xcrun simctl keychain <udid> add-root-cert
+  .inspect-tmp/slow-network/cert.pem`), `xcrun simctl openurl <udid> https://127.0.0.1:5293/?story=<slug>`; the page posts
+  its log to the server (`page.jsonl`) and what its audio graph rendered (`pcm.raw`, 16-bit mono at the context's rate,
+  written at each chunk's frame). Clear Safari's caches between runs: terminate `com.apple.mobilesafari` and empty its
+  data container's `Library/Caches` and `tmp`. The simulator boots headless here (no Simulator.app in this Xcode,
+  2026-12-17); its AudioContext starts `interrupted` and runs after a tap that lands while the page is idle (the Auto
+  button once line 1 is up: `idb ui tap 175 508 --udid <udid>`, points), not one during a long task. Use a free simulator
+  (`xcrun simctl list devices`): a booted one may be another session's.
+- `uv run --with numpy scripts/story_audio_dropouts.py <name>.pcm` counts dropouts (exact digital silence inside a sound)
+  and writes `<name>.wav` to listen to; the Chrome runs keep theirs as `<name>.pcm` too.
+- Headless Chrome with `--mute-audio` runs its AudioContext at 24 kHz; without it, 48 kHz like the phones.
+
 ## Phones
 
 - **iPhone**: the local Xcode simulators. `xcrun simctl list devices available` has the iPhone 18

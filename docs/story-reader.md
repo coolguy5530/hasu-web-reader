@@ -203,6 +203,47 @@ SEs originally came from hamproductions; their ambience SEs were truncated (the 
 only loops SEs ≥ 3 s (durations in `data_cache/se_durations.json`, which the exporter updates).
 Episode 1's SEs are re-exported from the banks; that rule may no longer be needed.
 
+**Formats and rates.** Every audio file is 48 kHz (2026-12-17, the local store: 400 voices Opus mono ~55 kbps, 172 SEs
+Opus, 51 BGM Opus stereo at 192–231 kbps plus 7 older MP3s, 4 reverb FLACs), and so is the AudioContext in Chrome and
+in iOS Safari (the iPhone 18 Pro simulator, iOS 27; `baseLatency` 2.7 ms there): nothing is resampled on the way out.
+(Headless Chrome's fake output with `--mute-audio` runs at 24 kHz; that's the test setup, not the site.)
+
+**Slow networks** (#193, 2026-12-17). On an iPhone over slow cellular (Chrome, which is WebKit there like every iOS
+browser) the audio was "crackly, choppy throughout" while a part loaded, music included, and fine once it had loaded.
+The format has nothing to do with it (above). Measured with `scripts/story_audio_slow.mjs` (desktop Chrome at an
+iPhone's size, CPU slowed 4×, one shared 1.6 Mbps link with 150 ms to the first byte) and Safari in the iPhone
+simulator on the same link (`docs/dev-environment.md`, "A slow phone network"), 103 Episode 3 Part 1 in auto mode, after
+#196 (the gate waits only for the members a line shows):
+- **A voice heard twice** (fixed): in auto mode a recording shared by two lines plays on past the split into the next
+  line. The segment timer fires 30 ms before the split and the advance is immediate, so when the turn change lands
+  inside those 30 ms, `setAutoContinue(false)` (the new line doesn't share its recording onward) sees the voice short
+  of the split and doesn't pause it, and nothing else does; when it lands later, it pauses the voice 0.1–0.5 s past the
+  split (a slowed phone's render). Either way the next line's `playVoice` sought back to its start once its stage was
+  in: on `main` 3.1 s and 5.7 s heard twice at 1.6 Mbps and 0.1–0.5 s snags at 5 Mbps in every run, 6.9 s in Safari.
+  Now the voice holds where it is (`AudioMixer.holdVoice`) if the line's stage isn't ready 150 ms after the turn change
+  (`VOICE_HOLD_MS`), `setAutoContinue`'s pause is a hold too, and the line goes on from wherever the held recording is
+  inside its own part: 0 in 5 runs (1.6 and 5 Mbps, and a fast link, where the gate settles within the 150 ms). 45% of
+  the splits fall in speech (the split times are rounded, 3.5 s, 4.0 s), so a hold can stop mid-word, as manual reading
+  always has at the split. Not covered: a voice that runs past the line's own part before the hold (a main-thread stall
+  longer than the part) is still sought back.
+- **The BGM arriving late** (improved): it plays from a whole decoded file (BGM loops, below), 1.8 MB for this part's
+  first track, sharing the link with the stage. The gate now holds the line for its BGM's decode too (`StageCanvas`, like
+  the reverb): at 5 Mbps from +2.3 / +3.1 s after the first voice to −0.5 / −0.2 s (in before it); at 1.6 Mbps from
+  +51.3 s to +43.8 s, since the first line's gate times out (15 s) first. The part's opening is skipped then (its stage
+  isn't in), so its ambience never plays (no SE in any run at 1.6 or 5 Mbps).
+- **The crackle isn't reproduced** (open, #193). Safari's AudioContext plays in the simulator once a tap lands while the
+  page is idle (`ctx-state running` in the probe's log; a tap during a long task leaves it `interrupted`). The probe
+  records what the graph renders (every node connected to the destination also feeds a recording worklet;
+  `scripts/story_audio_dropouts.py` finds digital silence inside a sound, which is how a starved graph sounds): 158 s on
+  the slow link, 0 dropouts and no late render quanta; with 12 busy loops on the Mac's 18 cores (main-thread stalls up
+  to 9 s) still 0. Desktop Chrome: 2 late renders (0.1 s on `main`, 1.1 s with this change) in 25 runs, none on a fast
+  link. Voices don't stall either: each is 8–85 KB, prefetched; Safari's media element plays the prefetched file (one
+  request per voice in the server log), and no element went `waiting` mid-play in any run. Since the music, a decoded
+  buffer, crackles too, it is the AudioContext's output not keeping up on the phone (its CPU / GPU process, thermal
+  throttling), which the Mac's simulator doesn't recreate. WebKit renders in 128-frame quanta (`baseLatency` 2.7 ms in
+  the simulator, iOS 18.7) and ignores `latencyHint`: `interactive`, `balanced`, `playback`, 0.05 and 0.1 all give
+  2.7 ms, so a bigger buffer can't be asked for.
+
 **BGM loops.** The game plays BGM through CRI ADX2 (`CriAcb BgmAdvMorning0001`, cue
 `Morning_0001`, path `/BGM/adv/bgm_adv_morning_0001.acb`): an ACB cue sheet whose HCA wave
 streams from an AWB bank, with the loop region in the HCA header. The player plays from the
