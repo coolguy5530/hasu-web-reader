@@ -948,10 +948,11 @@ export function startTieredEpisodePreloader(
    * it again once the stage is in.
    */
   lineOnly = false,
-  /** a voice in the lookahead window, where lip-sync decodes it (AudioMixer.prefetchVoice; null: just download it) */
-  prefetchVoice: (url: string) => Promise<void> | null = () => null
+  /** a voice or SE in the lookahead window, decoded where they play from decoded audio (AudioMixer.prefetchClip; null:
+   * just download it) */
+  prefetchClip: (url: string) => Promise<void> | null = () => null
 ): () => void {
-  const prewarmVoice = (url: string) => prefetchVoice(url) ?? prewarmAudioAsync(url);
+  const prewarmClip = (url: string) => prefetchClip(url) ?? prewarmAudioAsync(url);
   const manifest: AssetManifest | undefined = scenario.assetManifest;
   if (!manifest || mode === "off") {
     onProgress?.({ loaded: 0, total: 0, tier: "idle" });
@@ -1063,7 +1064,7 @@ export function startTieredEpisodePreloader(
   // --- Tier 2: Immediate Sliding Lookahead Window (N .. N + lookaheadTurns) ---
   for (const v of manifest.audio.voices) {
     if (v.firstTurnIndex >= anchorTurnIndex && v.firstTurnIndex <= maxLookaheadIdx) {
-      enqueue(`voice:${v.url}`, "lookahead", () => prewarmVoice(v.url));
+      enqueue(`voice:${v.url}`, "lookahead", () => prewarmClip(v.url));
     }
   }
   if (enable3D) {
@@ -1082,7 +1083,7 @@ export function startTieredEpisodePreloader(
   }
   for (const s of manifest.audio.se) {
     if (s.firstTurnIndex >= anchorTurnIndex && s.firstTurnIndex <= maxLookaheadIdx) {
-      enqueue(`se:${s.url}`, "lookahead", () => prewarmAudioAsync(s.url));
+      enqueue(`se:${s.url}`, "lookahead", () => prewarmClip(s.url));
     }
   }
 
@@ -1092,7 +1093,7 @@ export function startTieredEpisodePreloader(
     const t = scenario.turns[i];
     if (!t) continue;
     if (t.voiceUrl) {
-      enqueue(`voice:${t.voiceUrl}`, "lookahead", () => prewarmVoice(t.voiceUrl!));
+      enqueue(`voice:${t.voiceUrl}`, "lookahead", () => prewarmClip(t.voiceUrl!));
     }
     if (t.stateBefore.audio.bgmUrl) {
       const bUrl = t.stateBefore.audio.bgmUrl;
@@ -1118,7 +1119,7 @@ export function startTieredEpisodePreloader(
     for (const ev of [...t.preEvents, ...t.intraEvents]) {
       if (ev.seUrl) {
         const sUrl = String(ev.seUrl);
-        enqueue(`se:${sUrl}`, "lookahead", () => prewarmAudioAsync(sUrl));
+        enqueue(`se:${sUrl}`, "lookahead", () => prewarmClip(sUrl));
       }
     }
   }

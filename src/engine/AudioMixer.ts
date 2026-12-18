@@ -1,5 +1,6 @@
 import type { AmbienceBed } from "../types/scenario";
 import { BgmLoop } from "./bgmLoop";
+import { BufferedAudio, webmDecodes, webmSourceIsSilent, type AudioPlayer, type ClipLoader } from "./bufferedAudio";
 import { BusSnapshotFx, prefetchReverbs } from "./busSnapshot";
 
 export type Vowel = "A" | "I" | "U" | "E" | "O";
@@ -32,10 +33,10 @@ interface Fade {
   onDone?: () => void;
 }
 
-/** One HTMLAudioElement playing a sound effect (a looping ambience bed or a one-shot), or a voice the
- * script plays outside a message line ([ボイス再生]). */
+/** One player (an <audio> element, or BufferedAudio on WebKit) playing a sound effect (a looping ambience bed or a
+ * one-shot), or a voice the script plays outside a message line ([ボイス再生]). */
 interface SeTrack {
-  el: HTMLAudioElement;
+  el: AudioPlayer;
   id: string;
   kind: "bed" | "oneshot" | "voice";
   scriptVol: number;
@@ -47,8 +48,9 @@ interface SeTrack {
   /** the track's own gain (script volume × fade), into the voice gain or the SE bus (Web Audio: iOS ignores an
    * element's volume) */
   out: GainNode | null;
-  /** the element routed through Web Audio, into `out` (and from there the bus snapshot's reverb send) */
-  source: MediaElementAudioSourceNode | null;
+  /** the player in Web Audio (the element's source node, or BufferedAudio's output), into `out` (and from there the bus
+   * snapshot's reverb send) */
+  source: AudioNode | null;
   /** a voice's: called when it plays to its end (the line it took over from finishes then) */
   onEnded: (() => void) | null;
 }
@@ -66,58 +68,11 @@ const makeFade = (from: number, to: number, durSec: number, start: number, onDon
 const BGM_BUFFER_CACHE = 2;
 
 /**
- * WebKit (every iPhone browser, 2026-12-17 on iOS 27) hands a MediaElementAudioSourceNode silence for a WebM
- * element (the voices are Opus .webm) while the element itself plays out loud; AAC and MP3 come through, and so
- * does the WebM in Chrome (desktop and Android). Where the analyser hasn't heard a voice yet, the voice clip is
- * decoded and its loudness read from that at the element's time instead (#210, docs/story-reader.md). An envelope is
- * small (~37 KB for a 100 s clip), so the preloader's whole lookahead window fits.
+ * Decoded voices and SEs kept for BufferedAudio (WebKit), as PCM bytes: ~170 s of the 48 kHz mono voices, the preloader's
+ * lookahead and the part's SEs (a median voice is 0.9 MB decoded, the longest SE 13 MB). Safari reloads a page that
+ * holds too much (#211). A clip playing keeps its own buffer past this.
  */
-const VOICE_ENVELOPE_CACHE = 24;
-/** decodes failing in a row before the reader stops trying (a WebKit that can't decode WebM): the procedural flap */
-const VOICE_DECODE_GIVE_UP = 2;
-/**
- * Voices are decoded for their envelope at 8 kHz, not the clip's 48 kHz: 1/6 of the samples to hold and walk (the 103 s
- * recording: 6.6 MB instead of 39.6, 2 ms instead of 15 on the main thread in iOS 27 Simulator Safari, 2026-12-17).
- * Speech's energy is mostly below 4 kHz: against the 48 kHz envelope the open/shut gate differed on 3–5% of 10 ms
- * frames, at its threshold, with no time shift (0 ms matched best of ±20 ms).
- */
-const ENVELOPE_RATE = 8000;
-/** the envelope's step, about half the analyser's window (1024 samples at the context's 48 kHz); a window is two steps */
-const ENVELOPE_HOP_SEC = 512 / 48000;
-/** what counts as the analyser hearing the voice (-80 dBFS; WebKit's silent source reads exactly 0) */
-const MEDIA_SOURCE_HEARD_RMS = 1e-4;
-
-/** A clip's loudness: the RMS of the two steps up to each step's end (`rms[k]` ends at k / stepsPerSec seconds). */
-interface VoiceEnvelope {
-  rms: Float32Array;
-  stepsPerSec: number;
-}
-
-function voiceEnvelope(buf: AudioBuffer): VoiceEnvelope {
-  const n = buf.length;
-  const hop = Math.max(1, Math.round(buf.sampleRate * ENVELOPE_HOP_SEC));
-  // mixed down to mono (most voices are mono: no copy; a few long ones are stereo)
-  let mono = buf.getChannelData(0);
-  if (buf.numberOfChannels > 1) {
-    mono = Float32Array.from(mono);
-    for (let c = 1; c < buf.numberOfChannels; c++) {
-      const d = buf.getChannelData(c);
-      for (let i = 0; i < n; i++) mono[i] += d[i];
-    }
-    for (let i = 0; i < n; i++) mono[i] /= buf.numberOfChannels;
-  }
-  const steps = Math.ceil(n / hop);
-  // each step's sum of squares; a window is the two steps before its end
-  const rms = new Float32Array(steps + 1);
-  let prev = 0;
-  for (let k = 0; k < steps; k++) {
-    let sum = 0;
-    for (let i = k * hop, end = Math.min(n, i + hop); i < end; i++) sum += mono[i] * mono[i];
-    rms[k + 1] = Math.sqrt((prev + sum) / (2 * hop));
-    prev = sum;
-  }
-  return { rms, stepsPerSec: buf.sampleRate / hop };
-}
+const CLIP_CACHE_BYTES = 32 * 1024 * 1024;
 
 /** ~-48 dBFS closed .. ~-18 dBFS fully open */
 const levelOfRms = (rms: number) => clamp01((20 * Math.log10(rms + 1e-8) + 48) / 30);
@@ -125,10 +80,6 @@ const levelOfRms = (rms: number) => clamp01((20 * Math.log10(rms + 1e-8) + 48) /
 const audioContextCtor = (): typeof AudioContext | undefined =>
   window.AudioContext ||
   (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-
-const offlineAudioContextCtor = (): typeof OfflineAudioContext | undefined =>
-  window.OfflineAudioContext ||
-  (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
 
 export class AudioMixer {
   public masterVolume = 0.85;
@@ -138,7 +89,25 @@ export class AudioMixer {
   public muted = false;
 
   // --- voice ---
-  private voiceAudio: HTMLAudioElement;
+  /** the voice's player: the element, or BufferedAudio on WebKit */
+  private voiceAudio: AudioPlayer;
+  private readonly voiceElement: HTMLAudioElement;
+  /** voices and SEs play on BufferedAudio (webmSourceIsSilent, unless webmDecodes says no) */
+  private useBuffers = false;
+  /** WebKit: the element's source node is silent (webmSourceIsSilent), so the analyser hears an element voice as nothing */
+  private elementSourceSilent = false;
+  /** decoded clips for BufferedAudio, least recently used first (CLIP_CACHE_BYTES) */
+  private clipCache = new Map<string, { buf: AudioBuffer | null; p: Promise<AudioBuffer> }>();
+  private readonly clips: ClipLoader = {
+    get: (url) => {
+      const e = this.clipCache.get(url);
+      if (!e?.buf) return undefined;
+      this.clipCache.delete(url); // re-insert as most recently used
+      this.clipCache.set(url, e);
+      return e.buf;
+    },
+    load: (url) => this.loadClip(url),
+  };
   // a line's onStarted still waiting for its voice: a replay of the voice while it opens takes it over
   private voiceStartedPending: (() => void) | null = null;
   private ctx: AudioContext | null = null;
@@ -159,13 +128,6 @@ export class AudioMixer {
   private vowel: Vowel = "A";
   private vowelCandidate: Vowel = "A";
   private vowelCandidateSince = 0;
-  /** the analyser has heard a voice: the element's audio reaches Web Audio, no decoded envelopes needed */
-  private mediaSourceHeard = false;
-  /** decoded voice clips' loudness by URL, least recently used first (a failed one is dropped, to try again) */
-  private voiceEnvelopes = new Map<string, Promise<VoiceEnvelope | null>>();
-  private voiceDecodeFailures = 0;
-  /** the current voice's envelope once decoded */
-  private voiceEnvelopeReady: { url: string; env: VoiceEnvelope | null } | null = null;
 
   // --- music & sound effects ---
   /** fallback when Web Audio can't play the track (no AudioContext, decode failure) */
@@ -202,6 +164,11 @@ export class AudioMixer {
   /** the loaded part's snapshots, for an AudioContext made after the part loaded */
   private partSnapshots: string[] = [];
 
+  private readonly voiceEnded = () => {
+    this.clearSegmentMonitor();
+    this.fireVoiceEnded();
+  };
+
   private readonly unlock = () => {
     this.ensureContext();
     for (const t of this.ambience.values()) {
@@ -213,17 +180,15 @@ export class AudioMixer {
   };
 
   constructor() {
-    this.voiceAudio = new Audio();
-    this.voiceAudio.crossOrigin = "anonymous";
-    this.voiceAudio.preload = "auto";
+    this.voiceElement = new Audio();
+    this.voiceElement.crossOrigin = "anonymous";
+    this.voiceElement.preload = "auto";
+    this.voiceAudio = this.voiceElement;
     this.bgmAudio = new Audio();
     this.bgmAudio.crossOrigin = "anonymous";
     this.bgmAudio.loop = true;
 
-    this.voiceAudio.addEventListener("ended", () => {
-      this.clearSegmentMonitor();
-      this.fireVoiceEnded();
-    });
+    this.voiceAudio.addEventListener("ended", this.voiceEnded);
 
     // Browsers only start audio after a user gesture, unless the site may autoplay (Chrome allows
     // it on sites the user plays a lot of media on: its Media Engagement Index). Create the
@@ -311,7 +276,7 @@ export class AudioMixer {
       if (!Ctx) return;
       try {
         const ctx = new Ctx();
-        const source = ctx.createMediaElementSource(this.voiceAudio);
+        const source = ctx.createMediaElementSource(this.voiceElement);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 1024;
         analyser.smoothingTimeConstant = 0.45;
@@ -338,6 +303,36 @@ export class AudioMixer {
         this.freqData = new Uint8Array(analyser.frequencyBinCount);
         this.applyVolumes();
         if (this.currentBgmUrl && !this.bgmLoop && !this.bgmFallback) this.attachBgm(this.bgmToken);
+        this.elementSourceSilent = webmSourceIsSilent();
+        if (this.elementSourceSilent) {
+          // WebKit: the voice on BufferedAudio, into the analyser and the reverb like the element's source node
+          const voice = new BufferedAudio(ctx, this.clips);
+          voice.output.connect(analyser);
+          voice.output.connect(busFx.voiceInput);
+          voice.addEventListener("ended", this.voiceEnded);
+          this.voiceAudio = voice;
+          this.useBuffers = true;
+          void webmDecodes(ctx).then((ok) => {
+            if (ok || this.ctx !== ctx) return;
+            // can't decode WebM: back on elements, around the mixer but heard (from the next voice and SE on)
+            console.warn("[AudioMixer] this browser can't decode WebM: voices and SEs play on <audio> elements");
+            this.useBuffers = false;
+            if (this.voiceAudio === voice) {
+              voice.pause();
+              this.voiceAudio = this.voiceElement;
+              this.currentVoiceUrl = null;
+              this.voiceHeld = false;
+            }
+            // the beds already started on it go on elements (one-shots that couldn't decode are gone)
+            for (const t of Array.from(this.tracks)) {
+              if (!(t.el instanceof BufferedAudio)) continue;
+              const bed = t.kind === "bed" && this.ambience.get(t.id) === t;
+              const url = t.el.src;
+              this.disposeTrack(t);
+              if (bed) this.ambience.set(t.id, this.createTrack(t.id, url, "bed", t.scriptVol, t.gain));
+            }
+          });
+        }
       } catch {
         this.ctx = null;
         this.analyser = null;
@@ -385,7 +380,6 @@ export class AudioMixer {
     this.stopScriptVoice();
     this.ensureContext();
     this.applyVolumes();
-    this.loadVoiceEnvelope(url);
 
     // Seamlessly continuing into the next sub-clip of the same multi-line recording: playing on from its start, or held
     // (holdVoice) while the line's stage came in, anywhere in this line's part of it, so nothing is heard twice
@@ -575,96 +569,69 @@ export class AudioMixer {
     }, SEGMENT_TICK_MS);
   }
 
-  /** Lip-sync reads decoded envelopes: the analyser hasn't heard a voice yet, and decoding works here. */
-  private get needsVoiceEnvelopes(): boolean {
-    return !this.mediaSourceHeard && this.voiceDecodeFailures < VOICE_DECODE_GIVE_UP && this.ctx !== null;
-  }
-
-  /** decodes voices at ENVELOPE_RATE (an OfflineAudioContext never rendered); undefined before the first, null once
-   * it couldn't be made or failed a decode the AudioContext managed (then the AudioContext decodes them) */
-  private envelopeCtx: OfflineAudioContext | null | undefined;
-
-  /** A voice decoded for its envelope: at ENVELOPE_RATE, or at the AudioContext's rate where that doesn't work. */
-  private decodeForEnvelope(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
-    if (this.envelopeCtx === undefined) {
-      const Offline = offlineAudioContextCtor();
-      try {
-        this.envelopeCtx = Offline ? new Offline(1, 1, ENVELOPE_RATE) : null;
-      } catch {
-        this.envelopeCtx = null;
-      }
-    }
-    const offline = this.envelopeCtx;
-    if (!offline) return ctx.decodeAudioData(data);
-    const copy = data.slice(0); // decodeAudioData takes the buffer
-    return offline.decodeAudioData(data).catch((e: unknown) =>
-      ctx.decodeAudioData(copy).then((buf) => {
-        console.warn("[AudioMixer] voices decode at the AudioContext's rate from now on (8 kHz failed)", e);
-        this.envelopeCtx = null;
-        return buf;
-      })
-    );
-  }
-
-  /** A voice clip's loudness envelope, fetched and decoded once (see VOICE_ENVELOPE_CACHE). */
-  private voiceEnvelopeOf(ctx: AudioContext, url: string): Promise<VoiceEnvelope | null> {
-    let env = this.voiceEnvelopes.get(url);
-    if (env) {
-      this.voiceEnvelopes.delete(url); // re-insert as most recently used
-    } else {
-      // force-cache: the copy the preloader or an earlier play downloaded
-      const p: Promise<VoiceEnvelope | null> = fetch(url, { cache: "force-cache" })
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.arrayBuffer();
-        })
-        .then((data) =>
-          this.decodeForEnvelope(ctx, data).then(
-            (buf) => {
-              this.voiceDecodeFailures = 0;
-              return buf;
-            },
-            (e: unknown) => {
-              this.voiceDecodeFailures++;
-              throw e;
-            }
-          )
-        )
-        .then((buf) => (this.mediaSourceHeard ? null : voiceEnvelope(buf)))
-        .catch((e: unknown) => {
-          console.warn(`[AudioMixer] voice decode for lip-sync failed: ${url}`, e);
-          if (this.voiceEnvelopes.get(url) === p) this.voiceEnvelopes.delete(url);
-          return null;
-        });
-      env = p;
-    }
-    this.voiceEnvelopes.set(url, env);
-    for (const key of this.voiceEnvelopes.keys()) {
-      if (this.voiceEnvelopes.size <= VOICE_ENVELOPE_CACHE) break;
-      if (key !== this.currentVoiceUrl && key !== url) this.voiceEnvelopes.delete(key);
-    }
-    return env;
-  }
-
-  /** The voice about to play: its envelope for getLipSync, where lip-sync reads one. */
-  private loadVoiceEnvelope(url: string) {
+  /** A voice or SE decoded for BufferedAudio, fetched once (the preloader's copy in the HTTP cache) and kept in the
+   * clip cache; a failed one is dropped, to try again. */
+  private loadClip(url: string): Promise<AudioBuffer> {
     const ctx = this.ctx;
-    if (!ctx || !this.needsVoiceEnvelopes) return;
-    if (this.voiceEnvelopeReady?.url === url && this.voiceEnvelopeReady.env) return;
-    this.voiceEnvelopeReady = null;
-    void this.voiceEnvelopeOf(ctx, url).then((env) => {
-      if (this.currentVoiceUrl === url) this.voiceEnvelopeReady = { url, env };
-    });
+    if (!ctx) return Promise.reject(new Error("No AudioContext"));
+    const cached = this.clipCache.get(url);
+    if (cached) {
+      this.clipCache.delete(url); // re-insert as most recently used
+      this.clipCache.set(url, cached);
+      return cached.p;
+    }
+    const p = fetch(url, { cache: "force-cache" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.arrayBuffer();
+      })
+      .then((data) => ctx.decodeAudioData(data))
+      .then(
+        (buf) => {
+          entry.buf = buf;
+          this.trimClipCache(url);
+          return buf;
+        },
+        (e: unknown) => {
+          console.warn(`[AudioMixer] decode failed: ${url}`, e);
+          if (this.clipCache.get(url) === entry) this.clipCache.delete(url);
+          throw e;
+        }
+      );
+    const entry: { buf: AudioBuffer | null; p: Promise<AudioBuffer> } = { buf: null, p };
+    this.clipCache.set(url, entry);
+    return p;
+  }
+
+  /** The decoded clips' PCM bytes. */
+  private clipCacheBytes(): number {
+    let total = 0;
+    for (const e of this.clipCache.values()) if (e.buf) total += e.buf.length * e.buf.numberOfChannels * 4;
+    return total;
+  }
+
+  /** Drop the least recently used decoded clips past CLIP_CACHE_BYTES, except `keep` (just decoded). */
+  private trimClipCache(keep: string) {
+    let total = this.clipCacheBytes();
+    for (const [url, e] of this.clipCache) {
+      if (total <= CLIP_CACHE_BYTES) break;
+      if (url === keep || !e.buf) continue;
+      total -= e.buf.length * e.buf.numberOfChannels * 4;
+      this.clipCache.delete(url);
+    }
   }
 
   /**
-   * The preloader's lookahead for a voice: its envelope, where lip-sync reads one, so it's ready when the line starts
-   * (the download warms the HTTP cache for the element too); null where it isn't needed.
+   * The preloader's lookahead for a voice or SE: on WebKit, decoded into the clip cache so it starts at once
+   * (BufferedAudio plays a clip once it's all in), while the cache has room (the lookahead runs from the next line on, so
+   * a full cache keeps the nearest); null elsewhere, or once it's full (just download it).
    */
-  public prefetchVoice(url: string): Promise<void> | null {
-    const ctx = this.ctx;
-    if (!ctx || !this.needsVoiceEnvelopes) return null;
-    return this.voiceEnvelopeOf(ctx, url).then(() => {});
+  public prefetchClip(url: string): Promise<void> | null {
+    if (!this.useBuffers || (!this.clipCache.has(url) && this.clipCacheBytes() >= CLIP_CACHE_BYTES)) return null;
+    return this.loadClip(url).then(
+      () => {},
+      () => {}
+    );
   }
 
   /** Loudness + vowel estimate of the voice for 3D lip-sync (call once per frame). */
@@ -679,28 +646,12 @@ export class AudioMixer {
       return { level: 0.25 + 0.25 * Math.abs(Math.sin(t * 9.5) * Math.sin(t * 3.7)), vowel: "A" };
     };
     if (!analyser || !timeData || !freqData || !this.ctx || this.ctx.state !== "running") return flap();
+    if (this.elementSourceSilent && this.voiceAudio === this.voiceElement) return flap(); // WebKit that can't decode WebM
 
     analyser.getFloatTimeDomainData(timeData);
     let sum = 0;
     for (let i = 0; i < timeData.length; i++) sum += timeData[i] * timeData[i];
-    const rms = Math.sqrt(sum / timeData.length);
-    if (rms > MEDIA_SOURCE_HEARD_RMS && !this.mediaSourceHeard) {
-      this.mediaSourceHeard = true;
-      this.voiceEnvelopes.clear();
-      this.voiceEnvelopeReady = null;
-    }
-    if (!this.mediaSourceHeard) {
-      // the analyser hears nothing (WebKit and WebM): the decoded clip's loudness at the element's time
-      const ready = this.voiceEnvelopeReady;
-      if (ready?.url === this.currentVoiceUrl && ready.env) {
-        const { rms: env, stepsPerSec } = ready.env;
-        const k = Math.round(this.voiceAudio.currentTime * stepsPerSec);
-        return { level: levelOfRms(env[Math.min(env.length - 1, k)] ?? 0), vowel: this.vowel };
-      }
-      if (ready?.url === this.currentVoiceUrl || !this.needsVoiceEnvelopes) return flap(); // failed, or can't decode
-      return { level: 0, vowel: this.vowel }; // still decoding
-    }
-    const level = levelOfRms(rms);
+    const level = levelOfRms(Math.sqrt(sum / timeData.length));
 
     if (level > 0.08) {
       analyser.getByteFrequencyData(freqData);
@@ -1003,16 +954,23 @@ export class AudioMixer {
   // -------------------------------------------------------------------------
 
   private createTrack(id: string, url: string, kind: SeTrack["kind"], scriptVol: number, startGain: number): SeTrack {
-    const el = new Audio();
-    el.crossOrigin = "anonymous";
-    el.src = url;
+    // WebKit: on BufferedAudio, as the element's source node would be silent (webmSourceIsSilent)
+    const buffered = this.useBuffers && this.ctx ? new BufferedAudio(this.ctx, this.clips) : null;
+    let element: HTMLAudioElement | null = null;
+    if (!buffered) {
+      element = new Audio();
+      element.crossOrigin = "anonymous";
+      element.preload = "auto";
+    }
+    const el: AudioPlayer = buffered ?? element!;
     el.loop = kind === "bed";
-    el.preload = "auto";
+    el.src = url;
     const track: SeTrack = { el, id, kind, scriptVol, gain: startGain, fade: null, volFade: null, out: null, source: null, onEnded: null };
+    const sourceOf = (ctx: AudioContext): AudioNode => buffered?.output ?? ctx.createMediaElementSource(element!);
     if (kind === "voice" && this.ctx && this.voiceGain) {
       // into the voice gain (master × voice volume), after the lip-sync analyser, so no mouth reads it
       try {
-        track.source = this.ctx.createMediaElementSource(el);
+        track.source = sourceOf(this.ctx);
         track.out = this.ctx.createGain();
         track.source.connect(track.out);
         track.out.connect(this.voiceGain);
@@ -1024,7 +982,7 @@ export class AudioMixer {
     } else if (kind !== "voice" && this.ctx && this.seBus && this.busFx) {
       // into the SE bus (master × SE volume) and the bus snapshot's SE reverb send
       try {
-        track.source = this.ctx.createMediaElementSource(el);
+        track.source = sourceOf(this.ctx);
         track.out = this.ctx.createGain();
         track.source.connect(track.out);
         track.out.connect(this.seBus);
@@ -1242,8 +1200,11 @@ export class AudioMixer {
     window.removeEventListener("pointerdown", this.unlock, { capture: true });
     window.removeEventListener("keydown", this.unlock, { capture: true });
     window.removeEventListener("pointerup", this.unlock, { capture: true });
-    this.voiceAudio.removeAttribute("src");
-    this.voiceAudio.load();
+    for (const voice of new Set([this.voiceElement, this.voiceAudio])) {
+      voice.removeAttribute("src");
+      voice.load();
+    }
+    this.clipCache.clear();
     this.bgmAudio.removeAttribute("src");
     this.bgmAudio.load();
     this.ctx?.close().catch(() => {});
