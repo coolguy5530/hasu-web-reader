@@ -1982,7 +1982,14 @@ copy a link. Linked from the front page's footer.
   costume kept on a phone, three elsewhere (as the costume picker's preview).
 - **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
   `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
-  her. Each character opens on her own `<name>汎用` pose the scripts use most (Kaho 30011 花帆汎用2, 748 lines;
+  her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 8 frames across it in
+  one strip (`3d/motion_thumbs/`, `scripts/render_motion_thumbs.mjs`), rendered in the viewer on the member whose
+  motion it is (the name's prefix, else Kaho if she uses it, else the first of the cast who does) in the outfit the
+  viewer gives her, from the hips up round every frame (a whole body was too small at 48×60 px to read a gesture),
+  over white, blink off. The list slides the strip a frame a step over the motion's length, held to 1–4 s; reduced
+  motion shows its first frame. Rendering took about 0.5 s a motion with the store's files on this Mac; live previews
+  were ruled out (a page of 120 rows would fetch about 90 MB of motions). Each character opens on her own
+  `<name>汎用` pose the scripts use most (Kaho 30011 花帆汎用2, 748 lines;
   Izumi, Ceras, Maika and Aoi have none and get the costume picker's shared `立ち汎用` poses). They play as a script's
   playType 2 does (`storyMotion.ts`): @a once, then @l on repeat, with the breathing layer at the costume picker's
   weight (0.5). The standing poses' @a is 0.6-1.3 s (the move into the pose) and their @l 0.3 s (the pose held): the

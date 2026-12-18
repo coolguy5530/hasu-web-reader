@@ -127,6 +127,8 @@ export interface Place {
 const STEP = { move: 0.05, moveBig: 0.25, turn: 5, turnBig: 15 };
 /** How high she can be lifted (m); the floor is as low as she goes. */
 export const MAX_LIFT = 3;
+/** The bones her body's box for grabbing her is drawn round (bodyBox; the motion thumbnails pass their own). */
+const BODY_BONES = ["Hips", "Spine", "Chest", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"];
 /** The ring at her feet (Move on): its inner and outer radius and how far out it can still be grabbed (m). */
 const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
 /**
@@ -1057,10 +1059,10 @@ export class CharacterStage {
   }
 
   /** Her body's box (from her bones, with room for hair, skirt and hands), for grabbing her. */
-  private bodyBox(s: Shown): THREE.Box3 {
+  private bodyBox(s: Shown, bones: readonly string[] = BODY_BONES): THREE.Box3 {
     s.model.updateMatrixWorld(true);
     const box = new THREE.Box3();
-    for (const b of ["Hips", "Spine", "Chest", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"]) {
+    for (const b of bones) {
       const node = boneNode(s, b);
       if (node) box.expandByPoint(node.getWorldPosition(new THREE.Vector3()));
     }

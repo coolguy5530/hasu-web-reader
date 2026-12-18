@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Aperture, Check, Copy, Download, Focus, Link2, Loader2, Move, Pause, PersonStanding, Play, Repeat, RotateCcw, Search,
   Share2, Shirt, Smile, Users, X,
@@ -101,6 +101,18 @@ function loadMotionList(): Promise<MotionInfo[]> {
     .then((list) => [...list].sort((a, b) => b.count - a.count));
   motionsPromise.catch(() => (motionsPromise = null));
   return motionsPromise;
+}
+
+let thumbsPromise: Promise<Record<string, number>> | null = null;
+/**
+ * The motions that have a thumbnail (3d/motion_thumbs/<id>.webp, scripts/render_motion_thumbs.mjs) and each one's
+ * length (s), which its loop plays over; none if it can't load (the list goes on without them).
+ */
+function loadMotionThumbs(): Promise<Record<string, number>> {
+  thumbsPromise ??= fetch(assetUrl("/assets/3d/motion_thumbs/index.json"))
+    .then((r) => (r.ok ? (r.json() as Promise<Record<string, number>>) : {}))
+    .catch(() => ({}));
+  return thumbsPromise;
 }
 
 /** A character's outfit when she's picked: the one she wore in the latest live, else any she can wear. */
@@ -1246,11 +1258,13 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
   const [query, setQuery] = useState("");
   const [hers, setHers] = useState(true);
   const [shown, setShown] = useState(MOTIONS_SHOWN);
+  const [thumbs, setThumbs] = useState<Record<string, number>>({});
   useEffect(() => {
     let live = true;
     loadMotionList()
       .then((l) => live && setList(l))
       .catch(() => live && setFailed(true));
+    void loadMotionThumbs().then((t) => live && setThumbs(t));
     return () => {
       live = false;
     };
@@ -1288,10 +1302,10 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
       <p className={`mt-2 text-xs ${SOFT_TEXT}`}>The story&apos;s motions, most used first: {matches.length + (signatureInfo && !query ? 1 : 0)} of {list.length}.</p>
       <ul className={`mt-1 divide-y ${RULE}`}>
         {signature && signatureInfo && !query && (
-          <MotionRow m={signatureInfo} note="Her pose" active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)} />
+          <MotionRow m={signatureInfo} note="Her pose" seconds={thumbs[signature.id]} active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)} />
         )}
         {matches.slice(0, shown).map((m) => (
-          <MotionRow key={m.id} m={m} active={current === m.id} onPick={() => onPick(m.id, true)} />
+          <MotionRow key={m.id} m={m} seconds={thumbs[m.id]} active={current === m.id} onPick={() => onPick(m.id, true)} />
         ))}
       </ul>
       {matches.length > shown && (
@@ -1303,7 +1317,10 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
   );
 }
 
-function MotionRow({ m, note, active, onPick }: { m: MotionInfo; note?: string; active: boolean; onPick: () => void }) {
+/** A thumbnail's loop takes the motion's own length, kept between these (s) so a long one still reads as moving. */
+const THUMB_LOOP = { min: 1, max: 4 };
+
+function MotionRow({ m, note, seconds, active, onPick }: { m: MotionInfo; note?: string; seconds?: number; active: boolean; onPick: () => void }) {
   return (
     <li>
       <button
@@ -1312,6 +1329,20 @@ function MotionRow({ m, note, active, onPick }: { m: MotionInfo; note?: string; 
         className={`relative flex min-h-[48px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active ? "bg-[var(--mc-soft)]" : "hover:bg-[#f5f6f8]"}`}
       >
         {active && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
+        {seconds !== undefined && (
+          // the motion as a loop: its strip of 8 frames slid one frame a step; still on its first for reduced motion
+          <span className="ml-1 h-[60px] w-12 shrink-0 overflow-hidden rounded-md bg-white ring-1 ring-inset ring-[#e3e6ec]" aria-hidden>
+            <img
+              src={assetUrl(`/assets/3d/motion_thumbs/${m.id}.webp`)}
+              alt=""
+              loading="lazy"
+              width={384}
+              height={60}
+              className="h-[60px] w-[384px] max-w-none animate-motion-strip motion-reduce:animate-none"
+              style={{ "--loop": `${Math.min(THUMB_LOOP.max, Math.max(THUMB_LOOP.min, seconds))}s` } as CSSProperties}
+            />
+          </span>
+        )}
         <span className="min-w-0 flex-1 pl-1">
           <span className="block truncate font-jp text-sm">{m.description ?? m.id}</span>
           <span className={`block text-[11px] ${SOFT_TEXT}`}>{note ? `${note} · ` : ""}{m.id.replace(/^mot_/, "")}</span>
