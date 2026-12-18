@@ -1214,12 +1214,16 @@ in the game, so its behaviour is the reader's own choice:
   started in orbit view began from the orbit camera's pose, and a zoom changed the orbit view's field of view.
 - **The view stays yours within a part.** Advancing, going back and jumps keep the orbit camera and its pivot as you
   left them (it doesn't follow the new line's speaker, which would throw away your angle every line). A part change
-  starts it again at the new part's first shot when its first line starts (the old set's angle often faced nothing).
-- **Entering it starts at the shot**, turning about a point on the camera's line of sight as far away as the member
-  nearest that line (1.2 m above her feet), 5 m ahead with no one there. Until 2026-12-18 the pivot was the story camera's x and y at
-  z = 2, beside the camera, so the first drag swung the view off the cast.
-- Taps don't advance in orbit view (the picture's and the letterbox bars' only advance in ADV). The subtitles let drags
-  through to the camera (they cover most of a phone's picture), but their Japanese words still open lookups.
+  starts it again at the shot of the line it opens on once its stage is in, before an opening plays (the old set's angle
+  often faced nothing); so does an orbit view entered while the first part was still loading.
+- **Entering it starts at the shot**, turning about a point on the camera's line of sight as far away as the member in
+  the frame nearest its centre (1.2 m above her feet), 5 m ahead with no one in it. Level: `OrbitControls` keeps the
+  camera's up, so a tilted shot's roll goes. Until 2026-12-18 the pivot was the story camera's x and y at z = 2, beside
+  the camera, so the first drag swung the view off the cast.
+- **A tap advances, a drag turns the camera** (8 px apart; a second finger is a pinch). Until 2026-12-18 the picture
+  didn't advance at all in orbit view, and the subtitles over it (most of a phone's picture) took every touch, so a
+  phone could only orbit from the strip above them. The subtitles now let presses through to the picture; their
+  Japanese words still open lookups (a drag that starts on one doesn't turn the camera).
 - Depth of field and novel mode's frozen picture apply to the story camera only (see those sections).
 
 ## Cast editor (`src/components/CastStrip.tsx`, `src/storyWardrobe.ts`, #185)
