@@ -114,8 +114,7 @@ type Want = { kind: "story"; id: string; intro: boolean } | { kind: "live"; perf
 
 /**
  * Where she stands: metres on the floor, facing in degrees (0: towards the camera's front view, +z), and `y` metres
- * up off it, or below it when negative (to sit her on something in a background, or meet its floor; Cleista's viewer
- * keeps them on the floor).
+ * up off it (to sit her on something in a background; Cleista's viewer keeps them on the floor).
  */
 export interface Place {
   x: number;
@@ -126,9 +125,8 @@ export interface Place {
 
 /** Arrow keys and Q/E: a step and a turn, Shift for big ones (Cleista's viewer's steps); Page Up/Down lift her as far. */
 const STEP = { move: 0.05, moveBig: 0.25, turn: 5, turnBig: 15 };
-/** How high she can be lifted, and how far sunk below the floor (to meet a lower floor in a background) (m). */
+/** How high she can be lifted (m); the floor is as low as she goes. */
 export const MAX_LIFT = 3;
-export const MIN_LIFT = -3;
 /** The ring at her feet (Move on): its inner and outer radius and how far out it can still be grabbed (m). */
 const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
 /**
@@ -156,6 +154,7 @@ export class CharacterStage {
   private placeAt: Place = { x: 0, z: 0, yaw: 0, y: 0 };
   private ring = footRing();
   private lifter = liftHandle();
+  private floor = floorGrid();
   /**
    * The fan cam: the game's idol camera (idolCamera.ts, IdolTargetingCamera) on her head, 5 m audience-side of it,
    * trailing her with its smoothing as she dances; its own drag, two-finger drag and pinch (IdolCameraInput) turn,
@@ -268,6 +267,8 @@ export class CharacterStage {
     this.stand.add(this.ring);
     this.lifter.visible = false; // shown with the ring, placed beside her each frame (draw)
     this.scene.add(this.lifter);
+    this.floor.visible = false; // with the ring too, under her (placeLifter)
+    this.scene.add(this.floor);
     // the backdrop rides on the camera, drawn first and behind everything
     this.backdrop.renderOrder = -1;
     this.backdrop.visible = false;
@@ -935,7 +936,7 @@ export class CharacterStage {
   }
 
   setPlace(p: Place) {
-    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, MIN_LIFT, MAX_LIFT) };
+    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, 0, MAX_LIFT) };
     this.stand.position.set(this.placeAt.x, this.placeAt.y, this.placeAt.z);
     this.stand.rotation.y = THREE.MathUtils.degToRad(this.placeAt.yaw);
     this.dirty = true;
@@ -995,7 +996,8 @@ export class CharacterStage {
   }
 
   /**
-   * Beside her as the camera sees it, at a fixed size on screen; the pole runs up from the floor. Closer in where
+   * Beside her as the camera sees it, at a fixed size on screen; the pole runs up from the floor. The floor grid goes
+   * under her. Closer in where
    * LIFT.side would put it off the screen's edge (a phone's full shot), but not inside the ring; and lower or higher
    * on its pole where her height would put it off the top or bottom (lifted under a view that stayed put).
    */
@@ -1018,7 +1020,7 @@ export class CharacterStage {
     const top = LIFT.topPx, bottom = h - LIFT.bottomPx;
     if (screenY(ky) < top || screenY(ky) > bottom) {
       const high = screenY(ky) < top;
-      let lo = high ? ky - 10 : ky, hi = high ? ky : ky + 10;
+      let lo = high ? 0 : ky, hi = high ? ky : ky + 10;
       for (let i = 0; i < 20; i++) {
         const mid = (lo + hi) / 2;
         if (high ? screenY(mid) < top : screenY(mid) > bottom) {
@@ -1032,9 +1034,13 @@ export class CharacterStage {
     this.lifter.position.set(kx, 0, kz);
     const { knob, pole } = this.lifter.userData as { knob: THREE.Sprite; pole: THREE.Mesh };
     knob.position.y = ky;
-    // from the floor up to the knob, or down to it when she's sunk below the floor
-    pole.position.y = Math.min(0, ky);
-    pole.scale.y = Math.max(Math.abs(ky), 1e-3);
+    pole.scale.y = Math.max(ky, 1e-3);
+    // a chevron fades where she can't go further
+    const knobs = this.lifter.userData.knobs as Record<"both" | "up" | "down", THREE.Texture>;
+    const map = at.y <= 1e-4 ? knobs.up : at.y >= MAX_LIFT - 1e-4 ? knobs.down : knobs.both;
+    const material = knob.material as THREE.SpriteMaterial;
+    if (material.map !== map) material.map = map;
+    this.floor.position.set(at.x, 0.001, at.z);
     const dist = this.camera.position.distanceTo(new THREE.Vector3(kx, ky, kz));
     const size = (LIFT.px / h) * 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     knob.scale.set(size, size, 1);
@@ -1456,12 +1462,11 @@ export class CharacterStage {
         const p = hips.getWorldPosition(new THREE.Vector3());
         this.shadow.position.set(p.x, 0.002, p.z);
       }
-      // it stays on the floor when she's lifted, fainter the higher she is; none when she's sunk below it
-      this.shadow.visible = this.placeAt.y >= 0;
+      // it stays on the floor when she's lifted, fainter the higher she is
       (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - this.placeAt.y / 2);
     }
     // the lift handle goes with the ring (pictures hide both)
-    this.lifter.visible = this.ring.visible && !!s;
+    this.lifter.visible = this.floor.visible = this.ring.visible && !!s;
     if (this.lifter.visible) this.placeLifter();
     const backdrop = this.backdrop.visible;
     if (this.matte) {
@@ -1508,44 +1513,97 @@ function footRing(): THREE.Group {
 }
 
 /**
- * The lift handle while Move is on: a round knob with up and down chevrons (drag it to lift her) on a thin pole up
- * from the floor, so how high she is reads at a glance. placeLifter puts it beside her; the knob draws over everything.
+ * The lift handle while Move is on: a round knob with up and down chevrons (drag it to lift her) on a thin rod that
+ * stands on a disc on the floor, so how high she is reads at a glance and the floor shows as where it stops. A chevron
+ * fades where she can't go further (the floor, MAX_LIFT): `knobs` has the three faces, placeLifter picks one and puts
+ * it beside her; the knob draws over everything.
  */
 function liftHandle(): THREE.Group {
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const g = c.getContext("2d")!;
-  g.beginPath();
-  g.arc(64, 64, 58, 0, Math.PI * 2);
-  g.fillStyle = "#ffffff";
-  g.fill();
-  g.lineWidth = 4;
-  g.strokeStyle = "rgba(27,34,48,0.25)";
-  g.stroke();
-  g.strokeStyle = "#1b2230";
-  g.lineWidth = 9;
-  g.lineCap = g.lineJoin = "round";
-  for (const dir of [-1, 1]) {
+  const face = (up: boolean, down: boolean) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
     g.beginPath();
-    g.moveTo(42, 64 + dir * 10);
-    g.lineTo(64, 64 + dir * 32);
-    g.lineTo(86, 64 + dir * 10);
+    g.arc(64, 64, 58, 0, Math.PI * 2);
+    g.fillStyle = "#ffffff";
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeStyle = "rgba(27,34,48,0.25)";
     g.stroke();
-  }
+    g.lineWidth = 9;
+    g.lineCap = g.lineJoin = "round";
+    for (const [dir, on] of [[-1, up], [1, down]] as const) {
+      g.strokeStyle = on ? "#1b2230" : "rgba(27,34,48,0.18)";
+      g.beginPath();
+      g.moveTo(42, 64 + dir * 10);
+      g.lineTo(64, 64 + dir * 32);
+      g.lineTo(86, 64 + dir * 10);
+      g.stroke();
+    }
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  };
+  const knobs = { both: face(true, true), up: face(true, false), down: face(false, true) };
+  const knob = new THREE.Sprite(new THREE.SpriteMaterial({ map: knobs.both, depthTest: false, depthWrite: false }));
+  knob.renderOrder = 3;
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+  // a rod 1 m tall from its foot (placeLifter scales it to the knob), thick enough to read on a light background
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1, 8).translate(0, 0.5, 0), white);
+  pole.renderOrder = 2;
+  // its foot on the floor: the stop
+  const base = new THREE.Mesh(new THREE.CircleGeometry(0.06, 32), white);
+  base.rotation.x = -Math.PI / 2;
+  base.position.y = 0.003;
+  base.renderOrder = 2;
+  const group = new THREE.Group();
+  group.add(pole, base, knob);
+  group.userData = { knob, pole, knobs };
+  return group;
+}
+
+/**
+ * The floor while Move is on: a grid of 50 cm squares round her, fading out by 3 m, so where the floor is (and how far
+ * over it she's lifted) shows over a background picture. White lines edged in dark, to read on light and dark ones.
+ */
+function floorGrid(): THREE.Mesh {
+  const size = 6, px = 1024, cell = 0.5;
+  const c = document.createElement("canvas");
+  c.width = c.height = px;
+  const g = c.getContext("2d")!;
+  const lines = (style: string, width: number) => {
+    g.strokeStyle = style;
+    g.lineWidth = width;
+    g.beginPath();
+    for (let i = 0; i <= size / cell; i++) {
+      const v = Math.round((i * cell / size) * (px - 1)) + 0.5;
+      g.moveTo(v, 0);
+      g.lineTo(v, px);
+      g.moveTo(0, v);
+      g.lineTo(px, v);
+    }
+    g.stroke();
+  };
+  lines("rgba(0,0,0,0.3)", 6);
+  lines("rgba(255,255,255,0.85)", 2.5);
+  // fade out from the middle
+  g.globalCompositeOperation = "destination-in";
+  const fade = g.createRadialGradient(px / 2, px / 2, 0, px / 2, px / 2, px / 2);
+  fade.addColorStop(0, "rgba(0,0,0,0.9)");
+  fade.addColorStop(0.55, "rgba(0,0,0,0.6)");
+  fade.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = fade;
+  g.fillRect(0, 0, px, px);
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const knob = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false }));
-  knob.renderOrder = 3;
-  // a rod 1 m tall from its foot (placeLifter scales it to the knob), thick enough to read on a light background
-  const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.008, 0.008, 1, 8).translate(0, 0.5, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }),
+  texture.anisotropy = 8;
+  const grid = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, size),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
   );
-  pole.renderOrder = 2;
-  const group = new THREE.Group();
-  group.add(pole, knob);
-  group.userData = { knob, pole };
-  return group;
+  grid.rotation.x = -Math.PI / 2;
+  grid.renderOrder = 1;
+  return grid;
 }
 
 /**
