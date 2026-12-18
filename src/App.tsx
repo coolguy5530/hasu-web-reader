@@ -1245,7 +1245,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#080d14] text-slate-100 flex items-center justify-center">
         <div className="flex items-center gap-3 text-sm text-slate-300">
-          <span className="h-3 w-3 rounded-full bg-[#7c9ff5] animate-ping" />
+          <span className="h-3 w-3 rounded-full bg-action animate-ping" />
           Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
         </div>
       </div>
@@ -1386,7 +1386,7 @@ export default function App() {
                 }}
                 className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${TAP_44} ${FOCUS} ${
                   volumeOpen
-                    ? "border-[#7c9ff5] bg-[#162235] text-white shadow-[0_0_16px_rgba(124,159,245,0.45)]"
+                    ? "border-action bg-[#162235] text-white shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45"
                     : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
                 }`}
                 title={`Volume (${Math.round(masterVol * 100)}%) — click to adjust`}
@@ -1423,7 +1423,7 @@ export default function App() {
                       onClick={() => setPerChannelOpen((v) => !v)}
                       className={`h-8 w-8 rounded-full border flex items-center justify-center shrink-0 transition ${
                         perChannelOpen
-                          ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#9db8ff]"
+                          ? "border-action bg-action/20 text-action"
                           : "border-slate-700/80 bg-[#182436] text-slate-300 hover:text-white"
                       }`}
                       title="Per-channel volume"
@@ -1506,7 +1506,7 @@ export default function App() {
 
                   {currentTurn.stateBefore.audio.bgmTitle && (
                     <div className="px-1 flex items-center gap-1.5 text-[11px] text-slate-400">
-                      <Music className="w-3 h-3 text-[#7c9ff5] shrink-0" />
+                      <Music className="w-3 h-3 text-action shrink-0" />
                       <span className="truncate">
                         BGM: <span className="text-slate-200">{currentTurn.stateBefore.audio.bgmTitle}</span>
                       </span>
@@ -1583,7 +1583,7 @@ export default function App() {
                 }}
                 className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
-                <BookOpen className="w-3.5 h-3.5 text-[#7c9ff5]" />
+                <BookOpen className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
                 <span className="text-slate-400 text-[10px]">▾</span>
               </button>
@@ -1636,7 +1636,7 @@ export default function App() {
           {/* on phones only while opened from the magnifier (phoneSearchOpen), then across the whole row; the ring goes
               round the whole pill, which would clip one drawn round the field or the select inside it */}
           <div
-            className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#9db8ff] sm:flex ${
+            className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action sm:flex ${
               phoneSearchOpen ? "flex" : "hidden"
             }`}
             onKeyDown={(e) => {
@@ -1729,7 +1729,7 @@ export default function App() {
               aria-label={searchQuery || speakerFilter !== "ALL" ? "Search (filter on)" : "Search"}
               className={`sm:hidden h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
             >
-              <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-[#7c9ff5]" : "text-slate-200"}`} />
+              <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
             </button>
             <button
               type="button"
@@ -1741,10 +1741,10 @@ export default function App() {
               title="Bookmarks & continue reading"
               aria-label="Bookmarks"
             >
-              <BookmarkIcon className="w-3.5 h-3.5 text-[#7c9ff5]" />
+              <BookmarkIcon className="w-3.5 h-3.5 text-action" />
               <span className="hidden sm:inline">Bookmarks</span>
               {library.bookmarks.length > 0 && (
-                <span className="rounded-full bg-[#7c9ff5]/20 px-1.5 text-[10px] font-bold text-[#9db8ff] tabular-nums">
+                <span className="rounded-full bg-action/20 px-1.5 text-[10px] font-bold text-action tabular-nums">
                   {library.bookmarks.length}
                 </span>
               )}
@@ -1758,7 +1758,7 @@ export default function App() {
               className={`hidden sm:inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
               title="Translation & data credits"
             >
-              <Info className="w-3.5 h-3.5 text-[#7c9ff5]" />
+              <Info className="w-3.5 h-3.5 text-action" />
               <span>Credits</span>
             </button>
 
@@ -1769,7 +1769,7 @@ export default function App() {
               onClick={toggleSidebar}
               className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${TAP_44} ${FOCUS} ${
                 sidebarOpen
-                  ? "border-[#7c9ff5] bg-[#162235] text-white shadow-[0_0_16px_rgba(124,159,245,0.45)]"
+                  ? "border-action bg-[#162235] text-white shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45"
                   : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
               }`}
               title={sidebarOpen ? "Close chapters menu" : "Episodes & Navigation Menu"}
@@ -1867,7 +1867,7 @@ export default function App() {
             onClick={() => setTwoColPageLayout((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3 py-1 text-[11px] font-medium text-slate-200 transition"
           >
-            <Columns className="w-3 h-3 text-[#7c9ff5]" />
+            <Columns className="w-3 h-3 text-action" />
             <span>Toggle 1/2 column layout</span>
           </button>
         </div>
@@ -1975,7 +1975,7 @@ export default function App() {
                   aria-label="Loading stage"
                   className="pointer-events-none absolute inset-0 z-[19] flex items-center justify-center"
                 >
-                  <div className="h-9 w-9 rounded-full border-2 border-white/20 border-t-[#7c9ff5] animate-spin" />
+                  <div className="h-9 w-9 rounded-full border-2 border-white/20 border-t-action animate-spin" />
                 </div>
               )}
 
@@ -2043,7 +2043,7 @@ export default function App() {
                     setCastStripOpen((o) => !o);
                   }}
                   className={`pointer-events-auto mr-auto h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
-                    castStripOpen ? "bg-[#7c9ff5] text-slate-950" : "bg-white/95 hover:bg-white text-slate-900"
+                    castStripOpen ? "bg-action text-slate-950" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Who's in this scene: change their costume or who plays them (X)"
                 >
@@ -2065,7 +2065,7 @@ export default function App() {
                     // on: the same periwinkle as the bookmark beside it
                     className={`relative h-9 px-3 rounded-full text-xs font-semibold shadow-lg ${TAP_MIN_44} hidden sm:flex items-center gap-1.5 transition ${
                       settings.cameraMode === "orbit"
-                        ? "bg-[#7c9ff5] text-slate-950"
+                        ? "bg-action text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Switch between Scripted ADV Camera and Free 3D Orbit Camera"
@@ -2086,7 +2086,7 @@ export default function App() {
                     }}
                     className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       lineBookmarked
-                        ? "bg-[#7c9ff5] text-slate-950"
+                        ? "bg-action text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -2136,7 +2136,7 @@ export default function App() {
                     }}
                     className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       autoPlay
-                        ? "bg-[#7c9ff5] text-slate-950"
+                        ? "bg-action text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Autoplay"
@@ -2177,7 +2177,7 @@ export default function App() {
                     }}
                     className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       settingsOpen
-                        ? "bg-[#7c9ff5] text-slate-950"
+                        ? "bg-action text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Reader settings"
@@ -2478,7 +2478,7 @@ export default function App() {
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
-                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-[#7c9ff5] hover:bg-[#91b0fa] px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-[0_0_22px_rgba(124,159,245,0.45)] disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-ink shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
                   <span className="hidden sm:inline">Next</span>
@@ -2490,7 +2490,7 @@ export default function App() {
                   aria-pressed={autoPlay}
                   className={`relative inline-flex items-center gap-2 rounded-full border px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${TAP_MIN_44} ${
                     autoPlay
-                      ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#b8ccff] shadow-[0_0_16px_rgba(124,159,245,0.3)]"
+                      ? "border-action bg-action/20 text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/30"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
                   }`}
                 >
@@ -2523,7 +2523,7 @@ export default function App() {
                   // phones: the stage's bookmark button (one row here, as Cleista's)
                   className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
                     lineBookmarked
-                      ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#b8ccff]"
+                      ? "border-action bg-action/20 text-action"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
                   }`}
                   title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -2590,7 +2590,7 @@ export default function App() {
                   onClick={() => setSettingsOpen((v) => !v)}
                   className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition ${
                     settingsOpen
-                      ? "border-[#7c9ff5] bg-[#162338] text-[#9db8ff] shadow-[0_0_16px_rgba(124,159,245,0.4)]"
+                      ? "border-action bg-[#162338] text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/40"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-300"
                   }`}
                   title="Reading settings"
@@ -2896,7 +2896,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setCreditsOpen(true)}
-                    className="not-italic font-medium text-[#9db8ff] hover:underline"
+                    className="not-italic font-medium text-action hover:underline"
                   >
                     View all translation & asset credits →
                   </button>
@@ -2933,7 +2933,7 @@ export default function App() {
                         href={activeTlSource.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-[#9db8ff] hover:underline inline-flex items-center gap-1"
+                        className="text-action hover:underline inline-flex items-center gap-1"
                       >
                         {activeTlSource.attribution} <ExternalLink className="w-3 h-3" />
                       </a>
@@ -2946,7 +2946,7 @@ export default function App() {
 
               <div className="flex items-center gap-2">
                 {(searchQuery || speakerFilter !== "ALL") && (
-                  <span className="text-xs text-[#9db8ff]">
+                  <span className="text-xs text-action">
                     Showing {filteredTurns.length} of {scenario.totalTurns} lines
                   </span>
                 )}
@@ -2955,7 +2955,7 @@ export default function App() {
                   onClick={() => setTwoColTranscript((v) => !v)}
                   className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 py-1 text-xs font-medium text-slate-300 transition"
                 >
-                  <Columns className="w-3.5 h-3.5 text-[#7c9ff5]" />
+                  <Columns className="w-3.5 h-3.5 text-action" />
                   <span>{twoColTranscript ? "2-Col Script" : "1-Col Script"}</span>
                 </button>
               </div>
@@ -3001,13 +3001,13 @@ export default function App() {
                         }`}
                       >
                         <div className="flex items-center gap-2 font-medium text-slate-300">
-                          <Sparkles className="w-3.5 h-3.5 text-[#7c9ff5] shrink-0" />
+                          <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                           <span>{sceneCommentEn}</span>
                         </div>
                         {twoColTranscript && (
                           <div className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
                             <span className="inline-flex items-center gap-2">
-                              <Sparkles className="w-3.5 h-3.5 text-[#7c9ff5] shrink-0" />
+                              <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                               {sceneCommentJp}
                             </span>
                             {t.stateBefore.audio.bgmTitle && (
@@ -3028,7 +3028,7 @@ export default function App() {
                       onClick={() => goToTurn(t.index)}
                       className={`group/row px-4 py-3.5 cursor-pointer transition flex items-start gap-3.5 ${
                         isActive
-                          ? "bg-[#7c9ff5]/15 border-l-4 border-l-[#7c9ff5]"
+                          ? "bg-action/15 border-l-4 border-l-action"
                           : "hover:bg-slate-800/35"
                       }`}
                     >
@@ -3064,7 +3064,7 @@ export default function App() {
                             </span>
                             {t.voiceTotalParts > 1 && (
                               <span
-                                className="rounded-full bg-[#7c9ff5]/15 border border-[#7c9ff5]/30 px-2 py-0.2 text-[10px] text-[#9db8ff] font-mono"
+                                className="rounded-full bg-action/15 border border-action/30 px-2 py-0.2 text-[10px] text-action font-mono"
                                 title={`Shared voice clip ${t.voiceId} (${t.voiceStartSec.toFixed(
                                   2
                                 )}s – ${
@@ -3105,10 +3105,10 @@ export default function App() {
                                 }}
                                 className={`rounded p-0.5 transition focus:opacity-100 ${
                                   turnBookmarks.has(t.index)
-                                    ? "text-[#9db8ff]"
+                                    ? "text-action"
                                     : // hidden until the row is hovered, and not clickable while hidden (a
                                       // tap on a touch screen goes to the row)
-                                      "text-slate-500 opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto hover:text-[#9db8ff]"
+                                      "text-slate-500 opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto hover:text-action"
                                 }`}
                                 title={turnBookmarks.has(t.index) ? "Remove bookmark" : "Bookmark this line"}
                               >
@@ -3158,9 +3158,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveScriptId(nextEpisode.scriptId)}
-                      className="rounded-xl border border-[#7c9ff5]/50 bg-[#7c9ff5]/15 hover:bg-[#7c9ff5]/25 px-4 py-2.5 text-right text-xs transition ml-auto"
+                      className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition ml-auto"
                     >
-                      <div className="text-[#9db8ff]">Next Part →</div>
+                      <div className="text-action">Next Part →</div>
                       <div className="font-semibold text-white mt-0.5">
                         {nextEpisode.seriesTitleEn} · {nextEpisode.partTitleEn}
                       </div>

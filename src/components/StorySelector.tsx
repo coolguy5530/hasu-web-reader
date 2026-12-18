@@ -72,7 +72,7 @@ function StateMark({ series, readable }: { series: StoryIndexSeries; readable: S
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-        n > 0 ? "bg-[#9db8ff]/90 text-[#0b111c]" : "bg-black/55 text-slate-300"
+        n > 0 ? "bg-action/90 text-ink" : "bg-black/55 text-slate-300"
       }`}
       title={`${n} of ${series.parts.length} parts readable`}
     >
@@ -348,7 +348,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
         <div className="shrink-0 border-b border-slate-800/80 bg-[#0c1422]/90 px-3 py-2.5 lg:px-6">
           <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <BookOpen className="h-4 w-4 text-[#9db8ff]" />
+              <BookOpen className="h-4 w-4 text-action" />
               <div className="flex items-baseline gap-2">
                 <span className="text-sm font-bold text-white">活動記録</span>
                 <span className="text-[10px] uppercase tracking-wider text-slate-400">Activity Records</span>
@@ -368,7 +368,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       setSeriesId(first?.id ?? null);
                     }}
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition ${FOCUS} ${
-                      segment === seg.id ? "bg-[#9db8ff] text-[#0b111c]" : "text-slate-300 hover:text-white"
+                      segment === seg.id ? "bg-action text-ink" : "text-slate-300 hover:text-white"
                     }`}
                   >
                     {seg.label}
@@ -435,7 +435,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                               aria-pressed={y.fiscalYear === year}
                               className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition xs:px-3 sm:text-sm ${FOCUS} ${
                                 y.fiscalYear === year
-                                  ? "bg-[#9db8ff] text-[#0b111c] shadow-[0_0_12px_rgba(157,184,255,0.35)]"
+                                  ? "bg-action text-ink shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
                                   : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
                               }`}
                             >
@@ -458,7 +458,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       <button
                         type="button"
                         onClick={() => focusSeries(currentSeries)}
-                        className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-[#9db8ff] hover:text-white ${FOCUS}`}
+                        className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-action hover:text-white ${FOCUS}`}
                       >
                         Now reading
                       </button>
@@ -485,7 +485,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                           // only width, opacity and colours animate (the width settles the centring), not the focus ring
                           className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-[width,opacity,border-color,box-shadow] duration-300 ${FOCUS_INSET} ${
                             isSel
-                              ? "w-32 sm:w-36 border-[#9db8ff] shadow-[0_0_0_2px_rgba(157,184,255,0.3)]"
+                              ? "w-32 sm:w-36 border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
                               : "w-24 sm:w-28 border-slate-700/70 opacity-70 hover:opacity-100"
                           }`}
                           style={{ aspectRatio: "657 / 1115" }}
@@ -535,7 +535,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                         aria-pressed={isSel}
                         className={`relative overflow-hidden rounded-2xl border text-left transition ${FOCUS_INSET} ${
                           isSel
-                            ? "border-[#9db8ff] shadow-[0_0_0_2px_rgba(157,184,255,0.3)]"
+                            ? "border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
                             : "border-slate-700/70 opacity-80 hover:opacity-100"
                         }`}
                         style={{ aspectRatio: "1000 / 380" }}
@@ -566,7 +566,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                 <section className="flex flex-col gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span className="text-xs font-semibold text-[#9db8ff]">
+                      <span className="text-xs font-semibold text-action">
                         {[selected.yearText, selected.monthText].filter(Boolean).join(" · ")}
                       </span>
                       <span className="text-[11px] text-slate-500">
