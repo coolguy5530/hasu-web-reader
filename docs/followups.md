@@ -357,11 +357,11 @@ Other sessions have these. Check before starting something that overlaps.
   2026-12-23 (the last link the old signer handed out expires then): the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
   `hasu-admin` service accounts, their two secrets, `hasu_live_opens`, the signer-5xx alert, the dashboard and the
   old "Hasu Admin" OAuth client (console only). Leave the old project's budget and its non-hasu services alone.
-- **Cloud CDN cutover (ask)** (2026-12-17): the CDN is built and checked against the CDN directly
-  (`docs/asset-server.md`, "Cloud CDN"); the signer still hands out GCS links. Cutover is `SIGNING_MODE=cdn` on the
-  service, then 24 h of watching hit ratio, 403s, signer errors and the egress SKUs, then `env.yaml` to match.
-  A week after a stable cutover, propose (don't do): removing the GCS signing path, tuning the $50 budget and the
-  500 GiB/day alert. The old project's bucket copy is the separate item above.
+- **Cloud CDN, after cutover (ask)** (2026-12-18): live since 01:15 UTC (`docs/asset-server.md`, "Cloud CDN"). Report
+  the first 24 h (byte/request hit ratio, fill bytes, egress vs the $275.86 of Dec 8–16, 403s, signer 5xx), keeping
+  in mind that day 1 starts cold and every returning viewer re-downloads once; judge the hit ratio on days 2–7. A week after a stable
+  cutover, propose (don't do): removing the GCS signing path (unversioned requests still use it), tuning the $50 budget
+  and the 500 GiB/day alert. The old project's bucket copy is the separate item above.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
