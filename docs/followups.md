@@ -255,8 +255,13 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
-  see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Not built yet: several characters on
-  stage (chips, line up, frame the group, sync); light presets (Photo Studio's); a turnaround sheet; recording a video
+  see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
+  built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3 left (line
+  up, frame everyone, lock places, a member on her own clock, links that carry the group), then phase 4, lives with
+  several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
+  each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
+  window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the
+  costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
   or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
   (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
