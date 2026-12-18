@@ -590,9 +590,11 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   last chorus line in all seven performances, not 27 s later); 竜胆祭's first Dream Believers (fes-20251031, 661 s)
   stops at 801 s in verse 2 (the music, vocals and `lip/` all end; it's sung again in full at 3341 s). Lines the
   wiki leaves out go in too (`insert`): Fanfare!!!'s spoken skit in fes-20241028 (824–848 s), seven lines as ZuraMaru
-  transcribes them (below), which the aligner's transcription of the live also hears. Natsumeki Pain's first two
+  transcribes them (below), which the aligner's transcription of the live also hears. Natsumeki Pain's three
   "Let's enjoy summer time!" in fes-20250829 are held where ZuraMaru's video puts them (2581.3–2583.9 s, on their own
-  4 s after 私たちの夏だ, and 2646.8–2649.4 s, inside the voice no member's mouth shows). 浮世 in On your mark is sung
+  4 s after 私たちの夏だ, 2646.8–2649.4 s and 2754.0–2756.0 s, voices no member's mouth shows). The Japanese model
+  can't time that quiet English line (it crushed two of them into 0.5 s of a 1.2–1.6 s voice), so `spread` lays each
+  mora over the vocal stem's voice inside the window, by its romaji's length. 浮世 in On your mark is sung
   うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`).
 - **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17):
   ZuraMaru (youtube.com/@ZuraMaru_5) makes colour-coded lyric videos that write each member's name over their portrait
