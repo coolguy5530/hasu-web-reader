@@ -1178,6 +1178,29 @@ and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and time
 members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
 
+**Kept between visits** (#165, 2026-12-17): the game read a part from files already on the phone (its asset bundles,
+downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
+the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,
+"Asset versions and caching"; iPhone Safari stores and reads back a streamed copy, checked in the iOS 27 simulator).
+Measured with `story_load.mjs --warm <a part> [--drop-http-cache 1]` on the throttled
+phone, 103-ep17-part1 (MB before line 1's stage, and when it was in):
+
+| | main | with the cache |
+| --- | --- | --- |
+| first visit | 12.5 MB, 13.4–13.7 s (3 runs) | 12.5 MB, 13.0–13.1 s (2 runs) |
+| again, the browser's HTTP cache emptied (what iPhone Safari's eviction or a new 6-day link window does) | 12.5 MB, 12.8 s | **2.3 MB, 4.2 s** (2 runs) |
+| again, HTTP cache kept (desktop Chrome) | 0 MB, 2.3 s | 0 MB, 2.8 s |
+| the next part (103-ep17-part2), HTTP cache emptied | 15.0 MB, 16.4 s | 14.6 MB, 14.8–15.1 s |
+
+What a revisit still downloads (2.3 MB) is what the cache doesn't keep: fonts (1.1 MB), JS (0.5 MB), backgrounds and
+stills (TextureLoader images), icons, the scenario and catalog. 103-ep17-part2 shows five costumes part 1 never loaded,
+so only the motions the two parts share came from the cache (0.3–0.7 MB); the next part gains as much as it shares.
+The copies are stored gzipped again (the browser hands fetch() the decoded body: stored as is, 103-ep17-part1 then
+105-ep6-part5 took 53 then 230 MB for 18 then 65 MB downloaded); compressed they took 17.6 then 69 MB for 18.6 then
+69 MB downloaded, so the 200 MB budget holds about three to six parts. Decompressing on a revisit cost nothing measurable
+(4.2 s either way, the CPU slowed 4×). (The first two rows above are the compressed version; the others were measured
+before it, with copies stored as is.)
+
 ## Memory on phones, and Safari's reloads (#211)
 
 On phones the reader sometimes started over at "Loading Link! Like! Love Live! Bilingual 3D Scenario Player…" when a lot
