@@ -288,7 +288,8 @@ Other sessions have these. Check before starting something that overlaps.
   timed by its characters.
 - **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
-  screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call).
+  screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
+  doesn't change it: the subtitles stay over the fade layer, as the game's message is over its fades.
 - **Checked only in emulators so far** (#120): the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
   the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
 - **105 Episode 5 Part 2's sea shots** (#132) (lines 67 and 101): the reader's shot is tighter and higher and shows a cloudier
@@ -308,10 +309,6 @@ Other sessions have these. Check before starting something that overlaps.
   motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
   play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
   motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
-- **Subtitles over a blackout** (#124) (seen 2026-12-16): in the YouTube recording of 103 Episode 1 Part 5 the message text is
-  gone once the screen is black after line 178 (`Gg1dDzcMSkU` 4042 s), as it is under the movie that follows; the
-  reader keeps the subtitles over its fade overlay. Find which window draws over which (the story UI's canvases) before
-  hiding them under fades; the movie already hides them (`docs/story-reader.md`, "Movies").
 - **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
   isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
   hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in

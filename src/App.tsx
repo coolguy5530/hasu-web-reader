@@ -294,6 +294,12 @@ export default function App() {
 
   // Playback state: a line is "finished" once its voice (or reading time) is done.
   const [lineFinished, setLineFinished] = useState(false);
+  // The line's voice recording has played to its end. The game empties the message then: MessageCommand.DoExecute
+  // passes StoryUIManager.DoHideMessage as PlayVoice's onFinish (5.1.0 RVAs 0x413B78C, 0x413BC5C), called when the
+  // clip's length has played (StorySoundManager.RefreshPlaybackCallBack, 0x4163D58). In auto mode the subtitles hide
+  // then, as in the game (the screen goes black after 103 Episode 1 Part 5's last line with no text, #124), until the
+  // next line, Voice, Next on the last line or the Auto button.
+  const [voiceEnded, setVoiceEnded] = useState(false);
   const lineStartRef = useRef(performance.now());
   const navKindRef = useRef<"advance" | "seek">("seek");
   const lastTurnNavKindRef = useRef<"advance" | "seek">("seek");
@@ -622,7 +628,8 @@ export default function App() {
   // after a novel text plays its lead-in the same way when it's reached in order (the commands after the game's tap:
   // the page cleared, fades, a new picture), from the stage on screen.
   const [openingPlaying, setOpeningPlaying] = useState(false);
-  // A movie ([動画表示]) is up: it covers the message window, as the game's StoryTransitionWindow does
+  // A movie ([動画表示]) is up: no text shows over it (in the game no message can start while it plays, and the line
+  // before's has been emptied by its voice's end; the movie itself is under the message window, docs/story-reader.md)
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
@@ -714,6 +721,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     } else {
       setAutoPlay(false);
+      setVoiceEnded(false); // Next on the part's last line: its text comes back
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
@@ -800,6 +808,7 @@ export default function App() {
     lastTurnNavKindRef.current = kind;
     navKindRef.current = "seek";
     setLineFinished(false);
+    setVoiceEnded(false);
     if (readingTimerRef.current.id !== null) {
       window.clearTimeout(readingTimerRef.current.id);
       readingTimerRef.current.id = null;
@@ -892,7 +901,13 @@ export default function App() {
           startSec: currentTurn.voiceStartSec || 0,
           endSec: currentTurn.voiceEndSec ?? null,
           autoContinue: autoPlayRef.current && sharesVoiceWithNext(currentTurn),
-          onEnded: finish,
+          onEnded: () => {
+            // (an earlier part of a split recording ends where the next line's text replaces it; a novel text isn't
+            // a message, and the game's page keeps it; auto mode turns itself off on the part's last line once it's
+            // finished, so the mode is read here, at the end)
+            if (currentTurn.voiceEndSec === null && currentTurn.type !== "novel" && autoPlayRef.current) setVoiceEnded(true);
+            finish();
+          },
           onError: () => {
             startStage();
             finishAfterReading();
@@ -980,6 +995,9 @@ export default function App() {
     const next = !autoPlay;
     autoJustEnabledRef.current = next && lineFinished;
     setAutoPlay(next);
+    // either way the line's text comes back: stopped to read, or started again on the part's last line, which auto
+    // mode leaves at once
+    setVoiceEnded(false);
   };
 
   // Typewriter text reveal animation: resets to 0 on a new turn (before paint) and holds until
@@ -2568,7 +2586,11 @@ export default function App() {
                       onClick={handleStageOrKeyAdvance}
                       style={{
                         visibility:
-                          !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
+                          !firstTurnReady ||
+                          openingPlaying ||
+                          movieShown ||
+                          voiceEnded ||
+                          (!stageReady && lastTurnNavKindRef.current === "seek")
                             ? "hidden"
                             : "visible",
                         ["--sub-scale" as string]: subScale,
@@ -2644,8 +2666,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (currentTurn.voiceUrl) AudioMixer.replayVoice();
-                    else if (lineScriptVoice)
+                    if (currentTurn.voiceUrl) {
+                      AudioMixer.replayVoice();
+                      setVoiceEnded(false); // the line's text is back while its voice is heard again
+                    } else if (lineScriptVoice)
                       AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
                   }}
                   disabled={!currentTurn.voiceUrl && !lineScriptVoice}
