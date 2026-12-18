@@ -457,7 +457,7 @@ export function CostumePickerDialog({
                     className={`${card} items-center justify-center border border-dashed border-white/15 p-3 ${!picked && !draft.pjsk ? `bg-action/10 ${on}` : `bg-white/[0.03] ${off}`}`}
                   >
                     <RotateCcw size={18} className="mb-2 text-slate-400" />
-                    <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : words.asRecorded}</span>
+                    <span className="text-center text-sm font-medium">{tab === "head" ? "The outfit's own" : words.asRecorded}</span>
                     <span className="mt-1 text-center text-[11px] text-slate-400 short:hidden">
                       {tab === "head" ? "The head and hair that come with the outfit" : recorded.length > 1 ? words.many(recorded.length) : words.one}
                     </span>
