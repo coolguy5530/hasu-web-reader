@@ -597,21 +597,28 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   mora over the vocal stem's voice inside the window (its longest voiced run, between the neighbouring
   lines), by its CTC tokens; with too little voice there, or no vocal stem, the aligner's timing stays. 浮世 in On your mark is sung
   うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`).
-- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17):
+- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17/18):
   ZuraMaru (youtube.com/@ZuraMaru_5) makes colour-coded lyric videos that write each member's name over their portrait
   while they sing, so a video says who sings when on the studio recording's clock, hand-offs inside a line included.
-  13 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
-  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s). A
+  63 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
+  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s; one
+  run of the browser tool lasted about 70 minutes on 2026-12-18, so about 11 videos to a run). A
   name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
   1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
-  the one that best correlates its names with the members' `lip/` mouths (0.61–0.88 for the 19 performances, the next
-  best more than 3 s away 0.15–0.66). `karaoke_align.py` then takes a line's (or clause's) singers from the video
+  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 71 performances with a video,
+  70 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
+  as `rival`; a song can start a minute into its timeline after an MC, so the search runs from
+  30 s before to 150 s after its start). `karaoke_align.py` then takes a line's (or clause's) singers from the video
   unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
   video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
-  Of the 19 performances' 1,001 lines, 88 changed singers on 2026-12-17; the QC page flags a line where `lip/`
-  overruled the video ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
+  The videos were picked per performance by lineup (2026-12-18): 70 performances of 58 songs in 18 lives use one; the
+  rest of the 91 have none whose lineup is theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT,
+  Identity, Do! Do! Do! and others; Yup! Yup! Yup!, Legato and Aishii have no video; Runway is a solo). Of those 70
+  performances' 3,258 lines, 331 changed singers (88 on 2026-12-17, 243 on 2026-12-18; Mira-Creation's quick exchanges
+  most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules the video on 81 lines; the QC page flags them
+  ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
   The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
   Sakura Vers. one (0.846 against 0.750). A song that took singers from a video names it (`singersVideo` in
   `karaoke.json`), and the file's `source.singers` credits ZuraMaru when any song does. The lineup check compares the
@@ -1728,11 +1735,44 @@ work, and the traps:
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
   `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
-  driver in headless Chrome (about 20 s a costume). Upload with `upload_assets_gcs.sh live/costume-thumb`, or
-  just the changed files with `gcloud storage cp` and `update_asset_versions.py`. They're pictures of the viewer
-  at the time: nothing re-renders them when the viewer's posing or a costume's export changes. The 467 were
-  rendered 2026-12-09 to 12-11; `3d_costume_3018102201` again on 2026-12-15 after the hips fix above (it showed
-  her 0.85 m up, #52). A re-render of 8 others then matched the old pictures (mean difference 2/255).
+  driver in headless Chrome (all 467 in 17 minutes on 2026-12-18 against a local dev server serving the local
+  store, `VITE_ASSET_BASE_URL` unset; renders are byte-identical run to run). Upload with
+  `upload_assets_gcs.sh live/costume-thumb`, or just the changed files with `gcloud storage cp` and
+  `update_asset_versions.py`. The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
+  step (so the page's automatic quality or data saver can't change them) and plays the 2 s before t so the cloth has
+  settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
+  They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`
+  again on 2026-12-15 after the hips fix above (it showed her 0.85 m up, #52). On 2026-12-18 (#148) a re-render of all
+  467 differed visibly from 34 (`scripts/diff_costume_thumbs.py`'s thresholds below): capes, drapes and sleeves
+  hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
+  instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
+  900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching. The 34 were uploaded on 2026-12-18 (the
+  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`).
+- **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
+  so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
+  pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is
+  drawn by (`LiveStage.ts` and the modules it imports, followed automatically so a new import counts, minus a
+  listed set that can't reach a thumbnail: the venue, camera modes, the stand-ins; plus the driver, its runner and
+  three's version; `--files` lists them) and the asset folders it reads (`src/assetVersions.ts`: the costume's
+  `3d/costume/<id>/`, `live/cloth`, `live/face`, the hand item and fes-20251031's top folder and motion, lip and
+  sub chunks). CI fails when a PR changes an input of a checked picture, and when the recorded MD5s aren't the
+  bucket's (it recomputes `live/costume-thumb`'s version from them, as `update_asset_versions.py` does). Pictures
+  known to differ from a re-render but not uploaded yet only warn. When it fails:
+  1. Re-render into a folder of your own, not the store: `uv run scripts/costume_thumbs_receiver.py --out <dir>`,
+     a dev server on the local store, `node scripts/render_costume_thumbs.mjs --site <dev server>` (all of them
+     for a code change, `--ids` for costumes re-exported).
+  2. `uv run --with pillow --with numpy python -I scripts/diff_costume_thumbs.py --new <dir> --out <report dir>`:
+     what changed and a before/after sheet. A pixel counts as redrawn when nothing within 1 px of it in the other
+     picture is within 48/255; changed means more than 0.4% of the picture redrawn in patches (redrawn pixels whose
+     3×3 neighbours are too) or 2% at all, set by eye on the 2026-12-18 re-render: above it a cape, a drape or a coat
+     hem visibly hangs elsewhere; below it a hair strand or a hem a few pixels over, seen only side by side.
+  3. `node scripts/check_costume_thumbs.mjs --record <report dir>/report.json`: the ones that matched are recorded
+     with today's inputs, the changed ones as stale (CI warns about them).
+  4. Upload the changed ones (bucket write: ask first), regenerate `src/assetVersions.ts`, copy them into the store,
+     and record again: the uploaded pictures then count as checked.
+  Each picture is keyed on whole folders: re-uploading every cloth JSON (a new `live/cloth` version) flags all 467,
+  and so does any new file in `live/fes-20251031/` (karaoke, effects). A change outside the hashed files that still
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client

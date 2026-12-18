@@ -69,14 +69,21 @@ const capture = async ({id, sink}) => {
 
 const log = [];
 for (const id of VIDEOS) {
-  await page.goto('https://www.youtube.com/watch?v=' + id);
-  await page.waitForFunction(() => {
-    const p = document.getElementById('movie_player');
-    return p && p.getDuration && p.getDuration() > 0 && document.querySelector('video')?.readyState >= 2;
-  }, null, {timeout: 60000});
-  await page.evaluate(() => document.getElementById('movie_player').setPlaybackQualityRange('hd1080', 'hd1080'));
-  await page.waitForTimeout(2500);
-  const meta = await page.evaluate(capture, {id, sink: SINK});
-  log.push([id, meta.title, meta.dur, meta.done, meta.missed]);
+  // one video that doesn't load (the tab signed out: YouTube's bot check) mustn't stop the rest; error.txt says why
+  try {
+    await page.goto('https://www.youtube.com/watch?v=' + id);
+    await page.waitForFunction(() => {
+      const p = document.getElementById('movie_player');
+      return p && p.getDuration && p.getDuration() > 0 && document.querySelector('video')?.readyState >= 2;
+    }, null, {timeout: 60000});
+    await page.evaluate(() => document.getElementById('movie_player').setPlaybackQualityRange('hd1080', 'hd1080'));
+    await page.waitForTimeout(2500);
+    const meta = await page.evaluate(capture, {id, sink: SINK});
+    log.push([id, meta.title, meta.dur, meta.done, meta.missed]);
+  } catch (e) {
+    log.push([id, 'error', String(e).slice(0, 160)]);
+    await page.evaluate(({id, sink, e}) => fetch(`${sink}/${id}/error.txt`, {method: 'POST', body: e}), {id, sink: SINK, e: String(e)})
+      .catch(() => {});
+  }
 }
 return log;

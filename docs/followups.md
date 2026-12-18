@@ -19,16 +19,18 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
-  Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17; `docs/live-viewer.md`, "Fes×LIVE
-  karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
+  Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
+  lineup-matched performances 2026-12-18; `docs/live-viewer.md`, "Fes×LIVE karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
   切り拓く (fes-20250430 1830, fes-20251031 4500: ZuraMaru's video has the studio sing the whole line in the 4 s
   before the 6 s break, but the aligner still squeezes ひらく into its last 0.3 s; what does the live hold?);
   Fanfare!!!'s skit in fes-20241028, where all three react with their mouths open, so Rurino's 「ひーひめっち！…」
   (836 s) and Hime's 「ミラパのアクスタ…」 (844 s) show as the group; the "la la la" outros of Dream Believers and
   KEY of Like! (no lines by design); 69 lines with runs of 0.04 s morae in fast parts (BLAST!!, 37.5℃ no Fantasy,
   Do! Do! Do!: rap speed or misaligned?); 39 lines whose readings still disagree with the wiki's romaji (月・火・水…).
-  ZuraMaru's channel (837 videos) has lyric videos of more of the lives' songs than the 13 captured
-  (`scripts/karaoke_zuramaru.py` takes more; `.inspect-tmp/k139/zuramaru/videos.txt` lists them).
+  The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 21
+  performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
+  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii (no video),
+  Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
 - **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
   "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
@@ -135,14 +137,6 @@ Other sessions have these. Check before starting something that overlaps.
   for the pools can differ from the viewer's alpha-tested single-sample depth (how URP 14's copy-depth resolves
   MSAA samples, and whether a depth prepass runs instead, is still to be read). The decal oracle took its depth from Unity's own render, so whether it ran with MSAA 2x and
   that pass decides whether it covered this.
-- **Costume thumbnails go stale silently** (#148) (2026-12-15, #52): `live/costume-thumb/` holds pictures of the viewer
-  as it drew each costume on 2026-12-09 to 12-11, and nothing re-renders one when a viewer change moves or redraws
-  a costume (the hips fix #37 left Tsuzuri's 3018102201 floating in the picker until #52). After such a change,
-  re-render the costumes it touches (`scripts/render_costume_thumbs.mjs --ids`, about 20 s each, 2.5 h for all 467)
-  and diff against the bucket's copies before uploading **(ask)**. Not built: an automatic check (e.g. rendering a
-  handful in CI and diffing), since CI has no GPU and the costumes come through the signer. Comparing a thumbnail's
-  bucket time with its costume's doesn't work: all 467 costumes were re-uploaded after their thumbnails (most about an
-  hour later on 2026-12-10) without changing the picture, and a viewer change like #37 touches no costume file.
 - **Light pools under the members too dim (check)** (#143) (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
   floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
   cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,
