@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { FINITE_COLOR } from "./shaders/finiteColor";
 
 /**
  * The story's depth of field (`被写界深度開始 / 変更 / 終了`), as the game draws it: URP 14's Bokeh DepthOfField
@@ -51,14 +52,9 @@ float max3(float a, float b, float c) { return max(a, max(b, c)); }
 vec3 srgbToLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 linearToSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 float min3(float a, float b, float c) { return min(a, min(b, c)); }
-// URP's Stop NaN pass (StopNaN.shader): a texel with a NaN or ±Inf channel turns black. The bit test is Common.hlsl's
-// IsNaN / IsInf, which fast maths can't fold away. Negative channels become 0, as an 8-bit or R11G11B10 target stores
-// them (srgbToLinear's pow would make them NaN). Without this one bad texel of the scene target reaches every bokeh
-// tap that covers it, up to maxRadius around, and the composite draws a black disc.
-vec3 finiteColor(vec3 c) {
-  return any(greaterThanEqual(floatBitsToUint(c) & 0x7FFFFFFFu, uvec3(0x7F800000u))) ? vec3(0.0) : max(c, 0.0);
-}
-`;
+// finiteColor (shaders/finiteColor.ts): without it one bad texel of the scene target reaches every bokeh tap that
+// covers it, up to maxRadius around, and the composite draws a black disc.
+${FINITE_COLOR}`;
 
 const COC = /* glsl */ `
 #include <packing>

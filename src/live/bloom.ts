@@ -22,6 +22,7 @@
  */
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { FINITE_COLOR } from "../engine/shaders/finiteColor";
 
 /** InspixBloomVolume as the venue's GlobalVolumeProfile2504 sets it (lowResolution off: the default). */
 export const VENUE_BLOOM = { iteration: 4, threshold: 1, intensity: 1.5, tempTexRes: 0.75 };
@@ -34,33 +35,33 @@ void main() {
 }`;
 
 /**
- * The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. Each tap goes through
- * finiteColor, which works like URP's Stop NaN pass (StopNaN.shader: a texel with a NaN or ±Inf channel turns black,
- * tested on the bits like Common.hlsl's IsNaN / IsInf, which fast maths can't drop), as the story's depth of field
- * does (storyDof.ts). The float scene target keeps such texels, and without the guard the prefilter would carry one
- * into the whole chain. Only reads of the scene target need it (the 8-bit targets can't hold them); one TAPS keeps
- * the passes alike. Unlike URP's per-texel pass it tests the bilinear taps, so a bad texel blacks out the taps that
- * touch it. Negative channels become 0, as the game's B10G11R11 target stores them. The game's bloom has no guard:
- * it runs (AfterRenderingTransparents) before URP's post, where Stop NaN would be.
+ * The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. The prefilter's go through
+ * finiteColor (shaders/finiteColor.ts: URP's Stop NaN, as the story's depth of field has it), and so does the combine's
+ * read of the camera image: the float scene target keeps NaN and Inf, and without the guard the prefilter would carry
+ * one into the whole chain. The 8-bit targets after it can't hold them. (A view under 8 px has no chain, and its
+ * combine taps the scene unguarded.) Unlike URP's per-texel pass it tests the bilinear taps, so a bad texel blacks out
+ * the taps that touch it. The game's bloom has no guard: it runs (AfterRenderingTransparents) before URP's post, where
+ * Stop NaN would be.
  */
-const TAPS = /* glsl */ `
+const taps = (finite: boolean) => {
+  const tap = (uv: string) => (finite ? `finiteColor(texture2D(tMain, ${uv}).rgb)` : `texture2D(tMain, ${uv}).rgb`);
+  return /* glsl */ `
 uniform sampler2D tMain;
 uniform vec2 uTexel;
 varying vec2 vUv;
-vec3 finiteColor(vec3 c) {
-  return any(greaterThanEqual(floatBitsToUint(c) & 0x7FFFFFFFu, uvec3(0x7F800000u))) ? vec3(0.0) : max(c, 0.0);
-}
+${FINITE_COLOR}
 vec3 taps(float k) {
   vec4 o = uTexel.xyxy * vec4(-k, -k, k, -k) + vUv.xyxy;
-  vec3 s = finiteColor(texture2D(tMain, o.xy).rgb) + finiteColor(texture2D(tMain, o.zw).rgb);
+  vec3 s = ${tap("o.xy")} + ${tap("o.zw")};
   o = uTexel.xyxy * vec4(-k, k, k, k) + vUv.xyxy;
-  s += finiteColor(texture2D(tMain, o.xy).rgb) + finiteColor(texture2D(tMain, o.zw).rgb);
+  s += ${tap("o.xy")} + ${tap("o.zw")};
   return s * 0.25;
 }`;
+};
 
 /** Pass 0: downsample with the brightness threshold. */
 const PREFILTER = /* glsl */ `
-${TAPS}
+${taps(true)}
 uniform float uThreshold;
 void main() {
   vec3 c = taps(1.0);
@@ -71,14 +72,14 @@ void main() {
 
 /** Pass 1: downsample. */
 const DOWNSAMPLE = /* glsl */ `
-${TAPS}
+${taps(false)}
 void main() {
   gl_FragColor = vec4(taps(1.0), 1.0);
 }`;
 
 /** Pass 2: the smallest target, upsampled, added to the camera image. */
 const COMBINE = /* glsl */ `
-${TAPS}
+${taps(false)}
 uniform sampler2D tSource;
 uniform float uIntensity;
 void main() {

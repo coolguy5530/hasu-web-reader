@@ -969,14 +969,14 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   for display: no tone mapping. The reader renders into a half-float target only while the venue is
   shown (the plain floor has no venue scene, hence no volume: the stack's intensity is 0).
   **NaN / Inf texels** (#149, 2026-12-18): the float scene target keeps them (the 8-bit canvas stores them as 0 or 1),
-  so the bloom reads its scene target through `finiteColor`, which works like URP's Stop NaN (`StopNaN.shader`,
+  so the bloom's prefilter and combine read the scene target through `finiteColor` (`src/engine/shaders/finiteColor.ts`), which works like URP's Stop NaN (`StopNaN.shader`,
   URP 14.0.12: a texel with a NaN or ±Inf channel turns black; `Common.hlsl`'s `IsNaN` / `IsInf` bit tests), as the
   story's depth of field does. The game has no such guard on its bloom: the Inspix pass runs at
   AfterRenderingTransparents, before URP's post where Stop NaN would be (whether a live camera turns it on wasn't
   found: `set_stopNaN` has no direct callers in 5.1.0). Measured headless (ANGLE/Metal, R11F_G11F_B10F, 2× MSAA,
   fes-20260330 at 992×606): 0 non-finite or negative texels over 1,440 frames (6 times × 240), and 0 over 960
   frames with `?pjsk=` stand-ins for all 11 members on stage (the counter does catch texels written in on purpose,
-  NaN included). The guard changed no pixel over 180 frames; the bloom's passes took 0.066 / 0.063 ms with / without
+  NaN included). The guard changed no pixel over 180 frames; the bloom's passes took 0.057 / 0.058 ms with / without
   it at 992×606 and 0.472 / 0.472 ms at 3264×1932 (timer queries), within noise. The texels written in showed what it
   guards against there: an unguarded +Inf texel drew a white pixel (black with the guard), a NaN one black either
   way, and neither bloomed, since the prefilter's weight turns Inf into NaN and the 8-bit targets stored NaN as 0.
