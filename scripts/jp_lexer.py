@@ -39,6 +39,11 @@ HIRA_START, HIRA_END = 0x3041, 0x3096
 KATA_START, KATA_END = 0x30A1, 0x30F6
 EMPHATIC = {"っ", "ッ", "ー"}
 SMALL_VOWELS = str.maketrans("ぁぃぅぇぉゎ", "あいうえおわ")
+
+
+def _small_vowel_inside(s: str) -> bool:
+    """A small vowel before the end (しぃな): one that stretches a word, not trailing emphasis (かほぉ)."""
+    return any(c in "ぁぃぅぇぉゎ" for c in s.rstrip("っッー〜～ぁぃぅぇぉゎ"))
 ELONGATION_ONLY = re.compile(r"^[ー〜～っッ]+$")
 WORD_BREAKS = set(" 　\t\n\r、。，．,.!！?？「」『』（）()[]［］【】〈〉《》…‥・:：;；\"'“”‘’/／")
 
@@ -478,6 +483,8 @@ class Dictionary:
         self.entries: dict[str, Entry] = {}
         self.index: dict[str, list[str]] = {}
         self.tags: dict[str, str] = {}
+        # (text, [(piece, term entry id or None, matched form, ruby or None)]): see _load_custom
+        self.overrides: list[tuple[str, list[tuple[str, str | None, str | None, str | None]]]] = []
         self._load_jmdict(jmdict_json, cache_dir)
         if custom_terms and custom_terms.exists():
             self._load_custom(custom_terms)
@@ -562,6 +569,22 @@ class Dictionary:
                 indexed += t.get("kana", [])
             for form in indexed:
                 self.index.setdefault(form, []).append(eid)
+        # Words no term can match: a stammered name (「大道広、実」; punctuation ends a word) or a name the dictionary
+        # reads as one longer word (ぎんが, 銀河). Lexer.parse puts these pieces in wherever the text occurs.
+        for o in data.get("overrides", []):
+            pieces = []
+            for w in o["words"]:
+                eid = None
+                if "term" in w:
+                    eid = next((i for i in self.index.get(w["term"], ()) if self.entries[i].custom), None)
+                    if eid is None:
+                        raise ValueError(f"hasu_terms.json overrides: no term {w['term']!r}")
+                    if has_kanji(w["t"]) != bool(w.get("ruby")):
+                        raise ValueError(f"hasu_terms.json overrides: {w['t']!r} needs ruby iff it has kanji")
+                pieces.append((w["t"], eid, w.get("term"), w.get("ruby")))
+            if "".join(p[0] for p in pieces) != o["text"]:
+                raise ValueError(f"hasu_terms.json overrides: words don't spell {o['text']!r}")
+            self.overrides.append((o["text"], pieces))
 
     def lookup(self, form: str) -> list[Entry]:
         return [self.entries[i] for i in self.index.get(form, ())]
@@ -750,6 +773,8 @@ class Lexer:
                     for entry in self.d.lookup(di.text):
                         if di.conds is not None and not (entry.classes & di.conds):
                             continue
+                        if entry.custom and _small_vowel_inside(source) and not _small_vowel_inside(di.text):
+                            continue  # 気にしぃな is 気にしい + な, not しいな the name; a trailing one (かほぉ) stays emphasis
                         if di.reasons and di.text.endswith("いい") and "adj-ix" in _entry_pos(entry):
                             continue  # 良い conjugates from よい (よく, よかった); いく is not a form of いい
                         m = Match(entry, di.text, di.reasons, steps)
@@ -763,6 +788,46 @@ class Lexer:
         return by_length
 
     def parse(self, text: str) -> list[dict[str, Any]]:
+        tokens = self._parse_plain(text)
+        for o_text, pieces in self.d.overrides:
+            start = text.find(o_text)
+            while start != -1:
+                tokens = self._override(text, tokens, start, start + len(o_text), pieces)
+                start = text.find(o_text, start + len(o_text))
+        # A name's ちゃん before とか (めぐちゃんとか, 乙宗ちゃんとか): the costs prefer ちゃんと "properly" + か. Only a lone か
+        # after it, so ちゃんとかっこいい (properly cool) stays.
+        for i in range(len(tokens) - 2, 0, -1):
+            if (tokens[i]["t"] == "ちゃんと" and tokens[i + 1]["t"] == "か" and tokens[i - 1].get("m")
+                    and "char" in _entry_pos(self.d.entries[tokens[i - 1]["m"][0]["e"]])):
+                tokens[i:i + 2] = self._parse_plain("ちゃん") + self._parse_plain("とか")
+        return tokens
+
+    def _override(self, text: str, tokens: list[dict[str, Any]], start: int, end: int,
+                  pieces: list[tuple[str, str | None, str | None, str | None]]) -> list[dict[str, Any]]:
+        """Replace the words over text[start:end] with an override's pieces; the rest of a word it cuts is re-parsed."""
+        bounds, pos = [], 0
+        for tok in tokens:
+            bounds.append((pos, pos + len(tok["t"])))
+            pos += len(tok["t"])
+        first = next(i for i, (a, b) in enumerate(bounds) if b > start)
+        last = next(i for i, (a, b) in enumerate(bounds) if b >= end)
+        new = self._parse_plain(text[bounds[first][0]:start]) if bounds[first][0] < start else []
+        for piece, eid, form, ruby in pieces:
+            if eid is None:
+                new += self._parse_plain(piece)
+            else:
+                new.append({"t": piece, "m": [{"e": eid, "f": form}], **({"rt": ruby} if ruby else {})})
+        if end < bounds[last][1]:
+            new += self._parse_plain(text[end:bounds[last][1]])
+        merged: list[dict[str, Any]] = []
+        for tok in tokens[:first] + new + tokens[last + 1:]:
+            if merged and "m" not in tok and "m" not in merged[-1]:
+                merged[-1] = {"t": merged[-1]["t"] + tok["t"]}  # plain text stays one segment, as _parse_plain leaves it
+            else:
+                merged.append(tok)
+        return merged
+
+    def _parse_plain(self, text: str) -> list[dict[str, Any]]:
         n = len(text)
         # Candidate edges: (end, cost, matches-or-None) for every start position.
         edges: list[list[tuple[int, float, list[Match] | None]]] = [[] for _ in range(n)]

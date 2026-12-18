@@ -323,9 +323,17 @@ const KANJI_RE = /[\u4e00-\u9faf\u3005\u3400-\u4dbf]/;
 function splitFurigana(
   surface: string,
   entry: LexEntry | undefined,
-  match: JpTokenMatch | undefined
+  match: JpTokenMatch | undefined,
+  ownReading?: string
 ): { prefix: string; kanji: string; rt: string; suffix: string } | null {
   if (!entry || !match || !KANJI_RE.test(surface)) return null;
+  if (ownReading) {
+    // a piece of a broken name: its own part of the reading, over its kanji (scripts/jp_lexer.py overrides)
+    const first = surface.search(KANJI_RE);
+    let last = first;
+    for (let i = first; i < surface.length; i++) if (KANJI_RE.test(surface[i])) last = i;
+    return { prefix: surface.slice(0, first), kanji: surface.slice(first, last + 1), rt: ownReading, suffix: surface.slice(last + 1) };
+  }
   const hw = buildHeadword(entry, match);
   const reading = hw.reading;
   if (!reading) return null;
@@ -481,7 +489,7 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
           const firstEntry = firstMatch ? lexicon[firstMatch.e] : undefined;
           const furi =
             showFurigana && isCompleteTok
-              ? splitFurigana(tok.t, firstEntry, firstMatch)
+              ? splitFurigana(tok.t, firstEntry, firstMatch, tok.rt)
               : null;
 
           return (
