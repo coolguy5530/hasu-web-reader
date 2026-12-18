@@ -2078,7 +2078,12 @@ copy a link. Linked from the front page's footer.
   same day): Page Up / Page Down (5 cm, Shift 25 cm) or, with Move on, the lift handle, a round
   knob with up and down chevrons on a rod standing on a disc on the floor beside her (the camera's right of her, 0.6 m out, pulled
   in to stay on a phone's screen, 40 px on screen, and along its rod to stay between 90 px from the top and 120 px from
-  the bottom; a mouse gets an up-and-down cursor over it). A chevron fades where she can't go on (down at the floor, the
+  the bottom; a mouse gets an up-and-down cursor over it). At the rod's foot a second knob, four arrows, slides her
+  over the floor as dragging her does (added 2026-12-18 at the user's ask, for when she's hard to grab: a close shot,
+  behind someone; Unity's and Blender's move gizmos have the same, a handle for the floor's plane beside the axis arrows,
+  where Cleista only drags the body); it climbs the rod where the floor is off the bottom of the screen, with the lift
+  knob kept 56 px above it, and a mouse gets a four-way cursor. The rod keeps clear of what covers the stage's right
+  (the rail, an open window) and comes in over her where outside the ring would be off the screen. A chevron fades where she can't go on (down at the floor, the
   user's pick after a day of letting her sink below it; up at 3 m). With Move on the floor shows as a grid of 50 cm
   squares round her, fading out by 3 m (white lines edged in dark), which stays on the floor when she's lifted; View's "Floor grid while moving her" turns it off (asked for the same
   day; kept in localStorage `characters:floor-grid`). The ring

@@ -806,7 +806,7 @@ export default function CharacterViewer() {
         {/* moving and turning her, on the stage itself (as Cleista's viewer has her draggable): also in View */}
         <button
           onClick={() => {
-            if (!moveMode) setToast("Drag her to move her, the ring to turn her, the arrows to lift her");
+            if (!moveMode) setToast("Drag her or the four arrows to move her, the ring to turn her, the up and down arrows to lift her");
             setMoveMode(!moveMode);
           }}
           className={`${roundBtn} ${moveMode ? "!bg-game-accent text-white" : ""}`}
