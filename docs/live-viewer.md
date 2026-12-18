@@ -2004,7 +2004,13 @@ copy a link. Linked from the front page's footer.
   the choreo viewer's setlist). Each song has its own slider: on the one playing it scrubs, on another it starts that
   song from where it's let go. Picking another member while a song plays carries on from the same moment without a
   pause: the live's motion, lip and helper-bone chunks are shared by every performer of it (one `LiveData` per live in
-  `performance.ts`), so only her avatar and face are new. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
+  `performance.ts`), so only her avatar and face are new. Until those (and the live's expression and prop tracks, and
+  the models of the props she holds then) are in, she holds the last performer's frame, props and all, and the next
+  performer comes on whole: before 2026-12-17 she danced for about 0.6 s without her own avatar (no hand IK, the wrong
+  ground scale) and then popped (an 18 cm jump of the right hand with a 600 ms avatar fetch). A live's chunks and
+  tracks are let go of (`releaseLive`, downloads aborted) once the stage is on another live or a story motion; a
+  failed `expressions.json` / `items.json` fetch isn't kept (a 404 is: the live has none), so the next performance
+  of the live asks again. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
   viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
   (`expressionRemap` onto another character's face), the game's auto blink and the hand props the stream spawned
   (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the
@@ -2018,7 +2024,16 @@ copy a link. Linked from the front page's footer.
   the floor after her hips; the Face section's expressions wait (her face is the recording's). The play bar's fan cam
   is the game's own player idol camera on her (`src/live/idolCamera.ts`, `IdolTargetingCamera`, dragged, pinched or
   wheeled round her as in the choreo viewer), its picture fitted into the part of the stage the panels leave open (a view offset, so a
-  phone's open panel doesn't hide her). Links: `live`, `song` (its place in the setlist from 0), `by` (the
+  phone's open panel doesn't hide her; refitted as a panel opens or closes, paused too). The game's camera works in
+  the stage's world (`IdolFrontCraneCamera.FollowTarget`, 5.1.0 RVA 0x4425664: `position` = the SmoothDamped head +
+  the player's track `gapVector` + `defaultWorldPositionFromIdol`, which the class constructor sets to
+  `Vector3.forward × 5`; `localRotation` under AudienceRoot's 180° from the head's angles in its own frame,
+  `CalculateDefaultLocalRotation`), so it doesn't turn when she does. Here that world is her stand: the camera runs
+  in the frame of where she was moved and turned to and is carried out with it, so it stays 5 m out along her
+  turned +z (measured 2026-12-17: head to camera (0, 0, 5) m in her frame after moves of up to 7 m and turns of
+  90°; before, a 90° turn put it at her side, and 7 m out it lost her). Out of the focus area (hips beyond ±5 m x or
+  ±10 m z of her stand's centre, as the game's `focusCameraAreaLimit`) it waits at the arena view, as the game's
+  does. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
   performer's `cast` letter) and `fan=1`.
 - **Where she stands** (View → Move her or the move button on the stage, as Cleista's viewer has it, read from its `cast-keys.js` / `cast-pointer.js`
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn

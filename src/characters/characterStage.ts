@@ -20,7 +20,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { findItemParent, prepareRawProp, sameBoneOn, setUnityLocalTransform } from "../engine/storyItems";
 import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
-import { Performance, type LiveInfo } from "./performance";
+import { Performance, releaseLive, type LiveInfo } from "./performance";
 import type { LiveSong } from "../live/setlist";
 
 /**
@@ -304,7 +304,11 @@ export class CharacterStage {
     window.removeEventListener("pointercancel", this.up);
     this.controls.dispose();
     this.idolInput.dispose();
-    if (this.source?.kind === "live") this.source.perf.dispose();
+    for (const p of [this.outgoing, this.performance]) {
+      p?.dispose();
+      if (p) releaseLive(p.live);
+    }
+    this.outgoing = null;
     for (const p of this.models.values()) void p.then((s) => s && this.free(s));
     this.models.clear();
     this.showBackdrop(null);
@@ -446,14 +450,24 @@ export class CharacterStage {
     return this.source?.kind === "live" ? this.source.perf : null;
   }
 
-  /** Done with a performance (another motion, or `keep`'s successor): its props go, her bones go back to rest. */
+  /**
+   * Done with a performance (another motion, or `keep`'s successor): its props go, her bones go back to rest. For
+   * another performance she holds her last frame, props and all, until it first poses her (pose: dropOutgoing).
+   */
   private leavePerformance(keep?: Performance) {
     const old = this.source?.kind === "live" ? this.source.perf : this.want?.kind === "live" ? this.want.perf : null;
+    if (!keep) this.dropOutgoing(null);
     if (!old || old === keep) return;
-    old.dispose();
     if (this.source?.kind === "live") this.source = null;
     const s = this.current;
-    // another performance holds her last pose until its chunks are in (pose() shows her meanwhile, s.posed)
+    if (keep && s?.posed) {
+      // a third pick before the second came on: the frame held stays the one she was last posed in
+      if (this.outgoing && !old.everPosed) this.retire(old, keep);
+      else {
+        if (this.outgoing) this.retire(this.outgoing, keep, old);
+        this.outgoing = old;
+      }
+    } else this.retire(old, keep ?? null);
     if (s && !keep) {
       s.nodes.forEach((n, i) => {
         if (n && s.rest[i]) {
@@ -462,6 +476,27 @@ export class CharacterStage {
         }
       });
     }
+  }
+
+  /** The performance whose last frame she holds while the next one's first pose loads (leavePerformance). */
+  private outgoing: Performance | null = null;
+
+  /** The held frame gives way: its performance goes (and its live's chunks, unless `next` is of the same live). */
+  private dropOutgoing(next: Performance | null) {
+    const p = this.outgoing;
+    this.outgoing = null;
+    if (p) this.retire(p, next);
+  }
+
+  /**
+   * A performance is over: its props go, and its live's chunks and tracks are let go of (releaseLive) unless a
+   * performance still on the stage (`next`, `also`, the held one) is of the same live: the seamless switch of
+   * performer within a live keeps them.
+   */
+  private retire(p: Performance, next: Performance | null, also: Performance | null = null) {
+    p.dispose();
+    const inUse = [next, also, this.outgoing].some((q) => q && q !== p && q.live === p.live);
+    if (!inUse) releaseLive(p.live);
   }
 
   /**
@@ -687,6 +722,11 @@ export class CharacterStage {
     if (insets.top === i.top && insets.bottom === i.bottom && insets.left === i.left && insets.right === i.right) return;
     this.insets = { ...insets };
     if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+    if (this.fanCamOn) {
+      // its picture moves into what's left open now (a panel opened or closed), paused too
+      this.fitFanCam();
+      this.dirty = true;
+    }
   }
 
   /**
@@ -723,18 +763,28 @@ export class CharacterStage {
     return this.fanCamOn;
   }
 
-  /** The fan cam's pose this frame, on her head and hips in Unity's space (the idol camera's). */
+  /**
+   * The fan cam's pose this frame, on her head and hips. The game's idol camera works in the stage's world: it sits
+   * at the head (SmoothDamped) + the player's track + Vector3.forward × 5 in world space and turns under AudienceRoot
+   * (IdolFrontCraneCamera.FollowTarget, RVA 0x4425664), so it always looks back along the world's -z, at the side of
+   * her the recording faces the audience with. Here that world is the spot she was moved to and turned on (the
+   * stand, whose frame is the recording's): the camera runs in the stand's frame (Unity's handedness) and is carried
+   * out with it, so it stays 5 m in front of her however she was moved and turned.
+   */
   private fanCamStep(s: Shown, dt: number) {
-    const head = boneNode(s, "Head")?.getWorldPosition(new THREE.Vector3());
-    const hips = boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3());
-    const target = head && hips && s.model.visible ? { head: toGltfT([head.x, head.y, head.z]), hips: toGltfT([hips.x, hips.y, hips.z]) } : null;
+    this.stand.updateMatrixWorld();
+    const local = (v: THREE.Vector3 | undefined) => (v ? toGltfT(this.stand.worldToLocal(v).toArray() as [number, number, number]) : null);
+    const head = local(boneNode(s, "Head")?.getWorldPosition(new THREE.Vector3()));
+    const hips = local(boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3()));
+    const target = head && hips && s.model.visible ? { head, hips } : null;
     const pose = this.idolCam.step(target, this.run, dt);
-    const pos = toGltfT(pose.position);
-    const fwd = toGltfT(qrot(pose.rotation, [0, 0, 1]));
-    const up = toGltfT(qrot(pose.rotation, [0, 1, 0]));
-    this.camera.position.set(pos[0], pos[1], pos[2]);
-    this.camera.up.set(up[0], up[1], up[2]);
-    this.camera.lookAt(pos[0] + fwd[0], pos[1] + fwd[1], pos[2] + fwd[2]);
+    const m = this.stand.matrixWorld;
+    const pos = new THREE.Vector3(...toGltfT(pose.position)).applyMatrix4(m);
+    const fwd = new THREE.Vector3(...toGltfT(qrot(pose.rotation, [0, 0, 1]))).transformDirection(m);
+    const up = new THREE.Vector3(...toGltfT(qrot(pose.rotation, [0, 1, 0]))).transformDirection(m);
+    this.camera.position.copy(pos);
+    this.camera.up.copy(up);
+    this.camera.lookAt(pos.add(fwd));
     this.camera.fov = pose.fov;
     this.fitFanCam();
     if (this.idolCam.settling) this.dirty = true; // paused, it still eases to its goal
@@ -1111,8 +1161,15 @@ export class CharacterStage {
     const src = this.source;
     if (src?.kind === "live") {
       s.solver = src.perf.solverFor(s.av);
+      const first = !src.perf.everPosed;
       const posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
       this.livePending = !posed; // drawn again next frame, until its chunks are in
+      if (posed && this.outgoing) this.dropOutgoing(src.perf); // the next performer is on: the held frame's props go
+      if (posed && first && s.cloth && !this.clothRunning) {
+        // the frames she held didn't move the cloth with her: run it up to her first pose
+        this.runClothUpTo(s, t);
+        return;
+      }
       // hidden (not in her bind pose) until the recording's first chunk is in; posed before (another performer, a
       // story motion), she holds that pose meanwhile
       if (posed) s.posed = true;
@@ -1247,14 +1304,22 @@ export class CharacterStage {
     }
     const steps = Math.max(1, Math.round(CLOTH_LEAD_S / CLOTH_STEP_S));
     const at = (i: number) => Math.max(0, t - (steps - i) * CLOTH_STEP_S);
-    this.pose(s, at(0));
-    s.cloth.reset();
-    s.cloth.update(0);
-    for (let i = 1; i <= steps; i++) {
-      this.pose(s, at(i));
-      s.cloth.update(CLOTH_STEP_S);
+    this.clothRunning = true;
+    try {
+      this.pose(s, at(0));
+      s.cloth.reset();
+      s.cloth.update(0);
+      for (let i = 1; i <= steps; i++) {
+        this.pose(s, at(i));
+        s.cloth.update(CLOTH_STEP_S);
+      }
+    } finally {
+      this.clothRunning = false;
     }
   }
+
+  /** runClothUpTo is posing her (a first pose inside it doesn't start another run). */
+  private clothRunning = false;
 
   private draw() {
     const s = this.current;

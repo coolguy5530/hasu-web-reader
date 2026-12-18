@@ -289,6 +289,11 @@ export class ChunkStore {
     return this.chunks.has(i) || !this.have.has(i);
   }
 
+  /** Drop the loaded chunks and abort the downloads (a later prefetch starts again). */
+  clear() {
+    this.chunks.clear();
+  }
+
   stats(): ChunkCacheStats {
     return this.chunks.stats();
   }

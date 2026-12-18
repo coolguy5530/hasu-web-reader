@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ChunkStore, type LiveIndex } from "../live/motion";
+import { RETRY_MS } from "../live/chunkCache";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "../live/face";
 import { SubBoneStore } from "../live/subbones";
 import { HumanoidSolver, qmul, qrot, type AvatarJson, type Pose, type Quat, type Vec3 } from "../live/humanoid";
@@ -38,7 +39,8 @@ export interface LiveInfo {
   songs: LiveSong[];
   /**
    * The live's recording, shared by every performance of it (liveData): every member's track is in the same chunks,
-   * so switching whose part (or song) carries on with what's loaded.
+   * so switching whose part (or song) carries on with what's loaded. Let go of (releaseLive) once the stage has moved
+   * on to another live or a story motion.
    */
   data?: LiveData;
 }
@@ -50,25 +52,55 @@ interface LiveData {
   starts: ChunkStore;
   lips: LipStore;
   subs: SubBoneStore;
-  expressions: Promise<Record<string, ExpressionTrack>>;
-  items: Promise<ItemsJson["members"] | null>;
+  /** null: it couldn't be fetched this time (the next performance asks again). */
+  expressions: () => Promise<Record<string, ExpressionTrack> | null>;
+  items: () => Promise<ItemsJson["members"] | null>;
+}
+
+/**
+ * A JSON file of the live's, fetched once. A 404 is final (`missing`: the live was exported without it); any other
+ * failure gives null and isn't kept, so the next performance of the live asks again.
+ */
+function liveJson<T>(url: string, missing: T): () => Promise<T | null> {
+  let p: Promise<T | null> | null = null;
+  return () =>
+    (p ??= fetch(url)
+      .then((r) => (r.ok ? (r.json() as Promise<T>) : r.status === 404 ? missing : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .catch((e: unknown) => {
+        console.warn(`[viewer] ${url}:`, e);
+        p = null;
+        return null;
+      }));
 }
 
 function liveData(live: LiveInfo): LiveData {
   if (!live.data) {
     const base = assetUrl(`/assets/live/${live.id}`);
-    const json = <T,>(name: string, fallback: T): Promise<T> =>
-      fetch(`${base}/${name}`).then((r) => (r.ok ? (r.json() as Promise<T>) : fallback)).catch(() => fallback);
+    const items = liveJson<ItemsJson | null>(`${base}/items.json`, null);
     live.data = {
       store: new ChunkStore(base, live.index),
       starts: new ChunkStore(base, live.index),
       lips: new LipStore(base, live.index.chunkSeconds),
       subs: new SubBoneStore(base, live.index.chunkSeconds),
-      expressions: json<Record<string, ExpressionTrack>>("expressions.json", {}),
-      items: json<ItemsJson | null>("items.json", null).then((j) => j?.members ?? null),
+      expressions: liveJson<Record<string, ExpressionTrack>>(`${base}/expressions.json`, {}),
+      items: () => items().then((j) => j?.members ?? null),
     };
   }
   return live.data;
+}
+
+/**
+ * Let go of a live's chunks (motion, lips, helper bones; downloads under way are aborted) and its expression and prop
+ * tracks, once no performance on the stage is of it. A later performance of it loads them again.
+ */
+export function releaseLive(live: LiveInfo) {
+  const d = live.data;
+  if (!d) return;
+  live.data = undefined;
+  d.store.clear();
+  d.starts.clear();
+  d.lips.clear();
+  d.subs.clear();
 }
 
 const lives = new Map<string, Promise<LiveInfo>>();
@@ -138,9 +170,16 @@ export class Performance {
   private expressions: Record<string, ExpressionTrack> = {};
   private items: ItemsJson["members"] | null = null;
   private table: ItemTable["items"] | null = null;
-  /** The recorded costumes' avatars and faces (for the ground scale, the hand goals and the expression remap). */
-  private avatars = new Map<string, AvatarJson>();
+  /**
+   * The recorded costumes' avatars and faces (for the ground scale, the hand goals and the expression remap). An
+   * avatar that failed is null for RETRY_MS, then asked for again.
+   */
+  private avatars = new Map<string, AvatarJson | null>();
   private faces = new Map<string, FaceJson | null>();
+  /** The live's expression and prop tracks and the prop table still loading (pose waits for them). */
+  private tracksLoading = 3;
+  /** Hand prop models loaded (or failed: shown without), by prop id; the first pose waits for the ones she holds. */
+  private itemsIn = new Set<number>();
   /** Avatars and faces asked for and not in yet. */
   private loading = new Set<string>();
   private remaps = new Map<string, Int16Array | null>();
@@ -177,18 +216,29 @@ export class Performance {
     this.lips = data.lips;
     this.subs = data.subs;
     this.starts = data.starts;
-    void data.expressions.then((e) => {
-      this.expressions = e;
+    const settled = () => {
+      this.tracksLoading--;
       loads.changed();
+    };
+    void data.expressions().then((e) => {
+      this.expressions = e ?? {};
+      settled();
     });
-    void data.items.then((i) => {
+    void data.items().then((i) => {
       this.items = i;
-      loads.changed();
+      settled();
     });
     void loadItemTable().then((t) => {
       this.table = t;
-      loads.changed();
+      settled();
     });
+    // the avatars and faces of what she wore in the song now, so the first pose has her height, hand goals and expressions
+    const first = this.period(song.start);
+    for (const c of this.member()?.costumes ?? []) {
+      if (c !== first && (c.from <= song.start || c.from >= song.end)) continue;
+      this.avatarOf(c.costume);
+      this.faceOf(c.costume);
+    }
   }
 
   get duration(): number {
@@ -227,8 +277,11 @@ export class Performance {
     return c;
   }
 
-  /** A recorded costume's avatar, or undefined while it loads (asked for again after a failure). */
-  private avatarOf(costume: string): AvatarJson | undefined {
+  /**
+   * A recorded costume's avatar, undefined while it loads, null if it couldn't (she dances without her own height
+   * and hand goals meanwhile; asked for again after RETRY_MS).
+   */
+  private avatarOf(costume: string): AvatarJson | null | undefined {
     const key = `av:${costume}`;
     if (!this.avatars.has(costume) && !this.loading.has(key)) {
       this.loading.add(key);
@@ -238,7 +291,15 @@ export class Performance {
           this.loading.delete(key);
           this.loads.changed();
         },
-        () => this.loading.delete(key),
+        (e: unknown) => {
+          console.warn(`[viewer] avatar ${costume}:`, e);
+          this.avatars.set(costume, null);
+          this.loading.delete(key);
+          this.loads.changed();
+          setTimeout(() => {
+            if (this.avatars.get(costume) === null) this.avatars.delete(costume);
+          }, RETRY_MS);
+        },
       );
     }
     return this.avatars.get(costume);
@@ -275,7 +336,10 @@ export class Performance {
 
   /**
    * Pose the target at song time t: body, hands (IK on another character's body), helper bones, face bones, face,
-   * and the props she holds. Returns false while the motion chunk under t isn't in (she keeps her last pose).
+   * and the props she holds. Returns false (she keeps her last frame) while anything that pose needs isn't in: the
+   * motion chunk under t, the recorded costume's avatar (her height) and face (the expression remap), the live's
+   * expression and prop tracks, and for the first pose the models of the props she holds then. So a performer
+   * switched to mid-song comes on whole, not at the wrong height without face or props for a frame.
    */
   pose(target: PerformanceTarget, t: number): boolean {
     const v = this.song.start + t;
@@ -289,11 +353,15 @@ export class Performance {
         return false;
       }
     }
+    if (this.tracksLoading > 0) return false;
     const s = this.store.sample(this.performer, v);
     if (!s) return false;
     const c = this.period(v);
     const recorded = c?.costume ?? null;
     const recordedAv = recorded ? this.avatarOf(recorded) : null;
+    if (recordedAv === undefined) return false;
+    if (recorded && target.faceJson && characterOf(recorded) !== characterOf(target.faceCostume) && this.faceOf(recorded) === undefined) return false;
+    if (!this.everPosed && !this.heldItemsIn(target, v)) return false;
     const height = target.av.scale;
     const ground = recordedAv?.scale ?? height;
     const rot = c?.rootRotation ?? LEGACY_ROTATION;
@@ -362,31 +430,51 @@ export class Performance {
    * position and rotation (not its scale), the prefab keeps its root's grip offset.
    */
   private placeItems(target: PerformanceTarget, v: number) {
-    const held = this.table ? itemsAt(this.items?.[String(this.performer)], v) : [];
+    const held = this.heldOnBones(target, v);
     const shown = new Set<number>();
     if (held.length) target.model.updateWorldMatrix(true, true);
-    for (const entry of held) {
-      const info = this.table?.[String(entry.item)];
-      const human = info ? humanBoneName(info.bone) : null;
-      const i = human ? target.av.bones[human] : undefined;
-      const bone = i !== undefined ? target.nodes[i] : null;
-      if (!bone) continue;
-      const holder = this.holder(entry.item);
+    for (const { item, bone } of held) {
+      const holder = this.holder(item);
       bone.matrixWorld.decompose(_pos, _quat, _scale);
       holder.parent?.updateWorldMatrix(true, false);
       holder.matrix.copy(_inv.copy(holder.parent?.matrixWorld ?? _identity).invert()).multiply(_mat.compose(_pos, _quat, _one));
       holder.visible = true;
-      shown.add(entry.item);
+      shown.add(item);
     }
     for (const [item, h] of this.holders) if (!shown.has(item)) h.visible = false;
   }
 
-  private holder(item: number): THREE.Object3D {
+  /** The props she holds at video time v that have a bone on the target to hang from. */
+  private heldOnBones(target: PerformanceTarget, v: number): { item: number; bone: THREE.Object3D }[] {
+    const out: { item: number; bone: THREE.Object3D }[] = [];
+    for (const entry of this.table ? itemsAt(this.items?.[String(this.performer)], v) : []) {
+      const info = this.table?.[String(entry.item)];
+      const human = info ? humanBoneName(info.bone) : null;
+      const i = human ? target.av.bones[human] : undefined;
+      const bone = i !== undefined ? target.nodes[i] : null;
+      if (bone) out.push({ item: entry.item, bone });
+    }
+    return out;
+  }
+
+  /** The models of the props she holds at video time v are in (asked for if not), or failed and go without. */
+  private heldItemsIn(target: PerformanceTarget, v: number): boolean {
+    let all = true;
+    for (const { item } of this.heldOnBones(target, v)) {
+      this.holder(item, false);
+      if (!this.itemsIn.has(item)) all = false;
+    }
+    return all;
+  }
+
+  /** The holder of a prop, its model added once loaded; `show` false: made hidden (heldItemsIn, before her first pose). */
+  private holder(item: number, show = true): THREE.Object3D {
     let h = this.holders.get(item);
     if (!h) {
       const holder = new THREE.Group();
       holder.matrixAutoUpdate = false;
       holder.name = `item_${item}`;
+      holder.visible = show;
       this.loads.stage.add(holder);
       this.holders.set(item, holder);
       h = holder;
@@ -394,9 +482,12 @@ export class Performance {
         .then((model) => {
           if (this.disposed) return;
           holder.add(cloneSkinned(model));
-          this.loads.changed();
         })
-        .catch((e) => console.warn(`[viewer] item ${itemAssetId(item)}:`, e));
+        .catch((e) => console.warn(`[viewer] item ${itemAssetId(item)}:`, e))
+        .finally(() => {
+          this.itemsIn.add(item);
+          this.loads.changed();
+        });
     }
     return h;
   }

@@ -436,7 +436,8 @@ Other sessions have these. Check before starting something that overlaps.
   into the admin's Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Waiting on
   the user: the first `hasu-beta` deploy and the signer/admin redeploys, the OAuth client's new origins (by hand), and
   either publishing the OAuth app or adding each tester as a test user (in Testing, Google refuses anyone else). Then
-  the character viewer (#161, PR #172, its four review leftovers fixed first) is the first feature into `beta`.
+  the character viewer (#161, PR #172; its four review
+  leftovers were fixed on the branch on 2026-12-17) is the first feature into `beta`.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

@@ -236,7 +236,10 @@ export default function CharacterViewer() {
     s.onViewMoved = () => setFraming({ shot: null, angle: null });
     s.onMotionFailed = () => setToast("Couldn't load this motion");
     if (initial.place) s.setPlace(initial.place);
-    s.onFanCam = setFanCam;
+    s.onFanCam = (on) => {
+      setFanCam(on);
+      if (on) setFraming({ shot: null, angle: null }); // its own shot: none of the View panel's is on
+    };
     if (initial.fanCam) s.setFanCam(true);
     if (initial.performance) s.awaitPerformance();
     // a shot is fitted once she's on, to this screen; an exact view goes in as it is
@@ -521,6 +524,7 @@ export default function CharacterViewer() {
 
   const applyFov = (next: number) => {
     setFov(next);
+    stage?.setFanCam(false); // a lens of your own leaves the fan cam, as a shot or an angle does
     stage?.setFov(next);
   };
 
