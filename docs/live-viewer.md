@@ -1473,8 +1473,12 @@ rest of the quality). RVAs are 5.1.0.
   user, 2026-12-18): the song is the one the second-years made for her graduation, and she has no penlight colour in
   the game (`characters.tsv`'s `#77805e` is a grey olive; no stamp), so the clip uses Kozue's value. The pink after
   it reads as sakura (the user, 2026-12-18: the song's petals, at her graduation). It stays Rurino's value, which is
-  what the broadcast shows: a vivid magenta-pink (sticks at hue 295–300° at 1645–1671 s), not a pale cherry-blossom
-  pink. Whose colours the game's clips meant is in no data, and no section of the song turns the crowd cyan (checked
+  what the broadcast shows: a vivid magenta-pink, not a pale cherry-blossom pink. Measured per stick (2026-12-18):
+  the finale's 215 sticks at 1645–1671 s have median (0.91, 0.27, 0.92), hue 298–300°. Rurino's own sticks measure
+  the same in the broadcasts: in ミルク (`fes-20240131`, Megumi and Rurino) (0.88, 0.24, 0.89), and in this live's
+  mixed crowd (抱きしめる花びら before the finale, Legato) (0.90, 0.17–0.25, 0.92), both at hue 295–300°. No other
+  stick colour sits there. In the viewer her value comes out at (1.0, 0.16, 0.90), hue 303–307°: a few degrees off and
+  more saturated, as every stick is next to the compressed, bloomed video. Whose colours the game's clips meant is in no data, and no section of the song turns the crowd cyan (checked
   every 2 s, 1373–1676 s, #145). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
