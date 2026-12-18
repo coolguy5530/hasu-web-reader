@@ -157,6 +157,8 @@ export class CharacterStage {
   private ring = footRing();
   private lifter = liftHandle();
   private floor = floorGrid();
+  /** The floor grid shows with Move on (the View panel turns it off). */
+  private floorGrid = true;
   /**
    * The fan cam: the game's idol camera (idolCamera.ts, IdolTargetingCamera) on her head, 5 m audience-side of it,
    * trailing her with its smoothing as she dances; its own drag, two-finger drag and pinch (IdolCameraInput) turn,
@@ -952,6 +954,11 @@ export class CharacterStage {
     this.dirty = true;
   }
 
+  setFloorGrid(on: boolean) {
+    this.floorGrid = on;
+    this.dirty = true;
+  }
+
   get moving(): boolean {
     return this.moveMode;
   }
@@ -1468,7 +1475,8 @@ export class CharacterStage {
       (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - this.placeAt.y / 2);
     }
     // the lift handle goes with the ring (pictures hide both)
-    this.lifter.visible = this.floor.visible = this.ring.visible && !!s;
+    this.lifter.visible = this.ring.visible && !!s;
+    this.floor.visible = this.lifter.visible && this.floorGrid;
     if (this.lifter.visible) this.placeLifter();
     const backdrop = this.backdrop.visible;
     if (this.matte) {

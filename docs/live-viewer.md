@@ -2053,7 +2053,8 @@ copy a link. Linked from the front page's footer.
   in to stay on a phone's screen, 40 px on screen, and along its rod to stay between 90 px from the top and 120 px from
   the bottom; a mouse gets an up-and-down cursor over it). A chevron fades where she can't go on (down at the floor, the
   user's pick after a day of letting her sink below it; up at 3 m). With Move on the floor shows as a grid of 50 cm
-  squares round her, fading out by 3 m (white lines edged in dark), which stays on the floor when she's lifted. The ring
+  squares round her, fading out by 3 m (white lines edged in dark), which stays on the floor when she's lifted; View's "Floor grid while moving her" turns it off (asked for the same
+  day; kept in localStorage `characters:floor-grid`). The ring
   goes with her feet; her shadow stays on the floor, fainter the higher she is. Links carry it as `at=x,z,yaw`, with a 4th
   value, her height, when she's lifted.
 - **Cloth** steps with the clock. After a jump (scrub, a new costume or motion) it's reset and run through the

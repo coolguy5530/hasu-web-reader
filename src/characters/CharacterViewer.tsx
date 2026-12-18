@@ -198,6 +198,8 @@ export default function CharacterViewer() {
   const [moveMode, setMoveMode] = useState(false);
   /** How high she's lifted (m), for the View panel's slider: the stage reports it as she's moved. */
   const [lift, setLift] = useState(initial.place?.y ?? 0);
+  /** The floor grid while moving her, on unless turned off (kept for the next visit). */
+  const [floorGrid, setFloorGrid] = useState(() => localStorage.getItem("characters:floor-grid") !== "0");
   const [fanCam, setFanCam] = useState(initial.fanCam);
   /** Where a picked performance starts (song seconds): a row's slider, or the playhead for another performer. */
   const perfAt = useRef<number | null>(null);
@@ -432,6 +434,10 @@ export default function CharacterViewer() {
   }, [motion, perf]);
 
   useEffect(() => stage?.setMoveMode(moveMode), [stage, moveMode]);
+  useEffect(() => {
+    stage?.setFloorGrid(floorGrid);
+    localStorage.setItem("characters:floor-grid", floorGrid ? "1" : "0");
+  }, [stage, floorGrid]);
 
   useEffect(() => {
     if (stage && worn) void stage.show(worn);
@@ -719,9 +725,10 @@ export default function CharacterViewer() {
             )}
             {panel === "view" && (
               <ViewPanel
-                framing={framing} fov={fov} background={background} moveMode={moveMode} lift={lift}
+                framing={framing} fov={fov} background={background} moveMode={moveMode} lift={lift} floorGrid={floorGrid}
                 onFrame={frame} onFov={applyFov} onBackground={setBackground} onReset={resetView}
                 onMoveMode={setMoveMode}
+                onFloorGrid={setFloorGrid}
                 onLift={(y) => {
                   if (!stage) return;
                   stage.setPlace({ ...stage.place, y });
@@ -1409,17 +1416,19 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, moveMode, lift, onFrame, onFov, onBackground, onReset, onMoveMode, onLift, onResetPlace }: {
+function ViewPanel({ framing, fov, background, moveMode, lift, floorGrid, onFrame, onFov, onBackground, onReset, onMoveMode, onFloorGrid, onLift, onResetPlace }: {
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   background: string | null;
   moveMode: boolean;
   lift: number;
+  floorGrid: boolean;
   onFrame: (shot: Shot | null, angle: Angle | null) => void;
   onFov: (fov: number) => void;
   onBackground: (id: string | null) => void;
   onReset: () => void;
   onMoveMode: (on: boolean) => void;
+  onFloorGrid: (on: boolean) => void;
   onLift: (y: number) => void;
   onResetPlace: () => void;
 }) {
@@ -1481,6 +1490,10 @@ function ViewPanel({ framing, fov, background, moveMode, lift, onFrame, onFov, o
           onChange={(e) => onLift(Number(e.target.value) / 100)}
           className="h-11 w-full accent-[var(--mc-deep)]"
         />
+        <label className="flex min-h-[44px] items-center gap-3 text-sm">
+          <input type="checkbox" checked={floorGrid} onChange={(e) => onFloorGrid(e.target.checked)} className="h-5 w-5 accent-[var(--mc-deep)]" />
+          Floor grid while moving her
+        </label>
         <p className={`mt-1.5 hidden text-xs md:block ${SOFT_TEXT}`}>Arrow keys move her, Q and E turn her, Page Up and Down lift her (Shift: bigger steps).</p>
       </div>
       <div>
