@@ -206,7 +206,7 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
-- **Cast editor: head & hair** (#185) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
+- **Cast editor: head & hair** (#198) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
   hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
   as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.
 
