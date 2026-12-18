@@ -180,6 +180,8 @@ async function renderOverview() {
 
 const fmtSec = (ms) => (ms == null ? "–" : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`);
 const pct = (n, of) => (of ? `${Math.round((100 * n) / of)}%` : "–");
+const per100 = (n, of) => (of ? (Math.round((1000 * n) / of) / 10).toString() : "–");
+const fmtDur = (s) => (s == null ? "–" : s < 120 ? `${s} s` : `${Math.round(s / 60)} min`);
 const PAGE_NAMES = { story: ["Story reader", "line", "part"], live: ["Choreo viewer", "frame", "live"] };
 const KIND_ORDER = ["js", "data", "costume", "motion", "stage", "audio", "video", "image", "other"];
 
@@ -319,6 +321,7 @@ function drawLoads(el, o) {
       <div class="stat"><b>${pct(p.stalled, p.shown)}</b><span>with an audio stall (first 30 s)</span></div>
       <div class="stat"><b>${pct(p.astc, p.shown)}</b><span>ASTC</span></div>
     </div></div>`);
+    panels.push(tabEndsPanel(o.tabEnds?.[page], unit));
     const step = p.step || 86_400_000;
     const t0 = p.series[0]?.t ?? Date.now() - loadsDays * 86_400_000;
     const t1 = Date.parse(o.generatedAt);
@@ -359,6 +362,29 @@ function drawLoads(el, o) {
       input?.setSelectionRange(at, at);
     }, 250);
   };
+}
+
+/** Pages that ended without closing (the signer's tab-end events, src/tabEnds.ts), per 100 visits. */
+function tabEndsPanel(t, unit) {
+  const head = `<h2>Pages that ended without closing</h2>`;
+  const note = `<p class="dim">Counted by the next page in the same tab: killed on screen (Safari over its memory limit, a crash) reloads at once; killed in the background (the system reclaiming it, or the browser quit) when the reader comes back; discarded: Chrome and Edge reloading a tab they dropped. Per 100 visits of the same kind. Reports from before 2026-12-18 have no browser.</p>`;
+  if (!t || !(t.ends.killed + t.ends["killed-hidden"] + t.ends.discarded)) return `<div class="panel wide">${head}<p class="dim">None in this window.</p>${note}</div>`;
+  const k = t.killed;
+  return `<div class="panel wide">${head}<div class="stats">
+      <div class="stat"><b>${per100(t.ends.killed, t.visits)}</b><span>killed on screen per 100 visits (${fmtInt(t.ends.killed)})</span></div>
+      <div class="stat"><b>${per100(t.ends["killed-hidden"], t.visits)}</b><span>killed in the background (${fmtInt(t.ends["killed-hidden"])})</span></div>
+      <div class="stat"><b>${per100(t.ends.discarded, t.visits)}</b><span>discarded (${fmtInt(t.ends.discarded)})</span></div>
+      <div class="stat"><b>${fmtDur(k.ranS)}</b><span>killed on screen after, median</span></div>
+      <div class="stat"><b>${k.parts ?? "–"}</b><span>${unit}s opened by then, median</span></div>
+      <div class="stat"><b>${k.heapMB == null ? "–" : `${fmtInt(k.heapMB)} MB`}</b><span>JS heap by then, median (Chrome only)</span></div>
+    </div>
+    <table><tr><th>Device</th><th>OS</th><th>Browser</th><th class="num">Visits</th><th class="num">Killed on screen</th><th class="num">In background</th><th class="num">Discarded</th></tr>${t.groups
+      .map((g) => `<tr><td>${esc(g.device)}</td><td>${esc(g.os)}</td><td>${esc(g.browser)}</td><td class="num">${fmtInt(g.visits)}</td><td class="num">${fmtInt(g.killed)}</td><td class="num">${fmtInt(g["killed-hidden"])}</td><td class="num">${fmtInt(g.discarded)}</td></tr>`)
+      .join("")}</table>
+    ${t.ids.length ? `<h2>Killed on screen in</h2><table><tr><th>${unit}</th><th class="num">Times</th></tr>${t.ids.map((r) => `<tr><td>${esc(r.id)}</td><td class="num">${fmtInt(r.n)}</td></tr>`).join("")}</table>` : ""}
+    <details><summary class="dim">Latest</summary><table>${t.recent
+      .map((r) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(r.t)}</td><td>${esc(r.how)}</td><td>${esc(r.id ?? "")}${r.line ? ` line ${fmtInt(r.line)}` : ""}</td><td class="num">${fmtDur(r.ranS)}</td><td>${esc([r.device, r.os, r.browser].filter(Boolean).join(" · "))}</td></tr>`)
+      .join("")}</table></details>${note}</div>`;
 }
 
 // ---- Reading ----

@@ -341,6 +341,26 @@ assert.equal(sanitizeLoadReport({ ...report, outcome: "gone" }), null);
 assert.equal(sanitizeLoadReport({ ...report, bytesFrom: "timing" }).bytesFrom, "timing");
 assert.equal(sanitizeLoadReport({ ...report, bytesFrom: "guess" }).bytesFrom, undefined);
 assert.equal(sanitizeLoadReport({ ...report, ms: 9e9 }).ms, 600_000);
+// pages that ended without closing (src/tabEnds.ts), the navigation type and the browser family
+assert.equal(clean.browser, "other");
+assert.equal(clean.ended, undefined);
+const withEnds = sanitizeLoadReport({
+  ...report, nav: "back_forward", browser: "safari",
+  ended: [
+    { how: "killed", page: "story", id: "105-ep6-part6", line: 86, parts: 2, ranS: 1260.4, gapS: 3, heapMB: 900, ua: "x" },
+    { how: "exploded", page: "story" },
+    { how: "discarded", page: "live", id: "../x", ranS: -5 },
+    ...Array.from({ length: 10 }, () => ({ how: "killed-hidden", page: "story" })),
+  ],
+});
+assert.equal(withEnds.nav, "back_forward");
+assert.equal(withEnds.browser, "safari");
+assert.deepEqual(withEnds.ended[0], { how: "killed", page: "story", id: "105-ep6-part6", line: 86, parts: 2, ranS: 1260, gapS: 3, heapMB: 900 });
+assert.deepEqual(withEnds.ended[1], { how: "discarded", page: "live" });
+assert.equal(withEnds.ended.length, 4); // the first 5 sent, one not an end
+assert.equal(sanitizeLoadReport({ ...report, nav: "teleport", browser: "netscape", ended: "x" }).nav, undefined);
+assert.equal(sanitizeLoadReport({ ...report, browser: "netscape" }).browser, "other");
+assert.equal(sanitizeLoadReport({ ...report, ended: [{ how: "bogus", page: "story" }] }).ended, undefined);
 
 const logged = [];
 let reportNow = 0;
@@ -372,6 +392,20 @@ assert.equal(logged.length, 2);
 reportNow += 60_000;
 await post(JSON.stringify(report));
 assert.equal(logged.length, 3);
+// each end its own tab-end event, with the visitor's classes; the report keeps the count
+reportNow += 60_000;
+logged.length = 0;
+await post(JSON.stringify({ ...report, browser: "safari", nav: "back_forward", ended: [{ how: "killed", page: "story", id: "105-ep6-part6", ranS: 600, gapS: 2 }, { how: "killed-hidden", page: "live", ranS: 30, gapS: 900 }] }));
+assert.equal(logged.length, 3);
+assert.equal(logged[0].event, "load-report");
+assert.equal(logged[0].ends, 2);
+assert.equal(logged[0].ended, undefined);
+assert.deepEqual(
+  { ...logged[1], message: undefined },
+  { severity: "INFO", site: "coolguy5530.github.io", message: undefined, event: "tab-end", how: "killed", page: "story", id: "105-ep6-part6", ranS: 600, gapS: 2, device: "phone", os: "ios", browser: "safari", nav: "back_forward" }
+);
+assert.equal(logged[2].how, "killed-hidden");
+assert.equal(logged[2].page, "live");
 // a client that drops mid-body: no reply, no unhandled rejection
 const broken = { method: "POST", url: "/load-report", headers: { origin: "https://coolguy5530.github.io" }, async *[Symbol.asyncIterator]() {
   yield Buffer.from("{");

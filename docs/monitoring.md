@@ -18,7 +18,7 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Tab | Shows | From |
 | --- | --- | --- |
 | Overview | lives opened per day and the most opened lives (localhost traffic left out); opened-from host breakdown; the signer's requests by status class, p95 latency and instances; bucket sizes | signer request logs (Logging API), Cloud Run and Cloud Storage metrics (Monitoring API) |
-| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API); PRs merged into `main`, from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP; read at most every 10 minutes, a failure included, 8 s timeout) |
+| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes); pages that ended without closing (killed on screen, killed in the background, discarded) per 100 visits, by device, OS and browser, with how long a killed page had run, the parts opened and its JS heap (Chrome), where they happened and the latest ones | the signer's `load-report` and `tab-end` events (Logging API); PRs merged into `main`, from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP; read at most every 10 minutes, a failure included, 8 s timeout) |
 | Reading | per story part: readers (a part opened in a page load), how many started at line 1, the median furthest line as a share of the part, how many read to the end, the median time, and a bar per tenth of the part: the share of line-1 starters still reading there; overall and by device | the signer's `read-report` events (Logging API) |
 | Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site and the beta's events (`beta-login`, `beta-feedback`, `beta-error`; tester edits are `admin-beta-testers`); load and read reports are left out (they're the Loads and Reading tabs') | Logging API |
 | Feedback | the beta's in-app reports, newest first (not resolved / open blockers / everything): text, screenshot, page link, device, build, recent errors; mark one a blocker or resolved, **Make issue** opens a prefilled GitHub issue (label `beta-feedback`, no tester email: the repo is public), then paste its URL back | `reports/` in `gs://hasu-archive-beta` (`services/shared/betaStore.mjs`) |
@@ -103,6 +103,8 @@ The signer keeps only known fields of known shapes (anything else is dropped) an
 | `device`, `os` | `phone` / `tablet` / `desktop` (coarse pointer and the screen's short side < 600 px); `ios` / `android` / `mac` / `windows` / `linux` / `other` |
 | `vw`, `vh`, `dpr` | viewport in CSS px, device pixel ratio |
 | `net`, `mem` | `navigator.connection.effectiveType` (Chrome/Android; `unknown` elsewhere), `navigator.deviceMemory` (Chrome) |
+| `nav`, `browser` | how this page was opened (`navigate` / `reload` / `back_forward` / `prerender`); the browser's family (`safari` / `chrome` / `firefox` / `edge` / `samsung` / `other`, from the user agent; every iOS browser is WebKit). Since 2026-12-18 |
+| `ends` | how many earlier pages in the tab ended without closing; each is its own `tab-end` event ("Tab ends") |
 | `stalls`, `stallMs`, `netStalls` | until the report: `waiting` events of a playing, audible media element (not a seek's), their total time, and `stalled` events. Every `<audio>`/`<video>` that calls `play()` is watched, the mixer's detached ones included. Web Audio underruns aren't measured (no portable API) |
 
 **Bytes.** Resource Timing can't size the bucket's responses: `storage.googleapis.com` sends no
@@ -126,6 +128,32 @@ log line for the POST does carry the IP and user agent (as it does for every ass
 a stdout line, isn't affected). Created 2026-12-18 01:30 UTC; it took about 5 minutes to apply (request lines until ~01:34 were stored,
 none after; they expire with the bucket's 30-day retention). Not sampled: a visit is ~1 KB of log. Each signer instance logs at most 120 reports
 a minute, load and read reports together (5 instances max), which bounds what a flood of forged reports could cost.
+
+## Tab ends
+
+How often the browser kills or discards a page instead of the reader closing it (#211: iPhone Safari killed the
+story reader's tab over its memory limit and reloaded it, which looked like the site starting over). A page that ends
+normally (closed, reloaded, navigated away, into the back-forward cache) fires `pagehide`; a killed one doesn't, and
+its tab's sessionStorage outlives it. So the story reader and the choreo viewer keep a marker there while they run
+(`src/tabEnds.ts`: the part or live, the story line, parts opened, whether the page is on screen, the JS heap on
+Chrome; written every 5 s while visible and on every line and visibility change), and the next page in the tab that
+finds it not closed counts an end. Checked 2026-12-18 end to end against a local stand-in for the signer: Safari in
+the iOS simulator with the reader's WebContent process killed reloads the page itself (`nav: back_forward`) and its
+report carried `{how: killed, id: 105-ep6-part6, line: 20, ranS: 35, gapS: 4}`; Chrome after a renderer crash and
+Reload carried the same with `heapMB`. A normal reload or navigation counts nothing.
+
+| `how` | What |
+| --- | --- |
+| `killed` | the page was on screen: a process killed for memory (iPhone Safari reloads it at once, so `gapS` is a few seconds) or a crash ("Aw, Snap!" and Reload) |
+| `killed-hidden` | the page was in the background: the system reclaiming the tab or the browser app, or the user quitting the browser with the tab open (it comes back when the reader returns; `gapS` is how long that took) |
+| `discarded` | `document.wasDiscarded` on the next page: Chrome or Edge dropped the tab to save memory and reloaded it on return. Not seen in a test (no way to force it headless) |
+
+Ends wait in sessionStorage (at most 5) until a load report goes out (sendBeacon queued it), so a tab killed again
+before its report still counts the first. Not counted: a tab closed after a kill without loading the page again, ends
+in browsers without sessionStorage, and Firefox's tab unloading if it fires `pagehide` (unchecked). The signer logs
+each end as a `tab-end` INFO event (`how`, `page`, `id`, `line`, `parts`, `ranS`: seconds the page ran, `gapS`: from
+its last sign of life to the next page, `heapMB`, plus the reporting visit's `device`, `os`, `browser`, `nav`), which
+the log-based counter `hasu_tab_ends` counts and the Loads tab sums per 100 visits.
 
 ## Read reports
 
@@ -160,6 +188,8 @@ has already sent at the hide.
   when it was created (2026-12-15 in `hasu-archive`; the old project's counts stay there).
 - The log-based distribution metric `hasu_load_time` (ms, from the load reports' `ms`; labels `page`,
   `outcome`, `device`, `net`).
+- The log-based counter `hasu_tab_ends` (the `tab-end` events, "Tab ends"; labels `how`, `page`, `device`, `os`,
+  `browser`), on the dashboard per day by `how` and `browser`.
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report` and
   `POST /read-report`; see "Load reports").
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95

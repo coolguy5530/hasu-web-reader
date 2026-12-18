@@ -1270,8 +1270,8 @@ context doesn't reload the page.
 - **Left:** within a part the peak is the part's whole cast (105-ep6-part6's 11 members: 679 MB of JS, 509 MB of GPU
   textures). three keeps each texture's decoded data on the JS side after uploading it, about as big as the GPU texture,
   so a lost WebGL context can be restored. Freeing it would need the stage rebuilt on `webglcontextrestored` (followups).
-  The load reports (#197) can't tell a Safari reload yet: the signer keeps only the fields it knows, and the navigation
-  type isn't one. Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
+  How often it happens to real readers, in every browser, is counted since 2026-12-18 (docs/monitoring.md, "Tab
+  ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
   `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
