@@ -13,7 +13,7 @@
  * 105-ep6-part5 stored 230 MB for 65 MB downloaded, 2026-12-17) and decompressed as they're read; BGM (Opus) and
  * reverbs (FLAC) are compressed already and stored as they are. Without CompressionStream nothing is kept.
  *
- * Past a budget (200 MB of the origin's storage, about ten parts, or half its quota if that's less;
+ * Past a budget (200 MB of the origin's storage, three to six parts, or half its quota if that's less;
  * `navigator.storage.estimate`), the least recently used copies go. When each was last used is kept in localStorage (merged across tabs), with the time
  * it was stored, in a header, to fall back on; tidying reads headers, never bodies. Nothing is deleted for being
  * another version: a tab still on an older deploy would otherwise delete the new deploy's copies.
@@ -79,8 +79,11 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
       // storage full or blocked: the copies still work, tidying falls back to when they were stored
     }
   };
+  // what this page has used: tidying never deletes those (the part on screen), whatever else shares the origin's storage
+  const session = new Set<string>();
   const touch = (url: string) => {
     used[key(url)] = Date.now();
+    session.add(key(url));
     if (!saveTimer) saveTimer = window.setTimeout(save, 2000);
   };
   window.addEventListener("pagehide", save);
@@ -90,7 +93,7 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
     pruneTimer = window.setTimeout(() => {
       pruneTimer = 0;
       save();
-      void opened?.then((c) => c && prune(c, key));
+      void opened?.then((c) => c && prune(c, key, session));
     }, PRUNE_DELAY_MS);
   }
 
@@ -103,15 +106,21 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
     const hit = await cache.match(url, { ignoreVary: true }).catch(() => undefined);
     if (signal?.aborted) throw aborted(); // (aborted while the cache answered)
     if (hit) {
-      touch(url);
-      if (!hit.headers.has(GZIPPED) || !hit.body) return hit;
-      const headers = new Headers(hit.headers);
-      headers.delete(GZIPPED);
-      return new Response(hit.body.pipeThrough(new DecompressionStream("gzip")), {
-        status: hit.status,
-        statusText: hit.statusText,
-        headers,
-      });
+      // read whole before answering: a copy that won't read or decompress (cut short, evicted under its entry) is
+      // dropped and fetched again, and an abort meanwhile rejects as a network fetch's would
+      try {
+        const headers = new Headers(hit.headers);
+        let body = hit.body;
+        if (headers.has(GZIPPED) && body) body = body.pipeThrough(new DecompressionStream("gzip"));
+        headers.delete(GZIPPED);
+        const blob = await new Response(body).blob();
+        if (signal?.aborted) throw aborted();
+        touch(url);
+        return new Response(blob, { status: hit.status, statusText: hit.statusText, headers });
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        void cache.delete(url).catch(() => false);
+      }
     }
     const res = await next(input, init);
     if (res.status === 200 && res.body) {
@@ -121,7 +130,8 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
       // the body is stored decoded: the transfer's encoding and length no longer describe it
       headers.delete("content-encoding");
       headers.delete("content-length");
-      // streamed into the cache, no second copy of the body in memory (iPhone Safari takes it too: iOS 27, 2026-12-17)
+      // streamed into the cache beside the page's own read (iPhone Safari takes a stream: iOS 27, 2026-12-17); gzip keeps
+      // well ahead of a phone's download, so the tee holds little of the body
       let body: ReadableStream<Uint8Array> = copy.body!;
       if (!AS_IS.test(key(url))) {
         body = body.pipeThrough(new CompressionStream("gzip"));
@@ -147,9 +157,9 @@ function readLastUsed(): LastUsed {
 
 /**
  * Past the budget, delete the least recently used copies until a fifth under it (the storage estimate re-read after each
- * deletion, so no sizes are kept); forget gone copies' times.
+ * deletion, so no sizes are kept), never one this page has used; forget gone copies' times.
  */
-async function prune(cache: Cache, key: (url: string) => string): Promise<void> {
+async function prune(cache: Cache, key: (url: string) => string, session: Set<string>): Promise<void> {
   try {
     const keys = await cache.keys();
     const lastUsed = readLastUsed();
@@ -168,10 +178,17 @@ async function prune(cache: Cache, key: (url: string) => string): Promise<void> 
     if (est.usage <= budget) return;
     const entries: { req: Request; at: number }[] = [];
     for (const req of keys) {
-      const res = await cache.match(req); // (headers only; the body isn't read)
-      if (!res) continue;
-      entries.push({ req, at: lastUsed[key(req.url)] ?? Number(res.headers.get(STORED_AT) ?? 0) });
-      void res.body?.cancel();
+      const k = key(req.url);
+      if (session.has(k)) continue;
+      let at = lastUsed[k];
+      if (at === undefined) {
+        // (no last use recorded: when it was stored, from its headers; the body isn't read)
+        const res = await cache.match(req);
+        if (!res) continue;
+        at = Number(res.headers.get(STORED_AT) ?? 0);
+        void res.body?.cancel();
+      }
+      entries.push({ req, at });
     }
     entries.sort((a, b) => a.at - b.at);
     for (const e of entries) {

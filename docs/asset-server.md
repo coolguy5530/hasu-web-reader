@@ -456,14 +456,16 @@ How long browsers keep a file:
   regenerating `src/assetVersions.ts` after every upload is what moves them on. GLBs and JSON are stored gzipped again
   (`CompressionStream`; fetch hands the page the decoded body, and an ASTC costume decoded is 4–5× its download) and
   decompressed as they're read; BGM and reverbs, compressed already, are stored as they are; a browser without
-  `CompressionStream` keeps nothing. Once the origin's storage passes 200 MB (about ten parts; or half its quota if
+  `CompressionStream` keeps nothing. Once the origin's storage passes 200 MB (three to six parts; or half its quota if
   that's less; `navigator.storage.estimate`, checked 30 s after the first kept file and
   after new copies), the least recently used copies go until it's a fifth under. When each was last used is in
   localStorage (`hasu-assets-v1.lastUsed`, merged across tabs), with the time it was stored in a header to fall back
   on. A copy isn't deleted just for being another version: a tab still on the previous deploy would delete the new
   deploy's copies and the two would trade downloads. `<audio>` (voices, SEs, and
   the BGM where there's no Web Audio, which then downloads twice), `TextureLoader` images and the live viewer's
-  chunks aren't kept. Reload latest files empties the cache.
+  chunks aren't kept; the live viewer keeps nothing (only the reader's entry point, `src/main.tsx`, asks for copies:
+  `installRemoteAssets(true)`). A copy that won't read is dropped and fetched again. Files served from the copies make
+  no network request, so the load reports (#197) don't count them. Reload latest files empties the cache.
 
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
 the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies, and

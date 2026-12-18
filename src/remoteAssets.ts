@@ -217,13 +217,14 @@ function installFetchRetry() {
   };
 }
 
-export function installRemoteAssets() {
+/** `keepCopies`: keep the story's files in the Cache API (assetCache.ts); the story reader's entry point asks for it. */
+export function installRemoteAssets(keepCopies = false) {
   installFetchRetry(); // underneath everything below
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
   // the site's own copies of the files it keeps (assetCache.ts), under the rewrite: they're keyed by final URLs
-  const nativeFetch = cachingFetch(BASE, window.fetch.bind(window), refreshing);
+  const nativeFetch = keepCopies ? cachingFetch(BASE, window.fetch.bind(window), refreshing) : window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
     nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
   if (BASE) {

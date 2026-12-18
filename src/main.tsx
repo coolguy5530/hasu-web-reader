@@ -5,7 +5,7 @@ import "./index.css";
 import { installRemoteAssets } from "./remoteAssets";
 import { startLoadReport } from "./loadReport";
 
-installRemoteAssets();
+installRemoteAssets(true); // (and keep the story's files: assetCache.ts)
 
 // The site's address without a reader link (?story=, ?script=, ?line=, ?menu=, ?resume=, ?cast=) is the front page; a reader link,
 // the common case (shared links), opens the reader, whose code is in this bundle. The front page loads its own.
