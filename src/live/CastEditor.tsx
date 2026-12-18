@@ -341,7 +341,7 @@ export function CostumePickerDialog({
   })();
   const showHeads = heads && character !== PJSK;
   const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
-  const on = "ring-2 ring-action shadow-[0_0_0_4px_rgba(157,184,255,0.15)]";
+  const on = "ring-2 ring-action shadow-[0_0_0_4px_var(--tw-shadow-color)] shadow-action/15";
   const off = "ring-white/10 hover:ring-white/40";
   return (
     <div
@@ -411,7 +411,7 @@ export function CostumePickerDialog({
                 <button
                   ref={character === PJSK ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
                   onClick={() => setCharacter(PJSK)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 transition ${character === PJSK ? "bg-white/10 text-white ring-1 ring-action/70" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 transition ${character === PJSK ? "bg-white/10 text-white ring-1 ring-sky-300/70" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}
                   title="A Project SEKAI character in her place"
                 >
                   <span className="h-3 w-3 rounded-full bg-gradient-to-br from-sky-300 via-fuchsia-300 to-amber-200" />
@@ -441,7 +441,7 @@ export function CostumePickerDialog({
                     >
                       <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
                         <span className="px-2.5 pb-2 text-sm font-semibold leading-tight text-white">{m.name}</span>
-                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>}
+                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>}
                       </div>
                       <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">Project SEKAI</div>
                     </button>
@@ -496,7 +496,7 @@ export function CostumePickerDialog({
                           <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>{words.here}</span>
                         )}
                         {group.some((x) => x.id === worn) && (
-                          <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
+                          <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>
                         )}
                         {/* the name over the picture's foot, on a shade */}
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
@@ -505,7 +505,8 @@ export function CostumePickerDialog({
                           {(c.hair !== usualHair || wearable.length > 1) && (
                             <div className="mt-0.5 flex flex-wrap gap-1">
                               {c.hair !== usualHair && (
-                                <span className="whitespace-nowrap rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
+                                // neutral, so it isn't taken for the periwinkle "wearing" badge on the same card
+                                <span className="whitespace-nowrap rounded bg-black/70 px-1 text-[10px] font-medium text-white ring-1 ring-inset ring-white/30" title="Not her usual hairstyle (masterdata 髪型)">
                                   <span className="hidden sm:inline">Hairstyle</span><span className="sm:hidden">Hair</span> {c.hair}
                                 </span>
                               )}
@@ -597,7 +598,7 @@ export function CostumePickerDialog({
           )}
           <button
             onClick={() => wear()}
-            className="rounded-full bg-action px-5 py-1.5 font-semibold text-slate-950 hover:brightness-110"
+            className="rounded-full bg-action px-5 py-1.5 font-semibold text-ink hover:brightness-110"
             title={changed ? "Wear what the preview shows" : "Close"}
           >
             {changed ? "Wear" : "Done"}
