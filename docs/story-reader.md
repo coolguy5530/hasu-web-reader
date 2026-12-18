@@ -866,8 +866,10 @@ From the 5.1.0 code and the APK's `resources.assets` (2026-12-17):
   in the game: a median 0.93 s early (10% under 0.44 s, 10% over 1.99 s; 3,367 over 2 s, most before a fade or a scene
   change; the clip lengths from the local store's `.webm`s).
 - **In the reader** (`App.tsx`, `voiceEnded`): in auto mode the subtitles hide when the line's voice plays to the end
-  of its recording (`AudioMixer`'s `onEnded` with `voiceEndSec` null), until the next line, Voice (replay) or auto mode
-  is turned off. Outside auto mode they stay up while the reader waits for Next. The fade layer stays under the
+  of its recording (`AudioMixer`'s `onEnded` with `voiceEndSec` null), until the next line, Voice (replay; the text
+  then stays), Next or a tap on the part's last line (where auto mode turns itself off), or the Auto button. Outside auto
+  mode they stay up while the reader waits for Next. Novel lines keep their translation (`AddNovelTextCommand` isn't a
+  message; the game's page keeps the text). The fade layer stays under the
   subtitles, as the game's `Transition` canvas is under `UI`. Not ported: a `[ボイス再生]` that cuts a line's voice
   ends the line when it ends (the reader's `playScriptVoice` hands the line's `onEnded` over), where the game's
   callback still fires at the message clip's length; and an unvoiced line shown while the line before's voice still

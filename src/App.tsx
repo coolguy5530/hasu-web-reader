@@ -298,7 +298,7 @@ export default function App() {
   // passes StoryUIManager.DoHideMessage as PlayVoice's onFinish (5.1.0 RVAs 0x413B78C, 0x413BC5C), called when the
   // clip's length has played (StorySoundManager.RefreshPlaybackCallBack, 0x4163D58). In auto mode the subtitles hide
   // then, as in the game (the screen goes black after 103 Episode 1 Part 5's last line with no text, #124), until the
-  // next line, the voice replayed or auto mode stopped.
+  // next line, Voice, Next on the last line or the Auto button.
   const [voiceEnded, setVoiceEnded] = useState(false);
   const lineStartRef = useRef(performance.now());
   const navKindRef = useRef<"advance" | "seek">("seek");
@@ -721,6 +721,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     } else {
       setAutoPlay(false);
+      setVoiceEnded(false); // Next on the part's last line: its text comes back
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
@@ -901,9 +902,10 @@ export default function App() {
           endSec: currentTurn.voiceEndSec ?? null,
           autoContinue: autoPlayRef.current && sharesVoiceWithNext(currentTurn),
           onEnded: () => {
-            // (an earlier part of a split recording ends where the next line's text replaces it; auto mode turns
-            // itself off on the part's last line once it's finished, so the mode is read here, at the end)
-            if (currentTurn.voiceEndSec === null && autoPlayRef.current) setVoiceEnded(true);
+            // (an earlier part of a split recording ends where the next line's text replaces it; a novel text isn't
+            // a message, and the game's page keeps it; auto mode turns itself off on the part's last line once it's
+            // finished, so the mode is read here, at the end)
+            if (currentTurn.voiceEndSec === null && currentTurn.type !== "novel" && autoPlayRef.current) setVoiceEnded(true);
             finish();
           },
           onError: () => {
@@ -993,7 +995,9 @@ export default function App() {
     const next = !autoPlay;
     autoJustEnabledRef.current = next && lineFinished;
     setAutoPlay(next);
-    if (!next) setVoiceEnded(false); // stopped to read: the line's text comes back
+    // either way the line's text comes back: stopped to read, or started again on the part's last line, which auto
+    // mode leaves at once
+    setVoiceEnded(false);
   };
 
   // Typewriter text reveal animation: resets to 0 on a new turn (before paint) and holds until
