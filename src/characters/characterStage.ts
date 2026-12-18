@@ -346,7 +346,7 @@ export class CharacterStage {
     }
     this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
     this.settle(shown);
-    this.onStatus?.("ready");
+    this.onStatus?.(shown.model.visible ? "ready" : "loading"); // a performance whose chunk isn't in yet says ready when it is
     this.onTime?.(this.time, this.duration, this.paused);
     this.evict();
   }
@@ -999,9 +999,18 @@ export class CharacterStage {
     const src = this.source;
     if (src?.kind === "live") {
       s.solver = src.perf.solverFor(s.av);
-      src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
+      const posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
+      // hidden (not in her bind pose) until the recording's first chunk is in
+      if (posed && !s.model.visible) {
+        s.model.visible = true;
+        this.onStatus?.("ready");
+      } else if (!posed && !src.perf.everPosed && s.model.visible) {
+        s.model.visible = false;
+        this.onStatus?.("loading");
+      }
       return;
     }
+    s.model.visible = true;
     src?.clock.pose(t);
     s.subBones?.();
     s.copyFaceBones?.();

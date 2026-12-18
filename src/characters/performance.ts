@@ -97,6 +97,8 @@ export class Performance {
   /** Hand props: one holder per prop id, its model added once loaded. */
   private holders = new Map<number, THREE.Object3D>();
   private disposed = false;
+  /** She has been posed from the recording at least once (until then the stage keeps her hidden). */
+  everPosed = false;
 
   constructor(
     readonly live: LiveInfo,
@@ -253,6 +255,7 @@ export class Performance {
     target.copyFaceBones?.();
     this.faceAt(target, v, recorded);
     this.placeItems(target, v);
+    this.everPosed = true;
     return true;
   }
 
