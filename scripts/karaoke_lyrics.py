@@ -85,7 +85,7 @@ _HEPBURN_2: dict[str, str] = {
     "みゃ": "mya", "みゅ": "myu", "みょ": "myo",
     "りゃ": "rya", "りゅ": "ryu", "りょ": "ryo",
     "ふぁ": "fa", "ふぃ": "fi", "ふぇ": "fe", "ふぉ": "fo",
-    "てぃ": "ti", "でぃ": "di", "とぅ": "tu", "どぅ": "du",
+    "てぃ": "ti", "でぃ": "di", "とぅ": "tu", "どぅ": "du", "てゅ": "tyu", "でゅ": "dyu", "ふゅ": "fyu",
     "うぃ": "wi", "うぇ": "we", "うぉ": "wo",
     "ゔぁ": "va", "ゔぃ": "vi", "ゔぇ": "ve", "ゔぉ": "vo",
     "つぁ": "tsa", "つぃ": "tsi", "つぇ": "tse", "つぉ": "tso",
@@ -455,6 +455,23 @@ def line_to_runs(ja_line: str, ref_romaji: str | None = None) -> list[dict[str, 
                     if post:
                         raw_items.append({"punct": post})
 
+    # A token that starts with a small kana belongs to the one before it: the tokenizer splits Do! Do! Do!'s おぅりゃりゃ
+    # into り | ゃ, which would read ri-ya instead of rya
+    merged: list[dict[str, Any]] = []
+    for item in raw_items:
+        prev = merged[-1] if merged else None
+        if (
+            prev is not None and "surface" in item and "surface" in prev and not item["explicit"] and not prev["explicit"]
+            and item["surface"][:1] in SMALL_DIGRAPH_KANA
+        ):
+            reading = None
+            if prev["reading"] is not None or item["reading"] is not None:
+                reading = (prev["reading"] or prev["surface"]) + (item["reading"] or item["surface"])
+            merged[-1] = {**prev, "surface": prev["surface"] + item["surface"], "reading": reading}
+            continue
+        merged.append(item)
+    raw_items = merged
+
     # Convert raw items into runs, attaching inert punctuation to adjacent runs' pre/post
     runs: list[dict[str, Any]] = []
     pending_pre = ""
@@ -494,11 +511,12 @@ def line_to_runs(ja_line: str, ref_romaji: str | None = None) -> list[dict[str, 
             pending_pre += surf
             continue
 
-        # Look ahead for gemination if this run ends in っ
+        # Look ahead for gemination if this run ends in っ; not past punctuation or a space, where it's a stop before a
+        # pause (Do! Do! Do!'s とっ、とっ、止まらん is "to, to, tomaran", not "tot")
         next_first_mora: str | None = None
         for nxt in raw_items[idx + 1 :]:
             if "punct" in nxt:
-                continue
+                break
             if "surface" in nxt:
                 nsrc = nxt["reading"] or nxt["surface"]
                 nm = split_kana_morae(nsrc)
@@ -1002,6 +1020,39 @@ ROMAJI_FIXES: dict[tuple[int, str], tuple[str, str]] = {
 }
 
 
+# Words whose dictionary reading isn't what's sung, where the line's other differences from the wiki's romaji keep
+# _readings_from_ref_romaji from taking the wiki's: (songId, the wiki's kanji line) -> {word: sung kana}. The word goes
+# into line_to_runs as an explicit reading (as the wiki's own {{Ruby Text}} do), so its run, its romaji spacing and
+# the rest of the line are worked out with it. Checked by ear against the wiki's romaji, 2026-12-18 (#139).
+READING_FIXES: dict[tuple[int, str], dict[str, str]] = {
+    (552, "月・火・水・木・金・土・日"): {"月": "げつ", "火": "か", "水": "すい", "木": "もく"},
+    (619, "今を何百回\u3000何千回越えたとしても"): {"何百回": "なんびゃっかい"},
+    (619, "今を何百回\u3000何千回越えたとしたら"): {"何百回": "なんびゃっかい"},
+    (667, "（最初はグー\u3000じゃんけんぽん\u3000もう一回）"): {"一回": "いっかい"},
+    (667, "協力プレイで1+1=100にだって変わるから"): {"1+1=100": "いちたすいちわひゃく"},
+    (667, "数撃ちゃ当たるは嘘かいな！？"): {"数撃": "かずう"},
+    (684, "共に越えようぜ UP&DOWN 一等賞を目指すんだ"): {"一等賞": "いっとうしょう"},
+    (705, "永遠まで（永遠まで）"): {"永遠": "とわ"},
+    (648, "一緒に、花咲こうね！！"): {"花咲": "はなさ"},
+    (544, "Don't worry, it's your life\u3000自然体で良い"): {"良": "い"},
+    (781, "真正面から！！"): {"真正面": "まっしょうめん"},
+    (777, "石段を登りきったそこには別世界"): {"別世界": "べっせかい"},
+    (844, "届ケ\u3000届ケ\u3000月へ"): {"届ケ": "とどけ"},
+}
+
+
+def with_reading_fixes(song_id: int, ja: str) -> str:
+    """The line with READING_FIXES' words marked as explicit readings ({{Ruby Text|word|kana}}), every place they are."""
+    fixes = READING_FIXES.get((song_id, ja), {})
+    for word, kana in fixes.items():
+        if word not in ja:
+            raise ValueError(f"READING_FIXES for song {song_id}: {word!r} isn't in {ja!r}")
+    if not fixes:
+        return ja
+    pattern = re.compile("|".join(re.escape(w) for w in sorted(fixes, key=len, reverse=True)))
+    return pattern.sub(lambda m: f"{{{{Ruby Text|{m.group(0)}|{fixes[m.group(0)]}}}}}", ja)
+
+
 def build_song_lyrics(
     song_id: int,
     title_ja: str,
@@ -1019,7 +1070,7 @@ def build_song_lyrics(
         fix = ROMAJI_FIXES.get((song_id, ja))
         if ref_r and fix:
             ref_r = ref_r.replace(*fix)
-        runs = line_to_runs(ja, ref_romaji=ref_r)
+        runs = line_to_runs(with_reading_fixes(song_id, ja), ref_romaji=ref_r)
         entry: dict[str, Any] = {"ja": ja, "runs": runs}
         if ref_r:
             entry["refRomaji"] = ref_r

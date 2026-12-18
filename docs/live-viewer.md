@@ -596,22 +596,32 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   can't time that quiet English line (it crushed two of them into 0.5 s of a 1.4–1.5 s voice), so `spread` lays each
   mora over the vocal stem's voice inside the window (its longest voiced run, between the neighbouring
   lines), by its CTC tokens; with too little voice there, or no vocal stem, the aligner's timing stays. 浮世 in On your mark is sung
-  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`).
-- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17):
+  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`). Where the dictionary's
+  reading isn't what's sung and another difference in the line keeps the wiki's romaji from replacing it,
+  `READING_FIXES` gives the word its sung kana (21 lines in 10 songs, checked by ear 2026-12-18: 月・火・水・木 げつ・か・すい・もく,
+  何百回 なんびゃっかい, 一等賞 いっとうしょう, 永遠 とわ in Hanamusubi, 1+1=100 いちたすいちわひゃく…).
+- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17/18):
   ZuraMaru (youtube.com/@ZuraMaru_5) makes colour-coded lyric videos that write each member's name over their portrait
   while they sing, so a video says who sings when on the studio recording's clock, hand-offs inside a line included.
-  13 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
-  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s). A
+  63 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
+  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s; one
+  run of the browser tool lasted about 70 minutes on 2026-12-18, so about 11 videos to a run). A
   name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
   1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
-  the one that best correlates its names with the members' `lip/` mouths (0.61–0.88 for the 19 performances, the next
-  best more than 3 s away 0.15–0.66). `karaoke_align.py` then takes a line's (or clause's) singers from the video
+  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 71 performances with a video,
+  70 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
+  as `rival`; a song can start a minute into its timeline after an MC, so the search runs from
+  30 s before to 150 s after its start). `karaoke_align.py` then takes a line's (or clause's) singers from the video
   unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
   video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
-  Of the 19 performances' 1,001 lines, 88 changed singers on 2026-12-17; the QC page flags a line where `lip/`
-  overruled the video ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
+  The videos were picked per performance by lineup (2026-12-18): 70 performances of 58 songs in 18 lives use one; the
+  rest of the 91 have none whose lineup is theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT,
+  Identity, Do! Do! Do! and others; Yup! Yup! Yup!, Legato and Aishii have no video; Runway is a solo). Of those 70
+  performances' 3,258 lines, 331 changed singers (88 on 2026-12-17, 243 on 2026-12-18; Mira-Creation's quick exchanges
+  most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules the video on 81 lines; the QC page flags them
+  ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
   The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
   Sakura Vers. one (0.846 against 0.750). A song that took singers from a video names it (`singersVideo` in
   `karaoke.json`), and the file's `source.singers` credits ZuraMaru when any song does. The lineup check compares the
@@ -625,7 +635,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   neighbouring letter; the sung bitmap is revealed by one clip rect per row (base text, furigana). Two rows
   alternate as on DAM/JOYSOUND (the next line dimmed in the other row when it starts within 3.5 s; one row on a
   stage under 280 px tall); each line starts with its singers' `icon_charasymbol_<id>.webp`
-  (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in the Members list). Drawn from the viewer's
+  (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in every member badge, `src/components/MemberBadge.tsx`). Drawn from the viewer's
   rAF loop, no React render per frame. Off by default; `K`, the play bar's ♪, or View → Lyrics (Kana with furigana /
   Romaji / Off) turns them on, and the choice is remembered.
 
@@ -953,7 +963,15 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   `InspixPostFXRenderPass.Execute` (0x4FAB00C) for cameras with `CameraInspixPostFXSetting` enabled,
   `Render` (0x4FAB1C0) skips intensity <= 0, `ApplyBloom` (0x4FAB2C4): copy the camera target
   (`_SourceTex`), pass 0 into (int)(0.75 × Screen) / 2, pass 1 for each further iteration (halving,
-  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The
+  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The chain is
+  sized from `Screen.width/height` (the device's screen), not the camera target; only `lowResolution`
+  (default false) sizes it from the target. The target itself is the live quality's size
+  (`SchoolResolution..cctor` 0x4419E84: Low 640×360, Middle 1280×720, High 1920×1080; the archive videos are
+  1920×1080). The archive glows more than the viewer: BGP's crowd band (rows 864–1080 of 1080) averages (0.124,
+  0.092, 0.101) at 2000 s against the viewer's (0.095, 0.069, 0.074) (bloom off: (0.081, 0.060, 0.062)), with
+  wider halos round the sticks, and the floor flare at 2300 s is saturated white out to about 85 px against
+  under 10 px (lens flare or bloom, not separated). No setting tried (screen 1280–5120 wide, iteration 4–7,
+  intensity × 1–6, threshold 0.5) gives both that glow and #144's stick colours (2026-12-18). The
   temp targets are `GetTemporaryRT(id, w, h, 0, Bilinear)` = default LDR format, 8-bit. Shader
   `Inspix/InGame/PostProcessing/Bloom` (`InspixBloomMaterial`, `resources.assets` in the 5.1.0 APK's `data.unity3d`, `.inspect-tmp/llll-alfa/dl/`): pass 0 =
   average of 4 bilinear taps at (±1, ±1) source texels × max(b - threshold, 0) / max(b, 1e-5),
@@ -968,6 +986,19 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   but has no overrides (LDR grading: clamp + neutral LUT), and `Hidden/AlphaBlend` clamps the RTs
   for display: no tone mapping. The reader renders into a half-float target only while the venue is
   shown (the plain floor has no venue scene, hence no volume: the stack's intensity is 0).
+  **NaN / Inf texels** (#149, 2026-12-18): the float scene target keeps them (the 8-bit canvas stores them as 0 or 1),
+  so the bloom's prefilter and combine read the scene target through `finiteColor` (`src/engine/shaders/finiteColor.ts`), which works like URP's Stop NaN (`StopNaN.shader`,
+  URP 14.0.12: a texel with a NaN or ±Inf channel turns black; `Common.hlsl`'s `IsNaN` / `IsInf` bit tests), as the
+  story's depth of field does. The game has no such guard on its bloom: the Inspix pass runs at
+  AfterRenderingTransparents, before URP's post where Stop NaN would be (whether a live camera turns it on wasn't
+  found: `set_stopNaN` has no direct callers in 5.1.0). Measured headless (ANGLE/Metal, R11F_G11F_B10F, 2× MSAA,
+  fes-20260330 at 992×606): 0 non-finite or negative texels over 1,440 frames (6 times × 240), and 0 over 960
+  frames with `?pjsk=` stand-ins for all 11 members on stage (the counter does catch texels written in on purpose,
+  NaN included). The guard changed no pixel over 180 frames; the bloom's passes took 0.057 / 0.058 ms with / without
+  it at 992×606 and 0.472 / 0.472 ms at 3264×1932 (timer queries), within noise. The texels written in showed what it
+  guards against there: an unguarded +Inf texel drew a white pixel (black with the guard), a NaN one black either
+  way, and neither bloomed, since the prefilter's weight turns Inf into NaN and the 8-bit targets stored NaN as 0.
+  GL leaves NaN → UNorm undefined, so another driver could store 1 and bloom it into a blob.
 - **Per-segment lighting**: each 3d_timeline's Root timeline starts sub-timelines through
   ControlTracks (BG, CharacterLighting, Effect, Pinspot, FixtureSequence, ...). `RendererTrack`s
   (BG) set the venue's `_BaseColor`/`_A_Lightmap_*` (and swap `_A_Lightmap` textures) per
@@ -1122,9 +1153,29 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     (receivers, pools, then members and layer 25) with a full-resolution depth pass of the receivers
     (camera layers, redrawn only when the view changes; pools depth-tested GreaterEqual against it).
     `RS_DensyokuLight_2508` (sRGB(_BaseColor) × texture × intensity × dim, overlay
-    with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
+    with a world-space noise texture; Blend SrcAlpha One). Every Densyoku version is its own Shader Graph
+    program (read 2026-12-18; until then the viewer drew them all with 2508's, which left the texture-less
+    ones black and the rest without their noise): `RS_DensyokuLight_2510` (竜胆祭's two dodecahedrons,
+    `Densyoku2510/Densyoku_9`/`_10`) is sRGB(_BaseColor) × texture × intensity × dim;
+    `RS_DensyokuSphereLight_2603` the same × 0.7, Cull Off; `RS_DensyokuLight_2506` (the bulbs and star
+    outlines of stages 35, 37 and 39, Cull Off; `_Intensity` 0.75 on the eight stage-35 lights the viewer draws, 20
+    on the `Baloon`/`demsyoku` ones it has no mesh for) has no texture: a = sRGB × (1 − (1 − N·V)^0.51)
+    × intensity, colour = a + dim × (3 sRGB + a − 1); the first `RS_DensyokuLight` (hall 26's hanging tubes)
+    is sRGB × (1 − (1 − N·V)^0.15) × intensity × the red of three texels of `Light_Emit2504` gathered
+    round the uv (r, g, b from the left-top, right-top and right-bottom ones), alpha = the first × dim.
+    Checked on 撫子祭 (1600 s: the white star outline over the banners, which main drew black) and 竜胆祭
+    (708.5, 710, 5895.8 s: the dodecahedrons glow as in the broadcast); hall 26's tubes now glow (103期3月度 500, 1500 s)
+    but weren't compared with a broadcast (its MRS-era lives have no stream camera to line a shot up with). The cones and pools are the scene's first
     content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
     and DstColor blends are unclamped on float targets there too).
+  - Texture sampling (read 2026-12-18): almost every DMX texture has no mip chain in the game (`m_MipCount`
+    1, filter Bilinear: 51 of 55 in 3d_stage_39, all the `Gobo*`, `RS_BeamTextures_*` and beam maps in
+    3d_stage_37; only the lens flares and `molelight2508` have mips), and 3d_stage_37's `carallon_gobos_*`,
+    `Misc_*-beam2` and `BeamWhite` clamp (wrap 1). The viewer loads them with three's defaults (generated
+    mips, trilinear, repeat). Matching the game (mip 0 only) moved BGP's 1477.5 s floor bands by under
+    0.3/255 and 竜胆祭's 708.5–5895.8 s frames by 0.1/255 on average (only cone and gobo edges, up to 8.7k
+    pixels changing by more than 8/255), so it isn't the pool brightness of #142/#143. Not ported:
+    `export_live_dmx.py` writes no mip count, filter or wrap yet (it needs that and a re-export).
   - Follow spots (`LightLookAtTrack`, `dmx/<timeline>.json` `lookAts`, `src/live/lightLookAt.ts`):
     each track (named after the fixture's scene path, bound by name at run time) turns one light onto a
     member's `HumanBodyBones` bone, or the weighted mean of several, over the cues' pan/tilt. The point
@@ -1407,6 +1458,12 @@ rest of the quality). RVAs are 5.1.0.
   `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
   seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
   hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
+  The vertex program is the plain seat × relative-matrix transform (no widening of distant sticks), and every
+  `audienceLods` entry names the same two penlight meshes. The emission texture (`AudiencePenlight_Emit`, 256²,
+  ASTC 6×6) has 9 mips, filter Bilinear (nearest mip), and is flagged sRGB, so Unity filtered its mips in linear
+  space: the brightest row of mips 6 / 7 / 8 is 0.467 / 0.333 / 0.318 where three's own mips of the PNG give 0.377
+  / 0.277 / 0.226. On a 1920×1080 BGP wide shot that changes nothing measurable: the game's mips or sampling only
+  mip 0 move the yellow sticks' median by 0.01 at most (2026-12-18, #144).
 - **Colour changes** are seat by seat. `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348) hands the current
   clip's colours (per area in area mode, the clip's own for areas it doesn't list) and `clamp01(clip time /
   (transitionFrameNoiseScale / 60))` to `UpdatePenlightColorWithTransition` (0x501EAB4); a new list makes the
@@ -1708,11 +1765,44 @@ work, and the traps:
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
   `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
-  driver in headless Chrome (about 20 s a costume). Upload with `upload_assets_gcs.sh live/costume-thumb`, or
-  just the changed files with `gcloud storage cp` and `update_asset_versions.py`. They're pictures of the viewer
-  at the time: nothing re-renders them when the viewer's posing or a costume's export changes. The 467 were
-  rendered 2026-12-09 to 12-11; `3d_costume_3018102201` again on 2026-12-15 after the hips fix above (it showed
-  her 0.85 m up, #52). A re-render of 8 others then matched the old pictures (mean difference 2/255).
+  driver in headless Chrome (all 467 in 17 minutes on 2026-12-18 against a local dev server serving the local
+  store, `VITE_ASSET_BASE_URL` unset; renders are byte-identical run to run). Upload with
+  `upload_assets_gcs.sh live/costume-thumb`, or just the changed files with `gcloud storage cp` and
+  `update_asset_versions.py`. The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
+  step (so the page's automatic quality or data saver can't change them) and plays the 2 s before t so the cloth has
+  settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
+  They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`
+  again on 2026-12-15 after the hips fix above (it showed her 0.85 m up, #52). On 2026-12-18 (#148) a re-render of all
+  467 differed visibly from 34 (`scripts/diff_costume_thumbs.py`'s thresholds below): capes, drapes and sleeves
+  hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
+  instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
+  900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching. The 34 were uploaded on 2026-12-18 (the
+  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`).
+- **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
+  so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
+  pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is
+  drawn by (`LiveStage.ts` and the modules it imports, followed automatically so a new import counts, minus a
+  listed set that can't reach a thumbnail: the venue, camera modes, the stand-ins; plus the driver, its runner and
+  three's version; `--files` lists them) and the asset folders it reads (`src/assetVersions.ts`: the costume's
+  `3d/costume/<id>/`, `live/cloth`, `live/face`, the hand item and fes-20251031's top folder and motion, lip and
+  sub chunks). CI fails when a PR changes an input of a checked picture, and when the recorded MD5s aren't the
+  bucket's (it recomputes `live/costume-thumb`'s version from them, as `update_asset_versions.py` does). Pictures
+  known to differ from a re-render but not uploaded yet only warn. When it fails:
+  1. Re-render into a folder of your own, not the store: `uv run scripts/costume_thumbs_receiver.py --out <dir>`,
+     a dev server on the local store, `node scripts/render_costume_thumbs.mjs --site <dev server>` (all of them
+     for a code change, `--ids` for costumes re-exported).
+  2. `uv run --with pillow --with numpy python -I scripts/diff_costume_thumbs.py --new <dir> --out <report dir>`:
+     what changed and a before/after sheet. A pixel counts as redrawn when nothing within 1 px of it in the other
+     picture is within 48/255; changed means more than 0.4% of the picture redrawn in patches (redrawn pixels whose
+     3×3 neighbours are too) or 2% at all, set by eye on the 2026-12-18 re-render: above it a cape, a drape or a coat
+     hem visibly hangs elsewhere; below it a hair strand or a hem a few pixels over, seen only side by side.
+  3. `node scripts/check_costume_thumbs.mjs --record <report dir>/report.json`: the ones that matched are recorded
+     with today's inputs, the changed ones as stale (CI warns about them).
+  4. Upload the changed ones (bucket write: ask first), regenerate `src/assetVersions.ts`, copy them into the store,
+     and record again: the uploaded pictures then count as checked.
+  Each picture is keyed on whole folders: re-uploading every cloth JSON (a new `live/cloth` version) flags all 467,
+  and so does any new file in `live/fes-20251031/` (karaoke, effects). A change outside the hashed files that still
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client

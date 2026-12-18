@@ -79,6 +79,17 @@ const STORY_CAMERA_FOV = 10;
  */
 const LEGACY_BG_SIZE: [number, number] = [19.2, 10.8];
 const LEGACY_CAMERA_FOV = 10.5;
+/** The orbit view turns about a member's chest this high above her feet, or this far ahead with no one in the shot (m) */
+const ORBIT_PIVOT_HEIGHT_M = 1.2;
+const ORBIT_PIVOT_FALLBACK_M = 5;
+/** A press that moves further than this (CSS px) is a drag, not a tap */
+const TAP_SLOP_PX = 8;
+
+/**
+ * A camera or background move's identity across lines: the copy a later line resumes it with (build_scenarios.py
+ * resumed_moves) keeps the move's start time. (Within a part: a new part clears the stage's.)
+ */
+const moveId = (ev: { type: string; timestampSec?: number }) => `${ev.type}@${ev.timestampSec}`;
 
 /**
  * A story command's Unity rotation (localEulerAngles in degrees, applied Z, then X, then Y) for a
@@ -137,6 +148,8 @@ interface StageCanvasProps {
   onOpeningChange?: (playing: boolean, skipped: boolean) => void;
   /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
+  /** True while a turn change came from auto mode (App), which plays the line before out rather than skipping it. */
+  autoAdvanceRef?: React.MutableRefObject<boolean>;
   /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
   fadeRef: React.RefObject<HTMLDivElement | null>;
   /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
@@ -434,6 +447,71 @@ function charactersShown(snap: StageSnapshot, opening: IntraEvent[], timeline: I
  */
 export function openingSeconds(turn: DialogueTurn): number {
   return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
+}
+
+/** A motion command's start fields, from a snapshot (`motionImmediate`) or a char_motion event (`immediate`). */
+interface MotionStartSource {
+  motionPlayType?: number | null;
+  motionImmediate?: boolean;
+  immediate?: boolean;
+  motionNormalizedTime?: number | null;
+  motionBreathing?: number | null;
+  motionElapsedSec?: number;
+}
+
+/** A motion a skip seeks a character to: its command, `motionElapsedSec` its time at the message. */
+interface SkipSeek {
+  motionId: string;
+  motionUrl: string;
+  startKey: string;
+  start: MotionStartSource;
+}
+
+/** How far short of its end a line read in order must be left for Next to count as the game's skip (clock jitter). */
+const SKIP_SEEK_MIN_SEC = 0.25;
+
+/**
+ * Where the game's tap during `prev` leaves each character's motion at `next`'s message: SkipLine runs prev's remaining
+ * commands without playing a motion (CharaMotionCommand.DoExecute with skip), then sets every character to her last
+ * motion command at or before the message, as far in as it would have got (StorySystem.SetSkipLine → SetMotionImmediately
+ * → OnSkipAnimationCorrector.GetMotionState; docs/story-reader.md, "Story motions"). Only the motions prev's own commands
+ * started, at its message or later: an older one has run since before prev, in its loop, and is left as it is, as are a
+ * 即時再生 and a newly shown character's default pose at prev's message (held poses, already on screen; the snapshot
+ * doesn't tell the two apart). A 即時再生 in prev's timeline, which the tap may have cut off, is sought like any command:
+ * from the start of its state, its normalized time aside, as GetMotionState does.
+ */
+function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek> {
+  const at = Number(next.timestampSec);
+  const seeks = new Map<string, SkipSeek>();
+  for (const c of Object.values(prev.stateBefore.characters)) {
+    if (c.motionStartTurn !== prev.index || c.motionImmediate || !c.motionUrl) continue;
+    seeks.set(c.name, {
+      motionId: c.motionId,
+      motionUrl: c.motionUrl,
+      startKey: c.motionCmd ?? c.motionId,
+      start: {
+        motionPlayType: c.motionPlayType,
+        motionBreathing: c.motionBreathing,
+        motionElapsedSec: at - Number(prev.timestampSec) + (c.motionElapsedSec ?? 0),
+      },
+    });
+  }
+  for (const ev of prev.intraEvents) {
+    if (ev.type !== "char_motion" || !ev.character || !ev.motionUrl) continue;
+    seeks.set(ev.character, {
+      motionId: ev.motionId,
+      motionUrl: ev.motionUrl,
+      startKey: ev.motionCmd ?? ev.motionId,
+      start: {
+        motionPlayType: ev.motionPlayType,
+        immediate: ev.immediate,
+        motionNormalizedTime: ev.motionNormalizedTime,
+        motionBreathing: ev.motionBreathing,
+        motionElapsedSec: at - Number(ev.timestampSec),
+      },
+    });
+  }
+  return seeks;
 }
 
 /**
@@ -1287,6 +1365,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpening = false,
   onOpeningChange,
   openingSkipRef,
+  autoAdvanceRef,
   fadeRef,
   onMovieChange,
   renderNovelPage,
@@ -1368,6 +1447,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const loadingCharsRef = useRef(new Set<string>());
   // Index of the turn shown before this one, to tell reading in order from a jump.
   const prevTurnIndexRef = useRef<number | null>(null);
+  // The line playing and the stage clock when it started (its timeline runs on that clock, held with the line), and
+  // whether any of its timed events were still waiting when it went, so Next can tell a line cut short (the game's
+  // skip) from one played out
+  const lineClockRef = useRef<{ index: number; startedAt: number; eventsPending?: boolean } | null>(null);
   // キャラ移動 with a duration: characters walking to a new spot (Three.js coordinates)
   const charMovesRef = useRef(
     new Map<string, { from: THREE.Vector3; to: THREE.Vector3; start: number; dur: number }>()
@@ -1382,8 +1465,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camFromQuatRef = useRef(new THREE.Quaternion());
   const camToQuatRef = useRef(new THREE.Quaternion());
   // position and rotation are separate tweens, as the game's カメラ移動 and カメラ回転 (DOMove / DORotate)
-  const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
-  const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
+  // (`move`: the moveId of the カメラ移動 / カメラ回転 the tween plays, "" for a cut or a snapshot)
+  const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
+  const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
+  // Where the story camera is now. It runs under the orbit view too (#183): the user's view stays theirs across
+  // lines, jumps and parts, and leaving orbit view goes back to the shot the script has reached.
+  const storyCamPosRef = useRef(new THREE.Vector3(0, 0.1, 7.2));
+  const storyCamQuatRef = useRef(new THREE.Quaternion());
+  const storyCamFovRef = useRef(STORY_CAMERA_FOV);
   const storyDofRef = useRef<StoryDof | null>(null);
   const storyPostRef = useRef<StoryPost | null>(null);
   const cameraEffectRef = useRef<StoryCameraEffect | null>(null);
@@ -1399,9 +1488,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const bgAnimStartRef = useRef(0);
   const bgAnimDurRef = useRef(0);
   const bgEaseRef = useRef(0);
+  const bgMoveRef = useRef(""); // the moveId of the 背景移動 the background's tween plays
 
   const activeSpeakerJpRef = useRef<string>("");
   const cameraModeRef = useRef<"adv" | "orbit">(cameraMode);
+  // where the pointer went down on the stage, to tell a tap from an orbit view's drag
+  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
   cameraModeRef.current = cameraMode;
   activeSpeakerJpRef.current = turn.speakerJp;
 
@@ -1449,6 +1541,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // a restored context has none of the programs and textures: warm models up again
     const onContextRestored = () => {
       gpuPreparedRef.current = new WeakMap();
+      storyPostRef.current?.forgetMask();
     };
     renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
     container.innerHTML = "";
@@ -1513,19 +1606,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // [カメラズーム] field-of-view tween
       const fovTween = camFovRef.current;
-      if (camera.fov !== fovTween.to) {
+      if (storyCamFovRef.current !== fovTween.to) {
         const k = fovTween.dur <= 0.001 ? 1 : Math.min(1, (now - fovTween.start) / fovTween.dur);
         const eased = fovTween.linear ? k : 1 - (1 - k) * (1 - k); // DOTween OutQuad
-        camera.fov = k >= 1 ? fovTween.to : fovTween.from + (fovTween.to - fovTween.from) * eased;
-        camera.updateProjectionMatrix();
+        storyCamFovRef.current = k >= 1 ? fovTween.to : fovTween.from + (fovTween.to - fovTween.from) * eased;
       }
 
-      // Update camera interpolation in ADV mode
+      // The story camera's moves, always; the picture is drawn from it in ADV mode, from the user's camera in orbit view
+      const progress = (tw: { start: number; dur: number; ease: number }) =>
+        tw.dur <= 0.001 ? 1 : storyEase(Math.min(1, (now - tw.start) / tw.dur), tw.ease);
+      storyCamPosRef.current.lerpVectors(camFromPosRef.current, camToPosRef.current, progress(camPosTweenRef.current));
+      storyCamQuatRef.current.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, progress(camRotTweenRef.current));
       if (cameraModeRef.current === "adv") {
-        const progress = (tw: { start: number; dur: number; ease: number }) =>
-          tw.dur <= 0.001 ? 1 : storyEase(Math.min(1, (now - tw.start) / tw.dur), tw.ease);
-        camera.position.lerpVectors(camFromPosRef.current, camToPosRef.current, progress(camPosTweenRef.current));
-        camera.quaternion.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, progress(camRotTweenRef.current));
+        camera.position.copy(storyCamPosRef.current);
+        camera.quaternion.copy(storyCamQuatRef.current);
+        if (camera.fov !== storyCamFovRef.current) {
+          camera.fov = storyCamFovRef.current;
+          camera.updateProjectionMatrix();
+        }
       } else if (controlsRef.current) {
         controlsRef.current.update();
       }
@@ -1615,7 +1713,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         const effect = cameraEffectRef.current?.begin(now) ? cameraEffectRef.current : null;
         camera.updateMatrixWorld();
         for (const char of charactersRef.current.values()) char.tears?.draw(camera);
-        if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots())) renderer.render(scene, camera);
+        // (a frozen novel picture is this one frame: its paraffin mask can't wait for an async compile)
+        if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots(), frozen)) renderer.render(scene, camera);
         effect?.finish();
         storyStillRef.current?.render(renderer, camera.aspect, now);
       }
@@ -1898,17 +1997,51 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     ).then(() => redrawRef.current?.());
   }, [castState]);
 
+  /**
+   * Start the orbit view at the story camera's shot, turning about what it looks at: a point on its line of sight as far
+   * away as the member in the frame nearest its centre (her chest), or ORBIT_PIVOT_FALLBACK_M with no one in it. (Level:
+   * OrbitControls keeps the camera's up, so a tilted shot's roll goes.)
+   */
+  const seatOrbit = () => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    // a drag's momentum still to come (damping) would carry the view off the shot
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
+    camera.position.copy(storyCamPosRef.current);
+    camera.quaternion.copy(storyCamQuatRef.current);
+    camera.fov = storyCamFovRef.current;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const chest = new THREE.Vector3();
+    let depth = ORBIT_PIVOT_FALLBACK_M;
+    let nearest = Infinity;
+    for (const c of charactersRef.current.values()) {
+      if (!c.rootGroup.visible) continue;
+      c.rootGroup.getWorldPosition(chest);
+      chest.y += ORBIT_PIVOT_HEIGHT_M;
+      const d = chest.clone().sub(camera.position).dot(forward);
+      const ndc = chest.project(camera);
+      if (d <= camera.near || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) continue;
+      const offCentre = ndc.x * ndc.x + ndc.y * ndc.y;
+      if (offCentre < nearest) {
+        nearest = offCentre;
+        depth = d;
+      }
+    }
+    controls.target.copy(camera.position).addScaledVector(forward, depth);
+    controls.update();
+  };
+
   // Toggle OrbitControls when cameraMode changes
   useEffect(() => {
     if (!controlsRef.current || !cameraRef.current) return;
     controlsRef.current.enabled = cameraMode === "orbit";
     if (cameraMode === "orbit") {
-      controlsRef.current.target.set(
-        camToPosRef.current.x,
-        camToPosRef.current.y,
-        2.0
-      );
-      controlsRef.current.update();
+      seatOrbit();
     } else if (novelFrozenRef.current) {
       redrawRef.current?.(); // back on the scripted camera: the novel picture from it, not the orbit view's
     }
@@ -1916,16 +2049,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // How a motion starts, from its command (snapshot or event): `startsNow` = the command runs on
   // screen now; otherwise the motion was already running (a jump) and resumes in its loop.
-  const motionStartFor = (
-    src: {
-      motionPlayType?: number | null;
-      motionImmediate?: boolean;
-      immediate?: boolean;
-      motionNormalizedTime?: number | null;
-      motionBreathing?: number | null;
-    },
-    startsNow: boolean
-  ): StoryMotionStart => {
+  const motionStartFor = (src: MotionStartSource, startsNow: boolean): StoryMotionStart => {
     const breathing = src.motionBreathing ?? DEFAULT_BREATHING_WEIGHT;
     if (!startsNow) return { state: "loop", blend: true, breathing };
     const immediate = Boolean(src.motionImmediate ?? src.immediate);
@@ -1934,19 +2058,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       blend: !immediate,
       normalizedTime: immediate ? src.motionNormalizedTime ?? undefined : undefined,
       breathing,
+      elapsedSec: src.motionElapsedSec,
     };
   };
 
   // Apply a motion to a loaded character. `startKey` names the script command that started it
-  // (`motionCmd`), so the same motion started again is told apart from one still running.
+  // (`motionCmd`), so the same motion started again is told apart from one still running. `poseNow`: put its first
+  // frame on the bones at once, for a motion that starts blending in before the next frame (a skip's seek).
+  // Resolves false when a newer motion was requested while this one loaded.
   const applyCharacterMotion = async (
     char: LoadedCharacter,
     motionId: string,
     motionUrl: string | null,
     startKey: string,
-    start: StoryMotionStart
-  ) => {
-    if (!motionUrl || char.requestedMotion === startKey) return;
+    start: StoryMotionStart,
+    poseNow = false
+  ): Promise<boolean> => {
+    if (!motionUrl || char.requestedMotion === startKey) return true;
     char.requestedMotion = startKey;
     try {
       let clipsPromise = char.motionClips.get(motionId);
@@ -1957,10 +2085,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         char.motionClips.set(motionId, clipsPromise);
       }
       const clips = await clipsPromise;
-      if (char.requestedMotion !== startKey) return; // a newer motion was requested meanwhile
+      if (char.requestedMotion !== startKey) return false; // a newer motion was requested meanwhile
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
+      if (poseNow) {
+        updateStoryMotion(char, 0);
+        char.lookAt.savePose(); // (the next switch's restore() would put last frame's pose back)
+      }
       // the first motion snaps her out of the rest pose (nothing to blend from): the cloth starts there
       if (char.appliedMotion === null) char.clothReset = true;
       char.appliedMotion = startKey;
@@ -1970,6 +2102,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (char.requestedMotion === startKey) char.requestedMotion = char.appliedMotion;
       console.warn(`[StageCanvas] Motion load failed for ${motionId}:`, e);
     }
+    return true;
   };
 
   // [キャラ表情変更]: `transitionSec` from the command (-1 = the data's TransitionTime); a
@@ -1989,47 +2122,42 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   /**
    * Tween the story camera to `pos` / `rot` (both: a cut or a snapshot; `only` one of them: カメラ移動 / カメラ回転, each
-   * its own tween). A part's first line resumes its opening's running moves: `elapsedSec` into the tween, from where
-   * the game's started (`from`), as CameraMoveCommand.ReStart seeks (build_scenarios.py resumed_openers).
+   * its own tween). A line resumes the moves still running at its message: `elapsedSec` into the tween, from where
+   * the game's started (`from`), as CameraMoveCommand.ReStart seeks (build_scenarios.py resumed_moves).
    */
   const setCameraTarget = (
     pos: [number, number, number],
     rot: [number, number, number],
     durationSec: number,
-    opts: { only?: "position" | "rotation"; elapsedSec?: number; easing?: number; from?: [number, number, number] } = {}
+    opts: { only?: "position" | "rotation"; elapsedSec?: number; easing?: number; from?: [number, number, number]; move?: string } = {}
   ) => {
-    const camera = cameraRef.current;
-    if (!camera) return;
-    const tween = { start: stageNowSecRef.current - (opts.elapsedSec ?? 0), dur: durationSec, ease: opts.easing ?? 0 };
+    // (the story camera's pose: renderFrame draws from it in ADV view; in orbit view the user's camera stays theirs)
+    const tween = { start: stageNowSecRef.current - (opts.elapsedSec ?? 0), dur: durationSec, ease: opts.easing ?? 0, move: opts.move ?? "" };
     if (opts.only !== "rotation") {
       if (opts.from && opts.only === "position") unityCamPos(opts.from, camFromPosRef.current);
-      else camFromPosRef.current.copy(camera.position);
+      else camFromPosRef.current.copy(storyCamPosRef.current);
       unityCamPos(pos, camToPosRef.current);
       camPosTweenRef.current = tween;
-      if (durationSec <= 0.001) camera.position.copy(camToPosRef.current);
+      if (durationSec <= 0.001) storyCamPosRef.current.copy(camToPosRef.current);
     }
     if (opts.only !== "position") {
       if (opts.from && opts.only === "rotation") unityCamQuat(opts.from, camFromQuatRef.current);
-      else camFromQuatRef.current.copy(camera.quaternion);
+      else camFromQuatRef.current.copy(storyCamQuatRef.current);
       unityCamQuat(rot, camToQuatRef.current);
       camRotTweenRef.current = { ...tween };
-      if (durationSec <= 0.001) camera.quaternion.copy(camToQuatRef.current);
+      if (durationSec <= 0.001) storyCamQuatRef.current.copy(camToQuatRef.current);
     }
   };
 
   // Set the story camera's field of view, at once or over `durationSec` ([カメラズーム]: OutQuad
   // unless the command asks for linear)
   const applyCameraFov = (fov: number, durationSec: number, ease?: string) => {
-    const camera = cameraRef.current;
-    if (!camera) return;
     const t = camFovRef.current;
     // a line's snapshot already holds the zoom's target: let a zoom still running finish
     if (durationSec <= 0.001 && t.to === fov && stageNowSecRef.current < t.start + t.dur) return;
-    camFovRef.current = { from: camera.fov, to: fov, start: stageNowSecRef.current, dur: durationSec, linear: ease === "linear" };
-    if (durationSec <= 0.001 && camera.fov !== fov) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-    }
+    camFovRef.current = { from: storyCamFovRef.current, to: fov, start: stageNowSecRef.current, dur: durationSec, linear: ease === "linear" };
+    // (renderFrame puts it on the camera in ADV view; the orbit view keeps the field of view it was entered with)
+    if (durationSec <= 0.001) storyCamFovRef.current = fov;
   };
 
   // Show or clear the fade overlay (暗転 = black, ブラックアウト, 円 wipes drawn as plain fades).
@@ -2088,6 +2216,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     bgToPosRef.current.set(pos[0], pos[1], -pos[2]);
     bgAnimStartRef.current = now - elapsedSec;
     bgAnimDurRef.current = durationSec;
+    bgMoveRef.current = ""; // (the 背景移動 event names its move after this)
     bgEaseRef.current = easing;
     if (durationSec <= 0.001) {
       bgMeshRef.current.position.copy(bgToPosRef.current);
@@ -2162,7 +2291,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         source: loaded.modelScene,
         entry,
         loadGltf: (url) => loadGltfCached(gltfLoaderRef.current, url),
-        prepare: prepareGpu,
+        prepare: (root) => prepareGpu(root, true), // (a stand-in is in the paraffin's mask too)
       });
       // superseded while loading (cast changed again, or the character was reloaded)
       if (loaded.swapWanted !== want || charactersRef.current.get(loaded.name) !== loaded) swap?.detach();
@@ -2178,7 +2307,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // (103-ep1-part1 loads the cast on line 1) and revealed by a cut on line 4 froze the page there,
   // with the previous line still on screen and no loading pill. compileAsync waits on
   // KHR_parallel_shader_compile without blocking, and the textures upload one per task.
-  const prepareGpu = (root: THREE.Object3D): Promise<void> => {
+  const prepareGpu = (root: THREE.Object3D, cast = false): Promise<void> => {
     const renderer = rendererRef.current;
     const scene = sceneRef.current;
     const camera = cameraRef.current;
@@ -2187,7 +2316,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let p = prepared.get(root);
     if (!p) {
       const warm = (async () => {
-        await renderer.compileAsync(root, camera, scene);
+        // and a member's paraffin mask (storyPost.ts prepareMask: her first frame under a preset with paraffin has it),
+        // side by side
+        await Promise.all([renderer.compileAsync(root, camera, scene), cast ? storyPostRef.current?.prepareMask(root, scene, camera) : null]);
         // uploads in slices of ~8 ms (one already on the GPU only binds)
         let slice = performance.now();
         for (const tex of texturesOf(root)) {
@@ -2211,7 +2342,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     scripted: CharacterState,
     turnIndex: number,
     arrivedInOrder: boolean,
-    keepRunningMove = false
+    keepRunningMove = false,
+    seekMotion = false,
+    skipTo?: SkipSeek
   ) => {
     if (!sceneRef.current) return;
     lastCharStateRef.current.set(scripted.name, { state: scripted, turnIndex });
@@ -2279,7 +2412,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const n of staleItems) n.removeFromParent();
 
         if (charSyncGenRef.current.get(cState.name) !== gen) return; // (superseded: a newer sync, or a new part)
-        await prepareGpu(modelScene);
+        await prepareGpu(modelScene, true);
         if (!sceneRef.current || charSyncGenRef.current.get(cState.name) !== gen) return;
         const rootGroup = new THREE.Group();
         rootGroup.name = `char_${cState.name}`;
@@ -2361,6 +2494,25 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const startTurn = cState.motionStartTurn;
     const startsHere =
       startTurn !== undefined && (startTurn === turnIndex || (arrivedInOrder && startTurn === turnIndex - 1));
+    // `seekMotion` (a jump to line 1, or its opening cut short): the motion the opening started goes to where the game's
+    // skip seeks it (motionElapsedSec at the message), even while it's still running from the opening or a later line
+    if (seekMotion && startsHere && cState.motionElapsedSec) loaded.requestedMotion = null;
+    // `skipTo` (Next before the line before played out: the game's skip): first where the line before, played through,
+    // leaves her motion at this message, even the same command still running (skipSeeks); the line's own motion, if it
+    // starts one, then blends from that pose, not from where the cut-short line had got to. The game's
+    // ModelHandler.SetMotionImmediately resets her cloth (MagicaClothController.ResetClothes).
+    const others = Promise.all([syncCharacterItems(loaded, cState.items ?? {}), syncTears(loaded, cState, arrivedInOrder)]);
+    if (skipTo) {
+      if (cState.motionUrl) loadGltfCached(gltfLoaderRef.current, cState.motionUrl).catch(() => {}); // (meanwhile)
+      loaded.requestedMotion = null;
+      const current = await applyCharacterMotion(
+        loaded, skipTo.motionId, skipTo.motionUrl, skipTo.startKey, motionStartFor(skipTo.start, true), true
+      );
+      if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
+      loaded.clothReset = true;
+      // (the line's timeline, started by a gate timeout, asked for a later motion meanwhile: that one stands)
+      if (!current) return void (await others);
+    }
     await Promise.all([
       applyCharacterMotion(
         loaded,
@@ -2369,8 +2521,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         cState.motionCmd ?? cState.motionId,
         motionStartFor(cState, startsHere)
       ),
-      syncCharacterItems(loaded, cState.items ?? {}),
-      syncTears(loaded, cState, arrivedInOrder),
+      others,
     ]);
   };
 
@@ -2629,12 +2780,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // held 2.6 GB (scripts/story_memory.mjs) and iPhone Safari killed the tab and reloaded it.
   const partRef = useRef<ScenarioData | null>(null);
   const partGenRef = useRef(0);
+  // an orbit view entered before the part's stage was in (the first part's) or of the last part's set: started again at
+  // the part's first shot once its stage is in
+  const reseatOrbitRef = useRef(true);
   useEffect(() => {
     if (!part || partRef.current === part) return;
     const previous = partRef.current;
     partRef.current = part;
     if (!previous) return;
     partGenRef.current++; // (a prop of the last part still loading stays off: syncProps)
+    reseatOrbitRef.current = true;
+    // (a move of the last part isn't one this part's lines carry on: moveId is per part)
+    camPosTweenRef.current.move = camRotTweenRef.current.move = bgMoveRef.current = "";
     const scene = sceneRef.current;
     const keep = partAssetUrls(part);
     const wardrobe = getCastState().wardrobe;
@@ -2727,7 +2884,25 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     // 2. Camera & Fade
     const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
+    // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message
+    let seekMotions = prevTurnIndexRef.current !== turn.index;
     prevTurnIndexRef.current = turn.index;
+    // Read in order, the stage's own camera and background go on where the reader's time on the line before took them:
+    // that time isn't the build's clock (a line read longer than the script waits, or tapped through early), and the
+    // game's tweens run on across a message. So a move the line resumes (build_scenarios.py resumed_moves) that the stage
+    // played, still running or finished, is carried on rather than cut to the line's snapshot and re-sought (which would
+    // wind a pan back or jump it ahead); and a move the line opens with starts from where the stage is (DOMove from the
+    // current value), not from the build's value for it. A jump still seeks, as ReStart does.
+    const carriedEvent = (ev: IntraEvent) => {
+      if (!arrivedInOrder || ev.elapsedSec == null) return false;
+      const id = moveId(ev);
+      if (ev.type === "bg_move") return bgMoveRef.current === id;
+      return (ev.type === "camera_move" ? camPosTweenRef.current : camRotTweenRef.current).move === id;
+    };
+    const carriedMove = (type: string) =>
+      arrivedInOrder &&
+      turn.intraEvents.some((ev) => ev.type === type && (carriedEvent(ev) ||
+        (ev.elapsedSec == null && Number(ev.turnOffsetSec || 0) === 0 && Number(ev.duration || 0) > 0)));
     const initialFadeDur = arrivedInOrder ? Number(snap.fade?.duration ?? 0) : 0;
 
     // A part started from its beginning plays its opening before line 1 (build_scenarios.py keeps it as turn 0's
@@ -2752,6 +2927,20 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // from the stage on screen, and with the stage commands left to the line's snapshot, which is loaded behind the
     // frozen picture and shown when the lead-in captures it ([ノベル背景更新]); fades, sound and the page play out.
     const leadIn = playsOpening && turn.index > 0;
+    // Next before the line before has played out is the game's tap, a skip to this line's message (its story runs as
+    // one timeline, so only a tap gets there early): the characters' motions go to where the line before, played
+    // through, leaves them (skipSeeks). Read to its end, the stage is there already. (Not into a lead-in, which plays
+    // the commands up to the message itself.)
+    // Auto mode plays it out (it waits the line's durationSec, on a clock of its own).
+    const prevTurn = arrivedInOrder && !leadIn && !autoAdvanceRef?.current ? part?.turns[turn.index - 1] : undefined;
+    // (this visit's clock only: a line left before it started counts as not played at all)
+    const prevClock = lineClockRef.current?.index === turn.index - 1 ? lineClockRef.current : null;
+    lineClockRef.current = null;
+    const cutShort = (prev: DialogueTurn) =>
+      !prevClock ||
+      Boolean(prevClock.eventsPending) ||
+      Number(prev.durationSec) - (stageNowSecRef.current - prevClock.startedAt) > SKIP_SEEK_MIN_SEC;
+    const skipTo = prevTurn && cutShort(prevTurn) ? skipSeeks(prevTurn, turn) : new Map<string, SkipSeek>();
     // when each character's motion, expression or gaze last changes in the lead-in (charHoldUntilRef): a motion started
     // after an expression change still starts on time, the expression's transition then running late, frozen anyway
     const leadInCharStart = new Map<string, number>();
@@ -2807,7 +2996,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const inOrder = arrivedInOrder || afterOpening;
       // After the opening, only what line 1's own moment changed from where the opening's commands left the camera,
       // background and depth of field: a zoom, DOF change or pan the opening left running goes on (a camera or
-      // background move still running at the message is re-sought by the line's events, resumed_openers)
+      // background move still running at the message is re-sought by the line's events, resumed_moves)
       const changed = (key: "camera" | "background" | "lighting", value: unknown) =>
         !afterOpening || JSON.stringify(value) !== JSON.stringify(openingLeft[key]);
       // 1. Background & Lighting
@@ -2821,7 +3010,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           cameraEffectRef.current?.set(snap.lighting, 0, stageNowSecRef.current);
         }
       }
-      if (changed("background", snap.background)) {
+      if (changed("background", snap.background) && !(carriedMove("bg_move") && snap.background.url === currentBgUrlRef.current)) {
         applyBackgroundState(
           snap.background.url,
           snap.background.position,
@@ -2836,12 +3025,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
 
       // The line's camera at once (its timed moves are among its events, armed once the stage gate settles, so loading
-      // never eats into them); a part's first line opens with the camera where its opening's still-running moves
-      // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
+      // never eats into them); a line opens with the camera where the moves still running at its message have got to,
+      // and those continue `elapsedSec` in (build_scenarios.py resumed_moves). A timed fade waits for the gate.
       const cam = { position: snap.camera.position, rotation: snap.camera.rotation };
       const left = openingLeft.camera && { position: openingLeft.camera.position, rotation: openingLeft.camera.rotation };
       if (!afterOpening || JSON.stringify(cam) !== JSON.stringify(left)) {
-        setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
+        // (read in order, a move the line carries on or opens with starts from where the stage is: carriedMove)
+        const keepPos = carriedMove("camera_move"), keepRot = carriedMove("camera_rotate");
+        if (!keepPos || !keepRot) {
+          setCameraTarget(snap.camera.position, snap.camera.rotation, 0,
+            keepPos ? { only: "rotation" } : keepRot ? { only: "position" } : {});
+        }
       }
       // (a lead-in's own fades bring the cover to the line's; an opening's end leaves its fade running)
       if (initialFadeDur <= 0.001 && !leadIn && !afterOpening) {
@@ -2882,7 +3076,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           }
         }
         const label = assetBasename(worn.glbUrl, worn.costumeId || worn.name);
-        track(label, syncCharacter(cState, turn.index, inOrder, afterOpening));
+        track(
+          label,
+          syncCharacter(cState, turn.index, inOrder, afterOpening, seekMotions && !afterOpening, afterOpening ? undefined : skipTo.get(cState.name))
+        );
       }
       // Hide characters not present in snapshot
       for (const [name, loaded] of charactersRef.current.entries()) {
@@ -2968,7 +3165,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let hiddenQueue = Promise.resolve();
     const loadHidden = (c: CharacterState, inOrder: boolean) => {
       hiddenQueue = hiddenQueue
-        .then(() => (cancelled ? undefined : syncCharacter(c, turn.index, inOrder)))
+        .then(() => (cancelled ? undefined : syncCharacter(c, turn.index, inOrder, false, false, inOrder ? skipTo.get(c.name) : undefined)))
         .catch((err) => console.warn(`[StageCanvas] Character load failed for ${c.name}:`, err));
       pendingSpawns.set(c.name, hiddenQueue);
     };
@@ -3074,12 +3271,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           break;
         case "camera_move":
         case "camera_rotate":
+          if (carriedEvent(ev)) break;
           if (ev.camera)
             setCameraTarget(ev.camera.position, ev.camera.rotation, Number(ev.duration || 0), {
               only: ev.type === "camera_move" ? "position" : "rotation",
               elapsedSec: Number(ev.elapsedSec || 0),
               easing: Number(ev.easing || 0),
               from: ev.from,
+              move: Number(ev.duration || 0) > 0 ? moveId(ev) : "",
             });
           break;
         case "still_show":
@@ -3119,14 +3318,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             );
           }
           break;
+        case "bg_rotate":
+          // (the rotation only: 背景回転 doesn't touch a move running on the position)
+          if (bgMeshRef.current && Array.isArray(ev.rotation)) {
+            const r = ev.rotation as number[];
+            bgMeshRef.current.rotation.set(THREE.MathUtils.degToRad(r[0]), THREE.MathUtils.degToRad(-r[1]), THREE.MathUtils.degToRad(r[2]));
+          }
+          break;
         case "bg_show":
         case "bg_move":
-        case "bg_rotate":
+          if (carriedEvent(ev)) break;
           if (ev.background) {
             const bg = ev.background;
+            // a show that kills a move still running (DOKill) keeps the background where the stage's tween has got to
+            const here = bgMeshRef.current?.position;
             applyBackgroundState(
               bg.url,
-              bg.position,
+              ev.killsMove && here ? [here.x, here.y, -here.z] : bg.position,
               bg.scale,
               bg.rotation,
               Number(ev.duration || 0),
@@ -3135,6 +3343,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               Number(ev.easing || 0),
               ev.type === "bg_move" ? ev.from : undefined
             );
+            if (ev.type === "bg_move" && Number(ev.duration || 0) > 0) bgMoveRef.current = moveId(ev);
           }
           break;
         case "prop_show":
@@ -3249,6 +3458,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const beginLine = () => {
       if (cancelled || lineStarted) return;
       lineStarted = true;
+      lineClockRef.current = { index: turn.index, startedAt: stageNowSecRef.current };
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       if (initialFadeDur > 0.001) {
         applyFade(snap.fade, initialFadeDur);
@@ -3287,6 +3497,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           if (task.id !== null) window.clearTimeout(task.id);
         }
         intraTimersRef.current = [];
+        seekMotions = true; // (the opening's motions seek to the message, not on from where they had got to)
         applySnapshot(() => {});
         if (leadIn) applyFade(snap.fade, 0);
         novelFrozenRef.current = Boolean(snap.novelMode);
@@ -3352,6 +3563,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (cancelled || gateSettled) return;
       gateSettled = true;
       firstGateDoneRef.current = true;
+      // (before its opening: the part's set from line 1's shot, which the opening's walk-ons come into)
+      if (reseatOrbitRef.current) {
+        reseatOrbitRef.current = false;
+        if (cameraModeRef.current === "orbit") seatOrbit();
+      }
       for (const c of hiddenLoads) loadHidden(c, arrivedInOrder);
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
@@ -3388,6 +3604,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         onOpeningChangeRef.current?.(false, false);
       }
       window.clearTimeout(gateSafetyTimer);
+      // (a timer hold, a movie buffering, stops the events but not the stage clock)
+      if (lineClockRef.current?.index === turn.index) {
+        lineClockRef.current.eventsPending = intraTimersRef.current.some((task) => !task.done);
+      }
       for (const task of intraTimersRef.current) {
         if (task.id !== null) window.clearTimeout(task.id);
       }
@@ -3399,18 +3619,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   return (
     <div
       className="relative w-full h-full select-none cursor-pointer overflow-hidden"
+      onPointerDown={(e) => {
+        // (a second finger: a pinch, not a tap)
+        tapStartRef.current = e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+      }}
       onClick={(e) => {
-        if (cameraMode === "adv") {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const id = Date.now() + Math.random();
-          const x = e.clientX - rect.left;
-          const y = e.clientY - rect.top;
-          setRipples((prev) => [...prev.slice(-4), { id, x, y }]);
-          window.setTimeout(() => {
-            setRipples((prev) => prev.filter((r) => r.id !== id));
-          }, 550);
-          onAdvance();
-        }
+        // in orbit view a drag turns the camera: only a tap advances
+        const start = tapStartRef.current;
+        if (cameraMode === "orbit" && (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX)) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const id = Date.now() + Math.random();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        setRipples((prev) => [...prev.slice(-4), { id, x, y }]);
+        window.setTimeout(() => {
+          setRipples((prev) => prev.filter((r) => r.id !== id));
+        }, 550);
+        onAdvance();
       }}
     >
       <div ref={mountRef} className="w-full h-full" />

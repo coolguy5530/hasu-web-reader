@@ -89,6 +89,14 @@ ruby > rt {
   padding: 2.5rem 7% 5%;
 }
 
+/* orbit view: drags go through the subtitles to the camera; the Japanese words still open their lookups */
+.cleista-dialogue-overlay.orbit-passthrough {
+  pointer-events: none;
+}
+.cleista-dialogue-overlay.orbit-passthrough [data-jp-lookable] {
+  pointer-events: auto;
+}
+
 .cleista-dialogue-grid {
   display: grid;
   grid-template-columns: 1fr;

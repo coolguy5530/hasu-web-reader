@@ -18,7 +18,7 @@ import {
   verifyGoogleIdToken,
 } from "../shared/auth.mjs";
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
-import { createBetaStore, isEmail, normalizeEmail } from "../shared/betaStore.mjs";
+import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
@@ -288,6 +288,7 @@ export function createAdminHandler({
   getKey,
   mergedPrs = async () => [],
   beta = null,
+  betaSiteUrl = "",
   devLogin = false,
   clock = () => Date.now(),
 }) {
@@ -458,14 +459,22 @@ export function createAdminHandler({
       // the beta lane (docs/beta.md): its tester list and feedback reports, in the beta bucket
       if (path.startsWith("/api/beta/")) {
         if (!beta) return send(res, 503, { error: "BETA_BUCKET isn't set on this service" });
-        if (req.method === "GET" && path === "/api/beta/testers") return send(res, 200, { emails: await beta.testers() });
+        if (req.method === "GET" && path === "/api/beta/testers") return send(res, 200, { testers: await beta.testers(), siteUrl: betaSiteUrl });
         if (req.method === "POST" && path === "/api/beta/testers") {
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
           const { add, remove } = await readJsonBody(req);
-          if (add && !isEmail(normalizeEmail(add))) return send(res, 400, { error: "That isn't an email address." });
-          const emails = await beta.editTesters({ add, remove });
-          log("NOTICE", `beta testers edited by ${email}`, { event: "admin-beta-testers", email, add: add || undefined, remove: remove || undefined });
-          return send(res, 200, { emails });
+          if (add != null && !cleanName(add)) return send(res, 400, { error: "Give a name of 1 to 40 characters." });
+          // the log names who was removed: the id means nothing once they're off the list
+          const removed = remove ? (await beta.testers()).find((t) => t.id === remove)?.name || remove : undefined;
+          let testers;
+          try {
+            testers = await beta.editTesters({ add, remove });
+          } catch (e) {
+            if (e.status === 409) return send(res, 409, { error: e.message });
+            throw e;
+          }
+          log("NOTICE", `beta testers edited by ${email}`, { event: "admin-beta-testers", email, add: add || undefined, remove: removed });
+          return send(res, 200, { testers, siteUrl: betaSiteUrl });
         }
         if (req.method === "GET" && path === "/api/beta/feedback") return send(res, 200, await beta.reports());
         const shot = /^\/api\/beta\/feedback\/([^/]+)\.jpg$/.exec(path);
@@ -512,6 +521,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     getKey: createGoogleKeys(),
     mergedPrs: createGithubPrs(),
     beta: betaStorage ? createBetaStore(betaStorage) : null,
+    betaSiteUrl: process.env.BETA_SITE_URL || "",
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });
   const port = Number(process.env.PORT) || 8080;

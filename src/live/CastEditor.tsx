@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
+import { MemberBadge } from "../components/MemberBadge";
 import { CostumePreview, type PreviewSource } from "./costumePreview";
 import { isTouch } from "./touch";
 import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
@@ -38,20 +39,13 @@ const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fall
 export const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 
 /**
- * A member's symbol (icon_charasymbol), on her colour while it loads. The game has symbols for
- * the 11 members only; Maika's and Aoi's (9012, 9013) are made in the same style from the official site's.
+ * A member's badge in the cast editor. The game has symbols for the 11 members only; here Maika's and Aoi's (9012,
+ * 9013) are made in the same style from the official site's (docs/data-not-from-the-dump.md); elsewhere their badge
+ * is the plain circle.
  */
 export function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
-  return (
-    <img
-      src={assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`)}
-      alt=""
-      width={size}
-      height={size}
-      className="shrink-0 rounded-full object-contain"
-      style={{ background: MEMBER_COLORS[cid] }}
-    />
-  );
+  const standIn = cid === 9012 || cid === 9013 ? assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`) : undefined;
+  return <MemberBadge characterId={cid} size={size} decorative src={standIn} />;
 }
 
 /**

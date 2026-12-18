@@ -1,21 +1,23 @@
-// hasu-beta: the testers' copy of the site (docs/beta.md, Cloud Run, project hasu-archive). Sign in with Google
-// (../shared/auth.mjs), then the email must be an owner's (OWNER_EMAILS) or on the tester list the admin site
-// edits (testers.json in the beta bucket). Signed in, every path is a file of the built `beta` branch under site/
-// in the bucket; signed out, a page asks to sign in at the same address, so a shared deep link survives it.
-// POST /api/feedback stores the in-app feedback button's reports (src/beta/).
+// hasu-beta: the testers' copy of the site (docs/beta.md, Cloud Run, project hasu-archive). Each tester has an invite
+// link the admin site makes (testers.json in the beta bucket): any address with ?invite=<their token> sets a session
+// cookie and redirects to the same address without it, so an invite added to a deep link lands on that page. With
+// the cookie, every path is a file of the built `beta` branch under site/ in the bucket; without it, pages say to
+// open the invite link. POST /api/feedback stores the in-app feedback button's reports (src/beta/).
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { createGoogleKeys, parseAllowlist, parseCookies, readSession, sessionCookie, signSession, verifyGoogleIdToken } from "../shared/auth.mjs";
+import { parseCookies, readSession, sessionCookie, signSession } from "../shared/auth.mjs";
 import { createMetadataAuth, createStorage } from "../shared/gcp.mjs";
 import { SITE_PREFIX, createBetaStore } from "../shared/betaStore.mjs";
-import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
+import { isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 export const BETA_COOKIE = "hasu_beta";
+/** How long an invite lets a browser in: a beta's length, so a tester taps their link once per browser. */
+export const BETA_SESSION_SECONDS = 90 * 24 * 3600;
 const TESTERS_TTL_MS = 60_000;
 const FEEDBACK_MAX_BODY = 4_000_000; // JSON with a base64 JPEG (the page sends at most 1600 px, about 300 KB)
 const SCREENSHOT_MAX_BYTES = 2_500_000;
@@ -27,6 +29,18 @@ const ALL_PER_DAY = 300;
  */
 const PUBLIC_FILE = /^\/[\w.-]+\.(webmanifest|ico|png)$/;
 const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
+/** The signed-out page: our stylesheet and nothing else. */
+const INVITE_PAGE_HEADERS = {
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  ...COMMON,
+};
+const MESSAGES = {
+  signedOut: "This is the testers' copy. Open the invite link you were sent; after that, any beta link works in this browser.",
+  badInvite: "That invite link doesn't work anymore. Ask for a new one.",
+  unavailable: "Couldn't check your invite just now. Try again in a minute.",
+};
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v) => (Number.isFinite(v) ? v : null);
@@ -82,62 +96,85 @@ export function createCaps({ perTester = PER_TESTER_PER_DAY, all = ALL_PER_DAY, 
   let counts = new Map();
   let total = 0;
   return {
-    take(email) {
+    take(id) {
       const today = new Date(clock()).toISOString().slice(0, 10);
       if (today !== day) (day = today), (counts = new Map()), (total = 0);
-      if ((counts.get(email) || 0) >= perTester || total >= all) return false;
-      counts.set(email, (counts.get(email) || 0) + 1);
+      if ((counts.get(id) || 0) >= perTester || total >= all) return false;
+      counts.set(id, (counts.get(id) || 0) + 1);
       total++;
       return true;
     },
-    give(email) {
-      if (!counts.get(email)) return;
-      counts.set(email, counts.get(email) - 1);
+    give(id) {
+      if (!counts.get(id)) return;
+      counts.set(id, counts.get(id) - 1);
       total--;
     },
   };
 }
 
-export function createBetaHandler({
-  clientId,
-  owners,
-  sessionSecret,
-  getKey,
-  storage,
-  store,
-  devLogin = false,
-  clock = () => Date.now(),
-}) {
-  // owners and testers; re-read every minute, so taking a tester off ends their access within one. A failed read
-  // keeps the last list (owners only before the first) and tries again on the next request.
-  let allowed = { set: new Set(owners), until: 0 };
+export function createBetaHandler({ sessionSecret, storage, store, clock = () => Date.now() }) {
+  // the testers by id (whose sessions count) and by invite token; re-read every minute, so taking a tester off ends
+  // their access within one. A failed read keeps the last list (nobody before the first) and tries again next time.
+  let testers = { byId: new Map(), byToken: new Map(), until: 0 };
   let inflight = null;
-  async function allowlist() {
-    if (clock() < allowed.until) return allowed.set;
+  async function testerList() {
+    if (clock() < testers.until) return testers;
     inflight ??= store
       .testers()
-      .then((emails) => (allowed = { set: new Set([...owners, ...emails]), until: clock() + TESTERS_TTL_MS }))
+      .then(
+        (list) =>
+          (testers = {
+            byId: new Map(list.map((t) => [t.id, t])),
+            byToken: new Map(list.map((t) => [t.token, t])),
+            until: clock() + TESTERS_TTL_MS,
+          })
+      )
       .catch((e) => log("WARNING", `tester list read failed: ${e.message}`, { event: "beta-error" }))
       .finally(() => (inflight = null));
     await inflight;
-    return allowed.set;
+    return testers;
   }
 
   const caps = createCaps({ clock });
-  const cookie = (req, value, maxAge) =>
-    sessionCookie(value, { name: BETA_COOKIE, sameSite: "Lax", secure: !isLocal(req), ...(maxAge != null ? { maxAge } : {}) });
 
-  const SIGNIN_STATIC = {
-    "/_beta/signin.js": ["signin.js", "text/javascript; charset=utf-8"],
-    "/_beta/signin.css": ["signin.css", "text/css; charset=utf-8"],
-  };
-
-  async function signInPage(req, res) {
-    const body = (await readFile(join(PUBLIC_DIR, "signin.html"), "utf8"))
-      .replaceAll("%CLIENT_ID%", clientId || "")
-      .replaceAll("%DEV_LOGIN%", devLogin && isLocal(req) ? "1" : "");
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SIGNIN_PAGE_HEADERS });
+  async function invitePage(req, res, message, status = 200) {
+    const body = (await readFile(join(PUBLIC_DIR, "invite.html"), "utf8")).replace("%MESSAGE%", message);
+    res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...INVITE_PAGE_HEADERS });
     res.end(req.method === "HEAD" ? undefined : body);
+  }
+
+  /**
+   * ?invite=<token>: a valid one signs this browser in, and redirects to the same address without the token. A
+   * browser already signed in that follows someone else's dead link (forwarded in a group chat) just loses the token.
+   */
+  async function acceptInvite(req, res, url, signedIn) {
+    const list = await testerList();
+    const tester = list.byToken.get(url.searchParams.get("invite"));
+    if (!tester && !signedIn) {
+      // nothing read yet (a bucket error since the start): the link may be fine, so don't call it dead
+      if (!list.until) return invitePage(req, res, MESSAGES.unavailable, 503);
+      log("WARNING", "beta invite refused", { event: "beta-login", outcome: "refused" });
+      return invitePage(req, res, MESSAGES.badInvite);
+    }
+    if (tester) log("NOTICE", `beta invite opened: ${tester.name}`, { event: "beta-login", outcome: "ok", tester: tester.name });
+    url.searchParams.delete("invite");
+    // the session holds the tester's id (signSession's "email" is just the identity it signs). One leading slash:
+    // a path like "/.//host" parses to "//host", which would send the browser to another site.
+    res.writeHead(302, {
+      Location: url.pathname.replace(/^\/+/, "/") + url.search,
+      ...(tester && {
+        "Set-Cookie": sessionCookie(signSession(tester.id, sessionSecret, { clock, seconds: BETA_SESSION_SECONDS }), {
+          name: BETA_COOKIE,
+          sameSite: "Lax",
+          secure: !isLocal(req),
+          maxAge: BETA_SESSION_SECONDS,
+        }),
+      }),
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      ...COMMON,
+    });
+    res.end();
   }
 
   async function serveSite(req, res, path) {
@@ -160,22 +197,23 @@ export function createBetaHandler({
     await pipeline(Readable.fromWeb(got.body), res).catch((e) => log("WARNING", `site read broke: ${e.message}`, { event: "beta-error", object }));
   }
 
-  async function feedback(req, res, email) {
+  async function feedback(req, res, tester) {
     const body = await readJsonBody(req, FEEDBACK_MAX_BODY);
     const text = str(body.text, 4000).trim();
     const jpeg = body.screenshot ? decodeJpeg(body.screenshot) : null;
     if (body.screenshot && !jpeg) return send(res, 400, { error: "The screenshot couldn't be read." });
     if (!text && !jpeg) return send(res, 400, { error: "Write something first." });
-    if (!caps.take(email)) return send(res, 429, { error: "That's a lot of reports today. Try again tomorrow." });
+    if (!caps.take(tester.id)) return send(res, 429, { error: "That's a lot of reports today. Try again tomorrow." });
     const context = cleanContext(body.context);
     let id;
     try {
-      id = await store.addReport({ email, text, context, createdAt: new Date(clock()).toISOString() }, jpeg);
+      const report = { tester: tester.name, testerId: tester.id, text, context, createdAt: new Date(clock()).toISOString() };
+      id = await store.addReport(report, jpeg);
     } catch (e) {
-      caps.give(email);
+      caps.give(tester.id);
       throw e;
     }
-    log("NOTICE", `beta feedback from ${email}`, { event: "beta-feedback", id, email, url: context.url, screenshot: Boolean(jpeg) });
+    log("NOTICE", `beta feedback from ${tester.name}`, { event: "beta-feedback", id, tester: tester.name, url: context.url, screenshot: Boolean(jpeg) });
     return send(res, 200, { id });
   }
 
@@ -184,53 +222,30 @@ export function createBetaHandler({
     const path = url.pathname;
     try {
       if (req.method === "GET" && path === "/robots.txt") return send(res, 200, "User-agent: *\nDisallow: /\n");
-      if (req.method === "GET" && SIGNIN_STATIC[path]) {
-        const [file, type] = SIGNIN_STATIC[path];
-        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", ...COMMON });
-        return res.end(await readFile(join(PUBLIC_DIR, file)));
+      if (req.method === "GET" && path === "/_beta/invite.css") {
+        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache", ...COMMON });
+        return res.end(await readFile(join(PUBLIC_DIR, "invite.css")));
       }
 
-      if (req.method === "POST" && (path === "/auth/google" || path === "/auth/dev")) {
-        if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
-        let email;
-        if (path === "/auth/dev") {
-          // local runs only: never on Cloud Run (NODE_ENV=production there) and only on localhost
-          if (!devLogin || !isLocal(req)) return send(res, 404, { error: "not found" });
-          email = owners[0];
-        } else {
-          const { credential } = await readJsonBody(req);
-          try {
-            email = await verifyGoogleIdToken(credential, { clientId, allowlist: await allowlist(), getKey, clock });
-          } catch (e) {
-            log("WARNING", `beta sign-in refused: ${e.message}`, { event: "beta-login", outcome: "refused", reason: e.message });
-            return send(res, 403, { error: "This Google account isn't on the tester list." });
-          }
-        }
-        log("NOTICE", `beta sign-in: ${email}`, { event: "beta-login", outcome: "ok", email });
-        return send(res, 200, { email }, { "Set-Cookie": cookie(req, signSession(email, sessionSecret, { clock })) });
-      }
-      if (req.method === "POST" && path === "/auth/logout") {
-        if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
-        return send(res, 200, {}, { "Set-Cookie": cookie(req, "", 0) });
-      }
-
-      const email = readSession(parseCookies(req.headers.cookie)[BETA_COOKIE], sessionSecret, await allowlist(), { clock });
+      const { byId } = await testerList();
+      const tester = byId.get(readSession(parseCookies(req.headers.cookie)[BETA_COOKIE], sessionSecret, byId, { clock }));
+      if ((req.method === "GET" || req.method === "HEAD") && url.searchParams.has("invite")) return await acceptInvite(req, res, url, Boolean(tester));
 
       if (path.startsWith("/api/")) {
-        if (!email) return send(res, 401, { error: "sign in" });
-        if (req.method === "GET" && path === "/api/me") return send(res, 200, { email });
+        if (!tester) return send(res, 401, { error: "open your invite link" });
+        if (req.method === "GET" && path === "/api/me") return send(res, 200, { name: tester.name });
         if (req.method === "POST" && path === "/api/feedback") {
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
-          return await feedback(req, res, email);
+          return await feedback(req, res, tester);
         }
         return send(res, 404, { error: "not found" });
       }
 
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "Method not allowed");
-      if (email || PUBLIC_FILE.test(path)) return await serveSite(req, res, path);
-      // signed out: pages ask to sign in (at the same address, which reloads once signed in); files get a 401
+      if (tester || PUBLIC_FILE.test(path)) return await serveSite(req, res, path);
+      // signed out: pages say to open the invite link; files get a 401
       const isPage = path.endsWith("/") || path.endsWith(".html") || !/\.[a-z0-9]+$/i.test(path);
-      return isPage ? await signInPage(req, res) : send(res, 401, "Sign in first", COMMON);
+      return isPage ? await invitePage(req, res, MESSAGES.signedOut) : send(res, 401, "Open your invite link first", COMMON);
     } catch (e) {
       if (!e.status) log("ERROR", `beta request failed: ${e.message}`, { event: "beta-error", path, error: e.message, stack: e.stack });
       if (!res.headersSent) send(res, e.status || 502, { error: e.status ? e.message : "upstream failed" });
@@ -243,22 +258,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const getAccessToken = createMetadataAuth();
   const sessionSecret = process.env.SESSION_SECRET || "";
   if (sessionSecret.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters");
-  const owners = [...parseAllowlist(process.env.OWNER_EMAILS)];
-  if (!owners.length) throw new Error("OWNER_EMAILS is empty");
   // BETA_LOCAL_DIR: a folder instead of the bucket, for local runs (../shared/dirStorage.mjs)
   const localDir = process.env.NODE_ENV !== "production" && process.env.BETA_LOCAL_DIR;
   const storage = localDir
     ? (await import("../shared/dirStorage.mjs")).createDirStorage(localDir)
     : createStorage({ bucket: process.env.BETA_BUCKET || "hasu-archive-beta", getAccessToken });
-  const handler = createBetaHandler({
-    clientId: process.env.GOOGLE_CLIENT_ID || "",
-    owners,
-    sessionSecret,
-    getKey: createGoogleKeys(),
-    storage,
-    store: createBetaStore(storage),
-    devLogin: process.env.NODE_ENV !== "production" && process.env.BETA_DEV_LOGIN === "1",
-  });
+  const handler = createBetaHandler({ sessionSecret, storage, store: createBetaStore(storage) });
   const port = Number(process.env.PORT) || 8080;
   http.createServer(handler).listen(port, () => log("INFO", `[hasu-beta] listening on :${port}`));
 }

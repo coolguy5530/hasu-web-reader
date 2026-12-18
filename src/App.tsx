@@ -622,11 +622,15 @@ export default function App() {
   // after a novel text plays its lead-in the same way when it's reached in order (the commands after the game's tap:
   // the page cleared, fades, a new picture), from the stage on screen.
   const [openingPlaying, setOpeningPlaying] = useState(false);
-  // A movie ([動画表示]) is up: it covers the message window, as the game's StoryTransitionWindow does
+  // A movie ([動画表示]) is up: no text shows over it (in the game no message can start while it plays, and the line
+  // before's was emptied by its voice's end, which the reader doesn't copy otherwise: this hides it; the movie itself is
+  // under the message window, docs/story-reader.md)
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
   const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
+  // the line came on by auto mode, not a tap (the stage seeks a cut-short line's motions only on a tap, as the game's)
+  const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
@@ -799,6 +803,7 @@ export default function App() {
     const kind = navKindRef.current;
     lastTurnNavKindRef.current = kind;
     navKindRef.current = "seek";
+    autoAdvanceRef.current = false; // (StageCanvas, a child, read it in its own turn effect, which runs first)
     setLineFinished(false);
     if (readingTimerRef.current.id !== null) {
       window.clearTimeout(readingTimerRef.current.id);
@@ -966,6 +971,7 @@ export default function App() {
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
       navKindRef.current = "advance";
+      autoAdvanceRef.current = true;
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
@@ -2000,11 +2006,9 @@ export default function App() {
                     }`
               }`}
             >
-              {/* Wherever the picture is letterboxed (full screen on an upright screen) the black bars advance like the picture (in the scripted camera, as StageCanvas
-                  does), on a layer of their own behind it; elsewhere the picture covers it */}
-              {settings.cameraMode === "adv" && (
-                <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
-              )}
+              {/* Wherever the picture is letterboxed (full screen on an upright screen) the black bars advance like the picture,
+                  on a layer of their own behind it; elsewhere the picture covers it */}
+              <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
               {/* Three.js 3D WebGL Stage: in full screen on an upright screen (a phone) the 16:9 picture between
                   black bars, as Cleista shows it (index.css .cleista-stage-picture); filling the screen kept the
                   scripted camera's 10° vertical view and showed a narrow slice of the scene */}
@@ -2021,6 +2025,7 @@ export default function App() {
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
                 lineStartSignal={lineStartSignalRef}
+                autoAdvanceRef={autoAdvanceRef}
                 onLoadProgress={setStageLoadProgress}
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
@@ -2573,9 +2578,11 @@ export default function App() {
                             : "visible",
                         ["--sub-scale" as string]: subScale,
                       }}
-                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
-                        subFit.noRuby ? "subs-no-ruby" : ""
-                      }`}
+                      // in orbit view a drag on the subtitles turns the camera, as on the rest of the picture (they
+                      // cover most of a phone's); a tap goes through to the picture, which advances (#183)
+                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent ${
+                        settings.cameraMode === "orbit" ? "orbit-passthrough" : "cursor-pointer"
+                      } ${subFit.noRuby ? "subs-no-ruby" : ""}`}
                     >
                       {subtitleGrid(revealedChars)}
                     </div>
@@ -2644,8 +2651,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (currentTurn.voiceUrl) AudioMixer.replayVoice();
-                    else if (lineScriptVoice)
+                    if (currentTurn.voiceUrl) {
+                      AudioMixer.replayVoice();
+                    } else if (lineScriptVoice)
                       AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
                   }}
                   disabled={!currentTurn.voiceUrl && !lineScriptVoice}

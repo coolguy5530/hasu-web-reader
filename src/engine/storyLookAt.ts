@@ -360,18 +360,26 @@ export class StoryLookAt {
   }
 
   /**
-   * Advance target transition (`ModelHandler.Update` `0x497E500`) and apply humanoid look-at
-   * (`ModelHandler.OnIKPass` `0x497E97C`) on top of the current animated pose.
-   * Call after `updateStoryMotion(char, dt)` and before `char.copyFaceBones?.()`.
+   * Save the bones' rotations as the animated pose restore() returns to: after each mixer update (apply), or after a
+   * pose posed outside the render loop (a skip's seek), which last frame's saved pose would otherwise undo.
    */
-  apply(dt: number): void {
-    // Save post-mixer bone rotations so next frame's restore() returns cleanly to the animated pose
+  savePose(): void {
     for (const group of [this.spineBones, this.headBones, this.headBone ? [this.headBone] : [], this.eyeBones]) {
       for (const lb of group) {
         lb.savedQuat.copy(lb.bone.quaternion);
         lb.hasSaved = true;
       }
     }
+  }
+
+  /**
+   * Advance target transition (`ModelHandler.Update` `0x497E500`) and apply humanoid look-at
+   * (`ModelHandler.OnIKPass` `0x497E97C`) on top of the current animated pose.
+   * Call after `updateStoryMotion(char, dt)` and before `char.copyFaceBones?.()`.
+   */
+  apply(dt: number): void {
+    // Save post-mixer bone rotations so next frame's restore() returns cleanly to the animated pose
+    this.savePose();
 
     // ModelHandler.Update: advance target interpolation timer
     if (this.lookAtTargetDuration > 0 && dt > 0) {

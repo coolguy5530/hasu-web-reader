@@ -142,6 +142,12 @@ UnityPy's decompiled text, which prints `Cull [_CullMode]` as `Cull Off`.
 loop, out; one motion, `mot_00_00040`, names them `@r@i` etc.), `m_breathing@l` and hand grip
 clips. In the raw data each motion is an asset bundle with container `mot_00_NNNNN`
 (11 `AnimationClip`s + an `AnimatorController`); the index has 2,534 `mot_*` containers.
+Rotation keys (float32) are 97–99% of a motion GLB. Storing them as 16-bit normalized shorts was tried on 2026-12-17
+(#196): 0.95 → 0.39 GB in the bucket, at most 0.0035° off per bone. The user judged the small differences in motion not
+worth it, and the float motions were put back the same day: the 2,533 files the bucket lists, copied from the local store
+into a worktree's `public/assets/3d/motions` and uploaded from there (the store's folder also holds a dozen leftover
+`*.tmp` files that a direct upload of it would push), then `3d/motions` re-versioned.
+Motions stay float.
 
 What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
 - Base layer `in → action → loop`: every transition is 0 s, fires when its clip ends (exit
@@ -171,7 +177,32 @@ motion blends in from the pose on screen, frozen at the switch (what a Unity tra
 when it starts mid-animation). It follows the game's code (see "Story motions" below): the
 playType picks the start state (scripts almost always pass 2, so motions start at `@a`), the
 switch blend is 0.5 s, playType 0 plays the old `@o` first, the 4th argument is the additive
-breathing weight (default 0.2), and `即時再生` jumps to a normalized time with no blend.
+breathing weight (default 0.2), and `即時再生` jumps to a normalized time with no blend. A skip never plays a motion
+command (`CharaMotionCommand.DoExecute` / `CharaMotionImmediatelyCommand.DoExecute` with `skip`, 5.1.0 RVAs 0x4133A4C /
+0x43EE1F0, call neither `ModelHandler.Play` nor `SetMotionImmediately`): `OnSkipAnimationCorrector.GetMotionState`
+(0x414B240) seeks each character's last motion command at or before the line to the line's message, `elapsed` =
+the message's `startTimeSec` − the command's, from the start of its start state (its normalized time aside) through
+the clips that play once and then round `@l` (`AdvCharaMotionBaseLayer.CurrentState`, 0x4149F94); one less than 0.5 s
+before the message is caught mid-transition from the motion before (`CreateTransitionMotionState`). The reader
+does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snapshot's `motionElapsedSec`; see
+"Story script commands", the opening); a jump to a later line still starts a motion from an earlier line at `@l`.
+**A tap is that skip too** (2026-12-18, #182): `StoryUIWindow.OnClickMessageArea` → `SkipLine` →
+`StorySystem.SetSkipLine` (5.1.0 RVA 0x4169098) runs the commands up to the next message in skip mode
+(`StoryCore.Execute`), then always calls `StorySystem.SetMotionImmediately(ProgramCount, isBackward)` (0x4169410), which
+takes `GetMotionState` for that line and calls `ModelHandler.SetMotionImmediately` on every character (no blend; it
+ends with `MagicaClothController.ResetClothes`, so her cloth restarts there too). The game's story runs as one timeline,
+so only a tap reaches a message early; the reader waits at each line's end. So a tap on Next before the line before has
+played out (the stage clock on it under its `durationSec` by more than 0.25 s, or one of its timed events still waiting;
+never in auto mode, which plays it out: App's `autoAdvanceRef`) first sets each character to where that line, played through, leaves her at the new
+message (`skipSeeks` in `StageCanvas.tsx`: the last motion command the line before started, at its message or in its
+timeline, sought by the message time minus the command's, even one still running), and the new line's own motion then
+blends from that pose. Before, a motion command the tap cut off never ran and the next one blended from wherever the
+cut-short line had got to: in 105 Episode 4 Part 3, Next 0.7 s into line 42 (Kosuzu still running in, `mot_00_40360`,
+her `mot_00_00010` stand due at 1 s) opened line 43's close-up on an empty frame, then slid her in from the left over
+0.5 s; the recording shows her in place at the cut. And a motion started mid-line that the next line keeps (9,466 such
+lines across the 103rd–105th terms) started over on the next line: 103 Episode 1 Part 1, Next 0.7 s into line 20, and
+Sayaka and Kaho sat down on the bus seat during line 21 instead of being seated. A motion older than the line before
+(in its loop) and a 即時再生 or a newly shown character's default pose at its message (held poses) aren't re-sought.
 `updateStoryMotion` replaces `mixer.update` in the render loop. Two three.js traps it handles:
 the mixer only writes a property when its animated value changes (a held pose stops being written
 after one frame), so anything that edits bones after `mixer.update` must put the mixer's values
@@ -400,16 +431,36 @@ story camera is the `StoryCamera` prefab: vertical FOV 10°, clip planes 0.3 / 1
 Camera position and rotation are separate tweens (as `DOMove` / `DORotate`), and camera and background tweens ease as the game's (`CameraMoveCommand` / `CameraRotateCommand` /
 `BackgroundMoveCommand.TweenEase`, 5.1.0 RVAs 0x413004C / 0x4130740 / 0x412D618): the command's easing argument 1 is
 Linear, 0 (and anything else: DOTween's default) OutQuad; the reader used smoothstep for all of them until 2026-12-15.
-A part's first line starts after its opening commands (fades, cuts, waits: 11 s in 105 Episode 4 Part 3). The game
-seeks into a move still running at the message (`CameraMoveCommand.ReStart`, RVA 0x41300F4: the tween from where the
-commands before left the camera, then `Goto(elapsed)`), so the build (`resumed_openers`) opens line 1 with each camera move, camera rotation or
-background move still running there that no later command on the same field supersedes (`CameraRotateCommand` and
-`BackgroundMoveCommand.ReStart`, RVAs 0x41307E8 / 0x412D6D8, seek the same way): `elapsedSec` into it, its start value
-as `from`, and the line's snapshot at the sought value, so the first frame matches the game's; in 105 Episode 4 Part 3 a cut to x −0.65, then 6 s to 0.24 from 3 s before the text. Across the 398 parts, 77
-openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its end) and 87 timed moves are superseded
-by a later command. The renderer used to guess an opening pan from `preEvents` instead: the last timed move over at
-most 2.5 s, from wherever the camera was (on a first load the default, outside the set), even after later cuts.
-That seek is what a jump to line 1 does (Prev from line 2, the slider). **A part started from its beginning plays its
+A part's first line starts after its opening commands (fades, cuts, waits: 11 s in 105 Episode 4 Part 3). A message
+doesn't stop the camera's or background's tweens, and the game seeks into a move still running at the message
+(`CameraMoveCommand.ReStart`, RVA 0x41300F4: the tween from where the commands before left the camera, then
+`Goto(elapsed)`), so the build (`resumed_moves`) opens **every line** with each camera move, camera rotation or
+background move started before its message and still running there that no later command on the same field supersedes
+(`CameraRotateCommand` and `BackgroundMoveCommand.ReStart`, RVAs 0x41307E8 / 0x412D6D8, seek the same way):
+`elapsedSec` into it, its start value as `from`, and the line's snapshot at the sought value, so the first frame
+matches the game's; in 105 Episode 4 Part 3 a cut to x −0.65, then 6 s to 0.24 from 3 s before the text. Across the
+398 parts, 77 openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its
+end) and 87 timed moves are superseded by a later command. Until 2026-12-18 only line 1 had them: every other line
+cut the camera or background to the move's end, read in order or jumped to (1,900 lines in 316 parts; 105 Episode 5
+Part 2 lines 66–67, a 9 s pan up Ceras from 3 s before line 66, showed her face where the recording still shows her
+waist, #132). A move started while another on the same field runs starts where that one has got to, as DOMove does
+(it started from the other's target until then, and a `背景表示` only killed a background move mid-way on the line it
+started). Read in order, the stage's own camera and background go on where the reader's time on the line before took
+them, which isn't the build's clock (`carriedMove` in `StageCanvas.tsx`): a move the line resumes that the stage played
+(still running or finished) carries on rather than being re-sought (which would wind a pan back after a long read or
+jump it ahead after a quick tap), a move the line opens with starts from where the stage is, and a `背景表示` that kills a
+running move (`killsMove`) keeps the background where the stage's tween has got to. The renderer used to guess an opening pan from `preEvents` instead:
+the last timed move over at most 2.5 s, from wherever the camera was (on a first load the default, outside the set),
+even after later cuts.
+That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
+same way (2026-12-18, #126): the game's skip to the message doesn't play them but seeks each to the message
+("Story motions" above), so the build gives line 1's snapshot each one's `motionElapsedSec` (1,626 characters in 369
+of the 398 parts, 0.1–22.5 s, median 4 s; 105 Episode 4 Part 3: Sayaka's and Kosuzu's paired motion, 2.5 s) and a
+jump to line 1, or a tap that cuts the opening short, starts it that far in. Until then it started at line 1's
+text: 103 Episode 11 Part 1's Megumi walked in again off screen, 103 Episode 15 Part 4's Kaho hadn't run in 1.5 s
+after the text. Checked in the reader (headless Chrome, frames 0.2 s and 1.5 s after line 1's voice): skipped or
+jumped to, line 1 now matches the opening played to within capture noise on those three parts, and the played
+opening is unchanged. **A part started from its beginning plays its
 opening** (2026-12-15; `playOpening`, App + StageCanvas): its first line (a part picked, the next part, a link with no
 `line` or `line=1`) loads its snapshot under a black cover, then the stage goes back to where the part starts (the
 build's initial stage: nothing shown, the camera at (0, 0, −10), black, as the game comes in from its loading screen)
@@ -806,13 +857,49 @@ and the part ended on the black. From the 5.1.0 code (RVAs) and data:
   for one line). While it buffers the line's timers hold, so the commands after it keep to the picture; a movie
   that fails to load, or gets no data for 20 s, lets them go on. iOS plays media with sound only once the element
   has played inside a gesture, and the movie starts from a timer, so the element is played and stopped on the
-  reader's first tap. It pauses with the stage and hides the subtitles (the game's message window
-  is under it: the recording shows no text over the movie). Where sound still isn't allowed, the picture plays
+  reader's first tap. It pauses with the stage and hides the subtitles: the recording shows no text over the movie,
+  though the game's message window is over it (it's on the `UI` canvas, "Message text" below); no message can start
+  while it plays, and line 178's was emptied when its voice ended, 8 s before. Where sound still isn't allowed, the picture plays
   muted rather than not at all. Jumping to another line drops it.
 - **Checked** in headless Chrome (1280 x 800 and a 390 x 844 phone, the Project SEKAI cast, Prev during the movie) and
   against the YouTube recording (`Gg1dDzcMSkU`): its audio matches the movie at 4046.34 s (correlation 0.91), 7.7 s
   after line 178 starts there (the reader: 8.0 s, the script's 1.5 + 1.5 + 1 + 4 s of waits). The recording cuts to
   an end card when the movie ends, so the fade after it isn't in there.
+
+## Message text: what draws over what, and the voice's end (#124)
+
+From the 5.1.0 code and the APK's `resources.assets` (2026-12-17):
+
+- **Two canvases.** `StoryTransitionWindow` (the 3D view `StoryCameraImage`, the movie, stills, effects, the novel view,
+  `TransitionLayer/TransitionImage` for the fades, in that order) and `StoryUIWindow` (`Main`: the scene-change card,
+  `Message` and `Name`, both TextMeshPro with no window behind them, the tap areas; `Menu`, `BlackRim`) are separate
+  prefabs with no Canvas of their own. `StoryScreenBase.SetUI` (RVA 0x4161A5C) parents them under the `StoryLandscape`
+  / `StoryPortrait` prefab's `Transition` and `UI` objects, each a Screen Space - Camera canvas that
+  `OnInitialize` (0x41619B4) gives `Camera.main`. `Transition`'s sorting order is 0, `UI`'s 1, same sorting layer, so
+  **the message text draws over the fades, the movie and the stills**, never under them.
+- **The text goes when its voice ends.** `MessageCommand.DoExecute` (0x413B78C) plays a message's voice through
+  `StorySoundManager.PlayVoice(…, messageVoice: true, …, onFinish)` (0x4165F1C) with `onFinish` = a lambda
+  (`<DoExecute>b__17_0`, 0x413BC5C) calling `StoryUIManager.DoHideMessage` (0x416EAE0: `SetMessage` with empty name and
+  text). PlayVoice keeps one `PlaybackCallBack` for the message voice, due at the clip's length minus its fade-out
+  (none in the scripts); `OnUpdate` (0x41638B8) adds `Time.deltaTime` while the story isn't paused and, once it's due,
+  `StopVoice(cue, fade, onFinish)` empties the message. A later message's PlayVoice replaces the callback, so a text only
+  goes when nothing follows before its voice ends. Only the first message of a split recording plays the voice
+  (`IsPlayVoice` = `MessageCommandData.IsFirstMnemonic`), so the last part's text goes at the clip's end. Unvoiced
+  messages stay up. No fade or transition command touches the message (`TransitionCommand.OnExecute`, 0x4145804).
+- **In the recordings:** 103 Episode 1 Part 5 (`Gg1dDzcMSkU`), line 178's voice (2.70 s) starts at 4038.66 s; its text
+  is at full brightness over the darkening picture at 4041.2 s and gone at 4041.3 s, with the screen still half lit.
+  Line 177's (the last third of a 12.41 s recording split at 0, 4 and 9 s) goes at 4038.0 s, half a second before line
+  178. Line 25's (1.87 s) goes about a second before the blackout that follows it, on a bright picture. So #124's
+  "text gone under the blackout" was the voice ending as the fade started.
+- **How often:** over the 398 parts, 33,944 of 37,887 voiced lines (90%) lose their text before the next line starts
+  in the game: a median 0.93 s early (10% under 0.44 s, 10% over 1.99 s; 3,367 over 2 s, most before a fade or a scene
+  change; the clip lengths from the local store's `.webm`s).
+- **In the reader:** the subtitles stay up until the next line, in auto mode too. From 2026-12-18 (PR #228) auto mode hid
+  them when the line's voice reached the end of its recording, as the game does; the user dropped that the same day
+  (subtitles blinking out and back on every line looked bad, and they carry the translation someone may still be
+  reading). Don't bring it back without asking. The fade layer stays under the subtitles, as the game's `Transition`
+  canvas is under `UI`; so a text whose voice ends as a fade to black starts stays over the black, where the game's is
+  gone (103 Episode 1 Part 5 line 178, #124's report).
 
 ## Novel mode (`ノベル開始` ... `ノベル終了`, `School.Story.NovelView`)
 
@@ -924,6 +1011,16 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   non-identity root (`ppadv252_rurinoroom` stores (0.35, 0.88, −1.31) and its children undo it), so
   the reader resets the root before placing a raw-data prop; composing them put Rurino's floor
   0.88 m above the cast.
+- **The alias keeps the first prop loaded under it.** `ItemShowCommand.LoadedResource` (5.1.0 RVA 0x413A528, for each
+  command as the script loads) instantiates the prefab under `StoryModelSpace` (or an object `GameObject.Find` names from its
+  third string, when it has one) only if `itemList` doesn't hold the alias yet (`ContainsKey`), and nothing takes it out (`ItemHide`
+  only deactivates). A later `3Dオブジェクト表示` naming another prefab under the same alias shows the first one at its own
+  transform. 28 shows in 17 scripts do it (2026-12-18); `build_scenarios.py` keeps the first id per alias. Until then
+  105 Episode 5 Part 2's sea (`ppadv112_beach beach`, a sand, sea and sky dome mapped with `story_bg_image_125`) drew
+  where the game shows the forest beach `ppadv145_beach`, loaded under `beach` for line 1 (its deep blue sea, horizon
+  at 59% of the frame where ppadv112's was at 79%, and the trees behind Izumi and Ceras at lines 104–105; #132), 104
+  Episode 10 Part 1's train window had green trees where the recording has snow (`ppadv681_shinkansenwindow_snow`), and
+  105 Episode 2 Part 3's PC was `ppadv601_himehouse_pc` where the recording has `ppadv758_schoolpc_fps`.
 - **Culling as the shader does** (`PROP_SHADER_CULL` in `gamePropMaterial.ts`, from `scripts/shader_cull.py`,
   2026-12-15). A shader's passes store their culling (`m_State.culling`) as a material property or a constant, and
   materials keep properties of shaders they no longer use, so `_Cull` counts only where the shader reads it: URP
@@ -1088,7 +1185,14 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   0.4 into a quarter-size target cleared to 1, with its own depth (props in front don't hide them). The bearer
   (`ScCharacterBearer.Start`, 0x7D73D48) filters renderers by `CharacterMaskTargetShaderNames`, but that list is empty,
   it passes null, and `ScMaterialProxy.Factory` (0x7D699E0) then takes every renderer. The reader gives the cast's
-  meshes (not its outline or depth twins) a layer and draws them with one material.
+  meshes (not its outline or depth twins) a layer and draws them with one material. Its programs compile in the line's
+  gate with the member's own (`prepareMask`, from `prepareGpu`); a mesh new since (a hand prop) compiles when a frame
+  first needs it, asynchronously (it joins the mask once ready; the rest of the cast is drawn meanwhile), or at once on
+  a frame that stays on screen (`still`: a frozen novel picture). Project SEKAI stand-ins warm theirs the same way. Until 2026-12-18 they all compiled the first time a
+  paraffin preset met them, and the frozen picture could be that one frame: 105 Episode 5 Part 7's school gate (lines 134–146, the part's first 屋外夕方) kept Ceras under the background's filter, a greyish pink
+  where the recording's paraffin makes her golden (#131); her forehead in the recording, halved by the novel view's
+  overlay, (115, 102, 91), the reader's (112, 106, 100), now (116, 105, 94). The game's hair stays a shade more golden
+  ((92, 82, 78) against (95, 86, 83)); the background matched already (the wall's top (52, 38, 32) against (54, 38, 31)).
 - Order: scene, mask, soft focus and bloom composite, URP's depth of field, URP's grading, the Sc uber pass (colour filter
   and paraffin; their 1/8-size gradation targets are evaluated per pixel here). Without half-float targets nothing runs.
   The game draws the mask first; the reader draws it right after the scene with `renderer.info.render.frame` stepped back
@@ -1106,9 +1210,34 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   against the video's (19, 58, 89), was (7, 46, 31); line 33's yellow scarf (235, 211, 66) against (237, 213, 64), was
   (232, 214, 113)), 105-ep6-part2 12/24 (evening), 105-ep5-part4 34/67 (night, the lavender cast), 105-ep5-part6 18/35,
   105-ep6-part7 40/76, and without a preset 104-ep2-part6 10/30, 105-ep4-part3 45/90.
-- 105-ep5-part2 lines 67 and 101 (the sea, `ppadv112_beach`, URP Unlit over `story_bg_image_125`) still show a paler,
-  cloudier sky than the game's deep blue sea and sky: the reader's shot is tighter and higher (fov 10, the line's camera
-  pan) and frames another part of the sky dome. Camera framing, not colour.
+- 105-ep5-part2 lines 67 and 101 (the sea) showed a paler, cloudier sky than the game's deep blue sea and sky until
+  2026-12-18: the reader drew the wrong set (`ppadv112_beach`; the game keeps `ppadv145_beach`, loaded under the same
+  alias first: "Props and hand props") and cut line 67's pan to its end ("Story scripts", `resumed_moves`). Both match
+  the recording since (#132).
+
+## Orbit view (`3D Orbit` / Free camera, `StageCanvas.tsx` `seatOrbit`, #183)
+
+The camera button (on phones, Free camera in the settings) swaps the story camera for three's `OrbitControls`. Not
+in the game, so its behaviour is the reader's own choice:
+- **The story camera keeps running underneath.** Its cuts, `カメラ移動 / 回転` tweens and `[カメラズーム]` go into a pose
+  and field of view of its own (`storyCamPosRef` / `storyCamQuatRef` / `storyCamFovRef`), copied onto the drawn camera
+  only in ADV view, so leaving orbit view puts you on the shot the script has reached, mid-pan if one is running. Until
+  2026-12-18 a line's snapshot cut wrote straight onto the drawn camera, and `OrbitControls.update` carried on from
+  there: every line, back, script-list jump or part change dropped the user's view for the script's shot. A tween
+  started in orbit view began from the orbit camera's pose, and a zoom changed the orbit view's field of view.
+- **The view stays yours within a part.** Advancing, going back and jumps keep the orbit camera and its pivot as you
+  left them (it doesn't follow the new line's speaker, which would throw away your angle every line). A part change
+  starts it again at the shot of the line it opens on once its stage is in, before an opening plays (the old set's angle
+  often faced nothing); so does an orbit view entered while the first part was still loading.
+- **Entering it starts at the shot**, turning about a point on the camera's line of sight as far away as the member in
+  the frame nearest its centre (1.2 m above her feet), 5 m ahead with no one in it. Level: `OrbitControls` keeps the
+  camera's up, so a tilted shot's roll goes. Until 2026-12-18 the pivot was the story camera's x and y at z = 2, beside
+  the camera, so the first drag swung the view off the cast.
+- **A tap advances, a drag turns the camera** (8 px apart; a second finger is a pinch). Until 2026-12-18 the picture
+  didn't advance at all in orbit view, and the subtitles over it (most of a phone's picture) took every touch, so a
+  phone could only orbit from the strip above them. The subtitles now let presses through to the picture; their
+  Japanese words still open lookups (a drag that starts on one doesn't turn the camera).
+- Depth of field and novel mode's frozen picture apply to the story camera only (see those sections).
 
 ## Cast editor (`src/components/CastStrip.tsx`, `src/storyWardrobe.ts`, #185)
 
@@ -1274,6 +1403,58 @@ context doesn't reload the page.
   ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
   `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
+## Furigana and word lookup (`scripts/jp_lexer.py`, `scripts/hasu_terms.json`)
+
+The build splits each line into words (`tokensJp`) with a Yomitan-style parser over JMdict plus `hasu_terms.json`,
+the series' names and terms, which rank ahead of JMdict; each part carries the entries its words use (`lexicon`). The
+reader's furigana is the first entry's reading over the word's kanji (`splitFurigana` in
+`src/components/JapaneseLookupText.tsx`). A name missing from the list comes out split into dictionary words with
+their readings: 徒町 as 徒 むだ + 町 まち in 643 places, 広実 as 広 + 実 じつ (#184).
+
+- **New terms go at the end of the list**: a term's id is its position (`x0`, `x1`, …), so inserting one renumbers
+  every later term in every part.
+- **Readings**: the scripts carry no ruby and the master data has no kana for the side characters, places and
+  events. For #184 (2026-12-18, 37 terms) each reading was checked against the voice clips with
+  `scripts/check_term_readings.py` (the karaoke aligner's CTC model scores each candidate reading on the shortest
+  voiced lines), next to the romanized names in the aligned translations. The voices settled what those disagree on:
+  大道広実 おおみち ひろみ (Korean: 다이도), 雪佳 せっか (one English translation: Yukika), and the festivals'
+  祭 さい (竜胆祭, 撫子祭, 蓮華祭, 瑞蓮祭). The model hears g and k alike (it scores 夕霧 as ゆうきり), so
+  襟川 えりかわ rests on the Korean translation's 에리카와. 近江町's losses are close (おうみちょう 5 of 8 clips), but six of
+  the eight transcriptions say "omichou"/"omicho" and the English has Omicho on all 24 lines.
+- **Names written in kana** (2026-12-18): a term with kanji is indexed by its kanji only unless it has `indexKana`,
+  since kana spellings are often everyday words (めぐみ "blessing", かほ "flower garden"). The story writes a name in
+  kana often enough that 13 names have it (かほ 147, ひめ 98 as ひめっち, さち 58, いずみ in いずみん, めぐみ 18,
+  ふじしま 11, つづり, おとむね, こずえ, …). Not 雪佳: its せっか is せっかく 118 times. Nicknames and the side characters'
+  kana names are kana-only terms (indexed by their kana): めぐ (1,011 uses; めぐちゃん was め + ぐちゃ "messy"),
+  るり / ルリ (Rurino calls herself ルリ, 764), Tsuzuri's こず / すず / ぎん, Hime's いずみん / せらりん, つぐみ, つかさ,
+  れいか, the Choir Club's えな / しいな / びわこ, Kaho's siblings ふたば / みのり, せっちゃん. A name ranks first, but a
+  word's other dictionary entries stay in its lookup (つぐみ still pages to "thrush"). Left out: フラワー (Kaho's
+  "Flower!" is the word), マイカ (one part).
+- **Checking a new kana name**: a short kana name beats a split into single kana wherever its letters appear (a name
+  costs like a common word, Zipf 5), so read every place it matched, not one example per kind: on 2026-12-18 the
+  first rebuild had えな in みてえな ("like") and ばえばえな, and しいな in 緊張しいな ("the nervous type"), 5 of their 11
+  matches. Context can't be a general rule: of the 241 name matches that neither start a phrase nor come before a
+  suffix, 236 are real (ボクとこずは, めぐ党, 便利屋るりちゃん, るりめぐ). So such a name gets `"standalone": true`: it
+  matches only after punctuation or the start of a line, or before a name suffix (`NAME_SUFFIXES`: ちゃん, さん, …).
+  えな and しいな have it; all 6 of their real uses fit.
+- **Two rules in `jp_lexer.py` for names**: a name doesn't match through a small vowel inside it (気にしぃな is
+  気にしい + な, not しいな; a trailing one, かほぉ, is emphasis on the name), and a name's ちゃん before a lone か
+  is ちゃん + とか (めぐちゃんとか, 乙宗ちゃんとか: the costs preferred ちゃんと "properly"; ちゃんとかっこいい keeps it).
+- **Overrides** (`overrides` in `hasu_terms.json`): punctuation ends a word, so no term matches a stammered name, and
+  a name the dictionary reads as one longer word stays wrong (Tsuzuri's ぎん + が as 銀河, めぐ + みたい as めぐみ +
+  たい). An override replaces the parser's words where its text is whole words of the parse (ぎんが on its own, not
+  inside ぎんがみ 銀紙; セラ、ス but not セラ、スクール); a piece with a term looks up as that term, and a kanji piece
+  carries its own part of the reading (`rt` on the word, which the reader puts over its kanji). The reader puts ruby
+  on characters only, as JIS X 4051 / W3C JLREQ do, so 105-ep4-part3 line 118's 「大道広、実」 shows ひろ over 広 and
+  み over 実, the comma bare. On
+  2026-12-18 a scan of every part for a name broken by punctuation, a line break or a stretch mark found only that
+  line and 105-ep6-part5 line 110's 「セラ、ス」 (full names written with a space, 藤島 慈, already read: each half is a
+  term).
+- **Rebuilding all parts** (`npm run build-scenarios`): 103-ep1-part1's curated English (`en_curated`) comes from
+  `hasu-dub/ep1-part1-script.txt` next to the checkout (`HASU_DUB_DIR`, the repo root's parent: from a worktree
+  that's `hasu-web-reader.worktrees/`, where it never is), so unless it's there leave 10300101 out (pass the other
+  ids), or its curated English is dropped. With that, a rebuild on 2026-12-18 reproduced the other 396 parts byte for byte.
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:
@@ -1337,8 +1518,6 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   null, two with every slot empty). Both exporters leave renderers with no bones or no materials out;
   exported, those floated by her head, the empty ones in three's default material (a black blob in 103
   Episode 8 Part 7).
-- the reader starts at the first line, so a motion played during an episode's opening fade-in
-  (e.g. line 11 of 10300102) isn't shown
 - cloth: 8 of the 356 story costumes have no `live/cloth/` file (the NPC costumes `1001900701`,
   `1002900701`, `1004900701`, `1007900701`, `1008900701`, `2007900801`, `2007901101`, `2020900701`),
   so their hair and skirts hang still. `export_live_cloth.py --ids` can export them (it needs Unity for
