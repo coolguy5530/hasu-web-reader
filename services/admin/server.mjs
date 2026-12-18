@@ -1,7 +1,7 @@
 // hasu-admin: a private, read-only monitoring site for hasu-web-reader (Cloud Run, project hasu-archive).
 // Sign in with Google, then the email must be on ALLOWED_EMAILS (auth.mjs). It shows which lives
-// people open, the signer's traffic/latency/instances, bucket sizes, real visitors' load times (Loads),
-// and recent service events.
+// people open, the signer's traffic/latency/instances, bucket sizes, real visitors' load times next to the
+// PRs merged (Loads), how far people read each story part (Reading), and recent service events.
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -66,16 +66,19 @@ export function percentile(values, p) {
  * The signer's load-report events (#197, services/asset-signer/loadReport.mjs) -> per page (story, live):
  * time to the first line / frame at p50 and p95 (loads that got there with the page in front all along), how
  * many left before it or were backgrounded meanwhile, split by
- * device and connection type, by browser cache (cold: the site's JS was downloaded), per day, per part or
- * live, and per asset kind (the medians of busy time, when the last one arrived, and bytes).
+ * device and connection type, by browser cache (cold: the site's JS was downloaded), over time (every visit as a
+ * point, and p50/p95 per `loadBucketMs` bucket), per part or live, and per asset kind (the medians of busy time,
+ * when the last one arrived, and bytes).
  */
 export function summarizeLoads(entries, days, now) {
   const pages = {};
-  const range = dayRange(days, now);
+  const step = loadBucketMs(days);
+  const first = Math.floor((now - days * 86_400_000) / step) * step;
+  const nBuckets = Math.ceil((now - first) / step);
   for (const e of entries) {
     const r = e.jsonPayload;
     if (r?.event !== "load-report" || !r.page || !Number.isFinite(r.ms)) continue;
-    const pg = (pages[r.page] ??= { loads: 0, ms: [], groups: {}, cache: {}, days: Object.fromEntries(range.map((d) => [d, []])), ids: {}, kinds: {}, astc: 0, stalled: 0, left: 0, hidden: 0 });
+    const pg = (pages[r.page] ??= { loads: 0, ms: [], groups: {}, cache: {}, buckets: Array.from({ length: nBuckets }, () => []), points: [], ids: {}, kinds: {}, astc: 0, stalled: 0, left: 0, hidden: 0 });
     const group = (pg.groups[`${r.device ?? "?"}\t${r.net ?? "unknown"}`] ??= { ms: [], left: 0 });
     pg.loads++;
     if (r.outcome === "left") pg.left++, group.left++;
@@ -86,7 +89,9 @@ export function summarizeLoads(entries, days, now) {
     group.ms.push(r.ms);
     const js = r.kinds?.js;
     (pg.cache[!js ? "unknown" : js.bytes > 0 ? "cold" : "warm"] ??= []).push(r.ms);
-    pg.days[dayOf(e.timestamp)]?.push(r.ms);
+    const t = Date.parse(e.timestamp);
+    pg.buckets[Math.floor((t - first) / step)]?.push(r.ms);
+    pg.points.push([t, r.ms, r.device === "phone" ? "p" : r.device === "tablet" ? "t" : "d"]);
     if (r.id) (pg.ids[r.id] ??= []).push(r.ms);
     for (const [k, v] of Object.entries(r.kinds ?? {})) {
       const kk = (pg.kinds[k] ??= { n: 0, ms: [], end: [], bytes: [] });
@@ -116,7 +121,9 @@ export function summarizeLoads(entries, days, now) {
           })
           .sort((a, b) => b.n + b.left - (a.n + a.left)),
         cache: Object.fromEntries(Object.entries(pg.cache).map(([k, ms]) => [k, stats(ms)])),
-        days: Object.entries(pg.days).map(([day, ms]) => ({ day, ...stats(ms) })),
+        step,
+        series: pg.buckets.map((ms, i) => ({ t: first + i * step, ...stats(ms) })),
+        points: pg.points.sort((a, b) => a[0] - b[0]),
         ids: Object.entries(pg.ids).map(([id, ms]) => ({ id, ...stats(ms) })).sort((a, b) => b.n - a.n).slice(0, 15),
         kinds: Object.fromEntries(
           Object.entries(pg.kinds).map(([k, v]) => [k, { n: v.n, ms: percentile(v.ms, 50), end: percentile(v.end, 50), bytes: percentile(v.bytes, 50) }])
@@ -124,6 +131,85 @@ export function summarizeLoads(entries, days, now) {
       }];
     })
   );
+}
+
+/** The Loads chart's p50/p95 buckets: an hour for a day, 3 h up to 3 days, 6 h up to a week, then a day. */
+export const loadBucketMs = (days) => (days <= 1 ? 1 : days <= 3 ? 3 : days <= 7 ? 6 : 24) * 3_600_000;
+
+/**
+ * The signer's read-report events -> per story part: readers (one per page load and part: the last of its reports),
+ * how far they got (the median furthest line, as a share of the part), how many finished it, the median minutes,
+ * and, for readers who started at line 1, the share still reading at each tenth of the part.
+ */
+export function summarizeReading(entries) {
+  const last = new Map();
+  for (const e of entries) {
+    const r = e.jsonPayload;
+    if (r?.event !== "read-report" || !r.part || !r.s || !(r.lines > 0)) continue;
+    const key = `${r.s}\t${r.part}`;
+    const prev = last.get(key);
+    if (!prev || (r.n ?? 0) > (prev.n ?? 0)) last.set(key, r);
+  }
+  const parts = {};
+  const devices = {};
+  for (const r of last.values()) {
+    const p = (parts[r.part] ??= { readers: 0, fromStart: 0, finished: 0, reach: [], secs: [], curve: Array(11).fill(0) });
+    const share = Math.min(1, r.max / r.lines);
+    const finished = r.max >= r.lines;
+    p.readers++;
+    p.reach.push(share);
+    if (Number.isFinite(r.secs)) p.secs.push(r.secs);
+    if (finished) p.finished++;
+    if ((r.start ?? 1) <= 1) {
+      p.fromStart++;
+      for (let i = 0; i <= 10; i++) if (share >= i / 10) p.curve[i]++;
+    }
+    const d = (devices[r.device ?? "desktop"] ??= { readers: 0, finished: 0, reach: [] });
+    d.readers++;
+    d.reach.push(share);
+    if (finished) d.finished++;
+  }
+  return {
+    readers: last.size,
+    devices: Object.fromEntries(Object.entries(devices).map(([k, d]) => [k, { readers: d.readers, finished: d.finished, reach: percentile(d.reach, 50) }])),
+    parts: Object.entries(parts)
+      .map(([part, p]) => ({
+        part,
+        readers: p.readers,
+        fromStart: p.fromStart,
+        finished: p.finished,
+        reach: percentile(p.reach, 50),
+        minutes: p.secs.length ? percentile(p.secs, 50) / 60 : null,
+        curve: p.curve.map((n) => (p.fromStart ? n / p.fromStart : null)),
+      }))
+      .sort((a, b) => b.readers - a.readers),
+  };
+}
+
+/**
+ * The repo's pull requests merged into main since `sinceMs`, newest first ({ number, title, url, mergedAt }), from GitHub's
+ * public API (the repo is public: no token; 60 requests an hour per IP, so callers cache it).
+ */
+export function createGithubPrs({ repo = "coolguy5530/hasu-web-reader", fetchImpl = globalThis.fetch } = {}) {
+  return async function mergedPrs(sinceMs) {
+    const out = [];
+    for (let page = 1; page <= 10; page++) {
+      const res = await fetchImpl(`https://api.github.com/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "hasu-admin" },
+        signal: AbortSignal.timeout(8000), // a hung GitHub mustn't hold up the Loads tab
+      });
+      if (!res.ok) throw new Error(`GitHub pulls: HTTP ${res.status}`);
+      const batch = await res.json();
+      for (const pr of batch) {
+        const merged = pr.merged_at ? Date.parse(pr.merged_at) : 0;
+        // into main only: what reached the site (side branches' merges never deployed)
+        if (merged >= sinceMs && pr.base?.ref === "main") out.push({ number: pr.number, title: pr.title, url: pr.html_url, mergedAt: pr.merged_at });
+      }
+      // sorted by last update, which is at or after the merge: once a page ends before the window, the rest do too
+      if (batch.length < 100 || Date.parse(batch.at(-1).updated_at) < sinceMs) break;
+    }
+    return out.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
+  };
 }
 
 /** A small TTL cache for the expensive reads; concurrent misses share one fetch. */
@@ -151,6 +237,7 @@ export function createAdminHandler({
   logEntries,
   series,
   getKey,
+  mergedPrs = async () => [],
   devLogin = false,
   clock = () => Date.now(),
 }) {
@@ -208,11 +295,34 @@ export function createAdminHandler({
     return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, pages: summarizeLoads(entries, days, clock()) };
   });
 
+  // merged PRs, marked on the Loads chart: one read of the last 30 days, every 10 minutes (a failure too, so a
+  // rate-limited GitHub isn't asked again on every view), cut to the window asked for
+  const prs = cached(600_000, () =>
+    mergedPrs(clock() - 30 * 86_400_000).catch((e) => {
+      log("WARNING", `GitHub read failed: ${e.message}`, { event: "admin-read" });
+      return { error: e.message };
+    })
+  );
+  const prsSince = async (days) => {
+    const all = await prs("all");
+    if (!Array.isArray(all)) return all;
+    const since = clock() - days * 86_400_000;
+    return all.filter((p) => Date.parse(p.mergedAt) >= since);
+  };
+
+  const reading = cached(120_000, async (days) => {
+    const entries = await logEntries(
+      `${signerLogs} AND jsonPayload.event="read-report" AND timestamp>="${since(days)}"`,
+      { max: LOADS_MAX }
+    );
+    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, ...summarizeReading(entries) };
+  });
+
   const events = cached(30_000, async (hours, minSeverity) => {
-    // Signer logs at minSeverity and up (excluding per-request access logs and load reports, the Loads tab's), plus admin sign-in/error audit logs
+    // Signer logs at minSeverity and up (excluding per-request access logs and the load and read reports, the Loads and Reading tabs'), plus admin sign-in/error audit logs
     const entries = await logEntries(
       `resource.type="cloud_run_revision" AND timestamp>="${since(hours / 24)}" AND (` +
-        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND severity>=${minSeverity}) OR ` +
+        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND severity>=${minSeverity}) OR ` +
         `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-"))`,
       { max: 300 }
     );
@@ -331,7 +441,12 @@ export function createAdminHandler({
       }
       if (req.method === "GET" && path === "/api/loads") {
         const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
-        return send(res, 200, await loads(`d${days}`, days));
+        const [l, p] = await Promise.all([loads(`d${days}`, days), prsSince(days)]);
+        return send(res, 200, { ...l, prs: p });
+      }
+      if (req.method === "GET" && path === "/api/reading") {
+        const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
+        return send(res, 200, await reading(`d${days}`, days));
       }
       if (req.method === "GET" && path === "/api/events") {
         const hours = Math.min(24 * 30, Math.max(1, Number(url.searchParams.get("hours")) || 72));
@@ -361,6 +476,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     logEntries: createLogging({ project, getAccessToken }),
     series: createMonitoring({ project, getAccessToken }),
     getKey: createGoogleKeys(),
+    mergedPrs: createGithubPrs(),
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });
   const port = Number(process.env.PORT) || 8080;

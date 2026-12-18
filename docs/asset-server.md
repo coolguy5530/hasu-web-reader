@@ -469,8 +469,8 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
-0. `POST /load-report`: a browser's load report (docs/monitoring.md, "Load reports"; `loadReport.mjs`), logged
-   as a `load-report` event and answered 204. Needs an allowed `Origin`; localhost origins
+0. `POST /load-report` and `POST /read-report`: a browser's load or reading report (docs/monitoring.md, "Load
+   reports", "Read reports"; `loadReport.mjs`), logged as a `load-report` / `read-report` event and answered 204. Needs an allowed `Origin`; localhost origins
    (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
    413; at most 120 are logged per instance per minute.
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
@@ -569,6 +569,8 @@ release `hasu-assets-cdn-ip`.** A custom domain later is a new certificate on th
 - Cache key: path plus `v` only (`--cache-key-query-string-whitelist=v`). `Expires`, `KeyName` and `Signature`
   never split the cache, so every link to an object and version shares one entry; a new `v` is a new entry.
 - Serve-while-stale 1 day, request coalescing on, negative caching: 404 and 410 for 60 s.
+- Custom response header `Timing-Allow-Origin: *` (since 2026-12-18), so the pages' Resource Timing can size the
+  files for the load reports (docs/monitoring.md, "Load reports").
 - Signed request key `hasu-cdn-key-1`. Its value is only in Secret Manager (`hasu-cdn-signing-key`), which the
   signer reads as `CDN_SIGNING_KEY`. To rotate: add a second key to the backend bucket (up to 3), add it as a new
   secret version, set `CDN_KEY_NAME` and redeploy, then delete the old key once the links it signed have expired

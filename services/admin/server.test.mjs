@@ -10,7 +10,7 @@ import {
   signSession,
   verifyGoogleIdToken,
 } from "./auth.mjs";
-import { countLiveOpens, createAdminHandler, dayRange, percentile, summarizeLoads } from "./server.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -126,11 +126,73 @@ assert.deepEqual([story.n, story.p50, story.p95], [3, 4000, 9000]);
 assert.deepEqual(story.groups[0], { device: "phone", net: "4g", left: 1, n: 2, p50: 2000, p95: 4000 });
 assert.deepEqual(story.cache.cold, { n: 1, p50: 2000, p95: 2000 });
 assert.deepEqual(story.cache.warm, { n: 1, p50: 4000, p95: 4000 });
-assert.deepEqual(story.days.map((d) => d.n), [1, 2]);
+// 2 days in 3-hour buckets: the visits fall in two of them
+assert.equal(loadBucketMs(2), 3 * 3_600_000);
+assert.equal(loadBucketMs(7), 6 * 3_600_000);
+assert.equal(story.step, 3 * 3_600_000);
+assert.equal(story.series.length, 16);
+assert.deepEqual(story.series.filter((b) => b.n).map((b) => [new Date(b.t).toISOString(), b.n]), [["2026-12-09T00:00:00.000Z", 1], ["2026-12-10T00:00:00.000Z", 2]]);
+assert.deepEqual(story.points.map(([t, ms, d]) => [ms, d]), [[9000, "d"], [2000, "p"], [4000, "p"]]);
 assert.deepEqual(story.ids, [{ id: "103-ep1-part1", n: 3, p50: 4000, p95: 9000 }]);
 assert.deepEqual(story.kinds.costume, { n: 2, ms: 900, end: 1800, bytes: 30e6 });
 assert.equal(story.astc, 1);
 assert.equal(story.stalled, 1);
+
+// read reports: a page load's last report per part counts; the curve is over readers who started at line 1
+const rr = (s, n, over) => ({ jsonPayload: { event: "read-report", s, n, part: "103-ep1-part1", lines: 100, start: 1, device: "phone", ...over } });
+const reading = summarizeReading([
+  rr("aaaaaaaa", 1, { max: 10, secs: 60 }),
+  rr("aaaaaaaa", 3, { max: 100, secs: 600 }), // the same reader, later: finished
+  rr("aaaaaaaa", 2, { max: 50, secs: 300 }),
+  rr("bbbbbbbb", 1, { max: 30, secs: 120, device: "desktop" }),
+  rr("cccccccc", 1, { max: 80, start: 60, secs: 90 }), // opened mid-part by a link: not in the curve
+  rr("aaaaaaaa", 1, { part: "103-ep1-part2", max: 5, lines: 50, secs: 20 }), // the same page load, the next part
+]);
+assert.equal(reading.readers, 4);
+const p1 = reading.parts[0];
+assert.deepEqual([p1.part, p1.readers, p1.fromStart, p1.finished, p1.reach], ["103-ep1-part1", 3, 2, 1, 0.8]);
+assert.equal(p1.minutes, 2);
+assert.deepEqual(p1.curve.slice(0, 5), [1, 1, 1, 1, 0.5]);
+assert.equal(p1.curve[10], 0.5);
+assert.deepEqual(reading.devices.desktop, { readers: 1, finished: 0, reach: 0.3 });
+
+// merged PRs from GitHub: the window's merged ones, newest first; paging stops once a page ends before the window
+let ghCalls = 0;
+const ghPage = (prs) => ({ ok: true, json: async () => prs });
+const mergedPrs = createGithubPrs({
+  fetchImpl: async (u) => {
+    ghCalls++;
+    assert.match(u, /pulls\?state=closed&sort=updated/);
+    return ghPage([
+      { number: 4, title: "into a side branch", html_url: "u4", base: { ref: "vr-spike" }, merged_at: "2026-12-10T06:00:00Z", updated_at: "2026-12-10T06:00:00Z" },
+      { number: 3, title: "c", html_url: "u3", base: { ref: "main" }, merged_at: "2026-12-10T05:00:00Z", updated_at: "2026-12-10T05:00:00Z" },
+      { number: 2, title: "closed unmerged", html_url: "u2", base: { ref: "main" }, merged_at: null, updated_at: "2026-12-10T04:00:00Z" },
+      { number: 1, title: "a", html_url: "u1", base: { ref: "main" }, merged_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" },
+    ]);
+  },
+});
+assert.deepEqual(await mergedPrs(NOW - 2 * 86_400_000), [{ number: 3, title: "c", url: "u3", mergedAt: "2026-12-10T05:00:00Z" }]);
+assert.equal(ghCalls, 1);
+
+// a GitHub failure is shown, not thrown, and not asked again for 10 minutes
+let ghFails = 0;
+const ghDown = createAdminHandler({
+  project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: "s".repeat(40), logEntries: async () => [], series: async () => [], getKey, clock,
+  mergedPrs: async () => {
+    ghFails++;
+    throw new Error("GitHub pulls: HTTP 403");
+  },
+});
+const ghSession = { cookie: `${SESSION_COOKIE}=${signSession("me@example.com", "s".repeat(40), { clock })}` };
+const callLoads = () => new Promise((resolve) => {
+  const r = Readable.from([]);
+  Object.assign(r, { method: "GET", url: "/api/loads?days=1", headers: { host: "admin.run.app", ...ghSession } });
+  let out = "";
+  ghDown(r, { writeHead() {}, end(c = "") { out += c; resolve(JSON.parse(out)); } });
+});
+assert.deepEqual((await callLoads()).prs, { error: "GitHub pulls: HTTP 403" });
+await callLoads();
+assert.equal(ghFails, 1);
 
 // ---- the handler ----
 const handler = createAdminHandler({
@@ -175,7 +237,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -201,6 +263,9 @@ assert.equal(ov.shares, undefined);
 const ld = (await invoke({ url: "/api/loads?days=3", headers: session })).json();
 assert.equal(ld.days, 3);
 assert.deepEqual(ld.pages, {});
+assert.deepEqual(ld.prs, []);
+const rd = (await invoke({ url: "/api/reading?days=3", headers: session })).json();
+assert.equal(rd.readers, 0);
 const ev = (await invoke({ url: "/api/events?hours=24&severity=WARNING", headers: session })).json();
 assert.deepEqual(ev.events, []);
 
