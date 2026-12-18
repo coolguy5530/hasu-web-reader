@@ -11,6 +11,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-archive-assets/<path>`. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
+| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com` (built 2026-12-17). The signer sends browsers here instead of `storage.googleapis.com` when `SIGNING_MODE=cdn`. See "Cloud CDN" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
@@ -289,7 +290,10 @@ Everything in the bucket is private. You need a Google account with a role on pr
 - **Project viewers** can read.
 - `hasu-asset-signer@hasu-archive.iam.gserviceaccount.com`: `roles/storage.objectViewer`
   on the bucket (read only), `roles/iam.serviceAccountTokenCreator` on itself (to sign), and
-  secret accessor on `hasu-dev-access-key`.
+  secret accessor on `hasu-dev-access-key` and `hasu-cdn-signing-key`.
+- `service-396219585185@cloud-cdn-fill.iam.gserviceaccount.com` (owned by Cloud CDN, not listed
+  among the project's service accounts): `roles/storage.objectViewer` on the bucket since 2026-12-17,
+  so the CDN can fill its cache for signed requests.
 
 Setup on a new machine:
 
@@ -471,6 +475,9 @@ Per request:
    the whole window; it's cached until the window ends. Without `v` it's dated now, valid 60 min
    (`SIGN_EXPIRES_SEC`) and cached 45 min (`CACHE_TTL_MS`). The cache (max 20,000 entries) keeps one
    entry per object; a different version replaces it, so made-up `v` values can't grow it.
+   With `SIGNING_MODE=cdn` it signs a Cloud CDN link instead, with the same dates and expiry (see "Cloud CDN"
+   below); `CDN_BASE_URL`, `CDN_KEY_NAME` (`env.yaml`) and `CDN_SIGNING_KEY` (secret) must all be valid or the
+   revision fails to start.
 6. 302 with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
    link expires), `max-age=900` otherwise. It never checks that the object exists: a
    missing file shows up as a 404 from `storage.googleapis.com` after the redirect.
@@ -493,9 +500,9 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
 services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
 leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
 --to-latest`. It creates the service account if missing, (re)applies the
-three IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 512 MiB, concurrency 250,
+four IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 512 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
-`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
+`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`, `CDN_KEY_SECRET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
 appended to `ALLOWED_HOSTS` for that deploy only, for an origin that must keep working but isn't in the
 repo). To serve a new site origin for good, add its host to `ALLOWED_HOSTS`; for a new top-level folder, add it to `ALLOWED_PREFIXES`.
 
@@ -511,6 +518,89 @@ curl -sI -H "Origin: http://localhost:5173" \
 
 Don't use `/healthz` for this: the handler has the route, but on Cloud Run the request is answered
 by Google's front end with its own 404 page and never reaches the container.
+
+## Cloud CDN
+
+Built 2026-12-17 in `hasu-archive` because asset egress went from $0 a day to $23–85 a day after the site was
+shared (Dec 8–16: about 2,550 GiB, $276 in GCS download SKUs, mostly to Asia-Pacific, ~70% referred by github.io).
+A 1/16 sample of the signer's logs (302,169 GETs, Dec 8–17) put the byte hit ratio at 96.7% for one cache with
+a 24 h TTL and 73–85% spread over 10–20 edge caches with 7 days; break-even against GCS egress is ~63%. `live/` is
+90% of the bytes, mostly the large `audio.m4a` files.
+
+```
+browser ── GET signer/<path>?v=… ──▶ hasu-asset-signer (SIGNING_MODE=cdn)
+   │ 302 Location: https://249.242.233.8.bc.googleusercontent.com/<path>?v=…&Expires=…&KeyName=hasu-cdn-key-1&Signature=…
+   ▼
+forwarding rule hasu-assets-cdn-https (:443, IP hasu-assets-cdn-ip = 8.233.242.249, cert hasu-assets-cdn-cert)
+   ▼ target proxy hasu-assets-cdn-https ─ URL map hasu-assets-cdn (everything)
+backend bucket hasu-assets-cdn (Cloud CDN) ── fills from gs://hasu-archive-assets as the cloud-cdn-fill account
+```
+
+`hasu-assets-cdn-http` (:80) only redirects to HTTPS (URL map `hasu-assets-cdn-redirect`).
+
+**The hostname is Google's.** `249.242.233.8.bc.googleusercontent.com` is the reverse-DNS name Google gives the
+reserved IP; it resolves back to it, and `googleusercontent.com`'s CAA allows `pki.goog`, so the Google-managed
+certificate provisioned in 8 minutes (2026-12-17). No domain to buy or DNS to manage, and nothing ties it to the
+site's owner. It isn't a documented use, though, and the name exists only while the IP is reserved: **never
+release `hasu-assets-cdn-ip`.** A custom domain later is a new certificate on the proxy plus `CDN_BASE_URL`.
+
+**Backend bucket settings** (`gcloud compute backend-buckets describe hasu-assets-cdn`):
+- `FORCE_CACHE_ALL`, default TTL and client TTL 7 days (604800 s), signed-URL cache max age 7 days (overridden by
+  `FORCE_CACHE_ALL`'s default TTL anyway). Google's docs name this mode for Cloud Storage buckets; under
+  `CACHE_ALL_STATIC` our `application/json` and `model/gltf-binary` would only be cached because the objects happen
+  to carry `Cache-Control: public, max-age=604800`. Everything here is versioned and the same for every viewer.
+- Cache key: path plus `v` only (`--cache-key-query-string-whitelist=v`). `Expires`, `KeyName` and `Signature`
+  never split the cache, so every link to an object and version shares one entry; a new `v` is a new entry.
+- Serve-while-stale 1 day, request coalescing on, negative caching: 404 and 410 for 60 s.
+- Signed request key `hasu-cdn-key-1`. Its value is only in Secret Manager (`hasu-cdn-signing-key`), which the
+  signer reads as `CDN_SIGNING_KEY`. To rotate: add a second key to the backend bucket (up to 3), add it as a new
+  secret version, set `CDN_KEY_NAME` and redeploy, then delete the old key once the links it signed have expired
+  (7 days).
+
+**Access stays the same.** The bucket is still private with public access prevention enforced. Cloud CDN doesn't
+block unsigned requests itself: it forwards them to the bucket without credentials, and the bucket answers 403;
+only requests with a valid signature are filled with the cloud-cdn-fill account's access, and signed and unsigned
+responses are cached apart. The fill account can read the whole bucket (`dump/` and `archive/` too), just like
+the signer's own account; the signing key is the gate, and the signer only signs `ALLOWED_PREFIXES`.
+
+**Signing** (`createCdnSigner` in `server.mjs`): HMAC-SHA1 with the raw 16-byte key over the whole URL ending
+`?v=…&Expires=<unix s>&KeyName=hasu-cdn-key-1`, base64url (padding kept) appended as `&Signature=`. Tests check it
+against output of Google's published Python sample. Expiry and caching are unchanged from GCS mode: versioned
+links are dated at the 6-day window's start and expire 7 days later, so they're identical across instances for
+the whole window and browsers reuse the file.
+
+**Checked 2026-12-17 against the CDN directly** (production on GCS links), from this Mac (US) through the session
+proxy:
+- A signed request → 200, then a second, different signature for the same object and `v` → served from cache
+  (`Age` header). Unsigned, unsigned with `v`, expired, tampered signature, a signature for another path, `v`
+  changed after signing, and unsigned `dump/` → all 403.
+- `Range` on the 143 MB `live/fes-20251031/audio.m4a` → 206 with `Content-Range: bytes 0-1023/143635917`; later
+  ranges came from cache. Content types (`audio/mp4a-latm`, `image/webp`, `model/gltf-binary`, `application/json`)
+  and `Content-Encoding: gzip` come through; the 35 MB gzipped `live/stage/3d_stage_23.glb` is cached (browsers send
+  `Accept-Encoding: gzip`; Google's docs warn that GCS won't serve ranges of gzip objects otherwise). CORS
+  responses and preflights are identical to the bucket's own.
+- The front page, the archive list, `?story=103-ep1-part1` and `live.html?live=fes-20251031&t=600` on a dev
+  server with a local signer in CDN mode: 255 CDN responses, no 4xx/5xx, no page errors, the live's audio loaded
+  (7115 s) and seeked.
+- 109 MB `audio.m4a`: CDN 14–20 MB/s (first byte 0.2–0.4 s), GCS link 9.5–15 MB/s; the proxy limits both, and
+  the gain is for viewers far from `us-central1`, which this Mac isn't.
+
+**Cutover and rollback** are one environment variable (a new revision with the same image, no rebuild; browsers
+keep 302s they already have for up to a day, and both kinds of link keep working):
+
+```sh
+gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=cdn
+gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=gcs   # rollback
+curl -sI -H "Origin: http://localhost:5173" "https://hasu-asset-signer-396219585185.us-central1.run.app/3d/metadata/motions.json?v=x" | grep -i location
+```
+
+Then make `env.yaml` match, or the next `deploy.sh` switches it back.
+
+**Cost** (Google's prices on 2026-12-17): cache egress $0.09/GiB Asia-Pacific, $0.08 North America/Europe, $0.11
+Oceania, $0.20 China (first 10 TiB a month); cache fill $0.01/GiB within North America, $0.04 between regions; $0.0075 per
+10,000 lookups; $0.008/GiB load balancer outbound processing on what isn't served from cache; Cloud Storage
+transfer to the CDN is free. Fixed: $0.025/hour for up to 5 forwarding rules (both rules together, ~$18.25/month)
+even with no traffic; the IP is free while a forwarding rule uses it, $0.01/hour if not.
 
 ## Deploying the site
 
