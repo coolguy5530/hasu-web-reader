@@ -95,7 +95,7 @@ const WHITE = (() => {
 })();
 
 /** One system's instanced draw, sized for its maxParticles. */
-class SystemDraw {
+export class SystemDraw {
   readonly mesh: THREE.Mesh;
   private geo: THREE.InstancedBufferGeometry;
   private attrs: Record<string, THREE.InstancedBufferAttribute> = {};
@@ -343,7 +343,7 @@ export class TimelineEffects {
 }
 
 /** A particle texture by name, loaded once (gamma-space project: sampled as stored). */
-function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
+export function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
   let t = cache.get(name);
   if (!t) {
     t = loader.load(url, () => onLoad());
@@ -354,7 +354,7 @@ function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureL
 }
 
 /** The page's camera axes mirrored back into Unity space (x flipped); three cameras look down -z. */
-function cameraBasis(camera: THREE.Camera): CameraBasis {
+export function cameraBasis(camera: THREE.Camera): CameraBasis {
   const e = camera.matrixWorld.elements;
   return {
     pos: [-e[12], e[13], e[14]], right: [-e[0], e[1], e[2]], up: [-e[4], e[5], e[6]], fwd: [e[8], -e[9], -e[10]],
@@ -384,10 +384,13 @@ export class VenueEffects {
   private loader = new THREE.TextureLoader();
   private playing: {
     sys: SystemJson; sim: SystemSim; draw: SystemDraw; base: number; steps: number; caught: boolean; warm: number; prewarmed: boolean;
-    /** the tracked paths covering it (setActivations), when it was last switched on, and whether it's off now */
-    paths: string[]; since: number; off: boolean;
+    /**
+     * the tracked paths covering it (setActivations) with the scene state of their object, when it was last switched
+     * on, whether it's off now, and whether nothing ever switches it on (an inactive object above it no track names)
+     */
+    paths: { path: string; initial: boolean }[]; since: number; off: boolean; never: boolean;
   }[];
-  private activation: ((path: string, t: number) => { on: boolean; since: number }) | null = null;
+  private activation: ((path: string, t: number, initial: boolean) => { on: boolean; since: number }) | null = null;
   /** Every system has caught up to the time asked for. */
   ready = true;
 
@@ -398,7 +401,7 @@ export class VenueEffects {
       this.group.add(draw.mesh);
       const prewarmed = sys.prewarm && sys.looping; // the constructor's reset() has prewarmed it
       const warm = maxOf(sys.life) + maxOf(sys.delay);
-      return { sys, sim: new SystemSim(sys, hash(sys.path)), draw, base: NaN, steps: 0, caught: false, warm, prewarmed, paths: [], since: -Infinity, off: false };
+      return { sys, sim: new SystemSim(sys, hash(sys.path)), draw, base: NaN, steps: 0, caught: false, warm, prewarmed, paths: [], since: -Infinity, off: !!sys.inactive?.length, never: !!sys.inactive?.length };
     });
   }
 
@@ -408,15 +411,19 @@ export class VenueEffects {
    * it plays it from the start, playOnAwake). Tracks name the full scene path, the systems' paths leave out the
    * scene's root object (export_live_effects.py --venue): matched below the root.
    */
-  setActivations(paths: string[], state: (path: string, t: number) => { on: boolean; since: number }) {
+  setActivations(paths: string[], state: (path: string, t: number, initial: boolean) => { on: boolean; since: number }) {
     this.activation = state;
     for (const p of this.playing) {
       // a track on a root object itself can't be matched (the paths don't say which root a system is under); as of
       // 2026-12-15 none of those (ShadowWall_2512, MirrorBall, FireWorks_2508) holds a system
-      p.paths = paths.filter((a) => {
-        const below = a.includes("/") ? a.slice(a.indexOf("/") + 1) : null;
-        return below !== null && (p.sys.path === below || p.sys.path.startsWith(`${below}/`));
-      });
+      const covering = paths
+        .map((path) => ({ path, below: path.includes("/") ? path.slice(path.indexOf("/") + 1) : null }))
+        .filter(({ below }) => below !== null && (p.sys.path === below || p.sys.path.startsWith(`${below}/`)));
+      const inactive = p.sys.inactive ?? [];
+      p.paths = covering.map(({ path, below }) => ({ path, initial: !inactive.includes(below!) }));
+      // every object the scene stores inactive above it has to be switched on by some track
+      p.never = inactive.some((q) => !covering.some(({ below }) => below === q));
+      p.off = p.never;
     }
   }
 
@@ -428,10 +435,11 @@ export class VenueEffects {
     const deadline = performance.now() + CATCH_UP_MS;
     this.ready = true;
     for (const p of this.playing) {
+      if (p.never) continue;
       if (p.paths.length && this.activation) {
         let on = true, since = -Infinity;
-        for (const path of p.paths) {
-          const st = this.activation(path, t);
+        for (const { path, initial } of p.paths) {
+          const st = this.activation(path, t, initial);
           on &&= st.on;
           since = Math.max(since, st.since);
         }

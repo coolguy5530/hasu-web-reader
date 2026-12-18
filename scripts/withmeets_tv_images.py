@@ -229,7 +229,7 @@ class Members:
         self.scale = {}
         for m in index["members"]:
             for c in m["costumes"]:
-                av = LIVE / "costume" / c["costume"] / f"{c['costume']}_avatar.json"
+                av = LIVE.parent / "3d" / "costume" / c["costume"] / f"{c['costume']}_avatar.json"
                 self.scale[c["costume"]] = json.loads(av.read_text())["scale"] if av.exists() else 1.0
 
     def chunk(self, i: int) -> dict:

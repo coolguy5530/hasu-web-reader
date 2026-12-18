@@ -97,6 +97,12 @@ export class StoryEmotion {
   private lastABLipIndex = 0;
   private baseLip = new Map<string, number>();
 
+  /**
+   * The character's tears (EmotionHandler.SetTearsHandler): TransitionEmotions passes each frame's ratio to
+   * TearsHandler.SetExpression, TransitionBlink the closing eyelid's weight to SetBlink (storyTears.ts).
+   */
+  tears: { setExpression(name: string, value: number): void; setBlink(value: number): void } | null = null;
+
   constructor(root: THREE.Object3D, private data: EmotionData) {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -166,6 +172,8 @@ export class StoryEmotion {
       const from = this.baseEmotion.get(k.Name) ?? 0;
       this.set(k, from + (k.BlendShapeValue - from) * r);
     }
+    // TearsHandler.ConvertExpressionWait (RVA 0x3F0D3E4): the ratio clamped to 0..1
+    this.tears?.setExpression(target.Name, r);
     if (ratio >= 1) {
       // TerminateEmotionsTransition [0x49799D0]
       this.transitionElapsed = 0;
@@ -199,12 +207,16 @@ export class StoryEmotion {
     const ratio = dur > 0 ? this.blinkElapsed / dur : 1;
     if (this.blinkState !== "stay") {
       const r = Math.min(Math.max(ratio, 0), 1);
+      let last = 0;
       for (const k of bd.Keys) {
         const from = this.baseBlink.get(k.Name) ?? 0;
         // open: from == to, so the first open frame snaps back to the pre-blink value
         const to = this.blinkState === "close" ? k.BlendShapeValue : from;
-        this.set(k, from + (to - from) * r);
+        last = from + (to - from) * r;
+        this.set(k, last);
       }
+      // TearsHandler.ConvertBlinkWait (RVA 0x3F0D3C0): the last key's weight / 100, clamped to 0..1
+      this.tears?.setBlink(Math.min(Math.max(last / 100, 0), 1));
     }
     if (ratio >= 1) {
       if (this.blinkState === "open") this.terminateBlink();

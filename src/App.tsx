@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   BookOpen,
@@ -25,6 +26,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   User,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -33,20 +35,29 @@ import {
   PreloadProgress,
   prewarmEpisodeCast,
   StageCanvas,
+  openingSeconds,
   StageLoadProgress,
   startTieredEpisodePreloader,
+  type LineStart,
   type StoryStageDiagnostics,
 } from "./components/StageCanvas";
 import { StoryDiagnostics } from "./components/StoryDiagnostics";
 import { JapaneseLookupText } from "./components/JapaneseLookupText";
-import { DialogueGrid, TYPEWRITER_TICK_SEC } from "./components/DialogueOverlay";
+import { NovelPage } from "./components/NovelPage";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
-import { CastPanel } from "./components/CastPanel";
+import { CastPanel, CastStrip } from "./components/CastStrip";
+import { castParam, useCastState } from "./castSwapStore";
+import { setParam } from "./live/wardrobe";
 import { HomeLink } from "./components/HomeLink";
+import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
+import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
+import { loadShown } from "./loadReport";
+import { readLine } from "./readReport";
+import { astcSupported } from "./engine/astcSupport";
 import { ReloadLatestFilesButton } from "./components/ReloadLatestFilesButton";
 import {
   Bookmark,
@@ -79,8 +90,7 @@ const BOOKMARKED_FILTER = "__bookmarked__";
  *  Idol Story, else Hasu-KO. */
 const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
 import { AudioMixer } from "./AudioMixerSingleton";
-import { DEFAULT_VOLUMES } from "./engine/AudioMixer";
-import { autoAdvanceWaitSec, readingSec, sharesVoiceWithNext as sharesVoice } from "./storySchedule";
+import { noteTabPosition } from "./tabEnds";
 import {
   CatalogData,
   DialogueTurn,
@@ -131,6 +141,12 @@ function translateSceneComment(commentJp: string | null): string {
     .replace("（夜）", " (Night)");
 }
 
+// a line's voice that doesn't start (a stalled download) holds its stage this long at most
+const LINE_START_TIMEOUT_MS = 2000;
+// auto mode reading on into the next part of the same recording: the voice plays on into the line while its stage comes
+// in for this long, then holds until it's ready (a cached line's gate settles well within it)
+const VOICE_HOLD_MS = 150;
+
 export default function App() {
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
@@ -141,6 +157,8 @@ export default function App() {
   );
   // A line to open once its part has loaded (a bookmark, a saved position); wins over `?line=`.
   const pendingLineRef = useRef<LineRef | null>(initialResume);
+  /** The part was just started from its first line: its opening plays (cleared once line 1 is applied). */
+  const openingRequestRef = useRef(false);
   // a resumed part that fails to load (no longer in the reader) falls back to the first part
   const resumeFallbackRef = useRef(initialResume !== null);
   const [scenario, setScenario] = useState<ScenarioData | null>(null);
@@ -169,15 +187,40 @@ export default function App() {
   const [perChannelOpen, setPerChannelOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // the stage's settings popover (its cog), over the picture in and out of full screen as Cleista's; settingsOpen is the
+  // panel under the progress bar (the sliders button)
+  const [stageSettingsOpen, setStageSettingsOpen] = useState(false);
+  const stageSettingsRef = useRef<HTMLDivElement>(null);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const overlayOpenRef = useRef(false);
   overlayOpenRef.current = sidebarOpen || creditsOpen || bookmarksOpen;
-  // The chapter drawer and the header popovers (volume, language) are never open together.
+  // Phones (below sm): the header has no room for the search pill beside its buttons, so a magnifier button opens it
+  // across the whole row, and ✕ or Esc puts the buttons back.
+  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  // The chapter drawer, the header popovers (volume, language) and the phone search are never open together.
   const toggleSidebar = () => {
     setSidebarOpen((v) => !v);
     setVolumeOpen(false);
     setLangMenuOpen(false);
+    setPhoneSearchOpen(false);
+  };
+  const openPhoneSearch = () => {
+    // rendered at once and focused inside the tap, so iOS counts it as the user's and brings up the keyboard
+    flushSync(() => {
+      setPhoneSearchOpen(true);
+      setVolumeOpen(false);
+      setLangMenuOpen(false);
+      setSidebarOpen(false);
+    });
+    searchInputRef.current?.focus({ preventScroll: true });
+  };
+  /** `refocus`: from the keyboard, focus goes back to the magnifier (after a tap it's left alone, ringless). */
+  const closePhoneSearch = (refocus: boolean) => {
+    setPhoneSearchOpen(false);
+    if (refocus) requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("ALL");
@@ -196,10 +239,10 @@ export default function App() {
   const [visibleStatusPill, setVisibleStatusPill] = useState<string | null>(null);
 
   // Audio volume & BGM mini-player UI state
-  const [masterVol, setMasterVol] = useState(DEFAULT_VOLUMES.master);
-  const [bgmVol, setBgmVol] = useState(DEFAULT_VOLUMES.bgm);
-  const [seVol, setSeVol] = useState(DEFAULT_VOLUMES.se);
-  const [voiceVol, setVoiceVol] = useState(DEFAULT_VOLUMES.voice);
+  const [masterVol, setMasterVol] = useState(0.85);
+  const [bgmVol, setBgmVol] = useState(0.45);
+  const [seVol, setSeVol] = useState(0.65);
+  const [voiceVol, setVoiceVol] = useState(1.0);
   const [muted, setMuted] = useState(false);
   const [bgmTime, setBgmTime] = useState<{ currentTime: number; duration: number }>({
     currentTime: 0,
@@ -241,6 +284,9 @@ export default function App() {
   });
   const stageContainerRef = useRef<HTMLDivElement>(null);
   // the diagnostics panel (?debug=1, G, Performance & diagnostics in the settings) and the stage's counters
+  /** The X-Ray-style cast strip over the stage (CastStrip.tsx), and its costume picker */
+  const [castStripOpen, setCastStripOpen] = useState(false);
+  const [castPickerOpen, setCastPickerOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(() => new URLSearchParams(location.search).get("debug") === "1");
   const stageDiagnosticsRef = useRef<(() => StoryStageDiagnostics) | null>(null);
   const activeRowRef = useRef<HTMLDivElement>(null);
@@ -257,6 +303,7 @@ export default function App() {
   const pausedByHiddenTabRef = useRef(false);
   // A line whose stage gate settled while the tab was hidden starts when the tab comes back.
   const deferredLineStartRef = useRef<(() => void) | null>(null);
+  const voiceHoldTimerRef = useRef(0);
   const runDeferredLineStart = () => {
     if (awaitingStartRef.current) return;
     const start = deferredLineStartRef.current;
@@ -342,6 +389,13 @@ export default function App() {
         if (cancelled) return;
         const data = rewriteAssetUrls(raw); // point /assets/* at GCS when configured
         setScenario(data);
+        // the part's reverbs, made now rather than at its first snapshot command
+        const snapshots = new Set<string>();
+        for (const t of data.turns) {
+          if (t.stateBefore.audio.busSnapshot) snapshots.add(t.stateBefore.audio.busSnapshot);
+          for (const e of t.intraEvents) if (e.type === "bus_snapshot" && e.snapshot) snapshots.add(e.snapshot);
+        }
+        AudioMixer.prepareBusSnapshots(snapshots);
         setScenarioLoadingSlug(null);
         const availableIds = data.translationSources.map((s) => s.id);
         const picked = pickedTranslationRef.current;
@@ -355,14 +409,16 @@ export default function App() {
         const pending = pendingLineRef.current;
         const params = new URLSearchParams(window.location.search);
         const paramLine = parseInt(params.get("line") || "1", 10);
+        let start = 0;
         if (pending?.scriptId === data.scriptId) {
           pendingLineRef.current = null;
-          setCurrentTurnIndex(resolveLine(pending, data.turns));
+          start = resolveLine(pending, data.turns);
         } else if (scriptIdFromUrl() === data.scriptId && !Number.isNaN(paramLine)) {
-          setCurrentTurnIndex(Math.min(data.turns.length - 1, Math.max(0, paramLine - 1)));
-        } else {
-          setCurrentTurnIndex(0);
+          start = Math.min(data.turns.length - 1, Math.max(0, paramLine - 1));
         }
+        // starting the part (its first line, a ?line=1 link included) plays its opening, as the game does
+        openingRequestRef.current = start === 0;
+        setCurrentTurnIndex(start);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -388,7 +444,8 @@ export default function App() {
     return scenario.turns[idx];
   }, [scenario, currentTurnIndex]);
 
-  // Keep URL query params (`?story=103-ep1-part1&line=...`) synced
+  // Keep URL query params (`?story=103-ep1-part1&line=...&cast=...`) synced, so a copied link shows the same cast
+  const castState = useCastState();
   useEffect(() => {
     if (!scenario || !currentTurn) return;
     const url = new URL(window.location.href);
@@ -396,7 +453,17 @@ export default function App() {
     url.searchParams.set("story", scenario.slug ?? slugForScriptId(scenario.scriptId));
     url.searchParams.set("line", String(currentTurn.lineNumber));
     window.history.replaceState({}, "", url.toString());
-  }, [scenario, currentTurn]);
+    setParam("cast", castParam(castState)); // (kept readable)
+  }, [scenario, currentTurn, castState]);
+
+  // how far each part opened gets read (src/readReport.ts)
+  useEffect(() => {
+    if (scenario && currentTurn && !scenarioLoadingSlug) {
+      const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+      readLine(slug, scenario.turns.length, currentTurn.index + 1);
+      noteTabPosition(slug, currentTurn.lineNumber); // (where a tab Safari kills was: src/tabEnds.ts)
+    }
+  }, [scenario, currentTurn, scenarioLoadingSlug]);
 
   // Remember the line reached in each part (src/readerLibrary.ts), for "continue reading".
   useEffect(() => {
@@ -492,22 +559,6 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", onVisChange);
   }, [settings.pauseWhenHidden]);
 
-  // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
-  // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
-  // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
-  // Tier 3: Low-priority full-episode drain ordered from currentTurnIndex forward
-  useEffect(() => {
-    if (!scenario) return;
-    return startTieredEpisodePreloader(
-      scenario,
-      currentTurnIndex,
-      settings.prefetchMode,
-      settings.enable3DStage,
-      setPreloadProgress,
-      (url) => AudioMixer.prefetchBgm(url)
-    );
-  }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage]);
-
   const activeTranslation = useMemo(() => {
     if (!currentTurn) return { speaker: "", text: "" };
     return (
@@ -565,7 +616,46 @@ export default function App() {
   // voice, typewriter, and timed events are held (matching Cleista's warmStepAssets -> runBeat).
   // (The turn object, not its index: line 0 of a newly picked episode must not count as ready.)
   const [stageReadyTurn, setStageReadyTurn] = useState<DialogueTurn | null>(null);
+  // A part started from its beginning plays its opening (turn 0's preEvents: fades, establishing shots, walk-ons)
+  // before line 1, as the game does; a jump to a line, Prev and the slider open lines at their message (SkipLine).
+  // While it plays the stage counts as loaded (the cover lifts, Next skips it) but line 1 hasn't started. A line
+  // after a novel text plays its lead-in the same way when it's reached in order (the commands after the game's tap:
+  // the page cleared, fades, a new picture), from the stage on screen.
+  const [openingPlaying, setOpeningPlaying] = useState(false);
+  // A movie ([動画表示]) is up: it covers the message window, as the game's StoryTransitionWindow does
+  const [movieShown, setMovieShown] = useState(false);
+  const openingSkipRef = useRef<(() => void) | null>(null);
+  // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
+  const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
+  const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
+  // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
+  // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
+  // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
+  // Tier 3: Low-priority full-episode drain ordered from currentTurnIndex forward
+  // While the line's stage loads, only its own sound comes along; new preloads wait until the stage is in, its opening
+  // playing or the line started (#196).
+  const stageIn = stageReady || openingPlaying;
+  useEffect(() => {
+    if (!scenario) return;
+    return startTieredEpisodePreloader(
+      scenario,
+      currentTurnIndex,
+      settings.prefetchMode,
+      settings.enable3DStage,
+      setPreloadProgress,
+      (url) => AudioMixer.prefetchBgm(url),
+      !stageIn,
+      (url) => AudioMixer.prefetchClip(url)
+    );
+  }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageIn]);
+  const playOpening =
+    settings.enable3DStage &&
+    currentTurn !== null &&
+    (currentTurn.index === 0 ? openingRequestRef.current : navKindRef.current === "advance") &&
+    openingSeconds(currentTurn) > 0;
+  const playOpeningRef = useRef(playOpening);
+  playOpeningRef.current = playOpening;
 
   useEffect(() => {
     if (stageReady && currentTurn) {
@@ -573,19 +663,26 @@ export default function App() {
     }
   }, [stageReady, currentTurn]);
 
+  // the first line is on screen: this visit's load time (src/loadReport.ts; once per page load)
+  useEffect(() => {
+    if (firstTurnReady && scenario && !scenarioLoadingSlug) {
+      loadShown({ id: scenario.slug ?? slugForScriptId(scenario.scriptId), astc: settings.enable3DStage ? astcSupported() : undefined });
+    }
+  }, [firstTurnReady, scenario, scenarioLoadingSlug, settings.enable3DStage]);
+
   // Cleista top-center loading status pill (#stageJpLoading) with 80ms show grace & 200ms hide debounce
   const rawStatusText = useMemo(() => {
     if (scenarioLoadingSlug) {
       return `Loading ${scenarioLoadingSlug}…`;
     }
-    if (!stageReady && currentTurn && scenario) {
+    if (!stageReady && !openingPlaying && currentTurn && scenario) {
       if (stageLoadProgress && stageLoadProgress.total > 0) {
         return `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total} · ${stageLoadProgress.assetName}…`;
       }
       return `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…`;
     }
     return null;
-  }, [scenarioLoadingSlug, stageReady, currentTurn, scenario, stageLoadProgress]);
+  }, [scenarioLoadingSlug, stageReady, openingPlaying, currentTurn, scenario, stageLoadProgress]);
 
   useEffect(() => {
     if (rawStatusText) {
@@ -607,6 +704,10 @@ export default function App() {
 
   /** Step to the next line immediately (Next button, auto mode). */
   const handleNext = useCallback(() => {
+    if (openingPlaying) {
+      openingSkipRef.current?.();
+      return;
+    }
     if (!scenario || !stageReady) return;
     if (currentTurnIndex < scenario.turns.length - 1) {
       navKindRef.current = "advance";
@@ -614,7 +715,7 @@ export default function App() {
     } else {
       setAutoPlay(false);
     }
-  }, [scenario, currentTurnIndex, stageReady]);
+  }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
   const toggleSubtitles = useCallback(() => {
     setSettings((s) => ({ ...s, showSubtitles: !s.showSubtitles }));
@@ -628,13 +729,17 @@ export default function App() {
    */
   const handleStageOrKeyAdvance = useCallback(() => {
     // (awaitingStart: the click or key that releases the start hold doesn't also skip the text)
+    if (openingPlaying && !awaitingStart) {
+      openingSkipRef.current?.();
+      return;
+    }
     if (!stageReady || !firstTurnReady || awaitingStart) return;
-    if (settings.showSubtitles && !isTypewriterDone) {
+    if ((settings.showSubtitles || currentTurn?.novel) && !isTypewriterDone) {
       setRevealedChars(9999);
       return;
     }
     handleNext();
-  }, [isTypewriterDone, handleNext, stageReady, firstTurnReady, awaitingStart, settings.showSubtitles]);
+  }, [isTypewriterDone, handleNext, stageReady, firstTurnReady, awaitingStart, settings.showSubtitles, openingPlaying, currentTurn]);
 
   const handlePrev = useCallback(() => {
     if (currentTurnIndex > 0) {
@@ -645,10 +750,47 @@ export default function App() {
 
   const sharesVoiceWithNext = useCallback(
     (turn: DialogueTurn | null) => {
-      return Boolean(scenario && turn && sharesVoice(scenario.turns, turn));
+      if (!scenario || !turn?.voiceId || turn.voiceEndSec === null) return false;
+      const next = scenario.turns[turn.index + 1];
+      return Boolean(next && next.voiceId === turn.voiceId);
     },
     [scenario]
   );
+
+  // An unvoiced line whose voice is a [ボイス再生] with its message: Replay plays that
+  const lineScriptVoice = useMemo(
+    () => currentTurn?.intraEvents.find((e) => e.type === "voice_play" && e.turnOffsetSec === 0 && e.voiceUrl) ?? null,
+    [currentTurn]
+  );
+
+  /** The line's BGM and ambience beds, as its snapshot has them. */
+  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string) => {
+    const snap = turn.stateBefore;
+    // reading on, a volume fade still running from the line before runs on; a jump lands on the line's levels
+    const readingOn = kind === "advance";
+    AudioMixer.syncBgm(
+      snap.audio.bgmUrl,
+      snap.audio.bgmVolume,
+      snap.audio.bgmLoop ?? null,
+      snap.audio.bgmFallbackUrl ?? null,
+      readingOn
+    );
+    // Reading in order, beds the line's opening starts or stops are left to those SE commands
+    // (scheduled at offset 0), which carry the script's fade times.
+    const openingBeds =
+      readingOn
+        ? new Set(
+            turn.intraEvents
+              .filter((e) => e.turnOffsetSec === 0 && (e.type === "se_stop" || (e.type === "se_play" && e.loop)))
+              .map((e) => String(e.seId))
+          )
+        : undefined;
+    AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds, readingOn);
+    // Reading in order, a snapshot command of the line's opening switches with its message (scheduled at offset 0);
+    // a jump lands on the line's snapshot without the reverb the line before left ringing.
+    const openingSnapshot = readingOn && turn.intraEvents.some((e) => e.turnOffsetSec === 0 && e.type === "bus_snapshot");
+    if (!openingSnapshot) AudioMixer.setBusSnapshot(snap.audio.busSnapshot ?? null, !readingOn);
+  }, []);
 
   // Immediate turn change setup: sync BGM/ambience and stop previous voice / one-shot SEs.
   // Voice playback and reading timers are held until stageReady fires (matching Cleista's runBeat).
@@ -664,36 +806,53 @@ export default function App() {
     }
     readingTimerRef.current.active = false;
 
+    window.clearTimeout(voiceHoldTimerRef.current);
     if (kind === "seek") {
       AudioMixer.stopOneShotSes();
       AudioMixer.stopVoice();
+      AudioMixer.stopScriptVoice();
     } else if (!sharesVoiceWithNext(scenario?.turns[currentTurn.index - 1] ?? null)) {
       AudioMixer.stopVoice();
+    } else {
+      // The recording plays on into this line. If its stage is still loading (a slow network) it holds there, and goes
+      // on from where it is when the line starts, instead of running on and being brought back to the line's start
+      // (5 s heard twice at 1.6 Mbps, #193).
+      voiceHoldTimerRef.current = window.setTimeout(() => AudioMixer.holdVoice(), VOICE_HOLD_MS);
     }
 
-    const snap = currentTurn.stateBefore;
-    AudioMixer.syncBgm(
-      snap.audio.bgmUrl,
-      snap.audio.bgmVolume,
-      snap.audio.bgmLoop ?? null,
-      snap.audio.bgmFallbackUrl ?? null
-    );
-    // Reading in order, beds the line's opening starts or stops are left to those SE commands
-    // (scheduled at offset 0), which carry the script's fade times.
-    const openingBeds =
-      kind === "advance"
-        ? new Set(
-            currentTurn.intraEvents
-              .filter((e) => e.turnOffsetSec === 0 && (e.type === "se_stop" || (e.type === "se_play" && e.loop)))
-              .map((e) => String(e.seId))
-          )
-        : undefined;
-    AudioMixer.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds);
-  }, [currentTurn, scenario, sharesVoiceWithNext]);
+    // The opening starts in silence: its own BGM / SE commands bring the sound in (StageCanvas); a lead-in's go on
+    // from the line before
+    if (playOpeningRef.current) {
+      openingRequestRef.current = false;
+      if (currentTurn.index === 0) {
+        AudioMixer.syncBgm(null);
+        AudioMixer.syncAmbience([]);
+        AudioMixer.setBusSnapshot(null, true);
+      }
+      return;
+    }
+    openingRequestRef.current = false;
+    syncTurnAudio(currentTurn, kind);
+  }, [currentTurn, scenario, sharesVoiceWithNext, syncTurnAudio]);
+
+  /** The opening ended: cut short, the stage jumped to line 1, so its sound jumps there too. */
+  const handleOpeningChange = useCallback(
+    (playing: boolean, skipped: boolean) => {
+      setOpeningPlaying(playing);
+      if (playing) setFirstTurnReady(true);
+      else if (skipped && currentTurn) {
+        AudioMixer.stopOneShotSes(); // the opening's one-shot SEs and voices don't play on under the line
+        AudioMixer.stopScriptVoice();
+        syncTurnAudio(currentTurn, "seek");
+      }
+    },
+    [currentTurn, syncTurnAudio]
+  );
 
   // Start the line's voice (or unvoiced reading timer) once the stage gate settles (stageReady).
   useEffect(() => {
     if (!currentTurn || !stageReady) return;
+    window.clearTimeout(voiceHoldTimerRef.current);
     lineStartRef.current = performance.now();
 
     const finish = () => {
@@ -702,7 +861,11 @@ export default function App() {
       setLineFinished(true);
     };
     const finishAfterReading = () => {
-      const readingMs = readingSec(currentTurn.textJp) * 1000;
+      const jpChars = currentTurn.textJp.replace(/\s/g, "").length;
+      // a novel text without a voice types out at 0.06 s a character (AddNovelTextCommand.SHOW_CHAR_SECOND), then auto
+      // mode waits the line's durationSec, which adds NovelView's 1 s
+      const readingMs =
+        currentTurn.type === "novel" ? currentTurn.textJp.length * 60 : Math.min(9000, 1400 + jpChars * 90);
       readingTimerRef.current.remainingMs = readingMs;
       readingTimerRef.current.active = true;
       if (!document.hidden || !settings.pauseWhenHidden) {
@@ -714,17 +877,31 @@ export default function App() {
       }
     };
 
+    // the stage's motions and timed events start with the voice (the game's message starts it in the same frame; the
+    // media element takes 60 ms to open a cached file on a laptop, 0.8 s with the CPU slowed 6×, 2026-12-16)
+    let stageTimer = 0;
+    const startStage = () => {
+      window.clearTimeout(stageTimer);
+      lineStartSignalRef.current.turn = currentTurn;
+      lineStartSignalRef.current.onStart?.();
+    };
     const startLine = () => {
       if (currentTurn.voiceUrl) {
+        stageTimer = window.setTimeout(startStage, LINE_START_TIMEOUT_MS);
         AudioMixer.playVoice(currentTurn.voiceUrl, {
           startSec: currentTurn.voiceStartSec || 0,
           endSec: currentTurn.voiceEndSec ?? null,
           autoContinue: autoPlayRef.current && sharesVoiceWithNext(currentTurn),
           onEnded: finish,
-          onError: finishAfterReading,
+          onError: () => {
+            startStage();
+            finishAfterReading();
+          },
+          onStarted: startStage,
         });
       } else {
         AudioMixer.stopVoice();
+        startStage();
         finishAfterReading();
       }
     };
@@ -734,6 +911,9 @@ export default function App() {
 
     return () => {
       deferredLineStartRef.current = null;
+      window.clearTimeout(stageTimer);
+      // (a start from an earlier visit to the line isn't this one's)
+      lineStartSignalRef.current.turn = null;
       if (readingTimerRef.current.id !== null) {
         window.clearTimeout(readingTimerRef.current.id);
         readingTimerRef.current.id = null;
@@ -779,8 +959,9 @@ export default function App() {
     } else if (sharesVoiceWithNext(currentTurn) && AudioMixer.isVoicePlaying()) {
       waitMs = 0;
     } else {
-      const elapsedSec = (performance.now() - lineStartRef.current) / 1000;
-      waitMs = autoAdvanceWaitSec(currentTurn.durationSec, elapsedSec, settings.autoPlayDelaySec) * 1000;
+      const scriptRemainingMs =
+        currentTurn.durationSec * 1000 - (performance.now() - lineStartRef.current);
+      waitMs = Math.max(settings.autoPlayDelaySec * 1000, scriptRemainingMs);
     }
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
@@ -814,18 +995,22 @@ export default function App() {
       setRevealedChars(9999);
       return;
     }
-    const charsPerTick = settings.textSpeed;
+    // a novel text types out as the game's does, over its voice (or 0.06 s a character): the count may be fractional
+    const novelSec = currentTurn.novel?.revealSec ?? 0;
+    const charsPerTick = novelSec > 0 ? (targetCharCount * 26) / (novelSec * 1000) : settings.textSpeed;
     const interval = window.setInterval(() => {
       setRevealedChars((c) => {
-        if (c >= 400) {
+        // done once the longer text is out: every tick re-renders the whole page, which cost phones frames for
+        // ~10 s a line when this ran on to 400 (#116)
+        if (c >= 400 || c >= targetCharCount) {
           window.clearInterval(interval);
           return 9999;
         }
         return c + charsPerTick;
       });
-    }, TYPEWRITER_TICK_SEC * 1000);
+    }, 26);
     return () => window.clearInterval(interval);
-  }, [currentTurn, stageReady, tabHiddenPaused, awaitingStart, settings.textSpeed]);
+  }, [currentTurn, stageReady, tabHiddenPaused, awaitingStart, settings.textSpeed, targetCharCount]);
 
   // Keep the active line in view in the script panel, scrolling as little as needed (like Cleista's
   // syncLineChrome): a line below the visible area ends up at the panel's bottom, one above at its
@@ -844,10 +1029,11 @@ export default function App() {
   }, [currentTurnIndex]);
 
   // Keyboard navigation (Right/Space = two-stage advance, Left = Prev, C = toggle subtitles,
-  // B = bookmark the line, G = diagnostics, M = mute)
+  // B = bookmark the line, G = diagnostics, M = mute, X = the cast)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (sidebarOpen || creditsOpen || bookmarksOpen) return; // an overlay (story selector, credits, bookmarks) has the keys
+      // an overlay (story selector, credits, bookmarks, the costume picker) has the keys
+      if (sidebarOpen || creditsOpen || bookmarksOpen || castPickerOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName;
@@ -857,7 +1043,8 @@ export default function App() {
         tag === "TEXTAREA" ||
         Boolean(activeEl?.isContentEditable) ||
         (tag === "INPUT" && inputType !== "range" && inputType !== "checkbox");
-      if (isTextEntry) return;
+      // (and the stage's settings popover: Space on its buttons and checkboxes is theirs, not the next line)
+      if (isTextEntry || stageSettingsRef.current?.contains(activeEl)) return;
 
       if (e.key === "c" || e.key === "C") {
         e.preventDefault();
@@ -867,6 +1054,11 @@ export default function App() {
       if (e.key === "b" || e.key === "B") {
         e.preventDefault();
         if (currentTurn) toggleBookmark(currentTurn);
+        return;
+      }
+      if (e.key === "x" || e.key === "X") {
+        e.preventDefault();
+        setCastStripOpen((o) => !o);
         return;
       }
       if (e.key === "g" || e.key === "G") {
@@ -900,12 +1092,13 @@ export default function App() {
     sidebarOpen,
     creditsOpen,
     bookmarksOpen,
+    castPickerOpen,
   ]);
 
-  // The story selector and the bookmarks panel cover the reader: auto mode pauses while one is
+  // The story selector, the bookmarks panel and the costume picker cover the reader: auto mode pauses while one is
   // open and resumes after.
   const pausedBySelectorRef = useRef(false);
-  const selectorCovers = sidebarOpen || bookmarksOpen;
+  const selectorCovers = sidebarOpen || bookmarksOpen || castPickerOpen;
   useEffect(() => {
     if (selectorCovers && autoPlayRef.current) {
       pausedBySelectorRef.current = true;
@@ -952,6 +1145,47 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
     };
   }, [fakeFullscreen]);
+
+  // Closing the stage's settings popover with the focus in it hands the focus back to its cog, as Cleista's (it would
+  // fall to the page's top when the popover unmounts)
+  const closeStageSettings = useCallback(() => {
+    if (stageSettingsRef.current?.contains(document.activeElement)) document.getElementById("settingsToggleBtn")?.focus();
+    setStageSettingsOpen(false);
+  }, []);
+
+  // The stage's settings popover closes on a tap outside it or Esc, as Cleista's; a tap on the stage only closes it (it
+  // doesn't advance the line or press the button under it), as YouTube's settings sheet, and a drag (the free camera)
+  // leaves it open. Esc is taken first (capture), so in the CSS full screen it doesn't leave full screen as well.
+  useEffect(() => {
+    if (!stageSettingsOpen) return;
+    let down: [number, number] | null = null;
+    const onDown = (e: PointerEvent) => {
+      down = [e.clientX, e.clientY];
+    };
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (stageSettingsRef.current?.contains(t) || document.getElementById("settingsToggleBtn")?.contains(t)) return;
+      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+      closeStageSettings();
+      if (stageContainerRef.current?.contains(t)) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      closeStageSettings();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [stageSettingsOpen, closeStageSettings]);
 
   const exitFullscreenIfActive = useCallback(() => {
     if (document.fullscreenElement) {
@@ -1032,67 +1266,83 @@ export default function App() {
   };
 
   // A phone's stage (the index.css short-stage rule): a line too tall for the space under the top buttons is
-  // drawn a little smaller (to 85%), then without furigana, then without the Japanese line (the script under
-  // the stage has both), instead of running up behind the buttons. Measured on an unseen copy of the whole
-  // line, so it's settled once per line, not letter by letter as the line types out.
+  // drawn smaller, to 85%, then without furigana and as small as it takes, instead of running up behind the
+  // buttons. Both languages always stay (a long English line once dropped the Japanese one, #194). Measured on
+  // an unseen copy of the whole line, so it's settled once per line, not letter by letter as the line types out.
   const subMeasureRef = useRef<HTMLDivElement>(null);
-  const [subFit, setSubFit] = useState({ scale: 1, noRuby: false, noJp: false });
+  const [subFit, setSubFit] = useState({ scale: 1, noRuby: false });
   const subScale = subFit.scale;
+  const subRefitRef = useRef(() => {});
   useLayoutEffect(() => {
     const stage = stageContainerRef.current;
     const clone = subMeasureRef.current;
     if (!stage || !clone) return;
-    const set = (next: { scale: number; noRuby: boolean; noJp: boolean }) =>
-      setSubFit((p) => (p.scale === next.scale && p.noRuby === next.noRuby && p.noJp === next.noJp ? p : next));
+    const set = (next: { scale: number; noRuby: boolean }) =>
+      setSubFit((p) => (p.scale === next.scale && p.noRuby === next.noRuby ? p : next));
     const fit = () => {
       const h = stage.clientHeight;
-      if (h > 320) return set({ scale: 1, noRuby: false, noJp: false });
+      if (h > 320) return set({ scale: 1, noRuby: false });
       const room = h - 52; // the button row: 14 px from the top, 36 px tall, a little air
-      const MIN = 0.85;
+      const RUBY_MIN = 85; // percent: furigana kept down to here
+      const MIN = 40; // the floor without furigana, past anything a line has needed
       // the text's height at a scale (the overlay's top padding is only its gradient, free to sit under the buttons)
-      const need = (cls: string[], scale: number) => {
-        clone.classList.add(...cls);
+      const need = (noRuby: boolean, scale: number) => {
+        clone.classList.toggle("subs-no-ruby", noRuby);
         clone.style.setProperty("--sub-scale", String(scale));
         const height = clone.offsetHeight - parseFloat(getComputedStyle(clone).paddingTop);
         clone.style.setProperty("--sub-scale", "1");
-        clone.classList.remove(...cls);
+        clone.classList.remove("subs-no-ruby");
         return height;
       };
-      // the largest scale (in hundredths, down to MIN) the line fits at, 0 if none. The text re-wraps as it
+      // the largest scale (in hundredths, down to min) the line fits at, 0 if none. The text re-wraps as it
       // shrinks, so its height isn't proportional to the scale: binary search over the hundredths, measuring each
-      const scaleFor = (cls: string[]) => {
-        if (need(cls, 1) <= room) return 1;
-        const min = Math.round(MIN * 100);
+      const scaleFor = (noRuby: boolean, min: number) => {
+        if (need(noRuby, 1) <= room) return 1;
         let lo = min - 1; // the answer is above lo (min - 1 means none fits)
         let hi = 100; // doesn't fit
         while (hi - lo > 1) {
           const mid = (lo + hi) >> 1;
-          if (need(cls, mid / 100) <= room) lo = mid;
+          if (need(noRuby, mid / 100) <= room) lo = mid;
           else hi = mid;
         }
         return lo >= min ? lo / 100 : 0;
       };
-      for (const step of [[], ["subs-no-ruby"], ["subs-no-ruby", "subs-no-jp"]]) {
-        const scale = scaleFor(step);
-        const last = step.length === 2;
-        if (scale || last) {
-          return set({ scale: scale || MIN, noRuby: step.length > 0, noJp: last });
-        }
-      }
+      // no furigana to drop (turned off, or none in the line): straight to the floor
+      if (!clone.querySelector("rt")) return set({ scale: scaleFor(false, MIN) || MIN / 100, noRuby: false });
+      const withRuby = scaleFor(false, RUBY_MIN);
+      if (withRuby) return set({ scale: withRuby, noRuby: false });
+      set({ scale: scaleFor(true, MIN) || MIN / 100, noRuby: true });
     };
+    subRefitRef.current = fit;
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(stage);
     ro.observe(clone);
-    return () => ro.disconnect();
+    // Noto Sans JP arrives in slices as new characters show; a slice can re-wrap the line at a smaller scale
+    // without changing the full-size copy's height (seen at 360 px: fitted at 75%, over the buttons; 74% fits)
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      ro.disconnect();
+      document.fonts.removeEventListener("loadingdone", fit);
+      subRefitRef.current = () => {};
+    };
     // the stage and the copy only exist once the part has loaded (the loading screen returns early below)
   }, [settings.showSubtitles, Boolean(scenario && currentTurn)]);
+  // and a new line or subtitle setting refits: the copy's full-size height can stay the same while the text
+  // wraps differently when smaller, which the ResizeObserver doesn't see
+  useLayoutEffect(() => subRefitRef.current(), [
+    currentTurn?.index,
+    settings.primaryTranslationId,
+    settings.showSecondaryLanguage,
+    settings.subtitleLayout,
+    settings.showFurigana,
+  ]);
 
   if (!scenario || !currentTurn) {
     return (
       <div className="min-h-screen bg-[#080d14] text-slate-100 flex items-center justify-center">
         <div className="flex items-center gap-3 text-sm text-slate-300">
-          <span className="h-3 w-3 rounded-full bg-[#7c9ff5] animate-ping" />
+          <span className="h-3 w-3 rounded-full bg-action animate-ping" />
           Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
         </div>
       </div>
@@ -1127,21 +1377,89 @@ export default function App() {
 
   // the stage subtitles, with the first `chars` characters of the line shown
   const subtitleGrid = (chars: number) => (
-    <DialogueGrid
-      turn={currentTurn}
-      scenario={scenario}
-      translation={activeTranslation}
-      revealedChars={chars}
-      dual={showDualCanvasSubtitles}
-      sideBySide={settings.subtitleLayout === "side-by-side"}
-      showFurigana={settings.showFurigana}
-    />
+    <div
+      className={`cleista-dialogue-grid ${
+        showDualCanvasSubtitles && !novelLine && settings.subtitleLayout === "side-by-side"
+          ? "is-dual"
+          : ""
+      }`}
+    >
+      {/* Left: Primary Language (Translation) with Speaker Underline Accent */}
+      <div>
+        {(activeTranslation.speaker || currentTurn.speakerEn) && (
+          <div>
+            <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
+              {activeTranslation.speaker || currentTurn.speakerEn}
+            </span>
+            <div
+              className="cleista-speaker-underline shadow-sm"
+              style={{
+                backgroundColor: currentTurn.characterColor || "#94a3b8",
+              }}
+            />
+          </div>
+        )}
+        <p className="cleista-line-text font-semibold text-white whitespace-pre-wrap cleista-stroke">
+          {activeTranslation.text.slice(0, chars)}
+        </p>
+      </div>
+
+      {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
+      {showDualCanvasSubtitles && !novelLine && (
+        <div className="font-jp">
+          {currentTurn.speakerJp && (
+            <div>
+              <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
+                {currentTurn.speakerJp}
+              </span>
+              <div
+                className="cleista-speaker-underline shadow-sm"
+                style={{
+                  backgroundColor: currentTurn.characterColor || "#94a3b8",
+                }}
+              />
+            </div>
+          )}
+          <JapaneseLookupText
+            tokens={currentTurn.tokensJp}
+            text={currentTurn.textJp}
+            lexicon={scenario.lexicon ?? {}}
+            tags={scenario.lexTags ?? {}}
+            showFurigana={settings.showFurigana}
+            maxChars={chars}
+            className="cleista-line-text block font-semibold text-white cleista-stroke"
+          />
+        </div>
+      )}
+    </div>
   );
 
   const showDualCanvasSubtitles =
     settings.showSecondaryLanguage &&
     settings.subtitleLayout !== "primary-only" &&
     !settings.hidePrimaryWhenTranslated;
+
+  // A novel line's Japanese is on the novel page over the picture (NovelPage); the subtitles carry only its translation,
+  // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists)
+  const novelLine = currentTurn.type === "novel";
+  const showSubtitleOverlay = !novelLine || Object.keys(currentTurn.translations).length > 0;
+  const novelPageLines = (turn: DialogueTurn | undefined) =>
+    turn?.novel ? scenario.turns.slice(turn.novel.pageStart, turn.index + 1) : [];
+  // (the page is the game's picture, not a subtitle: the subtitle toggle leaves it)
+  const renderNovelPage = ({ cleared }: { cleared: boolean }) => {
+    // the lead-in after the last text's tap (and its stage loading before it): that page stays until a
+    // [ノベルテキスト削除] runs
+    const leadInPending =
+      !stageReady && lastTurnNavKindRef.current === "advance" && openingSeconds(currentTurn) > 0;
+    if ((openingPlaying || leadInPending) && currentTurn.index > 0) {
+      const lines = cleared ? [] : novelPageLines(scenario.turns[currentTurn.index - 1]);
+      return lines.length ? <NovelPage lines={lines} revealedChars={9999} /> : null;
+    }
+    if (!currentTurn.novel || (!stageReady && lastTurnNavKindRef.current === "seek")) return null;
+    // (the typewriter counts the longer of the line and its translation: the page's share of it)
+    const jpChars = isTypewriterDone ? 9999 : Math.floor((revealedChars * currentTurn.textJp.length) / targetCharCount);
+    return <NovelPage lines={novelPageLines(currentTurn)} revealedChars={jpChars} />;
+  };
 
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
@@ -1150,8 +1468,8 @@ export default function App() {
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header className="sticky top-0 z-[60] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center">
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <HomeLink className="h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336]" />
+          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+            <HomeLink className={`h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`} />
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
               <button
@@ -1163,9 +1481,9 @@ export default function App() {
                   setLangMenuOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`relative h-9 w-9 rounded-full border flex items-center justify-center transition ${
+                className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${TAP_44} ${FOCUS} ${
                   volumeOpen
-                    ? "border-[#7c9ff5] bg-[#162235] text-white shadow-[0_0_16px_rgba(124,159,245,0.45)]"
+                    ? "border-action bg-[#162235] text-white shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45"
                     : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
                 }`}
                 title={`Volume (${Math.round(masterVol * 100)}%) — click to adjust`}
@@ -1173,7 +1491,7 @@ export default function App() {
                 {bgmPlaying && !muted && (
                   <span
                     aria-hidden="true"
-                    className="absolute -inset-0.5 rounded-full border border-cyan-400/50 animate-pulse pointer-events-none"
+                    className="absolute -inset-0.5 rounded-full border border-action/50 animate-pulse pointer-events-none"
                   />
                 )}
                 {muted ? (
@@ -1189,9 +1507,11 @@ export default function App() {
                   role="dialog"
                   aria-label="Volume"
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute left-0 mt-2 w-80 rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-2.5"
+                  // no wider than the screen beyond the button (56 px in, 12 px spare): at 320 px it ran off the edge
+                  className="absolute left-0 mt-2 w-[min(20rem,calc(100vw-4.25rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-2.5"
                 >
-                  {/* Row 1: Per-Channel Toggle + Master Slider + % + Mute */}
+                  {/* Row 1: Per-Channel Toggle + Master Slider + % + Mute (the sliders here are w-0 min-w-0 so they can
+                      shrink below a range input's default width: the popover is 252 px wide on a 320 px phone) */}
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
@@ -1200,7 +1520,7 @@ export default function App() {
                       onClick={() => setPerChannelOpen((v) => !v)}
                       className={`h-8 w-8 rounded-full border flex items-center justify-center shrink-0 transition ${
                         perChannelOpen
-                          ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#9db8ff]"
+                          ? "border-action bg-action/20 text-action"
                           : "border-slate-700/80 bg-[#182436] text-slate-300 hover:text-white"
                       }`}
                       title="Per-channel volume"
@@ -1216,7 +1536,7 @@ export default function App() {
                       step={0.01}
                       value={masterVol}
                       onChange={(e) => setMasterVol(parseFloat(e.target.value))}
-                      className="flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
                     />
 
                     <span className="w-9 text-right text-xs font-mono text-slate-300 tabular-nums">
@@ -1273,7 +1593,7 @@ export default function App() {
                         AudioMixer.seekBgm(t);
                         setBgmTime((prev) => ({ ...prev, currentTime: t }));
                       }}
-                      className="flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
                     />
 
                     <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
@@ -1283,7 +1603,7 @@ export default function App() {
 
                   {currentTurn.stateBefore.audio.bgmTitle && (
                     <div className="px-1 flex items-center gap-1.5 text-[11px] text-slate-400">
-                      <Music className="w-3 h-3 text-[#7c9ff5] shrink-0" />
+                      <Music className="w-3 h-3 text-action shrink-0" />
                       <span className="truncate">
                         BGM: <span className="text-slate-200">{currentTurn.stateBefore.audio.bgmTitle}</span>
                       </span>
@@ -1303,7 +1623,7 @@ export default function App() {
                           step={0.01}
                           value={voiceVol}
                           onChange={(e) => setVoiceVol(parseFloat(e.target.value))}
-                          className="flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(voiceVol * 100)}%
@@ -1319,7 +1639,7 @@ export default function App() {
                           step={0.01}
                           value={bgmVol}
                           onChange={(e) => setBgmVol(parseFloat(e.target.value))}
-                          className="flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(bgmVol * 100)}%
@@ -1335,7 +1655,7 @@ export default function App() {
                           step={0.01}
                           value={seVol}
                           onChange={(e) => setSeVol(parseFloat(e.target.value))}
-                          className="flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(seVol * 100)}%
@@ -1358,15 +1678,16 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className="h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition"
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
-                <BookOpen className="w-3.5 h-3.5 text-[#7c9ff5]" />
+                <BookOpen className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
                 <span className="text-slate-400 text-[10px]">▾</span>
               </button>
 
               {langMenuOpen && (
-                <div className="absolute left-0 mt-2 w-72 rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
+                // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
+                <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Translation source
@@ -1409,10 +1730,24 @@ export default function App() {
           </div>
 
           {/* Unified Pill Search + Speaker Filter Bar (Cleista header style) */}
-          <div className="flex-1 min-w-0 max-w-lg flex items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden">
-            <div className="flex-1 flex items-center pl-3 pr-2 min-w-0">
+          {/* on phones only while opened from the magnifier (phoneSearchOpen), then across the whole row; the ring goes
+              round the whole pill, which would clip one drawn round the field or the select inside it */}
+          <div
+            className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action sm:flex ${
+              phoneSearchOpen ? "flex" : "hidden"
+            }`}
+            onKeyDown={(e) => {
+              // Esc anywhere in the pill closes the phone search (keeping what's typed: a search field would clear it)
+              if (e.key === "Escape" && phoneSearchOpen) {
+                e.preventDefault();
+                closePhoneSearch(true);
+              }
+            }}
+          >
+            <div className="flex-1 flex items-center pl-3 min-w-0 self-stretch">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
               <input
+                ref={searchInputRef}
                 type="search"
                 aria-label="Search"
                 placeholder="Search"
@@ -1421,7 +1756,9 @@ export default function App() {
                   if (sidebarOpen) setSidebarOpen(false);
                 }}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                // the pill's full height, so a tap anywhere on it lands in the field; the browser's own clear button
+                // hidden (the pill has its ✕ below)
+                className="w-full h-full bg-transparent text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
               />
               {searchQuery && (
                 <button
@@ -1431,11 +1768,14 @@ export default function App() {
                     setSearchQuery("");
                     setSidebarOpen(false);
                   }}
-                  className="text-slate-400 hover:text-white p-0.5"
+                  // the pill's full height and some width round the 12 px icon, so it's tappable on a phone (its focus
+                  // ring is the pill's)
+                  className="flex h-full shrink-0 items-center px-2 text-slate-400 hover:text-white focus:outline-none"
                 >
                   <X className="w-3 h-3" />
                 </button>
               )}
+              {!searchQuery && <span className="w-2 shrink-0" />}
             </div>
             <div className="h-5 w-px bg-slate-700/80" />
             {/* narrow phones: the speaker select gives way (its text cut short) rather than push the header off the edge */}
@@ -1464,23 +1804,44 @@ export default function App() {
               </select>
             </div>
           </div>
+          {phoneSearchOpen && (
+            <button
+              type="button"
+              // detail 0: pressed from the keyboard, not tapped
+              onClick={(e) => closePhoneSearch(e.detail === 0)}
+              aria-label="Close search"
+              className={`sm:hidden h-9 w-9 shrink-0 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
 
           {/* Right Header Buttons: Credits & Menu Drawer */}
-          <div className="flex items-center gap-2">
+          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+            {/* phones: the search pill's place; the icon in the accent colour while a search or speaker filter is on */}
+            <button
+              ref={searchButtonRef}
+              type="button"
+              onClick={openPhoneSearch}
+              aria-label={searchQuery || speakerFilter !== "ALL" ? "Search (filter on)" : "Search"}
+              className={`sm:hidden h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
+            >
+              <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
+            </button>
             <button
               type="button"
               onClick={() => {
                 setBookmarksOpen(true);
                 setSidebarOpen(false);
               }}
-              className="inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition"
+              className={`inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
               title="Bookmarks & continue reading"
               aria-label="Bookmarks"
             >
-              <BookmarkIcon className="w-3.5 h-3.5 text-[#7c9ff5]" />
+              <BookmarkIcon className="w-3.5 h-3.5 text-action" />
               <span className="hidden sm:inline">Bookmarks</span>
               {library.bookmarks.length > 0 && (
-                <span className="rounded-full bg-[#7c9ff5]/20 px-1.5 text-[10px] font-bold text-[#9db8ff] tabular-nums">
+                <span className="rounded-full bg-action/20 px-1.5 text-[10px] font-bold text-action tabular-nums">
                   {library.bookmarks.length}
                 </span>
               )}
@@ -1491,10 +1852,10 @@ export default function App() {
                 setCreditsOpen(true);
                 setSidebarOpen(false);
               }}
-              className="hidden sm:inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-200 transition"
+              className={`hidden sm:inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
               title="Translation & data credits"
             >
-              <Info className="w-3.5 h-3.5 text-[#7c9ff5]" />
+              <Info className="w-3.5 h-3.5 text-action" />
               <span>Credits</span>
             </button>
 
@@ -1503,9 +1864,9 @@ export default function App() {
               aria-label={sidebarOpen ? "Close chapters menu" : "Open chapters menu"}
               aria-expanded={sidebarOpen}
               onClick={toggleSidebar}
-              className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${
+              className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${TAP_44} ${FOCUS} ${
                 sidebarOpen
-                  ? "border-[#7c9ff5] bg-[#162235] text-white shadow-[0_0_16px_rgba(124,159,245,0.45)]"
+                  ? "border-action bg-[#162235] text-white shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45"
                   : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
               }`}
               title={sidebarOpen ? "Close chapters menu" : "Episodes & Navigation Menu"}
@@ -1553,7 +1914,9 @@ export default function App() {
                 setCreditsOpen(true);
                 setSidebarOpen(false);
               }}
-              className="text-xs text-slate-300 hover:text-white underline decoration-dotted"
+              // py with a matching -my: a 36 px tap area round the same 16 px line of text (more would reach over the
+              // segment tabs above when the drawer's header wraps on a phone, and into the drawer's body below)
+              className={`-my-2.5 rounded py-2.5 text-xs text-slate-300 hover:text-white underline decoration-dotted ${FOCUS}`}
             >
               Contributors & Credits
             </button>
@@ -1561,7 +1924,7 @@ export default function App() {
               href="https://introtohasu.carrd.co/#watchorder"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
+              className={`-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-action hover:underline ${FOCUS}`}
             >
               IntroToHasu Watch Order <ExternalLink className="w-3 h-3" />
             </a>
@@ -1582,7 +1945,7 @@ export default function App() {
               type="button"
               aria-expanded={sidebarOpen}
               onClick={toggleSidebar}
-              className="font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition"
+              className={`relative font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition ${TAP_MIN_44}`}
             >
               ← Back
             </button>
@@ -1601,7 +1964,7 @@ export default function App() {
             onClick={() => setTwoColPageLayout((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3 py-1 text-[11px] font-medium text-slate-200 transition"
           >
-            <Columns className="w-3 h-3 text-[#7c9ff5]" />
+            <Columns className="w-3 h-3 text-action" />
             <span>Toggle 1/2 column layout</span>
           </button>
         </div>
@@ -1630,14 +1993,14 @@ export default function App() {
                   ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
-                  : // a portrait phone makes it Cleista's 4:3 with the 16:9 picture at its top (index.css .cleista-stage-boxed)
-                    `cleista-stage-boxed relative w-full aspect-video border border-slate-800/90 ${
+                  : // the game's 16:9 on a phone too, the subtitles over the picture and fitted under the
+                    // buttons (subFit); a 4:3 box with a subtitle band under the picture was dropped (#194)
+                    `relative w-full aspect-video border border-slate-800/90 ${
                       settings.removeRoundedCorners ? "rounded-none" : "rounded-2xl"
                     }`
               }`}
             >
-              {/* Wherever the picture is letterboxed (full screen on an upright screen, a portrait phone's
-                  4:3 stage) the black bars advance like the picture (in the scripted camera, as StageCanvas
+              {/* Wherever the picture is letterboxed (full screen on an upright screen) the black bars advance like the picture (in the scripted camera, as StageCanvas
                   does), on a layer of their own behind it; elsewhere the picture covers it */}
               {settings.cameraMode === "adv" && (
                 <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
@@ -1648,6 +2011,7 @@ export default function App() {
               <div className={`cleista-stage-picture ${isFullscreen ? "is-fullscreen" : ""}`}>
               <StageCanvas
                 turn={currentTurn}
+                part={scenario}
                 cameraMode={settings.cameraMode}
                 enable3D={settings.enable3DStage}
                 resolution={settings.stageResolution}
@@ -1656,10 +2020,23 @@ export default function App() {
                 audioMixer={AudioMixer}
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
+                lineStartSignal={lineStartSignalRef}
                 onLoadProgress={setStageLoadProgress}
+                playOpening={playOpening}
+                onOpeningChange={handleOpeningChange}
+                openingSkipRef={openingSkipRef}
+                fadeRef={storyFadeRef}
+                onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
+                renderNovelPage={renderNovelPage}
               />
               </div>
+              {/* The story's fades (StageCanvas sets its colour and opacity): over the whole stage, so in full screen
+                  they cover the letterbox bars too, and never the page (a fixed layer inside StageCanvas covered the
+                  whole window until 2026-12-16: container-type doesn't make the stage its containing block). Right
+                  after the picture, before the overlays below: over the 3D view, novel view and movie, under the
+                  subtitles and controls (scripts/smoke.mjs checks its size) */}
+              <div ref={storyFadeRef} aria-hidden="true" className="story-fade pointer-events-none absolute inset-0" style={{ opacity: 0 }} />
               {diagnosticsOpen && (
                 <StoryDiagnostics
                   sample={stageDiagnosticsRef}
@@ -1669,6 +2046,15 @@ export default function App() {
                     settings: { enable3DStage: settings.enable3DStage, stageResolution: settings.stageResolution, cameraMode: settings.cameraMode },
                   })}
                   onClose={() => setDiagnosticsOpen(false)}
+                />
+              )}
+
+              {castStripOpen && (
+                <CastStrip
+                  scenario={scenario}
+                  turn={currentTurn}
+                  onClose={() => setCastStripOpen(false)}
+                  onPickerChange={setCastPickerOpen}
                 />
               )}
 
@@ -1687,7 +2073,7 @@ export default function App() {
                   aria-label="Loading stage"
                   className="pointer-events-none absolute inset-0 z-[19] flex items-center justify-center"
                 >
-                  <div className="h-9 w-9 rounded-full border-2 border-white/20 border-t-[#7c9ff5] animate-spin" />
+                  <div className="h-9 w-9 rounded-full border-2 border-white/20 border-t-action animate-spin" />
                 </div>
               )}
 
@@ -1725,8 +2111,11 @@ export default function App() {
               )}
 
               {/* Floating White Pill Controls on Stage Canvas (exact pjsk.cleista.cc layout) */}
-              {/* above the subtitles (z-30), so a long line can't cover them or take their taps */}
-              <div className="absolute top-3.5 inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
+              {/* above the subtitles (z-30), so a long line can't cover them or take their taps. A phone's row is six
+                  (back, cast, bookmark, play, settings, full screen: Cleista's back, play, settings and full screen and
+                  ours; seven didn't fit at 390 px, #195), 12 px in so it fits at 320; sound is the header's and the
+                  settings' */}
+              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Top-Left White Back Pill */}
                 <button
                   type="button"
@@ -1739,14 +2128,31 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className="pointer-events-auto h-9 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
+                  className={`pointer-events-auto h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
                 </button>
 
-                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen */}
-                <div className="pointer-events-auto flex items-center gap-2">
+                {/* the cast (X-Ray): opens the strip down this side of the picture */}
+                <button
+                  type="button"
+                  aria-label="Cast"
+                  aria-pressed={castStripOpen}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCastStripOpen((o) => !o);
+                  }}
+                  className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                    castStripOpen ? "bg-action text-ink" : "bg-white/95 hover:bg-white text-slate-900"
+                  }`}
+                  title="Cast (X)"
+                >
+                  <Users className="w-4 h-4" />
+                </button>
+
+                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute) */}
+                <div className="pointer-events-auto flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1756,13 +2162,14 @@ export default function App() {
                         cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
                       }));
                     }}
-                    // phones: in the settings (the row over a phone's stage was seven buttons)
-                    className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${
+                    // phones: in the settings (the row above)
+                    // on: the same periwinkle as the bookmark beside it
+                    className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
                       settings.cameraMode === "orbit"
-                        ? "bg-amber-400 text-slate-950"
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
-                    title="Switch between Scripted ADV Camera and Free 3D Orbit Camera"
+                    title="Camera"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">
@@ -1778,9 +2185,9 @@ export default function App() {
                       e.stopPropagation();
                       toggleBookmark(currentTurn);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       lineBookmarked
-                        ? "bg-[#7c9ff5] text-slate-950"
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -1800,15 +2207,16 @@ export default function App() {
                       e.stopPropagation();
                       toggleSubtitles();
                     }}
-                    // phones: in the settings
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${
+                    // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
+                    // (which here means a toggle is on)
+                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
                       settings.showSubtitles
                         ? "bg-white/95 hover:bg-white text-slate-900"
                         : "bg-amber-400 text-slate-950"
                     }`}
                     title={
                       settings.showSubtitles
-                        ? "Hide subtitles for clean screenshots (C)"
+                        ? "Hide subtitles (C)"
                         : "Show subtitles (C)"
                     }
                   >
@@ -1827,9 +2235,9 @@ export default function App() {
                       e.stopPropagation();
                       toggleAutoPlay();
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       autoPlay
-                        ? "bg-[#7c9ff5] text-slate-950"
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Autoplay"
@@ -1849,7 +2257,8 @@ export default function App() {
                       e.stopPropagation();
                       setMuted((m) => !m);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    // phones: the header's sound button and the settings
+                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
                       muted
                         ? "bg-rose-400 text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -1863,14 +2272,16 @@ export default function App() {
                     id="settingsToggleBtn"
                     type="button"
                     aria-label="Reader settings"
-                    aria-expanded={settingsOpen}
+                    aria-haspopup="dialog"
+                    aria-expanded={stageSettingsOpen}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSettingsOpen((v) => !v);
+                      setStageSettingsOpen((v) => !v);
+                      setSettingsOpen(false); // one copy of the settings at a time
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
-                      settingsOpen
-                        ? "bg-[#7c9ff5] text-slate-950"
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                      stageSettingsOpen
+                        ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Reader settings"
@@ -1886,8 +2297,8 @@ export default function App() {
                       e.stopPropagation();
                       toggleFullscreen();
                     }}
-                    className="h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
-                    title="Toggle fullscreen"
+                    className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                    title={isFullscreen ? "Exit full screen" : "Full screen"}
                   >
                     {isFullscreen ? (
                       <Minimize2 className="w-4 h-4" />
@@ -1919,29 +2330,58 @@ export default function App() {
                     id="stageNext"
                     type="button"
                     aria-label="Next line"
-                    disabled={!stageReady || currentTurnIndex >= scenario.turns.length - 1}
-                    aria-busy={!stageReady}
+                    disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                    aria-busy={!stageReady && !openingPlaying}
+                    data-opening={openingPlaying || undefined}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleNext();
                     }}
                     className="cleista-stage-nav-btn cleista-stage-nav-next"
-                    title={stageReady ? "Next line" : "Loading this line's stage…"}
+                    title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? "Next line" : "Loading this line's stage…"}
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
                 </>
               )}
 
-              {/* Cleista On-Stage Floating Settings Popover in Fullscreen (#stageSettingsPanel) */}
-              {isFullscreen && settingsOpen && (
+              {/* Cleista's on-stage settings popover (#stageSettingsPanel), from the stage's cog in and out of full screen:
+                  under the buttons at the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc */}
+              {stageSettingsOpen && (
                 <div
+                  ref={stageSettingsRef}
                   id="stageSettingsPanel"
                   role="dialog"
                   aria-label="Reader settings"
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute top-14 right-4 z-30 max-w-[min(540px,calc(100%-2rem))] max-h-[calc(100%-4.5rem)] overflow-y-auto rounded-2xl border border-white/20 bg-black/75 backdrop-blur-xl p-4 text-xs text-slate-200 shadow-2xl space-y-3.5"
+                  className="absolute top-[3.375rem] right-3 sm:top-14 sm:right-4 z-30 flex flex-col max-w-[min(540px,calc(100%-1.5rem))] max-h-[calc(100%-3.875rem)] sm:max-h-[calc(100%-4.5rem)] overflow-hidden rounded-2xl border border-white/20 bg-black/75 backdrop-blur-xl text-xs text-slate-200 shadow-2xl"
                 >
+                  <div className="flex shrink-0 items-center justify-between border-b border-white/15 py-1 pl-4 pr-1">
+                    <span className="text-[13px] font-semibold text-white">Settings</span>
+                    <button
+                      type="button"
+                      aria-label="Close"
+                      onClick={closeStageSettings}
+                      className={`h-9 w-9 rounded-full flex items-center justify-center text-white/75 hover:bg-white/10 hover:text-white transition ${TAP_44_BARE}`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {/* a gap, not space-y, which spaced the rows from the phone row hidden on desktop */}
+                  <div className="min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-3.5">
+                  {/* phones: the row's sound button (the header's opens a popover first, and full screen hides it) */}
+                  <button
+                    type="button"
+                    aria-pressed={muted}
+                    onClick={() => setMuted((m) => !m)}
+                    className={`sm:hidden self-start h-9 shrink-0 rounded-full border px-4 inline-flex items-center gap-2 text-[13px] font-semibold transition ${TAP_44} ${
+                      muted ? "border-rose-400/60 bg-rose-400/15 text-rose-200" : "border-white/20 bg-white/10 text-slate-100"
+                    }`}
+                  >
+                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    Mute
+                  </button>
+
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Text speed:</span>
@@ -1963,6 +2403,10 @@ export default function App() {
                       <span className="font-semibold text-white w-6">{settings.textSpeed}x</span>
                     </div>
 
+                    {/* full screen only, as Cleista's stage-settings-fs-only rows: outside it they're in the panel under the
+                        progress bar */}
+                    {isFullscreen && (
+                    <>
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Second language:</span>
                       <select
@@ -1996,6 +2440,8 @@ export default function App() {
                         ))}
                       </select>
                     </div>
+                    </>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
@@ -2060,7 +2506,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setSettingsOpen(false); // the panel opens where this popover is
+                        closeStageSettings(); // the panel opens where this popover is
                         setDiagnosticsOpen(true);
                       }}
                       className="inline-flex items-center gap-2 text-slate-300 hover:text-white"
@@ -2070,6 +2516,7 @@ export default function App() {
                       Performance &amp; diagnostics
                     </button>
                   </div>
+                  </div>
                 </div>
               )}
 
@@ -2077,13 +2524,13 @@ export default function App() {
               {settings.showDebugInfo && (
                 <div className="absolute top-14 left-4 z-20 rounded-xl bg-slate-950/85 border border-slate-700/80 px-3 py-2 text-[11px] font-mono text-slate-200 backdrop-blur-md pointer-events-none space-y-0.5 max-w-md">
                   <div>
-                    Script: <span className="text-amber-300">{scenario.scriptId}</span> · Line{" "}
+                    Script: <span className="text-action">{scenario.scriptId}</span> · Line{" "}
                     {currentTurn.lineNumber}/{scenario.totalTurns} (script L
                     {currentTurn.scriptLineNum})
                   </div>
                   <div>
                     BG:{" "}
-                    <span className="text-sky-300">
+                    <span className="text-slate-300">
                       {currentTurn.stateBefore.background.bgId || "none"}
                     </span>{" "}
                     ({currentTurn.stateBefore.background.comment || "—"})
@@ -2116,21 +2563,23 @@ export default function App() {
               {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling) */}
               {settings.showSubtitles && (
                 <>
-                  <div
-                    onClick={handleStageOrKeyAdvance}
-                    style={{
-                      visibility:
-                        !firstTurnReady || (!stageReady && lastTurnNavKindRef.current === "seek")
-                          ? "hidden"
-                          : "visible",
-                      ["--sub-scale" as string]: subScale,
-                    }}
-                    className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
-                      subFit.noRuby ? "subs-no-ruby" : ""
-                    } ${subFit.noJp ? "subs-no-jp" : ""}`}
-                  >
-                    {subtitleGrid(revealedChars)}
-                  </div>
+                  {showSubtitleOverlay && (
+                    <div
+                      onClick={handleStageOrKeyAdvance}
+                      style={{
+                        visibility:
+                          !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
+                            ? "hidden"
+                            : "visible",
+                        ["--sub-scale" as string]: subScale,
+                      }}
+                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
+                        subFit.noRuby ? "subs-no-ruby" : ""
+                      }`}
+                    >
+                      {subtitleGrid(revealedChars)}
+                    </div>
+                  )}
                   {/* the whole line, unseen, at full size: what the fit below measures (once per line, not
                       letter by letter as it types out) */}
                   <div
@@ -2154,7 +2603,7 @@ export default function App() {
                   onClick={handlePrev}
                   disabled={currentTurnIndex === 0}
                   title="Previous line"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition"
+                  className={`relative inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span className="hidden sm:inline">Prev</span>
@@ -2164,10 +2613,11 @@ export default function App() {
                   type="button"
                   aria-label="Next line"
                   onClick={handleNext}
-                  disabled={!stageReady || currentTurnIndex >= scenario.turns.length - 1}
-                  aria-busy={!stageReady}
-                  title={stageReady ? undefined : "Loading this line's stage…"}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#7c9ff5] hover:bg-[#91b0fa] px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-[0_0_22px_rgba(124,159,245,0.45)] disabled:opacity-40 transition"
+                  disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                  aria-busy={!stageReady && !openingPlaying}
+                  data-opening={openingPlaying || undefined}
+                  title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-ink shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
                   <span className="hidden sm:inline">Next</span>
@@ -2177,9 +2627,9 @@ export default function App() {
                   type="button"
                   onClick={toggleAutoPlay}
                   aria-pressed={autoPlay}
-                  className={`inline-flex items-center gap-2 rounded-full border px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${
+                  className={`relative inline-flex items-center gap-2 rounded-full border px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${TAP_MIN_44} ${
                     autoPlay
-                      ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#b8ccff] shadow-[0_0_16px_rgba(124,159,245,0.3)]"
+                      ? "border-action bg-action/20 text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/30"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
                   }`}
                 >
@@ -2193,9 +2643,13 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => AudioMixer.replayVoice()}
-                  disabled={!currentTurn.voiceUrl}
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition"
+                  onClick={() => {
+                    if (currentTurn.voiceUrl) AudioMixer.replayVoice();
+                    else if (lineScriptVoice)
+                      AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
+                  }}
+                  disabled={!currentTurn.voiceUrl && !lineScriptVoice}
+                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                   title="Replay current character voice line"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Voice
@@ -2208,7 +2662,7 @@ export default function App() {
                   // phones: the stage's bookmark button (one row here, as Cleista's)
                   className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
                     lineBookmarked
-                      ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#b8ccff]"
+                      ? "border-action bg-action/20 text-action"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
                   }`}
                   title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -2230,7 +2684,7 @@ export default function App() {
                   className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
                     settings.showSubtitles
                       ? "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
-                      : "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                      : "border-amber-400/60 bg-amber-400/15 text-amber-200" // subtitles off: a warning, as above
                   }`}
                   title={
                     settings.showSubtitles
@@ -2272,10 +2726,13 @@ export default function App() {
                   type="button"
                   aria-label="Reading settings"
                   aria-expanded={settingsOpen}
-                  onClick={() => setSettingsOpen((v) => !v)}
+                  onClick={() => {
+                    setSettingsOpen((v) => !v);
+                    setStageSettingsOpen(false); // one copy of the settings at a time
+                  }}
                   className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition ${
                     settingsOpen
-                      ? "border-[#7c9ff5] bg-[#162338] text-[#9db8ff] shadow-[0_0_16px_rgba(124,159,245,0.4)]"
+                      ? "border-action bg-[#162338] text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/40"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-300"
                   }`}
                   title="Reading settings"
@@ -2423,7 +2880,7 @@ export default function App() {
                         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums ${
                           preloadProgress.tier === "done"
                             ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                            : "border-sky-500/30 bg-sky-500/10 text-sky-300"
+                            : "border-action/30 bg-action/10 text-action"
                         }`}
                         title="Background preloader status from episode assetManifest"
                       >
@@ -2479,7 +2936,7 @@ export default function App() {
                   </button>
                 </div>
 
-                <CastPanel scenario={scenario} />
+                <CastPanel scenario={scenario} onPickerChange={setCastPickerOpen} />
 
                 {/* Row 3: Pause when tab hidden, Remove rounded corners, Debug info, Auto delay */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -2581,7 +3038,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setCreditsOpen(true)}
-                    className="not-italic font-medium text-[#9db8ff] hover:underline"
+                    className="not-italic font-medium text-action hover:underline"
                   >
                     View all translation & asset credits →
                   </button>
@@ -2618,7 +3075,7 @@ export default function App() {
                         href={activeTlSource.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-[#9db8ff] hover:underline inline-flex items-center gap-1"
+                        className="text-action hover:underline inline-flex items-center gap-1"
                       >
                         {activeTlSource.attribution} <ExternalLink className="w-3 h-3" />
                       </a>
@@ -2631,7 +3088,7 @@ export default function App() {
 
               <div className="flex items-center gap-2">
                 {(searchQuery || speakerFilter !== "ALL") && (
-                  <span className="text-xs text-[#9db8ff]">
+                  <span className="text-xs text-action">
                     Showing {filteredTurns.length} of {scenario.totalTurns} lines
                   </span>
                 )}
@@ -2640,7 +3097,7 @@ export default function App() {
                   onClick={() => setTwoColTranscript((v) => !v)}
                   className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 py-1 text-xs font-medium text-slate-300 transition"
                 >
-                  <Columns className="w-3.5 h-3.5 text-[#7c9ff5]" />
+                  <Columns className="w-3.5 h-3.5 text-action" />
                   <span>{twoColTranscript ? "2-Col Script" : "1-Col Script"}</span>
                 </button>
               </div>
@@ -2686,13 +3143,13 @@ export default function App() {
                         }`}
                       >
                         <div className="flex items-center gap-2 font-medium text-slate-300">
-                          <Sparkles className="w-3.5 h-3.5 text-[#7c9ff5] shrink-0" />
+                          <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                           <span>{sceneCommentEn}</span>
                         </div>
                         {twoColTranscript && (
                           <div className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
                             <span className="inline-flex items-center gap-2">
-                              <Sparkles className="w-3.5 h-3.5 text-[#7c9ff5] shrink-0" />
+                              <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                               {sceneCommentJp}
                             </span>
                             {t.stateBefore.audio.bgmTitle && (
@@ -2713,7 +3170,7 @@ export default function App() {
                       onClick={() => goToTurn(t.index)}
                       className={`group/row px-4 py-3.5 cursor-pointer transition flex items-start gap-3.5 ${
                         isActive
-                          ? "bg-[#7c9ff5]/15 border-l-4 border-l-[#7c9ff5]"
+                          ? "bg-action/15 border-l-4 border-l-action"
                           : "hover:bg-slate-800/35"
                       }`}
                     >
@@ -2749,7 +3206,7 @@ export default function App() {
                             </span>
                             {t.voiceTotalParts > 1 && (
                               <span
-                                className="rounded-full bg-[#7c9ff5]/15 border border-[#7c9ff5]/30 px-2 py-0.2 text-[10px] text-[#9db8ff] font-mono"
+                                className="rounded-full bg-action/15 border border-action/30 px-2 py-0.2 text-[10px] text-action font-mono"
                                 title={`Shared voice clip ${t.voiceId} (${t.voiceStartSec.toFixed(
                                   2
                                 )}s – ${
@@ -2790,10 +3247,10 @@ export default function App() {
                                 }}
                                 className={`rounded p-0.5 transition focus:opacity-100 ${
                                   turnBookmarks.has(t.index)
-                                    ? "text-[#9db8ff]"
+                                    ? "text-action"
                                     : // hidden until the row is hovered, and not clickable while hidden (a
                                       // tap on a touch screen goes to the row)
-                                      "text-slate-500 opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto hover:text-[#9db8ff]"
+                                      "text-slate-500 opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto hover:text-action"
                                 }`}
                                 title={turnBookmarks.has(t.index) ? "Remove bookmark" : "Bookmark this line"}
                               >
@@ -2843,9 +3300,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveScriptId(nextEpisode.scriptId)}
-                      className="rounded-xl border border-[#7c9ff5]/50 bg-[#7c9ff5]/15 hover:bg-[#7c9ff5]/25 px-4 py-2.5 text-right text-xs transition ml-auto"
+                      className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition ml-auto"
                     >
-                      <div className="text-[#9db8ff]">Next Part →</div>
+                      <div className="text-action">Next Part →</div>
                       <div className="font-semibold text-white mt-0.5">
                         {nextEpisode.seriesTitleEn} · {nextEpisode.partTitleEn}
                       </div>

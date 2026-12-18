@@ -88,6 +88,11 @@ export class LipStore {
     this.chunks.prefetch(Math.floor(t / this.chunkSeconds));
   }
 
+  /** The chunk under t has arrived, or there is none (an offline render waits for it; playback goes on without). */
+  ready(t: number): boolean {
+    return this.chunks.settled(Math.floor(t / this.chunkSeconds));
+  }
+
   stats(): ChunkCacheStats {
     return this.chunks.stats();
   }

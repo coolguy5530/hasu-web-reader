@@ -20,8 +20,8 @@ For each archive (by name, archives_id or recording folder) with a mirrored reco
      recordings need their costumes' avatars, so those are exported first. live_lip_sync.py then checks the
      motion against the audio and, past 0.08 s, the export is redone with the measured lag added
   4. what the streams use and <out> lacks: room scenes (export_live_stage.py → stage/), props
-     (export_costume.py 3d_prop_NNN → prop/), costumes (export_live_costume.py, export_live_avatar.py,
-     export_live_face.py → costume/, face/)
+     (export_costume.py 3d_prop_NNN → prop/), costumes (export_costume.py, export_live_avatar.py → ../3d/costume/,
+     export_live_face.py → face/)
 
 Some streams have no 3D member at all (朗読するよ！ 2025-10-16 shows a cover image the whole time:
 the recording spawns CoverImageReceiver and the room, no costume). They are exported anyway (room,
@@ -67,11 +67,13 @@ RECORDINGS = DATA / ".inspect-tmp" / "chocoie-alst"
 MRS_RECORDINGS = DATA / ".inspect-tmp" / "chocoie-mrs"
 MEGA = DATA / ".inspect-tmp" / "tools" / "mega"
 MEGA_LINK = "https://mega.nz/folder/KSQ2GAjA#DKzVPQBYgMRo1NuvKyMW8A"  # the community dump (Assets/, archive/hls/)
-# rooms the archive details leave out (live_location_id 0): matched by eye against the archive video, 2026-12-14. All
-# six are the club room (部室), some with seasonal decorations (birthday, Halloween: props 112-129, gone from the
-# final game data, so they aren't drawn)
-STAGE_BY_EYE = {name: "3d_stage_03" for name in ("wm-20231102", "wm-20231116", "wm-20231130", "wm-20231231",
-                                                  "wm-20240302", "wm-20240330")}
+# rooms the archive details leave out (live_location_id 0): matched by eye against the archive video, 2026-12-14/15, an
+# exception the user approved (CLAUDE.md, "What this is for"). Seven are the club room (部室), some with seasonal
+# decorations (birthday, Halloween: props 112-129, gone from the final game data, so they aren't drawn); 2024-04-27's
+# interview is in Ginko's room (吟子自室)
+STAGE_BY_EYE = {**{name: "3d_stage_03" for name in ("wm-20231102", "wm-20231116", "wm-20231130", "wm-20231231",
+                                                     "wm-20240302", "wm-20240330", "wm-20240502")},
+                "wm-20240427": "3d_stage_27"}
 LIP_TOLERANCE = 0.08  # s: a larger measured motion-audio lag gets one corrected re-export (MRS)
 INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
 BUCKET = "gs://hasu-archive-assets"
@@ -187,20 +189,25 @@ def shift_sync(sync: str, lag: float) -> str:
     return ",".join(f"{t}:{float(v) + lag:.3f}" for t, v in (p.split(":") for p in sync.split(",")))
 
 
+def costume_dir(live_root: Path) -> Path:
+    """Costume GLBs and avatars: 3d/costume/ beside live/ (both viewers load them from there)."""
+    return live_root.parent / "3d" / "costume"
+
+
 def export_costumes(todo: list[str], out: Path) -> None:
     if todo:
-        py("export_live_costume.py", *todo, "--out", out / "costume")
-        py("export_live_avatar.py", out / "costume", *todo)
+        py("export_costume.py", *todo, "--out", costume_dir(out), "--index", INDEX)
+        py("export_live_avatar.py", costume_dir(out), *todo)
         py("export_live_face.py", out, *todo)
 
 
 def mrs_export(rec: Path, out: Path, arc: dict, details: dict, details_path: Path, portrait: list, force: bool) -> str:
     """Export one MRS With×MEETS; -> a report note (sync source, measured lag)."""
-    todo = sorted(c for c in mrs_costumes(rec) if force or not (out.parent / "costume" / c / f"{c}.glb").exists())
+    todo = sorted(c for c in mrs_costumes(rec) if force or not (costume_dir(out.parent) / c / f"{c}.glb").exists())
     export_costumes(todo, out.parent)  # SyncMotionData (2023) is decoded through each costume's avatar
     sync, how = mrs_sync(rec, out, arc, details)
     common = ["--live-start", arc["live_start_time"], "--title", arc["name"], "--details", details_path,
-              "--video", details["video_url"].split("link-like-lovelive.app")[-1], "--avatars", out.parent / "costume", *portrait,
+              "--video", details["video_url"].split("link-like-lovelive.app")[-1], "--avatars", costume_dir(out.parent), *portrait,
               *(["--stage", STAGE_BY_EYE[out.name]] if out.name in STAGE_BY_EYE else [])]
     py("mrs_export.py", rec, out, "--sync", sync, *common)
     sys.path.insert(0, str(HERE))
@@ -322,7 +329,7 @@ def main() -> None:
         todo = [p for p in todo if p not in gone]
         if todo:
             py("export_costume.py", *todo, "--out", a.out / "prop", "--index", INDEX)
-        export_costumes(sorted(c for c in costumes if a.force or not (a.out / "costume" / c / f"{c}.glb").exists()), a.out)
+        export_costumes(sorted(c for c in costumes if a.force or not (costume_dir(a.out) / c / f"{c}.glb").exists()), a.out)
 
     print()
     for live, name, what in report:

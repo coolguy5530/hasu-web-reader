@@ -18,7 +18,9 @@ Variants (by the material keywords the exported models use):
   HAIR       … _HAIR_SHADOW _LAMBERT (reads _HeadPosition, set on the CPU)
   EYE        Sekai/Live/Character/Eye-Base, pass Base
   HIGHLIGHT  Sekai/Live/Character/Eye-Highlight, pass Base
-The CPU-side values are computed in src/engine/castSwap/pjskMaterial.ts (from the game's code).
+The CPU-side values are computed in src/engine/castSwap/pjskMaterial.ts (from the game's code), which
+also declares the varyings `centroid` when it builds the materials (edge pixels under MSAA,
+docs/pjsk-cast-swap.md).
 Not converted yet: the Outline / Eyelash passes (the outline is drawn from the extra render targets,
 not by an inflated mesh).
 

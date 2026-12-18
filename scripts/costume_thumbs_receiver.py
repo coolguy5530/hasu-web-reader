@@ -8,7 +8,7 @@ in the browser by scripts/costume_thumbs_driver.js, which POSTs each one here as
 
 The default output is public/assets/live/costume-thumb/, the bucket's layout. They get a folder of
 their own rather than going beside each costume's model, because asset URLs are versioned per folder
-(update_asset_versions.py): adding a file to live/costume/<id>/ would make browsers fetch that
+(update_asset_versions.py): adding a file to 3d/costume/<id>/ would make browsers fetch that
 costume's model again. Upload with `scripts/upload_assets_gcs.sh live/costume-thumb`, then re-run
 scripts/build_live_costume_catalog.py so the editor knows which costumes have one.
 

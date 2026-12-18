@@ -1,8 +1,10 @@
 # Project Sekai cast swap (`src/engine/castSwap/`)
 
-A reader setting ("Project Sekai cast", `src/components/CastPanel.tsx`, stored in localStorage by
-`src/castSwapStore.ts`) puts a PJSK 3D model in place of a Hasu character. A `?cast=<charId>:<model>,…` link
-sets a cast for that visit only (not saved): the front page's Project SEKAI stamp opens 103 Episode 1 Part 1
+The reader's cast editor (`src/components/CastStrip.tsx`: the cast strip on the stage, X, and the settings' Cast row;
+the picker's "Project SEKAI" chip; stored in localStorage by `src/castSwapStore.ts`, since 2026-12-17 beside the Hasu
+outfits of the same editor, docs/story-reader.md "Cast editor") puts a PJSK 3D model in place of a Hasu character. A
+`?cast=<charId>:<model>,…` link sets a cast for that visit only (not saved; the address bar follows the cast, so a copied
+link carries it): the front page's Project SEKAI stamp opens 103 Episode 1 Part 1
 that way (`PJSK_CAST` in `src/Home.tsx`). The models are in the bucket's public `pjsk/` folder
 (`pjsk/models.json`, docs/asset-server.md).
 
@@ -100,6 +102,14 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   distance is world metres and the width object space (scaled with the model), as the reader does.
 - `CAST_PRESETS` (`src/castPresets.ts`, plain data shared with the batch below) pins the one-to-one
   cast, "Hasu × Project Sekai": all 12 members and Sachi (Kaho → Minori, Sayaka → Haruka, Megumi → Airi, …).
+- Hips: across the floor the stand-in's hips follow the source's 1:1 (`castSwap.ts`). In the reader their height is
+  the source's × k (k = its scale / the rest hip ratio); in the live viewer, see below. Until 2026-12-15 the reader
+  scaled the floor offset by k too, but story motions can stand a character well off her root: in 105 Episode 4
+  Part 3 lines 2–3 Sayaka's hips sit 0.79 m from it as she catches Kosuzu, so Mafuyu (k = 1.16) stood 13 cm off,
+  her ankles 11–12 cm from Sayaka's feet and her hands in the air instead of on Kosuzu's shoulders (now ankles
+  within 1 cm, hands 2–4 cm). The cost: a planted foot slides by (k − 1) × whatever the hips travel within a clip.
+  A baked motion keeps the clip's own hip height (Unity scaled it by the bodies' ratio) and the model is moved so its
+  hips land on the source's across the floor, the same 1:1 rule (`pose()`, since 2026-12-18).
 - Eyes: PJSK has no eye bones; `pjskFace.ts` reads the Hasu eye bones' angle as Unity eye muscle
   values (the Hasu Avatar's limits, In-Out ±20°, Down-Up −10°…+15°) onto `BS_look.*`.
 - **Shaders**: the Android `shader/live` bundle keeps every variant as GLSL ES 3.0 (HLSLcc), so
@@ -109,6 +119,18 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   12-byte (offset, length, segment) entries; each pass's `m_PlayerSubPrograms` maps keyword sets to
   blob indices. `pjskMaterial.ts` feeds material values from `extras.unity` and neutral `_Sekai*`
   stage globals (the story light is shared with the Hasu toon shader).
+- **Edge pixels under MSAA** (found 2026-12-16): HLSLcc declares the varyings without `centroid`, so with 4× MSAA an
+  edge pixel whose centre is outside the triangle ran the Toon-v3 programs on varyings extrapolated there, and the
+  game's maths gave NaN, ±Inf or values up to a few hundred. The hair and face materials have `_SpecularPower` 0, so
+  `10 / 0` = Inf is the exponent of `N·H`, and Inf − Inf in the ambient overlay makes NaN. In 105-ep4-part3's opening
+  (`?cast=1032:18mafuyu,1042:10an`, 960×540, headless Chrome on ANGLE/Metal) 100–350 texels a frame came out NaN
+  (hair, face, their outlines), and up to 21 more came out over 4 (body, accessories; up to 443). The same render
+  without MSAA had none. Making the exponent finite (`_SpecularPower` 1e-3) still left 261. The 8-bit canvas stores
+  them as 0 or 1 per sample, so without depth of field nothing showed. The DOF's half-float scene target kept them,
+  and its bokeh spread each into a 14 px black (or white) disc over the stand-ins (deployed site, 2026-12-16).
+  `pjskMaterial.ts` now declares the converted programs' varyings `centroid`: 0 bad texels over about 3,700 frames.
+  Inside a triangle `N·H` could still round to exactly 1, which makes the specular `0 × Inf` = NaN; that wasn't seen
+  in those frames. The DOF also blacks out non-finite texels before blurring (story-reader.md, "Depth of field").
 - Each pass's `m_PlayerSubPrograms` mixes GLES3 (`m_GpuProgramType` 4) and SPIR-V (25)
   subprograms; a SPIR-V one's blob index points into the Vulkan blob (platform 18). Toon-v3's
   **Outline pass is Vulkan-only**: `scripts/pjsk_spirv.py` decodes Unity's SMOL-V streams (a port
@@ -172,16 +194,34 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
 - **Live viewer**: `live.html?…&pjsk=<charId>:<model>[,…]` (e.g. `1023:07airi`) runs the same swap
   in `LiveStage` (`setPjskCast` / `syncPjsk`): the stand-in is added to the scene, follows the
   hidden rig's visibility and per-view culling, hides lens flares (`markOccluder`), and updates
-  after the pose and face with the stream's time step. The hidden rig's outline shells stay off
+  after the pose and face with the stream's time step. Hand props (the fes mics, `items.json`) stay under the hidden
+  rig, marked `userData.castSwapKeep` so the swap doesn't hide them with her meshes (until 2026-12-16 it did: no
+  stand-in held a mic), and `placeItems` puts them at the stand-in's hand bone, turned like hers (its hand IK gives it her hand's normalized rotation). The hidden rig's outline shells stay off
   (`prepareView`), and so does its cloth. The member's model stays at the origin, with her stage
   position in the hips, so the swap runs with `posedInWorld`. The stand-in's hips follow hers 1:1
-  across the floor, at its own rest hip height. Scaling the whole hips offset, as the story reader
-  does, moved a member off her mark by the bodies' ratio (5% at x = 4 m is 20 cm). The GLBs are loaded once per stage, and
+  across the floor, at its own rest hip height above the source's rest point (not k × her hip height: her stage
+  position is in the hips). Scaling the whole hips offset, as the story reader did until 2026-12-15, moved a member off her mark by the bodies' ratio (5% at x = 4 m is 20 cm). The GLBs are loaded once per stage, and
   a stand-in's GPU memory is freed when it leaves. Live costumes use other bone prefixes
   (`MegTwA_`), so the retarget and eye look find the body by `hasuBodyPrefix` (the `<prefix>Hips`
   with a `<prefix>Spine_01` child). The face SDF reads the head's Unity yaw through
   `unityWorldMirror()`: the live world is x-mirrored, the story's z-mirrored, and assuming the
   story's mirror lit the face from the wrong side.
+- **Story: contact hand IK** (2026-12-15, `src/engine/castSwap/contactIk.ts`; hand-rolled, user-approved for the cast
+  swap only). The bone copy gives a stand-in the Hasu angles, so on other proportions the hands land elsewhere (8–22 cm
+  in the audit below for big height gaps) and contacts break: a hand on someone's shoulder, her own chest or knee, a
+  phone at the ear. Each frame, after every character's `pose()`, each stand-in hand's goal is rebuilt from what the
+  Hasu hand touches: for every body segment within FAR (0.25 m) of it (anyone's spine, neck, head, shoulders, arms,
+  hands, legs; her own arm excluded), where along the segment it is and its offset in the segment bone's frame, put on
+  whoever stands there now (`CastSwap.socket`, or the Hasu bone), averaged by weight (full within 0.12 m). The goal is
+  blended in by the nearest weight, so free gestures keep the copied pose. The live viewer's arm solve (`solveArm`,
+  extracted from `handIk.ts` unchanged: 0 difference over 20,000 random arms) moves the arm; the hand keeps its copied
+  world rotation. Contacts with arms the IK moves are one-way (a stand-in's arm, her own other arm included, only once
+  it's solved; right before left, body order), so two hands don't chase each other. Its goals differ from the live
+  viewer's on purpose: those are the performer's, scaled to the stand-in's body (Unity's), which keeps self-contact
+  but not contact with someone else. Measured at the 19 cast-audit points (`.inspect-tmp/tools/cast-audit/
+  contact_audit.mjs`, the stand-in hand's distance to the segment the Hasu hand is nearest vs the Hasu hand's, for
+  hands within 15 cm of one): mean error 0.1–1.4 cm with the IK against 1.6–7.2 cm without, at every point with a
+  contact (Nene's phone 5.1 → 0.1 cm; seated Ginko as Mafuyu 7.2 → 0.7). Clasped hands keep 1–4 cm.
 - **Live: the stream on the stand-in's own Avatar, with Unity's hand IK** (2026-12-15, `src/live/pjskHumanoid.ts`,
   `handIk.ts`; the hand IK is a CLAUDE.md exception the user approved, checked against Unity). The bone-by-bone copy
   gave a narrower PJSK body the performer's arm angles, so clasped hands merged (Airi's shoulders 17.6 cm apart,
@@ -219,6 +259,16 @@ YouTube's default API quota is ~6 uploads a day. Run it by hand per batch (the u
 (`run_pjsk_series.sh` sets PATH; logs in `.inspect-tmp/pjsk-series/logs/`).
 `youtube_playlist.py privacy --privacy unlisted --video …` switches existing uploads (the API accepted
 unlisted for this project's uploads on 2026-12-10).
+- **Story hand props** (`キャラ小物直接表示` / `表示`): since 2026-12-15 a prop hangs off the stand-in's bone that
+  matches its Hasu bone (`CastSwap.socket`): a node on the PJSK bone with the retarget's rest correction inverted and
+  the Hasu bone's scale, so the command's local transform holds as on the Hasu rig. Every bone the story's props use
+  is mapped (LeftHand 3,593 uses, RightHand 2,336, Head 1,202, Chest, Hips, RightRingProximal, UpperChest, LeftUpperArm,
+  LeftFoot, and costume socket paths ending at a hand or the head). Before, they stayed on the hidden Hasu hand: in
+  103 Episode 8 Part 3 line 4 Tsuzuri's phone floated on Nene's forehead. The prop keeps the Hasu size and grip, so
+  on a much smaller or larger hand it can look off.
+- Retarget targets are found by name among bones first, then any node: Kanade's fingertips (`*_03`) are unskinned
+  leaves, and until 2026-12-15 skipping them left her middle finger joints without rest alignment (segments 7–25°
+  off the Hasu fingers', thumbs 45°; now 0°). She was the only model with unmapped bones in the 2026-12-15 audit.
 
 ## Known gaps
 

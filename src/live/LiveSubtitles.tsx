@@ -45,8 +45,9 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "box" }: {
                 c.ja ? line(i, c, c.ja, true) : <span key={`${i}-ja`} />,
               ])}
             </div>
+            {/* the latest two: three cues' six rows overfill a portrait phone's 16:9 picture */}
             <div className="live-subs-narrow">
-              {cues.map((c, i) => (
+              {cues.slice(-2).map((c, i) => (
                 <div key={i} className="flex flex-col items-center gap-[0.5cqmin] text-center">
                   {line(i, c, c.en)}
                   {line(i, c, c.ja, true, true)}
@@ -175,12 +176,12 @@ function fromHsl([h, s, l]: Rgb): Rgb {
 const cache = new Map<string, string>();
 
 /** The colour darkened until its luminance is at most `max`: an outline around white text needs contrast. */
-function atMost(hex: string, max: number): string {
+export function atMost(hex: string, max: number): string {
   return shift(hex, max, -1);
 }
 
 /** The colour lightened until its luminance is at least `min`: text on a dark box needs to stand out. */
-function atLeast(hex: string, min: number): string {
+export function atLeast(hex: string, min: number): string {
   return shift(hex, min, 1);
 }
 

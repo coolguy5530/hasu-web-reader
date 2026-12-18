@@ -1,12 +1,14 @@
 import { DEFAULT_VOLUMES, type LipSyncFrame, type StageAudio, type VoicePlayOptions } from "../engine/AudioMixer";
 import type { AmbienceBed } from "../types/scenario";
+import { BusSnapshotFx } from "../engine/busSnapshot";
 
 /**
  * AudioMixer's playback rules on an OfflineAudioContext, for an offline render (src/render/). The
  * stage and the render loop call the same methods the reader calls on AudioMixer, at the same points
  * on the stage clock; instead of playing, each call schedules sources and gain changes at `now()`.
  * `render()` then mixes the whole part at once. Volumes are the reader's defaults (DEFAULT_VOLUMES);
- * SE fades are linear ramps, as AudioMixer's stepped `volume` fades approximate.
+ * SE and BGM fades are linear ramps, as AudioMixer's stepped `volume` fades approximate. The bus snapshots' reverb
+ * is AudioMixer's own (BusSnapshotFx), scheduled on the stage clock.
  *
  * Lip-sync reads the scheduled voice itself: the RMS of the 1024 samples (AudioMixer's analyser
  * fftSize) before the play position, so the mouth follows the same signal the live analyser sees.
@@ -14,6 +16,8 @@ import type { AmbienceBed } from "../types/scenario";
 
 const LIP_WINDOW = 1024;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+/** fades that run together (a track's gain and its script volume) are scheduled as ramps this far apart */
+const FADE_STEP_SEC = 0.02;
 
 interface Fade {
   from: number;
@@ -22,12 +26,21 @@ interface Fade {
   dur: number;
 }
 
+const fadeAt = (f: Fade | null, fallback: number, t: number) => {
+  if (!f) return fallback;
+  const k = f.dur <= 0 ? 1 : Math.min(1, Math.max(0, (t - f.start) / f.dur));
+  return f.from + (f.to - f.from) * k;
+};
+
 interface SeTrack {
   id: string;
-  kind: "bed" | "oneshot";
+  /** "voice": a [ボイス再生] voice, outside the lip-sync (AudioMixer.playScriptVoice) */
+  kind: "bed" | "oneshot" | "voice";
   src: AudioBufferSourceNode;
   gain: GainNode;
+  /** the script's volume before `volFade` starts (or its result once done) */
   scriptVol: number;
+  volFade: Fade | null;
   /** fade multiplier before `fade` starts (or its result once done) */
   g: number;
   fade: Fade | null;
@@ -47,9 +60,16 @@ interface VoiceState {
 
 export class OfflineStoryAudio implements StageAudio {
   readonly ctx: OfflineAudioContext;
+  readonly muted = false;
+  readonly masterVolume = DEFAULT_VOLUMES.master;
   private voice: VoiceState | null = null;
   private voiceGain: GainNode;
+  private seBus: GainNode;
+  private busFx: BusSnapshotFx;
+  private busSnapshot: string | null = null;
   private bgm: { url: string; src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private bgmScriptVol = 1;
+  private bgmFade: Fade | null = null;
   private tracks = new Set<SeTrack>();
   private ambience = new Map<string, SeTrack>();
   private master = DEFAULT_VOLUMES.master;
@@ -66,6 +86,11 @@ export class OfflineStoryAudio implements StageAudio {
     this.voiceGain = this.ctx.createGain();
     this.voiceGain.gain.value = this.master * DEFAULT_VOLUMES.voice;
     this.voiceGain.connect(this.ctx.destination);
+    this.seBus = this.ctx.createGain();
+    this.seBus.gain.value = this.master * DEFAULT_VOLUMES.se;
+    this.seBus.connect(this.ctx.destination);
+    // AudioMixer's reverb: the voices' and SEs' sends, returning into the voice gain and the SE bus
+    this.busFx = new BusSnapshotFx(this.ctx, this.voiceGain, this.seBus);
   }
 
   static async decode(urls: Iterable<string>, sampleRate = 48000): Promise<Map<string, AudioBuffer>> {
@@ -90,6 +115,10 @@ export class OfflineStoryAudio implements StageAudio {
     return out;
   }
 
+  onVolumesChanged(): () => void {
+    return () => {}; // the volumes are the defaults throughout
+  }
+
   // ---------------------------------------------------------------- voice (App.tsx's line start)
 
   playVoice(url: string | null, opts: VoicePlayOptions = {}) {
@@ -108,6 +137,7 @@ export class OfflineStoryAudio implements StageAudio {
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(this.voiceGain);
+    src.connect(this.busFx.voiceInput);
     src.start(t, startSec);
     this.voice = { url: url!, buffer, src, startAt: t, offset: startSec, stopAt: t + Math.max(0, buffer.duration - startSec) };
     if (endSec !== null && !opts.autoContinue) this.stopVoiceAt(t + (endSec - startSec));
@@ -122,6 +152,18 @@ export class OfflineStoryAudio implements StageAudio {
     if (!v || t >= v.stopAt) return;
     v.stopAt = Math.max(v.startAt, t);
     v.src.stop(v.stopAt);
+  }
+
+  /** [ボイス再生] (AudioMixer.playScriptVoice): cuts the line's voice and any other script voice; no mouth reads it. */
+  playScriptVoice(id: string, url: string, scriptVol = 1.0, fadeSec = 0) {
+    this.stopVoice();
+    this.stopScriptVoice();
+    const tr = this.createTrack(id, url, "voice", scriptVol, fadeSec > 0 ? 0 : 1);
+    if (tr && fadeSec > 0) this.fadeTrack(tr, 1, fadeSec, false);
+  }
+
+  stopScriptVoice() {
+    for (const tr of this.tracks) if (tr.kind === "voice" && this.live(tr)) this.fadeTrack(tr, 0, 0, true);
   }
 
   getLipSync(): LipSyncFrame {
@@ -145,13 +187,25 @@ export class OfflineStoryAudio implements StageAudio {
 
   // ---------------------------------------------------------------- BGM
 
-  syncBgm(url: string | null, scriptVolume = 1.0, loop: [number, number] | null = null, fallbackUrl: string | null = null) {
+  prefetchBgm(): Promise<void> {
+    return Promise.resolve(); // decoded up front
+  }
+
+  private bgmVol(v: number) {
+    return this.master * DEFAULT_VOLUMES.bgm * v;
+  }
+
+  syncBgm(url: string | null, scriptVolume = 1.0, loop: [number, number] | null = null, fallbackUrl: string | null = null, keepFade = false) {
     const t = this.now();
-    const vol = this.master * DEFAULT_VOLUMES.bgm * scriptVolume;
-    if (this.bgm && url === this.bgm.url) {
-      this.bgm.gain.gain.setValueAtTime(vol, t);
-      return;
+    if (!(keepFade && this.bgmFade && url === this.bgm?.url && this.bgmFade.to === scriptVolume)) {
+      this.bgmFade = null;
+      this.bgmScriptVol = scriptVolume;
+      if (this.bgm && url === this.bgm.url) {
+        this.bgm.gain.gain.cancelScheduledValues(t);
+        this.bgm.gain.gain.setValueAtTime(this.bgmVol(scriptVolume), t);
+      }
     }
+    if (this.bgm && url === this.bgm.url) return;
     if (this.bgm) {
       this.bgm.src.stop(t);
       this.bgm = null;
@@ -172,44 +226,51 @@ export class OfflineStoryAudio implements StageAudio {
     src.loopStart = valid ? points![0] : 0;
     src.loopEnd = valid ? Math.min(points![1], buffer.duration) : buffer.duration;
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(vol, t);
+    gain.gain.setValueAtTime(this.bgmVol(this.bgmScriptVol), t);
     src.connect(gain).connect(this.ctx.destination);
     src.start(t, 0);
     this.bgm = { url, src, gain };
   }
 
+  /** [BGMボリューム変更] (AudioMixer.fadeBgmVolume): linearly from where it is to `to`, or at once. */
+  fadeBgmVolume(to: number, durSec: number) {
+    const t = this.now();
+    const from = fadeAt(this.bgmFade, this.bgmScriptVol, t);
+    this.bgmFade = durSec <= 0.01 ? null : { from, to, start: t, dur: durSec };
+    this.bgmScriptVol = to;
+    const p = this.bgm?.gain.gain;
+    if (!p) return;
+    p.cancelScheduledValues(t);
+    p.setValueAtTime(this.bgmVol(durSec <= 0.01 ? to : from), t);
+    if (durSec > 0.01) p.linearRampToValueAtTime(this.bgmVol(to), t + durSec);
+  }
+
   // ---------------------------------------------------------------- sound effects
 
-  private gAt(tr: SeTrack, t: number): number {
-    const f = tr.fade;
-    if (!f) return tr.g;
-    const k = f.dur <= 0 ? 1 : Math.min(1, Math.max(0, (t - f.start) / f.dur));
-    return f.from + (f.to - f.from) * k;
+  private vol(tr: SeTrack, t: number): number {
+    return fadeAt(tr.volFade, tr.scriptVol, t) * fadeAt(tr.fade, tr.g, t);
   }
 
-  private seVol(tr: SeTrack, g: number): number {
-    return this.master * DEFAULT_VOLUMES.se * tr.scriptVol * g;
-  }
-
-  /** Re-schedule a track's gain from `t` on (its current value, then any fade still to run). */
+  /** Re-schedule a track's gain from `t` on: its current value, then its fades (two at once: in short ramps). */
   private applyGain(tr: SeTrack, t: number) {
     const p = tr.gain.gain;
     p.cancelScheduledValues(t);
-    p.setValueAtTime(this.seVol(tr, this.gAt(tr, t)), t);
-    const f = tr.fade;
-    if (f && t < f.start + f.dur) p.linearRampToValueAtTime(this.seVol(tr, f.to), f.start + f.dur);
+    p.setValueAtTime(this.vol(tr, t), t);
+    const ends = [tr.fade, tr.volFade].filter((f): f is Fade => f !== null).map((f) => f.start + f.dur);
+    const end = Math.max(t, ...ends);
+    if (end <= t) return;
+    const step = tr.fade && tr.volFade ? FADE_STEP_SEC : end - t;
+    for (let at = Math.min(end, t + step); ; at = Math.min(end, at + step)) {
+      p.linearRampToValueAtTime(this.vol(tr, at), at);
+      if (at >= end) break;
+    }
   }
 
   private fadeTrack(tr: SeTrack, to: number, durSec: number, stopAfter: boolean) {
     const t = this.now();
-    const from = this.gAt(tr, t);
-    if (durSec <= 0.01) {
-      tr.g = to;
-      tr.fade = null;
-    } else {
-      tr.fade = { from, to, start: t, dur: durSec };
-      tr.g = to;
-    }
+    const from = fadeAt(tr.fade, tr.g, t);
+    tr.fade = durSec <= 0.01 ? null : { from, to, start: t, dur: durSec };
+    tr.g = to;
     this.applyGain(tr, t);
     if (stopAfter) {
       const at = t + (durSec <= 0.01 ? 0 : durSec);
@@ -228,9 +289,12 @@ export class OfflineStoryAudio implements StageAudio {
     src.buffer = buffer;
     src.loop = kind === "bed";
     const gain = this.ctx.createGain();
-    src.connect(gain).connect(this.ctx.destination);
-    const tr: SeTrack = { id, kind, src, gain, scriptVol, g: startGain, fade: null, endAt: kind === "bed" ? Infinity : t + buffer.duration };
-    gain.gain.setValueAtTime(this.seVol(tr, startGain), t);
+    src.connect(gain);
+    // into the voice gain or the SE bus, and that one's reverb send (AudioMixer.createTrack)
+    gain.connect(kind === "voice" ? this.voiceGain : this.seBus);
+    gain.connect(kind === "voice" ? this.busFx.voiceInput : this.busFx.seInput);
+    const tr: SeTrack = { id, kind, src, gain, scriptVol, volFade: null, g: startGain, fade: null, endAt: kind === "bed" ? Infinity : t + buffer.duration };
+    gain.gain.setValueAtTime(this.vol(tr, t), t);
     src.start(t);
     this.tracks.add(tr);
     return tr;
@@ -245,10 +309,27 @@ export class OfflineStoryAudio implements StageAudio {
     if (tr && fadeSec > 0) this.fadeTrack(tr, 1, fadeSec, false);
   }
 
+  stopOneShotSes(fadeSec = 0.12) {
+    for (const tr of this.tracks) if (tr.kind === "oneshot" && this.live(tr)) this.fadeTrack(tr, 0, fadeSec, true);
+  }
+
+  /** [SEボリューム変更] (AudioMixer.fadeSeVolume): the script volume of every SE with this id. */
+  fadeSeVolume(id: string, to: number, durSec: number) {
+    const t = this.now();
+    for (const tr of this.tracks) {
+      if (tr.id !== id || tr.kind === "voice" || !this.live(tr)) continue;
+      const from = fadeAt(tr.volFade, tr.scriptVol, t);
+      tr.volFade = durSec <= 0.01 ? null : { from, to, start: t, dur: durSec };
+      tr.scriptVol = to;
+      this.applyGain(tr, t);
+    }
+  }
+
   startAmbience(bed: AmbienceBed, fadeSec = 0) {
     const existing = this.ambience.get(bed.id);
     if (existing) {
       existing.scriptVol = bed.volume;
+      existing.volFade = null;
       this.fadeTrack(existing, 1, fadeSec, false);
       return;
     }
@@ -269,7 +350,7 @@ export class OfflineStoryAudio implements StageAudio {
     }
   }
 
-  syncAmbience(beds: AmbienceBed[], fadeSec = 0.35, skipIds?: Set<string>) {
+  syncAmbience(beds: AmbienceBed[], fadeSec = 0.35, skipIds?: Set<string>, keepFades = false) {
     const wanted = new Map(beds.map((b) => [b.id, b]));
     for (const id of Array.from(this.ambience.keys())) {
       if (!wanted.has(id) && !skipIds?.has(id)) this.stopAmbience(id, fadeSec);
@@ -279,11 +360,39 @@ export class OfflineStoryAudio implements StageAudio {
       const existing = this.ambience.get(bed.id);
       if (!existing) {
         this.startAmbience(bed, fadeSec);
-      } else if (existing.scriptVol !== bed.volume) {
+      } else if (!(keepFades && existing.volFade?.to === bed.volume)) {
         existing.scriptVol = bed.volume;
+        existing.volFade = null;
         this.applyGain(existing, this.now());
       }
     }
+  }
+
+  /** A movie's soundtrack from `atSec` on the stage clock, at the master level (StoryMovie's: the movie bus has no
+   * setting of its own). */
+  playMovie(url: string, atSec: number) {
+    const buffer = this.buffers.get(url);
+    if (!buffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const gain = this.ctx.createGain();
+    gain.gain.value = this.master;
+    src.connect(gain).connect(this.ctx.destination);
+    src.start(Math.max(0, atSec));
+  }
+
+  // ---------------------------------------------------------------- DSP bus snapshot
+
+  /** スナップショット設定 / 解除 at the stage clock. (Tails always ring on: a render never jumps lines, and a fresh
+   * convolver would replace the old one for the whole offline graph.) */
+  setBusSnapshot(name: string | null) {
+    if (name === this.busSnapshot) return;
+    this.busSnapshot = name;
+    this.busFx.apply(name, false, this.now());
+  }
+
+  busSnapshotsReady(names: Iterable<string>): Promise<void> {
+    return this.busFx.prepare(names);
   }
 
   /** Mix everything scheduled so far. */

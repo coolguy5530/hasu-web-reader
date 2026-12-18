@@ -1,54 +1,42 @@
-import {
-  Archive, ArrowLeft, Atom, AudioWaveform, Binary, Box, BookA, BookOpen, Database, ExternalLink, FileSearch, Film, HardDrive,
-  Heart, Languages, Layers, LayoutTemplate, Library, Music, Package, Palette, Radio, ScrollText, Server, Shirt, Sparkles,
-  SquareTerminal, Users, Youtube, Zap, type LucideIcon,
-} from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { CREDITS, FAN_DISCLAIMER, type Credit } from "./credits";
 
 /**
- * The credits page (`?credits=1`): everyone the site draws on, from src/credits.ts, grouped, one card each with what
- * it gave this site and a link out. Icon tiles are lucide icons (no third-party logos are loaded).
+ * The credits page (`?credits=1`): everyone the site draws on, from src/credits.ts, grouped. Each group is a list like
+ * the front page's concerts, not a grid of cards: the name and who made it, then what it gave this site, with a link
+ * out (the whole row is the link) and the license where there is one. docs/ui.md, "Credits page".
  */
-const ICONS: Record<string, LucideIcon> = {
-  archive: Archive, atom: Atom, "audio-waveform": AudioWaveform, binary: Binary, box: Box, "book-a": BookA,
-  "book-open": BookOpen, database: Database, "file-search": FileSearch, film: Film, "hard-drive": HardDrive, heart: Heart,
-  languages: Languages, layers: Layers, "layout-template": LayoutTemplate, library: Library, music: Music, package: Package,
-  palette: Palette, radio: Radio, "scroll-text": ScrollText, server: Server, shirt: Shirt, sparkles: Sparkles,
-  "square-terminal": SquareTerminal, users: Users, youtube: Youtube, zap: Zap,
-};
-
-/** Each group's tile colour: the game's gradient ends for the data and translations, warmer for the rest. */
-const ACCENTS: Record<string, string> = {
-  "Original work": "#f9a8d4",
-  "Game data": "#65defc",
-  Translations: "#938aff",
-  Inspiration: "#fcd34d",
-  Tools: "#94a3b8",
-};
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+/** A group's heading id ("Game data" → "credits-game-data"), for its section's aria-labelledby. */
+const groupId = (title: string) => `credits-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 export default function CreditsPage() {
   return (
-    <div className="min-h-screen bg-[#0b0e14] text-slate-100 supports-[height:100dvh]:min-h-dvh">
-      <div className="h-1 bg-gradient-to-r from-[#65defc] to-[#938aff]" />
-      <header className="mx-auto max-w-3xl px-5 pb-6 pt-5">
-        <a href={import.meta.env.BASE_URL} className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
-          <ArrowLeft size={15} /> Home
+    <div className="min-h-screen bg-ink text-fg supports-[height:100dvh]:min-h-dvh">
+      <header className="mx-auto max-w-3xl px-5 pb-8 pt-3 md:pt-6">
+        <a
+          href={import.meta.env.BASE_URL}
+          className={`-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-muted hover:text-fg ${FOCUS}`}
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> Home
         </a>
-        <h1 className="mt-4 text-3xl font-bold tracking-tight">Credits</h1>
-        <p className="mt-1 text-sm text-slate-400">
+        <h1 className="mt-3 text-2xl font-bold tracking-tight md:text-3xl">Credits</h1>
+        <p className="mt-1 text-sm text-muted">
           Hasunosora Archive · If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
         </p>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-9 px-5 pb-12">
+      <main className="mx-auto max-w-3xl space-y-10 px-5 pb-12">
         {CREDITS.map((group) => (
-          <section key={group.title}>
-            <h2 className="text-lg font-semibold">{group.title}</h2>
-            <p className="mb-3 text-sm text-slate-400">{group.blurb}</p>
-            <ul className="grid gap-3 sm:grid-cols-2">
+          <section key={group.title} aria-labelledby={groupId(group.title)}>
+            <h2 id={groupId(group.title)} className="text-lg font-semibold">
+              {group.title}
+            </h2>
+            <p className="mt-0.5 text-sm text-muted">{group.blurb}</p>
+            <ul className="mt-3 divide-y divide-line border-y border-line">
               {group.items.map((c) => (
                 <li key={c.name}>
-                  <CreditCard credit={c} accent={ACCENTS[group.title] ?? "#94a3b8"} />
+                  <CreditRow credit={c} />
                 </li>
               ))}
             </ul>
@@ -56,47 +44,53 @@ export default function CreditsPage() {
         ))}
       </main>
 
-      <footer className="mx-auto max-w-3xl border-t border-slate-800 px-5 py-5 text-xs leading-relaxed text-slate-500">
-        {FAN_DISCLAIMER}
-      </footer>
+      <footer className="mx-auto max-w-3xl border-t border-line px-5 py-5 text-xs leading-relaxed text-muted">{FAN_DISCLAIMER}</footer>
     </div>
   );
 }
 
-function CreditCard({ credit: c, accent }: { credit: Credit; accent: string }) {
-  const Icon = c.icon ? ICONS[c.icon] : undefined;
-  const initials = c.name.replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  const body = (
-    <>
-      <span
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset"
-        style={{ backgroundColor: `${accent}1f`, color: accent, ["--tw-ring-color" as string]: `${accent}55` }}
-        aria-hidden="true"
-      >
-        {Icon ? <Icon size={20} /> : <span className="text-sm font-bold">{initials || "·"}</span>}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-start gap-1.5">
-          {/* the name's link covers the card (after:), and the license's link sits above it */}
-          {c.url ? (
-            <a href={c.url} target="_blank" rel="noreferrer" className="font-medium leading-snug after:absolute after:inset-0 after:rounded-xl">
-              {c.name}
-            </a>
-          ) : (
-            <span className="font-medium leading-snug">{c.name}</span>
-          )}
-          {c.url && <ExternalLink size={13} className="mt-1 shrink-0 text-slate-500 group-hover:text-slate-300" aria-hidden="true" />}
-        </span>
-        {c.by && <span className="block text-xs text-slate-400">{c.by}</span>}
-        <span className="mt-1 block text-sm leading-snug text-slate-300">{c.contribution}</span>
-        {c.license && (
-          <a href={c.license.url} target="_blank" rel="noreferrer" className="relative z-10 mt-1.5 inline-block rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-white">
-            {c.license.label}
+/** One row: on a phone the name over what it gave; from sm up the name and its maker on the left, the rest beside. */
+function CreditRow({ credit: c }: { credit: Credit }) {
+  return (
+    <div className="group relative grid gap-x-6 gap-y-1 py-3 sm:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="min-w-0">
+        {c.url ? (
+          // the name's link covers the row, a little wider so its focus ring clears the text (after:, which carries the
+          // ring); hovering it anywhere underlines the name. The license's link sits above it
+          <a
+            href={c.url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium leading-snug underline-offset-4 after:absolute after:inset-y-0 after:-inset-x-2 after:rounded-md hover:underline focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-action"
+          >
+            {c.name}
+            {/* a non-breaking space ties the icon to the name's last word, so it never wraps onto a line alone */}
+            {" "}
+            <ExternalLink size={12} className="inline-block align-baseline text-muted" aria-hidden="true" />
+            <span className="sr-only"> (opens in a new tab)</span>
           </a>
+        ) : (
+          <span className="font-medium leading-snug">{c.name}</span>
         )}
-      </span>
-    </>
+        {c.by && <span className="block text-xs text-muted">{c.by}</span>}
+      </div>
+      <div className="min-w-0 text-sm leading-snug text-muted">
+        {c.contribution}
+        {c.license && (
+          <>
+            {" "}
+            <a
+              href={c.license.url}
+              target="_blank"
+              rel="noreferrer"
+              className={`relative z-10 whitespace-nowrap rounded text-fg underline decoration-line underline-offset-4 hover:decoration-fg ${FOCUS}`}
+            >
+              {c.license.label}
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </>
+        )}
+      </div>
+    </div>
   );
-  const box = "group relative flex h-full gap-3 rounded-xl bg-slate-900/70 p-3.5 ring-1 ring-slate-800";
-  return <div className={c.url ? `${box} transition hover:bg-slate-900 hover:ring-slate-600` : box}>{body}</div>;
 }

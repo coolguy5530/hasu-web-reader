@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "../index.css";
-import { StageCanvas, startTieredEpisodePreloader, type OfflineStage } from "../components/StageCanvas";
+import { StageCanvas, openingSeconds, startTieredEpisodePreloader, type OfflineStage } from "../components/StageCanvas";
+import { DEFAULT_VOLUMES, type StageAudio } from "../engine/AudioMixer";
 import { dataUrl, installRemoteAssets, rewriteAssetUrls } from "../remoteAssets";
 import { computeStorySchedule, sharesVoiceWithNext, type ScheduledLine } from "../storySchedule";
 import type { DialogueTurn, ScenarioData } from "../types/scenario";
@@ -106,7 +107,8 @@ function audioUrls(scenario: ScenarioData): string[] {
   const out = new Set<string>();
   const walk = (o: unknown) => {
     if (typeof o === "string") {
-      if (/^(\/|https?:).*\.(webm|mp3|m4a|ogg|wav)(\?|$)/.test(o)) out.add(o);
+      // (a movie's soundtrack too: .mp4)
+      if (/^(\/|https?:).*\.(webm|mp3|m4a|ogg|wav|mp4)(\?|$)/.test(o)) out.add(o);
     } else if (Array.isArray(o)) o.forEach(walk);
     else if (o && typeof o === "object") Object.values(o).forEach(walk);
   };
@@ -144,16 +146,27 @@ const RenderPage: React.FC = () => {
     schedule: ScheduledLine[];
     audio: OfflineStoryAudio;
     totalSec: number;
+    openingSec: number;
   } | null>(null);
   const audioProxy = useRef<OfflineStoryAudio | null>(null);
   // StageCanvas wants its mixer at mount; it's created in prepare(), so hand it a forwarding object
-  const stageAudio = useRef({
-    getLipSync: () => audioProxy.current?.getLipSync() ?? { level: 0, vowel: "A" as const },
-    syncBgm: (...a: Parameters<OfflineStoryAudio["syncBgm"]>) => audioProxy.current?.syncBgm(...a),
-    playOneShotSe: (...a: Parameters<OfflineStoryAudio["playOneShotSe"]>) => audioProxy.current?.playOneShotSe(...a),
-    startAmbience: (...a: Parameters<OfflineStoryAudio["startAmbience"]>) => audioProxy.current?.startAmbience(...a),
-    stopAmbience: (...a: Parameters<OfflineStoryAudio["stopAmbience"]>) => audioProxy.current?.stopAmbience(...a),
-  }).current;
+  const stageAudio = useRef(
+    new Proxy({} as StageAudio, {
+      get: (_t, key: keyof StageAudio) => {
+        if (key === "muted") return false;
+        if (key === "masterVolume") return DEFAULT_VOLUMES.master;
+        if (key === "onVolumesChanged") return () => () => {};
+        if (key === "getLipSync") return () => audioProxy.current?.getLipSync() ?? { level: 0, vowel: "A" };
+        return (...args: unknown[]) => {
+          const a = audioProxy.current as unknown as Record<string, (...x: unknown[]) => unknown> | null;
+          return a ? a[key](...args) : key === "busSnapshotsReady" || key === "prefetchBgm" ? Promise.resolve() : undefined;
+        };
+      },
+    })
+  ).current;
+  const fadeRef = useRef<HTMLDivElement | null>(null);
+  // the part's opening (turn 0's preEvents) plays before line 1, as the reader's does when a part starts
+  const openingWaiter = useRef<(() => void) | null>(null);
 
   const waitReady = (t: DialogueTurn) =>
     readyTurns.current.has(t) ? Promise.resolve() : new Promise<void>((r) => readyWaiters.current.set(t, r));
@@ -167,11 +180,18 @@ const RenderPage: React.FC = () => {
         const sc = rewriteAssetUrls((await r.json()) as ScenarioData);
         const urls = audioUrls(sc);
         const buffers = await OfflineStoryAudio.decode(urls);
-        const schedule = computeStorySchedule(sc, (url) => buffers.get(url)?.duration ?? null);
+        // line 1 starts once the opening has played
+        const openingSec = openingSeconds(sc.turns[0]);
+        const shift = (x: { start: number; end: number }) => ({ start: x.start + openingSec, end: x.end + openingSec });
+        const schedule = computeStorySchedule(sc, (url) => buffers.get(url)?.duration ?? null).map((l) => ({
+          ...l,
+          ...shift(l),
+          voice: l.voice && shift(l.voice),
+        }));
         const totalSec = schedule[schedule.length - 1].end;
         const audio = new OfflineStoryAudio(totalSec + 2, now, buffers);
         audioProxy.current = audio;
-        state.current = { scenario: sc, schedule, audio, totalSec };
+        state.current = { scenario: sc, schedule, audio, totalSec, openingSec };
         // every model, motion, prop and background before the first frame (mid-line motions load async)
         if (!SUBS_MODE) await new Promise<void>((resolve) => {
           startTieredEpisodePreloader(sc, 0, "all", true, (p) => {
@@ -219,7 +239,7 @@ const RenderPage: React.FC = () => {
       async run(opts) {
         const st = state.current;
         if (!st) throw new Error("prepare() first");
-        const { scenario: sc, schedule, audio, totalSec } = st;
+        const { scenario: sc, schedule, audio, totalSec, openingSec } = st;
         const turns = sc.turns;
         const fps = opts.fps;
         const fromSec = Math.max(0, opts.fromSec ?? 0);
@@ -235,20 +255,32 @@ const RenderPage: React.FC = () => {
         let prev: DialogueTurn | null = null;
         const startLine = async (t: DialogueTurn) => {
           const kind = prev && prev.index === t.index - 1 ? "advance" : "seek";
+          // after the opening, line 1 goes on with the sound its commands brought in (App's turn effect returns early)
+          if (t.index === 0 && openingSec > 0) {
+            await waitReady(t);
+            startVoice(t);
+            return;
+          }
           if (!prev || kind === "seek" || !sharesVoiceWithNext(turns, prev)) audio.stopVoice();
+          // App's syncTurnAudio
           const snap = t.stateBefore;
-          audio.syncBgm(snap.audio.bgmUrl, snap.audio.bgmVolume, snap.audio.bgmLoop ?? null, snap.audio.bgmFallbackUrl ?? null);
-          const openingBeds =
-            kind === "advance"
-              ? new Set(
-                  t.intraEvents
-                    .filter((e) => e.turnOffsetSec === 0 && (e.type === "se_stop" || (e.type === "se_play" && e.loop)))
-                    .map((e) => String(e.seId))
-                )
-              : undefined;
-          audio.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds);
+          const readingOn = kind === "advance";
+          audio.syncBgm(snap.audio.bgmUrl, snap.audio.bgmVolume, snap.audio.bgmLoop ?? null, snap.audio.bgmFallbackUrl ?? null, readingOn);
+          const openingBeds = readingOn
+            ? new Set(
+                t.intraEvents
+                  .filter((e) => e.turnOffsetSec === 0 && (e.type === "se_stop" || (e.type === "se_play" && e.loop)))
+                  .map((e) => String(e.seId))
+              )
+            : undefined;
+          audio.syncAmbience(snap.audio.ambience ?? [], undefined, openingBeds, readingOn);
+          const openingSnapshot = readingOn && t.intraEvents.some((e) => e.turnOffsetSec === 0 && e.type === "bus_snapshot");
+          if (!openingSnapshot) audio.setBusSnapshot(snap.audio.busSnapshot ?? null);
           setTurn(t);
           await waitReady(t);
+          startVoice(t);
+        };
+        const startVoice = (t: DialogueTurn) => {
           if (t.voiceUrl) {
             audio.playVoice(t.voiceUrl, {
               startSec: t.voiceStartSec || 0,
@@ -272,6 +304,15 @@ const RenderPage: React.FC = () => {
           });
           prev = t;
         };
+        if (openingSec > 0) {
+          // App's start of a part with its opening: in silence, its own commands bring the sound in
+          audio.syncBgm(null);
+          audio.syncAmbience([]);
+          audio.setBusSnapshot(null);
+          const started = new Promise<void>((r) => (openingWaiter.current = r));
+          setTurn(turns[0]);
+          await started;
+        }
 
         let encoder: VideoEncoder | null = null;
         let pending: Uint8Array[] = [];
@@ -310,6 +351,7 @@ const RenderPage: React.FC = () => {
         }
 
         let next = 0;
+        let movieSoundAt: number | null = null;
         let frames = 0;
         let stillCount = 0;
         const total = Math.ceil(endSec * fps);
@@ -323,6 +365,19 @@ const RenderPage: React.FC = () => {
             setObscuredNow(skip);
             await yieldTask();
             await yieldTask();
+          }
+          // the movie's frame for the time this step draws, and its sound from where it started
+          const movie = offline.movieAt?.(t + 1 / fps);
+          if (movie) {
+            if (movie.startedAt !== null && movieSoundAt !== movie.startedAt) {
+              movieSoundAt = movie.startedAt;
+              audio.playMovie(movie.url, movie.startedAt);
+            }
+            if (capture && Math.abs(movie.el.currentTime - movie.sec) > 1e-4) {
+              const seeked = new Promise<void>((r) => movie.el.addEventListener("seeked", () => r(), { once: true }));
+              movie.el.currentTime = movie.sec;
+              await seeked;
+            }
           }
           offline.step!(1 / fps);
           const canvas = document.querySelector("canvas")!;
@@ -409,6 +464,14 @@ const RenderPage: React.FC = () => {
         obscured={obscured}
         audioMixer={stageAudio}
         offline={offline}
+        fadeRef={fadeRef}
+        playOpening={turn.index === 0 && (state.current?.openingSec ?? 0) > 0}
+        onOpeningChange={(playing) => {
+          if (playing) {
+            openingWaiter.current?.();
+            openingWaiter.current = null;
+          }
+        }}
         onAdvance={() => {}}
         onStageReady={(t) => {
           readyTurns.current.add(t);

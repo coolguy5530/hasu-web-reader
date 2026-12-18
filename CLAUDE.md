@@ -13,7 +13,18 @@ choreo viewer, `live.html`), the way the game showed them.
   hall's screen, whose timelines no dump has, are read off the archive video; `src/live/venueSets.ts`,
   `scripts/export_live_screens.py` BROADCAST, `docs/live-viewer.md`. Likewise which hall stage's timelines stand in
   for 103期3月度's missing ones (stage 38's, the warm house lights the video shows): the video picks between
-  versions the dump has and never supplies a value; `docs/live-viewer.md`, "Show lighting".)
+  versions the dump has and never supplies a value; `docs/live-viewer.md`, "Show lighting". And the venue of a live
+  whose archive details have none (`live_location_id` 0): the 2023 Fes×LIVEs (`mrs_export.py --stage`) and eight early
+  With×MEETS (`STAGE_BY_EYE` in `scripts/withmeets_batch.py`), matched against the archive video. And the crowd
+  atlas of the play-off arena (30) and the beach (36): their mob meshes draw with their own fbx materials' atlases,
+  as the broadcast shows, not the one body material the final dump gives every venue (#45; `docs/live-viewer.md`,
+  "Which texture"). And the 104th lives' penlight colours: the hall list's and BGP's values for each member, which
+  the broadcasts measure as, not the play-off arena's own default list (#66; `docs/live-viewer.md`, "A venue's
+  default isn't what the crowd showed"). And Sachi's penlight colour in 103期3月度, her graduation show: one entry at
+  Izumi's value, the cyan the broadcast crowd shows (#70), and its 抱きしめる花びら finale (all green, then all pink),
+  timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which the game never showed: words from Love
+  Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
+  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
@@ -46,7 +57,8 @@ choreo viewer, `live.html`), the way the game showed them.
   UTJ SpringBone, whose behaviour three-vrm doesn't reproduce, and its `sekaiRigDriver` runs the PJSK prefabs'
   ExtraBone and Unity constraint components exported from the game's bundles, and the live viewer poses PJSK stand-ins
   with its HumanoidSolver on their Unity-built Avatars (`src/live/pjskHumanoid.ts`) plus a port of Unity's hand IK
-  (`handIk.ts`), both checked against Unity frame by frame; `docs/pjsk-cast-swap.md`. Likewise the
+  (`handIk.ts`), both checked against Unity frame by frame, and the story reader's stand-ins keep their hands' contacts
+  with that arm solve (`contactIk.ts`, 2026-12-15); `docs/pjsk-cast-swap.md`. Likewise the
   MagicaCloth 2 port in `src/engine/cloth.ts` (live viewer and story reader), which the user asked to match the game: vertex-cloth skirts
   and MagicaCloth's own constraints, checked against Unity running the game's cloth; `docs/live-viewer.md`.) Get C# and
   protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and
@@ -73,8 +85,16 @@ choreo viewer, `live.html`), the way the game showed them.
   can go stale when another agent re-exports: compare it with the bucket (`gcloud storage ls -L` MD5s,
   or the folder's entry in `src/assetVersions.ts`) before trusting it for an export or a measurement.
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
-  to pass, then merge it yourself (squash), delete the branch and remove your worktree. Docs-only
-  changes may go straight to `main`.
+  to pass, then merge it yourself (squash). Keep the branch (local and remote; no
+  `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
+  for follow-ups (2026-12-15). The user cleans them up. Docs-only changes may go straight to `main`.
+- **Log follow-ups as GitHub issues too** (since 2026-12-17): anything put off or left over goes in
+  `docs/followups.md` (with a date) **and** an issue, its number after the entry's title. Labels: a priority
+  (`P1` fix soon, hurts phone users or blocks work; `P2` should do; `P3` nice to have), an area (`story`,
+  `live`, `front-page`, `infra`, `tooling`), `bug` or `enhancement`, and `needs-decision` (the user's call,
+  including bucket writes), `needs-check` (verify first) or `ready` (a fix is tested) where they apply.
+  Close the issue when the work merges (`Fixes #N` in the PR) and remove the doc entry. Side quests stay
+  out of issues. Issues are public: no secrets, signed URLs or game data in them.
 - **Check a choreo viewer fix against the archive video** with `scripts/compare_archive.py`: the same
   times on `main` (the default, the deployed site) and on your branch (`--site` with a dev server), next
   to the broadcast. Pick times that show the issue and a few that already matched, so a fix doesn't
@@ -84,10 +104,18 @@ choreo viewer, `live.html`), the way the game showed them.
 - **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode
   live player, Project Sekai videos. (The Project Sekai cast swap was merged into the reader on
   2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.)
+- **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
+  into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
+  the user says go and the admin's Feedback tab has no open blocker.
 - **After writing to the bucket**, regenerate and commit `src/assetVersions.ts`
   (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
-  run `uv run scripts/update_asset_versions.py`) and deploy, or browsers keep the old files for up
-  to 6 days. Upload only what changed.
+  run `uv run scripts/update_asset_versions.py`) and deploy, or the CDN and browsers keep the old files for
+  up to 7 days. Upload only what changed. **Everything you upload also goes into the local store** (the main
+  checkout's `public/assets/`, same path): `upload_assets_gcs.sh` copies it there when run from a worktree;
+  after a direct `gcloud storage cp` or an export written somewhere else, copy the files there yourself.
+  Don't leave your own uploads to be downloaded back later: that egress is the user's bill (2026-12-16:
+  worktree exports never copied back left the store 18,909 files (13.5 GB) short of the bucket and 2,985
+  files (4.6 GB) out of date).
 - **Keep the docs current in the same change**: `docs/asset-server.md` when bucket folders, the
   signer's config/IAM, the upload scripts or `src/remoteAssets.ts` change (a hook reminds you);
   `docs/monitoring.md` when the signer's log events or the admin site change; the topic doc below
@@ -108,10 +136,15 @@ choreo viewer, `live.html`), the way the game showed them.
   and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
+- `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
+  button and reports, deploying, trying it locally.
+- `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).
-- `docs/followups.md`: work asked for or put off that isn't on `main` yet; check it before starting
-  something new, and keep it current.
+- `docs/followups.md`: work asked for or put off that isn't on `main` yet, each with its GitHub issue; check
+  it (and the open issues) before starting something new, and keep both current.
+- `docs/data-not-from-the-dump.md`: every place the site shows something the dump doesn't give directly (stand-ins,
+  archive-picked versions, composed lists), with whether it's approved; add a row whenever you add one.
 - `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no
   dump has), `docs/unity-crash-course.md` (Unity concepts for newcomers).
 

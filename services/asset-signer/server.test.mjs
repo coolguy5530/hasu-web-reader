@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import {
   checkRequestOrigin,
+  createCdnSigner,
   createSignerHandler,
+  createUrlSigner,
   encodeGcsPath,
   extractAuthAndPathname,
   prepareV4SignInput,
@@ -9,14 +11,23 @@ import {
   verifyDevKey,
   parseVersion,
   parseStableWindowSec,
+  signCdnUrl,
   stableWindow,
 } from "./server.mjs";
+import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
 
-function invoke(handler, { method = "GET", url = "/", headers = {} } = {}) {
+function invoke(handler, { method = "GET", url = "/", headers = {}, body: reqBody } = {}) {
   let statusCode = 200;
   let responseHeaders = {};
   let body = "";
-  const req = { method, url, headers };
+  const req = {
+    method,
+    url,
+    headers,
+    async *[Symbol.asyncIterator]() {
+      if (reqBody !== undefined) yield Buffer.from(reqBody);
+    },
+  };
   const res = {
     writeHead(code, hdrs = {}) {
       statusCode = code;
@@ -264,5 +275,174 @@ assert.ok(
     "content-type:video/mp4\nhost:storage.googleapis.com\nx-goog-content-length-range:0,15000000\n\ncontent-type;host;x-goog-content-length-range\n"
   )
 );
+
+// 6. Cloud CDN signed URLs (SIGNING_MODE=cdn). Vectors from Google's Python sample on
+// cloud.google.com/cdn/docs/using-signed-urls (2026-12-10) with the example key of its PHP sample,
+// expiring 2026-12-15T00:00:00Z (.inspect-tmp/cdn/google_sample.py, not committed)
+const exampleKey = "wpLL7f4VB9RNe_WI0BBGmA==";
+const exampleExpires = Date.UTC(2026, 11, 15) / 1000;
+assert.equal(
+  signCdnUrl("https://cdn.example.com/live/fes-20251031/audio.m4a?v=ab12cd34", "test-key", Buffer.from(exampleKey, "base64url"), exampleExpires),
+  "https://cdn.example.com/live/fes-20251031/audio.m4a?v=ab12cd34&Expires=1797292800&KeyName=test-key&Signature=uoj-UF2ltJvitmXIflLAp5hbymQ="
+);
+const cdnSign = createCdnSigner({ baseUrl: "https://cdn.example.com/", keyName: "test-key", key: exampleKey });
+assert.equal(
+  await cdnSign({
+    bucket: "hasu-archive-assets",
+    objectKey: "story/voice/vo_adv_10300101_0001_m1031_01@kaho.webm",
+    method: "GET",
+    now: new Date((exampleExpires - 3600) * 1000),
+    expiresSec: 3600,
+  }),
+  "https://cdn.example.com/story/voice/vo_adv_10300101_0001_m1031_01%40kaho.webm?Expires=1797292800&KeyName=test-key&Signature=4Vd9xej0NG2jkj57CDlA1MqoufU="
+);
+// a versioned link (the handler's stable window): v before Expires, dated at the window's start
+assert.match(
+  await cdnSign({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }),
+  new RegExp(`^https://cdn\\.example\\.com/3d/a\\.glb\\?v=ab12cd34&Expires=${w.start / 1000 + 604800}&KeyName=test-key&Signature=[A-Za-z0-9_-]{27}=$`)
+);
+// bad settings fail at startup; the default mode is gcs
+assert.throws(() => createCdnSigner({ baseUrl: "", keyName: "k", key: exampleKey }), /CDN_BASE_URL/);
+assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com/assets", keyName: "k", key: exampleKey }), /CDN_BASE_URL/);
+assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyName: "", key: exampleKey }), /CDN_KEY_NAME/);
+assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyName: "k", key: "short" }), /CDN_SIGNING_KEY/);
+assert.throws(() => createUrlSigner({ SIGNING_MODE: "cdn" }), /CDN_BASE_URL/);
+assert.throws(() => createUrlSigner({ SIGNING_MODE: "gcs-v2" }), /SIGNING_MODE/);
+const fakeGcs = async ({ objectKey }) => `https://storage.googleapis.com/hasu-archive-assets/${objectKey}?X-Goog-Signature=x`;
+assert.equal(createUrlSigner({}, { gcs: fakeGcs }), fakeGcs);
+// cdn mode: versioned requests go to the CDN, unversioned ones keep GCS links (nothing would bust 7 days of CDN cache)
+const mixed = createUrlSigner(
+  { SIGNING_MODE: "cdn", CDN_BASE_URL: "https://cdn.example.com", CDN_KEY_NAME: "test-key", CDN_SIGNING_KEY: exampleKey },
+  { gcs: fakeGcs }
+);
+assert.match(await mixed({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }), /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/);
+assert.match(await mixed({ objectKey: "3d/a.glb", method: "GET" }), /^https:\/\/storage\.googleapis\.com\//);
+
+// 7. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
+const report = {
+  v: 1, page: "story", id: "103-ep1-part1", outcome: "shown", ms: 4321.6, ttfb: 180,
+  kinds: { costume: { n: 3, ms: 2100, end: 3900, bytes: 52_000_000 }, bogus: { n: 1 }, motion: { n: 0 } },
+  astc: true, device: "phone", os: "ios", vw: 390, vh: 844, dpr: 3, net: "4g", mem: 4,
+  stalls: 1, stallMs: 800, netStalls: 0,
+  ip: "203.0.113.9", userAgent: "Mozilla/5.0 (iPhone…)", url: "https://coolguy5530.github.io/?story=x",
+};
+const clean = sanitizeLoadReport(report);
+assert.equal(clean.ms, 4322);
+assert.deepEqual(clean.kinds, { costume: { n: 3, ms: 2100, end: 3900, bytes: 52_000_000 } });
+assert.equal("ip" in clean || "userAgent" in clean || "url" in clean, false);
+assert.equal(sanitizeLoadReport({ ...report, net: undefined }).net, "unknown");
+assert.equal(sanitizeLoadReport({ ...report, id: "../../etc" }).id, undefined);
+assert.equal(sanitizeLoadReport({ ...report, device: "<script>" }).device, "desktop");
+assert.equal(sanitizeLoadReport({ ...report, ms: -1 }), null);
+assert.equal(sanitizeLoadReport({ ...report, page: "admin" }), null);
+assert.equal(sanitizeLoadReport({ ...report, v: 2 }), null);
+assert.equal(sanitizeLoadReport({ ...report, outcome: "hidden" }).outcome, "hidden");
+assert.equal(sanitizeLoadReport({ ...report, outcome: "gone" }), null);
+assert.equal(sanitizeLoadReport({ ...report, bytesFrom: "timing" }).bytesFrom, "timing");
+assert.equal(sanitizeLoadReport({ ...report, bytesFrom: "guess" }).bytesFrom, undefined);
+assert.equal(sanitizeLoadReport({ ...report, ms: 9e9 }).ms, 600_000);
+// pages that ended without closing (src/tabEnds.ts), the navigation type and the browser family
+assert.equal(clean.browser, undefined);
+assert.equal(clean.ended, undefined);
+const withEnds = sanitizeLoadReport({
+  ...report, nav: "back_forward", browser: "safari",
+  ended: [
+    { how: "killed", page: "story", id: "105-ep6-part6", line: 86, parts: 2, ranS: 1260.4, gapS: 3, heapMB: 900, ua: "x" },
+    { how: "exploded", page: "story" },
+    { how: "discarded", page: "live", id: "../x", ranS: -5 },
+    ...Array.from({ length: 10 }, () => ({ how: "killed-hidden", page: "story" })),
+  ],
+});
+assert.equal(withEnds.nav, "back_forward");
+assert.equal(withEnds.browser, "safari");
+assert.deepEqual(withEnds.ended[0], { how: "killed", page: "story", id: "105-ep6-part6", line: 86, parts: 2, ranS: 1260, gapS: 3, heapMB: 900 });
+assert.deepEqual(withEnds.ended[1], { how: "discarded", page: "live" });
+assert.equal(withEnds.ended.length, 4); // the first 5 sent, one not an end
+assert.equal(sanitizeLoadReport({ ...report, nav: "teleport", browser: "netscape", ended: "x" }).nav, undefined);
+assert.equal(sanitizeLoadReport({ ...report, browser: "netscape" }).browser, undefined);
+assert.equal(sanitizeLoadReport({ ...report, ended: [{ how: "bogus", page: "story" }] }).ended, undefined);
+
+const logged = [];
+let reportNow = 0;
+const reportHandler = createSignerHandler({
+  signUrl,
+  loadReport: createLoadReportHandler({
+    allowedHosts: ["coolguy5530.github.io", "localhost"],
+    maxPerMin: 2,
+    log: (e) => logged.push(e),
+    clock: () => reportNow,
+  }),
+});
+const post = (body, origin = "https://coolguy5530.github.io") =>
+  invoke(reportHandler, { method: "POST", url: "/load-report", headers: { origin }, body });
+assert.equal((await post(JSON.stringify(report))).status, 204);
+assert.equal(logged.length, 1);
+assert.equal(logged[0].event, "load-report");
+assert.equal(logged[0].site, "coolguy5530.github.io");
+assert.equal(logged[0].severity, "INFO");
+assert.equal(logged[0].ip, undefined);
+assert.equal((await post(JSON.stringify(report), "http://localhost:5173")).status, 204); // ignored
+assert.equal((await post(JSON.stringify(report), "https://evil.example.com")).status, 403);
+assert.equal((await post("not json")).status, 204);
+assert.equal((await post("x".repeat(5000))).status, 413);
+assert.equal(logged.length, 1);
+await post(JSON.stringify(report)); // 2nd this minute: kept
+await post(JSON.stringify(report)); // 3rd: over the cap
+assert.equal(logged.length, 2);
+reportNow += 60_000;
+await post(JSON.stringify(report));
+assert.equal(logged.length, 3);
+// each end its own tab-end event, with the visitor's classes; the report keeps the count
+reportNow += 60_000;
+logged.length = 0;
+await post(JSON.stringify({ ...report, browser: "safari", nav: "back_forward", ended: [{ how: "killed", page: "story", id: "105-ep6-part6", ranS: 600, gapS: 2 }, { how: "killed-hidden", page: "live", ranS: 30, gapS: 900 }] }));
+assert.equal(logged.length, 3);
+assert.equal(logged[0].event, "load-report");
+assert.equal(logged[0].ends, 2);
+assert.equal(logged[0].ended, undefined);
+assert.deepEqual(
+  { ...logged[1], message: undefined },
+  { severity: "INFO", site: "coolguy5530.github.io", message: undefined, event: "tab-end", how: "killed", page: "story", id: "105-ep6-part6", ranS: 600, gapS: 2, device: "phone", os: "ios", browser: "safari", nav: "back_forward" }
+);
+assert.equal(logged[2].how, "killed-hidden");
+assert.equal(logged[2].page, "live");
+// a client that drops mid-body: no reply, no unhandled rejection
+const broken = { method: "POST", url: "/load-report", headers: { origin: "https://coolguy5530.github.io" }, async *[Symbol.asyncIterator]() {
+  yield Buffer.from("{");
+  throw Object.assign(new Error("aborted"), { code: "ECONNRESET" });
+} };
+await reportHandler(broken, { writeHead() { throw new Error("no reply expected"); }, end() {} });
+assert.equal(logged.length, 3);
+// GET /load-report is an asset path, not a report: refused as an unknown prefix
+assert.equal((await invoke(reportHandler, { url: "/load-report", headers: { origin: "https://coolguy5530.github.io" } })).status, 403);
+
+// 8. Read reports: how far a part was read, per page load (`s`); clamped to the part's lines
+const read = { v: 1, s: "a1b2c3d4", n: 2, part: "103-ep1-part1", lines: 120, start: 1, max: 80, last: 79, secs: 412, device: "phone", os: "ios", url: "x" };
+assert.deepEqual(sanitizeReadReport(read), { s: "a1b2c3d4", n: 2, part: "103-ep1-part1", lines: 120, start: 1, max: 80, last: 79, secs: 412, device: "phone", os: "ios" });
+assert.equal(sanitizeReadReport({ ...read, max: 500 }).max, 120);
+assert.equal(sanitizeReadReport({ ...read, s: "persistent-user-id" }), null);
+assert.equal(sanitizeReadReport({ ...read, part: "../x" }), null);
+assert.equal(sanitizeReadReport({ ...read, lines: 0 }), null);
+const readLogged = [];
+const readHandler = createSignerHandler({
+  signUrl,
+  readReport: createReadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => readLogged.push(e) }),
+});
+const readRes = await invoke(readHandler, { method: "POST", url: "/read-report", headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(read) });
+assert.equal(readRes.status, 204);
+assert.equal(readLogged[0].event, "read-report");
+assert.equal(readLogged[0].message, "read-report 103-ep1-part1 80/120 lines, 412 s");
+// the two routes share one cap
+const both = [];
+const shared = createReportLimit(2, () => 0);
+const bothHandler = createSignerHandler({
+  signUrl,
+  loadReport: createLoadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
+  readReport: createReadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
+});
+for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/read-report", read]]) {
+  await invoke(bothHandler, { method: "POST", url, headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(body) });
+}
+assert.deepEqual(both.map((e) => e.event), ["load-report", "read-report"]);
 
 console.log("All asset-signer tests passed.");

@@ -40,7 +40,7 @@ CLIP_ORDER = ("@i", "@a", "@l", "@o")
 def motions_in_scripts(script_ids: list[str]) -> list[str]:
     found = {"mot_00_00010"}  # default standing motion every character spawns with
     for sid in script_ids:
-        text = (STORY_DIR / f"story_main_{sid}.txt").read_text(encoding="utf-8")
+        text = (STORY_DIR / f"story_main_{sid}.txt").read_text(encoding="utf-8-sig")
         found.update(re.findall(r"\[キャラモーション(?:即時)?再生\s+\S+\s+(mot_[0-9_]+)", text))
     return sorted(found)
 
@@ -87,7 +87,7 @@ def main() -> None:
         clips = UA.objects_of_type(index.load_env(mid), "AnimationClip")
         baked, notes = [], []
         for clip in sorted(clips, key=lambda c: clip_sort_key(c["m_Name"], mid)):
-            times, values, attrs = UA.decode_clip(clip)
+            times, values, attrs = UA.decode_humanoid_clip(clip)  # mirrored where the clip is, as Unity plays it
             local_r, hips_t = baker.bake(times, values, attrs)
             baked.append((clip["m_Name"], times, local_r, hips_t))
             if args.check and clip["m_Name"].startswith("m_" + mid[4:]):

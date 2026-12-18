@@ -10,6 +10,7 @@
   --bad: #e06464;
   --info: #6aa4e8;
   --pink: #f08cc0;
+  --violet: #b48cf0;
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
@@ -48,3 +49,17 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sev-NOTICE, .sev-INFO { color: var(--info); }
 details summary { cursor: pointer; }
 pre { white-space: pre-wrap; word-break: break-all; font-size: 0.75rem; color: var(--dim); margin: 0.3rem 0 0; }
+.pr-tip { min-height: 1.2em; font-size: 0.85rem; margin-top: 0.3rem; }
+.pr-tip div { padding: 0.15rem 0; }
+.chart:has(+ .pr-tip) { cursor: crosshair; }
+a { color: var(--info); }
+.curve { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+.curve i { display: inline-block; width: 10px; background: var(--pink); border-radius: 2px 2px 0 0; }
+.pr-hl { position: absolute; top: 4px; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
+.reports { display: grid; gap: 1rem; max-width: 900px; }
+.report.blocker { border-color: var(--bad); }
+.report .text { white-space: pre-wrap; margin: 0.4rem 0; }
+.report .shot { display: block; max-width: min(100%, 480px); max-height: 320px; border-radius: 6px; margin: 0.4rem 0; }
+.report .actions { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin-top: 0.5rem; }
+.report .actions input[type="url"] { flex: 1; min-width: 12rem; }
+.small { font-size: 0.8rem; word-break: break-all; }

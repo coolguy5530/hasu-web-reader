@@ -257,7 +257,8 @@ function origNameOf(o: THREE.Object3D): string {
   return typeof o.userData.__origName === "string" ? o.userData.__origName : o.name;
 }
 
-function isSyntheticTwin(o: THREE.Object3D): boolean {
+/** meshes the reader adds (toon outlines, the stand-ins' outline and depth twins), not the game's renderers */
+export function isSyntheticTwin(o: THREE.Object3D): boolean {
   return Boolean(o.userData.toonOutlineOf || o.userData.isOutline || o.userData.isDepthTwin);
 }
 
@@ -335,7 +336,6 @@ function evalCurve(p: CurveParam | undefined, t: number): number {
 
 const _vA = new THREE.Vector3();
 const _mCol = new THREE.Matrix4();
-const _qCol = new THREE.Quaternion();
 const _vColOut = new THREE.Vector3();
 const _vColN = new THREE.Vector3();
 const _vB = new THREE.Vector3();
@@ -348,11 +348,16 @@ const _qB = new THREE.Quaternion();
 const _mA = new THREE.Matrix4();
 const _mB = new THREE.Matrix4();
 const _m3 = new THREE.Matrix3();
-const _vColA = new THREE.Vector3();
 const _bendW = [0, 0, 0, 0];
 const _bendX = [0, 0, 0, 0].map(() => new THREE.Vector3());
 const _bendG = [0, 0, 0, 0].map(() => new THREE.Vector3());
-const _vColB = new THREE.Vector3();
+
+/** A collider's pose at a cloth's last frame with steps: each cloth keeps its own, as MagicaCloth keeps one per team. */
+interface ColliderHistory {
+  readonly a: THREE.Vector3;
+  readonly b: THREE.Vector3;
+  readonly q: THREE.Quaternion;
+}
 
 /** A cloth's world-inertia shift for one frame: points move by rot about `about`, then by `vec`. */
 interface InertiaShift {
@@ -402,14 +407,21 @@ function closestSegments(
 }
 
 const _st = new Float64Array(2);
+const _edgeE = new Float64Array(6);
+const _edgeBox = new Float64Array(6);
+
+/** Parameter in [0, 1] of the point on segment a-b closest to p. */
+function segmentParamXYZ(px: number, py: number, pz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
+  const abx = bx - ax, aby = by - ay, abz = bz - az;
+  const ab2 = abx * abx + aby * aby + abz * abz;
+  if (ab2 <= 1e-12) return 0;
+  const u = ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / ab2;
+  return u < 0 ? 0 : u > 1 ? 1 : u;
+}
 
 /** Parameter in [0, 1] of the point on segment a-b closest to (px, py, pz). */
 function segmentParam(px: number, py: number, pz: number, a: THREE.Vector3, b: THREE.Vector3): number {
-  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
-  const ab2 = abx * abx + aby * aby + abz * abz;
-  if (ab2 <= 1e-12) return 0;
-  const u = ((px - a.x) * abx + (py - a.y) * aby + (pz - a.z) * abz) / ab2;
-  return u < 0 ? 0 : u > 1 ? 1 : u;
+  return segmentParamXYZ(px, py, pz, a.x, a.y, a.z, b.x, b.y, b.z);
 }
 
 // ---- Body colliders (sphere, uniform/tapered capsule, plane) ------------------------------------
@@ -423,25 +435,27 @@ class PbdCollider {
   readonly rA: number;
   readonly rB: number;
   // World-space segment this frame and last frame; the steps interpolate between them like the cloth's
-  // base pose (MagicaCloth's ColliderManager), `cur` this step and `prev` the step before, which tells a
-  // particle's side (see collidePoint)
+  // base pose (MagicaCloth's ColliderManager), `cur` this step and `prev` the step before, which gives the
+  // contact direction (detectPoint, detectEdge)
   readonly worldA = new THREE.Vector3();
   readonly worldB = new THREE.Vector3();
-  readonly frameOldA = new THREE.Vector3();
-  readonly frameOldB = new THREE.Vector3();
+  /** last frame's, for telling a jump (`jumped`) */
+  private readonly lastA = new THREE.Vector3();
   readonly curA = new THREE.Vector3();
   readonly curB = new THREE.Vector3();
   readonly prevA = new THREE.Vector3();
   readonly prevB = new THREE.Vector3();
   readonly worldNormal = new THREE.Vector3(0, 1, 0);
   // World rotation this frame and last, and at this step and the previous one (MagicaCloth's cwork.rot / oldRot)
-  private readonly worldQ = new THREE.Quaternion();
-  private readonly frameOldQ = new THREE.Quaternion();
+  readonly worldQ = new THREE.Quaternion();
+  private readonly lastQ = new THREE.Quaternion();
   readonly prevQ = new THREE.Quaternion();
   readonly curQ = new THREE.Quaternion();
   worldRA = 0;
   worldRB = 0;
   private hasPrev = false;
+  /** No history before this frame, or the body jumped: the cloths' histories start from this frame's pose */
+  jumped = true;
 
   constructor(readonly node: THREE.Object3D, data: MagicaColliderJson) {
     this.type = data.type;
@@ -487,9 +501,8 @@ class PbdCollider {
     const sy = Math.hypot(m.elements[4], m.elements[5], m.elements[6]);
     const sz = Math.hypot(m.elements[8], m.elements[9], m.elements[10]);
     const s = (sx + sy + sz) / 3 || 1;
-    this.frameOldA.copy(this.worldA);
-    this.frameOldB.copy(this.worldB);
-    this.frameOldQ.copy(this.worldQ);
+    this.lastA.copy(this.worldA);
+    this.lastQ.copy(this.worldQ);
     this.worldQ.setFromRotationMatrix(_mCol.extractRotation(m));
     this.worldA.copy(this.localA).applyMatrix4(m);
     this.worldB.copy(this.type === "capsule" ? this.localB : this.localA).applyMatrix4(m);
@@ -504,37 +517,49 @@ class PbdCollider {
     }
     // No history yet, or the body jumped (a stream teleport): nothing to interpolate from
     // (or turned over 90°: a capsule's contact direction is carried by its turn, which would swing it through the cloth)
-    if (!this.hasPrev || this.frameOldA.distanceToSquared(this.worldA) > 0.25 * s * s || this.frameOldQ.angleTo(this.worldQ) > Math.PI / 2) {
-      this.frameOldA.copy(this.worldA);
-      this.frameOldB.copy(this.worldB);
-      this.frameOldQ.copy(this.worldQ);
-    }
+    this.jumped = !this.hasPrev || this.lastA.distanceToSquared(this.worldA) > 0.25 * s * s || this.lastQ.angleTo(this.worldQ) > Math.PI / 2;
     this.hasPrev = true;
     this.setStep(1, 1);
   }
 
+  /** `h` from this frame's pose (a cloth's collider history) */
+  copyWorldTo(h: ColliderHistory): void {
+    h.a.copy(this.worldA); h.b.copy(this.worldB); h.q.copy(this.worldQ);
+  }
+
   /**
-   * Pose at step fraction `fi` of the frame (and the previous step's, at `fiPrev`). `shift` is the cloth's
-   * world-inertia shift this frame: last frame's pose moves with the particles, as MagicaCloth's
-   * ColliderManager shifts each team's collider history, so the side test compares like with like.
+   * Pose at step fraction `fi` of the frame (and the previous step's, at `fiPrev`), from `old` (the cloth's history:
+   * the pose at its last frame with steps, moved with its world-inertia shifts since, as MagicaCloth's ColliderManager
+   * shifts each team's collider history, so the side test compares like with like) to this frame's. `shift` is the
+   * cloth's shift this frame, which turns a plane's normal. Without `old`, this frame's pose.
    */
-  setStep(fiPrev: number, fi: number, shift?: InertiaShift): void {
-    let oa = this.frameOldA, ob = this.frameOldB;
-    if (shift?.active) {
-      oa = _vColA.copy(oa).sub(shift.about).applyQuaternion(shift.rot).add(shift.about).add(shift.vec);
-      ob = _vColB.copy(ob).sub(shift.about).applyQuaternion(shift.rot).add(shift.about).add(shift.vec);
-    }
+  setStep(fiPrev: number, fi: number, old?: ColliderHistory, shift?: InertiaShift): void {
+    const oa = old?.a ?? this.worldA, ob = old?.b ?? this.worldB, oq = old?.q ?? this.worldQ;
     this.prevA.lerpVectors(oa, this.worldA, fiPrev);
     this.prevB.lerpVectors(ob, this.worldB, fiPrev);
     this.curA.lerpVectors(oa, this.worldA, fi);
     this.curB.lerpVectors(ob, this.worldB, fi);
-    const oq = shift?.active ? _qCol.copy(this.frameOldQ).premultiply(shift.rot) : this.frameOldQ;
     this.prevQ.slerpQuaternions(oq, this.worldQ, fiPrev);
     this.curQ.slerpQuaternions(oq, this.worldQ, fi);
     this.stepTurn.copy(this.prevQ).invert().premultiply(this.curQ);
     this.curNormal.copy(this.worldNormal);
     if (shift?.active) this.curNormal.applyQuaternion(shift.rot);
   }
+  /** edgeBox for this step (after setStep): edge mode only */
+  updateEdgeBox(): void {
+    // the previous step's pose and this one's, each end grown by its radius (MagicaCloth's WorkData.aabb)
+    const a = this.curA, b = this.type === "capsule" ? this.curB : this.curA;
+    const pb = this.type === "capsule" ? this.prevB : this.prevA, rb = this.type === "capsule" ? this.worldRB : this.worldRA;
+    const eb = this.edgeBox, ra = this.worldRA;
+    eb[0] = Math.min(this.prevA.x - ra, a.x - ra, pb.x - rb, b.x - rb);
+    eb[1] = Math.min(this.prevA.y - ra, a.y - ra, pb.y - rb, b.y - rb);
+    eb[2] = Math.min(this.prevA.z - ra, a.z - ra, pb.z - rb, b.z - rb);
+    eb[3] = Math.max(this.prevA.x + ra, a.x + ra, pb.x + rb, b.x + rb);
+    eb[4] = Math.max(this.prevA.y + ra, a.y + ra, pb.y + rb, b.y + rb);
+    eb[5] = Math.max(this.prevA.z + ra, a.z + ra, pb.z + rb, b.z + rb);
+  }
+  /** The sphere or capsule over the previous step and this one (updateEdgeBox), for detectEdge: min x, y, z, max x, y, z */
+  readonly edgeBox = new Float64Array(6);
   /** The collider's turn from the previous step to this one; the plane's normal with the cloth's inertia shift. */
   private readonly stepTurn = new THREE.Quaternion();
   private readonly curNormal = new THREE.Vector3(0, 1, 0);
@@ -579,111 +604,96 @@ class PbdCollider {
     return d;
   }
 
+  /**
+   * MagicaCloth's edge detection (ColliderCollisionConstraint Edge{Sphere,Capsule,Plane}ColliderDetection): the edge
+   * `e` (its ends, x y z twice) and the collider's previous step pose give the contact direction, from their closest
+   * points (a tapered capsule's axis moved out by its radii and measured again); the collider's move since along it
+   * tells whether they're within `cfr` of touching, and the contact plane is put at its current pose, the ends pushed
+   * by their share of the closest point (1 - s, s) / ((1 - s)^2 + s^2). (The caller skips a sphere or capsule whose
+   * `edgeBox` misses the edge's.) Pushes `e` and writes the normal to `outN`; returns the distance to the contact
+   * surface (<= 0: pushed), Infinity when further than cfr.
+   */
+  detectEdge(e: Float64Array, r0: number, r1: number, cfr: number, outN: THREE.Vector3): number {
+    if (this.type === "plane") {
+      const n = this.curNormal;
+      outN.copy(n);
+      let d = Infinity;
+      for (let k = 0; k < 2; k++) {
+        const o = k * 3, r = k ? r1 : r0;
+        const dist = (e[o] - this.curA.x - n.x * r) * n.x + (e[o + 1] - this.curA.y - n.y * r) * n.y + (e[o + 2] - this.curA.z - n.z * r) * n.z;
+        if (dist < 0) { e[o] -= n.x * dist; e[o + 1] -= n.y * dist; e[o + 2] -= n.z * dist; }
+        d = Math.min(d, dist);
+      }
+      return d;
+    }
+    const capsule = this.type === "capsule";
+    const oa = this.prevA, ob = capsule ? this.prevB : this.prevA, na = this.curA, nb = capsule ? this.curB : this.curA;
+    const ra = this.worldRA, rb = capsule ? this.worldRB : this.worldRA;
+    let s: number, t: number;
+    if (capsule) {
+      closestSegments(e[0], e[1], e[2], e[3], e[4], e[5], oa.x, oa.y, oa.z, ob.x, ob.y, ob.z, _st);
+      s = _st[0]; t = _st[1];
+    } else {
+      s = segmentParamXYZ(oa.x, oa.y, oa.z, e[0], e[1], e[2], e[3], e[4], e[5]);
+      t = 0;
+    }
+    let cx = e[0] + (e[3] - e[0]) * s, cy = e[1] + (e[4] - e[1]) * s, cz = e[2] + (e[5] - e[2]) * s;
+    let vx = cx - (oa.x + (ob.x - oa.x) * t), vy = cy - (oa.y + (ob.y - oa.y) * t), vz = cz - (oa.z + (ob.z - oa.z) * t);
+    let clen = Math.hypot(vx, vy, vz);
+    if (clen < 1e-9) return Infinity;
+    let nx = vx / clen, ny = vy / clen, nz = vz / clen;
+    if (capsule && ra !== rb) {
+      closestSegments(e[0], e[1], e[2], e[3], e[4], e[5],
+        oa.x + nx * ra, oa.y + ny * ra, oa.z + nz * ra, ob.x + nx * rb, ob.y + ny * rb, ob.z + nz * rb, _st);
+      s = _st[0]; t = _st[1];
+      cx = e[0] + (e[3] - e[0]) * s; cy = e[1] + (e[4] - e[1]) * s; cz = e[2] + (e[5] - e[2]) * s;
+      vx = cx - (oa.x + (ob.x - oa.x) * t); vy = cy - (oa.y + (ob.y - oa.y) * t); vz = cz - (oa.z + (ob.z - oa.z) * t);
+      clen = Math.hypot(vx, vy, vz);
+      if (clen < 1e-9) return Infinity;
+      nx = vx / clen; ny = vy / clen; nz = vz / clen;
+    }
+    outN.set(nx, ny, nz);
+    // the collider's move at the closest point, along the normal
+    const dbx = (na.x - oa.x) + ((nb.x - ob.x) - (na.x - oa.x)) * t;
+    const dby = (na.y - oa.y) + ((nb.y - ob.y) - (na.y - oa.y)) * t;
+    const dbz = (na.z - oa.z) + ((nb.z - ob.z) - (na.z - oa.z)) * t;
+    const thickness = r0 + (r1 - r0) * s + ra + (rb - ra) * t;
+    if (clen - (nx * dbx + ny * dby + nz * dbz) > thickness + cfr) return Infinity;
+    const l = nx * (cx - (na.x + (nb.x - na.x) * t)) + ny * (cy - (na.y + (nb.y - na.y) * t)) + nz * (cz - (na.z + (nb.z - na.z) * t));
+    if (l > thickness) return l - thickness;
+    const C = thickness - l;
+    const b0 = 1 - s, b1 = s;
+    const S = b0 * b0 + b1 * b1;
+    if (S === 0) return Infinity;
+    const k0 = (b0 * C) / S, k1 = (b1 * C) / S;
+    e[0] += nx * k0; e[1] += ny * k0; e[2] += nz * k0;
+    e[3] += nx * k1; e[4] += ny * k1; e[5] += nz * k1;
+    return -C;
+  }
+
   /** Forget last frame's pose (after a reset). */
   resetPrev(): void {
     this.hasPrev = false;
-  }
-
-  /**
-   * Push a single point particle out of this collider. Returns true if a collision occurred.
-   * With `prevPos` (the particle's position before this step), a particle that crossed the
-   * collider's axis this step (a fast kick sweeping a thigh through the skirt) is pushed back out on
-   * the side it came from, measured against the collider's previous pose, instead of out the back.
-   */
-  collidePoint(pos: Float32Array, idx3: number, pRadius: number, prevPos?: Float32Array): boolean {
-    const px = pos[idx3], py = pos[idx3 + 1], pz = pos[idx3 + 2];
-    if (this.type === "plane") {
-      const d = (px - this.curA.x) * this.worldNormal.x +
-                (py - this.curA.y) * this.worldNormal.y +
-                (pz - this.curA.z) * this.worldNormal.z;
-      if (d < pRadius) {
-        const push = pRadius - d;
-        pos[idx3] = px + this.worldNormal.x * push;
-        pos[idx3 + 1] = py + this.worldNormal.y * push;
-        pos[idx3 + 2] = pz + this.worldNormal.z * push;
-        return true;
-      }
-      return false;
-    }
-    // Sphere or tapered capsule: the closest point q on the segment (a sphere's has zero length)
-    const b = this.type === "capsule" ? this.curB : this.curA;
-    let u = segmentParam(px, py, pz, this.curA, b);
-    const qx = this.curA.x + (b.x - this.curA.x) * u;
-    const qy = this.curA.y + (b.y - this.curA.y) * u;
-    const qz = this.curA.z + (b.z - this.curA.z) * u;
-    let dx = px - qx, dy = py - qy, dz = pz - qz;
-    const minD = this.worldRA + (this.worldRB - this.worldRA) * u + pRadius;
-    let d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 >= minD * minD) return false;
-    if (prevPos) {
-      const ox = prevPos[idx3], oy = prevPos[idx3 + 1], oz = prevPos[idx3 + 2];
-      u = segmentParam(ox, oy, oz, this.prevA, this.prevB);
-      const ex = ox - (this.prevA.x + (this.prevB.x - this.prevA.x) * u);
-      const ey = oy - (this.prevA.y + (this.prevB.y - this.prevA.y) * u);
-      const ez = oz - (this.prevA.z + (this.prevB.z - this.prevA.z) * u);
-      if (dx * ex + dy * ey + dz * ez < 0 || d2 < 1e-12) {
-        dx = ex; dy = ey; dz = ez;
-        d2 = dx * dx + dy * dy + dz * dz;
-      }
-    }
-    if (d2 < 1e-12) return false;
-    const scale = minD / Math.sqrt(d2);
-    pos[idx3] = qx + dx * scale;
-    pos[idx3 + 1] = qy + dy * scale;
-    pos[idx3 + 2] = qz + dz * scale;
-    return true;
-  }
-
-  /** Push a cloth edge (i0, i1) out of a sphere or tapered capsule (mode 2 collision). */
-  collideEdge(
-    pos: Float32Array, invMass: Float32Array,
-    i0: number, i1: number, r0: number, r1: number,
-  ): boolean {
-    if (this.type === "plane") return false;
-    const w0 = invMass[i0], w1 = invMass[i1];
-    if (w0 === 0 && w1 === 0) return false;
-    const o0 = i0 * 3, o1 = i1 * 3;
-    const p0x = pos[o0], p0y = pos[o0 + 1], p0z = pos[o0 + 2];
-    const p1x = pos[o1], p1y = pos[o1 + 1], p1z = pos[o1 + 2];
-    const bx = this.type === "capsule" ? this.curB.x : this.curA.x;
-    const by = this.type === "capsule" ? this.curB.y : this.curA.y;
-    const bz = this.type === "capsule" ? this.curB.z : this.curA.z;
-    closestSegments(p0x, p0y, p0z, p1x, p1y, p1z, this.curA.x, this.curA.y, this.curA.z, bx, by, bz, _st);
-    const s = _st[0], u = _st[1];
-    const cx = p0x + (p1x - p0x) * s, cy = p0y + (p1y - p0y) * s, cz = p0z + (p1z - p0z) * s;
-    const qx = this.curA.x + (bx - this.curA.x) * u;
-    const qy = this.curA.y + (by - this.curA.y) * u;
-    const qz = this.curA.z + (bz - this.curA.z) * u;
-    const dx = cx - qx, dy = cy - qy, dz = cz - qz;
-    const minD = (this.worldRA + (this.worldRB - this.worldRA) * u) + (r0 + (r1 - r0) * s);
-    const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 >= minD * minD || d2 < 1e-12) return false;
-    const d = Math.sqrt(d2);
-    const corr = minD - d;
-    const nx = dx / d, ny = dy / d, nz = dz / d;
-    // Skip contacts near a fixed endpoint where dividing by s^2 would launch the free end,
-    // and cap lever gain to 1x so edge collisions cannot inject high-frequency impulses.
-    if ((w0 === 0 && s < 0.2) || (w1 === 0 && s > 0.8)) return false;
-    const k0 = (1 - s) * w0, k1 = s * w1;
-    const denom = Math.max(0.25, k0 * (1 - s) + k1 * s);
-    const f0 = Math.min(corr, (k0 / denom) * corr);
-    const f1 = Math.min(corr, (k1 / denom) * corr);
-    pos[o0] += nx * f0; pos[o0 + 1] += ny * f0; pos[o0 + 2] += nz * f0;
-    pos[o1] += nx * f1; pos[o1 + 1] += ny * f1; pos[o1 + 2] += nz * f1;
-    return true;
   }
 }
 
 // ---- Core PBD Cloth System (shared math for BoneCloth & MeshCloth) -------------------------------
 
-// MagicaCloth 2 steps its cloth at a fixed 90 Hz (MagicaSettings.simulationFrequency, at most 3 steps a
-// frame) and runs each constraint once per step, in this order: tether, distance, angle, collision,
-// distance, motion. At 90 Hz all of its "simulation power" factors are 1. The solver below follows that
-// structure and the parameters' meaning; it is our own code, checked against Unity PlayMode recordings
-// of the game's cloth (scripts/unity_cloth_export/ClothOracleProbe.cs, scripts/cloth_check.ts oracle).
-const SIM_HZ = 90;
+// MagicaCloth 2 steps its cloth at a fixed rate and runs each constraint once per step, in this order:
+// tether, distance, angle, collision, distance, motion. The game sets the rate to 50 Hz, at most 5 steps a
+// frame (Inspix.MagicaCloth.MagicaClothCalculate.SetSimulationSettings, from StoryModelSpaceManager.Init and
+// InLiveSettingChanger.SwitchToLiveSceneSetting; MagicaCloth's own default is 90 Hz and 3). The solver below
+// follows that structure and the parameters' meaning; it is our own code, checked against Unity PlayMode
+// recordings of the game's cloth (scripts/unity_cloth_export/ClothMotionOracleProbe.cs, cloth_check.ts oracle).
+const SIM_HZ = 50;
 const SIM_DT = 1 / SIM_HZ;
-const MAX_STEPS_PER_FRAME = 3;
+const MAX_STEPS_PER_FRAME = 5;
+// MagicaCloth's "simulation power" for steps longer than its 90 Hz default (TimeManager.FrameUpdate,
+// t = 90 / frequency; all 1 at 90 Hz): damping, distance and bending stiffness, angle restoration.
+const POWER_T = 90 / SIM_HZ;
+const POWER_DISTANCE = POWER_T > 1 ? Math.pow(POWER_T, 0.5) : POWER_T;
+const POWER_DAMPING = POWER_T > 1 ? Math.pow(POWER_T, 0.3) : POWER_T;
+const POWER_RESTORATION = Math.pow(POWER_T, 1.8);
 /** Velocity ramp after a reset (MagicaCloth's stablizationTimeAfterReset default). */
 const STABILIZATION_TIME = 0.1;
 const TETHER_STRETCH_LIMIT = 0.03;
@@ -813,6 +823,8 @@ class PbdParticleSystem {
   // Time (MagicaCloth's team time): simulated time, frame times, and the substep clock
   private time = 0;
   private oldTime = 0;
+  /** the time of the last frame with steps, and of the one before it (MagicaCloth's frameUpdateTime / frameOldTime) */
+  private frameUpdateTime = 0;
   private frameOldTime = 0;
   private nowUpdateTime = 0;
   private velocityWeight = 1;
@@ -876,7 +888,10 @@ class PbdParticleSystem {
     this.noMotion = new Uint8Array(count);
     this.depthInvMass = new Float32Array(count);
     this.colliders = colliders;
+    this.colOld = colliders.map(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), q: new THREE.Quaternion() }));
   }
+  /** Each collider's pose at this cloth's last frame with steps, moved with its world-inertia shifts since */
+  private readonly colOld: ColliderHistory[];
 
   bakePerParticleCurves(): void {
     const { cfg } = this;
@@ -1067,7 +1082,7 @@ class PbdParticleSystem {
     this.centerOldFrame.copy(this.centerFrame); this.centerRotOldFrame.copy(this.centerRotFrame);
     if (!this.gravityFrameSet) this.setGravityReference();
     this.centerNow.copy(this.centerFrame); this.centerRotNow.copy(this.centerRotFrame);
-    this.time = this.oldTime = this.frameOldTime = this.nowUpdateTime = 0;
+    this.time = this.oldTime = this.frameUpdateTime = this.frameOldTime = this.nowUpdateTime = 0;
     this.velocityWeight = this.stabilizationTime() > 0 ? 0 : 1;
     this.smoothVel.set(0, 0, 0);
     this.needsReset = false;
@@ -1131,6 +1146,11 @@ class PbdParticleSystem {
       p.sub(about).applyQuaternion(shiftRot).add(about).add(shiftVec);
       q.premultiply(shiftRot);
     }
+    for (const h of this.colOld) {
+      h.a.sub(about).applyQuaternion(shiftRot).add(about).add(shiftVec);
+      h.b.sub(about).applyQuaternion(shiftRot).add(about).add(shiftVec);
+      h.q.premultiply(shiftRot);
+    }
   }
 
   /**
@@ -1153,6 +1173,9 @@ class PbdParticleSystem {
     this.hostNode.matrixWorld.decompose(this.compPos, this.compRot, _vE);
     this.centerOldFrame.copy(this.centerFrame); this.centerRotOldFrame.copy(this.centerRotFrame);
     this.centerNow.copy(this.centerFrame); this.centerRotNow.copy(this.centerRotFrame);
+    // every history now holds this frame's pose, as after a frame with steps
+    for (let k = 0; k < this.colliders.length; k++) this.colliders[k].copyWorldTo(this.colOld[k]);
+    this.frameUpdateTime = this.time;
   }
 
   /**
@@ -1202,7 +1225,7 @@ class PbdParticleSystem {
 
   /**
    * Advance one frame of `frameDt` seconds: take out the share of the body's motion the cloth shouldn't
-   * feel (world inertia and its speed limits), then run the 90 Hz steps and extrapolate the display.
+   * feel (world inertia and its speed limits), then run the fixed-rate steps and extrapolate the display.
    * Call after `animPos` / `animRot` / `animNormal` hold this frame's animated pose.
    */
   frame(frameDt: number, scale: number): void {
@@ -1211,10 +1234,27 @@ class PbdParticleSystem {
     if (this.needsReset) this.resetToAnim();
     const { cfg } = this;
     this.colliderShift.active = false;
+    for (let k = 0; k < this.colliders.length; k++) {
+      const c = this.colliders[k];
+      if (wasReset || c.jumped) c.copyWorldTo(this.colOld[k]);
+    }
     if (frameDt <= 0) {
       if (!wasReset) this.followRigidly();
       return;
     }
+
+    // This frame's steps, counted as MagicaCloth does (TeamManager): time past the cap is dropped, and the steps
+    // interpolate from the last frame that had any (frameOldTime), whose poses the histories keep until the next
+    let time = this.time + frameDt;
+    const due = Math.floor((time - this.nowUpdateTime) / SIM_DT + 1e-6);
+    const steps = Math.min(due, MAX_STEPS_PER_FRAME);
+    if (due > steps) time -= (due - steps) * SIM_DT;
+    if (steps > 0) {
+      this.frameOldTime = this.frameUpdateTime;
+      this.frameUpdateTime = time;
+    }
+    this.oldTime = this.time;
+    this.time = time;
 
     // World inertia: shift the cloth with the component by (1 - world inertia), more past the limits
     this.hostNode.matrixWorld.decompose(_vB, _qB, _vE);
@@ -1224,11 +1264,14 @@ class PbdParticleSystem {
     const smoothedOld = _vH.copy(oldCompPos);
     const smoothing = Math.max(0, Math.min(1, cfg.inertia.smoothing ?? 0));
     if (smoothing > 1e-6) {
-      const fv = _vA.copy(_vB).sub(oldCompPos).multiplyScalar(1 / frameDt);
-      const lim = (cfg.inertia.moveLimit ?? -1) * scale;
-      if (lim >= 0 && fv.length() > lim) fv.setLength(lim);
-      const avg = Math.max(0, Math.min(1, Math.pow(1 - smoothing, 3) * 0.99 + 0.01));
-      this.smoothVel.lerp(fv, avg);
+      // measured only on frames with steps (MagicaCloth: otherwise it oscillates)
+      if (steps > 0) {
+        const fv = _vA.copy(_vB).sub(oldCompPos).multiplyScalar(1 / frameDt);
+        const lim = (cfg.inertia.moveLimit ?? -1) * scale;
+        if (lim >= 0 && fv.length() > lim) fv.setLength(lim);
+        const avg = Math.max(0, Math.min(1, Math.pow(1 - smoothing, 3) * 0.99 + 0.01));
+        this.smoothVel.lerp(fv, avg);
+      }
       smoothedOld.copy(_vB).addScaledVector(this.smoothVel, -frameDt);
       smoothDelta.copy(smoothedOld).sub(oldCompPos);
     }
@@ -1266,25 +1309,19 @@ class PbdParticleSystem {
     }
     this.compPos.copy(_vB); this.compRot.copy(_qB);
 
-    // Center for this frame; the steps interpolate from last frame's
+    // Center for this frame; the steps interpolate from the last stepped frame's
     this.computeCenter(this.centerFrame, this.centerRotFrame);
 
-    // Fixed 90 Hz steps
-    this.frameOldTime = this.time;
-    this.oldTime = this.time;
-    this.time += frameDt;
-    let steps = Math.floor((this.time - this.nowUpdateTime) / SIM_DT + 1e-6);
-    if (steps > MAX_STEPS_PER_FRAME) {
-      this.nowUpdateTime = this.time - MAX_STEPS_PER_FRAME * SIM_DT;
-      steps = MAX_STEPS_PER_FRAME;
-    }
     for (let s = 0; s < steps; s++) this.step(scale);
 
     this.predictDisplay();
-    this.basePrev.set(this.animPos);
-    this.baseRotPrev.set(this.animRot);
-    this.centerOldFrame.copy(this.centerFrame);
-    this.centerRotOldFrame.copy(this.centerRotFrame);
+    if (steps > 0) {
+      this.basePrev.set(this.animPos);
+      this.baseRotPrev.set(this.animRot);
+      this.centerOldFrame.copy(this.centerFrame);
+      this.centerRotOldFrame.copy(this.centerRotFrame);
+      for (let k = 0; k < this.colliders.length; k++) this.colliders[k].copyWorldTo(this.colOld[k]);
+    }
   }
 
   private step(scale: number): void {
@@ -1294,7 +1331,7 @@ class PbdParticleSystem {
     const span = this.time - this.frameOldTime;
     const fi = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - this.frameOldTime) / span)) : 1;
     const fiPrev = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - dt - this.frameOldTime) / span)) : 1;
-    for (const c of this.colliders) c.setStep(fiPrev, fi, this.colliderShift);
+    for (let k = 0; k < this.colliders.length; k++) this.colliders[k].setStep(fiPrev, fi, this.colOld[k], this.colliderShift);
 
     // Center this step, and its motion since the last step
     const cOld = _vC.copy(this.centerNow);
@@ -1352,7 +1389,7 @@ class PbdParticleSystem {
       velPos[o] = wx; velPos[o + 1] = wy; velPos[o + 2] = wz;
       _vA.set(vel[o], vel[o + 1], vel[o + 2]).applyQuaternion(_qB).multiplyScalar(vw);
       // Damping before gravity, so gravity isn't damped
-      const damp = Math.max(0, Math.min(1, 1 - this.dampingPerParticle[i]));
+      const damp = Math.max(0, Math.min(1, 1 - this.dampingPerParticle[i] * POWER_DAMPING));
       const vx = _vA.x * damp + gx * dt, vy = _vA.y * damp + gy * dt, vz = _vA.z * damp + gz * dt;
       vel[o] = vx; vel[o + 1] = vy; vel[o + 2] = vz;
       pos[o] = wx + vx * dt; pos[o + 1] = wy + vy * dt; pos[o + 2] = wz + vz * dt;
@@ -1360,11 +1397,11 @@ class PbdParticleSystem {
 
     this.buildStepBasicPose(scale);
     this.solveTether();
-    this.solveDistance(scale);
+    this.solveDistance(scale, true);
     this.solveAngle();
     this.solveBending(scale);
     this.solveCollisions(scale);
-    this.solveDistance(scale);
+    this.solveDistance(scale, false);
     this.solveMotion(scale);
     // last, so nothing after pulls a particle back into a held prop
     this.solveExternalCollisions(scale);
@@ -1519,25 +1556,41 @@ class PbdParticleSystem {
     }
   }
 
+  /** Per distance link its rest length this step (solveDistance's first call of a step), per particle its mass this call */
+  private linkRest = new Float64Array(0);
+  private distInvMass = new Float64Array(0);
+
   /** Each particle moves by the mass-weighted average of its edges' corrections (chain links full stiffness). */
-  private solveDistance(scale: number): void {
-    const { pos, velPos, stepBase, invMass } = this; // the animated pose (MagicaCloth passes basePosArray here)
+  private solveDistance(scale: number, firstThisStep: boolean): void {
+    const { pos, velPos, stepBase, invMass, nIdx, nRest, nVertical } = this; // the animated pose (MagicaCloth passes basePosArray here)
     const start = this.nStart!;
     const animRatio = Math.max(0, Math.min(1, this.cfg.animationPoseRatio));
-    const inv = (j: number) => (invMass[j] === 0 ? 1 / FIXED_MASS : 1 / (1 / this.depthInvMass[j] + this.friction[j] * FRICTION_MASS));
+    if (this.linkRest.length !== nIdx.length) this.linkRest = new Float64Array(nIdx.length);
+    if (this.distInvMass.length !== this.count) this.distInvMass = new Float64Array(this.count);
+    const linkRest = this.linkRest, inv = this.distInvMass;
+    // (the friction changes between the step's two calls: the masses are taken each time)
+    for (let j = 0; j < this.count; j++)
+      inv[j] = invMass[j] === 0 ? 1 / FIXED_MASS : 1 / (1 / this.depthInvMass[j] + this.friction[j] * FRICTION_MASS);
     for (let i = 0; i < this.count; i++) {
       if (invMass[i] === 0) continue;
       const s0 = start[i], s1 = start[i + 1];
       if (s1 === s0) continue;
       const o = i * 3;
-      const im = inv(i);
-      const k0 = this.distStiffPerParticle[i];
+      if (firstThisStep) {
+        for (let c = s0; c < s1; c++) {
+          const jo = nIdx[c] * 3;
+          const baseLen = Math.hypot(stepBase[o] - stepBase[jo], stepBase[o + 1] - stepBase[jo + 1], stepBase[o + 2] - stepBase[jo + 2]);
+          linkRest[c] = nRest[c] * scale + (baseLen - nRest[c] * scale) * animRatio;
+        }
+      }
+      const im = inv[i];
+      const k0 = this.distStiffPerParticle[i] * POWER_DISTANCE;
       let ax = 0, ay = 0, az = 0, cnt = 0;
       for (let c = s0; c < s1; c++) {
-        const j = this.nIdx[c], jo = j * 3;
-        const k = Math.min(1, this.nVertical[c] ? k0 : k0 * DISTANCE_HORIZONTAL_STIFFNESS);
+        const j = nIdx[c], jo = j * 3;
+        const k = Math.min(1, nVertical[c] ? k0 : k0 * DISTANCE_HORIZONTAL_STIFFNESS);
         const vx = pos[jo] - pos[o], vy = pos[jo + 1] - pos[o + 1], vz = pos[jo + 2] - pos[o + 2];
-        if (this.nRest[c] === 0) {
+        if (nRest[c] === 0) {
           // Two proxy vertices at the same point: meet halfway
           ax += vx * 0.5; ay += vy * 0.5; az += vz * 0.5;
           cnt++;
@@ -1545,9 +1598,8 @@ class PbdParticleSystem {
         }
         const dist = Math.hypot(vx, vy, vz);
         if (dist < 1e-8) continue;
-        const baseLen = Math.hypot(stepBase[o] - stepBase[jo], stepBase[o + 1] - stepBase[jo + 1], stepBase[o + 2] - stepBase[jo + 2]);
-        const rest = this.nRest[c] * scale + (baseLen - this.nRest[c] * scale) * animRatio;
-        const jm = inv(j);
+        const rest = linkRest[c];
+        const jm = inv[j];
         const f = ((dist - rest) * k) / (dist * (im + jm)) * im;
         ax += vx * f; ay += vy * f; az += vz * f;
         cnt++;
@@ -1665,7 +1717,7 @@ class PbdParticleSystem {
           const vx = pos[o] - pos[po], vy = pos[o + 1] - pos[po + 1], vz = pos[o + 2] - pos[po + 2];
           const vl = Math.hypot(vx, vy, vz);
           if (tl < 1e-8 || vl < 1e-8) continue;
-          const k = Math.min(1, this.angleRestoreK[i]) * restoreFall;
+          const k = Math.min(1, this.angleRestoreK[i] * POWER_RESTORATION) * restoreFall;
           fromToScaled(vx / vl, vy / vl, vz / vl, tx / tl, ty / tl, tz / tl, k, _qB);
           const rv = _vB.set(vx, vy, vz).applyQuaternion(_qB);
           const P = restorePivot;
@@ -1691,21 +1743,26 @@ class PbdParticleSystem {
    * each particle moves by the average of its pairs' corrections.
    */
   private solveBending(scale: number): void {
-    const stiff = Math.max(0, Math.min(1, this.cfg.bending.stiffness));
     const np = this.bendRest.length;
-    if (stiff < 1e-6 || np === 0) return;
+    if (!(this.cfg.bending.stiffness >= 1e-6) || np === 0) return;
+    const stiff = Math.min(1, this.cfg.bending.stiffness * POWER_DISTANCE);
     const { pos, invMass } = this;
     const sum = (this.bendSum ??= new Float32Array(this.count * 3));
     const cnt = (this.bendCnt ??= new Int32Array(this.count));
     sum.fill(0); cnt.fill(0);
     const P = this.bendPairs;
     const w = _bendW, x = _bendX, g = _bendG;
+    if (this.bendMass.length !== this.count) this.bendMass = new Float64Array(this.count);
+    const mass = this.bendMass;
+    for (let i = 0; i < this.count; i++) {
+      const a = 1 - this.depth[i];
+      mass[i] = invMass[i] === 0 ? 0.01 : 1 / (1 + this.friction[i] * FRICTION_MASS + a * a * DEPTH_MASS);
+    }
     for (let k = 0; k < np; k++) {
       for (let t = 0; t < 4; t++) {
         const i = P[k * 4 + t];
         x[t].set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
-        const a = 1 - this.depth[i];
-        w[t] = invMass[i] === 0 ? 0.01 : 1 / (1 + this.friction[i] * FRICTION_MASS + a * a * DEPTH_MASS);
+        w[t] = mass[i];
       }
       let ok = false;
       if (this.bendSign[k] === 100) {
@@ -1773,6 +1830,8 @@ class PbdParticleSystem {
     }
   }
   private bendSum: Float32Array | null = null;
+  /** solveBending's per-particle weights, taken once a call */
+  private bendMass = new Float64Array(0);
   private bendCnt: Int32Array | null = null;
 
   /** Body colliders: particles (and, in edge mode, links) pushed out; contacts feed the friction. */
@@ -1819,27 +1878,85 @@ class PbdParticleSystem {
       }
       return;
     }
-    for (const col of this.colliders) {
-      if (!col.enabled) continue;
-      for (let i = 0; i < this.count; i++) {
-        if (invMass[i] === 0) continue;
-        const o = i * 3;
-        const bx = pos[o], by = pos[o + 1], bz = pos[o + 2];
-        if (col.collidePoint(pos, o, this.radiusPerParticle[i] * scale, this.stepStart)) this.contact(i, bx, by, bz);
+    // Edge mode as MagicaCloth's SolverEdgeConstraint and SumEdgeConstraint: per edge, every collider's push measured
+    // from the same position and their average applied (scaled by the averaged normal's length, at most 1), per
+    // particle the average of its edges' pushes; edges within their mean radius (cfr) of a collider set friction
+    // 1 - distance / cfr and the contact normal. No point test, and the push stays in the velocity. A fixed particle is
+    // pushed too, for the rest of the step (the next distance pass pulls its neighbours along; each step starts it back
+    // on its base pose).
+    const n = this.count, rad = this.radiusPerParticle;
+    if (this.edgeSum.length !== n * 3) {
+      this.edgeSum = new Float64Array(n * 3); this.edgeCnt = new Int32Array(n);
+      this.edgeFric = new Float64Array(n); this.edgeNormal = new Float64Array(n * 3);
+    }
+    const sum = this.edgeSum, cnt = this.edgeCnt, fric = this.edgeFric, nsum = this.edgeNormal;
+    sum.fill(0); cnt.fill(0); fric.fill(0); nsum.fill(0);
+    const E = _edgeE, box = _edgeBox, N = _vColN;
+    for (const col of this.colliders) if (col.enabled && col.type !== "plane") col.updateEdgeBox();
+    for (const ed of this.edges) {
+      if (ed.bend || (!ed.isParentChild && ed.stiffness < 0.4)) continue;
+      const a = ed.a, b = ed.b, oa = a * 3, ob = b * 3;
+      const moveA = invMass[a] !== 0, moveB = invMass[b] !== 0;
+      if (!moveA && !moveB) continue;
+      const r0 = rad[a] * scale, r1 = rad[b] * scale, cfr = (r0 + r1) * 0.5;
+      for (let k = 0; k < 3; k++) {
+        box[k] = Math.min(pos[oa + k] - r0, pos[ob + k] - r1) - cfr;
+        box[k + 3] = Math.max(pos[oa + k] + r0, pos[ob + k] + r1) + cfr;
       }
-      if (cfg.collision.mode === 2) {
-        for (const e of this.edges) {
-          if (e.bend || (!e.isParentChild && e.stiffness < 0.4)) continue;
-          const oa = e.a * 3, ob = e.b * 3;
-          const ax = pos[oa], ay = pos[oa + 1], az = pos[oa + 2], bx = pos[ob], by = pos[ob + 1], bz = pos[ob + 2];
-          if (col.collideEdge(pos, invMass, e.a, e.b, this.radiusPerParticle[e.a] * scale, this.radiusPerParticle[e.b] * scale)) {
-            if (invMass[e.a] !== 0) this.contact(e.a, ax, ay, az);
-            if (invMass[e.b] !== 0) this.contact(e.b, bx, by, bz);
-          }
+      let a0x = 0, a0y = 0, a0z = 0, a1x = 0, a1y = 0, a1z = 0, anx = 0, any = 0, anz = 0, addCnt = 0;
+      let cnx = 0, cny = 0, cnz = 0, minD = Infinity, hit = false;
+      for (const col of this.colliders) {
+        if (!col.enabled) continue;
+        // the boxes miss (MagicaCloth's AABB test; a plane has none)
+        const cb = col.edgeBox;
+        if (col.type !== "plane" && (box[0] > cb[3] || box[3] < cb[0] || box[1] > cb[4] || box[4] < cb[1] || box[2] > cb[5] || box[5] < cb[2])) continue;
+        E[0] = pos[oa]; E[1] = pos[oa + 1]; E[2] = pos[oa + 2]; E[3] = pos[ob]; E[4] = pos[ob + 1]; E[5] = pos[ob + 2];
+        const d = col.detectEdge(E, r0, r1, cfr, N);
+        if (d <= 0) {
+          a0x += E[0] - pos[oa]; a0y += E[1] - pos[oa + 1]; a0z += E[2] - pos[oa + 2];
+          a1x += E[3] - pos[ob]; a1y += E[4] - pos[ob + 1]; a1z += E[5] - pos[ob + 2];
+          anx += N.x; any += N.y; anz += N.z;
+          addCnt++;
+        }
+        if (d <= cfr) {
+          hit = true;
+          cnx += N.x; cny += N.y; cnz += N.z;
+          minD = Math.min(minD, d);
         }
       }
+      if (addCnt > 0) {
+        const len = Math.hypot(anx, any, anz) / addCnt;
+        if (len > 1e-8) {
+          const t = Math.min(len, 1) / addCnt;
+          sum[oa] += a0x * t; sum[oa + 1] += a0y * t; sum[oa + 2] += a0z * t; cnt[a]++;
+          sum[ob] += a1x * t; sum[ob + 1] += a1y * t; sum[ob + 2] += a1z * t; cnt[b]++;
+        }
+      }
+      const cl = Math.hypot(cnx, cny, cnz);
+      if (hit && cfr > 0 && cl * cl > 1e-6) {
+        // MagicaCloth computes 1 - distance / cfr, but its InterlockUtility.Max casts the friction to int before scaling
+        // it ((int)value * ToFixed): anything under 1 is 0, so only an edge touching a collider gets friction (1)
+        const f = minD <= 0 ? 1 : 0;
+        cnx /= cl; cny /= cl; cnz /= cl;
+        // (the normal counts even without friction)
+        if (moveA) { fric[a] = Math.max(fric[a], f); nsum[oa] += cnx; nsum[oa + 1] += cny; nsum[oa + 2] += cnz; }
+        if (moveB) { fric[b] = Math.max(fric[b], f); nsum[ob] += cnx; nsum[ob + 1] += cny; nsum[ob + 2] += cnz; }
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const o = i * 3;
+      if (cnt[i] > 0) { pos[o] += sum[o] / cnt[i]; pos[o + 1] += sum[o + 1] / cnt[i]; pos[o + 2] += sum[o + 2] / cnt[i]; }
+      if (invMass[i] === 0) continue;
+      if (fric[i] > 0 && fric[i] > this.friction[i]) this.friction[i] = fric[i];
+      const nl = Math.hypot(nsum[o], nsum[o + 1], nsum[o + 2]);
+      if (nl > 0) { this.collisionNormal[o] = nsum[o] / nl; this.collisionNormal[o + 1] = nsum[o + 1] / nl; this.collisionNormal[o + 2] = nsum[o + 2] / nl; }
     }
   }
+  /** solveCollisions' edge mode, per particle: pushes summed and counted, friction, contact normals summed */
+  private edgeSum = new Float64Array(0);
+  private edgeCnt = new Int32Array(0);
+  private edgeFric = new Float64Array(0);
+  private edgeNormal = new Float64Array(0);
 
   /** the step's rotation axis (the centrifugal push) */
   private readonly stepAxis = new THREE.Vector3();
@@ -1864,8 +1981,8 @@ class PbdParticleSystem {
         let dx = px - qx, dy = py - qy, dz = pz - qz;
         const d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= minR * minR) continue;
-        // out on the side the particle started the step on (a fast swing can carry it across the axis), as
-        // collidePoint does against a body collider's previous pose: away from the closest point, toward the start
+        // out on the side the particle started the step on (a fast swing can carry it across the axis): away from
+        // the closest point, toward the start
         const ex = this.stepStart[o] - qx, ey = this.stepStart[o + 1] - qy, ez = this.stepStart[o + 2] - qz;
         const e2 = ex * ex + ey * ey + ez * ez;
         if (e2 > 1e-12 && (dx * ex + dy * ey + dz * ez < 0 || d2 <= 1e-12)) { dx = ex; dy = ey; dz = ez; }
@@ -1934,10 +2051,11 @@ class PbdParticleSystem {
 
   /**
    * What is shown: the last step extrapolated by its velocity to the frame's time (the steps don't land
-   * on frames at 90 Hz vs 60 fps), kept within 1.3x the animated distance from the root.
+   * on frames at 50 Hz vs 60 fps), kept within 1.3x the animated distance from the root.
    */
   private predictDisplay(): void {
     const { pos, disp, realVel, animPos, invMass } = this;
+    const blend = this.shownWeight;
     const interval = this.nowUpdateTime + SIM_DT - this.oldTime;
     const t = interval > 0 ? (this.time - this.oldTime) / interval : 0;
     for (let i = 0; i < this.count; i++) {
@@ -1950,13 +2068,20 @@ class PbdParticleSystem {
       fx = disp[o] + (fx - disp[o]) * t; fy = disp[o + 1] + (fy - disp[o + 1]) * t; fz = disp[o + 2] + (fz - disp[o + 2]) * t;
       const r = this.rootIdx[i];
       if (r >= 0 && r !== i) {
-        const ro = r * 3;
-        const lim = Math.hypot(animPos[o] - animPos[ro], animPos[o + 1] - animPos[ro + 1], animPos[o + 2] - animPos[ro + 2]) * MAX_PREDICTION_RATIO;
-        const vx = fx - animPos[ro], vy = fy - animPos[ro + 1], vz = fz - animPos[ro + 2];
+        // MagicaCloth clamps to the root's vmesh position: its animated pose when fixed, but a moving root's shown
+        // position once the loop has passed it (all of Hime's 3030 foot ribbons move: clamped to the animated root,
+        // their tips stayed at the ankle while the roots fell, and the bones stretched a metre between them)
+        let rx = animPos[r * 3], ry = animPos[r * 3 + 1], rz = animPos[r * 3 + 2];
+        if (invMass[r] !== 0 && r < i) {
+          const ro = r * 3;
+          rx += (disp[ro] - rx) * blend; ry += (disp[ro + 1] - ry) * blend; rz += (disp[ro + 2] - rz) * blend;
+        }
+        const lim = Math.hypot(animPos[o] - rx, animPos[o + 1] - ry, animPos[o + 2] - rz) * MAX_PREDICTION_RATIO;
+        const vx = fx - rx, vy = fy - ry, vz = fz - rz;
         const l = Math.hypot(vx, vy, vz);
         if (l > lim && l > 1e-9) {
           const s = lim / l;
-          fx = animPos[ro] + vx * s; fy = animPos[ro + 1] + vy * s; fz = animPos[ro + 2] + vz * s;
+          fx = rx + vx * s; fy = ry + vy * s; fz = rz + vz * s;
         }
       }
       disp[o] = fx; disp[o + 1] = fy; disp[o + 2] = fz;
@@ -2468,8 +2593,9 @@ class BoneClothSim {
    * particles (bones stretch with the cloth); fixed ones keep the animation.
    */
   applyToBones(): void {
+    // (at 0, e.g. a reset frame with no step yet, this writes the base pose, which custom skinning moves off the bones'
+    // rest: MagicaCloth writes it too)
     const blend = this.sys.shownWeight;
-    if (blend <= 0) return;
     const { disp, invMass, animRot } = this.sys;
     const n = this.entries.length;
     if (!this.boneChildren) {
@@ -2523,21 +2649,26 @@ class BoneClothSim {
     }
     if (this.triRot) this.applyTriangleRotations(rot, blend);
     // Write parents first: simulated bones get local position and rotation, fixed ones only their world
-    // rotation (turned by rootRotation), like MagicaCloth's transform write flags
+    // rotation (turned by rootRotation), like MagicaCloth's transform write flags. A simulated bone's local pose
+    // is taken from its parent's particle, shown position and line-pass rotation, and a simulated bone with no
+    // parent in the proxy keeps its animation (SimulationPostProxyMeshUpdateLocalTransform): a chain whose root
+    // moves stays on its animated root bone however far the particles fall
     for (let i = 0; i < n; i++) {
       const e = this.entries[i];
       const parent = e.node.parent;
       if (!parent) continue;
       const moves = invMass[i] !== 0;
+      if (moves && this.sys.parentIdx[i] < 0) continue;
       if (!moves && this.boneChildren![i].length === 0) continue;
-      if (moves) {
-        _mA.copy(parent.matrixWorld).invert();
-        _vA.set(disp[i * 3], disp[i * 3 + 1], disp[i * 3 + 2]);
-        // from the base pose (SimulationCalcDisplayPosition), which custom skinning moves off the bone's own place
-        if (blend < 1) _vA.lerp(_vB.fromArray(this.sys.animPos, i * 3), 1 - blend);
-        e.node.position.copy(_vA.applyMatrix4(_mA));
+      const p = this.boneParent[i];
+      if (moves && p >= 0) {
+        _qB.set(rot[p * 4], rot[p * 4 + 1], rot[p * 4 + 2], rot[p * 4 + 3]).invert();
+        const sc = _vF.setFromMatrixScale(parent.matrixWorld).x || 1;
+        e.node.position.copy(this.shownPos(i, blend, _vA).sub(this.shownPos(p, blend, _vC)).applyQuaternion(_qB).divideScalar(sc));
+      } else {
+        if (moves) e.node.position.copy(this.shownPos(i, blend, _vA).applyMatrix4(_mA.copy(parent.matrixWorld).invert()));
+        _qB.setFromRotationMatrix(_mB.extractRotation(parent.matrixWorld)).invert();
       }
-      _qB.setFromRotationMatrix(_mB.extractRotation(parent.matrixWorld)).invert();
       e.node.quaternion.set(rot[i * 4], rot[i * 4 + 1], rot[i * 4 + 2], rot[i * 4 + 3]).premultiply(_qB);
       // This bone alone; the subtree is refreshed once below
       e.node.updateMatrix();
@@ -2547,6 +2678,12 @@ class BoneClothSim {
       const p = this.boneParent[i];
       if (p < 0) this.entries[i].node.updateMatrixWorld(true);
     }
+  }
+  /** Particle j's shown position: faded from the base pose (SimulationCalcDisplayPosition), which custom skinning moves off the bone's own place. */
+  private shownPos(j: number, blend: number, out: THREE.Vector3): THREE.Vector3 {
+    out.fromArray(this.sys.disp, j * 3);
+    if (blend < 1) out.lerp(_vB.fromArray(this.sys.animPos, j * 3), 1 - blend);
+    return out;
   }
   private boneChildren: number[][] | null = null;
   private rotWork: Float32Array | null = null;
@@ -2572,6 +2709,9 @@ interface TargetMeshBinding {
   restPos: Float32Array;
   /** Indices of vertices driven by movable cloth particles */
   activeVerts: Int32Array;
+  /** Per active vertex its 4 skin joints (offsets into boneMats, joint * 16) and weights, read once */
+  skinBone: Int32Array;
+  skinW: Float64Array;
   /**
    * Control particles per active vertex (CSR: vertex k uses wIdx/wVal[wStart[k] .. wStart[k + 1]]).
    * Weights are a compactly supported kernel of the rest distance, so they change continuously from
@@ -2917,6 +3057,17 @@ class MeshClothSim {
         wStartList.push(wIdxList.length);
       }
 
+      const skinIdx = clonedGeom.getAttribute("skinIndex") as THREE.BufferAttribute;
+      const skinWt = clonedGeom.getAttribute("skinWeight") as THREE.BufferAttribute;
+      const skinBone = new Int32Array(activeList.length * 4);
+      const skinW = new Float64Array(activeList.length * 4);
+      activeList.forEach((v, k) => {
+        for (let c = 0; c < 4; c++) {
+          skinBone[k * 4 + c] = skinIdx.getComponent(v, c) * 16;
+          skinW[k * 4 + c] = skinWt.getComponent(v, c);
+        }
+      });
+
       this.targets.push({
         mesh,
         twins,
@@ -2925,6 +3076,8 @@ class MeshClothSim {
         posAttr: clonedAttr,
         restPos: restArr,
         activeVerts: new Int32Array(activeList),
+        skinBone,
+        skinW,
         wStart: new Int32Array(wStartList),
         wIdx: new Int32Array(wIdxList),
         wVal: new Float32Array(wValList),
@@ -3098,15 +3251,13 @@ class MeshClothSim {
       const bm = t.boneMats;
       const dst = t.posAttr.array as Float32Array;
       const rest = t.restPos;
-      const smJI = t.mesh.geometry.getAttribute("skinIndex") as THREE.BufferAttribute;
-      const smJW = t.mesh.geometry.getAttribute("skinWeight") as THREE.BufferAttribute;
-      const { activeVerts, wStart, wIdx, wVal } = t;
+      const { activeVerts, wStart, wIdx, wVal, skinBone, skinW } = t;
 
       for (let k = 0; k < activeVerts.length; k++) {
         const v = activeVerts[k];
-        const v3 = v * 3;
-        const o0 = smJI.getX(v) * 16, o1 = smJI.getY(v) * 16, o2 = smJI.getZ(v) * 16, o3 = smJI.getW(v) * 16;
-        const w0 = smJW.getX(v), w1 = smJW.getY(v), w2 = smJW.getZ(v), w3 = smJW.getW(v);
+        const v3 = v * 3, k4 = k * 4;
+        const o0 = skinBone[k4], o1 = skinBone[k4 + 1], o2 = skinBone[k4 + 2], o3 = skinBone[k4 + 3];
+        const w0 = skinW[k4], w1 = skinW[k4 + 1], w2 = skinW[k4 + 2], w3 = skinW[k4 + 3];
         const m00 = bm[o0] * w0 + bm[o1] * w1 + bm[o2] * w2 + bm[o3] * w3;
         const m10 = bm[o0 + 1] * w0 + bm[o1 + 1] * w1 + bm[o2 + 1] * w2 + bm[o3 + 1] * w3;
         const m20 = bm[o0 + 2] * w0 + bm[o1 + 2] * w1 + bm[o2 + 2] * w2 + bm[o3 + 2] * w3;

@@ -22,8 +22,9 @@
  * lerp(F0, grazing, (1 - N·V)⁴) + (albedo × 0.96(1 - m) + F0 × spec) × N·L × light, F0 = lerp(0.04,
  * albedo, m), grazing = saturate(smoothness + 1 - 0.96(1 - m)), pr = 1 - smoothness, r = max(pr²,
  * 1/128), spec = clamp(r² / (d² × max(L·H², 0.1) × (4r + 2)) - 6.1e-5, 0, 1000), d = N·H²(r² - 1) +
- * 1.00001. Left out: the ambient term (vertex SH × diffuse: zero, as the scenes save Skybox ambient at
- * intensity 0, which Unity applies at run time; memberToon.ts LIVE_LIGHTING) and _NormalMap.
+ * 1.00001. Left out in the venues: the ambient term (vertex SH × diffuse: zero, as the scenes save Skybox
+ * ambient at intensity 0, which Unity applies at run time; memberToon.ts LIVE_LIGHTING); the story's sets
+ * have it (AMBIENT_SH, propLightbakeMaterial). Left out everywhere: _NormalMap.
  * The project renders in gamma space, so textures are sampled raw and the result is written as is.
  *
  * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
@@ -35,12 +36,17 @@
  */
 import type { ActivationJson } from "./venueActivations";
 import * as THREE from "three";
+import { LIGHTBAKE_SHADER, propSide } from "../engine/gamePropMaterial";
 import { resolveSegments, type Segment } from "./segments";
 
 export interface RendererTrack {
   name: string;
   kind: "renderer" | "avatar";
   targets?: string[];
+  /** RendererTrack.useOriginalMaterial: the track writes to the renderers' shared material itself, so every renderer
+   *  using that material follows (RendererTrackCore.RegisterBoundMaterialIndex, 5.1.0 0x4FF636C); otherwise each target
+   *  gets its own copy. BGP's Flower track names one of the 29 flowerbed renderers and lights them all. */
+  shared?: boolean;
   characters?: number[];
   /** Avatar tracks: CharacterMeshCategory indexes (every slot of those renderers)... */
   parts?: number[];
@@ -83,6 +89,10 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef AMBIENT_SH
+uniform vec4 uSH[7]; // unity_SHAr, SHAg, SHAb, SHBr, SHBg, SHBb, SHC
+varying vec3 vAmbient;
+#endif
 #include <batching_pars_vertex>
 void main() {
   vUv0 = uv;
@@ -97,17 +107,31 @@ void main() {
   vec4 wp = model * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vWorldNormal = normalize(mat3(model) * normal);
+#ifdef AMBIENT_SH
+  // URP's vertex SH (L0L1 + L2, then LinearToSRGB: a gamma-space project), on the normal in Unity's axes
+  vec4 n = vec4(vWorldNormal.x, vWorldNormal.y, -vWorldNormal.z, 1.0); // the story's world mirrors z
+  vec4 q = n.xyzz * n.yzzx;
+  vec3 sh = vec3(dot(uSH[0], n), dot(uSH[1], n), dot(uSH[2], n))
+    + vec3(dot(uSH[3], q), dot(uSH[4], q), dot(uSH[5], q)) + uSH[6].xyz * (n.x * n.x - n.y * n.y);
+  vAmbient = max(mix(1.055 * pow(abs(sh), vec3(0.4166667)) - 0.055, sh * 12.92321, step(sh, vec3(0.0031308))), 0.0);
+#endif
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
 /**
  * A reflection probe's cube along a world-space direction. uEnvFlip: -1 for the export's faces (Unity's
- * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes).
+ * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes). MIRROR_Z: the
+ * story's world, which mirrors Unity's z instead (gameToonMaterial.setUnityWorldMirror), with an exported cube
+ * (uEnvFlip unused).
  */
 const PROBE_GLSL = /* glsl */ `
 uniform float uEnvFlip;
 vec3 sampleProbe(samplerCube env, vec3 dir, float lod) {
+#ifdef MIRROR_Z
+  return textureLod(env, vec3(dir.x, dir.y, -dir.z), lod).rgb;
+#else
   return textureLod(env, vec3(uEnvFlip * dir.x, dir.y, dir.z), lod).rgb;
+#endif
 }`;
 
 const FRAG = /* glsl */ `
@@ -139,6 +163,9 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef AMBIENT_SH
+varying vec3 vAmbient;
+#endif
 ${PROBE_GLSL}
 void main() {
   vec4 base = texture2D(uBase, vUv0 * uRepeat.xy + uRepeat.zw);
@@ -155,7 +182,8 @@ void main() {
   vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
   vec3 core = c * vc * dlm + layers;
 #ifdef PBR
-  // URP Lit with core as the albedo: no ambient, no main light (see the header), probe reflection
+  // URP Lit with core as the albedo: the main light where it reaches, the ambient probe in the story (see the
+  // header), the probe's reflection
   float k = texture2D(uMetalMap, uMetalUv2 > 0.5 ? vUv2 : vUv1).r;
   float metallic = clamp(k * uMetallic, 0.0, 1.0);
   float smoothness = clamp(k * uSmoothness, 0.0, 1.0);
@@ -179,9 +207,16 @@ void main() {
     float spec = clamp(r * r / (d * d * max(lh * lh, 0.1) * (4.0 * r + 2.0)) - 6.103515625e-5, 0.0, 1000.0);
     lit = (core * oneMinusReflectivity + f0 * spec) * clamp(dot(n, uLightDir), 0.0, 1.0) * uLightColor;
   }
+#ifdef AMBIENT_SH
+  lit += vAmbient * core * oneMinusReflectivity; // the ambient probe × the diffuse (zero in the venues)
+#endif
   core = env * (1.0 / (r * r + 1.0)) * mix(f0, vec3(grazing), fresnel) + lit;
 #endif
+#ifdef ALPHA_BASE_ONLY
+  gl_FragColor = vec4(core, base.a);
+#else
   gl_FragColor = vec4(core, uBlend > 0.5 ? base.a * uBaseColor.a : 1.0);
+#endif
 }`;
 
 const CHANNELS = ["R", "G", "B", "A"] as const;
@@ -205,9 +240,6 @@ const linearToSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92321 : 1.0
 
 const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
   c ? new THREE.Vector3(c[0], c[1], c[2]) : new THREE.Vector3(d, d, d);
-
-/** The lightbake shaders: the RS_LightBake_* family, RS_LightMap_Unlit(CutOut) and RS_FlowerSeal. */
-const LIGHTBAKE_SHADER = /(^|\/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)/;
 
 /**
  * Is this exported venue material one of the lightbake shaders? By name: a few leave _Default_LightMap
@@ -250,9 +282,10 @@ export interface ReflectionProbe {
 /**
  * The probe Unity gives a renderer with these world bounds: of the probes whose boxes its bounds touch,
  * the most important, then the one with the most overlap (ties by order). URP's forward programs
- * sample one cube (unity_SpecCube0; no _REFLECTION_PROBE_BLENDING variant). Where no probe touches,
- * the scene's skybox reflection (skyboxReflection); exports from before it (2026-12-10) have none, and
- * there the nearest probe stands in.
+ * sample one cube (unity_SpecCube0, the first of GetClosestReflectionProbes; no
+ * _REFLECTION_PROBE_BLENDING variant). Right for every renderer in one probe; UNITY_PROBES has the
+ * 5 that sit in two. Where no probe touches, the scene's skybox reflection (skyboxReflection);
+ * exports from before it (2026-12-10) have none, and there the nearest probe stands in.
  */
 export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3, sky?: ReflectionProbe): ReflectionProbe | undefined {
   const box = (r: ReflectionProbe) =>
@@ -274,6 +307,25 @@ export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3, sky?: Re
 }
 
 /**
+ * The probe Unity gives the venue renderers that sit in more than one probe's box, by stage and scene
+ * path: the first of Renderer.GetClosestReflectionProbes (Unity 2022.3.62f2, every 3d_stage scene as the
+ * game opens it, 2026-12-15), which is the one a renderer reflects without blending (rendered: the
+ * seal, its probes made white or black in turn, shows _Seal alone). Only these 5 renderers in the 37
+ * stages sit in two probes, and no rule fits Unity's order for all of them: the most overlap
+ * (probeFor) for 38's three and 18's floor, but 39's flower seal gets _Seal (0.1 × 0.005 × 0.1 m,
+ * overlapping it by 0.2 mm) before _LIVE. 18's floor is left to probeFor, which agrees, as its two
+ * probes share a name.
+ */
+export const UNITY_PROBES: Record<string, Record<string, string>> = {
+  "3d_stage_38": {
+    "Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00/kousya/kousya_base_1F": "Reflection Probe_Glass",
+    "Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00/kousya/kousya_base_1F_Pillar": "Reflection Probe_Glass",
+    "Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00/kousya/kousya_base_1F_under": "Reflection Probe_Glass",
+  },
+  "3d_stage_39": { "Sc_bg039_props/Sc_bg039_Props_Seal": "Reflection Probe_Seal" },
+};
+
+/**
  * Does this exported venue material reflect a probe? The URP Lit variants: RS_LightBake_Ref (and
  * _NmlUV1), RS_FlowerSeal, RS_Glass, RS_Ocean. Only they are converted per probe.
  */
@@ -289,6 +341,50 @@ export function bindProbe(m: THREE.ShaderMaterial, probe: ReflectionProbe | unde
   m.uniforms.uEnvIntensity.value = probe?.intensity ?? 0;
   m.uniforms.uEnvFlip = { value: probe?.flip ?? -1 };
   probe?.users.add(m);
+}
+
+const DECODE_VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const DECODE_FRAG = /* glsl */ `
+uniform samplerCube uSrc;
+uniform vec2 uDecode;
+varying vec3 vDir;
+void main() {
+  vec4 e = textureLod(uSrc, vec3(-vDir.x, vDir.y, vDir.z), 0.0); // the export's faces: Unity's axes
+  gl_FragColor = vec4(e.rgb * (uDecode.x * mix(1.0, e.a, uDecode.y)), 1.0);
+}`;
+
+/**
+ * An exported probe cubemap decoded as URP reads it, DecodeHDREnvironment with unity_SpecCube0_HDR's x and w
+ * (rgb × x × lerp(1, a, w); export_live_stage.py cube_decode: the baked probes are RGBM, (5, 1), their alpha
+ * holding the scale; the generated skybox reflections double-LDR, (2, 0)), into a half-float cube with mips
+ * filtered from the decoded values. In three's axes: sample it with flip 1, like a realtime probe's. Without
+ * half-float targets the values clamp at 1. The caller disposes the target.
+ */
+export function decodeProbeCube(renderer: THREE.WebGLRenderer, src: THREE.CubeTexture, decode: [number, number], halfFloat: boolean): THREE.WebGLCubeRenderTarget {
+  const size = (src.image[0] as { width: number }).width;
+  const target = new THREE.WebGLCubeRenderTarget(size, {
+    type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+    generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter,
+  });
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: DECODE_VERT, fragmentShader: DECODE_FRAG, side: THREE.BackSide, depthTest: false, depthWrite: false,
+    uniforms: { uSrc: { value: src }, uDecode: { value: new THREE.Vector2(decode[0], decode[1]) } },
+  });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat);
+  const scene = new THREE.Scene();
+  scene.add(box);
+  const camera = new THREE.CubeCamera(0.1, 10, target);
+  camera.update(renderer, scene);
+  box.geometry.dispose();
+  mat.dispose();
+  return target;
 }
 
 /** Capture settings of a realtime reflection probe (export_live_stage.py). */
@@ -452,7 +548,7 @@ void main() {
   vec4 t = tangent;
 #else
   // a mesh without tangents (Kaigan_Sea) gets Unity's default TANGENT, (1, 0, 0, 1) in object space
-  // (measured with a probe shader on Metal in Unity 2022.3.62f2, the game's version; see CLAUDE.md); in the export's axes x and w flip, like export_live_costume.py's
+  // (measured with a probe shader on Metal in Unity 2022.3.62f2, the game's version; see CLAUDE.md); in the export's axes x and w flip, like export_costume.py's
   vec4 t = vec4(-1.0, 0.0, 0.0, -1.0);
 #endif
   vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -877,7 +973,9 @@ export async function createLightbakeMaterial(
     name: src.name,
     vertexShader: VERT,
     fragmentShader: FRAG,
-    defines: pbr && probe ? { PBR: "" } : {},
+    // RS_FlowerSeal_2603's alpha is the base map's alone (its forward program), and every BGP timeline
+    // sets its _BaseColor alpha to 0: through base.a × _BaseColor.a the seal disappeared
+    defines: { ...(pbr && probe ? { PBR: "" } : {}), ...(seal ? { ALPHA_BASE_ONLY: "" } : {}) },
     uniforms: {
       uEnv: { value: probe?.cube ?? null },
       uEnvIntensity: { value: probe?.intensity ?? 0 },
@@ -911,82 +1009,85 @@ export async function createLightbakeMaterial(
   return m;
 }
 
-/** Is this exported venue material the With×MEETS rooms' Ip0013/BG/unlit_lightmap_uv2_cull? */
-export function isRoomBg(src: THREE.Material): boolean {
-  return (src.userData.unityShader ?? "") === ROOM_BG_SHADER;
+/**
+ * The lightbake shaders' render state on the story's sets, from their forward passes (m_State and programs, 5.1.0
+ * iOS bundles, 2026-12-16), read as export_live_stage.py reads the venues': Blend SrcAlpha OneMinusSrcAlpha with no
+ * depth writes, or AlphaToMask with programs that discard at _Base_color.a < _Threshold. The others are opaque;
+ * the culling is gamePropMaterial's (propSide).
+ */
+const PROP_LIGHTBAKE_STATE: Record<string, "blend" | "clip"> = {
+  "Shader Graphs/RS_LightBake_Add_Both.Alpha": "blend",
+  "Shader Graphs/RS_LightBake_Add_BothCutout": "clip",
+  "Shader Graphs/RS_LightBake_Add_Movie": "clip",
+};
+
+/** The story scene's lighting (level9's RenderSettings and light, StageCanvas), read by the URP Lit variants. */
+export interface StoryPropLighting {
+  /** The generated skybox reflection, which URP gives renderers no probe covers (the story has no probes). */
+  reflection: ReflectionProbe;
+  /** The main light: towards it in the page's world, and its colour (uniforms that follow the story's light). */
+  lightDir: THREE.IUniform;
+  lightColor: THREE.IUniform;
+  /** The ambient probe: a SphericalHarmonicsL2's 27 coefficients, 9 per channel. */
+  ambientProbe: number[];
 }
-export const ROOM_BG_SHADER = "Ip0013/BG/unlit_lightmap_uv2_cull";
 
 /**
- * The With×MEETS rooms' background shader, from its Metal program. Every room material enables
- * _IGNOREDIRECTIONALLIGHT_ON, whose forward fragment is
- *   c = base(uv0 × _BaseMap_ST) × _TintBaseColor × clamp(_LightMap(uv1) × _TintLightMapColor + 1 - _LightMapBlend)
- * then an RGB → HSV → RGB round trip that only multiplies V by _EmissiveIntensity (= c × it),
- * discarding where base.a < _AlphaClipThreshold. The lightmap is the material's own texture on the
- * mesh's second UV set, not Unity's baked lightmaps (the room scenes have none). Gamma space, like
- * the lightbake material.
+ * A SphericalHarmonicsL2 as the shader constants Unity sets from it, unity_SHAr, SHAg, SHAb, SHBr, SHBg, SHBb,
+ * SHC: SHA = (L1 x, y, z, L0 - L2₀), SHB = (L2 xy, yz, 3 L2₀, xz), SHC = L2 x²-y² per channel.
  */
-const ROOM_FRAG = /* glsl */ `
-uniform sampler2D uBase;
-uniform sampler2D uLightMap;
-uniform vec4 uBaseST;
-uniform vec3 uTintBase;
-uniform vec3 uTintLightMap;
-uniform float uLightMapBlend;
-uniform float uEmissive;
-uniform float uAlphaClip;
-varying vec2 vUv0;
-varying vec2 vUv1;
-void main() {
-  // _BaseMap_ST applies in Unity's v-up UVs; the export flips v (v' = 1 - v)
-  vec2 uv = vec2(vUv0.x, 1.0 - vUv0.y) * uBaseST.xy + uBaseST.zw;
-  vec4 base = texture2D(uBase, vec2(uv.x, 1.0 - uv.y));
-  if (base.a - uAlphaClip < 0.0) discard;
-  vec3 lm = clamp(texture2D(uLightMap, vUv1).rgb * uTintLightMap + (1.0 - uLightMapBlend), 0.0, 1.0);
-  gl_FragColor = vec4(base.rgb * uTintBase * lm * uEmissive, base.a);
-}`;
+function unitySH(sh: number[]): THREE.Vector4[] {
+  const c = (ch: number, i: number) => sh[ch * 9 + i];
+  return [
+    ...[0, 1, 2].map((ch) => new THREE.Vector4(c(ch, 3), c(ch, 1), c(ch, 2), c(ch, 0) - c(ch, 6))),
+    ...[0, 1, 2].map((ch) => new THREE.Vector4(c(ch, 4), c(ch, 5), 3 * c(ch, 6), c(ch, 7))),
+    new THREE.Vector4(c(0, 8), c(1, 8), c(2, 8), 1),
+  ];
+}
 
 /**
- * A room background material. u: the Unity material (texture slots as glTF texture indices); st:
- * _BaseMap's scale and offset (export_costume.py keeps them per slot, export_live_stage.py doesn't:
- * every room scene material has (1, 1, 0, 0)). Unity's _Cull (default 0 = Off) picks the side.
+ * The lightbake material for a story set exported by export_costume.py (`material.extras.unity`, each texture slot
+ * {index, scale, offset}; 4 sets, among them 105 Episode 4's hall), or null when the material uses another shader.
+ * The URP Lit variants are lit by the story scene (lighting, asked for only when a set has these shaders) rather
+ * than a venue's probes and ChLight.
  */
-export async function createRoomBgMaterial(
-  name: string,
-  u: UnityMaterial,
-  texture: (index: number) => Promise<THREE.Texture>,
-  st: [number, number, number, number] = [1, 1, 0, 0],
-): Promise<THREE.ShaderMaterial> {
-  const raw = async (slot: string) => {
-    const i = u.textures[slot];
-    if (i === undefined) return WHITE; // the shader's default for both maps
-    const t = (await texture(i)).clone(); // the loader caches textures; another material may use it differently
-    t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
-    t.needsUpdate = true;
-    return t;
-  };
-  const f = u.floats, c = u.colors;
-  const m = new THREE.ShaderMaterial({
-    name,
-    vertexShader: VERT,
-    fragmentShader: ROOM_FRAG,
-    uniforms: {
-      uBase: { value: await raw("_BaseMap") },
-      uLightMap: { value: await raw("_LightMap") },
-      uBaseST: { value: new THREE.Vector4(...st) },
-      uTintBase: { value: vec3Of(c._TintBaseColor, 1) },
-      uTintLightMap: { value: vec3Of(c._TintLightMapColor, 1) },
-      uLightMapBlend: { value: f._LightMapBlend ?? 0 },
-      uEmissive: { value: f._EmissiveIntensity ?? 1 },
-      uAlphaClip: { value: f._AlphaClipThreshold ?? 0 },
-    },
-    // Cull Off / Front / Back; the exports keep Unity's winding facing front
-    side: (f._Cull ?? 0) === 0 ? THREE.DoubleSide : (f._Cull === 1 ? THREE.BackSide : THREE.FrontSide),
+export async function propLightbakeMaterial(
+  src: THREE.Material,
+  parser: { getDependency: (type: string, index: number) => Promise<unknown> },
+  storyLighting: () => Promise<StoryPropLighting>,
+): Promise<THREE.ShaderMaterial | null> {
+  const unity = src.userData?.unity;
+  const shader: string = unity?.shader ?? "";
+  if (!LIGHTBAKE_SHADER.test(shader)) return null;
+  const floats: Record<string, number> = unity.floats ?? {};
+  const tex: Record<string, { index: number }> = unity.textures ?? {};
+  const state = PROP_LIGHTBAKE_STATE[shader];
+  const desc = new THREE.MeshStandardMaterial({
+    name: src.name, side: propSide(shader, floats), transparent: state === "blend", depthWrite: state !== "blend",
+    alphaTest: state === "clip" ? (floats._Threshold ?? 0.5) : 0,
   });
-  // not `lightbake`: the timeline tracks and DMX decals bind lightbake uniforms (rooms have neither)
-  m.userData = { roomBg: true };
+  desc.userData = {
+    unityShader: shader,
+    unity: { floats, colors: unity.colors ?? {}, textures: Object.fromEntries(Object.entries(tex).map(([k, v]) => [k, v.index])) },
+  };
+  // a texture that fails to load draws white rather than losing the whole set (as gamePropMaterial)
+  const texture = (i: number) => (parser.getDependency("texture", i) as Promise<THREE.Texture>).catch(() => WHITE);
+  // only the URP Lit variants read the scene's lighting (their reflection's faces download with the first)
+  const lighting = /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? await storyLighting() : undefined;
+  const m = await createLightbakeMaterial(desc, texture, lighting?.reflection);
+  desc.dispose();
+  if (lighting && m.defines.PBR !== undefined) {
+    m.defines.AMBIENT_SH = "";
+    m.defines.MIRROR_Z = "";
+    m.uniforms.uSH = { value: unitySH(lighting.ambientProbe) };
+    m.uniforms.uLightDir = lighting.lightDir;
+    m.uniforms.uLightColor = lighting.lightColor;
+  }
   return m;
 }
+
+// The rooms' background shader (also on story props): src/engine/roomBgMaterial.ts
+export { ROOM_BG_SHADER, createRoomBgMaterial, isRoomBg } from "../engine/roomBgMaterial";
 
 /**
  * A per-renderer copy of a lightbake material. ShaderMaterial.clone() would also clone every
@@ -1051,6 +1152,11 @@ function bindProperty(m: THREE.Material, prop: string): Slot | null {
       const d = un.uALm.value as THREE.Texture;
       return { reset: () => (un.uALm.value = d), color: () => {}, float: () => {}, texture: (t) => (un.uALm.value = t ?? d) };
     }
+    if (prop === "_Mask" && m.userData.unityShader?.includes("RS_FlowerSeal")) {
+      // the seal's metallic/smoothness mask (uMetalMap): BGP's songs swap it for spots of light
+      const d = un.uMetalMap.value as THREE.Texture;
+      return { reset: () => (un.uMetalMap.value = d), color: () => {}, float: () => {}, texture: (t) => (un.uMetalMap.value = t ?? d) };
+    }
     return null;
   }
   const b = m as THREE.MeshBasicMaterial;
@@ -1080,6 +1186,8 @@ interface BoundTrack {
   colors: Slot[][]; // per property, every target material's slot
   floats: Slot[][];
   textures: Slot[][];
+  /** Every target is the timeline prefab's own (Root/...): timeline props. */
+  prefab: boolean;
 }
 
 /** Ease-in-out from 1 to 0 over [0, 1] (Unity AnimationCurve.EaseInOut with flat tangents). */
@@ -1114,9 +1222,11 @@ export class StageLighting {
   private probesSet = new Set<string>();
   /** Set after construction (LiveStage): where probe tracks write. */
   probeTarget: ProbeTarget | null = null;
+  /** Set after construction (LiveStage): every venue material made from the same Unity material as this one. */
+  sharedWith: ((m: THREE.Material) => THREE.Material[]) | null = null;
 
   /**
-   * @param materialsAt materials of the renderer at a scene path (one per submesh), or [] if the
+   * @param materialsAt materials of the renderer at a scene path in a timeline's segment (one per submesh), or [] if the
    *   venue export doesn't have it (timeline-owned effects, inactive objects).
    * @param applyAvatar receives each active avatar track's values; the caller resets what it wrote
    *   before every update (a blank track leaves the members' own values).
@@ -1124,7 +1234,7 @@ export class StageLighting {
   constructor(
     private data: RenderersJson,
     segments: { start: number; timeline: string }[],
-    private materialsAt: (path: string) => THREE.Material[],
+    private materialsAt: (path: string, timeline: string) => THREE.Material[],
     textureBase: string,
     private applyAvatar?: (track: RendererTrack, values: AvatarValues) => void,
     onLoad?: () => void, // each texture finishing, so a paused viewer redraws with it
@@ -1142,16 +1252,17 @@ export class StageLighting {
   /** Every material some timeline's renderer track drives (venueBatch.ts leaves them unbatched). */
   drivenMaterials(): Set<THREE.Material> {
     const out = new Set<THREE.Material>();
-    for (const { tracks } of Object.values(this.data.timelines)) {
-      for (const track of tracks) {
-        if (track.kind !== "renderer" || !track.targets) continue;
-        for (const p of track.targets) {
-          const m = this.materialsAt(p)[track.materialIndex];
-          if (m) out.add(m);
-        }
-      }
+    for (const [tl, { tracks }] of Object.entries(this.data.timelines)) {
+      for (const track of tracks) for (const m of this.targetMaterials(track, tl)) out.add(m);
     }
     return out;
+  }
+
+  /** The materials a renderer track writes to: its targets' slot, or with `shared` every renderer's sharing it. */
+  private targetMaterials(track: RendererTrack, timeline: string): THREE.Material[] {
+    if (track.kind !== "renderer" || !track.targets) return [];
+    const mats = track.targets.map((p) => this.materialsAt(p, timeline)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
+    return track.shared && this.sharedWith ? [...new Set(mats.flatMap((m) => this.sharedWith!(m)))] : mats;
   }
 
   private bind(timeline: string): BoundTrack[] {
@@ -1160,10 +1271,13 @@ export class StageLighting {
     b = [];
     for (const track of this.data.timelines[timeline]?.tracks ?? []) {
       if (track.kind !== "renderer" || !track.targets) continue;
-      const mats = track.targets.map((p) => this.materialsAt(p)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
+      const mats = this.targetMaterials(track, timeline);
       if (!mats.length) continue;
       const slots = (names: string[]) => names.map((p) => mats.map((m) => bindProperty(m, p)).filter((s): s is Slot => !!s));
-      b.push({ track, maxEnd: maxEnds(track), colors: slots(track.colors), floats: slots(track.floats), textures: slots(track.textures) });
+      b.push({
+        track, maxEnd: maxEnds(track), colors: slots(track.colors), floats: slots(track.floats), textures: slots(track.textures),
+        prefab: track.targets.every((p) => p.startsWith("Root/")),
+      });
     }
     this.bound.set(timeline, b);
     return b;
@@ -1174,6 +1288,13 @@ export class StageLighting {
     let seg: Segment | null = null;
     for (const s of this.segments) if (s.start <= t) seg = s;
     return seg ? { timeline: seg.timeline, local: t - seg.start, venueOnly: !!seg.fallback } : null;
+  }
+
+  /** Bind the tracks again (materials have come in that `materialsAt` didn't have before), from scratch. */
+  rebind() {
+    if (this.current) for (const b of this.bind(this.current)) this.reset(b);
+    this.bound.clear();
+    this.current = null;
   }
 
   /** Set the materials for video time t. */
@@ -1190,7 +1311,8 @@ export class StageLighting {
     const local = src.local;
     const tracks = this.bind(tl);
     for (const b of tracks) this.reset(b);
-    for (const b of tracks) this.apply(b, local);
+    // a fallback's tracks on its own prefab's objects (timeline props) aren't this segment's
+    for (const b of tracks) if (!(src.venueOnly && b.prefab)) this.apply(b, local);
     this.applyProbes(tl, local);
     // a fallback's member lighting (who is spotlit in that talk) says nothing about this segment
     if (this.applyAvatar && !src.venueOnly) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);

@@ -415,5 +415,5 @@ uv run --group docs scripts/crash_course_figures.py
 ## What still comes from elsewhere
 
 Motions, costume GLBs, voices, SEs and most BGM, props and backgrounds in the store are exported
-from data-inspect. What's left (10 early hamproductions props, BGM still in `.mp3`) is in
+from data-inspect. What's left (BGM still in `.mp3`) is in
 `docs/story-reader.md` ("Known gaps", "BGM loops").

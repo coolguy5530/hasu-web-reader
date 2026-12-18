@@ -9,8 +9,8 @@ import {
   readSession,
   signSession,
   verifyGoogleIdToken,
-} from "./auth.mjs";
-import { countLiveOpens, createAdminHandler, dayRange } from "./server.mjs";
+} from "../shared/auth.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading, summarizeTabEnds } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -95,6 +95,129 @@ assert.deepEqual(opens.lives, { "fes-20250629": 2, "wm-20251124": 1 });
 assert.deepEqual(opens.sites, { "coolguy5530.github.io": 3, "local dev (localhost)": 1 });
 assert.deepEqual(opens.days.map((d) => d.opens), [1, 2]);
 
+// load reports (#197): p50/p95 of the loads that showed, the ones that left counted apart
+assert.equal(percentile([], 50), null);
+assert.equal(percentile([5, 1, 3, 2, 4], 50), 3);
+assert.equal(percentile([5, 1, 3, 2, 4], 95), 5);
+const lr = (ts, over) => ({
+  timestamp: ts,
+  jsonPayload: { event: "load-report", page: "story", id: "103-ep1-part1", outcome: "shown", device: "phone", net: "4g", ...over },
+});
+const loads = summarizeLoads(
+  [
+    lr("2026-12-10T01:00:00Z", { ms: 2000, kinds: { js: { n: 4, bytes: 1_800_000 }, costume: { n: 3, ms: 900, end: 1800, bytes: 40e6 } }, astc: true }),
+    lr("2026-12-10T02:00:00Z", { ms: 4000, kinds: { js: { n: 4, bytes: 0 }, costume: { n: 3, ms: 2000, end: 3800, bytes: 30e6 } }, stalls: 2 }),
+    lr("2026-12-09T02:00:00Z", { ms: 9000, device: "desktop", net: "unknown" }),
+    lr("2026-12-10T03:00:00Z", { ms: 15000, outcome: "left" }),
+    lr("2026-12-10T03:00:00Z", { ms: 30000, outcome: "hidden" }), // backgrounded meanwhile: counted, not timed
+    lr("2026-12-10T03:00:00Z", { page: "live", id: "fes-20250629", ms: 6000 }),
+    { timestamp: "2026-12-10T03:00:00Z", jsonPayload: { event: "admin-login" } },
+  ],
+  2,
+  NOW
+);
+assert.deepEqual(Object.keys(loads).sort(), ["live", "story"]);
+const story = loads.story;
+assert.equal(story.loads, 5);
+assert.equal(story.left, 1);
+assert.equal(story.hidden, 1);
+assert.equal(story.shown, 3);
+assert.deepEqual([story.n, story.p50, story.p95], [3, 4000, 9000]);
+assert.deepEqual(story.groups[0], { device: "phone", net: "4g", left: 1, n: 2, p50: 2000, p95: 4000 });
+assert.deepEqual(story.cache.cold, { n: 1, p50: 2000, p95: 2000 });
+assert.deepEqual(story.cache.warm, { n: 1, p50: 4000, p95: 4000 });
+// 2 days in 3-hour buckets: the visits fall in two of them
+assert.equal(loadBucketMs(2), 3 * 3_600_000);
+assert.equal(loadBucketMs(7), 6 * 3_600_000);
+assert.equal(story.step, 3 * 3_600_000);
+assert.equal(story.series.length, 16);
+assert.deepEqual(story.series.filter((b) => b.n).map((b) => [new Date(b.t).toISOString(), b.n]), [["2026-12-09T00:00:00.000Z", 1], ["2026-12-10T00:00:00.000Z", 2]]);
+assert.deepEqual(story.points.map(([t, ms, d]) => [ms, d]), [[9000, "d"], [2000, "p"], [4000, "p"]]);
+assert.deepEqual(story.ids, [{ id: "103-ep1-part1", n: 3, p50: 4000, p95: 9000 }]);
+assert.deepEqual(story.kinds.costume, { n: 2, ms: 900, end: 1800, bytes: 30e6 });
+assert.equal(story.astc, 1);
+assert.equal(story.stalled, 1);
+
+// tab ends (src/tabEnds.ts) against the visits of the same classes
+const te = (ts, over) => ({ timestamp: ts, jsonPayload: { event: "tab-end", page: "story", device: "phone", os: "ios", browser: "safari", ...over } });
+const ends = summarizeTabEnds([
+  lr("2026-12-10T01:00:00Z", { ms: 2000, os: "ios", browser: "safari" }),
+  lr("2026-12-10T02:00:00Z", { ms: 2000, os: "ios", browser: "safari" }),
+  lr("2026-12-10T02:00:00Z", { ms: 2000, device: "desktop", os: "windows", browser: "chrome" }),
+  te("2026-12-10T01:30:00Z", { how: "killed", id: "105-ep6-part6", line: 86, ranS: 1200, gapS: 2, parts: 2 }),
+  te("2026-12-10T01:40:00Z", { how: "killed", id: "105-ep6-part6", ranS: 600, gapS: 4, parts: 1 }),
+  te("2026-12-10T01:50:00Z", { how: "killed-hidden", ranS: 30, gapS: 900 }),
+  te("2026-12-10T02:10:00Z", { how: "discarded", device: "desktop", os: "windows", browser: "chrome", heapMB: 400 }),
+  te("2026-12-10T02:20:00Z", { how: "teleported" }),
+  te("2026-12-10T02:20:00Z", { how: "toString" }),
+  lr("2026-12-10T02:30:00Z", { ms: 2000 }), // a client from before tab ends: no browser, not a visit here
+]);
+assert.deepEqual(Object.keys(ends), ["story"]);
+assert.equal(ends.story.visits, 3);
+assert.deepEqual(ends.story.ends, { killed: 2, "killed-hidden": 1, discarded: 1 });
+assert.deepEqual(ends.story.groups[0], { device: "phone", os: "ios", browser: "safari", visits: 2, killed: 2, "killed-hidden": 1, discarded: 0 });
+assert.deepEqual(ends.story.groups[1], { device: "desktop", os: "windows", browser: "chrome", visits: 1, killed: 0, "killed-hidden": 0, discarded: 1 });
+assert.deepEqual(ends.story.killed, { ranS: 600, gapS: 2, heapMB: null, parts: 1 });
+assert.deepEqual(ends.story.ids, [{ id: "105-ep6-part6", n: 2 }]);
+assert.equal(ends.story.recent.length, 4);
+assert.equal(ends.story.recent[0].how, "discarded"); // newest first
+
+// read reports: a page load's last report per part counts; the curve is over readers who started at line 1
+const rr = (s, n, over) => ({ jsonPayload: { event: "read-report", s, n, part: "103-ep1-part1", lines: 100, start: 1, device: "phone", ...over } });
+const reading = summarizeReading([
+  rr("aaaaaaaa", 1, { max: 10, secs: 60 }),
+  rr("aaaaaaaa", 3, { max: 100, secs: 600 }), // the same reader, later: finished
+  rr("aaaaaaaa", 2, { max: 50, secs: 300 }),
+  rr("bbbbbbbb", 1, { max: 30, secs: 120, device: "desktop" }),
+  rr("cccccccc", 1, { max: 80, start: 60, secs: 90 }), // opened mid-part by a link: not in the curve
+  rr("aaaaaaaa", 1, { part: "103-ep1-part2", max: 5, lines: 50, secs: 20 }), // the same page load, the next part
+]);
+assert.equal(reading.readers, 4);
+const p1 = reading.parts[0];
+assert.deepEqual([p1.part, p1.readers, p1.fromStart, p1.finished, p1.reach], ["103-ep1-part1", 3, 2, 1, 0.8]);
+assert.equal(p1.minutes, 2);
+assert.deepEqual(p1.curve.slice(0, 5), [1, 1, 1, 1, 0.5]);
+assert.equal(p1.curve[10], 0.5);
+assert.deepEqual(reading.devices.desktop, { readers: 1, finished: 0, reach: 0.3 });
+
+// merged PRs from GitHub: the window's merged ones, newest first; paging stops once a page ends before the window
+let ghCalls = 0;
+const ghPage = (prs) => ({ ok: true, json: async () => prs });
+const mergedPrs = createGithubPrs({
+  fetchImpl: async (u) => {
+    ghCalls++;
+    assert.match(u, /pulls\?state=closed&sort=updated/);
+    return ghPage([
+      { number: 4, title: "into a side branch", html_url: "u4", base: { ref: "vr-spike" }, merged_at: "2026-12-10T06:00:00Z", updated_at: "2026-12-10T06:00:00Z" },
+      { number: 3, title: "c", html_url: "u3", base: { ref: "main" }, merged_at: "2026-12-10T05:00:00Z", updated_at: "2026-12-10T05:00:00Z" },
+      { number: 2, title: "closed unmerged", html_url: "u2", base: { ref: "main" }, merged_at: null, updated_at: "2026-12-10T04:00:00Z" },
+      { number: 1, title: "a", html_url: "u1", base: { ref: "main" }, merged_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" },
+    ]);
+  },
+});
+assert.deepEqual(await mergedPrs(NOW - 2 * 86_400_000), [{ number: 3, title: "c", url: "u3", mergedAt: "2026-12-10T05:00:00Z" }]);
+assert.equal(ghCalls, 1);
+
+// a GitHub failure is shown, not thrown, and not asked again for 10 minutes
+let ghFails = 0;
+const ghDown = createAdminHandler({
+  project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: "s".repeat(40), logEntries: async () => [], series: async () => [], getKey, clock,
+  mergedPrs: async () => {
+    ghFails++;
+    throw new Error("GitHub pulls: HTTP 403");
+  },
+});
+const ghSession = { cookie: `${SESSION_COOKIE}=${signSession("me@example.com", "s".repeat(40), { clock })}` };
+const callLoads = () => new Promise((resolve) => {
+  const r = Readable.from([]);
+  Object.assign(r, { method: "GET", url: "/api/loads?days=1", headers: { host: "admin.run.app", ...ghSession } });
+  let out = "";
+  ghDown(r, { writeHead() {}, end(c = "") { out += c; resolve(JSON.parse(out)); } });
+});
+assert.deepEqual((await callLoads()).prs, { error: "GitHub pulls: HTTP 403" });
+await callLoads();
+assert.equal(ghFails, 1);
+
 // ---- the handler ----
 const handler = createAdminHandler({
   project: "p",
@@ -107,7 +230,8 @@ const handler = createAdminHandler({
   clock,
 });
 
-function invoke({ method = "GET", url = "/", headers = {}, body } = {}) {
+const invoke = (opts) => invokeWith(handler, opts);
+function invokeWith(handler, { method = "GET", url = "/", headers = {}, body } = {}) {
   const r = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))]);
   Object.assign(r, { method, url, headers: { host: "admin.run.app", ...headers } });
   let status = 200;
@@ -138,7 +262,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -161,12 +285,51 @@ const ov = (await invoke({ url: "/api/overview?days=2", headers: session })).jso
 assert.equal(ov.liveOpens.days.length, 2);
 assert.equal(ov.quota, undefined);
 assert.equal(ov.shares, undefined);
+const ld = (await invoke({ url: "/api/loads?days=3", headers: session })).json();
+assert.equal(ld.days, 3);
+assert.deepEqual(ld.pages, {});
+assert.deepEqual(ld.prs, []);
+const rd = (await invoke({ url: "/api/reading?days=3", headers: session })).json();
+assert.equal(rd.readers, 0);
 const ev = (await invoke({ url: "/api/events?hours=24&severity=WARNING", headers: session })).json();
 assert.deepEqual(ev.events, []);
 
 // legacy share endpoints are gone
 assert.equal((await invoke({ url: "/api/shares", headers: session })).status, 404);
 assert.equal((await invoke({ method: "POST", url: "/api/shares/aaaaaaaaa1/takedown", headers: { ...session, ...json, origin: "https://admin.run.app" }, body: {} })).status, 404);
+
+// the beta lane's routes: 503 without a bucket; with one, the tester list and reports (../shared/betaStore.mjs,
+// tested with services/beta/)
+assert.equal((await invoke({ url: "/api/beta/testers", headers: session })).status, 503);
+assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
+{
+  const edits = [];
+  let testers = ["a@example.com"];
+  const reports = [{ id: "20261217T120000Z-0123abcd", email: "a@example.com", text: "hi", blocker: false }];
+  const betaHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    beta: {
+      testers: async () => testers,
+      editTesters: async (e) => (edits.push(e), (testers = [...testers, e.add].filter(Boolean))),
+      reports: async () => ({ reports, total: reports.length }),
+      updateReport: async (id, patch) => (id === reports[0].id ? { ...reports[0], blocker: patch.blocker } : null),
+      screenshot: async (id) => (id === reports[0].id ? new Response(Buffer.from([0xff, 0xd8, 0xff])) : null),
+    },
+  });
+  const call = (opts) => invokeWith(betaHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  assert.deepEqual((await call({ url: "/api/beta/testers", headers: session })).json(), { emails: ["a@example.com"] });
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "not an email" } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: { ...write, origin: "https://evil.example.com" }, body: { add: "b@example.com" } })).status, 403);
+  assert.deepEqual((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "b@example.com" } })).json(), { emails: ["a@example.com", "b@example.com"] });
+  assert.deepEqual(edits, [{ add: "b@example.com", remove: undefined }]);
+  assert.equal((await call({ url: "/api/beta/feedback", headers: session })).json().reports[0].text, "hi");
+  const img = await call({ url: "/api/beta/feedback/20261217T120000Z-0123abcd.jpg", headers: session });
+  assert.equal(img.headers["content-type"], "image/jpeg");
+  assert.equal((await call({ url: "/api/beta/feedback/nope.jpg", headers: session })).status, 404);
+  assert.equal((await call({ method: "POST", url: "/api/beta/feedback/20261217T120000Z-0123abcd", headers: write, body: { blocker: true } })).json().blocker, true);
+  assert.equal((await call({ method: "POST", url: "/api/beta/feedback/nope", headers: write, body: { blocker: true } })).status, 404);
+}
 
 // sign-out clears the cookie
 const out = await invoke({ method: "POST", url: "/auth/logout", headers: { ...session, ...json }, body: {} });

@@ -110,9 +110,6 @@ const rot = (m: THREE.Matrix4) => new THREE.Quaternion().setFromRotationMatrix(m
 export interface PjskRetarget {
   /** Copy the source's current pose onto the target (call after the source's motion and look-at). */
   update(): void;
-  /** For a mapped source bone: its PJSK bone and the rest correction C between their frames (in the
-   * models' space, PJSK rotation = Hasu rotation * C) */
-  counterpart(source: THREE.Object3D): { target: THREE.Object3D; correction: THREE.Quaternion } | null;
   /** target scale that makes its rest hip height equal the source's */
   hipRatio: number;
   /** the source's hips in its root space (updated by update()), and their rest height */
@@ -120,11 +117,16 @@ export interface PjskRetarget {
   sourceRestHipY: number;
   /** Hasu bones with no PJSK counterpart found */
   missing: string[];
+  /** a mapped Hasu bone's PJSK bone and rest correction (target rotation = source rotation × correction) */
+  pairOf(source: THREE.Object3D): { target: THREE.Object3D; correction: THREE.Quaternion } | null;
+  /** the hips bones themselves (a baked motion's hips are placed by them, castSwap.ts) */
+  sourceHipBone: THREE.Object3D;
+  targetHip: THREE.Object3D;
 }
 
 /**
- * The Hasu body bones' name prefix: `KahDeA_` on the story costumes, `MegTwA_` and the like on the live
- * ones (export_live_costume.py): the `<prefix>Hips` bone with a `<prefix>Spine_01` child.
+ * The Hasu body bones' name prefix: `KahDeA_`, `MegTwA_` and the like (export_costume.py): the `<prefix>Hips`
+ * bone with a `<prefix>Spine_01` child.
  */
 export function hasuBodyPrefix(source: THREE.Object3D): string | null {
   let prefix: string | null = null;
@@ -146,8 +148,10 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     if (n.name.startsWith(prefix)) sourceByName.set(n.name.slice(prefix.length), n);
   });
   const targetByName = new Map<string, THREE.Object3D>();
+  // bones first, then other non-mesh nodes: Kanade's fingertips (`*_03`) are unskinned leaves, and without them her
+  // middle finger joints got no rest alignment (segments 7-25° off the Hasu fingers', thumbs 45°)
   target.traverse((n) => {
-    if ((n as THREE.Bone).isBone || n.children.length) targetByName.set(n.name, n);
+    if ((n as THREE.Bone).isBone || (!(n as THREE.Mesh).isMesh && !targetByName.has(n.name))) targetByName.set(n.name, n);
   });
   const toSource = Object.fromEntries(Object.entries(BONE_MAP).map(([h, p]) => [p, h]));
 
@@ -223,10 +227,7 @@ export function createPjskRetarget(source: THREE.Object3D, target: THREE.Object3
     targetHip!.position.copy(hipPos);
   }
 
-  const counterpart = (source: THREE.Object3D) => {
-    const p = pairs.find((x) => x.source === source);
-    return p ? { target: p.target, correction: p.correction } : null;
-  };
-
-  return { update, counterpart, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing };
+  const bySource = new Map(pairs.map((p) => [p.source, p]));
+  const pairOf = (s: THREE.Object3D) => bySource.get(s) ?? null;
+  return { update, hipRatio, sourceHips, sourceRestHipY: pos(sourceHipRest).y, missing, pairOf, sourceHipBone: hips!, targetHip };
 }

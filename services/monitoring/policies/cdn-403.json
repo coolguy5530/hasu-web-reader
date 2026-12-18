@@ -1,0 +1,18 @@
+{
+  "displayName": "hasu CDN: 403s",
+  "documentation": { "content": "The asset CDN (load balancer hasu-assets-cdn) refused more than 500 requests with 403 in 5 minutes. Usually a signing problem: the signer's CDN_SIGNING_KEY or CDN_KEY_NAME doesn't match a key on backend bucket hasu-assets-cdn. Rollback: SIGNING_MODE=gcs (docs/asset-server.md, \"Cloud CDN\").", "mimeType": "text/markdown" },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "403 > 500 in 5 min",
+    "conditionThreshold": {
+      "filter": "metric.type=\"loadbalancing.googleapis.com/https/request_count\" AND resource.type=\"https_lb_rule\" AND resource.labels.url_map_name=\"hasu-assets-cdn\" AND metric.labels.response_code=403",
+      "aggregations": [{ "alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_DELTA", "crossSeriesReducer": "REDUCE_SUM" }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 500,
+      "duration": "0s",
+      "trigger": { "count": 1 }
+    }
+  }],
+  "alertStrategy": { "autoClose": "3600s" },
+  "notificationChannels": ["${CHANNEL}"]
+}

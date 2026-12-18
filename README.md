@@ -21,8 +21,8 @@ npm run dev                                  # http://localhost:5173/?story=103-
 toon material files), motions, backgrounds, voice and sound effects from our asset bucket,
 `gs://hasu-archive-assets` (BGM is copied from `../hasu-dub/bgm` when available). Assets
 that aren't in the bucket yet must be exported from the raw game data and uploaded first;
-the material files (`public/assets/3d/costume/*/*_materials.json`) come from
-`scripts/export_toon_materials.py`.
+the costume files (`public/assets/3d/costume/<id>/`: GLB, ASTC GLB, `_materials.json`) come from
+`scripts/export_costume.py`.
 
 ## Regenerating scenario data
 
@@ -42,7 +42,7 @@ downloads JMdict into `data_cache/jmdict/` (~165 MB, git-ignored).
 | `public/assets/` | cached game assets | `npm run cache-assets -- <scriptId>` |
 | `data_cache/jmdict/` | dictionary download | `npm run build-scenarios` |
 | `data-inspect/`, `.inspect-tmp/` | raw game asset dumps, scratch space | local only |
-| `data-inspect/story_main_txt/` | the game's story scripts | unzip `gs://hasu-web-reader-assets/dump/story_main_txt.zip` there (`dump/` stayed in the old project's bucket) |
+| `data-inspect/story_main_txt/` | the game's story scripts | unzip `gs://hasu-archive-assets/dump/story_main_txt.zip` there |
 
 ## Hosting & deployment
 

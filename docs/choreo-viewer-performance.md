@@ -58,6 +58,27 @@ more than once: every `renderer.render()` recomputed all ~7,400 world matrices (
 times in the pools' depth pass), and `applyPose` forced each member's whole model through it again.
 Fixed by #71 and #72 (K and L below).
 
+### Re-measured (2026-12-16), with the cloth, crowd and effects
+
+`scripts/live_perf.mjs` (headless Chrome, ANGLE/Metal on an M5 Max) drives `update(t)` itself and times each
+frame: `cpu` until update returns, `frame` until a 1-pixel readback returns (the GPU done too). It runs variants
+in turn within each run (`--variants`), because other sessions kept the machine at load average ~40 that day:
+compare the numbers within one table, not with the ones above. "Phone class" is the Light preset at a 390 × 844
+DPR 3 portrait page (a 573 × 322 canvas) with CDP's CPU throttle at 4×; nothing here throttles the GPU. The dev
+server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip-stored GLBs with their
+`Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
+
+| per frame, median | desktop, Game (992 × 606) | phone class, Light |
+| --- | --- | --- |
+| playback | cpu 11.2 ms, frame 16.7 ms, 638 draws | cpu 39.7 ms, frame 42.8 ms, 226 draws |
+| playback without the cloth | cpu 9.0 ms, frame 14.1 ms | cpu 23.8 ms, frame 26.8 ms |
+| bloom off / pools off / half resolution | frame 16.6 / 16.3 / 16.8 ms (no change) | — |
+
+The members' MagicaCloth (`src/engine/cloth.ts`, added after the measurements above) is now the largest single
+cost: 2.2 ms of a desktop frame and 16 ms (40%) of a phone-class one. The rest of the CPU is still three.js's
+scene walk and draw calls (the pools' depth pass and the members' occluder pass each walk the whole scene) and the
+world matrices. Dropping GPU work changes nothing measurable at these sizes on this GPU.
+
 ## 1. Quality options (drop detail for speed)
 
 Proposed UI: a **Quality** select in the View section (`Game` / `Balanced` / `Light` / `Minimal`,
@@ -106,6 +127,25 @@ While the user drags the timeline or holds the arrow keys, temporarily drop to a
 (no bloom, no pools/depth pass, simple member shading, 50 % resolution), then restore the full look
 ~200 ms after the last seek and render one full-quality frame. Same idea as video editors' proxy
 playback. Scrubbing feels instant; what you stop on looks like the game.
+
+**Done for the cloth (2026-12-16, #167); the rest measured and left out.** Measured on a drag over BGP 47:32 ± 4 s
+(`live_perf.mjs` `scrub`), the cheap look listed above saves nothing a frame shows: bloom off, pools off, half
+resolution, effects and crowd off together took a desktop scrub frame from 16.8 to 15.4 ms (each alone within the
+noise), and Light, what phones run, has bloom and the moving lights off already. What a drag does cost is the
+cloth: a drag seeks forward in steps under 0.25 s, and each such step runs up to five 50 Hz cloth steps (the game's rate since #180; three at 90 Hz before) (a jump
+over 0.25 s, or back, starts the cloth over from the pose instead). So while the scrub bar is dragged
+(`LiveStage.scrubbed()`, and 200 ms after its last seek), every frame starts the cloth over from the pose, and a
+PJSK stand-in's springs aren't stepped; nothing else changes. The arrow keys seek 1 or 5 s, jumps already; the frame
+steps (`,` `.`) still step the cloth, one frame being what playback steps. Scrub frames, median (p95), four runs of 90 frames:
+
+| | without | with |
+| --- | --- | --- |
+| desktop, Game | 16.8 ms (21.2) | 15.8 ms (17.9) |
+| phone class, Light | 40.3 ms (70.7) | 36.0 ms (46.2) |
+
+Where the drag stops, the frame is now the one a click there gives (0 px different at 47:32 and 45:00, dragged
+forward and back). Before, a forward drag left the skirts where the drag's steps had swung them, 3.5–4% of the
+frame's pixels away from a click or a backward drag to the same time.
 
 ### C. Batch the static venue
 
@@ -227,6 +267,13 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   costumes (~10–11.6 MB each): smaller downloads, much faster GPU upload (no PNG/WebP decode on the
   main thread) and less GPU memory, so fewer hitches when members first appear. three.js loads both
   (`MeshoptDecoder`, `KTX2Loader`); gltf-transform can convert in the export scripts.
+  Lossless versions don't gain much (2026-12-17, 3d_costume_1001102301; #196). Its ASTC 6x6 textures are 19.4 MB raw and
+  3.58 MB as gzip (large empty areas). zstd supercompression of the same KTX2 levels, which three's `KTX2Loader` reads,
+  takes the `_astc.glb` from 4.65 to 4.35 MB over the wire (−6%). Lossless meshopt (float attributes, no vertex reorder,
+  since the cloth indexes vertices) makes the gzip bigger: 2.29 → 2.87 MB for the plain GLB. Its gains need quantized
+  attributes, which three then reads as normalized integers. Real savings on the texture side need a lossy re-encode
+  (Basis UASTC with RDO, ETC1S, or coarser ASTC blocks), which changes the game's data and the GPU memory.
+  The story reader's costume bytes before line 1 are in story-reader.md, "What a part downloads before its first line".
 - **Prefetch around the playhead and the loop region**, and keep motion chunks and GLBs in the
   Cache API / IndexedDB so revisits and loop jumps never hit the network (signed URLs change, so key
   the cache by asset path, not URL).
@@ -266,7 +313,16 @@ for 11 members, pixel-identical. #73 then replaced the viewer's own face follow 
 reader's port of the game's `FaceBonesCopier` (`src/engine/faceBonesCopier.ts`): faces unchanged, and
 the eyes now follow the stream's eye muscles like the game (they stayed straight ahead before).
 
-## 3. Minimal as the data saver on mobile data (decided 2026-12-08, not built yet)
+### M. Skin the cast once per frame (story reader)
+
+**Done (#162).** three updates each skeleton (bone matrices, bone texture upload) and geometry once
+per `renderer.info.render.frame`, and every `render()` call is a new frame, so the story reader's
+night-tint character mask (`storyPost.ts`) skinned the cast a second time. It now draws right after
+the scene with the frame number stepped back by one. 105-ep5-part4 line 34, headless Chrome on the
+M5 Max (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442, 0.65–0.69 → 0.46 ms at 1704×786 (as
+cheap as no mask), byte-identical frames.
+
+## 3. Minimal as the data saver on mobile data (decided 2026-12-08, built 2026-12-16 as Practice, #137)
 
 Data, not GPU, is the cost on cellular. Stored sizes for fes-20260330: costumes 153 MB (22 ×
 ~7 MB), venue 25 MB, motion ~2.2 MB/min, sub-bones ~3 MB/min, audio ~1.2 MB/min. Today
@@ -296,6 +352,30 @@ Decisions:
 - **Separately, for everyone:** a path-keyed Cache API layer for motion, sub-bones, lip-sync and
   GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download).
 
+What was built (2026-12-16, #137; `src/live/dataSaver.ts`, `LiveViewer.tsx`). The preset called Minimal above is
+Practice in the Quality menu:
+
+- A concert on a touch screen shows Practice while `navigator.connection` says mobile data (`type` cellular or
+  `saveData`; `effectiveType` 2g/3g only for links other than Wi-Fi / Ethernet, as it moves with a busy Wi-Fi's speed),
+  switching both ways on `change` (none / unknown, a moment without signal, keeps the last value), with a notice each
+  time ("Data saver on (mobile data) · Turn off", "On Wi-Fi: data saver off"). Computers aren't switched (the decision is
+  for phones; they'd still preload every costume).
+- A phone whose browser doesn't say (iPhone Safari, Firefox; `(pointer: coarse)` + `userAgentData.mobile` or a
+  Mobi/iPhone UA, so not iPads) is asked once over the first load: "On mobile data?" with Save data / No thanks. The
+  stage loads as Practice until the answer, so the venue isn't fetched before a No. A remembered yes shows the notice ("Data
+  saver on · Turn off") on each visit.
+- `live-viewer:data-saver` holds the answer; "0" also when a quality is picked by hand (the Quality menu, Advanced,
+  Practice mode or P, Turn off; on concerts, as With×MEETS keeps its own quality): from then on the data saver doesn't decide on that device. Plays the role of the
+  plan's `qualityChosen` flag: `live-viewer:practice` couldn't, as it's saved on every visit.
+- No `dataSaver` detail or Advanced checkbox: on a phone Practice already is the data saver. Phones load only the
+  costumes around the playhead (`LiveStage.lowMemory`, the 15 s lookahead), Practice's lights off keep the venue
+  unloaded (a 3D stage turned on by hand is respected), secondary motion off stops sub-bone prefetching, and the motion
+  and lip windows are already the chunk under the playhead and its neighbours (`chunkCache.ts`).
+- Measured on fes-20231030 (Android layout, 60 s playing from 600 s, local assets): 14.9 MB on Light (phones' Auto
+  default) vs 8.3 MB with the data saver; the difference is the sub-bones (6.6 MB/min there). The plan's 200 MB vs
+  35–40 MB compared a computer's background preload, which phones haven't done since lowMemory.
+- Not done: With×MEETS (no Practice there; phones open it on Light) and the Cache API layer (the last decision above, #165).
+
 Effort: detection + defaults + prompt + notice ~half a day; lazy costumes / no sub-bones / no venue
 autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 
@@ -304,7 +384,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | # | Item | Impact | Effort | Fidelity risk |
 | --- | --- | --- | --- | --- |
 | 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
-| 2 | B. Scrub LOD | high for scrubbing | low–medium | none at rest |
+| 2 | ~~B. Scrub LOD~~ **done for the cloth (#167)**: phone-class scrub p95 70.7 → 46.2 ms; bloom, pools and resolution measured, no gain | high for scrubbing | low–medium | none at rest (a click's frame) |
 | 3 | ~~Quality presets + Auto (section 1)~~ **done (#30, Auto #43)** | high on weak machines | medium | opt-in |
 | 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; track-driven ones not yet | medium (camera moves) | low | none |
 | 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |

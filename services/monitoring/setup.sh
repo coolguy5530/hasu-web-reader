@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cloud Monitoring for hasu-web-reader (project hasu-archive): a log-based metric, the
+# Cloud Monitoring for hasu-web-reader (project hasu-archive): log-based metrics, a log exclusion, the
 # "hasu-web-reader" dashboard and an email alert. Safe to re-run: everything is created or updated
 # in place by name. See docs/monitoring.md.
 #
@@ -23,6 +23,18 @@ for f in "$DIR"/metrics/*.yaml; do
   fi
   echo "metric: ${name}"
 done
+
+# 1b. Cloud Run's request log line for a load or read report carries the visitor's IP and user agent, which
+# the report itself leaves out: keep those lines out of the _Default log bucket. The reports' own events
+# (jsonPayload.event="load-report" / "read-report", stdout lines) aren't request logs and stay.
+EXCLUSION="hasu-load-report-requests"
+EXCLUSION_FILTER="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND logName=\"projects/${PROJECT}/logs/run.googleapis.com%2Frequests\" AND httpRequest.requestMethod=\"POST\" AND httpRequest.requestUrl=~\"/(load|read)-report\""
+if gcloud logging sinks describe _Default --project="$PROJECT" --format='value(exclusions[].name)' | tr ';' '\n' | grep -qx "$EXCLUSION"; then
+  gcloud logging sinks update _Default --project="$PROJECT" --update-exclusion="name=${EXCLUSION},filter=${EXCLUSION_FILTER}" >/dev/null
+else
+  gcloud logging sinks update _Default --project="$PROJECT" --add-exclusion="name=${EXCLUSION},filter=${EXCLUSION_FILTER}" >/dev/null
+fi
+echo "log exclusion: ${EXCLUSION}"
 
 # 2. the email channel the alerts go to
 channel="$(call "${API}/notificationChannels?filter=type%3D%22email%22" | python3 -c '

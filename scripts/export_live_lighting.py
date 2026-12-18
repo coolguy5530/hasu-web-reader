@@ -25,6 +25,8 @@ Writes <out>/renderers.json:
   {"format": "live-renderers/1", "textures": {name: "renderers/<name>.png"},
    "timelines": {"3d_timeline_...": {"tracks": [
      {"name", "kind": "renderer" | "avatar", "targets": [scene paths] | "characters": [ids],
+      "shared": true (renderer tracks with useOriginalMaterial: they set the shared material, so every renderer
+      using it follows; absent otherwise),
       "parts": [category indexes] | "meshes": [{"name", "materialIndexes"}], "materialIndex",
       "colors": [property names], "floats": [...], "textures": [...], "vectors": [...] (optional),
       "clips": [[start, end, [[r, g, b, a], ...], [floats], [texture names], [[x, y, z, w], ...]]]}]}}}
@@ -192,6 +194,9 @@ class TimelineReader:
             track["vectors"] = vn
         if kind == "renderer":
             track["targets"] = [t["objectName"] for t in tt.get("targetObjects", [])]
+            # useOriginalMaterial: the track writes to the shared material, so every renderer using it follows
+            if tt.get("useOriginalMaterial"):
+                track["shared"] = True
         elif tt.get("useAvatarPartsSelector", 1):
             res = tt.get("materialSlotResolver", {})
             track["characters"] = list(res.get("characterIds", []))

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ExternalLink, X } from "lucide-react";
 import type { TranslationSource } from "../types/scenario";
 import { APP_CREDITS, FAN_DISCLAIMER } from "../credits";
+import { FOCUS, TAP_44_SMALL } from "./readerFocus";
 
 interface CreditsPanelProps {
   translationSources: TranslationSource[];
@@ -15,7 +16,7 @@ const LinkOut: React.FC<{ href: string; children: React.ReactNode }> = ({ href, 
     href={href}
     target="_blank"
     rel="noreferrer"
-    className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 hover:underline"
+    className="inline-flex items-center gap-1 text-action hover:text-fg hover:underline"
   >
     {children}
     <ExternalLink className="h-3 w-3 shrink-0" />
@@ -55,14 +56,15 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
             type="button"
             onClick={onClose}
             aria-label="Close credits"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            // the drawn button is 24 px; its tap area 44 px on touch screens
+            className={`rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white ${TAP_44_SMALL} ${FOCUS}`}
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <section className="mt-5">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">
             Translations · {episodeTitle}
           </h3>
           {translators.length === 0 ? (
@@ -112,7 +114,7 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
 
         {APP_CREDITS.map((section) => (
           <section key={section.title} className="mt-5">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">
               {section.title}
             </h3>
             <ul className="mt-2 space-y-2.5">

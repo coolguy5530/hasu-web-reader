@@ -7,12 +7,12 @@ in <id>.glb decode to RGBA, ~22 MB per 2048 px texture and 100-200 MB per costum
 iPhones out of memory in the choreo viewer. For each costume this writes <id>/<id>_astc.glb next to
 <id>.glb: the same file with every image replaced by a KTX2 of the Texture2D's raw data (no decoding,
 no re-encoding), which three's KTX2Loader uploads as is where the GPU has ASTC (iPhone, Android,
-Apple Silicon Macs). Elsewhere the readers keep loading <id>.glb. Used for both the live costumes
-(live/costume/, export_live_costume.py) and the story ones (3d/costume/, export_costume.py); both
-exporters call convert() after writing a costume's GLB (skip with --no-astc).
+Apple Silicon Macs). Elsewhere the readers keep loading <id>.glb. Written for every costume
+(3d/costume/, which both viewers load): export_costume.py calls convert() after writing a costume's GLB
+(skip with --no-astc).
 
 - Each glTF image is matched to the Texture2D of the same name and size in the costume's bundle
-  closure (export_live_costume.load_closure). --check decodes the ASTC data and compares it with the
+  closure (unity_gltf.load_closure). --check decodes the ASTC data and compares it with the
   image in <id>.glb (identical for PNG, within WebP's loss for colour maps).
 - Rows stay bottom-up, as Unity stores them (ASTC blocks can't be flipped without re-encoding). The
   GLB is marked scenes[0].extras.textureRows = "unity", and the viewer then compiles the game shaders
@@ -28,7 +28,7 @@ Usage (main checkout's uv environment):
   uv run --with pygltflib python -I scripts/export_astc.py <costume ids ...> --src <dir> [--out <dir>] [--check]
   uv run --with pygltflib python -I scripts/export_astc.py --all --src <dir>
 
-<dir> holds <id>/<id>.glb as in the bucket's live/costume/ or 3d/costume/ (gcloud storage cp -r them
+<dir> holds <id>/<id>.glb as in the bucket's 3d/costume/ (gcloud storage cp -r them
 there first).
 The dump is untrusted input: always run with `python -I`.
 """
@@ -88,7 +88,7 @@ def convert(cid: str, index, src: Path, out: Path, check: bool, env=None) -> dic
     blob = g.binary_blob()
     missing: set = set()
     if env is None:
-        import export_live_costume as E  # noqa: PLC0415  (only standalone: it needs the bundle index at import)
+        import unity_gltf as E  # noqa: PLC0415  (only standalone)
         env, _prefab, _n, missing = E.load_closure(index, cid)
     by_name: dict[str, list] = {}
     for o in env.objects:
@@ -129,7 +129,7 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
             row = {"format": f"webp (Unity format {int(tex.m_TextureFormat)})", "levels": 1, "gpu": w * h * 4 * 4 // 3}
         row.update({"name": img.name, "size": f"{w}x{h}", "was": img.mimeType})
         if check:
-            # UnityPy decodes and flips to top-down, as export_live_costume.py wrote the image
+            # UnityPy decodes and flips to top-down, as export_costume.py wrote the image
             a = np.asarray(tex.image.convert("RGBA"), dtype=np.int16)
             b = np.asarray(glb_img.convert("RGBA"), dtype=np.int16)
             row["diff"] = round(float(np.abs(a - b).mean()), 3)

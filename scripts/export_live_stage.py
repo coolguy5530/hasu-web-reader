@@ -14,12 +14,13 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
   "<name> (batched)" with extras.renderer = the renderer's scene path. Renderers in LOD 1+ of a
   LODGroup are skipped; disabled renderers get extras.rendererEnabled = false.
 - Reflection probes: scenes[0].extras.reflectionProbes (position, box, intensity, importance, the six
-  cubemap faces as glTF images, or a realtime probe's capture settings), reflected by the URP Lit
-  variants; scenes[0].extras.skyboxReflection, what URP reflects where no probe covers a renderer.
+  cubemap faces as glTF images and "decode" (how to read them: cube_decode; since 2026-12-15), or a realtime
+  probe's capture settings), reflected by the URP Lit variants; scenes[0].extras.skyboxReflection, what URP
+  reflects where no probe covers a renderer.
 - Bloom: scenes[0].extras.bloom = the scene volume's InspixBloomVolume values, or false (rooms).
 - Main light: scenes[0].extras.mainLight = the directional light's colour, intensity, direction (towards
   the light, glTF space) and culling mask; node extras.layer = the GameObject's layer where it isn't 0.
-  Meshes with RS_Ocean carry TANGENT (as export_live_costume.py: x mirrored, w negated).
+  Meshes with RS_Ocean carry TANGENT (as export_costume.py: x mirrored, w negated).
 - Materials: base colour factor/texture, alpha mode and culling from the Unity material; extras
   unityShader, additive (One/One blending), lightMap (glTF texture index of _Default_LightMap,
   kept for older viewers) and unity = {floats, colors, textures: {slot: glTF texture index}} with
@@ -28,7 +29,7 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
 
 Not exported: particle systems, VolumetricLightBeam beams (generated at runtime), skinned meshes.
 
-Conversion (project convention, as export_live_costume.py): positions/normals (-x, y, z), rotations
+Conversion (project convention, as export_costume.py): positions/normals (-x, y, z), rotations
 (x, -y, -z, w), winding flipped, UV v' = 1 - v.
 
 Usage (main checkout's uv environment):
@@ -51,7 +52,7 @@ import lz4.block
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
-from export_live_costume import FLOAT, UBYTE, UINT, USHORT, Gltf, load_closure, ref_key, trs_mat, try_deref  # noqa: F401
+from unity_gltf import FLOAT, UBYTE, UINT, USHORT, Gltf, load_closure, ref_key, trs_mat, try_deref  # noqa: F401
 import unity_assets as UA
 import pygltflib as G
 from UnityPy.helpers.MeshHelper import MeshHandler
@@ -102,6 +103,17 @@ def forward_discards(tt: dict) -> bool:
         if b"discard_fragment" not in chunks[chunk][off:off + length]:
             return False
     return True
+
+
+def cube_decode(cube_r) -> list[float]:
+    """How a shader decodes the cubemap's texels (unity_SpecCube0_HDR.x, .w: rgb × x × lerp(1, a, w)), from its
+    m_LightmapFormat (TextureUsageMode) in a gamma-space project: 5 RGBMEncoded -> range 5 times alpha (the baked
+    "reflectionHDR" probes, ASTC: alpha ~0.07 holds the scale), 7 DoubleLDR -> 2 (the generated skybox reflections,
+    RGB24), else as stored."""
+    mode = cube_r.read_typetree().get("m_LightmapFormat", 0)
+    if mode not in (0, 5, 7):
+        raise ValueError(f"cubemap {cube_r.read().m_Name}: usage mode {mode} has no decode here (add its x, w)")
+    return {5: [5.0, 1.0], 7: [2.0, 0.0]}.get(mode, [1.0, 0.0])
 
 
 class StageExporter:
@@ -161,11 +173,14 @@ class StageExporter:
             # unity_builtin_extra 10752 = Unlit/Texture); named as export_costume.py does
             ext = mat_reader.assets_file.externals[m.m_Shader.m_FileID - 1].path.split("/")[-1]
             shader = f"{ext}:{m.m_Shader.m_PathID}"
-        slots = {}
+        slots, st = {}, {}
         for name, env in m.m_SavedProperties.m_TexEnvs:
             tr = try_deref(env.m_Texture)
             if tr is not None and tr.type.name == "Texture2D":
                 slots[name] = tr
+                sc, of = env.m_Scale, env.m_Offset
+                if (sc.x, sc.y, of.x, of.y) != (1, 1, 0, 0):
+                    st[name] = [round(float(v), 6) for v in (sc.x, sc.y, of.x, of.y)]
         base_slot = next((s for s in BASE_SLOTS if s in slots), None)
         tex = {s: self.texture(slots[s]) for s in (base_slot, *LIGHTBAKE_SLOTS) if s in slots}
         # Blending from the shader's forward pass (a property name when the pass binds one).
@@ -212,7 +227,8 @@ class StageExporter:
         gm.extras = {"unityShader": shader, "additive": bool(additive),
                      "unity": {"floats": floats, "colors": colors,
                                "textures": {s: i for s, i in tex.items() if i is not None},
-                               "textureNames": {s: t.read().m_Name for s, t in slots.items()}}}
+                               "textureNames": {s: t.read().m_Name for s, t in slots.items()},
+                               **({"textureST": st} if st else {})}}
         if tex.get("_Default_LightMap") is not None:
             gm.extras["lightMap"] = tex["_Default_LightMap"]
         self.out.g.materials.append(gm)
@@ -257,7 +273,7 @@ class StageExporter:
         shaders = [(self.out.g.materials[self.material(m)].extras or {}).get("unityShader", "")
                    for m in (try_deref(mr) for _, mr in parts) if m is not None]
         if h.m_Normals and h.m_Tangents and any(t in s for s in shaders for t in TANGENT_SHADERS):
-            # as export_live_costume.py: x mirrored with the positions, w negated with the winding
+            # as export_costume.py: x mirrored with the positions, w negated with the winding
             tan = np.asarray(h.m_Tangents, np.float64).reshape(V, 4)[used] * [-1, 1, 1, -1]
             tan[:, :3] /= np.linalg.norm(tan[:, :3], axis=1, keepdims=True) + 1e-12
             tan[:, 3] = np.where(tan[:, 3] < 0, -1.0, 1.0)
@@ -425,7 +441,7 @@ class StageExporter:
             if faces is None:
                 return None
             return {"faces": faces, "intensity": float(tt.get("m_ReflectionIntensity", 1.0)),
-                    "cubemap": cube.read().m_Name or field}
+                    "cubemap": cube.read().m_Name or field, "decode": cube_decode(cube)}
         return None
 
     def probes(self, by_type) -> list[dict]:
@@ -479,6 +495,7 @@ class StageExporter:
             else:
                 entry["faces"] = faces
                 entry["cubemap"] = cube.read().m_Name
+                entry["decode"] = cube_decode(cube)
             out.append(entry)
         return out
 

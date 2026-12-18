@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Clock, Film, Filter, Lock, Play, X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
+import { jstDate } from "./format";
 
 /**
  * Fes×LIVE browser modelled on the game's archive list (スクールアイドルコネクト → アーカイブ;
@@ -17,8 +18,9 @@ import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
  *  - the filter popup (`ArchiveFilterPopup`): live type, the With×MEETS AFTER (only selectable with
  *    With×MEETS chosen, as `UpdateAfterFilterInteractables` does) and, per member,
  *    unspecified / appearing / not appearing, with cancel / reset / OK, kept (`SaveDataStorage`).
- *    Ours on top: data rows (3D viewer, motion recording, video: 指定なし / あり / なし). The look follows
- *    the prefab: a gradient header, pill section labels, radio rings with a gradient dot.
+ *    Ours on top: data rows (3D viewer, motion recording, video: 指定なし / あり / なし). The popup
+ *    keeps the prefab's look (a gradient header, pill section labels, radio rings with a gradient dot);
+ *    the list around it has the site's (docs/ui.md).
  *    The game's sort popup (`ArchiveSortPopup`) isn't reproduced: of the server's two fields only
  *    the date applies here (the other is the player's own With Stars), so the button just shows it.
  *  - type tabs above the list (ours): the game shows Fes×LIVE and With×MEETS together under its
@@ -34,6 +36,7 @@ type Casting = 0 | 1 | 2; // FilterCharacterCasting: None, Casting, NotCasting
 type LiveType = 0 | 1 | 2; // FilterLiveType: None, FesLive, WithMeets
 type AfterExist = 0 | 1 | 2; // FilterAfterExist: None, AfterExist, AfterNothing
 type Have = 0 | 1 | 2; // the data filters, laid out like FilterAfterExist: any, has it, lacks it
+type DataNote = "unlit" | "partlyLit" | "motionGaps" | "noAvatars";
 
 export interface LiveIndexEntry {
   archiveId: string | null;
@@ -52,7 +55,8 @@ export interface LiveIndexEntry {
   video?: boolean;
   stage?: number;
   venue?: string;
-  viewer?: { id: string; songs: number; members: number };
+  /** notes: what the viewer's copy is missing from the game data (build_live_index.py `data_notes`) */
+  viewer?: { id: string; songs: number; members: number; notes?: DataNote[] };
   /** One Fes×LIVE held as several lives that evening (枠, 第N部): every slot's archiveId, in start order */
   slots?: string[];
 }
@@ -87,12 +91,13 @@ const STRINGS = {
     count: (n: number) => `${n}件`,
     filter: "絞り込み",
     byDate: "日付順",
-    sortTip: "日付順（もう一つの並び替え「With Star」はプレイヤーごとの値です）",
     newestFirst: "降順（新しい順）",
     oldestFirst: "昇順（古い順）",
     empty: "該当するアーカイブはありません。",
+    clearFilter: "絞り込みを解除",
     loading: "読み込み中…",
     loadError: (e: string) => `アーカイブ一覧を読み込めませんでした: ${e}`,
+    retry: "再読み込み",
     close: "閉じる",
     closeTip: "閉じる (Esc)",
     nowViewing: "視聴中",
@@ -129,6 +134,8 @@ const STRINGS = {
     tipVideo: "映像のみ（モーション記録なし）",
     tipNone: "視聴不可（モーション記録・映像なし）",
     tipUnknown: "3Dビューア未対応（モーション記録なし・映像の有無は不明）",
+    // noAvatars: tipViewer already says so
+    noteTip: { unlit: "ライブの照明データなし", partlyLit: "一部の照明は別ステージのもの", motionGaps: "モーション記録の一部が欠落", noAvatars: "" },
     dialog: "アーカイブ",
     switchLang: "EN",
     switchLangTip: "Switch to English",
@@ -140,12 +147,13 @@ const STRINGS = {
     count: (n: number) => `${n} ${n === 1 ? "live" : "lives"}`,
     filter: "Filter",
     byDate: "By date",
-    sortTip: "By date (the game's other sort, With Stars, is each player's own)",
     newestFirst: "Newest first",
     oldestFirst: "Oldest first",
     empty: "No archives match.",
+    clearFilter: "Clear the filter",
     loading: "Loading…",
     loadError: (e: string) => `Couldn't load the live list: ${e}`,
+    retry: "Try again",
     close: "Close",
     closeTip: "Close (Esc)",
     nowViewing: "Now viewing",
@@ -183,6 +191,12 @@ const STRINGS = {
     tipVideo: "Video only: the stream video survives, but no motion recording",
     tipNone: "Not available: no motion recording or video",
     tipUnknown: "Not in the viewer (no motion recording; whether the video survives isn't known)",
+    noteTip: {
+      unlit: "No song lighting in the game data",
+      partlyLit: "Some lighting comes from another stage",
+      motionGaps: "Parts of the motion recording are missing",
+      noAvatars: "",
+    },
     dialog: "Live archive",
     switchLang: "日本語",
     switchLangTip: "日本語に切り替え",
@@ -257,12 +271,6 @@ function timeSpan(seconds: number): string {
   return hh >= 1 ? `${p(hh)}:${p(mm)}:${p(s % 60)}` : `${p(mm)}:${p(s % 60)}`;
 }
 
-function jstDate(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
-  return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${String(d.getUTCDate()).padStart(2, "0")}`;
-}
-
 function isFiltering(f: FilterState): boolean {
   return f.liveType !== 0 || f.viewer !== 0 || f.motion !== 0 || f.video !== 0 || Object.values(f.characters).some((c) => c !== 0);
 }
@@ -304,8 +312,9 @@ function watchVisible(el: Element, onChange: (visible: boolean) => void): () => 
  * The game's TextAutoScroll: when the name is wider than its box, hold for initWaitTime (3 s), then
  * scroll it left by its width plus `space` (50 px) over scrollSeconds (10 s) and loop, with a
  * second copy following so the text wraps round. (The prefab may override those defaults.)
+ * `textClassName` goes on the text itself (an underline set on the box doesn't reach into the flex track).
  */
-function MarqueeText({ text, className }: { text: string; className?: string }) {
+function MarqueeText({ text, className, textClassName = "" }: { text: string; className?: string; textClassName?: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -363,9 +372,11 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
   return (
     <div ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
       <div ref={trackRef} className="inline-flex">
-        <span ref={textRef}>{text}</span>
+        <span ref={textRef} className={textClassName}>
+          {text}
+        </span>
         {overflow && (
-          <span aria-hidden="true" style={{ paddingLeft: 50 }}>
+          <span aria-hidden="true" className={textClassName} style={{ marginLeft: 50 }}>
             {text}
           </span>
         )}
@@ -388,30 +399,35 @@ function liveStatus(live: LiveIndexEntry): LiveStatus {
   return live.video ? "video" : "none";
 }
 
-const STATUS_BADGE: Record<LiveStatus, { className: string; Icon: typeof Play }> = {
-  viewer: { className: "bg-amber-500/90 text-black", Icon: Play },
-  motion: { className: "bg-sky-500/85 text-black", Icon: Activity },
-  video: { className: "bg-black/70 text-slate-200", Icon: Film },
-  none: { className: "bg-black/70 text-slate-400", Icon: Lock },
-  unknown: { className: "bg-black/70 text-slate-300 ring-1 ring-inset ring-slate-500/70", Icon: CircleHelp },
-};
+const STATUS_ICON: Record<LiveStatus, typeof Play> = { viewer: Play, motion: Activity, video: Film, none: Lock, unknown: CircleHelp };
 
-function StatusBadge({ status, t }: { status: LiveStatus; t: Strings }) {
-  const { className, Icon } = STATUS_BADGE[status];
+/**
+ * A flat label under the name: what we have of the live, or 視聴中 / Now viewing for the live on screen, with a
+ * warning when the viewer's copy has gaps.
+ */
+function StatusLabel({ status, current, notes, t }: { status: LiveStatus; current: boolean; notes?: DataNote[]; t: Strings }) {
+  const Icon = STATUS_ICON[status];
   return (
-    <span
-      className={`absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-jp text-[10px] font-bold leading-none ${className}`}
-    >
-      <Icon className="h-2.5 w-2.5" />
-      {t.badge[status]}
+    <span className={`inline-flex items-center gap-1 font-jp font-semibold ${current ? "text-action" : status === "viewer" ? "text-fg" : "text-muted"}`}>
+      {!current && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
+      {current ? t.nowViewing : t.badge[status]}
+      {status === "viewer" && !!notes?.length && <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />}
     </span>
   );
 }
 
+/** The site's focus ring (docs/ui.md: `action`). */
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
+/** The list's buttons: small radius, 44 px on touch screens. */
+const CONTROL = `inline-flex h-9 items-center gap-1.5 rounded-md border px-3 font-jp text-xs transition-colors touch:h-11 disabled:opacity-40 ${FOCUS} focus-visible:outline-offset-2`;
+const ICON_BUTTON = `flex h-10 w-10 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface hover:text-fg touch:h-11 touch:w-11 ${FOCUS}`;
+
 function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string {
   switch (status) {
     case "viewer":
-      return t.tipViewer(live.viewer!.songs, live.viewer!.members);
+      return [t.tipViewer(live.viewer!.songs, live.viewer!.members), ...(live.viewer!.notes ?? []).map((n) => t.noteTip[n])]
+        .filter(Boolean)
+        .join("\n");
     case "motion":
       return t.tipMotion(live.recording === "alst" ? "ALST" : "MRS", live.video);
     case "video":
@@ -440,46 +456,36 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   const lazy = "[contain-intrinsic-size:auto_9rem] [content-visibility:auto]";
   const body = (
     <>
-      <div
-        className={`relative overflow-hidden rounded-lg border bg-slate-900 ${
-          current ? "border-amber-400 shadow-[0_0_0_2px_rgba(251,191,36,0.35)]" : "border-slate-700/70"
-        }`}
-        style={{ aspectRatio: "480 / 270" }}
-      >
+      {/* the game's thumbnail, the date drawn into it; the live on screen outlined */}
+      <div className="relative overflow-hidden rounded-lg bg-surface" style={{ aspectRatio: "480 / 270" }}>
         {live.thumbnail ? (
           <img
             src={assetUrl(`/assets/${live.thumbnail}`)}
             alt=""
             loading="lazy"
             decoding="async"
-            className={`absolute inset-0 h-full w-full object-cover transition ${available ? "" : "opacity-45 grayscale-[60%]"}`}
+            className={`absolute inset-0 h-full w-full object-cover ${available ? "" : "opacity-50 grayscale"}`}
           />
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">{jstDate(live.liveStart)}</div>
+          <div className="absolute inset-0 flex items-center justify-center text-xs tabular-nums text-muted">{jstDate(live.liveStart)}</div>
         )}
-        {current && (
-          <span className="absolute left-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 font-jp text-[10px] font-bold text-black">
-            {t.nowViewing}
-          </span>
-        )}
-        <StatusBadge status={status} t={t} />
+        {/* inside the picture (an `action` line with a gap of the page): the cell's paint containment (`lazy`) would
+            clip an outline drawn outside it */}
+        {current && <span aria-hidden className="absolute inset-0 rounded-lg shadow-[inset_0_0_0_2px_theme(colors.action),inset_0_0_0_4px_theme(colors.ink)]" />}
       </div>
       <MarqueeText
         text={live.name}
-        className={`mt-1.5 font-jp text-xs font-semibold sm:text-sm ${available ? "text-slate-100" : "text-slate-500"}`}
+        // pb: room for the hover underline inside the clipping box
+        className={`mt-2 pb-0.5 font-jp text-[13px] font-semibold leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
+        textClassName={available ? "underline-offset-2 group-hover:underline" : ""}
       />
-      <div className={`mt-0.5 flex items-center gap-1 font-mono text-[11px] ${available ? "text-slate-400" : "text-slate-600"}`}>
-        <Clock className="h-3 w-3" />
-        {timeSpan(live.playingTime)}
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
+        <StatusLabel status={status} current={current} notes={live.viewer?.notes} t={t} />
+        <span className="font-mono tabular-nums">{timeSpan(live.playingTime)}</span>
         {live.hasAfter && (
           // the cell's アフター icon (LiveArchiveItemModel.GetAfterType; the game's watch/no-watch split is
           // the player's own admission, so only "has one" is shown)
-          <span
-            title={t.afterBadgeTip}
-            className={`ml-auto rounded-sm border px-1 font-sans text-[9px] font-bold leading-[14px] tracking-wide ${
-              available ? "border-pink-400/70 text-pink-300" : "border-slate-700 text-slate-600"
-            }`}
-          >
+          <span title={t.afterBadgeTip} className="ml-auto rounded-sm border border-line px-1 text-[10px] font-semibold leading-[14px] tracking-wide">
             AFTER
           </span>
         )}
@@ -488,7 +494,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   );
   if (!available) {
     return (
-      <div aria-disabled="true" title={tip} className={`cursor-not-allowed rounded-lg p-1 ${lazy}`}>
+      <div aria-disabled="true" title={tip} className={`cursor-not-allowed ${lazy}`}>
         {body}
       </div>
     );
@@ -507,7 +513,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
             }
           : undefined
       }
-      className={`group block rounded-lg p-1 outline-none transition hover:bg-slate-800/60 focus-visible:ring-2 focus-visible:ring-amber-400 ${lazy}`}
+      className={`group block rounded-lg ${FOCUS} focus-visible:outline-offset-4 ${lazy}`}
     >
       {body}
     </a>
@@ -515,8 +521,9 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
 }
 
 /**
- * The game's accent: every GradientColor in the archive list and its popups runs left #65defc to
- * right #938aff (filter button when set, popup header, OK button, the radio buttons' dot).
+ * Every GradientColor in the game's archive list and its popups runs left #65defc to right #938aff.
+ * Only the filter popup keeps it (header, OK button, the radio buttons' dot: the user kept the popup's
+ * game look); the list around it uses the site's periwinkle `action`.
  */
 const GAME_GRADIENT = "bg-gradient-to-r from-[#65defc] to-[#938aff]";
 
@@ -535,20 +542,19 @@ function RadioRow<T extends string | number>({
   value,
   options,
   onChange,
-  labelStyle,
 }: {
   label: ReactNode;
   value: T;
   options: { value: T; label: string; disabled?: boolean; title?: string }[];
   onChange: (v: T) => void;
-  labelStyle?: CSSProperties;
 }) {
+  const labelId = useId();
   return (
     <div className="flex items-center gap-2 py-1">
-      <div className="w-16 shrink-0 font-jp text-xs text-slate-300 sm:w-20" style={labelStyle}>
+      <div id={labelId} className="w-16 shrink-0 font-jp text-xs text-slate-300 sm:w-20">
         {label}
       </div>
-      <div className="flex flex-1 flex-wrap gap-x-1" role="radiogroup">
+      <div className="flex flex-1 flex-wrap gap-x-1" role="radiogroup" aria-labelledby={labelId}>
         {options.map((o) => {
           const on = value === o.value;
           return (
@@ -598,6 +604,7 @@ function Popup({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   return (
+    // the game's ArchiveFilterPopup, look and all (kept when the rest of the list was redone: docs/ui.md)
     <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-3" onClick={onCancel}>
       <div
         ref={ref}
@@ -668,11 +675,13 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     }
   }, [stored]);
 
+  // `attempt`: the error's Try again loads it once more (a failed load isn't cached: loadLiveIndex)
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!open || index) return;
     setError(null);
     loadLiveIndex().then(setIndex, (e) => setError(String(e)));
-  }, [open, index]);
+  }, [open, index, attempt]);
 
   // Japanese: the server's own label for the field; English: ours
   const sortLabel =
@@ -764,11 +773,11 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
 
   const filtering = isFiltering(filter);
   const standalone = !onClose;
+  const Title = standalone ? "h1" : "h2";
 
   return (
-    // the blur only where the list leaves the page beside it visible (md and up): under a phone's full-width list it
-    // was redrawn on every scrolled frame for nothing
-    <div className={`fixed inset-0 z-50 flex justify-center ${standalone ? "bg-[#0b0e14]" : "bg-black/70 md:backdrop-blur-[2px]"}`} onClick={onClose}>
+    // no blur behind the panel: it's opaque, and the dimmed live around it needs none
+    <div className={`fixed inset-0 z-50 flex justify-center ${standalone ? "bg-ink" : "bg-black/70"}`} onClick={onClose}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -777,22 +786,19 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         aria-label={t.dialog}
         lang={lang}
         onClick={(e) => e.stopPropagation()}
-        className={`relative flex h-full w-full max-w-3xl flex-col bg-[#0b0e14] outline-none ${standalone ? "" : "border-x border-slate-800 shadow-2xl"}`}
+        // the whole page is wider (more columns); over a live it leaves the live showing on either side
+        className={`relative flex h-full w-full flex-col bg-ink text-fg outline-none ${standalone ? "max-w-6xl" : "max-w-4xl md:border-x md:border-line"}`}
       >
-        <header className="flex shrink-0 items-center gap-3 border-b border-slate-800 px-4 py-2.5">
-          {standalone && <HomeLink className="-ml-1 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white touch:p-2" />}
-          <div className="flex items-baseline gap-2">
-            <span className="font-jp text-sm font-bold text-white">{t.archive}</span>
-            <span className="text-[10px] uppercase tracking-wider text-slate-400">Fes×LIVE · With×MEETS</span>
-          </div>
-          <span className="hidden font-jp text-[11px] text-slate-500 sm:inline">
-            {index && t.viewerCount(viewerCount, index.lives.length)}
-          </span>
+        <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
+          {standalone && <HomeLink size={18} className={ICON_BUTTON} />}
+          {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
+          <Title className={`font-jp text-base font-bold ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
+          <span className="hidden min-w-0 truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
               onClick={toggleLang}
-              className="rounded-full border border-slate-700 px-2.5 py-0.5 font-jp text-[11px] text-slate-300 transition hover:border-slate-500 hover:text-white"
+              className={`h-10 min-w-10 rounded-md px-3 font-jp text-xs touch:min-w-11 text-muted transition-colors hover:bg-surface hover:text-fg touch:h-11 ${FOCUS}`}
               lang={lang === "ja" ? "en" : "ja"}
               title={t.switchLangTip}
               aria-label={t.switchLangTip}
@@ -800,24 +806,18 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
               {t.switchLang}
             </button>
             {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                aria-label={t.close}
-                title={t.closeTip}
-              >
-                <X size={18} />
+              <button type="button" onClick={onClose} className={ICON_BUTTON} aria-label={t.close} title={t.closeTip}>
+                <X size={20} />
               </button>
             )}
           </div>
         </header>
 
         {/* scroll-pt: focus and scrollIntoView keep cells clear of the pinned type tabs */}
-        <div ref={listRef} className="flex-1 scroll-pt-14 overflow-y-auto overscroll-contain px-3 pb-6 sm:px-4">
+        <div ref={listRef} className="flex-1 scroll-pt-14 overflow-y-auto overscroll-contain px-3 pb-8 sm:px-4">
           {/* The viewer's own: the game lists both types together and splits them only in the filter
-              popup's LIVE種類. These tabs set that same value, styled after its CommonTabButtons. */}
-          <div role="radiogroup" aria-label={t.liveType} className="sticky top-0 z-10 -mx-3 flex bg-[#0b0e14] px-3 sm:-mx-4 sm:px-4">
+              popup's LIVE種類. These tabs set that same value, the chosen one underlined. */}
+          <div role="radiogroup" aria-label={t.liveType} className="sticky top-0 z-10 -mx-3 flex border-b border-line bg-ink px-3 sm:-mx-4 sm:px-4">
             {LIVE_TYPE_TABS.map((liveType, i) => {
               const active = filter.liveType === liveType;
               return (
@@ -827,55 +827,85 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                   role="radio"
                   aria-checked={active}
                   onClick={() => applyFilter(withLiveType(filter, liveType))}
-                  className={`relative flex flex-1 items-baseline justify-center gap-1.5 border-b px-2 pb-2 pt-2.5 font-jp text-sm transition sm:flex-none sm:px-4 ${
-                    active ? "border-transparent font-bold text-white" : "border-slate-800 text-slate-400 hover:text-slate-200"
+                  // sized by their labels (With×MEETS is the longest), so the three fit a 320 px phone on one line
+                  className={`relative flex h-12 flex-auto items-center justify-center gap-1 whitespace-nowrap px-1 font-jp text-sm transition-colors sm:gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-action sm:flex-none sm:px-4 ${
+                    active ? "font-semibold text-fg" : "text-muted hover:text-fg"
                   }`}
                 >
                   {LIVE_TYPE_NAMES[liveType] || t.tabAll}
-                  {index && <span className={`text-[11px] font-normal ${active ? "text-slate-300" : "text-slate-500"}`}>{typeCounts[i]}</span>}
-                  {active && <span className={`absolute inset-x-0 bottom-[-1px] h-0.5 rounded-full ${GAME_GRADIENT}`} />}
+                  {index && <span className="text-xs font-normal tabular-nums text-muted">{typeCounts[i]}</span>}
+                  {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-action" />}
                 </button>
               );
             })}
-            <div className="hidden flex-1 border-b border-slate-800 sm:block" />
           </div>
           {/* archiveHeaderNode: the list's first row */}
-          <div className="flex items-center gap-2 py-2.5">
-            <span className="font-jp text-xs text-slate-400">{index ? t.count(shown.length) : ""}</span>
-            <div className="ml-auto flex items-center gap-1.5">
+          <div className="flex items-center gap-2 py-3">
+            <span className="font-jp text-xs tabular-nums text-muted">{index ? t.count(shown.length) : ""}</span>
+            <div className="ml-auto flex items-center gap-2">
               <button
                 type="button"
                 onClick={openFilter}
                 disabled={!index}
-                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-jp text-xs transition ${
-                  // FilterBackgroundImage (gradient) while a filter is set, NoneFilterBackgroundImage (grey) otherwise
-                  filtering ? `border-transparent font-bold text-white shadow ${GAME_GRADIENT}` : "border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
-                }`}
-                title={t.filter}
+                // the game swaps the button's background while a filter is set (FilterBackgroundImage); here the outline
+                // and the icon fill in `action`
+                className={`${CONTROL} ${filtering ? "border-action font-semibold text-action" : "border-line text-fg enabled:hover:border-muted"}`}
               >
-                <Filter size={13} fill={filtering ? "currentColor" : "none"} />
+                <Filter size={14} fill={filtering ? "currentColor" : "none"} aria-hidden />
                 {t.filter}
               </button>
-              <span className="rounded-full border border-slate-700 px-2.5 py-1 font-jp text-xs text-slate-400" title={t.sortTip}>
-                {sortLabel}
-              </span>
+              {/* the sort field (the only one that applies) and its direction, one button */}
               <button
                 type="button"
                 onClick={() => setStored((s) => ({ ...s, descending: !s.descending }))}
                 aria-pressed={descending}
-                className="rounded-full border border-slate-700 p-1.5 text-slate-300 transition hover:border-slate-500 hover:text-white"
+                className={`${CONTROL} border-line text-fg hover:border-muted`}
                 title={descending ? t.newestFirst : t.oldestFirst}
-                aria-label={t.newestFirst}
               >
-                {descending ? <ArrowDownWideNarrow size={14} /> : <ArrowUpNarrowWide size={14} />}
+                {descending ? <ArrowDownWideNarrow size={14} aria-hidden /> : <ArrowUpNarrowWide size={14} aria-hidden />}
+                {sortLabel}
+                <span className="sr-only">, {t.newestFirst}</span>
               </button>
             </div>
           </div>
 
-          {error && <div className="py-6 font-jp text-sm text-rose-300">{t.loadError(error)}</div>}
-          {!index && !error && <div className="py-6 font-jp text-sm text-slate-400">{t.loading}</div>}
-          {index && shown.length === 0 && <div className="py-10 text-center font-jp text-sm text-slate-400">{t.empty}</div>}
-          <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:gap-x-3">
+          {error && (
+            <div role="alert" className="my-6 border-l-2 border-action pl-3 font-jp text-sm text-fg">
+              {t.loadError(error)}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  // the button goes with the error: keep focus in the list
+                  dialogRef.current?.focus({ preventScroll: true });
+                  setAttempt((a) => a + 1);
+                }}
+                className={`font-medium underline decoration-muted underline-offset-4 hover:decoration-fg ${FOCUS}`}>
+                {t.retry}
+              </button>
+            </div>
+          )}
+          {!index && !error && (
+            <div role="status" className="py-6 font-jp text-sm text-muted">
+              {t.loading}
+            </div>
+          )}
+          {index && shown.length === 0 && (
+            <div className="py-12 text-center font-jp text-sm text-muted">
+              {t.empty}
+              {filtering && (
+                <div className="mt-4">
+                  <button type="button" onClick={() => applyFilter(EMPTY_FILTER)} className={`${CONTROL} border-line text-fg hover:border-muted`}>
+                    {t.clearFilter}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {/* as many columns as fit a 184 px thumbnail, and always at least two (a 320 px phone's cells are narrower) */}
+          <div
+            className="grid gap-x-2 gap-y-5 sm:gap-x-3"
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(184px, calc(50% - 6px)), 1fr))" }}
+          >
             {shown.map((l) => (
               <ArchiveCell
                 key={l.archiveId ?? l.viewer?.id ?? l.name}
@@ -936,7 +966,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 key={c.characterId}
                 label={
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full" style={{ background: MEMBER_COLORS[c.characterId] ?? "#94a3b8" }} />
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[c.characterId] ?? "#94a3b8" }} />
                     {t.memberName(c.characterId, c.label)}
                   </span>
                 }

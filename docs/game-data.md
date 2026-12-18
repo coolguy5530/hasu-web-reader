@@ -8,9 +8,9 @@ never commit it. The bucket that stores and serves our exports is in `docs/asset
 
 | Layer | What it is |
 | --- | --- |
-| Raw game data (`data-inspect/`) | Dumps of the game's asset server `assets.link-like-lovelive.app`: `llll-assets-ios.7z` (Unity asset bundles) and `llll-assets-raw.7z` (audio/text/video); the other dumps (`android`, `feslive`, `with_meets`, …) are in the old project's bucket, `gs://hasu-web-reader-assets/dump/` (`docs/asset-server.md`). `ios-full/ios/` is fully extracted (49,007 bundles, hashed names like `ios/tq/tq374hp…`). |
+| Raw game data (`data-inspect/`) | Dumps of the game's asset server `assets.link-like-lovelive.app`: `llll-assets-ios.7z` (Unity asset bundles) and `llll-assets-raw.7z` (audio/text/video); the other dumps (`android`, `feslive`, `with_meets`, …) are in the bucket's `dump/` (`gs://hasu-archive-assets/dump/`). `ios-full/ios/` is fully extracted (49,007 bundles, hashed names like `ios/tq/tq374hp…`). |
 | Bundle index (`.inspect-tmp/ios_index.jsonl`) | One JSON line per bundle: `file`, `cabs`, `deps`, `containers` (asset ids such as `mot_00_01060`), `types` (Unity object counts). Grep it to find which bundle holds an asset. |
-| hamproductions' asset index | `data_cache/model_viewer_context.json` (asset id → `glbPath`, `textureDir`, `textures`, `textureMap`, `extraGlbs`, `metadata.characterName`). Only the 10 early props still in their files use it now (see `docs/story-reader.md`, "Known gaps"); every costume and motion is our own export. Never fetch from their `llll-card` bucket. |
+| hamproductions' asset index | `data_cache/model_viewer_context.json` (asset id → `glbPath`, `textureDir`, `textures`, `textureMap`, `extraGlbs`, `metadata.characterName`). The build still takes costume GLB paths from it (our exports at those paths); no prop uses it since 2026-12-15, and every costume, motion and prop is our own export. Never fetch from their `llll-card` bucket. |
 | Our store | `public/assets/` ⇄ `gs://hasu-archive-assets` (same layout; `docs/asset-server.md`). `scripts/update_store_manifest.sh` lists the bucket's voice clips, icons, motions and props into `data_cache/asset_store_manifest.txt` (committed), which the scenario build checks instead of the local cache; re-run it after uploading. |
 
 **Where the dumps come from.** The community MEGA folder
@@ -47,9 +47,12 @@ Clips and Avatars are self-contained; meshes and materials reference other bundl
 
 **Story scripts.** The game loads a part as the raw file `story_main_{0:D8}.txt`. The full scripts
 (all 398 parts, every stage command) come from `story_main_txt.zip`, sent to the user directly;
-unzip it to `data-inspect/story_main_txt/`. A copy is in the old project's bucket (`gs://hasu-web-reader-assets/dump/story_main_txt.zip`).
-`scripts/build_scenarios.py`, `export_motions.py`, `export_voices.py`, `export_item_sockets.py` and
-`cache_episode_assets.py` read them from `data-inspect/story_main_txt/`. In `llll-assets-raw.7z`
+unzip it to `data-inspect/story_main_txt/`. A copy is in the bucket (`gs://hasu-archive-assets/dump/story_main_txt.zip`).
+`scripts/build_scenarios.py` and the exporters (`export_motions`, `export_voices`, `export_item_sockets`, `export_stills`,
+`export_story_movies`, `export_novel_font`, `voice_durations`, `cache_episode_assets`) read them from
+`data-inspect/story_main_txt/`, as `utf-8-sig`: 227 of the 398 start with a byte-order mark, and read as plain `utf-8`
+the command on line 1 was dropped (until 2026-12-16: 66 opening `暗転_イン`, 5 `キャラ表示`, 4 `BGM再生`, 3 `SE再生`,
+1 `ブラックアウト_イン`; 19 more parts open with `スナップショット設定`/`解除`, which the build doesn't handle yet). In `llll-assets-raw.7z`
 they are among the encrypted raw files (below).
 
 **Decoding raw assets (Hailstorm).** `llll-assets-raw.7z` (`raw/xx/<26 base32 chars>`) is named
@@ -88,7 +91,7 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
 The 5.1.0 `global-metadata.dat` (string literals, field default / `FieldRVA` data) is in
 `.inspect-tmp/llll-alfa/re/assets/bin/Data/Managed/Metadata/`. The 5.1.0 APK itself (its
 `assets/bin/Data/data.unity3d` holds the built-in Unity data: story scene, URP assets,
-PlayerSettings, `resources.assets`) is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk`.
+PlayerSettings, `resources.assets`) is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk`. Its `assets/Sound/` holds the CRI ACF (`acf/School_Sound.acf`: the DSP buses, their effects and the story's bus snapshots, read by `scripts/export_bus_snapshots.py`) and the title screen's banks; `lib/arm64-v8a/libcri_ware_unity.so` is CRI's native runtime (stripped; its DSPs, e.g. `CRIWARE/Reverb`, `CRIWARE/I3DL2Reverb`, live there). It runs on the arm64 `LLLL_alfa` emulator inside a small app that stands in for Unity (`scripts/capture_cri_reverb.py`, `scripts/cri_reverb/`: the plugin's `CRIWARE<hash>` entry points are named by the C# externs in `dump.cs`, e.g. `CriAtomPlugin.CRIWAREA0136359` = criAtomUnity_Initialize; CRI's public C API is exported by name), which is how the story's reverbs were recorded (`docs/story-reader.md`, "Bus snapshots").
 Script MonoBehaviours there have no type trees: find them by the raw header (GameObject, enabled,
 Script PPtr, name) and decode fields in `dump.cs` order.
 

@@ -54,6 +54,11 @@ export class ChunkCache<T> {
     return this.ready.has(i);
   }
 
+  /** Loaded, or known not to exist (a final 404): nothing more is coming for chunk i. */
+  settled(i: number): boolean {
+    return this.ready.has(i) || this.failedUntil.get(i) === Infinity;
+  }
+
   /** Called every frame with the chunk under the playhead. */
   prefetch(i: number) {
     const now = performance.now();

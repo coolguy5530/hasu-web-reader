@@ -94,7 +94,8 @@ export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] -
 export const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
 export const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const normalize = (a: Vec3): Vec3 => scale(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1));
+export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const normalize = (a: Vec3): Vec3 => scale(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1));
 
 export interface Pose {
   /** Local rotation per human skeleton node (Unity space). The hips entry is the hips rotation. */
@@ -141,7 +142,8 @@ export class HumanoidSolver {
   /** Limb bones that hand part of their roll to their child (unity_assets.distribute_twist). */
   private twist: { b: number; c: number; pass: number; axis: Vec3; muscle: number }[] = [];
   private zeroed: Set<number>;
-  /** Human nodes whose transforms are forced to identity (the hips' ancestors). */
+  /** The hips' ancestors: identity in the solver's maths (the hips come out in the costume root's space); a rig keeps
+   *  their rest transforms and places the hips through them (LiveStage.applyPose). */
   readonly hipsAncestors: ReadonlySet<number>;
   /** Per bone with mass: its weight and the joints (node, share) its mass point mixes. */
   private massBones: { m: number; ends: [number, number][] }[] = [];

@@ -1,5 +1,5 @@
-import { cpSync, existsSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { closeSync, cpSync, existsSync, openSync, readSync, readdirSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
@@ -22,13 +22,43 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base: basePath,
-    define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
+    define: {
+      __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+      // the beta lane's build (services/beta/deploy-site.sh, docs/beta.md): the feedback button, no load reports
+      __BETA__: JSON.stringify(process.env.VITE_BETA === "1"),
+      __BETA_SHA__: JSON.stringify(process.env.VITE_BETA_SHA ?? ""),
+    },
     // When all /assets/* come from VITE_ASSET_BASE_URL, skip copying the multi-GB local
     // public/assets/ cache into dist/ and copy only PUBLIC_DIRS and the files at public/'s top level
     // (web app manifests, icon).
     publicDir: remoteAllAssets ? false : "public",
     plugins: [
       react(),
+      {
+        // The local store keeps the bucket's gzip-encoded objects as stored where gcloud didn't decompress them
+        // (the stage GLBs, 2026-12-16): serve those with their Content-Encoding, as the bucket does, so the dev
+        // server can read public/assets/ (VITE_ASSET_BASE_URL unset) instead of failing to parse them.
+        name: "gzip-stored-assets",
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            try {
+              const url = decodeURIComponent((req.url ?? "").split("?")[0]);
+              const path = url.startsWith(server.config.base) ? url.slice(server.config.base.length - 1) : url;
+              const file = resolve(ROOT, "public", `.${path}`);
+              if (file.startsWith(resolve(ROOT, "public", "assets") + sep) && /\.(glb|json)$/.test(path) && existsSync(file)) {
+                const head = Buffer.alloc(2);
+                const fd = openSync(file, "r");
+                readSync(fd, head, 0, 2, 0);
+                closeSync(fd);
+                if (head[0] === 0x1f && head[1] === 0x8b) res.setHeader("Content-Encoding", "gzip");
+              }
+            } catch {
+              // a malformed URL: Vite answers it
+            }
+            next();
+          });
+        },
+      },
       remoteAllAssets && {
         name: "copy-public-without-assets",
         configResolved(cfg) {

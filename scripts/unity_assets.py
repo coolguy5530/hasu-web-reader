@@ -13,6 +13,7 @@ See docs/unity-crash-course.md for the background.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import struct
@@ -163,6 +164,62 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
         values[n_stream + n_dense + k] = v
 
     attrs = [b["attribute"] for b in clip["m_ClipBindingConstant"]["genericBindings"]]
+    return times, values, attrs
+
+
+@functools.cache
+def _mirror_table() -> dict[int, tuple[int, float]]:
+    """Humanoid channel -> (the channel it takes its mirrored value from, sign); channels not listed stay."""
+    t: dict[int, tuple[int, float]] = {}
+    for i, name in enumerate(MUSCLE_NAMES):
+        a = MUSCLE_BASE + i
+        if name.startswith("Left "):
+            b = MUSCLE_BASE + MUSCLE_NAMES.index("Right " + name[5:])
+            t[a], t[b] = (b, 1.0), (a, 1.0)
+        elif not name.startswith("Right ") and "Left-Right" in name:
+            t[a] = (a, -1.0)
+    half = len(FINGER_MUSCLES) // 2
+    for k in range(half):
+        t[FINGER_BASE + k], t[FINGER_BASE + half + k] = (FINGER_BASE + half + k, 1.0), (FINGER_BASE + k, 1.0)
+    t[ROOT_T] = (ROOT_T, -1.0)  # root: reflect across x
+    t[ROOT_Q + 1], t[ROOT_Q + 2] = (ROOT_Q + 1, -1.0), (ROOT_Q + 2, -1.0)
+    # goals (LeftFoot, RightFoot, LeftHand, RightHand; T xyz + Q xyzw): the pairs swap, then reflect (t.x, q.y, q.z)
+    for left, right in ((0, 1), (2, 3)):
+        for k in range(7):
+            sign = -1.0 if k in (0, 4, 5) else 1.0
+            a, b = GOALS + left * 7 + k, GOALS + right * 7 + k
+            t[a], t[b] = (b, sign), (a, sign)
+    return t
+
+
+
+def mirror_humanoid(values: np.ndarray, attrs: list[int]) -> np.ndarray:
+    """A humanoid clip's channels as Unity plays them when the clip is mirrored (`m_MuscleClip.m_Mirror`, the
+    import's Mirror box): left and right swap (limb and finger muscles, IK goals), the midline's Left-Right and
+    Twist muscles (spine, chest, neck, head, jaw) change sign, and the root and goals reflect across x (t.x
+    negated, q -> (x, -y, -z, w)). Checked against Unity 2022.3.62f2 (scripts/unity_mirror/: the game's clips
+    played on Kaho's Avatar, read back with `HumanPoseHandler.GetHumanPose`, 2026-12-16): muscles within 0.001,
+    body rotation exact (the goals aren't in a HumanPose; they follow the root's rule). 488 of the 2,539 motions
+    the story scripts use have mirrored main clips (mot_00_03971, Rurino turning round in 103 Episode 15 Part 2,
+    turned the other way before). A channel whose partner the clip lacks would have nowhere to go: that raises
+    (none of the 488 has one)."""
+    rows = {a: i for i, a in enumerate(attrs)}
+    out = values.copy()
+    table = _mirror_table()
+    for a, i in rows.items():
+        if a in table:
+            src, sign = table[a]
+            if src not in rows:
+                raise ValueError(f"mirrored clip has channel {a} but not its partner {src}")
+            out[i] = sign * values[rows[src]]
+    return out
+
+
+def decode_humanoid_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """decode_clip for a humanoid clip, mirrored when the clip is (m_MuscleClip.m_Mirror), as Unity plays it."""
+    times, values, attrs = decode_clip(clip, fps)
+    if clip["m_MuscleClip"].get("m_Mirror"):
+        values = mirror_humanoid(values, attrs)
     return times, values, attrs
 
 

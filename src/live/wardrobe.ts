@@ -87,7 +87,10 @@ const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCo
 const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
 const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);
 
-/** Set (or with an empty value, drop) a query parameter in the address bar, keeping `cast` readable in a shared link. */
+/**
+ * Set (or with an empty value, drop) a query parameter in the address bar, keeping `cast` readable in a shared link
+ * (the story reader's too: `1031:101a1,1032:07airi`, castSwapStore.ts).
+ */
 export function setParam(name: string, value: string) {
   const url = new URL(window.location.href);
   if (value) url.searchParams.set(name, value);
@@ -95,7 +98,7 @@ export function setParam(name: string, value: string) {
   // URLSearchParams re-escapes the whole query; undo it in the cast's value only (another parameter's %2B
   // must stay one)
   url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
-    key + v.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+"));
+    key + v.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+").replace(/%3A/gi, ":").replace(/%2C/gi, ","));
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
 }
 

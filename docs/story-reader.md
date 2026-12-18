@@ -8,20 +8,25 @@ game's code").
 
 ## Costumes, motions, materials, audio
 
-**Costume GLBs** (`scripts/export_costume.py`, from the prefab bundle and its dependency closure).
+**Costume GLBs** (`scripts/export_costume.py`, from the prefab bundle and its dependency closure; the
+choreo viewer loads the same files since #121).
 Body skeleton bones are `<Chr>DeA_*` (e.g. `KahDeA_Hips`). The face is a separate rig
 (`<Chr>_Spine_03/Neck/Head`, eye bones) under `3d_face_<id>`, a **sibling** of the body, not its
 child: `Inspix.FaceBonesCopier.LateUpdate` (RVA 0x4F4A440) copies the body's UpperChest world
 position/rotation onto `<Chr>_Spine_03` and the local rotations of Neck, Head and the eyes onto
 the face bones every frame (`src/engine/faceBonesCopier.ts`; the exporter records the pairs as
-node extras `faceBonesCopier`). The choreo viewer runs the same copier; live costume exports don't
-record the pairs, so `LiveStage` builds them from the body Avatar's bones and the face rig's
-`<Chr>_Spine_03/Neck/Head/LEye/REye` names (the eyes follow the stream's eye muscles). Live exports hang
-the face root under the body's Head; the copier's world-space Spine_03 undoes that. Face/Brow/EyeShadow are skinned to `<Chr>_Head`; the Eye mesh is
+node extras `faceBonesCopier`). The choreo viewer runs the same copier with the same recorded pairs (the
+eyes follow the stream's eye muscles). Its old exports (`export_live_costume.py`, until #121) hung the
+face root under the body's Head and didn't record the pairs. Face/Brow/EyeShadow are skinned to `<Chr>_Head`; the Eye mesh is
 one-bone-per-vertex (a blend-index channel and no weights: each iris follows its eye bone).
 The GLB keeps the complete Unity material in `material.extras.unity` (shader, keywords, floats,
 colours, texture slots), each renderer's root bone (`extras.rootBone`) and the prefab's inactive
-objects / disabled renderers (`extras.active` / `rendererEnabled` = false, hidden by the reader).
+objects / disabled renderers (`extras.active` / `rendererEnabled` = false, hidden by the reader),
+plus what the choreo viewer reads: each renderer's `meshCategory` (CharacterMeshReference), glTF
+`alphaMode` / `doubleSided` / `occlusionTexture` for its plain look, and `<id>_materials.json`.
+Blendshapes are sparse morph targets (normals only where a shape has them): with the textures as WebP, a
+costume is about 3.6 MB raw (2.3 MB gzipped) where the dense story export was 9.5 MB (2.35 MB) and the
+live one with PNG textures 6.6 MB (5.3 MB), for 3d_costume_1001103101.
 Every costume in the store is an `export_costume.py` export (generator "hasu-web-reader
 export_costume.py" 2.0, all dated 2026-11-26 or later), so the old material path for
 hamproductions-derived GLBs (meshes named `*_outline`, `createUberToonMaterial`) no longer runs for
@@ -57,8 +62,9 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
     bones to rest each frame doesn't fight the mixer. It restarts from the pose on screen (hanging still) when
     a character loads, when her first motion snaps her out of the rest pose, on a line jump, and when she
     comes back after being hidden or replaced by a cast-swap stand-in; it doesn't run meanwhile. Moves past the
-    cloth's own `teleportDistance` / `teleportRotation` reset it too, as in MagicaCloth. About 1 ms per
-    character per frame on an M-series Mac. Seated motions (着座) are checked against the game's MagicaCloth running the
+    cloth's own `teleportDistance` / `teleportRotation` reset it too, as in MagicaCloth. It steps at the game's 50 Hz
+    (`StoryModelSpaceManager.Init` sets it; "Costume cloth" in `docs/live-viewer.md`), about 0.8 ms per character per
+    frame on an M-series Mac at 60 fps (#116). Seated motions (着座) are checked against the game's MagicaCloth running the
     same motion in Unity (`ClothMotionOracleProbe`, "Costume cloth" in `docs/live-viewer.md`): the held seated skirt
     lands within about 1 cm of Unity's and holds still, where it used to flutter and stay pinned to its skinned pose.
     Live costumes worn in the story whose skirt is a bone cloth (Ceras's, Kaho's ライブ衣装23) follow the thighs as in
@@ -136,6 +142,12 @@ UnityPy's decompiled text, which prints `Cull [_CullMode]` as `Cull Off`.
 loop, out; one motion, `mot_00_00040`, names them `@r@i` etc.), `m_breathing@l` and hand grip
 clips. In the raw data each motion is an asset bundle with container `mot_00_NNNNN`
 (11 `AnimationClip`s + an `AnimatorController`); the index has 2,534 `mot_*` containers.
+Rotation keys (float32) are 97–99% of a motion GLB. Storing them as 16-bit normalized shorts was tried on 2026-12-17
+(#196): 0.95 → 0.39 GB in the bucket, at most 0.0035° off per bone. The user judged the small differences in motion not
+worth it, and the float motions were put back the same day: the 2,533 files the bucket lists, copied from the local store
+into a worktree's `public/assets/3d/motions` and uploaded from there (the store's folder also holds a dozen leftover
+`*.tmp` files that a direct upload of it would push), then `3d/motions` re-versioned.
+Motions stay float.
 
 What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
 - Base layer `in → action → loop`: every transition is 0 s, fires when its clip ends (exit
@@ -146,6 +158,16 @@ What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
   (median 0.0°), and `@i` starts from one of a few neutral poses (standing; seated for every
   `着座` motion, hips 32.7 cm lower; running). Held `@l` poses are 22° (median) to 58° away.
 - Many `@l` clips are just the held end pose, so **playing only `@l` skips the gesture**.
+- The controller states don't mirror, but **the clips themselves can**: `m_MuscleClip.m_Mirror` (the import's Mirror
+  box) is set on the main clips of 488 of the 2,539 motions the scripts use (the `（左）`/`（右）` twins and more), and
+  Unity plays them mirrored. `export_motions.py` bakes them through `unity_assets.mirror_humanoid` since 2026-12-16:
+  left and right swap (limb and finger muscles, IK goals), the midline Left-Right and Twist muscles change sign, the
+  root reflects across x (t.x negated, q → (x, −y, −z, w)). Checked against Unity 2022.3.62f2 (`scripts/unity_mirror/MirrorPoseProbe.cs`,
+  run in a BundleProbe copy like the look-at probe: the game's clips played on Kaho's Avatar, read back with
+  `HumanPoseHandler.GetHumanPose`; `compare_mirror.py` beside it): muscles within 0.001, body rotation exact, unmirrored clips unchanged (the IK goals aren't in a HumanPose: they follow the root's rule, and `--check` stays at 0.1–1.6 cm). Before, they
+  played the wrong way round: in 103 Episode 15 Part 2 (`mot_00_03971` / `03981`) Rurino turned away from Kaho instead
+  of towards her, and line 14 showed the back of her head. All 488 were re-exported and uploaded that day (also baked
+  with the centre-of-mass rule below).
 - How the game switches between motions, fires `out`, and reads the extra command arguments
   isn't in the bundles. It's in the game's code, decoded under "Story motions" below.
 
@@ -155,7 +177,15 @@ motion blends in from the pose on screen, frozen at the switch (what a Unity tra
 when it starts mid-animation). It follows the game's code (see "Story motions" below): the
 playType picks the start state (scripts almost always pass 2, so motions start at `@a`), the
 switch blend is 0.5 s, playType 0 plays the old `@o` first, the 4th argument is the additive
-breathing weight (default 0.2), and `即時再生` jumps to a normalized time with no blend.
+breathing weight (default 0.2), and `即時再生` jumps to a normalized time with no blend. A skip never plays a motion
+command (`CharaMotionCommand.DoExecute` / `CharaMotionImmediatelyCommand.DoExecute` with `skip`, 5.1.0 RVAs 0x4133A4C /
+0x43EE1F0, call neither `ModelHandler.Play` nor `SetMotionImmediately`): `OnSkipAnimationCorrector.GetMotionState`
+(0x414B240) seeks each character's last motion command at or before the line to the line's message, `elapsed` =
+the message's `startTimeSec` − the command's, from the start of its start state (its normalized time aside) through
+the clips that play once and then round `@l` (`AdvCharaMotionBaseLayer.CurrentState`, 0x4149F94); one less than 0.5 s
+before the message is caught mid-transition from the motion before (`CreateTransitionMotionState`). The reader
+does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snapshot's `motionElapsedSec`; see
+"Story script commands", the opening); a jump to a later line still starts a motion from an earlier line at `@l`.
 `updateStoryMotion` replaces `mixer.update` in the render loop. Two three.js traps it handles:
 the mixer only writes a property when its animated value changes (a held pose stops being written
 after one frame), so anything that edits bones after `mixer.update` must put the mixer's values
@@ -187,20 +217,185 @@ SEs originally came from hamproductions; their ambience SEs were truncated (the 
 only loops SEs ≥ 3 s (durations in `data_cache/se_durations.json`, which the exporter updates).
 Episode 1's SEs are re-exported from the banks; that rule may no longer be needed.
 
+**Voices and SEs on WebKit (#210).** WebKit (Safari, and every iPhone browser) hands a `MediaElementAudioSourceNode`
+silence for a WebM element, while the element plays out loud by itself. Measured 2026-12-17 in iOS 27 Simulator
+Safari, peak RMS of the same clip through `createMediaElementSource` → analyser over 2 s of playback: 0.0000 as
+`.webm` (same-origin, cross-origin and signer → Cloud CDN alike), 0.040 as `.m4a` or `.mp3`. Android Chrome 133 and
+desktop Chrome read 0.04 for the WebM. So it isn't CORS or the redirect: the bucket's, the signer's 302 and the CDN's
+responses all carry `Access-Control-Allow-Origin: *`. Every voice and SE is Opus `.webm`, so on iPhones, since the
+first commit:
+- no mouth moved: the analyser heard nothing;
+- mute, the voice and SE volumes, the script's SE fades and volume changes and the bus-snapshot reverb didn't apply:
+  the user confirmed it on an iPhone.
+
+The BGM was fine, since it was already decoded and played in Web Audio.
+
+On WebKit (`navigator.vendor` Apple: `webmSourceIsSilent`), voices and SEs now play on `BufferedAudio`
+(`src/engine/bufferedAudio.ts`). It's the part of `<audio>` AudioMixer uses (`src`, `play`/`pause`, `currentTime`,
+`paused`/`ended`, `loop`, `volume`, the `loadedmetadata`/`ended`/`error` events) on a decoded `AudioBuffer`. Its
+output goes where the element's source node went, so the voice's cuts, auto mode and holds run unchanged.
+
+- **Decoding:** clips are fetched with `force-cache` (the preloader's copy) and decoded at the context's rate. They're
+  kept within 32 MB of PCM (`CLIP_CACHE_BYTES`; Safari reloads a page that holds too much, #211).
+- **Preloading:** the preloader's lookahead decodes the next lines' voices and SEs (`AudioMixer.prefetchClip`), nearest
+  first, while the cache has room (beyond that it only downloads them). A clip starts once it's all in, unlike the
+  element, which streams.
+- **A context that won't run** (no tap yet, or interrupted by a call or the screen locking): `play()` resumes it and waits
+  up to 1.5 s, then refuses, as an element does before the first tap. WebKit lets a page that has had a tap resume
+  without another. A refused voice's line reads on without it, like the BGM, which has needed a running context
+  all along.
+- **Fallback:** a built-in 517-byte WebM checks that `decodeAudioData` takes WebM (`webmDecodes`). Where it doesn't,
+  the voice, the beds already started and everything after go back to elements (heard, around the mixer), and the
+  mouths get the procedural flap.
+- **Checked 2026-12-17 in iOS 27 Simulator Safari** with a temporary probe on the mixer: the voice, ambience beds and
+  one-shots play on `BufferedAudio` with the voice element paused. The signal after the voice gain and the SE bus drops
+  to 0 when muted, and the analyser moves the mouth (muted too, as the analyser comes before the voice gain). In auto
+  mode, a recording shared by lines 1–5 of 103 Episode 1 Part 1 played through without a jump back.
+
+Before this, #215 and #220 read the lip-sync loudness from a decoded copy of each voice while the element played; that
+code is gone.
+
+**Formats and rates.** Every audio file is 48 kHz (2026-12-17, the local store: 400 voices Opus mono ~55 kbps, 172 SEs
+Opus, 51 BGM Opus stereo at 96 kbps (192–231 kbps until 2026-12-17, below) plus 7 older MP3s, 4 reverb FLACs), and so is the AudioContext in Chrome and
+in iOS Safari (the iPhone 18 Pro simulator, iOS 27; `baseLatency` 2.7 ms there): nothing is resampled on the way out.
+(Headless Chrome's fake output with `--mute-audio` runs at 24 kHz; that's the test setup, not the site.)
+
+**Slow networks** (#193, 2026-12-17). On an iPhone over slow cellular (Chrome, which is WebKit there like every iOS
+browser) the audio was "crackly, choppy throughout" while a part loaded, music included, and fine once it had loaded.
+The format has nothing to do with it (above). Measured with `scripts/story_audio_slow.mjs` (desktop Chrome at an
+iPhone's size, CPU slowed 4×, one shared 1.6 Mbps link with 150 ms to the first byte) and Safari in the iPhone
+simulator on the same link (`docs/dev-environment.md`, "A slow phone network"), 103 Episode 3 Part 1 in auto mode, after
+#196 (the gate waits only for the members a line shows):
+- **A voice heard twice** (fixed): in auto mode a recording shared by two lines plays on past the split into the next
+  line. The segment timer fires 30 ms before the split and the advance is immediate, so when the turn change lands
+  inside those 30 ms, `setAutoContinue(false)` (the new line doesn't share its recording onward) sees the voice short
+  of the split and doesn't pause it, and nothing else does; when it lands later, it pauses the voice 0.1–0.5 s past the
+  split (a slowed phone's render). Either way the next line's `playVoice` sought back to its start once its stage was
+  in: on `main` 3.1 s and 5.7 s heard twice at 1.6 Mbps and 0.1–0.5 s snags at 5 Mbps in every run, 6.9 s in Safari.
+  Now the voice holds where it is (`AudioMixer.holdVoice`) if the line's stage isn't ready 150 ms after the turn change
+  (`VOICE_HOLD_MS`), `setAutoContinue`'s pause is a hold too, and the line goes on from wherever the held recording is
+  inside its own part: 0 in 5 runs (1.6 and 5 Mbps, and a fast link, where the gate settles within the 150 ms). 45% of
+  the splits fall in speech (the split times are rounded, 3.5 s, 4.0 s), so a hold can stop mid-word, as manual reading
+  always has at the split. Not covered: a voice that runs past the line's own part before the hold (a main-thread stall
+  longer than the part) is still sought back.
+- **The BGM arriving late** (improved): it plays from a whole decoded file (BGM loops, below), 1.8 MB for this part's
+  first track, sharing the link with the stage. The gate now holds the line for its BGM's decode too (`StageCanvas`, like
+  the reverb): at 5 Mbps from +2.3 / +3.1 s after the first voice to −0.5 / −0.2 s (in before it); at 1.6 Mbps from
+  +51.3 s to +43.8 s, since the first line's gate times out (15 s) first. The part's opening is skipped then (its stage
+  isn't in), so its ambience never plays (no SE in any run at 1.6 or 5 Mbps).
+- **The crackle isn't reproduced** (open, #193). Safari's AudioContext plays in the simulator once a tap lands while the
+  page is idle (`ctx-state running` in the probe's log; a tap during a long task leaves it `interrupted`). The probe
+  records what the graph renders (every node connected to the destination also feeds a recording worklet;
+  `scripts/story_audio_dropouts.py` finds digital silence inside a sound, which is how a starved graph sounds): 158 s on
+  the slow link, 0 dropouts and no late render quanta; with 12 busy loops on the Mac's 18 cores (main-thread stalls up
+  to 9 s) still 0. Desktop Chrome: 2 late renders (0.1 s on `main`, 1.1 s with this change) in 25 runs, none on a fast
+  link. Voices don't stall either: each is 8–85 KB, prefetched; Safari's media element plays the prefetched file (one
+  request per voice in the server log), and no element went `waiting` mid-play in any run. Since the music, a decoded
+  buffer, crackles too, it is the AudioContext's output not keeping up on the phone (its CPU / GPU process, thermal
+  throttling), which the Mac's simulator doesn't recreate. WebKit renders in 128-frame quanta (`baseLatency` 2.7 ms in
+  the simulator, iOS 18.7) and ignores `latencyHint`: `interactive`, `balanced`, `playback`, 0.05 and 0.1 all give
+  2.7 ms, so a bigger buffer can't be asked for.
+
 **BGM loops.** The game plays BGM through CRI ADX2 (`CriAcb BgmAdvMorning0001`, cue
 `Morning_0001`, path `/BGM/adv/bgm_adv_morning_0001.acb`): an ACB cue sheet whose HCA wave
 streams from an AWB bank, with the loop region in the HCA header. The player plays from the
 start and jumps from loop end back to loop start. The old MP3s carry no loop data, start with
 24–62 ms of encoder silence, and some have an intro, so `<audio loop>` paused at every wrap and
-replayed the intro. `scripts/extract_cri_banks.py` streams `llll-assets-raw.7z` (`dump/` in the old project's bucket, `gs://hasu-web-reader-assets`)
+replayed the intro. `scripts/extract_cri_banks.py` streams `llll-assets-raw.7z` (bucket `dump/`)
 and keeps only the CRI banks (`@UTF` / `AFS2` headers; the raw names are hashes, the real names
 are in an encrypted on-device catalog). `scripts/export_bgm.py` finds each BGM's ACB by cue name,
 pairs its AWB (the ACB embeds the AWB's `AFS2` header), decodes it with vgmstream's wasm build
 under node (`scripts/vgmstream_wasm.cjs`; native binaries are blocked on this Mac), and writes
-`bgm/<id>.webm` (Opus, 48 kHz like the HCA) plus the loop in samples to
+`bgm/<id>.webm` (Opus, 48 kHz like the HCA, stereo 96 kbps since 2026-12-17) plus the loop in samples to
 `data_cache/bgm_loops.json`. The build sets `audio.bgmLoop` (seconds) and `src/engine/bgmLoop.ts`
 loops an `AudioBufferSourceNode` with `loopStart`/`loopEnd`, which is also what Cleista does
 (`audio/native-loop.js`). Tracks without a re-export still use the MP3, looped whole.
+The game's own BGM is HCA stereo at ~255 kbps (`bgm_adv_afternoon_0001`: 2.9 MB for 91 s; voices are HCA mono ~128
+kbps, one bank per part, e.g. `vo_adv_10301701` 10.1 MB for 79 lines; SEs HCA stereo ~256 kbps), downloaded to the
+phone ahead of time. The reader's BGM was Opus at 192 kbps until 2026-12-17 and is 96 kbps since (#196), encoded from
+the decoded HCA: 2.43 → 1.26 MB for that track, 7.13 → 3.59 MB for `link_to_the_future`, all 51 from 182 to 98 MB, the
+loop points unchanged. BGM is a median 5.75 MB of a part's ~70 MB and up to 2.3 MB before line 1, so this is ~4% of a
+part and ~1.1 MB before line 1 where music plays on it. A listening check of 192/128/96 kbps against the HCA's decode
+(2026-12-17) heard no difference at 96.
+
+**Bus snapshots (reverb).** `[スナップショット設定 bathroom|smallhall|largehall]` and `[スナップショット解除]` (35 and 39
+scripts; 21 bathroom, 34 smallhall, 9 largehall uses) put reverb on the voices and SEs: bathroom for the baths (103
+Episode 1 Part 3's dorm bath), smallhall for big rooms (the school's 大倉庫 and 第二音楽堂, the cinema), largehall for
+the movie on the cinema screen in 103 Episode 18 Part 6 (and once each in 104 Episode 10 Part 7, 105 Episode 10 Part 7).
+`BusSnapshotApplyCommand` / `BusSnapshotResetCommand` share `BusSnapshotCommand.DoExecute` (5.1.0 RVA 0x412FD4C): the name
+is `GetSValue(0)` (`SnapShotName`, 0x412F9FC; the reset's, 0x412FFF0, returns null), then
+`StorySoundManager.SetSnapshot` (0x416473C; returns early if the name is the one applied) calls
+`SoundManager.SetBusSnapshot(name, 0)` (0x418E83C) = `CriAtomEx.ApplyDspBusSnapshot(name, 0 ms)`, and 5 frames later
+re-applies the player's bus volumes (`SetBusVolumeByContents`). It takes no time (`DoGetPlayTime` 0); when skipping
+(`skip`), only the latest snapshot command at or before the program counter applies (`LatestSnapshotCommand`,
+0x412FB10), which is what the line's `stateBefore` does here. The snapshots are in the ACF the game registers at start
+(`SoundNameMaster.AcfPath` `/acf/School_Sound.acf`; in the APK as `assets/Sound/acf/School_Sound.acf`, not in the
+catalog). `scripts/export_bus_snapshots.py` reads its `DspSettingSnapshotTable` into `src/engine/busSnapshots.json`.
+Each snapshot is a copy of the `main` DSP bus setting (21 buses) that only changes bus-link levels; the effect
+parameters are the same in all of them:
+
+| snapshot | voice (`VO_Design_Common`) | story SE (`SE_Design_Other` / `_Ambient`) | reverb |
+| --- | --- | --- | --- |
+| bathroom | → `Effect_Common_VO_Rev2` 1.0, returns 0.26 | → `Effect_Common_SE_Rev2` 1.0, returns 0.22 | `CRIWARE/Reverb` [2000 ms, 10 m, pre-delay 20 ms, low cut 0, high cut 8000 Hz] |
+| smallhall | → `Effect_Common_VO_Rev1` 1.0, returns 0.10 | → `Effect_Common_SE_Rev1` 1.0, returns 0.36 | `CRIWARE/I3DL2Reverb` (I3DL2 "Generic": Room −1000, RoomHF −100, 1.49 s, HF ratio 0.83, Reflections −2602 at 7 ms, Reverb 200 at 11 ms, 100 / 100 %, 5000 Hz) |
+| largehall | → `Effect_Common_VO_Rev1` 1.0, returns 0.26 | → `Effect_Common_SE_Rev1` 1.0, returns 0.32 | as smallhall |
+
+With no snapshot the sends are 0 and the returns 1.0 (so a tail still in a reverb at `解除` comes back at 1.0, as in
+the game). BGM (`BGM_Design_*`) has no reverb send. Which bus a cue plays on is in its ACB (`SeqCommandTable` command
+0x6F: string index + level × 10000): every `vo_adv_*` cue on `VO_Design_Common`, every `adv` SE on `SE_Design_Other`
+or `SE_Design_Ambient`, which have the same sends in every snapshot.
+`src/engine/busSnapshot.ts` builds the buses in Web Audio (send gain → `ConvolverNode` → return gain, into the
+voice gain or the SE bus, so the player's volumes scale it with the dry sound); SEs go through Web Audio for it
+(`createMediaElementSource`, each with its own gain, so iOS's fixed element volume doesn't matter), and `[ボイス再生]`'s
+voices take the voice reverb too (the voice cue sheet's bus). A jump to another line drops the tail still ringing
+(only the script's own `解除` lets it come back at the 1.0 return); a part's reverbs load with it (fetched with the part, decoded once there's an AudioContext), and the stage gate holds a line whose snapshot's reverb isn't built yet, so its first words don't play dry.
+
+**The reverbs are CRI's own** (2026-12-16): their impulse responses were recorded from CRI's DSP code, the game's
+`libcri_ware_unity.so` (5.1.0 APK, arm64; CRI Atom Unity/Android 1.04.15), run on the `LLLL_alfa` emulator (arm64
+system image on the Apple Silicon Mac: the game's native code runs as is) by `scripts/capture_cri_reverb.py`. It builds
+a small app (`scripts/cri_reverb/`: `harness.c`, an activity, a `com.unity3d.player.UnityPlayer` stand-in whose
+`currentActivity` CRI's Android sound renderer reads) holding the game's `.so` and `School_Sound.acf`, initializes CRI
+with the game's own settings (its `CriWareInitializer` in `level0`: output rate 0 = CRI's 48 kHz, sound renderer
+Native, 64 buses; renderer 0 fails with "CRIATOM_SOUND_RENDERER_ANY is not available", and without the JVM / activity no
+output starts), registers the ACF, attaches `main`, applies a snapshot, and with `criAtomExAsr_SetBusFilterCallback`
+writes an impulse into a bus before its effects and records a bus after them (buses are 2-channel float, 256-sample
+blocks). What it showed:
+- The DSPs are linear and time-invariant (two impulses 12345 samples apart and 0.5 s of noise match the impulse
+  response to −63…−144 dB) and repeatable (−84 dB), and the game's whole path is exactly dry + send × return × response
+  (voice and SE, every snapshot, −79…−164 dB), so a `ConvolverNode` with the recorded response is the game's reverb.
+  The settings that don't reach the DSPs (renderer channels, the game's exact config vs CRI's defaults) change nothing
+  (≤ 3·10⁻⁶).
+- `CRIWARE/Reverb` sums its two inputs (left and right input give the same response, −67 dB) and the voice and SE
+  instances are identical; `CRIWARE/I3DL2Reverb` is true stereo; `I3DL2Reverb2` (the SE hall reverb) is a different
+  algorithm, not a second instance: strong early energy from 7.6 ms where I3DL2Reverb starts at 18 ms and builds up
+  over ~100 ms, and its two inputs differ by −22 dB.
+- Response to the same impulse in both inputs, per output channel: Reverb −2.6 / −2.2 dB (EDC −60 dB at 1.77 s),
+  I3DL2Reverb −5.2 / −5.7 dB (1.28 s), I3DL2Reverb2 −5.1 / −5.2 dB (1.41 s).
+
+`public/assets/story/reverb/` holds them as 16-bit FLAC, peak-normalized (`src/engine/reverbImpulses.json` has the
+gains), cut where 70 dB of the energy has decayed, 48 kHz: `reverb.flac` (2.15 s, 114 KB) and `i3dl2reverb.flac`
+(1.52 s, 122 KB) as the 2-channel response to the same signal in both inputs, fed the bus input downmixed to mono (exact
+for the mono voices and for Reverb, which sums its inputs), and `i3dl2reverb2_L.flac` / `_R.flac` (1.67 s, 109 KB each)
+as a true-stereo pair (a 4-channel buffer) for the mostly stereo SEs. A bathroom part loads 114 KB, a hall part 340 KB.
+Against the recordings the files are within −60…−73 dB. `decodeAudioData` resamples to the context's rate keeping the
+waveform; as filter taps the response then needs × 48000 / rate (else −0.7 dB at 44.1 kHz), which `busSnapshot.ts`
+applies. Rendered through the module (`OfflineAudioContext`, an impulse per snapshot, source and input) it matches the
+recordings to −59…−69 dB at 48 kHz in Chrome and iOS Safari (iPhone simulator, same energies), and at 44.1 kHz its
+spectrum is within 0.01 dB below 16 kHz (Chrome's resampler rolls off above).
+
+Checked against the official recordings with `.inspect-tmp/story-snapshot/tools/` (2026-12-16): deconvolving the
+video's audio with each line's dry voice clip, placed where it plays, gives the game's wet path (a no-snapshot stretch
+of the same part gives the noise floor to subtract). Wet energy 50–800 ms after the voice, mono, re the dry voice:
+- bathroom: −12.9 dB in the video (103 Episode 1 Part 3; 103 Episode 7 Part 2 −12.6); **−13.4 dB** from CRI's response,
+  −12.7 and −11.8 dB in two recordings of the reader in headless Chrome (same lines and estimator). It was −15.4 dB (recorded −14.6 to
+  −15.1) with the earlier synthesized response. The decay matches the video's from 50 to 700 ms within ~1 dB.
+- smallhall: six parts give −22.0 to −27.4 dB (103 Episode 3 Parts 4 and 5, Episode 7 Parts 4 and 5, 105 Episode 3
+  Parts 9 and 10); **−26.8 dB** from CRI's response, with the video's shape (rising over the first ~100 ms, then the same
+  decay). It was −33.4 dB synthesized: the I3DL2 parameters' levels were 7 dB under what CRI's DSP does with them.
+  largehall isn't measured (103 Episode 18 Part 6's movie scene is under loud BGM).
+The SE reverb plays (103 Episode 1 Part 3 line 94's `se_adv_bath_onomatopoeia_0003` keeps a tail with the snapshot,
+none without).
+![reverb decay, reader vs the official recordings](https://storage.googleapis.com/hasu-archive-docs/docs/media/snapshot-reverb-cri.png)
 
 ## Story scripts (`data-inspect/story_main_txt/story_main_<scriptId>.txt`)
 
@@ -208,22 +403,84 @@ One `[command args…]` per line, with `#` comments; scene names come from `#背
 Coordinates are Unity's: the player flips z (`x, y, -z`) and character yaw becomes `180 - ry`.
 A background is a SpriteRenderer (`StoryModelSpace.SetBackgroundSprite`): its size is the sprite's
 pixels ÷ pixels-per-unit times the command's scale. Most are 1940×1100 at 100 (19.4 × 11.0 m), but
-not all (`data_cache/background_sizes.json`; the build puts `background.size` in every state). The
+not all (`data_cache/background_sizes.json`; the build puts `background.size` in every state). `[背景表示 <id>
+[pos] [scale] [rot]]` (`BackgroundShowCommand.DoExecute`, 5.1.0 RVA 0x412E594) takes each missing vector from the
+background's transform as it is, so a show without a position (2,736 of the 2,834) leaves the background where the
+`背景移動` before it put it; it also kills a background move still running (DOKill) and keeps where that had got to.
+Until 2026-12-16 the build reset it to (0, 0, 50) and scale 1: 1,959 line snapshots in 310 parts showed another part of
+the backdrop, larger or smaller than the game's (103 Episode 5 Part 4 line 33: the fish stalls for the 大松水産 shop). The
 story camera is the `StoryCamera` prefab: vertical FOV 10°, clip planes 0.3 / 1000; only
 `[カメラズーム fov]` changes the FOV (`CameraZoomCommand.DoZoom` → `Camera.DOFieldOfView`).
+Camera position and rotation are separate tweens (as `DOMove` / `DORotate`), and camera and background tweens ease as the game's (`CameraMoveCommand` / `CameraRotateCommand` /
+`BackgroundMoveCommand.TweenEase`, 5.1.0 RVAs 0x413004C / 0x4130740 / 0x412D618): the command's easing argument 1 is
+Linear, 0 (and anything else: DOTween's default) OutQuad; the reader used smoothstep for all of them until 2026-12-15.
+A part's first line starts after its opening commands (fades, cuts, waits: 11 s in 105 Episode 4 Part 3). The game
+seeks into a move still running at the message (`CameraMoveCommand.ReStart`, RVA 0x41300F4: the tween from where the
+commands before left the camera, then `Goto(elapsed)`), so the build (`resumed_openers`) opens line 1 with each camera move, camera rotation or
+background move still running there that no later command on the same field supersedes (`CameraRotateCommand` and
+`BackgroundMoveCommand.ReStart`, RVAs 0x41307E8 / 0x412D6D8, seek the same way): `elapsedSec` into it, its start value
+as `from`, and the line's snapshot at the sought value, so the first frame matches the game's; in 105 Episode 4 Part 3 a cut to x −0.65, then 6 s to 0.24 from 3 s before the text. Across the 398 parts, 77
+openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its end) and 87 timed moves are superseded
+by a later command. The renderer used to guess an opening pan from `preEvents` instead: the last timed move over at
+most 2.5 s, from wherever the camera was (on a first load the default, outside the set), even after later cuts.
+That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
+same way (2026-12-18, #126): the game's skip to the message doesn't play them but seeks each to the message
+("Story motions" above), so the build gives line 1's snapshot each one's `motionElapsedSec` (1,626 characters in 369
+of the 398 parts, 0.1–22.5 s, median 4 s; 105 Episode 4 Part 3: Sayaka's and Kosuzu's paired motion, 2.5 s) and a
+jump to line 1, or a tap that cuts the opening short, starts it that far in. Until then it started at line 1's
+text: 103 Episode 11 Part 1's Megumi walked in again off screen, 103 Episode 15 Part 4's Kaho hadn't run in 1.5 s
+after the text. Checked in the reader (headless Chrome, frames 0.2 s and 1.5 s after line 1's voice): skipped or
+jumped to, line 1 now matches the opening played to within capture noise on those three parts, and the played
+opening is unchanged. **A part started from its beginning plays its
+opening** (2026-12-15; `playOpening`, App + StageCanvas): its first line (a part picked, the next part, a link with no
+`line` or `line=1`) loads its snapshot under a black cover, then the stage goes back to where the part starts (the
+build's initial stage: nothing shown, the camera at (0, 0, −10), black, as the game comes in from its loading screen)
+and turn 0's `preEvents` run on the stage clock (median 6 s, up to 48 s), before line 1's voice and text. The
+backgrounds and props the opening shows on the way load with the line. Next or a tap skips to line 1's state (the
+game's tap skips to the message too); App holds the loading pill and the text and silences the BGM until the opening's
+own commands bring the sound in. The opening's events end at line 1's message; what runs with the message (the commands
+after it before the first wait, which the build folds into the line's snapshot) is applied when it ends, in order:
+expression blends, look-at turns, the motions started there (2026-12-16; in 111 of the 398 parts a motion, in 75 an
+expression change). Before, they never ran: 103 Episode 4 Part 2's and 103 Episode 7 Part 2's Kaho didn't wave on line
+1. If the stage gate times out (15 s on a first load), the opening is skipped: over a
+stage still loading it showed nothing. Checked against the recordings (`compare_story_youtube.py`'s videos): 104
+Episode 2 Part 5 (black, the platform fades in, Kaho runs on), 105 Episode 4 Part 3 (the sky pan, the fade, the lesson
+room), 103 Episode 1 Part 1 (the pan up the station gate) play in step with the game. The start is covered (in that fade's colour, black
+or white) only when the opening's first fade is a reveal (most open with `暗転_アウト`); 12 openings that play have no fade
+and open on their first shot, and until 2026-12-16 stayed black under line 1 (104 Episode 1 Part 15, 103 Episode 11
+Part 5); 104-ep1-part13's first fade is a `暗転_イン` at 13 s, so it starts clear too. When the opening ends with its fades
+in another state than line 1's (a transition the build skips), line 1's is applied. The build lists script commands no
+handler took (`[INFO] … no handler took`).
+A command line runs whatever follows its `]` and with an empty argument: 27 lines in the scripts have stray text after
+it (10400205's `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows; 10500208's `... 2 0] 0#…`, Hime's
+handshake) and 30 are `[セピア開始 ]` / `[セピア終了 ]`. The build dropped them until 2026-12-15, among them a 5 s wait
+and a message, so 105 Episode 5 Part 5 gained line 96 and its later lines moved down by one (34 parts rebuilt).
 Commands `scripts/build_scenarios.py` handles:
 
 - **Characters**: `キャラ表示` (name, costume, expression controller, pos, rot), `キャラ非表示`,
   `キャラ描画有効/無効`, `キャラ移動`, `キャラ向き変更`, `キャラ視線変更`, `キャラ表情変更`,
   `キャラモーション再生 / 即時再生` (motion id), `顔紅潮操作`, hand props
-  `キャラ小物直接表示 / 表示 / 非表示` (see "Props and hand props" below)
+  `キャラ小物直接表示 / 表示 / 非表示` (see "Props and hand props" below), tears `涙生成 / 涙再生 / 全涙停止 /
+  流涙停止` (see "Tears" below; unhandled until 2026-12-16)
 - **Stage**: `3Dオブジェクト表示/非表示` (props), `背景表示/移動/回転`, `カメラ移動/回転`,
-  `被写界深度開始/終了`, `プリセットポストエフェクト開始/終了`, `セピア…`, `モノクロ…`,
-  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`
+  `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了` (see "Post-processing" below), `セピア開始/終了`, `モノクロ開始/終了` (see "Sepia and monochrome" below),
+  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (a wipe from the left in the game,
+  `TransitionBlackOutXFromLeftIn/OutCommand.DoExecute`, 5.1.0 RVAs 0x41456F8 / 0x4145E00; drawn as the black fade; unhandled until 2026-12-16,
+  its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
-  `SE停止 <id> <fadeOutSec>`
+  `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below),
+  `スナップショット設定 <name>` / `スナップショット解除` (reverb, "Bus snapshots" above)
 - **Timing**: `待機 秒数指定 <sec>`
-- **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示`, `ノベルテキスト追加`
+- **Movies**: `動画表示 <name>`, `動画非表示` (see "Movies" below)
+- **Novel mode**: `ノベル開始`, `ノベル終了`, `ノベル背景更新`, `ノベルテキスト削除`, `ノベルテキスト追加 <text> [voiceId]`
+  (see "Novel mode" below)
+- **Text**: `メッセージ表示 <speaker> <voiceId> <text>`, `ボイス無しメッセージ表示 <speaker> <text> [viewSec]`. An
+  unvoiced message (`MessageOnlyCommand`) holds the timeline for its `viewSec` (ViewTime =
+  `GetRValue(0)`, 5.1.0 RVA 0x413BCEC; `IsWaitPlayEnd` true, RVA 0x413BCD4), unlike a voiced one: the build waits that
+  long after it, so the line's `durationSec` (which auto mode waits out) and the commands after it follow the game. The
+  arguments are single-space separated (an empty speaker leaves two spaces, 10300401). All 71 (55 live) have a
+  `viewSec`; until 2026-12-16 it was shown as text (`～♪ 5`) and nothing waited, so the montage shots after it ran at once
+  (103 Episode 15 Part 6 lines 10–13).
 
 The game's story is one timeline. Voiced messages don't block (`MessageCommand.IsWaitPlayEnd`,
 RVA 0x413A9C0, returns false); only `待機` (`WaitCommand`) and fades with `完了待ち`
@@ -237,6 +494,52 @@ opening. Instant ones fold into its `stateBefore`; timed ones (pans, moves, fade
 at offset 0 from their start value. They used to fire at the end of the previous line while its
 text was still up. One voice file can span several consecutive lines; the build splits it into
 sub-clips by those cumulative waits (`voiceStartSec`/`voiceEndSec`).
+
+`StoryCore.Execute` (5.1.0 RVA 0x4150918) runs commands in a loop within one call, returning only when one is still
+busy, so everything from the last wait to the message (motions, camera moves, the message's voice) starts in the same
+frame. The reader matches it: from applying a line's snapshot until the line's voice plays (`AudioMixer.playVoice`'s
+`onStarted`; at once for a line without one), `StageCanvas` holds its stage clock (motions, blends, pans, cloth) and the
+line's timed events and line-start fade (#117). Before 2026-12-16 they ran from the snapshot: on 103-ep15-part3 line 28
+they were 0.09 s ahead of the voice read in order on a laptop, 0.8 s with the CPU slowed 6× (the voice file opening),
+and 3.9 s on a cold load (the stage gate's wait). A voice that hasn't started after 2 s lets the stage go on without it.
+
+**Audio commands** (5.1.0 RVAs). A sound command's numbers and names are separate operand lists (`rValues`, `sValues`;
+`Operands.GetRValue` 0x4146A88 reads 0 past the end), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume
+0.3 over 3 s. None of these holds the timeline (`IsWaitPlayEnd` false).
+- `[ボイス再生 <cue> [volume] [fadeIn] [fadeOut]]` (`VoicePlayCommand.DoExecute` 0x41484A4; 39 uses in 28 parts,
+  all with the cue only): `StorySoundManager.PlayVoice(cue, volume, fadeIn, fadeOut, playedTime)` (0x416640C), volume
+  `rValues[0]` or 1 when there are none (`SoundPlayCommand.Volume` 0x412EEE4). That overload passes characterName `""`,
+  messageVoice false and **isLipSync false**: no mouth moves (the scripts add `[キャラ口パク開始]` where one should,
+  10301703). It plays on the voice source a message's voice uses, and `PlayVoiceInternal` (0x4166E10) stops that
+  source first: a new voice of either kind cuts the one playing. 34 come right before an unvoiced message with the
+  same text (often a `#[メッセージ表示 …]` commented out under it), whose `viewSec` paces the line; 5 play mid-line after
+  a wait (103 Episode 9 Part 3 line 94, 104 Episode 1 Part 11 line 2, three in a row in 104 Episode 3 Part 9.1 line 138). The clips are the part's own
+  `vo_adv_<scriptId>_*` waves, already in the store. The build emits `voice_play` events (a line's opening ones at
+  offset 0; one with line 1's message goes on line 1, not the opening, or a jump to line 1 would lose it); the reader
+  plays them on their own element (`AudioMixer.playScriptVoice`, into the voice gain after the lip-sync analyser),
+  cutting and cut by the line voice; a line voice it cuts counts as finished when it ends. Replay on an unvoiced line
+  plays its `ボイス再生` again. Measured against the YouTube recordings on 2026-12-16 (each clip's envelope cross-correlated with the
+  video's audio near its line, `compare_story_youtube.py --sync-only` for the line times): 11 clips in 7 parts start
+  within 0.12 s of where the reader plays them (103 Ep6 Pt4 22, 103 Ep12 Pt8 1, 103 Ep14 Pt3 15, 103 Ep18 Pt6 24 / 62,
+  104 Ep3 Pt9.1 138 ×3, 104 Ep10 Pt1 2, 105 Ep4 Pt7 74 / 75; correlation 0.60–0.88).
+- `[BGMボリューム変更 <acb> <cue> <volume> <sec>]` (`BgmVolumeChangeCommand.DoExecute` 0x412F8C8; 34 uses):
+  `ChangeVolumeBgm` (0x4164D40) → `SoundManager.SetVolume(BGM, cue, volume, sec)` (0x418F454), which fades each
+  playback of that cue **linearly** from its volume to `volume` over `sec` (`SoundManager.DOFade`'s coroutine,
+  0x41967DC: `Time.deltaTime` steps, held while the source is paused), or sets it at once for 0 s. The volume is
+  absolute, like `BGM再生`'s. A cue that isn't playing is left alone (the build warns and skips it).
+- `[SEボリューム変更 <cue> <volume> <sec>]` (`SeVolumeChangeCommand.DoExecute` 0x4140AB8; 4 uses, all ambience beds):
+  `ChangeVolume(SE, cue, volume, sec, playedTime)` (0x4164EEC), the same fade.
+  The build keeps both as timed fields (`audio.bgmVolume`, a bed's volume): a line opening with a fade starts from the
+  old volume and fades at offset 0. `AudioMixer.fadeBgmVolume` / `fadeSeVolume` step them linearly on the fade timer;
+  reading on, a fade still running into the next line runs on (a jump lands on the line's level), and the BGM's holds
+  while the reader pauses the BGM.
+- `[SE環境設定 <group> <cue>]` (`SeEnvCommand.DoExecute` 0x413FB54; 15 parts, e.g. `dirt_step wood_step`):
+  `StorySoundManager.SetSeEnvironment` (0x4166694) finds the `SoundEnvironment` asset's group named `<group>` and its cue
+  named `<cue>`, and maps the group's `SeName` to that cue's `CueName` in `SeEnvironmentDictionary`. Only motion
+  animation events read it (`CharaShowCommand.<SetupPlaySEEvent>b__0`, 0x4136A3C: a `PlaySe$<cue>` event plays the
+  mapped cue instead), i.e. which footsteps a walk plays. The reader plays no motion sound effects yet, so it's still
+  dropped (`docs/followups.md`). `SE再生` doesn't read it (`PlaySe` 0x4165B3C only turns a numeric cue into a name,
+  `ConvertSeCueName` 0x4165CAC).
 
 The compiled `public/data/scenarios/<slug>.json` has, per line, a full `stateBefore` stage
 snapshot (so any line can be jumped to), timed `intraEvents`, aligned translations, `tokensJp`
@@ -254,8 +557,8 @@ idol.st's wiki is the public GitHub wiki `MagiCircles/IdolStoryWiki.wiki`, cache
 that idol.st merges or splits are re-cut using Hasu-KO's English as the reference. Every
 contributor on the page's credit line goes into the source's `credits` (shown in the Credits panel). From 103 Episode 9 to the end of the 105th term, and for the bonus chapters 200001/200002, there is also Riimuda's English (`en_riimuda`, `scripts/riimuda_en.py`): one Pastebin transcript per episode (`pastebin.com/u/kahokozusaikou`). **Pastebin is blocked on this Mac**, so the pastes are cached verbatim in `data_cache/riimuda/` (fetched elsewhere; `NOTES.md` there) and that cache is the source of truth. `uv run scripts/riimuda_en.py index` cuts each episode into our parts against the compiled scenarios (speaker alignment over the whole episode, cuts snapped to its part markers: `PART n`, or a stand-alone all-caps title such as `ABYSS`, `ED 1`, `S.R.K 2`, `CODA 3`, which until 2026-12-15 was read as a line of the last speaker and put 195 lines of 34 parts one row off, all of 105 Ep5 ABYSS included; a speaker doesn't carry over a marker, so ABYSS's unnamed narration has no name, like the game's) into `data_cache/riimuda_index.json`; the build aligns each part's rows like Idol Story's. Both share `idolst_en._norm_speaker`, which maps the scripts' Japanese-only NPC names and variants (`(慈)`, `慈・配信`, `広実` → Hiromi) to the translations' English ones. Afterwards set the index's `available` flags to the compiled files (rerunning
 `build_story_index.py` also refreshes its Hasu-KO titles, a separate change). Assets must be in
-the store manifest first (export, upload, `scripts/update_store_manifest.sh`); props whose
-hamproductions index entry isn't complete in the store use our self-contained export. The files
+the store manifest first (export, upload, `scripts/update_store_manifest.sh`); every prop is our
+self-contained export, `ppadv/<id>/<id>.glb`. The files
 are ~1.3 MB each (median gzip ~135 KB); over half is the per-line `stateBefore` snapshot.
 
 **Converting motions** (`uv run scripts/export_motions.py --scripts 10300101 10300102 --check`,
@@ -282,7 +585,8 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   (`bodyRef`): identity within 0.001° on most game Avatars, 0.1° on a few (`3d_costume_3002102301`: residuals
   0.10° -> 0.05°), 3.17° on the PJSK Avatars (-> 0.32° worst); `unity_assets.py` doesn't apply it yet. That leaves
   joints within 0.003 mm median, 0.8 mm worst over 200 frames. The story motions in the store were baked with
-  the midpoint rule (hips up to 3 mm off; not re-baked for that alone); `mrs_smd.py`'s five 2023 lives too.
+  the midpoint rule (hips up to 3 mm off; not re-baked for that alone), except the 488 mirrored ones re-exported on
+  2026-12-16; `mrs_smd.py`'s five 2023 lives too.
 - **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll
   (the twist muscle's angle, ZYRoll's x term, about `postQ · x`) and turns its child by the rest about the
   same axis, so the child's world rotation stays put. The shares are the Avatar's Upper Arm / Lower Arm /
@@ -376,10 +680,263 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   `LipWeights` (never the same index twice) **on top of** the expression's mouth; 0.2 s after the
   last pulse the vowel keys snap back. `PlayLipSync` (per-vowel) is never called.
   `[キャラ口パク開始 c sec]` runs the same flap for `sec` seconds without a voice.
+- **What "audible" means in the reader** (`AudioMixer.getLipSync`): the game analyses the voice as it plays
+  (`StorySoundManager.SetLipSync` puts a `CriLipsAtomAnalyzer` on the voice's `CriAtomSource`); there's no
+  precomputed lip track for story voices. The reader routes the voice into an `AnalyserNode` and gates the flap on its
+  RMS (`VOICE_AUDIBLE_LEVEL`, ours). On iPhones that analyser heard nothing until #210 ("Voices and SEs on WebKit",
+  under Audio).
 - `[顔紅潮操作 c lv fade]` (`SchoolTears.FlushingController`, `src/engine/faceFlush.ts`) fades
   `_SecondaryColor.a` on the face material (secondary texture `face_cheek_cry`) over 0.1–10 s.
   The shipped iOS UberToon programs never sample `_SecondaryTex`, so nothing is drawn (Android's
   shader is unchecked).
+
+## Tears (`涙生成 / 涙再生 / 全涙停止 / 流涙停止`, `src/engine/storyTears.ts`)
+
+47 parts make a character cry (2026-12-16); the reader dropped all four commands until then. From the 5.1.0 code
+(`Tecotec.Tears*Command`, `TearsHandler`, `SchoolTears.TearsController / TearsAnimator / TearsSettings`):
+
+- **The prefab.** `[涙生成 <char> 3d_tears_<charId>]` names a per-character prefab (11 in the scripts: 1021-1023,
+  1031-1033, 1041-1043, 1052, 9007; the `_svc` variants aren't used by the story). The command works when the part
+  *loads*: `TearsShowCommand.LoadedResource` (RVA 0x414375C) calls `ModelHandler.InitTear` (0x497C1A4) on every model
+  the character has by then in script order, and its `DoExecute` does nothing. So the tears hang on the costumes shown
+  above the command in the file, from the part's first line (104 Episode 6 Part 7: Hime's costume first shown below it
+  has none; the one above it has them when she cries in it again). A second `涙生成` changes nothing (InitTear returns
+  when the model has a TearsHandler). `OnTearLoaded` (0x497C2E4) instantiates it under the costume. Its own Spine_03 /
+  Neck / Head follow the body through a `FaceBonesCopier` like the face rig's (UpperChest's world pose, Neck and Head
+  local rotations); the Animator's clips set the Neck and Head offsets that fit the character's face.
+- **What's in it.** 26 SkinnedMeshRenderers, all inactive in the prefab, in the toon shaders the costumes use: pooled
+  tears on the lower lids (`eff_tearBottom/Stop/Hi_*`), streaks down the cheeks (`eff_*_Cheek`: a strip that scrolls a
+  4-column streak texture through `_MainTex_ST`, faded by `_Transparency`), drops that run down (`eff_*_TDM*`, blend
+  shapes) and gather at the chin (`eff_*_Chin`); 26 World-space ParticleSystems (a drop falling from the chin, small
+  splashes) that start when a clip switches their object on.
+- **The Animator** (`tears_controller_<chr>`): a Hold layer (Wait / 1stHold / 2ndHold, 0.5 s fades; the holds are
+  normalized direct blend trees over `Expression_*` floats, the TUUJO entry a 1D blend over `Blink`) and 15 Flow layers
+  (Wait / Idle / Flow, the long streaks StartFlow / Loop / EndFlow) started by `Flow_*` triggers, `FlowSpeed` their
+  speed. Kozue's controller stores weight 0 for the base layer; Unity weighs it 1.
+- **`[涙再生 <char> <store> <flow>]`** (`TearsPlayCommand.DoExecute`, 0x4142D34): rValue 0 and 1 through
+  `TearsHandler.ConvertCryLevel` (0x3F0D268: truncated, 0 outside 0-5), vec3 0 the flow interval ((1, 3) s when absent;
+  no script gives one), then `ModelHandler.TearsSetCryLv` on every model of the character. `TearsHandler.SetCryLv`
+  (0x3F0D13C) drops a flow level of 1 or 2 and stops everything at store level 0; otherwise
+  `TearsController.SetCryLevel` (0x451DE90, jump table at 0x1B02A3A) with the store level, then the flow level:
+  0 IsCry off; 1 IsCry (the first hold); 2 IsCry + 2ndCry (the second, a fuller one); 3 random flows from
+  `TearsSettings`' level-3 list, CanLoop off; 4 / 5 their own lists with CanLoop on (long streaks keep looping). Each
+  level resets the random flow and the Flow triggers. The random flow (`StartRandomFlow`, 0x451D384) counts each
+  trigger down from a time drawn in [min, max] and fires it when it runs out; the countdowns start when the prefab loads
+  (`SetupFlowDictionary`, constructor interval (1, 3) at 0x1ABBBB8) and keep their place across levels. Commands with
+  no numbers (`[涙再生 セラス]`) stop the tears.
+- **`[全涙停止 <char>]`** (`TearsStopCommand` → `StopCry`, 0x3F0D1D4): levels 0, FlowSpeed 1. **`[流涙停止 <char>]`**
+  (`TearsStopFlowOnlyCommand` → `StopCryFlowOnly`, 0x3F0D20C): `SetCryLv(store, 0, 1, 3)`. None of the commands waits
+  or plays in the middle; a skip applies the same levels (`DoSkip`).
+- **Expressions.** `EmotionHandler.TransitionEmotions` (0x49798CC) calls `TearsHandler.SetExpression` every frame of
+  an expression change with the ratio; `TearsAnimator.SetExpression` (0x451CE68) sets `Expression_<name>` to it and
+  every other `Expression_*` above 0 to 1 - ratio, for the names the controller lists. Kaho's `Expression_NORMAL_TUUJO `
+  has a trailing space, so it never matches: she shows the TUUJO hold (its default weight is 1) until another listed
+  expression comes. `TransitionBlink` (0x497A240) passes the closing eyelid's weight / 100 to `Blink`.
+- **In the reader.** `scripts/export_tears.py --all` writes `3d/tears/<id>/<id>.glb` (export_costume.py's exporter),
+  `<id>.json` (the controller, the clips sampled at 60 Hz, the prefab's default values, the particle systems) and the
+  particle textures. `src/engine/tearsAnimator.ts` runs the controller; `storyTears.ts` ports TearsController /
+  TearsHandler / the random flow and draws the particles with the choreo viewer's Shuriken port. The build
+  (`tears_prefabs`) puts a `tears` object on a character whose costume has them: the prefab id, the TearsHandler levels
+  and her latest 8 expressions; `char_tears` events carry mid-line commands. A jump to other levels restarts the
+  Animator at the line's levels and runs it 2 s; it doesn't run while the character is hidden. The controller's
+  joint curves are applied by `tearsAnimator.ts`, not `THREE.AnimationMixer` (CLAUDE.md's rule for bone animation):
+  the mixer sums weighted actions per property, while Mecanim's override layers replace only what each state's own
+  clips animate and leave the rest to the layers under them, and the same evaluator sets the active flags and material
+  values the clips also carry (see below).
+- **Checked against Unity.** `TearsAnimatorProbe` (in `.inspect-tmp/unity-bundles/BundleProbe-tears`) runs the game's
+  prefab in Unity 2022.3.62f2 through a fixed script of the controller's calls; `scripts/check_story_tears.ts` replays it
+  on the export: over 1,201 frames, Kaho 0 wrong active flags of 52,844, Kozue 3 of 50,442 (one stepped key a frame
+  apart), positions within 0.01 mm, rotations 0.46° at most, blend shapes and material values exact. What it showed
+  about Unity: a state with no motion writes nothing (the layers under it show through); a state with a motion
+  overrides only what its own clips animate; an active flag blends like a number and is on above 0; a clip of no length
+  lasts 1 s; an exit-time transition leaves the frame after the source passes it, carrying the overshoot only when it
+  passed in that frame; the base layer weighs 1.
+- **Project SEKAI stand-ins** don't get tears: the prefab is fitted to each Hasu face (the clips place its joints on her
+  lids and cheeks), so on another face it would float.
+- Not ported: the particles' Inherit Velocity module (the chin splashes don't take the face's motion); a particle
+  system's pose is taken when it starts (its bursts come at once or 0.1 s later). Which model the game keeps per costume
+  between appearances isn't modelled: the levels are per character.
+
+## Still pictures (`一枚絵口パク開始/移動/ズーム/終了`, `OnePictureLipSync*Command`)
+
+124 starts in 63 scripts (2026-12-15), all handled since then. From the 5.1.0 code and data:
+
+- **What a still is.** A UI prefab bundle `<name>` (`104-2-1`, `1-3`, `kawauso`, `cinemascope`...): a root
+  RectTransform with `Tecotec.StoryUILipSync`, and one child `Image` of a fixed size (canvas units, centred, white)
+  drawing a Sprite from a dependency bundle (usually `__<name>.png`). `StoryTransitionWindow.OnePicturePrepareLipSync`
+  (RVA 0x416B568) parents it under the window's `OnePictureLipSync` node, the centre of the window's 1920 x 1080 rect
+  over the 3D view (resources.assets), so it's UI drawn over the scene. `StoryUILipSync` has `lipSyncs` / `eyePatchs`
+  lists (sprite-sheet UV cycles for mouths and blinks), but all 66 stills the scripts use ship them empty: despite the
+  name nothing animates inside the picture. `1-1` isn't in the dump. Exported by `scripts/export_stills.py` to
+  `story/stills/<name>.webp` with the Image sizes in `data_cache/still_layouts.json`.
+- **開始 <name>**: `OnePictureLipSyncStartCommand.DoExecute` (RVA 0x413DA98) → `OnePictureStartLipSync` (RVA
+  0x416B6E8): hides the still on screen (`SetActive(false)`), then shows the new one at `StoryUILipSync.Reset`'s
+  position 0, scale 1 (RVA 0x4971E64). One slot: a second 開始 without 終了 replaces the first (`cinemascope`'s bars,
+  then `105-7-2`, in 105 Episode 7).
+- **移動 x,y[,z] [sec] [ease]**: `OnePictureLipSyncMoveCommand.Move` (RVA 0x413D6A4) passes the vector's x, y (z
+  unused), the command's first number as the duration and the second as the ease (1 Linear, else OutQuad, as the
+  camera's `TweenEase`) to `StoryUILipSync.LipSyncMove` (RVA 0x497222C): `DOAnchorPos` on the root, in canvas units.
+  `[一枚絵口パク移動 10000,-10000 0]` parks it off-screen (103 Episode 1 Part 5).
+- **ズーム x,y[,z] [sec] [ease]**: the same through `LipSyncZoom` (RVA 0x49724B8): `DOScale` about the centre.
+- **終了**: `OnePictureEndLipSync` (RVA 0x416B804): `Reset`, then hidden.
+- None of them plays in the middle on a jump (`CanPlayInTheMiddle` false; the move/zoom `DoSkip` completes the
+  tween), so a line jumped to shows the still at its end state, and timed moves among a line's opening commands play
+  from the line's start like the reader's other opening tweens.
+- The reader (`src/engine/storyStill.ts`) draws it after the 3D view and its depth of field, in canvas units matched
+  to the view's height (like the story camera's vertical field of view); the fade layer stays over it. A line reached
+  in order keeps a move or zoom that's still on its way (a line's snapshot holds its end value; 10301204 pans 30 s
+  across lines). `export_stills.py` checks what the reader assumes: each Sprite is its whole texture (`10-2`'s rect
+  is 2047.9999 wide) and every Image is Simple without preserveAspect.
+
+## Movies (`動画表示 / 動画非表示`, `Tecotec.VideoShowCommand / VideoHideCommand`)
+
+One use in the 398 parts (2026-12-16): 103 Episode 1 Part 5 (10300105) plays the game's opening movie
+(`story_movie_001`, 2 min 18 s) after its last line, between two blackouts. Until then the build dropped both commands
+and the part ended on the black. From the 5.1.0 code (RVAs) and data:
+
+- **What it plays.** `GetAssetName` (0x41478E4) is the command's string + `.usm`: a CRI Sofdec movie, a raw file in
+  `llll-assets-raw.7z` (`resource_type` 128, stored plain; `docs/game-data.md`). `story_movie_001.usm` (49 MB) is
+  H.264 High 1920 x 1088 shown at its `disp_height` 1080, 4,128 frames at 29.97 fps, with CRI ADX stereo 48 kHz sound,
+  unencrypted. `scripts/export_story_movies.py` finds it by its catalog name, splits the USM's @SFV / @SFA chunks into
+  elementary streams and encodes `story/movies/<name>.mp4` (H.264 720p CRF 27 capped at 2 Mb/s, AAC 128 kb/s,
+  faststart: 26 MB) and its length to `data_cache/story_movies.json`.
+- **Where it's shown.** `StoryTransitionWindow.ShowVideo` (0x416AFAC) plays it on an instance of the window's
+  `Video Player` (a `CriManaMovieControllerForUI` RawImage stretched over the window's 1920 x 1080 rect), which sits
+  after `StoryCameraImage` (the 3D view) and before `TransitionLayer/TransitionImage` (the fades) in the window's
+  hierarchy (APK `data.unity3d`). So it covers the stage, and fades draw over it.
+- **ShowVideo:** stores the line, `StorySoundManager.StopAll(soundFadeTime)` (every story sound: BGM, SEs, voice;
+  the fade is the command's first number, `GetRValue(0)`, 0 here), seeks to the start time (0 unless seeking into it),
+  `Play`, `SetEnabled(true)`, `PauseVideo(StorySystem paused)`, and `TransitionAnimationManager.SetActiveImage(false)`
+  (0x417A0D0: disables `transitionImage`), so the movie shows through the blackout before it. No `Loop` call;
+  `OnVideoLoopReached` (0x416B1F0) only clears `IsVideoPlaying`, so it plays once and its last frame (white) stays up.
+- **The timeline waits for it**: `IsWaitPlayEnd` true (0x4147990), `DoGetPlayTime` (0x41479A8) = the movie's
+  `TotalSec`, and `DoExecute` (0x4147B3C) returns Blank (keep running) while `IsVideoPlaying`. `CanPlayInTheMiddle` is
+  true (a seek lands inside it at the right time, `SetVideoTime`). The next `ブラックアウト_イン 1.0` turns the
+  transition image back on and fades to black over the last frame; `動画非表示` (`HideVideo`, 0x416AB98: `Stop`,
+  `SetEnabled(false)`; `CanPlayInTheMiddle` false) then hides it, and `ブラックアウト_アウト 0` shows the stage again.
+- **Sound bus**: `CriManaMovieHelper`'s default `MOV_Design_Common_A`. The sound settings make one slider per
+  `BusType` (`SoundSettingView.Initialize`, 0x40BE640, over `Enum.GetValues`) and `SoundManager.SetBusVolume`
+  (0x418E8F4) sets the CRI bus named by the enum (`CriAtomExAsr.SetBusVolume(type.ToString())`), whose movie bus is
+  `MOV_Design_Common_B`, so nothing sets `_A`: it plays at the master level, and the reader uses its master volume.
+- **In the build:** `video_show` (with `video`: name, url, durationSec; the fade off; the audio cleared) then a wait
+  of the movie's length, `video_hide` after. The line's `durationSec` includes it (auto mode waits it out; it's the
+  part's last line, so auto stops there anyway). A message can't appear while it plays (the wait), so no line
+  starts inside it: `?line=178` opens the last line, and the movie starts 8 s in as in the game. A line whose
+  snapshot holds a movie (none in the data) shows its last frame.
+- **In the reader** (`src/engine/storyMovie.ts`): an HTML `<video>` between the canvas and the fade overlay
+  (`object-contain` over the 16:9 picture), downloaded from the line's start (not in the part's preload: it's 26 MB
+  for one line). While it buffers the line's timers hold, so the commands after it keep to the picture; a movie
+  that fails to load, or gets no data for 20 s, lets them go on. iOS plays media with sound only once the element
+  has played inside a gesture, and the movie starts from a timer, so the element is played and stopped on the
+  reader's first tap. It pauses with the stage and hides the subtitles (the game's message window
+  is under it: the recording shows no text over the movie). Where sound still isn't allowed, the picture plays
+  muted rather than not at all. Jumping to another line drops it.
+- **Checked** in headless Chrome (1280 x 800 and a 390 x 844 phone, the Project SEKAI cast, Prev during the movie) and
+  against the YouTube recording (`Gg1dDzcMSkU`): its audio matches the movie at 4046.34 s (correlation 0.91), 7.7 s
+  after line 178 starts there (the reader: 8.0 s, the script's 1.5 + 1.5 + 1 + 4 s of waits). The recording cuts to
+  an end card when the movie ends, so the fade after it isn't in there.
+
+## Novel mode (`ノベル開始` ... `ノベル終了`, `School.Story.NovelView`)
+
+Nine parts tell their story as pages of prose over a still picture instead of dialogue: all eight of 102期 *Shades of
+Stars* (`10250101`–`10250108`, Megumi's past; 3,073 texts) and 105 Episode 5 Part 7 (`10500507`, Izumi's ABYSS; 159).
+From the 5.1.0 code (2026-12-16):
+
+- **The view.** `NovelView` (on `StoryTransitionWindow`, built-in data: the APK's `data.unity3d`, resources.assets;
+  GameObject `Novel`) sits over the 3D view and the stills and under `TransitionLayer`, so the fades cover it. Its root
+  is an Image of colour (0, 0, 0, 0.502); `TextCanvas` is inset 30 units left and right and 100 from the top (of the
+  1920 x 1080 canvas) and stacks ten TextMeshPro texts (`novelTexts`, 1860 wide, a VerticalLayoutGroup with no spacing),
+  62 units, left and top aligned, in `KleeOne-SemiBold SDF` (Klee One's line height: 1.448 em). `latestTextColor` is
+  white, `oldTextColor` (0.5, 0.5, 0.5) on the same white material (the `NovelGray` material it also holds isn't used:
+  the old text in the recording is about 0.55, not 0.22).
+- **`ノベル開始 [fade]`** (`BeginNovelCommand`, DoExecute RVA 0x413C9FC) → `NovelView.ShowAsync` (0x43F02C4): renders the
+  story camera once (`Camera.Render`), **disables it**, and fades the view in over the argument (default 0.2 s, float at
+  0x1AFF81C). **`ノベル終了 [fade]`** (`FinishNovelCommand`, 0x413CDD4) → `HideAsync` (0x43F0204): the camera runs again,
+  the texts are emptied, the view fades out. Both hold the timeline for their fade (`DoExecute` returns `AllowNext`, false
+  while `ContinueBlock` counts an async step).
+- **`ノベル背景更新`** (`NovelBackgroundCommand`, 0x413CF80): on the next frame `UpdateBackground` (0x43F06F4) renders the
+  camera once more. So under the novel view **the picture is frozen**: nothing blinks or moves, and the stage changed
+  behind it (cuts, costumes, expressions, under a fade or not) shows only at the next `ノベル背景更新`.
+- **`ノベルテキスト追加 <text> [voice]`** (`AddNovelTextCommand`, 0x413C428): `AddTextAsync` (0x43F0384) turns the text in
+  the last slot to `oldTextColor` and puts this one in the next slot, revealed over `GetDisplayTime` (0x413C2A4: the
+  command's number if any, else the voice's length, else 0.06 s a character, `SHOW_CHAR_SECOND`), each character fading in
+  over 1/n of it (`AnimatableText.UpdateAlpha`, 0x43EE634; the whole text is laid out from the start). **It waits for a tap**
+  (`IsWaitPlayEnd` true; `StoryUIWindow.OnClickNovelTapArea`, 0x417354C, completes the text, then releases the wait, so the
+  commands after it, fades included, play out after the tap). Auto mode moves on after the text plus `NovelView`'s
+  `WaitInterval` (table at 0x1B0278C: Normal 1 s, HighSpeed 0.5, Immediate 0.1; `GetDisplayTime` 0x43F07C0).
+- **`ノベルテキスト削除 [fade]`** (`ClearNovelTextCommand`, 0x413CBE8) → `ClearTextAsync`: the text fades out over the argument
+  (default 0) and all ten slots are emptied. A page holds at most 8 texts in the scripts (10 rows of 30 characters).
+- None of them has arguments in the scripts, and none plays in the middle (`CanPlayInTheMiddle` false). A text added on
+  a skip goes in at once (`AddTextAsync(…, 0, shouldTapWait: false)`).
+
+**In the build** (`build_scenarios.py`): each text is a line (`type: "novel"`) with `novel.pageStart` (the first line on
+its page) and `novel.revealSec`; its `durationSec` is the auto wait (`revealSec` + 1 s), and the clock moves on by it. The
+voice lengths come from `data_cache/voice_durations.json` (`scripts/voice_durations.py`, ffprobe on the store's clips;
+one clip the script names, `vo_adv_10250105_0916_m1022_01@megumi`, isn't in the store). The commands between a text and
+the next are that line's **lead-in** (they run after the tap): with time in it (a fade, a wait) it becomes the next
+line's `preEvents`, timed from the tap; without, the commands open the line as usual. A novel line's snapshot carries the
+frozen picture: background, camera, lighting, cast and props as of the last capture (`ノベル開始` / `ノベル背景更新`), not
+the stage changed behind it since, except a character whose motion was started with a blend (`キャラモーション再生`) with
+no time before the capture: the capture renders the next frame, 1/60 s into the 0.5 s switch blend, so the picture keeps
+her previous motion (105-ep5-part7 lines 134–146: Ceras facing front, as in the recording, not turned by `通常喋り＞体右向き`;
+the build had her turned until 2026-12-16). A part's commands after its last text (102-ep501-part1's BGM stop and fade to black)
+wait for a tap the reader has no line to hold, so they're left out. Until 2026-12-16 the build kept the texts as
+narration lines with no time between them (every line of a part at one timestamp, so `compare_story_youtube.py` couldn't
+place 105-ep5-part7) and ran each line's lead-in at its start (a white flash and a scene change while the text was up).
+
+**In the reader**: `StageCanvas` draws the novel view (`.novel-view` in `index.css`, between the canvas and the fade
+layer) and stops drawing the 3D view while novel mode is on (the scripted camera only; a free orbit view keeps drawing),
+drawing it once on `ノベル開始`, on `ノベル背景更新` and when a line is jumped to (a capture asked for while the stage is
+covered or scrolled away is drawn when it shows again); a resize draws it again, except during a lead-in before its
+capture, when the stage behind is already the next picture. Cloth isn't stepped while the picture is frozen. A
+lead-in's characters whose motion, expression or gaze its commands change stand still from the snapshot's load until
+those commands' time in it (`charHoldUntilRef`), so a capture shows them as far in as the game's does (until 2026-12-16
+they ran from the snapshot's load, through the lead-in's fade, so 105-ep5-part7's `キャラモーション即時再生` poses were
+captured a second past their normalized time).
+`src/components/NovelPage.tsx` draws the page: the lines `pageStart`..current, the newest white and typing out over
+`revealSec` (the reader's typewriter, character by character, not the game's per-character fade; "instant" text speed
+shows it at once), the rest grey, in the game's font (`story/novel/KleeOne-SemiBold-novel.woff2`, `scripts/export_novel_font.py`),
+in units of the picture's height; on a small picture the page starts below the stage's top buttons (54 px) and is drawn
+small enough for a 10-row page to stay on the picture (a portrait phone's: 11 px instead of 12.6). The page is the game's
+picture, not a subtitle: the subtitle toggle leaves it, and a tap completes its typing either way. A lead-in
+plays like a part's opening when the line is reached in order (Next, auto mode): its fades, sounds, page clear and
+capture on the stage clock, the stage commands left to the line's snapshot (loaded behind the frozen picture and shown by
+the capture; the two lead-ins with two captures, in 10250102 and 10250104, show the second picture at both, the first
+under a fade-out for 1 s), then the text and voice; Next skips it to the text. The subtitles under a novel line carry
+only its translation (the Japanese is on the page), and nothing for 102-ep501, which has no translation (Hasu-KO has no
+page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 105-ep5-part7 has Riimuda's English. An
+unvoiced novel line's reading time is the game's 0.06 s a character.
+Checked against the recording (`compare_story_youtube.py 105-ep5-part7 --lines 7,9,31,63,95,140`): all of the part's 40 s
+chunks agree on one offset, lines drift 1.6 s over its 10 minutes (the build's auto timing matches the game's), and
+the pages, colours, layout and pictures match. On 2026-12-16 (`--lines 84,95,113,114,134,140,145,147,148,151,156`) the
+monochrome stretch (lines 84–113) and the colour coming back (114) match ("Sepia and monochrome" below), and so do
+Ceras's poses at 134–148. The preset post effects are drawn since 2026-12-16 ("Post-processing" below).
+`story_capture.mjs` keeps the novel view in its frames and waits out a lead-in like an opening.
+
+## Sepia and monochrome (`Tecotec.StoryCameraEffectCommand`)
+
+`[セピア開始 [fade]]`, `[モノクロ開始 [fade]]`, `[セピア終了 [fade]]`, `[モノクロ終了 [fade]]` (45 parts use sepia, 105-ep5-part7
+and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
+- **`DoExecute`** (RVA 0x41417E4): a start puts `SepiaMonochromeMaterial` (`Resources.Load`; the APK's resources.assets, path
+  id 175, shader `Custom/SepiaMonochromeShader`, 951) on the story view and sets `_Dark` (operand 1, else 0.05, float at
+  0x1AFF618) and `_Strength` (operand 2, else 0.05; the monochrome commands set 0). Start and end then set `_LerpTime` to
+  `time / fade` (start) or 1 minus it (end) every frame, on `Time.deltaTime`; an end takes the material off when it's done
+  (`Reset`, 0x4141AE0). The fade is operand 0, default 0. **The command holds the timeline for it** (`IsWaitPlayEnd` true,
+  `DoGetPlayTime` = `FadeTime`). No script passes `_Dark` or `_Strength`.
+- **The shader** (GLES3 program): `y = max(dot(c, (0.29891, 0.58661, 0.11448)) − _Dark, 0)`, then
+  `mix(c, (min(y + _Strength, 1), y, max(y − _Strength, 0)), _LerpTime)` on the gamma values, alpha kept.
+- **In the build**: `lighting.sepia` / `lighting.monochrome` (the last start's, at most one on), a `light_effect` event with
+  the fade as its `duration`, and the clock moved on by the fade. A fade at a line's start is a timed field
+  (`lighting.effect`): the snapshot keeps the effect before it and the event plays the fade (104-ep4-part8 line 35 opens in
+  sepia and fades it out over 2 s). Until 2026-12-16 the build kept the booleans with no event and no time: the fades took
+  no time, so 104-ep4-part8's later lines ran 4 s early against the recording (55% of its 40 s chunks agreed on one
+  offset; 92% since), and 35 parts ran up to 19.5 s short.
+- **In the reader**: `src/engine/storyCameraEffect.ts` takes StoryPost's output (the post-processing and depth of field
+  below: the view's material comes after the camera's) into a target and draws it through a port of the shader, under the
+  stills and the novel page (none without StoryPost's half-float targets); a start fades in from none, as the game's does even
+  over an effect already on. Under a frozen novel picture a change shows at the next capture (the game's view would change
+  at once; in both monochrome parts the changes are under a black fade before a capture). Checked against the recordings:
+  105-ep5-part7 lines 84–114, 104-ep4-part8 lines 50 and 56 (sepia full and mid-fade), 104-ep1-part12 line 24.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 
@@ -389,6 +946,18 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   non-identity root (`ppadv252_rurinoroom` stores (0.35, 0.88, −1.31) and its children undo it), so
   the reader resets the root before placing a raw-data prop; composing them put Rurino's floor
   0.88 m above the cast.
+- **Culling as the shader does** (`PROP_SHADER_CULL` in `gamePropMaterial.ts`, from `scripts/shader_cull.py`,
+  2026-12-15). A shader's passes store their culling (`m_State.culling`) as a material property or a constant, and
+  materials keep properties of shaders they no longer use, so `_Cull` counts only where the shader reads it: URP
+  Lit/Unlit/Particles, `Ip0013/BG/unlit_lightmap_uv2_cull`, `RS_Ocean` (`_Cull`), MELPOT's toon (`_CullMode`). The
+  rest are constant: e.g. `RS_LightBake_Add_Both` is Cull Off with `_Cull` 2 stored, `RS_LightBake_Add` and the
+  built-in Unlit copies cull back faces. The one built-in the props reference by id, `unity_builtin_extra:10752`,
+  is `Unlit/Texture` (asked of Unity 2022.3.62f2's editor, 2026-12-16; 530 materials in 199 props): its texture
+  alone, opaque, back faces culled, whatever colour, surface or cull values its materials kept (`BUILTIN_UNLIT_TEXTURE`,
+  shared with the live viewer's props, items and room venues). Until then it was drawn double-sided (room walls hid the
+  cast: Ginko's and Hime's rooms, 104 Episodes 1, 6, 7), a stale black `_Color` left `ppadv767_noise` black and a stale
+  `_Surface` made the drinks (`ppadv645/651/753`) transparent. Drawn from both sides, a set's walls hide the cast from a camera outside them: 105
+  Episode 4 Part 3 line 1 looks into `ppadv131_lessonroom` from 6 m out and showed only its wall.
 - **Hand props** are parented to a bone of the character, by key:
   - `[キャラ小物直接表示 <char> <HumanBodyBones> <prop> <key> pos rot scale]`
     (`CharaItemBoneShowCommand.DoExecute`, RVA 0x41316F8): `ModelHandler.GetHumanBone(name)`, then
@@ -407,6 +976,29 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   (`split_mnemonic` in `build_scenarios.py`).
 - Hand props are ordinary `ppadv` prop bundles, exported with `scripts/export_costume.py <id> --out
   public/assets/3d/ppadv` (most use `Universal Render Pipeline/Unlit`: texture × `_BaseColor`).
+- **Sets with the room background shader.** 101 props (2,441 renderers, the local exports on 2026-12-16), the beach,
+  the park, the forest and most rooms the story stages its scenes in, use `Ip0013/BG/unlit_lightmap_uv2_cull`, the
+  With×MEETS rooms' shader: base × `_TintBaseColor` × the material's own `_LightMap` on the second UV set × `_EmissiveIntensity`,
+  discarding below `_AlphaClipThreshold` (`src/engine/roomBgMaterial.ts`, shared with the live viewer). The reader drew
+  them with the unlit port (texture × colour) until then: no lightmap, so 105 Episode 5 Part 2's forest
+  (`ppadv145_beach`, its trees at `_EmissiveIntensity` 4.34 over a dark teal lightmap) was a flat bright green, and no
+  alpha clip, so the leaf cards showed the white round their strokes (lines 1 and 135).
+- **Sets with the venues' lightbake shaders** (2026-12-16, #119). 4 sets use `RS_LightBake_*`: `ppadv142_hall2` (105
+  Episode 4 Part 9's concert hall, 16 parts), `ppadv143_hall3` (104 Episode 7 Part 9), `ppadv167_schoolgate_event_10512`
+  (105 Episode 9 Part 12) and `ppadv168_ishikawalibrary` (105 Episode 11 Part 4). They're drawn with the live viewer's
+  port (`createLightbakeMaterial`, through `propLightbakeMaterial` in `src/live/stageLighting.ts`): base (`_Base_color`)
+  × the material's own `_Default_LightMap` on uv1 + the light layers (`_A_Lightmap` on uv2). Until then the unlit
+  port read neither slot and they drew white. Render state from the shaders' forward passes: `Add_Both.Alpha` blends,
+  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, the rest are opaque. `export_costume.py` writes uv2 for
+  renderers with these shaders (re-exported 2026-12-16; before, the 3 sets with `_A_Lightmap` had no uv2).
+  The URP Lit variants (`RS_LightBake_Ref`: the floors, 167's windows and walls, 168's mirror ball) take that as their
+  albedo and are lit by the story scene (level9, the APK's `data.unity3d`; no reflection probes there): the story light
+  (`toonGlobals`), the vertex ambient probe (`m_AmbientProbe`, Skybox ambient at intensity 1; URP's SH, then
+  LinearToSRGB, from the Metal program's vertex stage) × the diffuse, and the generated skybox reflection
+  (`m_GeneratedSkyboxReflection`, 128² ETC2 double-LDR so × 2, `story/scene/skybox_reflection_<0-5>.png` from
+  `scripts/export_story_reflection.py`; mips filtered from mip 0 as the venues' probes, not Unity's GGX mips). Left out:
+  `_NormalMap`. Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): the hall's organ and
+  walls match 105 Episode 4 Part 9 lines 1 and 5.
 
 ## Look-at (`Tecotec.CharaLookCommand`, `ModelHandler.OnIKPass`)
 
@@ -434,6 +1026,275 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
     `SetLookAtPosition(Lerp(lastLookAtPosition, setLookAtPosition, lookAtRatioForTarget))`.
 - In `StageCanvas.tsx`, `char.lookAt.restore()` runs before `updateStoryMotion(char, dt)`, and
   `char.lookAt.apply(dt)` runs after `updateStoryMotion(char, dt)` and before `char.copyFaceBones?.()`.
+- **Unity's solver itself, measured** (2026-12-15): `SetLookAtWeight` / `SetLookAtPosition` are native, so
+  `scripts/unity_lookat/LookAtOracleProbe.cs` (copy it into the BundleProbe project's `Assets/Tests`; play mode, Unity 2022.3.62f2) drives
+  them from `OnAnimatorIK` on Kaho's `3d_costume_1001103101` with its own Avatar and records the bones for targets all
+  round the head (0.5–4 m, a neutral and a leaning pose, weights varied one at a time; about 1,200 samples):
+  - a chain, Spine, Chest, UpperChest, Neck, Head, then each eye; each bone pivots on its joint and turns the Head's
+    current forward (an eye: its own) toward the target about the shortest-arc axis by the tan law
+    `tan(turn/2) = stepWeight · tan(angle/2)` (exact, e.g. weight 0.1 at 169.6° → 95.1°, Unity 95.09°);
+  - step weights `w·body/2`, `w·body/2`, `w·body`, `w·head/2`, then the Head's own, a nonlinear function of `w·head`
+    (1 → 1, 0.5 → 0.432, 0.25 → 0.058, **0.125 → −0.019**: at the game's weights the head turns back a little against
+    the neck), and `w·eyes` for each eye;
+  - `clampWeight` acts once: the target moves onto a clamped direction seen from the head (0.5: full up to ~100°, ~103°
+    at 110°, 55° at 150°, 0 straight behind), so a target behind the character gets almost no turn.
+  The reader clamped each bone's own angle at 90° instead, which turned the eyes ~11° up or down for targets behind:
+  103 Episode 1 Part 1 line 55 (`座標指定 (0, 0.5, 0)`, 2 m behind Kaho) looked up where the game's eyes rest on the
+  lower lid. `storyLookAt.ts` now runs Unity's chain (`clampedLookAngle`, `headStepWeight` hold the measured curves).
+  `scripts/check_story_lookat.ts` replays it on the probe's data: left-eye gaze within 0.83° of Unity on average
+  (max 2.1°) on the leaning pose, 0.84° (max 2.2°) neutral, 1.64° over 0.5–4 m (max 7.8°, at 0.5 m), against
+  4.3° / 4.1° / 3.8° (max 26–28°) for the old solver; line 55's case 0.21° (was 13.1°). What's left is the axis: Unity
+  turns the spine about its own muscle axes, which tilt with the posture.
+
+## Depth of field (`被写界深度開始 / 変更 / 終了`, `src/engine/storyDof.ts`)
+
+The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15, 5.1.0 RVAs):
+
+- `DepthOfFieldStartCommand` (0x4138A64) instantiates the Resources prefab `Story/PostProcessDepthOfFieldVolume`
+  (`PrefabPath`, 0x4138A6C; in the APK's `data.unity3d`): a global Volume, weight 1, profile `DepthOfField Volume
+  Profile` with mode **Bokeh**, 5 blades, curvature 1, rotation 0 (defaults focus 11.75 m, 33 mm, f/1, all overridden).
+  `Set` (0x4138AAC) writes operand 0 to `focusDistance` (m), 1 to `focalLength` (mm), 2 to `aperture` (f-stop):
+  `[被写界深度開始 3.6 30 1]` = focus 3.6 m, a 30 mm lens, f/1. **Until 2026-12-15 `build_scenarios.py` swapped the first
+  two** (the scenario JSONs called 3.6 the focal length); the committed JSONs were migrated, DOF fields only.
+- `[被写界深度変更 sec focus focal aperture]` (431 uses; `DepthOfFieldChangeCommand`, getters 0x4137C38/C70/CA8 read
+  operands 1–3, `TweenSet` 0x4138234) `DOTween.To`s each over `sec` with no `SetEase` (DOTween's default, OutQuad).
+  The build ignored it before; it now updates the state and emits a `light_dof` event (with the duration) like start
+  and end (`被写界深度終了`, 606 uses, removes the volume). 19,907 starts across the scripts.
+- The reader ports URP 14.0.12 (Unity 2022.3.62) `PostProcessPass.DoBokehDepthOfField` / `PrepareBokehKernel` and
+  `BokehDepthOfField.shader` pass for pass: maxCoC = (A F) / (P − F) with F = focal / 1000, A = focal / aperture;
+  CoC = (1 − P / eye depth) × maxCoC clamped to ±1, × maxRadius = min(0.05, 14 px / height) (so at most 14 px at any
+  resolution); CoC (full size), prefilter (half size), 42-tap bokeh, tent, composite. The game renders in gamma space,
+  so the shader's `UNITY_COLORSPACE_GAMMA` branches apply (blur in linear, composite back to gamma). For focus 2.6 m /
+  30 mm / f/1 the background sprite (≈50 m) gets ≈ 3.5 px, characters at 2–4 m stay sharp.
+- Only in the story camera view (the free orbit view isn't the shot it was set for), and only where half-float
+  targets can be rendered to (`EXT_color_buffer_float` / `_half_float`); its programs compile when a story first turns
+  it on (in the line's loading gate). Not done: a timed `被写界深度変更` among a line's opening commands (9 in the data)
+  jumps to its end value, like the other opening tweens except camera pans. Cost, measured headless on this
+  Mac (readPixels-synced): 1.15 → 1.85 ms a frame at a phone-sized 734×412 canvas, 1.46 → 2.06 ms at 982×552.
+- The scene target is half-float with MSAA (4× until 2026-12-16, 2× since, the game's `UniversalRP-HighQuality` setting), so unlike the 8-bit canvas it keeps NaN and Inf, and the resolve
+  turns a pixel with one NaN sample into NaN. One such texel reached every bokeh tap that covers it, and the composite
+  drew a black disc up to maxRadius (14 px) across. The Project SEKAI stand-ins' shaders wrote them at edge pixels
+  (100–350 a frame in 105-ep4-part3's opening, 2026-12-16; fixed at the source, pjsk-cast-swap.md, "Edge pixels under
+  MSAA"). As a guard, the prefilter and composite read the scene through `finiteColor`, which works like URP's Stop NaN
+  pass (`StopNaN.shader`: a texel with a NaN or ±Inf channel turns black, tested on the bits like `Common.hlsl`'s
+  `IsNaN` / `IsInf`, which fast maths can't drop). Negative channels become 0 (srgbToLinear's `pow` would make them
+  NaN), and finite values over 1 pass through unchanged.
+- Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
+  behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).
+- **The blur is in drawing-buffer pixels**, so how much of the frame it covers depends on the resolution, in the game
+  as in the reader. The comparison's default capture (a 982×552 canvas at device pixel ratio 1) blurs twice the share of
+  the frame a 1080p recording does: 105-ep5-part2 lines 1 and 135 and 105-ep4-part3 line 45 look blurrier than the
+  game at `--scale 1` and match it at `--scale 2` (a phone's or Retina canvas; 2026-12-16).
+- Since 2026-12-16 the scene target belongs to `StoryPost` (post-processing below), which hands the DOF the image after
+  soft focus and bloom and grades its result, as URP's post pass sits between the two in the game.
+
+## Post-processing (`プリセットポストエフェクト開始 / 終了`, `src/engine/storyPost.ts`)
+
+The story camera draws through the game's own post-processing as well as URP's (2026-12-16, 5.1.0): the renderer it
+uses (`UniversalRP-HighQuality` → `ForwardRenderer` in the APK's `data.unity3d`: HDR on, LDR colour grading, MSAA 2×)
+carries `Guru2.SRP.PostProcess.ScPostProcessRenderFeature`. `storyPost.ts` ports its passes from the GLES3 programs
+in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) and the passes' code:
+
+- **Soft focus, always** (`ScGaussFilterPass`, Execute 0x7D6B9F8; the Resources `ScPostProcessData`: UsedSoftFocus,
+  intensity 0.321, scatter 1.4): a half-size copy blurred by two diagonal 9-tap Gauss passes, then
+  lerp(image, blur, 0.321) before the depth of field. Without a preset the code runs its GaussY pass twice (no X); kept.
+- **The presets** (`PresetPostProcessStartCommand`, Set 0x413E6D8: `Story/PresetPostProcess/PostProcessPresetMap` maps
+  屋外/屋内 × 朝/昼/夕方/夜 and 屋内部室カーテン締め切り to a weight-1 global volume; 終了 removes it). Each profile has
+  `ScBloomVolume` (URP's soft-knee threshold on the gamma values, 1.15 → 1.375, scatter 5.1, intensity 0.8), URP
+  `ColorAdjustments` with only saturation overridden (+20; 0 in the evening ones), `ScColorFilterVolume` (screen-space
+  gradations: a blue additive over the top of the frame by day, orange in the evening, warm indoors, and an overlay that
+  darkens toward the bottom) and, in 屋外夕方 / 屋外夜 / 屋内夕方, `ScParaffinVolume`, the same filter on the characters
+  only, times lerp(1, the soft-focus image, 0.5) (night: a lavender tint). `ScGTToneMappingVolume` is inactive in
+  every profile. Only 87 parts use the command (78 of them in the 105th term, 3 in 102, 6 bonus).
+- **The character mask** for the paraffin (`ScCharacterMaskPass`, 0x7D6A600): every renderer under a character draws
+  0.4 into a quarter-size target cleared to 1, with its own depth (props in front don't hide them). The bearer
+  (`ScCharacterBearer.Start`, 0x7D73D48) filters renderers by `CharacterMaskTargetShaderNames`, but that list is empty,
+  it passes null, and `ScMaterialProxy.Factory` (0x7D699E0) then takes every renderer. The reader gives the cast's
+  meshes (not its outline or depth twins) a layer and draws them with one material.
+- Order: scene, mask, soft focus and bloom composite, URP's depth of field, URP's grading, the Sc uber pass (colour filter
+  and paraffin; their 1/8-size gradation targets are evaluated per pixel here). Without half-float targets nothing runs.
+  The game draws the mask first; the reader draws it right after the scene with `renderer.info.render.frame` stepped back
+  by one (#162), so three reuses the scene's skinning instead of updating every skeleton and uploading its bone texture
+  again (three does that once per frame number, and each `render()` call counts as a frame). 105-ep5-part4 line 34,
+  headless Chrome on the M5 Max, WebGL timer queries (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442 and
+  0.65–0.69 → 0.46 ms at 1704×786, the same as drawing no mask, with byte-identical frames. It depends on three's
+  internals (`WebGLObjects.update`, three 0.170): check it on three upgrades. The rest of the post-processing (soft
+  focus, bloom and grading, MSAA 2×, the sets' lightmap shader) measured within noise (#105).
+  The last pass writes alpha 1, like the game's B10G11R11 camera target, so the toon outlines' edge alpha no longer
+  shows the page through the canvas (the see-through specks the live viewer fixed in #30).
+- `build_scenarios.py` emits a `post_effect` event for 終了 as well (it set only the snapshot until 2026-12-16; 18 parts
+  end a preset mid-line).
+- Checked against the recordings: 105-ep5-part2 lines 1, 33, 135 (forest and room; the top-left of line 1 is (16, 60, 93)
+  against the video's (19, 58, 89), was (7, 46, 31); line 33's yellow scarf (235, 211, 66) against (237, 213, 64), was
+  (232, 214, 113)), 105-ep6-part2 12/24 (evening), 105-ep5-part4 34/67 (night, the lavender cast), 105-ep5-part6 18/35,
+  105-ep6-part7 40/76, and without a preset 104-ep2-part6 10/30, 105-ep4-part3 45/90.
+- 105-ep5-part2 lines 67 and 101 (the sea, `ppadv112_beach`, URP Unlit over `story_bg_image_125`) still show a paler,
+  cloudier sky than the game's deep blue sea and sky: the reader's shot is tighter and higher (fov 10, the line's camera
+  pan) and frames another part of the sky dome. Camera framing, not colour.
+
+## Cast editor (`src/components/CastStrip.tsx`, `src/storyWardrobe.ts`, #185)
+
+Since 2026-12-17 the reader has the choreo viewer's cast editor (docs/live-viewer.md "Cast editor"): each character of a
+part can wear any member's costume (another member's costume draws her as that member) or be played by a Project SEKAI
+model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwapStore.ts` (`wardrobe` beside the PJSK
+`cast`, localStorage `hasu-reader.cast`).
+- **Ways in:** the cast strip, after Prime Video's X-Ray: the round button beside the back pill, or X, opens a column down
+  the left of the picture (in full screen too; on a portrait phone only over the 16:9 picture) on a shade, no panel:
+  the characters shown in this line (`stateBefore`, `visible`), with a headshot cropped from their costume thumbnail
+  (`live/costume-thumb/`), then "Also in this part". A tap opens the costume picker (`CostumePickerDialog`, shared with
+  the choreo viewer). The settings have a Cast row of the part's characters that opens the same picker. The picker is
+  portalled to the page (the stage is its own stacking context, so the reader's sticky header covered its top on phones)
+  or into the full-screen element.
+- **Links:** the address bar carries the cast in `?cast=`: `1031:101a1` (a costume code, as the choreo viewer's,
+  wardrobe.ts) or `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code). A
+  link's cast, and changes made to it in that visit, aren't saved, unless it names the saved cast (the reader's own
+  address bar, reloaded). A head code (`+301d1`) is ignored until the story can graft heads.
+- **Loading:** `wornState` swaps the script's costume model for the chosen one (the costumes are the choreo viewer's,
+  #176, and story motions retarget onto any of them). With another member's face, her `emotion_<name>.json` and tears
+  prefab (`3d_tears_<id>`, where one exists) replace the script's: every member's EmotionData has the same emotion keys
+  (`NORMAL_TUUJO`, …), so the script's expressions apply. Her own face keeps the script's controller (`emotion_kozue_n`).
+  A re-cast reloads her where she stands now, in the line's motion from its start state (one still loading is
+  re-synced too). A costume the cast put on her loads as her own copy (`costumeInstance`): a loaded scene is one object,
+  so Kozue's costume on Kaho while Kozue is on stage would otherwise take Kozue's model away.
+- **3D preview** (2026-12-17): the picker poses her in 3D as the choreo viewer's does (`costumePreview.ts`, her signature
+  pose, drag to turn, her silhouette). Its source is the story's stage (`storyPreview.ts`, a `PreviewSource` like
+  `LiveStage`): it lends its renderer (the stage stops drawing, under the default story light, and gets its own size and
+  the line's light back) and builds each costume as a copy of its own with `prepareCostumeScene`, the stage's own
+  preparation; `free` disposes the copy. Her face is the story's EmotionHandler (`StoryEmotion`): 微笑み
+  (`NORMAL_HOHOEMI`) and its blinks. A Project SEKAI pick shows a card (its models have no preview yet).
+- **Not yet:** head & hair grafts (`LiveStage.graftHead`) in the story (the tab is hidden there: the story's costume scenes
+  are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the motion source (the story plays
+  script motions, not a recording).
+
+## What a part downloads before its first line (#196)
+
+`scripts/story_load.mjs` opens a link the way a phone does: headless Chrome at an iPhone's 390×844 CSS px (DPR 3,
+touch, iPhone UA), Chrome's Fast 4G throttle (9 Mbit/s, 170 ms RTT), the CPU slowed 4×, and an empty cache. It logs every
+request's bytes over the wire up to line 1's voice, and `--table` groups runs by kind. On 2026-12-17, the deployed site,
+in MB before line 1's stage was ready (the requests in brackets):
+
+| | 103-ep17-part1 (2 cast, 1 shown) | 104-ep3-part3 (4, 3 shown) | 105-ep6-part5 (9, 1 shown) |
+| --- | --- | --- | --- |
+| costumes, ASTC (`astc=0`) | 8.83 (4.79) | 17.52 (9.64) | 47.21 (29.81) |
+| props and sets | 3.34 | 3.53 | 0 |
+| motions | 1.49 (4) | 0 (gate timed out) | 0 (timed out) |
+| fonts (Noto Sans JP slices) | 1.08 (42) | 1.11 (43) | 1.29 (48) |
+| background, stills | 0.63 | 0.30 | 0.25 |
+| JS, CSS, HTML / scenario / catalog | 0.48 / 0.16 / 0.12 | same | 0.48 / 0.18 / 0.12 |
+| total, ASTC (`astc=0`) | 16.5 (11.5) | 23.5 (20.5) | 49.9 (32.5) |
+| stage ready, ASTC | 19.1 s | 18.0 s, timed out | 17.8 s, timed out |
+
+The BGM (2.1–2.3 MB, one file) comes as line 1 starts. Voices are 20–40 kB each. The fonts are paid once per browser:
+about 2,200 Japanese characters of the transcript are laid out under the stage on a phone, against ~60 on screen.
+
+- **The gate waited for members the line doesn't show.** The game spawns a part's cast at its start and hides most of it
+  in the same moment (105-ep6-part5's opening spawns nine at 8 s and hides eight). 252 of the 398 parts had hidden costumes
+  in line 1's gate. Across all parts the median gate was 19.6 MB of ASTC costumes, of which 9.0 MB are shown on line 1 (p90
+  41 → 34 MB, the most 87 MB; bucket sizes, gzip as stored). Since #196 the gate waits only for the members a line shows
+  (`charactersShown`: visible in its state, or at the end of a moment of its opening or timeline). The others load one at a
+  time once the gate settles (a hidden spawn in the opening joins the same queue), and their commands wait for their
+  models, as a spawn's do. A spawn hidden again in the same moment is applied hidden (`settleSpawns`), so a model that
+  arrives late never flashes on: frames every second through 105-ep6-part5's opening and line 1 on throttled 4G, while
+  its eight hidden members came in, showed only Ceras.
+- **On 4G the first gate timed out** (15 s): 104-ep3-part3's and 105-ep6-part5's openings were skipped and line 1 opened
+  with members missing.
+- **The preloader shared the connection with the gate**: line 2–6's costumes, voices and motions started 120 ms after
+  the gate's own downloads. Now new preloads wait until the line's stage is in (its opening playing, or the line
+  started), with only the line's own sound (voice, BGM, SEs) and the motions its commands start coming along; downloads
+  already running go on. Within its window, members a line doesn't show come after
+  the lookahead's voices, motions and sounds. A member's motion used to start downloading only once her costume had
+  loaded; now both start together.
+
+After those changes (same phone, same throttle, a local production build): 105-ep6-part5 had **8.0 MB** before line 1
+and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and timed out), and 29.5 MB by line 1's voice
+(was 50.0); 103-ep17-part1 had 12.5 MB at 13.1 s (16.5 MB, 19.1 s), its BGM (2.1 MB) among them. 104-ep3-part3 shows three
+members on line 1 (12.9 MB of ASTC costumes) and still timed out.
+For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
+
+**Kept between visits** (#165, 2026-12-17): the game read a part from files already on the phone (its asset bundles,
+downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
+the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,
+"Asset versions and caching"; iPhone Safari stores and reads back a streamed copy, checked in the iOS 27 simulator).
+Measured with `story_load.mjs --warm <a part> [--drop-http-cache 1]` on the throttled
+phone, 103-ep17-part1 (MB before line 1's stage, and when it was in):
+
+| | main | with the cache |
+| --- | --- | --- |
+| first visit | 12.5 MB, 13.4–13.7 s (3 runs) | 12.5 MB, 13.0–13.1 s (2 runs) |
+| again, the browser's HTTP cache emptied (what iPhone Safari's eviction or a new 6-day link window does) | 12.5 MB, 12.8 s | **2.3 MB, 4.2 s** (2 runs) |
+| again, HTTP cache kept (desktop Chrome) | 0 MB, 2.3 s | 0 MB, 2.8 s |
+| the next part (103-ep17-part2), HTTP cache emptied | 15.0 MB, 16.4 s | 14.6 MB, 14.8–15.1 s |
+
+What a revisit still downloads (2.3 MB) is what the cache doesn't keep: fonts (1.1 MB), JS (0.5 MB), backgrounds and
+stills (TextureLoader images), icons, the scenario and catalog. 103-ep17-part2 shows five costumes part 1 never loaded,
+so only the motions the two parts share came from the cache (0.3–0.7 MB); the next part gains as much as it shares.
+The copies are stored gzipped again (the browser hands fetch() the decoded body: stored as is, 103-ep17-part1 then
+105-ep6-part5 took 53 then 230 MB for 18 then 65 MB downloaded); compressed they took 17.6 then 69 MB for 18.6 then
+69 MB downloaded, so the 200 MB budget holds about three to six parts. Decompressing on a revisit cost nothing measurable
+(4.2 s either way, the CPU slowed 4×). (The first two rows above are the compressed version; the others were measured
+before it, with copies stored as is.)
+
+## Memory on phones, and Safari's reloads (#211)
+
+On phones the reader sometimes started over at "Loading Link! Like! Love Live! Bilingual 3D Scenario Player…" when a lot
+was loading (new members, a new set, the next part), and afterwards the BGM didn't play. That screen is App's while
+`scenario` or `currentTurn` is empty, and App never sets them back to null (the part's load only ever sets a new one; a
+failed load keeps the old part on screen), so it was a fresh page load: **Safari killing the tab's web process and
+reloading the page by itself.** `refreshAssets()` reloads only from the "Reload latest files" button, and a lost WebGL
+context doesn't reload the page.
+
+- **What Safari does** (iOS 27 simulator, 2026-12-17): `kill -9` of the tab's `com.apple.WebKit.WebContent` (what jetsam
+  does to a tab over its memory limit) reloads the page at once, in a new process. The reloaded page's navigation entry is
+  **`back_forward`**, not `reload` (a probe page beaconing `performance.getEntriesByType("navigation")[0].type`). The
+  reader's URL carries `?story=…&line=…` (replaceState on every line), so it comes back on the same line.
+- **Why it ran out:** nothing the stage loaded was ever freed. The module caches in `StageCanvas.tsx` (`gltfCache`,
+  `textureCache`) kept every costume, set, motion, background and still of every part read, members who left were only
+  hidden, and each GLB was held as its binary chunk plus GLTFParser's copy of each buffer view, besides the geometry and
+  decoded textures made from them. `scripts/story_memory.mjs` measures it: headless Chrome at an iPhone's 390×844 (DPR 3)
+  reads parts to their end in one page, and after a forced GC every 25 lines sums V8's heap and ArrayBuffer backing
+  stores, the WebGL textures, buffers and renderbuffers allocated and not deleted (by wrapping the WebGL calls; ASTC at 16
+  bytes a block), and the decoded AudioBuffers still alive. Reading 105-ep6-part5 to part8 (445 lines, 2026-12-17, dev
+  servers on the local store):
+
+  | MB (JS heap + buffers / GPU / decoded audio) | before | after |
+  | --- | --- | --- |
+  | part 5, last line | 1185 (834 / 351 / 0) | 804 (453 / 351 / 0) |
+  | part 6, last line | 2138 (1481 / 579 / 79) | 1267 (679 / 509 / 79) |
+  | part 7, line 1 | 2253 (1549 / 625 / 79) | 366 (148 / 139 / 79) |
+  | part 8, last line | **2895** (1888 / 938 / 69) | 1099 (477 / 553 / 69) |
+  | peak | 2895 (part 8's end) | **1267** (part 6's end) |
+
+  Before, it only grew; part 6 alone added ~800 MB (11 members in ASTC costumes, 322 MB of GLBs decompressed). No browser
+  tells a page its real footprint, and these are Chrome's numbers, but on an iPhone jetsam counts the web process's memory,
+  so 1.9 GB of JS memory alone, and climbing, ends with a kill. The stage looks the same as before after a part change and
+  when the same line is opened cold (105-ep6-part7 lines 1 and 4, part8 line 70 with its LessonRoom set).
+- **Fixes:** a new part frees what the last one loaded and it doesn't use (`partAssetUrls`, `evictUnusedAssets`, the
+  `part` effect before the turn effect in StageCanvas): members whose costume the new part doesn't dress them in leave the
+  stage with their hand props, set props are disposed (the new part's line places its own; one still loading for the last
+  part is dropped), members who stay let go of the motions they played, and cached models and textures that no string in
+  the new part's turns or manifest names (nor a costume its cast wears now; a member's own copy of a costume goes with
+  her) are disposed, except geometry, materials and textures the stage still draws. A model is disposed only after its
+  GPU warm-up (three's `compileAsync` throws from its timer if a material it polls is disposed). And a prepared GLB lets
+  go of its binary chunk and buffer views (`releaseGlbBinary`): motions as they load, costumes, props and tears once their
+  materials have every texture. That took part 5's JS from 834 to 453 MB with the same GPU memory. ASTC stays on: it
+  keeps the GPU textures at their game size.
+- **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
+  `"suspended"`, and `AudioMixer.autoplayBlocked` only took `"suspended"` as blocked. So the reloaded reader showed no
+  "Click to start with sound", played the line into a silent context, and `isBgmPlaying` said the loop played (it has a
+  source), so the BGM button offered "Pause". A tap there set `bgmUserPaused`, which only a new track clears: the BGM
+  paused for good. Now an interrupted context holds line 1 behind the start button like a suspended one, a loop on a
+  context that isn't running counts as paused, and every tap (`pointerup` too: iOS takes a touch's end as the gesture
+  that may start audio) starts the BGM if it should be playing, an `<audio>` fallback refused before any tap included.
+  Checked in the simulator: after a kill, the reader came back on line 20 behind the start button; one tap and the
+  context ran and the BGM played, on line 20.
+- **Diagnostics** (`?debug=1`): the panel and its report show the AudioContext's state, what the BGM is doing (and the
+  last decode failure), and how the page was opened (`back_forward` without a back button pressed: a Safari reload).
+- **Left:** within a part the peak is the part's whole cast (105-ep6-part6's 11 members: 679 MB of JS, 509 MB of GPU
+  textures). three keeps each texture's decoded data on the JS side after uploading it, about as big as the GPU texture,
+  so a lost WebGL context can be restored. Freeing it would need the stage rebuilt on `webglcontextrestored` (followups).
+  How often it happens to real readers, in every browser, is counted since 2026-12-18 (docs/monitoring.md, "Tab
+  ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
+  `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
@@ -519,7 +1380,7 @@ loading gates, fullscreen layout, pause-on-hide/scroll, line-list scrolling, con
 | Initial load & per-line asset gate | `reader/step-assets.js`, `reader/crash-guard.js`, `reader/index.js` | `warmStepAssets()` holds `runBeat()` (voice, typewriter, timed events) until stage assets settle (`FIRST_PAINT_WARM_TIMEOUT_MS = 15000`, `WARM_GATE_TIMEOUT_MS = 5000`). `#stageJpLoading` uses an 80 ms show grace timer and 200 ms hide debounce. While `storyLoading`, transport controls and keyboard/stage advance are blocked (`syncLineChrome()`), and `#dialogueOverlay` is hidden before first paint or while seeking to an unready line. |
 | Script list & transport chrome | `reader/line-chrome.js` | `syncLineChrome()` sets `prevBtn.disabled` / `nextBtn.disabled` / `stagePrev.disabled` / `stageNext.disabled` from `storyLoading` + line index bounds, and scrolls `.line-list` minimally so the active `.line-item` stays in view without scrolling `window`. |
 | Fullscreen & subtitle scaling | `reader/dialogue-layout.js`, `reader/index.js`, `css/reader-stage-hud.css`, `css/reader-layout.css` | Fullscreens `.reader-stage` via `requestFullscreen()` / `webkitRequestFullscreen()`, falling back to `.is-fake-fullscreen` (`position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 1000`). Subtitles stay anchored at the bottom (`inset: auto 0 0 0; padding: 2.5rem 7% 5%`) with no max-width cap (`width: 100%; max-width: none; grid-template-columns: 1fr 1fr; gap: 4.2cqmin`) and scale proportionally via `cqmin` (`font-size: clamp(..., 3cqmin, 42px)`). |
-| Phone layout (seen in Chrome on an Android emulator, 2026-12-13) | (live site) | Over the stage only back, play, settings and full screen; under it one row: ‹, a large ›, Auto, Voice and the settings sliders (which open inline under the progress bar). Subtitles stay small (about 12 px) at the stage's bottom left, speaker name over a short underline, English then Japanese, only as tall as the line. Portrait full screen letterboxes the 16:9 picture and puts larger subtitles in the band under it, with ‹ › on the picture's edges. Ours copies this (`src/index.css` `@container reader-stage (max-height: 320px)` / `(max-aspect-ratio: 1 / 1)`, the letterbox wrapper round `StageCanvas` in `App.tsx`). Outside full screen a portrait phone's stage is Cleista's 4:3 (`reader.css`: `height: calc((100vw - 36px) * 3 / 4)` under 720 px, portrait) up to 450 px wide (Cleista boxes up to 720; wider, our box passes 320 px and the short-stage subtitles turn off) with our picture kept at the game's 16:9 at its top (`.cleista-stage-boxed`), so the subtitles sit in the band under the scene. A line still too tall for the room under the buttons shrinks to 85% (each scale measured: the text re-wraps), then drops its furigana, then the Japanese line (`App.tsx` `subFit`); on 2026-12-14 the longest lines of 103 Ep1 Pt1 needed 87% at 360 px and kept both. The stage's mute button (and M) mutes everything; the header's volume slider keeps its level. |
+| Phone layout (seen in Chrome on an Android emulator, 2026-12-13) | (live site) | Over the stage only back, play, settings and full screen; under it one row: ‹, a large ›, Auto, Voice and the settings sliders (which open inline under the progress bar). Subtitles stay small (about 12 px) at the stage's bottom left, speaker name over a short underline, English then Japanese, only as tall as the line. Portrait full screen letterboxes the 16:9 picture and puts larger subtitles in the band under it, with ‹ › on the picture's edges. Ours copies this (`src/index.css` `@container reader-stage (max-height: 320px)` / `(max-aspect-ratio: 1 / 1)`, the letterbox wrapper round `StageCanvas` in `App.tsx`). Outside full screen Cleista's portrait stage is a 4:3 box (`reader.css`: `height: calc((100vw - 36px) * 3 / 4)` under 720 px) that its picture fills, the background cropped at the sides, with the subtitles over its lower part and no bars (re-checked 2026-12-17, #194). Ours keeps the game's 16:9 stage there, the subtitles over the picture: from 2026-12-14 to 2026-12-17 it was a 4:3 box with our 16:9 picture at its top and the subtitles in the band under it, which read as a black bar (#194). A line too tall for the room under the buttons shrinks to 85% (each scale measured: the text re-wraps), then drops its furigana and shrinks as far as it needs (`App.tsx` `subFit`); both languages always stay (a long English line used to drop the Japanese one). Measured 2026-12-17 over 103 Ep1 Pt1 and 105 Ep6 Pt1: the smallest line scale was 86% at 390 px, 76% at 360 px, 62% at 320 px. The speaker names are blocks there, not in a line box of the page's 16 px text, which had made each name 27 px tall round 10 px of text. Mute (the stage's button from `sm` up, the stage settings' on phones, and M) mutes everything; the header's volume slider keeps its level. Our phone row is six since #195 (back, cast, bookmark, play, settings, full screen; `docs/ui.md`). The stage's cog opens Cleista's on-stage settings popover in and out of full screen (`#stageSettingsPanel`; its second language and translation rows only in full screen, as Cleista's `stage-settings-fs-only` rows: outside it they're in the inline panel); the sliders under the progress bar open the inline panel. |
 | Pause when hidden / scrolled away | `reader/index.js`, `live2d.js`, `global-audio.js`, `reader/effect-clock.js`, `reader/auto-advance.js`, `reader/auto-resume.js`, `reader/freeze-probe.js` | `visibilitychange` (gated by `pauseWhenHidden`), overlay open state, and an `IntersectionObserver` (`threshold: [0, 0.05, 0.25]`) on the stage container pause audio, stop the 3D/Live2D `requestAnimationFrame` loop, freeze the virtual effect clock, pause CSS/WAAPI fade animations and mid-line timers, and discard the paused delta on wake so animations resume without a `dt` catch-up jump. |
 | UI strings | `i18n/catalog/en.js` (and other locales) | `stageLoadingStory` (`"Loading {0}…"`), `stageLoadingLineAsset` (`"Loading line {0}/{1} · {2}…"`), button tooltips and aria labels. |
 
@@ -538,22 +1399,20 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   null, two with every slot empty). Both exporters leave renderers with no bones or no materials out;
   exported, those floated by her head, the empty ones in three's default material (a black blob in 103
   Episode 8 Part 7).
-- the reader starts at the first line, so a motion played during an episode's opening fade-in
-  (e.g. line 11 of 10300102) isn't shown
 - cloth: 8 of the 356 story costumes have no `live/cloth/` file (the NPC costumes `1001900701`,
   `1002900701`, `1004900701`, `1007900701`, `1008900701`, `2007900801`, `2007901101`, `2020900701`),
   so their hair and skirts hang still. `export_live_cloth.py --ids` can export them (it needs Unity for
   the MagicaCloth ones; see "Costume cloth" in `docs/live-viewer.md`).
 - Sachi's mini icon (`charamini_icon_face_sd_1011_01`): the game has none (`icon_face_sd_*`
   exists only for 1021–1052), so it needs a reader fallback
-- props and backgrounds beyond hamproductions' index are exported from the raw data
-  (`export_costume.py <ppadvId> --out public/assets/3d/ppadv`, which also generates Unity's
-  built-in Quad for picture boards; `scripts/export_backgrounds.py`). The 10 early props from
-  hamproductions (`ppadv002/004/014/026/027/028/061/101/141/201`) are still their files: the build
-  uses an index entry only while its main GLB, extra GLBs and texture-map files are all in the
-  store. To replace one with a raw-data export, delete its extra GLBs and textures from the
-  bucket as well (`export_costume.py` refuses to write beside them without `--replace`), or the
-  reader loads both. Not exportable as meshes:
+- props and backgrounds are exported from the raw data (`export_costume.py <ppadvId> --out
+  public/assets/3d/ppadv`, which also generates Unity's built-in Quad for picture boards;
+  `scripts/export_backgrounds.py`). The last 10 props from hamproductions' files
+  (`ppadv002/004/014/026/027/028/061/101/141/201`: main GLB + extra GLBs + texture map, no Unity
+  material data) were re-exported on 2026-12-15, and the build no longer reads their index for props.
+  Without material data they were drawn double-sided with guessed textures: a wall of Kaho's room hid
+  her (103 Episode 1 Part 4 line 97) and the club room's whiteboard was pink (103 Episode 1 Part 5).
+  Their old extra GLBs and textures are still in the bucket, unreferenced. Not exportable as meshes:
   particle-only props (rain, confetti, cherry blossoms) and parts on Unity's other built-in
   meshes (e.g. drink straws on the Cylinder). A background exported without its
   `data_cache/background_sizes.json` entry is drawn at the standard 19.4 x 11.0 m (the build

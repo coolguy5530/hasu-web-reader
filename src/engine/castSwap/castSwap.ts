@@ -52,21 +52,34 @@ export interface CastSwap {
   /** Start a story motion on the stand-in, with the Hasu motion's command, on the same frame; null
    * clips (not baked): copy the Hasu pose until the next baked motion. */
   playMotion(clips: THREE.AnimationClip[] | null, motionId: string, start: StoryMotionStart): void;
-  /** Advance the stand-in's motion by `dt` (or copy the Hasu pose), carry the Hasu look-at and face
-   * over, then step the spring bones. Call after the Hasu character's motion, look-at and emotion.
-   * `timeSec` is the stage clock, for the shaders' time (wall clock if not given). The live viewer plays
-   * no baked motions: it always copies the pose. */
+  /** pose(dt, lookAt), then finish(dt, timeSec). The live viewer plays no baked motions: it always copies the pose. */
   update(dt: number, timeSec?: number, lookAt?: LookBonesSource): void;
+  /** The body, after the Hasu character's motion, look-at and emotion: the baked motion advanced by `dt` with the
+   * Hasu look-at carried over, or the bone-by-bone copy and bodyPose; then the hips' placement. The story reader runs
+   * every character's, then its contact hand IK (contactIk.ts), then each finish(). */
+  pose(dt?: number, lookAt?: LookBonesSource): void;
+  /** After the body: the prefab's rig components, the face, the spring bones (by `dt` seconds), shader state.
+   * `timeSec` is the stage clock, for the shaders' time (wall clock if not given). */
+  finish(dt: number, timeSec?: number): void;
+  /** The stand-in's bone for a mapped Hasu bone (pjskRetarget's BONE_MAP), or null. */
+  targetOf(bone: THREE.Object3D): THREE.Object3D | null;
   /**
    * Poses the stand-in's body after the bone-by-bone copy (no baked story motion playing), before its helper bones,
    * face and springs: the live viewer solves the stream's muscles on the stand-in's own Avatar instead
    * (src/live/pjskHumanoid.ts).
    */
   bodyPose: ((model: THREE.Object3D) => void) | null;
-  /** Where a hand prop attached to this Hasu bone goes on the stand-in: a holder under the matching
-   * PJSK bone that keeps the prop's offsets in the Hasu bone's frame (or the Hasu bone itself if it
-   * has no counterpart). */
-  itemParent(hasuParent: THREE.Object3D): THREE.Object3D;
+  /**
+   * Where a hand prop on the Hasu bone `bone` hangs on the stand-in: a node on the matching PJSK bone in the Hasu
+   * bone's frame (rotation back through the retarget's rest correction, the Hasu bone's scale), so the prop keeps the
+   * story command's local transform (exact while the copy poses the body and `bodyPose` is null: the retarget sets the
+   * mapped bones). While a baked motion plays, a hand's socket turns by the model's measured Unity hand frames
+   * instead (hands.json), as Unity posed that hand. An unmapped node hangs off its nearest mapped ancestor at its
+   * current offset. Props (`userData.charItem`) the character holds at attach move over; detaching moves them all
+   * back. Nodes the host places on the stand-in itself each frame (`userData.castSwapKeep`: the live viewer's prop
+   * holders) stay where they are, shown.
+   */
+  socket(bone: THREE.Object3D): THREE.Object3D | null;
   detach(): void;
 }
 
@@ -306,9 +319,9 @@ export async function attachCastSwap(opts: {
   prepare?: (model: THREE.Object3D) => Promise<void>;
   /**
    * The source's root stays put and its hips carry where she stands (the live viewer: her stage position), with
-   * `rootGroup` in the source root's frame. The stand-in's hips then follow hers 1:1 across the floor and keep their
-   * own height above it (rest hip heights). Otherwise the whole hips offset is scaled by the bodies' ratio, right
-   * when `rootGroup` carries the placement (the story reader).
+   * `rootGroup` in the source root's frame. The stand-in's hips then keep their own height above the source's rest
+   * point (rest hip heights). Otherwise their height is the source's scaled by the bodies' ratio, right when
+   * `rootGroup` carries the placement (the story reader). Across the floor they follow the source's 1:1 either way.
    */
   posedInWorld?: boolean;
 }): Promise<CastSwap | null> {
@@ -359,33 +372,23 @@ export async function attachCastSwap(opts: {
   // after the newer one), so the hidden meshes are recorded on the scene and shown again only when the
   // last stand-in on it detaches.
   const state = opts.source.userData as { castSwapHidden?: THREE.Object3D[]; castSwapCount?: number };
+  // Hand props (`userData.charItem`, StageCanvas) aren't hidden: they move to the stand-in below. Nor are nodes the
+  // host places on the stand-in itself each frame (`userData.castSwapKeep`: the live viewer's prop holders).
   if (!state.castSwapHidden) {
-    state.castSwapHidden = [];
-    opts.source.traverse((n) => {
+    const hidden: THREE.Object3D[] = (state.castSwapHidden = []);
+    const hide = (n: THREE.Object3D) => {
+      if (n.userData.charItem || n.userData.castSwapKeep) return;
       if ((n as THREE.Mesh).isMesh && n.visible) {
         n.visible = false;
-        state.castSwapHidden!.push(n);
+        hidden.push(n);
       }
-    });
+      n.children.forEach(hide);
+    };
+    hide(opts.source);
   }
   state.castSwapCount = (state.castSwapCount ?? 0) + 1;
   opts.rootGroup.add(model);
   let detached = false;
-
-  // Hand props (キャラ小物, ModelAttachItemHandler.Attach on a humanoid bone): one holder per Hasu bone,
-  // under its PJSK counterpart, scaled back to the Hasu bone's size, and turned by Q from the model's
-  // hands.json (Unity's normalized hand frames: Q = postQ_pjsk * postQ_hasu^-1, measured by
-  // pjsk_bake_motions.py with each rig's game Avatar), so the story's offsets carry over in the hand's
-  // own humanoid frame; the rest-pose correction C^-1 (pjskRetarget) if the rig isn't measured.
-  // (fetched alongside the model, above: awaiting it here would show the stand-in in its rest pose meanwhile)
-  const holders = new Map<THREE.Object3D, { holder: THREE.Group; target: THREE.Object3D }>();
-  const _ws = new THREE.Vector3();
-  const fitHolders = () => {
-    for (const [hasu, { holder, target }] of holders) {
-      const k = hasu.getWorldScale(_ws).x / target.getWorldScale(_ws).x;
-      holder.scale.setScalar(Number.isFinite(k) && k > 0 ? k : 1);
-    }
-  };
 
   // the stand-in's own height (Project SEKAI's gameCharacters.height): at the replaced character's hip
   // height, its shorter torso put its head well below hers. The game's own scale: CharacterModel.Setup
@@ -402,6 +405,11 @@ export async function attachCastSwap(opts: {
     const w = window as unknown as { __castSwaps?: Record<string, unknown> };
     (w.__castSwaps ??= {})[opts.entry.id] = { model, source: opts.source, retarget, springs, nativeTop, host, THREE };
   }
+
+  const sockets = new Map<THREE.Object3D, THREE.Object3D>();
+  // hand sockets' two rotations: the copy's (correction⁻¹) and a baked motion's (hands.json)
+  const handSockets: { socket: THREE.Object3D; copy: THREE.Quaternion; baked: THREE.Quaternion }[] = [];
+  const worldScale = (o: THREE.Object3D) => new THREE.Vector3().setFromMatrixScale(o.matrixWorld).x;
 
   const swap: CastSwap = {
     modelId: opts.entry.id,
@@ -429,56 +437,90 @@ export async function attachCastSwap(opts: {
       playStoryMotion(host, clips, motionId, start);
       playingBaked = true;
     },
+    socket(bone) {
+      const known = sockets.get(bone);
+      if (known) return known;
+      const pair = retarget.pairOf(bone);
+      let socket: THREE.Object3D;
+      if (pair) {
+        // the target bone's rotation is the source's × correction, so × correction⁻¹ gives the source's back
+        socket = new THREE.Object3D();
+        socket.quaternion.copy(pair.correction).invert();
+        // "<Rig>_LHand" -> hands.json[<Rig>].LeftHand: Q = postQ_pjsk · postQ_hasu⁻¹ (Unity's normalized hand frames,
+        // measured by pjsk_bake_motions.py with each rig's game Avatar), the hand's relation under a baked motion
+        const m = /^(.+)_([LR])Hand$/.exec(bone.name);
+        const q = m ? handFrames[m[1]]?.[m[2] === "L" ? "LeftHand" : "RightHand"] : undefined;
+        if (q) {
+          const h = { socket, copy: socket.quaternion.clone(), baked: new THREE.Quaternion(...q).normalize() };
+          handSockets.push(h);
+          if (playingBaked) socket.quaternion.copy(h.baked);
+        }
+        bone.updateWorldMatrix(true, false);
+        pair.target.updateWorldMatrix(true, false);
+        socket.scale.setScalar(worldScale(bone) / worldScale(pair.target));
+        pair.target.add(socket);
+      } else {
+        // an unmapped node (a costume socket, a helper bone): its offset from the nearest mapped ancestor, as now
+        let up = bone.parent;
+        while (up && up !== opts.source && !retarget.pairOf(up)) up = up.parent;
+        const base = up && up !== opts.source ? swap.socket(up) : null;
+        if (!base || !up) return null;
+        socket = new THREE.Object3D();
+        bone.updateWorldMatrix(true, false);
+        _m.copy(up.matrixWorld).invert().multiply(bone.matrixWorld);
+        _m.decompose(socket.position, socket.quaternion, socket.scale);
+        base.add(socket);
+      }
+      socket.name = `socket_${bone.name}`;
+      socket.updateWorldMatrix(false, false); // read at once by contactIk.ts
+      sockets.set(bone, socket);
+      return socket;
+    },
     update(dt, timeSec, lookAt) {
+      swap.pose(dt, lookAt);
+      swap.finish(dt, timeSec);
+    },
+    targetOf: (bone) => retarget.pairOf(bone)?.target ?? null,
+    pose(dt = 0, lookAt) {
+      for (const h of handSockets) h.socket.quaternion.copy(playingBaked ? h.baked : h.copy);
       if (playingBaked) {
         look.restore();
         updateStoryMotion(host, dt);
         if (lookAt) look.apply(lookAt);
-      } else {
-        retarget.update();
-        swap.bodyPose?.(model);
-        if (opts.posedInWorld) {
-          // the retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the
-          // source hips' offset from their rest point, so they land on the source's and k × the rest height up
-          const k = model.scale.x / retarget.hipRatio;
-          model.position.copy(retarget.sourceHips).setY(retarget.sourceHips.y - retarget.sourceRestHipY).multiplyScalar(1 - k);
-        }
+        if (opts.posedInWorld) return;
+        // Unity scales the clip's hips by the bodies' ratio, so across the floor they'd stand off the source's by
+        // (k − 1) × the source's offset from her root, as the copy did before it followed 1:1 (below): move the model
+        // so the hips land on the source's, keeping the clip's own height
+        model.position.set(0, 0, 0);
+        model.updateMatrixWorld(true);
+        retarget.sourceHipBone.updateWorldMatrix(true, false);
+        const parent = model.parent ?? opts.rootGroup;
+        const want = parent.worldToLocal(retarget.sourceHipBone.getWorldPosition(new THREE.Vector3()));
+        const have = parent.worldToLocal(retarget.targetHip.getWorldPosition(new THREE.Vector3()));
+        model.position.set(want.x - have.x, 0, want.z - have.z);
+        return;
       }
+      retarget.update();
+      swap.bodyPose?.(model);
+      // The retarget puts her hips at k × the source's (k = scale / hipRatio); move the model by (1 - k) × the source
+      // hips' offset across the floor so they land on the source's. Story motions can stand the character well off her
+      // root (105-ep4-part3 lines 2–3: 0.79 m); scaled, the stand-in stood 13 cm off, feet and hands (Kosuzu's
+      // shoulders) missed. Vertically, see posedInWorld.
+      const k = model.scale.x / retarget.hipRatio;
+      const hips = retarget.sourceHips;
+      model.position.set(hips.x, opts.posedInWorld ? hips.y - retarget.sourceRestHipY : 0, hips.z).multiplyScalar(1 - k);
+    },
+    finish(dt, timeSec) {
       sekaiRig();
       face?.();
       springs?.update(dt);
       if (head) updatePjskShaderState(shaderState, head, hairOffset);
       setPjskShaderTime(timeSec ?? performance.now() / 1000);
     },
-    itemParent(hasuParent) {
-      let h = holders.get(hasuParent);
-      if (!h) {
-        const c = retarget.counterpart(hasuParent);
-        if (!c) return hasuParent;
-        const holder = new THREE.Group();
-        holder.name = `pjsk_item_holder_${hasuParent.name}`;
-        // "<Rig>_LHand" -> hands.json[<Rig>].LeftHand
-        const m = /^(.+)_([LR])Hand$/.exec(hasuParent.name);
-        const q = m ? handFrames[m[1]]?.[m[2] === "L" ? "LeftHand" : "RightHand"] : undefined;
-        if (q) holder.quaternion.set(q[0], q[1], q[2], q[3]).normalize();
-        else holder.quaternion.copy(c.correction).invert();
-        c.target.add(holder);
-        h = { holder, target: c.target };
-        holders.set(hasuParent, h);
-        model.updateMatrixWorld(true);
-        fitHolders();
-      }
-      return h.holder;
-    },
     detach() {
       if (detached) return;
       detached = true;
-      // hand props go back to the Hasu bones
-      for (const [hasu, { holder }] of holders) {
-        for (const child of [...holder.children]) hasu.add(child);
-        holder.removeFromParent();
-      }
-      holders.clear();
+      for (const [bone, socket] of sockets) for (const prop of [...socket.children]) bone.add(prop);
       opts.rootGroup.remove(model);
       state.castSwapCount = (state.castSwapCount ?? 1) - 1;
       if (state.castSwapCount > 0) return;
@@ -486,6 +528,15 @@ export async function attachCastSwap(opts: {
       state.castSwapHidden = undefined;
     },
   };
+  // the props she already holds move to the stand-in (detach moves them back)
+  const held: THREE.Object3D[] = [];
+  opts.source.traverse((n) => {
+    if (n.userData.charItem) held.push(n);
+  });
+  for (const prop of held) {
+    const socket = prop.parent && swap.socket(prop.parent);
+    if (socket) socket.add(prop);
+  }
   return swap;
 }
 

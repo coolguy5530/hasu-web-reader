@@ -83,7 +83,7 @@ class Scene:
     def clip(self, motion_id: str, clip_name: str):
         env = self.index.load_env(motion_id)
         clip = next(c for c in UA.objects_of_type(env, "AnimationClip") if c["m_Name"] == clip_name)
-        return UA.decode_clip(clip)
+        return UA.decode_humanoid_clip(clip)
 
     def posed(self, overrides):
         G = self.costume.pose(overrides)

@@ -22,6 +22,7 @@
  */
 import { useState } from "react";
 import { assetUrl } from "../remoteAssets";
+import { TAP_MIN_44 } from "../components/tapArea";
 import { MEMBER_COLORS } from "./LiveStage";
 import type { FixedView } from "./fixedCamera";
 
@@ -61,7 +62,7 @@ function MemberIcon({ src, srcSet, size, color, frame }: { src: string; srcSet: 
 /** compact: in a phone's one-row play bar, with the other buttons there. */
 export function ViewButton({ uiBase, onClick, active, compact = false }: { uiBase: string; onClick: () => void; active: boolean; compact?: boolean }) {
   return (
-    <button onClick={onClick} className="flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]" aria-label="Camera views" title="Camera: Dynamic / Arena / Stand views and the idol camera">
+    <button onClick={onClick} className={`relative flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] ${TAP_MIN_44}`} aria-label="Camera views" title="Camera: Dynamic / Arena / Stand views and the idol camera">
       <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" className={`${compact ? "h-5 w-5" : "h-7 w-7"} ${active ? "" : "opacity-90"}`} />
       <span className={`font-['Poppins'] font-medium leading-tight text-white ${compact ? "text-[10px]" : "text-[11px]"}`}>View</span>
     </button>
