@@ -18,7 +18,7 @@ import { CharacterStage, DEFAULT_FOV, type Angle, type Place, type Shot, type St
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
-import { BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
+import { BACKGROUNDS, TOP_BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState } from "./link";
 
 /**
@@ -120,7 +120,8 @@ const MOUSE_HINTS: MouseHint[] = [
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
-const bgUrl = (id: string) => assetUrl(`/assets/story/backgrounds/${id}.webp`);
+/** A background's picker tile (scripts/make_background_thumbs.py): 256 x 144, where the background is about 1940 x 1100. */
+const bgThumbUrl = (id: string) => assetUrl(`/assets/story/backgrounds/thumbs/${id}.webp`);
 
 /** Text and lines on the light windows (docs/ui.md's ink, and a grey at 5.9:1 on white). */
 const WINDOW = "bg-white text-[#1b2230]";
@@ -1754,6 +1755,12 @@ function ViewPanel({ framing, fov, background, floorGrid, onFrame, onFov, onBack
   onResetPlace: () => void;
 }) {
   const mm = fovToMm(fov);
+  // the most shown backgrounds until asked for all, and the one she's in if it isn't among them (from a link)
+  const [allBackgrounds, setAllBackgrounds] = useState(false);
+  const shownBackgrounds = useMemo(() => {
+    const top = BACKGROUNDS.slice(0, TOP_BACKGROUNDS);
+    return background && !top.includes(background) ? [...top, background] : top;
+  }, [background]);
   return (
     <div className="space-y-5">
       <div>
@@ -1803,7 +1810,7 @@ function ViewPanel({ framing, fov, background, floorGrid, onFrame, onFov, onBack
           >
             None
           </button>
-          {BACKGROUNDS.map((id) => (
+          {(allBackgrounds ? BACKGROUNDS : shownBackgrounds).map((id) => (
             <button
               key={id}
               onClick={() => onBackground(id)}
@@ -1812,10 +1819,15 @@ function ViewPanel({ framing, fov, background, floorGrid, onFrame, onFov, onBack
               title={id}
               className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id)}`}
             >
-              <img src={bgUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
+              <img src={bgThumbUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
             </button>
           ))}
         </div>
+        {!allBackgrounds && (
+          <button onClick={() => setAllBackgrounds(true)} className="mt-2 min-h-[44px] w-full rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale">
+            All {BACKGROUNDS.length}
+          </button>
+        )}
       </div>
       <button onClick={onReset} className={`flex min-h-[44px] items-center gap-2 text-sm ${SOFT_TEXT} hover:text-[#1b2230]`}>
         <RotateCcw size={15} /> Reset view

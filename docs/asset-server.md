@@ -107,6 +107,7 @@ has to be added there and redeployed.
 story/
   voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
   backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
+  backgrounds/thumbs/story_bg_image_NNN.webp                  256 x 144 picker tiles (scripts/make_background_thumbs.py)
   stills/<name>.webp                                          66 still pictures ([一枚絵口パク開始 <name>], scripts/export_stills.py)
   movies/<name>.mp4                                           the movie [動画表示 <name>] plays (1: the opening movie,
                                                               scripts/export_story_movies.py; H.264 720p + AAC, 26 MB)

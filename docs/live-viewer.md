@@ -1981,8 +1981,10 @@ copy a link. Linked from the front page's footer.
   game's menus are; on a phone a sheet above the tabs, on a wide screen a window beside a rail of tabs.
 - **Background**: a story background (`story/backgrounds/`) behind her, on a plane riding on the camera so it stays
   put while the view turns, filling the frame at any lens (as the story draws its 3D characters over a still). The
-  picker offers the 24 the scripts show most; she opens in front of `story_bg_image_015` (the club room's door,
-  7188 lines). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
+  picker shows the 24 the scripts show most and, on "All 470", every one (all 470 are in the scripts), most shown
+  first (`src/characters/backgrounds.ts`); its tiles are 256 x 144 thumbnails (`story/backgrounds/thumbs/`, about 5 KB
+  each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). She opens in front of
+  `story_bg_image_015` (the club room's door, 7188 lines). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
