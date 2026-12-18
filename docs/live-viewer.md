@@ -953,7 +953,15 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   `InspixPostFXRenderPass.Execute` (0x4FAB00C) for cameras with `CameraInspixPostFXSetting` enabled,
   `Render` (0x4FAB1C0) skips intensity <= 0, `ApplyBloom` (0x4FAB2C4): copy the camera target
   (`_SourceTex`), pass 0 into (int)(0.75 × Screen) / 2, pass 1 for each further iteration (halving,
-  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The
+  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The chain is
+  sized from `Screen.width/height` (the device's screen), not the camera target; only `lowResolution`
+  (default false) sizes it from the target. The target itself is the live quality's size
+  (`SchoolResolution..cctor` 0x4419E84: Low 640×360, Middle 1280×720, High 1920×1080; the archive videos are
+  1920×1080). The archive glows more than the viewer: BGP's crowd band (rows 864–1080 of 1080) averages (0.124,
+  0.092, 0.101) at 2000 s against the viewer's (0.095, 0.069, 0.074) (bloom off: (0.081, 0.060, 0.062)), with
+  wider halos round the sticks, and the floor flare at 2300 s is saturated white out to about 85 px against
+  under 10 px (lens flare or bloom, not separated). No setting tried (screen 1280–5120 wide, iteration 4–7,
+  intensity × 1–6, threshold 0.5) gives both that glow and #144's stick colours (2026-12-18). The
   temp targets are `GetTemporaryRT(id, w, h, 0, Bilinear)` = default LDR format, 8-bit. Shader
   `Inspix/InGame/PostProcessing/Bloom` (`InspixBloomMaterial`, `resources.assets` in the 5.1.0 APK's `data.unity3d`, `.inspect-tmp/llll-alfa/dl/`): pass 0 =
   average of 4 bilinear taps at (±1, ±1) source texels × max(b - threshold, 0) / max(b, 1e-5),
@@ -1125,6 +1133,14 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
     content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
     and DstColor blends are unclamped on float targets there too).
+  - Texture sampling (read 2026-12-18): almost every DMX texture has no mip chain in the game (`m_MipCount`
+    1, filter Bilinear: 51 of 55 in 3d_stage_39, all the `Gobo*`, `RS_BeamTextures_*` and beam maps in
+    3d_stage_37; only the lens flares and `molelight2508` have mips), and 3d_stage_37's `carallon_gobos_*`,
+    `Misc_*-beam2` and `BeamWhite` clamp (wrap 1). The viewer loads them with three's defaults (generated
+    mips, trilinear, repeat). Matching the game (mip 0 only) moved BGP's 1477.5 s floor bands by under
+    0.3/255 and 竜胆祭's 708.5–5895.8 s frames by 0.1/255 on average (only cone and gobo edges, up to 8.7k
+    pixels changing by more than 8/255), so it isn't the pool brightness of #142/#143. Not ported:
+    `export_live_dmx.py` writes no mip count, filter or wrap yet (it needs that and a re-export).
   - Follow spots (`LightLookAtTrack`, `dmx/<timeline>.json` `lookAts`, `src/live/lightLookAt.ts`):
     each track (named after the fixture's scene path, bound by name at run time) turns one light onto a
     member's `HumanBodyBones` bone, or the weighted mean of several, over the cues' pan/tilt. The point
@@ -1401,6 +1417,12 @@ rest of the quality). RVAs are 5.1.0.
   `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
   seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
   hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
+  The vertex program is the plain seat × relative-matrix transform (no widening of distant sticks), and every
+  `audienceLods` entry names the same two penlight meshes. The emission texture (`AudiencePenlight_Emit`, 256²,
+  ASTC 6×6) has 9 mips, filter Bilinear (nearest mip), and is flagged sRGB, so Unity filtered its mips in linear
+  space: the brightest row of mips 6 / 7 / 8 is 0.467 / 0.333 / 0.318 where three's own mips of the PNG give 0.377
+  / 0.277 / 0.226. On a 1920×1080 BGP wide shot that changes nothing measurable: the game's mips or sampling only
+  mip 0 move the yellow sticks' median by 0.01 at most (2026-12-18, #144).
 - **Colour changes** are seat by seat. `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348) hands the current
   clip's colours (per area in area mode, the clip's own for areas it doesn't list) and `clamp01(clip time /
   (transitionFrameNoiseScale / 60))` to `UpdatePenlightColorWithTransition` (0x501EAB4); a new list makes the
