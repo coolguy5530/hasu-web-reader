@@ -1500,25 +1500,26 @@ rest of the quality). RVAs are 5.1.0.
   segments played their own clips, so the default wasn't what showed. With the colour data certain (BGP, its own clips), the viewer's sticks match the broadcast
   within a few hundredths (2300 s: blue (0.22, 0.40, 1.0) against (0.24, 0.42, 0.95), magenta (1.0, 0.20, 0.96) against
   (0.91, 0.22, 0.80); the broadcast's floors sit higher from video compression and bloom).
-- **Sayaka's colour in 103期3月度** (#145, 2026-12-18, awaiting the user's approval; replaces #70's Sachi entry): the live's broadcast crowd holds a
-  cyan (median RGB 0.13, 1.0, 0.96) in every section where the crowd is lit (before the show 60 s, the Overture 70 s,
-  ツバサ・ラ・リベルテ 1015 s, 抱きしめる花びら 1620 s, Legato 2235 s), about 16% of the sticks counted, and almost no
-  blue (about 2%). #70 read the cyan as a seventh entry for Sachi (it's her graduation show) and kept Sayaka at the
-  dump's blue, one entry in seven. The 103rd-era broadcasts say the cyan is Sayaka's: in the songs she sings with one
-  other member (no crowd data in the dump for those venues, 19–25, but the crowd shows the clips' colours), the crowd
-  splits about half and half between cyan and the other singer's colour, with next to no blue. KNOT (DOLLCHESTRA,
-  Sayaka and Tsuzuri; `fes-20231129` 1040 s): 15 cyan sticks (median (0.17, 0.89, 0.92)), 27 red, 2 blue. 青とシャボン
-  (Tsuzuri and Sayaka; `fes-20240131` 780 s): 37 cyan ((0.21, 0.92, 0.95)), 36 red, 9 blue or violet (stage light
-  included). Pleasure Feather (Kozue and Sayaka; `fes-20240229` 640 s): cyan and a blue-green, no blue. The control,
-  BGP's own MC clips (`fes-20260330` 1880–3300 s, Sayaka at (0.23, 0.53, 2.0)), shows blue sticks where the list has
-  them (about a quarter of the sticks in its wide shots, with Hime's violet), so the broadcasts don't lose blue sticks.
-  The dump's colours for Sayaka are all blue (the hall list (0, 0.38, 2.0), BGP's, her `penlight_sayaka` stamp in
-  `sc_emoji_sprite` (0.19, 0.49, 0.85)), but they're the 105th's lists and later; the 103rd's lists (2023-24) aren't
-  in any source. `LIVE_MEMBER_COLOURS` gives Sayaka Izumi's value (0.15, 1.50, 1.23) in this live, the dump colour that
-  reproduces the cyan (mid-stick (0.12, 1.0, 0.98)); the list is the six again. The game's hash over the seat index
-  (below) doesn't split exactly evenly over stage 26's 1,819 seats (indexes restart for each area and base): with
-  the six, entry by entry 20.3 / 15.3 / 18.8 / 19.8 / 14.9 / 11.0% of the sticks (Sayaka first), and #70's seven gave
-  Sayaka's blue 18.6%, not 1/7.
+- **Sachi's colour in 103期3月度** (2026-12-15, approved by the user): the live is Sachi's graduation show (the story's
+  103期 episode 18: she builds the hall, stage 26, for 蓮華祭), and its broadcast crowd holds a cyan (median RGB 0.13,
+  1.0, 0.96) that no colour of the six members gives, in every section where the crowd is lit (before the show 60 s,
+  the Overture 70 s, ツバサ・ラ・リベルテ 1015 s, 抱きしめる花びら 1620 s, Legato 2235 s): about 16% of the sticks
+  counted, one entry among seven. The dump has no colour for her (`characters.tsv` 1011 is `#77805e`, a grey olive;
+  no `penlight_sachi` stamp; the archive keeps 3 chat messages). `LIVE_EXTRA_PENLIGHTS` adds her after the six at
+  Izumi's value (0.15, 1.50, 1.23), the dump colour that reproduces the cyan (mid-stick (0.12, 1.0, 0.98)), to the
+  live's list and every whole-roster clip (a song the whole roster sings takes the whole list: here every segment).
+- **Sayaka's blue in 103期3月度 is commoner than in the broadcast** (#145, 2026-12-18, left as is by the user's call):
+  the broadcast crowd shows about 2% blue sticks; in the viewer Sayaka's entry gets 18.6% (the game's hash over the
+  seat index doesn't split exactly evenly over stage 26's 1,819 seats, since indexes restart for each area and base:
+  the seven entries get 18.6 / 13.7 / 13.3 / 16.7 / 16.1 / 12.6 / 9.1%, Sayaka first, Sachi last). The game's code
+  gives every entry the same share (above), so only the list could differ, and the 103rd's lists (2023-24) are in no
+  source. The 103rd-era broadcasts show Sayaka's sticks cyan, not blue: in the songs she sings with one other member
+  the crowd splits about half and half between cyan and the other singer's colour (KNOT, `fes-20231129` 1040 s: 15
+  cyan (median (0.17, 0.89, 0.92)), 27 red (Tsuzuri), 2 blue; 青とシャボン, `fes-20240131` 780 s: 37 cyan (0.21, 0.92,
+  0.95), 36 red, 9 blue or violet with stage light), while BGP's own clips, which list her blue, show blue sticks
+  (`fes-20260330` 1880–3300 s). Read that way the cyan above would be hers, not Sachi's. The user decided Sayaka keeps
+  her colour (the dump's blue: the hall list (0, 0.38, 2.0), BGP's, her `penlight_sayaka` stamp (0.19, 0.49, 0.85))
+  in every live, so the list stays as above.
 - **抱きしめる花びら's finale in 103期3月度** (2026-12-15, approved by the user): the broadcast crowd turns all green,
   then all pink, near the song's end, one-colour clips like The Buds' 雪舞う空 white section (looked at: multicoloured
   at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median (0.22, 0.88,
