@@ -1086,14 +1086,15 @@ about 2,200 Japanese characters of the transcript are laid out under the stage o
 - **On 4G the first gate timed out** (15 s): 104-ep3-part3's and 105-ep6-part5's openings were skipped and line 1 opened
   with members missing.
 - **The preloader shared the connection with the gate**: line 2–6's costumes, voices and motions started 120 ms after
-  the gate's own downloads. Now new preloads wait until the line's stage is in, with only the line's own sound (voice,
-  BGM, SEs) coming along; downloads already running go on. Within its window, members a line doesn't show come after
+  the gate's own downloads. Now new preloads wait until the line's stage is in (its opening playing, or the line
+  started), with only the line's own sound (voice, BGM, SEs) and the motions its commands start coming along; downloads
+  already running go on. Within its window, members a line doesn't show come after
   the lookahead's voices, motions and sounds. A member's motion used to start downloading only once her costume had
   loaded; now both start together.
 
-After those changes (same phone, same throttle, a local production build): 105-ep6-part5 had **7.4 MB** before line 1
-and was ready at **8.8 s** with its opening played (was 49.9 MB, 17.8 s and timed out), and 22.8 MB by line 1's voice
-(was 50.0); 103-ep17-part1 had 12.1 MB at 13.4 s (16.5 MB, 19.1 s), its BGM (2.1 MB) among them. 104-ep3-part3 shows three
+After those changes (same phone, same throttle, a local production build): 105-ep6-part5 had **8.0 MB** before line 1
+and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and timed out), and 29.5 MB by line 1's voice
+(was 50.0); 103-ep17-part1 had 12.5 MB at 13.1 s (16.5 MB, 19.1 s), its BGM (2.1 MB) among them. 104-ep3-part3 shows three
 members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
 

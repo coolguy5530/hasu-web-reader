@@ -852,9 +852,9 @@ export function startTieredEpisodePreloader(
   /** decodes an upcoming BGM ahead of its cue (AudioMixer.prefetchBgm) */
   prefetchBgm: (url: string) => Promise<void> = prewarmAudioAsync,
   /**
-   * The anchor line's stage is still loading: only its own sound (voice, BGM, SEs: they play as the stage is in) comes
-   * now, so the rest of the part doesn't share the connection with the downloads the line waits for (#196). Run it
-   * again once the stage is in.
+   * The anchor line's stage is still loading: only its own sound (voice, BGM, SEs) and the motions its commands start
+   * come now, so the rest of the part doesn't share the connection with the downloads the line waits for (#196). Run
+   * it again once the stage is in.
    */
   lineOnly = false
 ): () => void {
@@ -927,7 +927,7 @@ export function startTieredEpisodePreloader(
         });
       }
       // (a hidden cast waits for the window's lookahead: StageCanvas loads it after its gate)
-      const shown = charactersShown(t.stateBefore, t.preEvents, t.intraEvents);
+      const shown = charactersShown(t.stateBefore, i === 0 ? t.preEvents : [], t.intraEvents);
       if (enable3D) {
         for (const c of Object.values(t.stateBefore.characters)) {
           const entry = charByCostume.get(c.costumeId);
@@ -1060,13 +1060,14 @@ export function startTieredEpisodePreloader(
   if (lineOnly) {
     const t = scenario.turns[anchorTurnIndex];
     const events = t ? [...t.preEvents, ...t.intraEvents] : [];
-    const sound = new Set([
+    const keep = new Set([
       `voice:${t?.voiceUrl}`,
       `bgm:${t?.stateBefore.audio.bgmUrl}`,
       ...events.map((ev) => `bgm:${ev.audio?.bgmUrl}`),
       ...events.map((ev) => `se:${ev.seUrl}`),
+      ...events.map((ev) => `mot:${ev.motionUrl}`),
     ]);
-    tasks.splice(0, tasks.length, ...tasks.filter((task) => sound.has(task.key)));
+    tasks.splice(0, tasks.length, ...tasks.filter((task) => keep.has(task.key)));
   }
 
   const total = tasks.length;
@@ -2682,12 +2683,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         const onStage = charactersRef.current.get(cState.name);
         if (!shown.has(cState.name) && onStage?.costumeId !== worn.costumeId) {
           if (!deferHidden) {
-            if (hiddenLoads.includes(cState)) continue; // (queued: the queue applies this state)
+            if (hiddenNames.has(cState.name)) continue; // (queued: the queue applies her state)
           } else {
             if (onStage) onStage.rootGroup.visible = false; // (her previous costume, until the new one is in)
-            // an earlier line's load of her, still going, mustn't put her on stage in its state (syncCharacter's gen)
+            // an earlier line's load of her, still going, mustn't put her on stage in its state (syncCharacter's gen),
+            // nor a re-cast (which re-syncs the members loading) before the queue gets to her
             charSyncGenRef.current.set(cState.name, (charSyncGenRef.current.get(cState.name) ?? 0) + 1);
+            loadingCharsRef.current.delete(cState.name);
+            lastCharStateRef.current.set(cState.name, { state: cState, turnIndex: turn.index });
             hiddenLoads.push(cState);
+            hiddenNames.add(cState.name);
             continue;
           }
         }
@@ -2715,6 +2720,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // once the gate settles: on cellular a hidden cast held line 1 for up to the gate's 15 s and the opening was cut
     const shown = charactersShown(snap, leadIn ? [] : opening, turn.intraEvents);
     const hiddenLoads: CharacterState[] = [];
+    const hiddenNames = new Set<string>(); // (and the hidden spawns queued with them)
     applySnapshot(addLoad, false, true);
 
     if (playsOpening && !leadIn) {
@@ -2847,11 +2853,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "char_spawn":
           if (ev.characterState) {
             const scripted = ev.characterState as CharacterState;
-            // spawned hidden (as its moment leaves her: settleSpawns) before her model is in: she waits her turn in the
-            // hidden queue, which may hold her already with the line's state (a part's cast spawned in its opening)
-            if (!scripted.visible && c?.costumeId !== dressed(scripted).state.costumeId) {
+            // spawned hidden (as its moment leaves her: settleSpawns) for the whole line, before her model is in: she waits
+            // her turn in the hidden queue, which may hold her already with the line's state (a cast spawned in its opening)
+            if (!scripted.visible && !shown.has(ev.character) && c?.costumeId !== dressed(scripted).state.costumeId) {
               if (c) c.rootGroup.visible = false; // (her previous costume)
-              if (!hiddenLoads.some((h) => h.name === ev.character)) loadHidden(scripted, false);
+              if (!hiddenNames.has(ev.character)) {
+                hiddenNames.add(ev.character);
+                loadHidden(scripted, false);
+              }
               break;
             }
             // events for this character in the same (or a later) moment wait for its model

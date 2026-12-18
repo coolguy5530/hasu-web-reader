@@ -611,7 +611,9 @@ export default function App() {
   // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
   // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
   // Tier 3: Low-priority full-episode drain ordered from currentTurnIndex forward
-  // While the line's stage loads, only its own sound comes along; new preloads wait until the stage is in (#196).
+  // While the line's stage loads, only its own sound comes along; new preloads wait until the stage is in, its opening
+  // playing or the line started (#196).
+  const stageIn = stageReady || openingPlaying;
   useEffect(() => {
     if (!scenario) return;
     return startTieredEpisodePreloader(
@@ -621,9 +623,9 @@ export default function App() {
       settings.enable3DStage,
       setPreloadProgress,
       (url) => AudioMixer.prefetchBgm(url),
-      !stageReady
+      !stageIn
     );
-  }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageReady]);
+  }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageIn]);
   const playOpening =
     settings.enable3DStage &&
     currentTurn !== null &&

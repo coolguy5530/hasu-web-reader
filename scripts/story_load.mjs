@@ -61,9 +61,10 @@ const overrides = args.override.map((o, i) => {
   return { substr: o.slice(0, at), path: `/${i}`, body: gzipSync(readFileSync(o.slice(at + 1)), { level: 9 }) };
 });
 let overrideBase = null;
+const overridden = []; // the URLs redirected to an override, by the redirect's ?n=
 if (overrides.length) {
   const server = createServer((req, res) => {
-    const o = overrides.find((x) => req.url === x.path);
+    const o = overrides.find((x) => req.url.split("?")[0] === x.path);
     if (!o) return res.writeHead(404).end();
     res.writeHead(200, {
       "Content-Type": "application/octet-stream",
@@ -136,12 +137,13 @@ if (overrides.length) {
   cdp.on("Fetch.requestPaused", async (e) => {
     const o = overrides.find((x) => e.request.url.includes(x.substr));
     if (!o || e.request.url.startsWith(overrideBase)) return cdp.send("Fetch.continueRequest", { requestId: e.requestId });
-    o.original = e.request.url;
+    // (each redirect its own URL, so its download is credited to the request it stands in for)
+    overridden.push(e.request.url);
     await cdp.send("Fetch.fulfillRequest", {
       requestId: e.requestId,
       responseCode: 302,
       responseHeaders: [
-        { name: "Location", value: `${overrideBase}${o.path}` },
+        { name: "Location", value: `${overrideBase}${o.path}?n=${overridden.length - 1}` },
         { name: "Access-Control-Allow-Origin", value: "*" },
       ],
     });
@@ -163,8 +165,8 @@ cdp.on("Network.requestWillBeSent", (e) => {
   }
   const r = { url: e.request.url, start: e.timestamp - t0, end: null, bytes: 0, status: null };
   // (an override's download counts as the file it stands in for)
-  const o = overrideBase && overrides.find((x) => e.request.url === `${overrideBase}${x.path}`);
-  if (o) r.overrideOf = o.original;
+  const n = overrideBase && e.request.url.startsWith(overrideBase) ? new URL(e.request.url).searchParams.get("n") : null;
+  if (n !== null) r.overrideOf = overridden[Number(n)];
   reqs.set(e.requestId, r);
   log.push(r);
 });
