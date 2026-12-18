@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
-import { LOAD_REPORT_PATH, READ_REPORT_PATH, createLoadReportHandler, createReadReportHandler } from "./loadReport.mjs";
+import { LOAD_REPORT_PATH, READ_REPORT_PATH, createLoadReportHandler, createReadReportHandler, createReportLimit } from "./loadReport.mjs";
 
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
@@ -423,16 +423,20 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
+  // the load and read reports share one cap: 120 logged a minute per instance between them
+  reportLimit = createReportLimit(120, clock),
   loadReport = createLoadReportHandler({
     allowedHosts,
     ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
     clock,
+    allow: reportLimit,
     cors: CORS_HEADERS,
   }),
   readReport = createReadReportHandler({
     allowedHosts,
     ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
     clock,
+    allow: reportLimit,
     cors: CORS_HEADERS,
   }),
 } = {}) {

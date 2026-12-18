@@ -104,6 +104,17 @@ const REPORTS = {
   },
 };
 
+/** At most `maxPerMin` reports logged a minute; one shared by the report routes so together they keep that bound. */
+export function createReportLimit(maxPerMin = 120, clock = () => Date.now()) {
+  let windowStart = 0;
+  let count = 0;
+  return () => {
+    const now = clock();
+    if (now - windowStart >= 60_000) (windowStart = now), (count = 0);
+    return ++count <= maxPerMin;
+  };
+}
+
 function originHost(headers) {
   try {
     return new URL(headers.origin).hostname.toLowerCase();
@@ -123,14 +134,12 @@ export function createReportHandler({
   maxPerMin = 120,
   log = (entry) => console.log(JSON.stringify(entry)),
   clock = () => Date.now(),
+  allow = createReportLimit(maxPerMin, clock),
   cors = {},
 }) {
   const { sanitize, message } = REPORTS[event];
   const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
-  let windowStart = 0;
-  let count = 0;
-
   return async function handleReport(req, res) {
     const done = (status) => {
       res.writeHead(status, cors);
@@ -159,9 +168,7 @@ export function createReportHandler({
       report = null;
     }
     if (!report) return done(204);
-    const now = clock();
-    if (now - windowStart >= 60_000) (windowStart = now), (count = 0);
-    if (++count > maxPerMin) return done(204);
+    if (!allow()) return done(204);
     log({
       severity: "INFO",
       message: message(report),

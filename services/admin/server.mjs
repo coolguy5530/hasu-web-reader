@@ -187,7 +187,7 @@ export function summarizeReading(entries) {
 }
 
 /**
- * The repo's merged pull requests since `sinceMs`, newest first ({ number, title, url, mergedAt }), from GitHub's
+ * The repo's pull requests merged into main since `sinceMs`, newest first ({ number, title, url, mergedAt }), from GitHub's
  * public API (the repo is public: no token; 60 requests an hour per IP, so callers cache it).
  */
 export function createGithubPrs({ repo = "coolguy5530/hasu-web-reader", fetchImpl = globalThis.fetch } = {}) {
@@ -196,12 +196,14 @@ export function createGithubPrs({ repo = "coolguy5530/hasu-web-reader", fetchImp
     for (let page = 1; page <= 10; page++) {
       const res = await fetchImpl(`https://api.github.com/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, {
         headers: { Accept: "application/vnd.github+json", "User-Agent": "hasu-admin" },
+        signal: AbortSignal.timeout(8000), // a hung GitHub mustn't hold up the Loads tab
       });
       if (!res.ok) throw new Error(`GitHub pulls: HTTP ${res.status}`);
       const batch = await res.json();
       for (const pr of batch) {
         const merged = pr.merged_at ? Date.parse(pr.merged_at) : 0;
-        if (merged >= sinceMs) out.push({ number: pr.number, title: pr.title, url: pr.html_url, mergedAt: pr.merged_at });
+        // into main only: what reached the site (side branches' merges never deployed)
+        if (merged >= sinceMs && pr.base?.ref === "main") out.push({ number: pr.number, title: pr.title, url: pr.html_url, mergedAt: pr.merged_at });
       }
       // sorted by last update, which is at or after the merge: once a page ends before the window, the rest do too
       if (batch.length < 100 || Date.parse(batch.at(-1).updated_at) < sinceMs) break;
@@ -293,16 +295,19 @@ export function createAdminHandler({
     return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, pages: summarizeLoads(entries, days, clock()) };
   });
 
-  // merged PRs, marked on the Loads chart: one read of the last 30 days, every 10 minutes, cut to the window asked for
-  const prs = cached(600_000, () => mergedPrs(clock() - 30 * 86_400_000));
-  const prsSince = async (days) => {
-    try {
-      const since = clock() - days * 86_400_000;
-      return (await prs("all")).filter((p) => Date.parse(p.mergedAt) >= since);
-    } catch (e) {
+  // merged PRs, marked on the Loads chart: one read of the last 30 days, every 10 minutes (a failure too, so a
+  // rate-limited GitHub isn't asked again on every view), cut to the window asked for
+  const prs = cached(600_000, () =>
+    mergedPrs(clock() - 30 * 86_400_000).catch((e) => {
       log("WARNING", `GitHub read failed: ${e.message}`, { event: "admin-read" });
       return { error: e.message };
-    }
+    })
+  );
+  const prsSince = async (days) => {
+    const all = await prs("all");
+    if (!Array.isArray(all)) return all;
+    const since = clock() - days * 86_400_000;
+    return all.filter((p) => Date.parse(p.mergedAt) >= since);
   };
 
   const reading = cached(120_000, async (days) => {

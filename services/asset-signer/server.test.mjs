@@ -14,7 +14,7 @@ import {
   signCdnUrl,
   stableWindow,
 } from "./server.mjs";
-import { createLoadReportHandler, createReadReportHandler, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
+import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {}, body: reqBody } = {}) {
   let statusCode = 200;
@@ -398,5 +398,17 @@ const readRes = await invoke(readHandler, { method: "POST", url: "/read-report",
 assert.equal(readRes.status, 204);
 assert.equal(readLogged[0].event, "read-report");
 assert.equal(readLogged[0].message, "read-report 103-ep1-part1 80/120 lines, 412 s");
+// the two routes share one cap
+const both = [];
+const shared = createReportLimit(2, () => 0);
+const bothHandler = createSignerHandler({
+  signUrl,
+  loadReport: createLoadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
+  readReport: createReadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
+});
+for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/read-report", read]]) {
+  await invoke(bothHandler, { method: "POST", url, headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(body) });
+}
+assert.deepEqual(both.map((e) => e.event), ["load-report", "read-report"]);
 
 console.log("All asset-signer tests passed.");

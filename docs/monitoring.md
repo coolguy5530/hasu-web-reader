@@ -17,7 +17,7 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Tab | Shows | From |
 | --- | --- | --- |
 | Overview | lives opened per day and the most opened lives (localhost traffic left out); opened-from host breakdown; the signer's requests by status class, p95 latency and instances; bucket sizes | signer request logs (Logging API), Cloud Run and Cloud Storage metrics (Monitoring API) |
-| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API); merged PRs from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP, read at most every 10 minutes) |
+| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API); PRs merged into `main`, from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP; read at most every 10 minutes, a failure included, 8 s timeout) |
 | Reading | per story part: readers (a part opened in a page load), how many started at line 1, the median furthest line as a share of the part, how many read to the end, the median time, and a bar per tenth of the part: the share of line-1 starters still reading there; overall and by device | the signer's `read-report` events (Logging API) |
 | Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site; load and read reports are left out (they're the Loads and Reading tabs') | Logging API |
 
@@ -117,13 +117,13 @@ log line for the POST does carry the IP and user agent (as it does for every ass
 `_Default` sink exclusion `hasu-load-report-requests`, which keeps those lines out of the log bucket (the event,
 a stdout line, isn't affected). Created 2026-12-18 01:30 UTC; it took about 5 minutes to apply (request lines until ~01:34 were stored,
 none after; they expire with the bucket's 30-day retention). Not sampled: a visit is ~1 KB of log. Each signer instance logs at most 120 reports
-a minute (5 instances max), which bounds what a flood of forged reports could cost.
+a minute, load and read reports together (5 instances max), which bounds what a flood of forged reports could cost.
 
 ## Read reports
 
 How far people get through each story part: `src/readReport.ts` (one call in `App.tsx` per line shown) sends
-`POST /read-report` (`services/asset-signer/loadReport.mjs`, same origin check, localhost rule, 4 KB cap and 120 a
-minute per instance as the load reports) for the part open, each time the page is hidden or closed and when
+`POST /read-report` (`services/asset-signer/loadReport.mjs`, same origin check, localhost rule and 4 KB cap as the
+load reports, and the same 120 a minute per instance, shared with them) for the part open, each time the page is hidden or closed and when
 another part opens, with the totals so far. The signer logs a `read-report` event:
 
 | Field | What |
@@ -135,7 +135,8 @@ another part opens, with the totals so far. The signer logs a `read-report` even
 | `secs` | seconds spent on the part with the page in front |
 | `device`, `os` | as in the load reports |
 
-A part counts as read to the end when `max` reaches `lines`. Reports go out only when a line was reached since the
+A part counts as read to the end when `max` reaches `lines`. A part opened again in the same page load carries on
+its totals (same `s`, `n` counting on). Reports go out only when a line was reached since the
 last one, so a page hidden and shown again without reading adds nothing. A phone that discards a backgrounded tab
 has already sent at the hide.
 

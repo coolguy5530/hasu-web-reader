@@ -164,14 +164,35 @@ const mergedPrs = createGithubPrs({
     ghCalls++;
     assert.match(u, /pulls\?state=closed&sort=updated/);
     return ghPage([
-      { number: 3, title: "c", html_url: "u3", merged_at: "2026-12-10T05:00:00Z", updated_at: "2026-12-10T05:00:00Z" },
-      { number: 2, title: "closed unmerged", html_url: "u2", merged_at: null, updated_at: "2026-12-10T04:00:00Z" },
-      { number: 1, title: "a", html_url: "u1", merged_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" },
+      { number: 4, title: "into a side branch", html_url: "u4", base: { ref: "vr-spike" }, merged_at: "2026-12-10T06:00:00Z", updated_at: "2026-12-10T06:00:00Z" },
+      { number: 3, title: "c", html_url: "u3", base: { ref: "main" }, merged_at: "2026-12-10T05:00:00Z", updated_at: "2026-12-10T05:00:00Z" },
+      { number: 2, title: "closed unmerged", html_url: "u2", base: { ref: "main" }, merged_at: null, updated_at: "2026-12-10T04:00:00Z" },
+      { number: 1, title: "a", html_url: "u1", base: { ref: "main" }, merged_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" },
     ]);
   },
 });
 assert.deepEqual(await mergedPrs(NOW - 2 * 86_400_000), [{ number: 3, title: "c", url: "u3", mergedAt: "2026-12-10T05:00:00Z" }]);
 assert.equal(ghCalls, 1);
+
+// a GitHub failure is shown, not thrown, and not asked again for 10 minutes
+let ghFails = 0;
+const ghDown = createAdminHandler({
+  project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: "s".repeat(40), logEntries: async () => [], series: async () => [], getKey, clock,
+  mergedPrs: async () => {
+    ghFails++;
+    throw new Error("GitHub pulls: HTTP 403");
+  },
+});
+const ghSession = { cookie: `${SESSION_COOKIE}=${signSession("me@example.com", "s".repeat(40), { clock })}` };
+const callLoads = () => new Promise((resolve) => {
+  const r = Readable.from([]);
+  Object.assign(r, { method: "GET", url: "/api/loads?days=1", headers: { host: "admin.run.app", ...ghSession } });
+  let out = "";
+  ghDown(r, { writeHead() {}, end(c = "") { out += c; resolve(JSON.parse(out)); } });
+});
+assert.deepEqual((await callLoads()).prs, { error: "GitHub pulls: HTTP 403" });
+await callLoads();
+assert.equal(ghFails, 1);
 
 // ---- the handler ----
 const handler = createAdminHandler({

@@ -252,15 +252,22 @@ function wirePrTip(box, { prs, t0, t1 }) {
   };
 }
 
-/** Docs-only PRs say nothing about load times: hidden unless the filter asks for them. */
-const prMatches = (pr, q) => (q ? pr.title.toLowerCase().includes(q.toLowerCase()) || `#${pr.number}` === q.trim() : !/^docs\b/i.test(pr.title));
+/** Docs-only PRs say nothing about load times: hidden unless the filter asks for them. `#123` picks that PR. */
+function prMatches(pr, raw) {
+  const q = raw.trim();
+  if (!q) return !/^docs\b/i.test(pr.title);
+  if (/^#\d+$/.test(q)) return `#${pr.number}` === q;
+  return pr.title.toLowerCase().includes(q.toLowerCase());
+}
 
 let loadsDays = 7;
 let loadsSeq = 0;
 let prFilter = "";
-async function renderLoads() {
+let lastLoads = null; // { days, o }: the filter redraws from it without asking the server again
+async function renderLoads({ cachedOnly = false } = {}) {
   const el = $("#loads");
   const seq = ++loadsSeq;
+  if (cachedOnly && lastLoads?.days === loadsDays) return drawLoads(el, lastLoads.o);
   el.innerHTML = `<div class="toolbar">Last <select id="ld-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === loadsDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="ld-reload">Reload</button><span id="ld-gen"></span></div><p class="dim">Loading…</p>`;
   const wire = () => {
     $("#ld-days").onchange = (e) => ((loadsDays = Number(e.target.value)), renderLoads());
@@ -275,6 +282,17 @@ async function renderLoads() {
     return;
   }
   if (seq !== loadsSeq) return; // a newer choice of days is loading
+  lastLoads = { days: loadsDays, o };
+  drawLoads(el, o);
+}
+
+function drawLoads(el, o) {
+  const wire = () => {
+    $("#ld-days").onchange = (e) => ((loadsDays = Number(e.target.value)), renderLoads());
+    $("#ld-reload").onclick = renderLoads;
+  };
+  if (!el.querySelector(".toolbar")) el.innerHTML = `<div class="toolbar"></div>`;
+  el.querySelector(".toolbar").innerHTML = `Last <select id="ld-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === loadsDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="ld-reload">Reload</button><span id="ld-gen"></span>`;
   $("#ld-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
   const panels = [];
   const prsFailed = !Array.isArray(o.prs);
@@ -301,7 +319,9 @@ async function renderLoads() {
       <div class="stat"><b>${pct(p.astc, p.shown)}</b><span>ASTC</span></div>
     </div></div>`);
     const step = p.step || 86_400_000;
-    const view = { points: p.points, series: p.series, prs: shownPrs, t0: p.series[0]?.t ?? Date.now() - loadsDays * 86_400_000, t1: Date.parse(o.generatedAt) };
+    const t0 = p.series[0]?.t ?? Date.now() - loadsDays * 86_400_000;
+    const t1 = Date.parse(o.generatedAt);
+    const view = { points: p.points, series: p.series, prs: shownPrs.filter((pr) => pr.t >= t0 && pr.t <= t1), t0, t1 };
     const chartHtml = chart((width) => timeChart(view, { width }));
     timeCharts.push([chartHtml.match(/data-chart="([^"]+)"/)[1], view]);
     panels.push(`<div class="panel wide"><h2>Time to the first ${first} over time (p50 / p95 per ${step >= 86_400_000 ? "day" : `${step / 3_600_000} h`})</h2>${chartHtml}<div class="pr-tip"></div></div>`);
@@ -331,12 +351,12 @@ async function renderLoads() {
     clearTimeout(filterTimer);
     filterTimer = setTimeout(() => {
       prFilter = e.target.value;
-      renderLoads().then(() => {
-        const input = $("#ld-prs");
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
-      });
-    }, 400);
+      const at = e.target.selectionStart;
+      renderLoads({ cachedOnly: true }); // synchronous from lastLoads: no keystroke lands on a missing input
+      const input = $("#ld-prs");
+      input?.focus();
+      input?.setSelectionRange(at, at);
+    }, 250);
   };
 }
 
