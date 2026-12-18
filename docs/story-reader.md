@@ -624,10 +624,13 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   Android Chrome 133 and desktop Chrome read 0.04 for the WebM. Every voice is Opus `.webm`, so on iPhones (every
   browser there is WebKit) the context ran, the analyser heard nothing and no mouth moved, since the first commit
   (not a regression). Now, until the analyser has heard anything (above -80 dBFS) in the session, each voice clip
-  is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (21 ms windows every
-  10.7 ms, like the analyser's 1024 samples at 48 kHz), read at the element's `currentTime`. It's decoded at 8 kHz
-  (an `OfflineAudioContext`), since loudness doesn't need the full band. Measured 2026-12-17 in iOS 27 Simulator Safari
-  (`.inspect-tmp/issue210/www/bench8k.html`) against decoding at 48 kHz:
+  is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (21.25 ms windows every
+  10.6 ms, about the analyser's 1024 samples at 48 kHz), read at the element's `currentTime`. It's decoded at 8 kHz
+  (an `OfflineAudioContext`; the AudioContext's rate where that can't be made or fails a decode the AudioContext
+  manages), since loudness doesn't need the full band. Measured 2026-12-17 in iOS 27 Simulator Safari against decoding
+  at 48 kHz, median of 7 runs of `decodeAudioData` + `voiceEnvelope` on `vo_adv_10301007_0512_m1023_01@megumi`,
+  `vo_adv_10301106_0404_m1021_01@kozue` and `vo_adv_10301809_0514_m1022_02@tsuzuri_kozue_megumi` (stereo; the
+  others are mono):
 
   | clip | decode (off the main thread) | envelope pass (main thread) | PCM held during it |
   |---|---|---|---|

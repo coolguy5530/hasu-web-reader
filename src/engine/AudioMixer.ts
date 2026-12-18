@@ -82,22 +82,21 @@ const VOICE_DECODE_GIVE_UP = 2;
  * frames, at its threshold, with no time shift (0 ms matched best of ±20 ms).
  */
 const ENVELOPE_RATE = 8000;
-/** half the analyser's window (1024 samples at 48 kHz) as the envelope's step; a window is two steps */
+/** the envelope's step, about half the analyser's window (1024 samples at the context's 48 kHz); a window is two steps */
 const ENVELOPE_HOP_SEC = 512 / 48000;
 /** what counts as the analyser hearing the voice (-80 dBFS; WebKit's silent source reads exactly 0) */
 const MEDIA_SOURCE_HEARD_RMS = 1e-4;
 
-/** A clip's loudness: the RMS of the two steps (`hop` samples each) up to each multiple of `hop`. */
+/** A clip's loudness: the RMS of the two steps up to each step's end (`rms[k]` ends at k / stepsPerSec seconds). */
 interface VoiceEnvelope {
   rms: Float32Array;
-  sampleRate: number;
-  hop: number;
+  stepsPerSec: number;
 }
 
 function voiceEnvelope(buf: AudioBuffer): VoiceEnvelope {
   const n = buf.length;
   const hop = Math.max(1, Math.round(buf.sampleRate * ENVELOPE_HOP_SEC));
-  // mixed down to mono (the voices are mono: no copy)
+  // mixed down to mono (most voices are mono: no copy; a few long ones are stereo)
   let mono = buf.getChannelData(0);
   if (buf.numberOfChannels > 1) {
     mono = Float32Array.from(mono);
@@ -117,7 +116,7 @@ function voiceEnvelope(buf: AudioBuffer): VoiceEnvelope {
     rms[k + 1] = Math.sqrt((prev + sum) / (2 * hop));
     prev = sum;
   }
-  return { rms, sampleRate: buf.sampleRate, hop };
+  return { rms, stepsPerSec: buf.sampleRate / hop };
 }
 
 /** ~-48 dBFS closed .. ~-18 dBFS fully open */
@@ -126,6 +125,10 @@ const levelOfRms = (rms: number) => clamp01((20 * Math.log10(rms + 1e-8) + 48) /
 const audioContextCtor = (): typeof AudioContext | undefined =>
   window.AudioContext ||
   (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+const offlineAudioContextCtor = (): typeof OfflineAudioContext | undefined =>
+  window.OfflineAudioContext ||
+  (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
 
 export class AudioMixer {
   public masterVolume = 0.85;
@@ -571,19 +574,30 @@ export class AudioMixer {
     return !this.mediaSourceHeard && this.voiceDecodeFailures < VOICE_DECODE_GIVE_UP && this.ctx !== null;
   }
 
-  /** decodes voices at ENVELOPE_RATE (an OfflineAudioContext never rendered), or null before the first */
-  private envelopeCtx: BaseAudioContext | null = null;
+  /** decodes voices at ENVELOPE_RATE (an OfflineAudioContext never rendered); undefined before the first, null once
+   * it couldn't be made or failed a decode the AudioContext managed (then the AudioContext decodes them) */
+  private envelopeCtx: OfflineAudioContext | null | undefined;
 
-  /** Where voices are decoded for their envelope: at ENVELOPE_RATE, or at the AudioContext's rate where that can't be made. */
-  private envelopeDecoder(ctx: AudioContext): BaseAudioContext {
-    if (!this.envelopeCtx) {
+  /** A voice decoded for its envelope: at ENVELOPE_RATE, or at the AudioContext's rate where that doesn't work. */
+  private decodeForEnvelope(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+    if (this.envelopeCtx === undefined) {
+      const Offline = offlineAudioContextCtor();
       try {
-        this.envelopeCtx = new OfflineAudioContext(1, 1, ENVELOPE_RATE);
+        this.envelopeCtx = Offline ? new Offline(1, 1, ENVELOPE_RATE) : null;
       } catch {
-        this.envelopeCtx = ctx;
+        this.envelopeCtx = null;
       }
     }
-    return this.envelopeCtx;
+    const offline = this.envelopeCtx;
+    if (!offline) return ctx.decodeAudioData(data);
+    const copy = data.slice(0); // decodeAudioData takes the buffer
+    return offline.decodeAudioData(data).catch((e: unknown) =>
+      ctx.decodeAudioData(copy).then((buf) => {
+        console.warn("[AudioMixer] voices decode at the AudioContext's rate from now on (8 kHz failed)", e);
+        this.envelopeCtx = null;
+        return buf;
+      })
+    );
   }
 
   /** A voice clip's loudness envelope, fetched and decoded once (see VOICE_ENVELOPE_CACHE). */
@@ -599,7 +613,7 @@ export class AudioMixer {
           return r.arrayBuffer();
         })
         .then((data) =>
-          this.envelopeDecoder(ctx).decodeAudioData(data).then(
+          this.decodeForEnvelope(ctx, data).then(
             (buf) => {
               this.voiceDecodeFailures = 0;
               return buf;
@@ -673,8 +687,8 @@ export class AudioMixer {
       // the analyser hears nothing (WebKit and WebM): the decoded clip's loudness at the element's time
       const ready = this.voiceEnvelopeReady;
       if (ready?.url === this.currentVoiceUrl && ready.env) {
-        const { rms: env, sampleRate, hop } = ready.env;
-        const k = Math.round((this.voiceAudio.currentTime * sampleRate) / hop);
+        const { rms: env, stepsPerSec } = ready.env;
+        const k = Math.round(this.voiceAudio.currentTime * stepsPerSec);
         return { level: levelOfRms(env[Math.min(env.length - 1, k)] ?? 0), vowel: this.vowel };
       }
       if (ready?.url === this.currentVoiceUrl || !this.needsVoiceEnvelopes) return flap(); // failed, or can't decode
