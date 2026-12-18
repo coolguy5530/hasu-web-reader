@@ -251,6 +251,20 @@ Other sessions have these. Check before starting something that overlaps.
     starts settled (`cloth.reset()`, as after a seek), so a still would want ~0.5 s of cloth run first; Reset / Before
     would leave the cast alone.
 
+## Character viewer (`characters.html`)
+
+- **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
+  motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
+  see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Not built yet: several characters on
+  stage (chips, line up, frame the group, sync); light presets (Photo Studio's); a turnaround sheet; recording a video
+  or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
+  (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
+  (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
+- **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions with their props, Fes×LIVE / With×MEETS
+  performances on any body with hand IK, moving and turning her). Not done: a performance's camera (the stream's own
+  switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background;
+  props the story held only once in a motion (MIN_PLAYS 2 in `build_motion_items.py`) are left off.
+
 ## Story reader (`index.html`)
 
 - **Memory within a part, and Safari reloads in the load reports** (after #211, 2026-12-17; docs/story-reader.md "Memory

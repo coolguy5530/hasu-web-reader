@@ -1,0 +1,1237 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { CostumeKit, type LookMesh } from "../live/costumeKit";
+import { useLiveLighting } from "../live/memberToon";
+import { setToonTime } from "../engine/gameToonMaterial";
+import { createSubBoneController } from "../engine/subBoneController";
+import { storyMotionClipList, storyMotionClock, type StoryMotionClock } from "../engine/storyMotion";
+import { retargetMotionClips } from "../engine/UberToonMaterial";
+import type { CostumeCloth } from "../engine/cloth";
+import { FaceRig, blinkAt, type FaceJson, type Mouth } from "../live/face";
+import type { AvatarJson } from "../live/humanoid";
+import { BREATHING, contactShadow, loadMotion } from "../live/costumePreview";
+import { TEXTURE_CAP_PX } from "../live/textureCap";
+import { isTouch } from "../live/touch";
+import { characterOf, outfitOf } from "../live/wardrobe";
+import { assetUrl, dataUrl } from "../remoteAssets";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { findItemParent, prepareRawProp, sameBoneOn, setUnityLocalTransform } from "../engine/storyItems";
+import type { HumanoidSolver } from "../live/humanoid";
+import { Performance, type LiveInfo } from "./performance";
+import type { LiveSong } from "../live/setlist";
+
+/**
+ * The character viewer's 3D stage: one costume (a worn key, wardrobe.rigKey) built by CostumeKit like a choreo
+ * viewer rig, playing one of the game's story motions (`mot_0N_*`) with a scrubbable clock, a chosen expression,
+ * the auto blink, and its cloth. Drag to turn the view round her, scroll or pinch to zoom (OrbitControls).
+ *
+ * A story motion is played the way the game plays it from a script's playType 2 (storyMotion.ts): its @a once,
+ * then its @l on repeat, with the additive breathing layer. Here the clock is the viewer's: [0, @a) is the @a and
+ * then one breath of the @l, so the play bar can scrub both, and "repeat" keeps going round. With it come the props
+ * the story plays it with (public/data/motion_items.json). Or she dances a recorded performer's part in a live's song
+ * (performance.ts), on a clock the live's audio can drive.
+ *
+ * She stands on a spot of the floor (`place`: position and facing) that the arrow keys and Q/E move and turn, or,
+ * with Move on, dragging her and the ring at her feet (as Cleista's viewer does).
+ */
+
+/** Story motions kept retargeted per model (motionClips). */
+const MOTIONS_KEPT = 6;
+/** Costume models kept for going back and forth between a few (just the shown one on phones, as the choreo viewer's lowMemory). */
+const KEEP_MODELS = 3;
+const REST_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
+/** The page's background (docs/ui.md `ink`). */
+const INK = "#0b0e14";
+/** The view's vertical field of view at the start (a 43 mm lens on the Photo Studio's scale). */
+export const DEFAULT_FOV = 31;
+/** How long of the motion before a jump the cloth is run through, so a paused frame shows it settled. */
+const CLOTH_LEAD_S = 0.6;
+const CLOTH_STEP_S = 1 / 60;
+/** While the play bar is dragged the cloth only resets; the run-up waits until the drag has been still this long (LiveStage SCRUB_HOLD_MS). */
+const SCRUB_HOLD_MS = 200;
+const MATTE_BLACK = new THREE.Color("#000000");
+const MATTE_WHITE = new THREE.Color("#ffffff");
+/** How far in front of the camera the background picture hangs (inside the camera's far plane). */
+const BACKDROP_DISTANCE = 60;
+
+export type Shot = "full" | "upper" | "face";
+export type Angle = "front" | "left" | "right" | "side" | "back" | "above" | "below";
+
+/** Camera angles relative to the way she faces: azimuth (degrees, towards the viewer's right) and elevation. */
+const ANGLES: Record<Angle, { az: number; el: number }> = {
+  front: { az: 0, el: 4 },
+  left: { az: -40, el: 4 },
+  right: { az: 40, el: 4 },
+  side: { az: 90, el: 2 },
+  back: { az: 180, el: 4 },
+  above: { az: 0, el: 42 },
+  below: { az: 0, el: -24 },
+};
+
+export interface CameraView {
+  target: [number, number, number];
+  position: [number, number, number];
+  fov: number;
+}
+
+export type StageStatus = "loading" | "ready" | "failed";
+
+interface Shown {
+  key: string;
+  cid: number;
+  model: THREE.Object3D;
+  av: AvatarJson;
+  looks: LookMesh[];
+  face: FaceRig | null;
+  faceJson: FaceJson | null;
+  copyFaceBones: (() => void) | null;
+  subBones: (() => void) | null;
+  cloth: CostumeCloth | null;
+  mixer: THREE.AnimationMixer;
+  /** Story motions retargeted to this model, by motion id (null: the motion couldn't load), the last few used. */
+  motions: Map<string, Promise<THREE.AnimationClip[] | null>>;
+  /** Her humanoid bones' nodes, looked up once (boneNode). */
+  bones: Map<string, THREE.Object3D | null>;
+  /** For a performance (PerformanceTarget): her avatar's nodes, its helper bones and their rest, the solver in use. */
+  outfit: string;
+  faceCostume: string;
+  nodes: (THREE.Object3D | null)[];
+  sub: { move: (THREE.Object3D | null)[]; rotate: (THREE.Object3D | null)[] };
+  subRest: { move: (THREE.Vector3 | null)[]; rotate: (THREE.Quaternion | null)[] };
+  hipsParentInv?: THREE.Matrix4 | null;
+  solver: HumanoidSolver | null;
+  /** The avatar nodes' rest transforms, put back when a performance gives way to a story motion. */
+  rest: { q: THREE.Quaternion; p: THREE.Vector3 }[];
+  /** The props the story motion is held with, on her bones. */
+  props: THREE.Object3D[];
+  free: () => void;
+}
+
+/** What drives her: a story motion on its clock, or a recorded performance. */
+type Source = { kind: "story"; id: string; clock: StoryMotionClock } | { kind: "live"; perf: Performance };
+type Want = { kind: "story"; id: string; intro: boolean } | { kind: "live"; perf: Performance };
+
+/** Where she stands: metres on the floor, facing in degrees (0: towards the camera's front view, +z). */
+export interface Place {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+/** Arrow keys and Q/E: a step and a turn, Shift for big ones (Cleista's viewer's steps). */
+const STEP = { move: 0.05, moveBig: 0.25, turn: 5, turnBig: 15 };
+/** The ring at her feet (Move on): its inner and outer radius and how far out it can still be grabbed (m). */
+const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
+/** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
+const DRAG_MIN_ANGLE = 30;
+
+export class CharacterStage {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 100);
+  readonly controls: OrbitControls;
+  private scene = new THREE.Scene();
+  private loader = new GLTFLoader();
+  private ktx2 = new KTX2Loader();
+  private kit: CostumeKit;
+  private models = new Map<string, Promise<Shown | null>>();
+  private current: Shown | null = null;
+  private source: Source | null = null;
+  /** She stands on it (place); the model, its props and its held items are inside. */
+  private stand = new THREE.Group();
+  private placeAt: Place = { x: 0, z: 0, yaw: 0 };
+  private ring = footRing();
+  /** Move on: dragging her moves her, dragging the ring turns her (else drags turn the view). */
+  private moveMode = false;
+  private dragging: { id: number; kind: "move" | "turn"; from: Place; grab: { x: number; z: number }; angle: number; plane: THREE.Plane } | null = null;
+  /** The live's audio as the clock while a performance plays (song seconds, null while it isn't playing). */
+  private externalClock: (() => number | null) | null = null;
+  private token = 0;
+  private motionToken = 0;
+  private raf = 0;
+  private last = performance.now();
+  private disposed = false;
+  private dirty = true;
+  /** The story background behind her (setBackground), a plane on the camera; hidden without one. */
+  private backdrop = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false }),
+  );
+  private backgroundToken = 0;
+  private plainColor = new THREE.Color(INK);
+  private faceColor = new THREE.Color("#ffffff");
+  private shadow = contactShadow();
+  private resizeObserver: ResizeObserver;
+
+  /** The motion clock (s) as the play bar shows it, and its settings. */
+  time = 0;
+  /**
+   * The clock unwrapped, which she's posed at: Repeat folds `time` back into the bar's window, but the @l and the
+   * breathing layer go on from where they are (their lengths don't divide each other: folding them would jump).
+   */
+  private run = 0;
+  paused = false;
+  speed = 1;
+  repeat = true;
+  /** The expression shown (a face JSON key), or null for her normal face; the auto blink. */
+  expression: string | null = null;
+  blink = true;
+  /** The shot and angle last asked for, refitted when the canvas changes size until the view is moved by hand. */
+  private framed: { shot: Shot; angle: Angle | null } | null = { shot: "full", angle: "front" };
+  /** The framed view's target less her hips (across the floor), which a performance's shot keeps as she dances. */
+  private follow: THREE.Vector2 | null = null;
+  private lowMemory = isTouch();
+  /** The canvas's top and bottom (CSS px) the page's controls cover: shots fit between them. */
+  private insets = { top: 0, bottom: 0, left: 0, right: 0 };
+  /** A jump in the motion clock: the cloth is run up to the new time once the play bar has been still SCRUB_HOLD_MS. */
+  private seeked = true;
+  private seekedAt = 0;
+  /** A drag on the view is under way, and whether it has moved the camera yet. */
+  private gesture = false;
+  private matte: "black" | "white" | null = null;
+
+  onStatus: ((status: StageStatus) => void) | null = null;
+  /** Each frame the clock moved, and when the motion changes: the time, the clock's length, and whether it's paused. */
+  onTime: ((time: number, duration: number, paused: boolean) => void) | null = null;
+  /** The view was turned, zoomed or moved by hand (the shot and angle buttons let go). */
+  onViewMoved: (() => void) | null = null;
+  /** The motion asked for couldn't load (for the costume just shown, or when it was picked). */
+  onMotionFailed: (() => void) | null = null;
+  /** The play bar (or a key) moved the clock: the page moves the live's audio with it. */
+  onSeek: ((t: number) => void) | null = null;
+  /** She was moved or turned (keys or a drag), once a drag ends. */
+  onPlace: ((place: Place) => void) | null = null;
+
+  constructor(private container: HTMLElement) {
+    const canvas = document.createElement("canvas");
+    // as LiveStage: no alpha (the game's opaque shaders write alpha that isn't coverage), and a stencil for the eyes
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, antialias: true, stencil: true,
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    if (!context) throw new Error("Error creating WebGL context.");
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    useLiveLighting();
+    this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
+    this.kit = new CostumeKit(this.renderer, this.loader, assetUrl("/assets/live"), {
+      textureCap: this.lowMemory ? TEXTURE_CAP_PX : 0,
+      stillUsed: () => ({ roots: [this.scene], looks: this.allLooks() }),
+    });
+    canvas.style.display = "block";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.touchAction = "none";
+    container.appendChild(canvas);
+
+    // for the plain toon fallback; the game materials take ChLight (no ambient) from memberToon.ts
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#2a2f3d", 1.4));
+    const sun = new THREE.DirectionalLight("#ffffff", 1.6);
+    sun.position.set(3, 8, 6);
+    this.scene.add(sun);
+    this.scene.add(this.stand);
+    this.stand.add(this.shadow);
+    this.ring.visible = false;
+    this.stand.add(this.ring);
+    // the backdrop rides on the camera, drawn first and behind everything
+    this.backdrop.renderOrder = -1;
+    this.backdrop.visible = false;
+    this.camera.add(this.backdrop);
+    this.scene.add(this.camera);
+    this.scene.background = this.plainColor;
+    this.setTint(null);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.minDistance = 0.25;
+    this.controls.maxDistance = 30;
+    this.controls.target.set(0, 0.8, 0);
+    this.camera.position.set(0, 0.85, 5);
+    // a press that doesn't move the camera (a tap to hide the controls) keeps the shot
+    this.controls.addEventListener("start", () => (this.gesture = true));
+    this.controls.addEventListener("end", () => (this.gesture = false));
+    this.controls.addEventListener("change", () => {
+      this.dirty = true;
+      if (this.gesture && this.framed) {
+        this.framed = null;
+        this.onViewMoved?.();
+      }
+    });
+
+    // grabbing her or the ring (Move on) comes before the view's own drag: listened for on the way down to the canvas
+    container.addEventListener("pointerdown", this.down, { capture: true });
+    window.addEventListener("pointermove", this.drag);
+    window.addEventListener("pointerup", this.up);
+    window.addEventListener("pointercancel", this.up);
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    this.raf = requestAnimationFrame(this.tick);
+    (window as unknown as { __characterStage?: CharacterStage }).__characterStage = this; // for debugging in devtools
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.resizeObserver.disconnect();
+    this.container.removeEventListener("pointerdown", this.down, { capture: true });
+    window.removeEventListener("pointermove", this.drag);
+    window.removeEventListener("pointerup", this.up);
+    window.removeEventListener("pointercancel", this.up);
+    this.controls.dispose();
+    if (this.source?.kind === "live") this.source.perf.dispose();
+    for (const p of this.models.values()) void p.then((s) => s && this.free(s));
+    this.models.clear();
+    this.showBackdrop(null);
+    this.backdrop.geometry.dispose();
+    (this.backdrop.material as THREE.Material).dispose();
+    this.kit.dispose();
+    this.ktx2.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  /** The shown costume's character, its face's expressions and whether it's ready. */
+  get shown(): { key: string; cid: number; expressions: FaceJson["expressions"] } | null {
+    const s = this.current;
+    return s ? { key: s.key, cid: s.cid, expressions: s.faceJson?.expressions.filter((e) => e.enable && s.faceJson!.face[e.key]) ?? [] } : null;
+  }
+
+  get duration(): number {
+    const src = this.source;
+    return !src ? 0 : src.kind === "story" ? src.clock.intro + src.clock.cycle : src.perf.duration;
+  }
+
+  /** The story motion playing, or null for none or a performance. */
+  get motionId(): string | null {
+    return this.source?.kind === "story" ? this.source.id : null;
+  }
+
+  /** Show a worn key (an outfit, or "outfit+head"); the last call wins while models load. The motion carries on. */
+  async show(key: string) {
+    const token = ++this.token;
+    if (this.current?.key === key) {
+      this.onStatus?.("ready");
+      return;
+    }
+    this.onStatus?.("loading");
+    const shown = await this.model(key);
+    // the motion wanted when its clips are in (another may be picked while they load)
+    let want = this.want;
+    let clips = shown && want?.kind === "story" ? await this.motionClips(shown, want.id) : null;
+    while (shown && this.want !== want && token === this.token && !this.disposed) {
+      want = this.want;
+      clips = want?.kind === "story" ? await this.motionClips(shown, want.id) : null;
+    }
+    if (token !== this.token || this.disposed) return;
+    if (!shown) {
+      this.onStatus?.("failed");
+      return;
+    }
+    if (this.current) {
+      this.current.mixer.stopAllAction();
+      this.dropProps(this.current);
+      this.stand.remove(this.current.model);
+    }
+    this.current = shown;
+    this.stand.add(shown.model);
+    if (want?.kind === "live") this.source = { kind: "live", perf: want.perf };
+    else {
+      if (this.source?.kind === "story") this.source = null;
+      if (want && clips) this.startMotion(shown, want.id, clips, want.intro);
+      else if (want) this.onMotionFailed?.();
+    }
+    this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
+    this.settle(shown);
+    this.onStatus?.("ready");
+    this.onTime?.(this.time, this.duration, this.paused);
+    this.evict();
+  }
+
+  /** The motion asked for last (played on every costume shown). */
+  private want: Want | null = null;
+
+  /**
+   * Play story motion `id` (its name: `mot_00_30030`). `intro` false starts in its @l (a pose whose @a is a whole scene); `at` puts the
+   * clock there (else at the start). onMotionFailed if it can't load.
+   */
+  async setMotion(id: string, opts: { intro?: boolean; at?: number } = {}) {
+    const token = ++this.motionToken;
+    this.leavePerformance();
+    this.want = { kind: "story", id, intro: opts.intro ?? true };
+    this.time = Math.max(0, opts.at ?? 0);
+    const s = this.current;
+    if (!s) return; // show() starts it
+    const clips = await this.motionClips(s, id);
+    // another motion was picked meanwhile, or another costume came on (show() started the motion on it)
+    if (token !== this.motionToken || s !== this.current || this.disposed) return;
+    if (!clips) {
+      this.onMotionFailed?.();
+      return;
+    }
+    this.startMotion(s, id, clips, opts.intro ?? true);
+    this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
+    this.settle(s);
+    this.onTime?.(this.time, this.duration, this.paused);
+  }
+
+  /**
+   * Dance a recorded performance (performance.ts) instead of a story motion, from song time `at`; null goes back to
+   * no motion. The page drives its clock from the live's audio (setClock).
+   */
+  setPerformance(perf: Performance, at = 0) {
+    ++this.motionToken;
+    this.leavePerformance(perf);
+    this.want = { kind: "live", perf };
+    const s = this.current;
+    if (s) {
+      s.mixer.stopAllAction();
+      this.dropProps(s);
+    }
+    this.source = { kind: "live", perf };
+    this.time = this.run = Math.min(Math.max(0, at), perf.duration - 1e-3);
+    if (s) this.settle(s);
+    this.onTime?.(this.time, this.duration, this.paused);
+  }
+
+  /** A performance of `live`'s `song` by `performer`, ready for setPerformance, loading what it needs through the stage. */
+  createPerformance(live: LiveInfo, song: LiveSong, performer: number): Performance {
+    return new Performance(live, song, performer, {
+      avatar: (c) => this.kit.avatar(c),
+      faceJson: (c) => this.kit.faceJson(c),
+      loader: this.loader,
+      stage: this.stand,
+      changed: () => (this.dirty = true),
+    });
+  }
+
+  /** The performance playing, if one is. */
+  get performance(): Performance | null {
+    return this.source?.kind === "live" ? this.source.perf : null;
+  }
+
+  /** Done with a performance (another motion, or `keep`'s successor): its props go, her bones go back to rest. */
+  private leavePerformance(keep?: Performance) {
+    const old = this.source?.kind === "live" ? this.source.perf : this.want?.kind === "live" ? this.want.perf : null;
+    if (!old || old === keep) return;
+    old.dispose();
+    if (this.source?.kind === "live") this.source = null;
+    const s = this.current;
+    if (s) {
+      s.nodes.forEach((n, i) => {
+        if (n && s.rest[i]) {
+          n.quaternion.copy(s.rest[i].q);
+          n.position.copy(s.rest[i].p);
+        }
+      });
+    }
+  }
+
+  /**
+   * The live's audio as the clock: called each frame while playing, it gives the song time (or null while the audio
+   * isn't playing yet), which the clock follows instead of counting frames.
+   */
+  setClock(clock: (() => number | null) | null) {
+    this.externalClock = clock;
+  }
+
+  /** Pose her at the clock with the cloth run up to it, and frame her again unless the view was moved by hand. */
+  private settle(s: Shown) {
+    this.runClothUpTo(s, this.run);
+    this.seeked = false;
+    if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+    this.dirty = true;
+  }
+
+  seek(t: number) {
+    this.time = this.run = Math.min(Math.max(0, t), Math.max(0, this.duration - 1e-3));
+    this.seeked = true;
+    this.seekedAt = performance.now();
+    this.dirty = true;
+    this.onTime?.(this.time, this.duration, this.paused);
+    this.onSeek?.(this.time);
+  }
+
+  setPaused(paused: boolean) {
+    // play at the end starts again from the beginning (as a video does)
+    if (!paused && this.paused && !this.repeat && this.time >= this.duration - 0.01) this.seek(0);
+    this.paused = paused;
+    this.dirty = true;
+    this.onTime?.(this.time, this.duration, this.paused);
+  }
+
+  setExpression(key: string | null) {
+    this.expression = key;
+    this.dirty = true;
+  }
+
+  setBlink(on: boolean) {
+    this.blink = on;
+    this.dirty = true;
+  }
+
+  /** Without a background picture: a flat dark shade of the shown character's colour. */
+  setTint(color: string | null | undefined) {
+    this.plainColor.set(INK).lerp(new THREE.Color(color ?? "#64748b"), 0.22);
+    this.dirty = true;
+  }
+
+  /**
+   * A story background behind her (`story/backgrounds/<id>.webp`), as the story draws its 3D characters over a
+   * still: it stays put while the view turns, filling the frame like a photo backdrop. null: none.
+   */
+  setBackground(id: string | null) {
+    const token = ++this.backgroundToken;
+    if (!id) {
+      this.showBackdrop(null);
+      return;
+    }
+    new THREE.TextureLoader().loadAsync(assetUrl(`/assets/story/backgrounds/${id}.webp`)).then(
+      (tex) => {
+        if (token !== this.backgroundToken || this.disposed) return tex.dispose();
+        tex.colorSpace = THREE.SRGBColorSpace;
+        this.showBackdrop(tex);
+      },
+      (e) => console.warn(`[viewer] background ${id}:`, e),
+    );
+  }
+
+  private showBackdrop(tex: THREE.Texture | null) {
+    const m = this.backdrop.material as THREE.MeshBasicMaterial;
+    m.map?.dispose();
+    m.map = tex;
+    m.needsUpdate = true;
+    this.backdrop.visible = !!tex;
+    this.dirty = true;
+  }
+
+  /** The backdrop as a plane at the far end of the view, covering it (as CSS object-fit: cover) at any lens. */
+  private placeBackdrop() {
+    const tex = (this.backdrop.material as THREE.MeshBasicMaterial).map;
+    const img = tex?.image as { width?: number; height?: number } | undefined;
+    if (!img?.width || !img.height) return;
+    const d = BACKDROP_DISTANCE;
+    const h = 2 * d * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const w = h * this.camera.aspect;
+    const ia = img.width / img.height;
+    const [sw, sh] = w / h > ia ? [w, w / ia] : [h * ia, h];
+    this.backdrop.scale.set(sw, sh, 1);
+    this.backdrop.position.set(0, 0, -d);
+  }
+
+  /**
+   * Her face in each expression (a face JSON key), rendered from the front on the current pose with the eyes open, as
+   * small square pictures (data URLs) for the face picker. Drawn in one go on the stage's canvas, then the view put back.
+   */
+  renderFaces(keys: string[], size = 160): { key: string; url: string }[] {
+    const s = this.current;
+    if (!s?.face) return [];
+    const r = this.renderer;
+    const prevSize = r.getSize(new THREE.Vector2());
+    const prevRatio = r.getPixelRatio();
+    const cam = new THREE.PerspectiveCamera(18, 1, 0.05, 20);
+    const box = this.shotBox(s, "face");
+    const dist = box.height / 2 / Math.tan(THREE.MathUtils.degToRad(9));
+    cam.position.copy(box.center).addScaledVector(this.facing(s), dist);
+    cam.lookAt(box.center);
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = size;
+    const pen = tile.getContext("2d")!;
+    const out: { key: string; url: string }[] = [];
+    const backdrop = this.backdrop.visible;
+    const ring = this.ring.visible;
+    const bg = this.scene.background;
+    try {
+      this.ring.visible = false;
+      r.setPixelRatio(1);
+      r.setSize(size, size, false);
+      this.backdrop.visible = false;
+      this.scene.background = this.faceColor;
+      for (const key of keys) {
+        const e = s.faceJson?.expressions.find((x) => x.key === key && x.enable);
+        if (!e) continue;
+        s.face.apply({ next: e.index, last: e.index, w: 1 }, REST_MOUTH, 0);
+        r.render(this.scene, cam);
+        pen.clearRect(0, 0, size, size);
+        pen.drawImage(r.domElement, 0, 0, size, size);
+        out.push({ key, url: tile.toDataURL("image/webp", 0.85) });
+      }
+    } finally {
+      this.backdrop.visible = backdrop;
+      this.ring.visible = ring;
+      this.scene.background = bg;
+      r.setPixelRatio(prevRatio);
+      r.setSize(prevSize.x, prevSize.y, false);
+      this.dirty = true;
+      this.draw();
+    }
+    return out;
+  }
+
+  /** The face pictures' background: a light shade of her colour (the face panel is a light window). */
+  setFaceColor(color: string | null | undefined) {
+    this.faceColor.set("#ffffff").lerp(new THREE.Color(color ?? "#64748b"), 0.18);
+  }
+
+  // ---------------------------------------------------------------- the view
+
+  /**
+   * Frame her: full body, from the hips up, or her face, centred, from `angle` (relative to the way she faces) or
+   * from where the camera looks now. Measured on the pose on screen.
+   */
+  frame(shot: Shot, angle: Angle | null = null) {
+    this.framed = { shot, angle };
+    const s = this.current;
+    if (!s) return;
+    const box = this.shotBox(s, shot);
+    let dir: THREE.Vector3;
+    if (angle) {
+      const { az, el } = ANGLES[angle];
+      const facing = this.facing(s);
+      // the viewer's right as she faces them: her left
+      const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), facing).normalize();
+      const a = THREE.MathUtils.degToRad(az);
+      const e = THREE.MathUtils.degToRad(el);
+      dir = facing.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a)).multiplyScalar(Math.cos(e));
+      dir.y = Math.sin(e);
+    } else {
+      dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    }
+    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const aspect = this.camera.aspect || 1;
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    const { top, bottom, left, right } = this.insets;
+    // the share of the height and width not under the page's controls
+    const openV = Math.max(0.3, (h - top - bottom) / h);
+    const openH = Math.max(0.3, (w - left - right) / w);
+    const dist = Math.max(box.height / 2 / (Math.tan(halfV) * openV), box.width / 2 / (Math.tan(halfV) * aspect * openH));
+    this.controls.target.copy(box.center);
+    this.camera.position.copy(box.center).addScaledVector(dir, dist);
+    this.camera.lookAt(box.center);
+    // centred in the open part: camera and target move together by its offset from the middle of the canvas
+    const perPx = (2 * dist * Math.tan(halfV)) / h;
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const across = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const shift = up.multiplyScalar(((top - bottom) / 2) * perPx).addScaledVector(across, ((right - left) / 2) * perPx);
+    this.controls.target.add(shift);
+    this.camera.position.add(shift);
+    this.controls.update();
+    const hips = boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3());
+    this.follow = hips ? new THREE.Vector2(this.controls.target.x - hips.x, this.controls.target.z - hips.z) : null;
+    this.dirty = true;
+  }
+
+  /** A shot on a dancing performer keeps her in it: the view slides across the floor after her hips. */
+  private followHer(s: Shown, dt: number) {
+    const hips = boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3());
+    if (!hips || !this.follow) return;
+    const k = 1 - Math.exp(-dt / 0.3);
+    const dx = (hips.x + this.follow.x - this.controls.target.x) * k;
+    const dz = (hips.z + this.follow.y - this.controls.target.z) * k;
+    if (Math.abs(dx) < 1e-5 && Math.abs(dz) < 1e-5) return;
+    this.controls.target.x += dx;
+    this.controls.target.z += dz;
+    this.camera.position.x += dx;
+    this.camera.position.z += dz;
+    this.dirty = true;
+  }
+
+  /** The canvas's edges the page's controls cover (CSS px); a shot refits to the rest. */
+  setInsets(insets: { top: number; bottom: number; left: number; right: number }) {
+    const i = this.insets;
+    if (insets.top === i.top && insets.bottom === i.bottom && insets.left === i.left && insets.right === i.right) return;
+    this.insets = { ...insets };
+    if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+  }
+
+  /** The shot and angle the view is fitted to, or null once it was moved by hand (for a link). */
+  get shot(): { shot: Shot; angle: Angle | null } | null {
+    return this.framed ? { ...this.framed } : null;
+  }
+
+  /** The camera as it is (for a link), and back. */
+  getView(): CameraView {
+    return {
+      target: this.controls.target.toArray() as CameraView["target"],
+      position: this.camera.position.toArray() as CameraView["position"],
+      fov: this.camera.fov,
+    };
+  }
+
+  setView(v: CameraView) {
+    this.framed = null;
+    this.controls.target.fromArray(v.target);
+    this.camera.position.fromArray(v.position);
+    this.setFov(v.fov);
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  setFov(fov: number) {
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+
+  /** The box a shot fits: her height span with a little room, the width it needs, and its centre. */
+  private shotBox(s: Shown, shot: Shot): { center: THREE.Vector3; height: number; width: number } {
+    s.model.updateMatrixWorld(true);
+    const bone = (human: string) => boneNode(s, human)?.getWorldPosition(new THREE.Vector3()) ?? null;
+    const hips = bone("Hips") ?? new THREE.Vector3(0, 0.85, 0);
+    const head = bone("Head") ?? hips.clone().add(new THREE.Vector3(0, 0.6, 0));
+    const neck = bone("Neck") ?? head.clone().add(new THREE.Vector3(0, -0.08, 0));
+    // the top of her head is about 0.14 m above the head bone (costumePreview), or a raised hand above it
+    let top = head.y + 0.14;
+    for (const h of ["LeftHand", "RightHand"]) {
+      const p = bone(h);
+      if (p) top = Math.max(top, p.y + 0.12);
+    }
+    let bottom = 0;
+    for (const f of ["LeftFoot", "RightFoot", "LeftToes", "RightToes"]) {
+      const p = bone(f);
+      if (p) bottom = Math.min(bottom, p.y - 0.06);
+    }
+    if (shot === "face") {
+      // the head bone sits about at her jaw: a little neck below, the top of her hair above
+      const lo = neck.y - 0.03;
+      const hi = head.y + 0.19;
+      return { center: new THREE.Vector3(head.x, (lo + hi) / 2, head.z), height: (hi - lo) * 1.12, width: 0.3 };
+    }
+    if (shot === "upper") {
+      const lo = hips.y - 0.08;
+      return { center: new THREE.Vector3(hips.x, (lo + top) / 2, hips.z), height: (top - lo) * 1.1, width: 0.62 };
+    }
+    return { center: new THREE.Vector3(hips.x, (bottom + top) / 2, hips.z), height: (top - bottom) * 1.1, width: 0.8 };
+  }
+
+  /** The horizontal way she faces: from her right shoulder to her left, turned a quarter (+z at rest). */
+  private facing(s: Shown): THREE.Vector3 {
+    const at = (human: string) => boneNode(s, human)?.getWorldPosition(new THREE.Vector3()) ?? null;
+    const l = at("LeftUpperArm") ?? at("LeftUpperLeg");
+    const r = at("RightUpperArm") ?? at("RightUpperLeg");
+    if (!l || !r) return new THREE.Vector3(0, 0, 1);
+    const across = l.sub(r);
+    across.y = 0;
+    if (across.lengthSq() < 1e-6) return new THREE.Vector3(0, 0, 1);
+    return across.normalize().cross(new THREE.Vector3(0, 1, 0)).normalize();
+  }
+
+  resize() {
+    if (this.disposed) return;
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+    this.dirty = true;
+    this.draw();
+  }
+
+  /** Draw the frame as it is, without moving the clock (pictures). `matte`: over plain black or white. */
+  renderOnce(opts?: { matte?: "black" | "white" }) {
+    this.matte = opts?.matte ?? null;
+    const ring = this.ring.visible;
+    this.ring.visible = false; // pictures are of her, not the controls
+    try {
+      this.draw();
+    } finally {
+      this.matte = null;
+      this.ring.visible = ring;
+    }
+  }
+
+  // ---------------------------------------------------------------- where she stands
+
+  get place(): Place {
+    return { ...this.placeAt };
+  }
+
+  setPlace(p: Place) {
+    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180 };
+    this.stand.position.set(this.placeAt.x, 0, this.placeAt.z);
+    this.stand.rotation.y = THREE.MathUtils.degToRad(this.placeAt.yaw);
+    this.dirty = true;
+  }
+
+  /** Move on: dragging her moves her and the ring at her feet turns her. */
+  setMoveMode(on: boolean) {
+    this.moveMode = on;
+    this.ring.visible = on;
+    this.dirty = true;
+  }
+
+  /** A step across the floor as the camera sees it (right, forward: -1, 0 or 1), as the arrow keys move her. */
+  nudge(right: number, forward: number, big = false) {
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    let fx = look.x, fz = look.z;
+    const n = Math.hypot(fx, fz) || 1;
+    fx /= n;
+    fz /= n;
+    const d = big ? STEP.moveBig : STEP.move;
+    const p = this.placeAt;
+    this.setPlace({ x: p.x + (-fz * right + fx * forward) * d, z: p.z + (fx * right + fz * forward) * d, yaw: p.yaw });
+    this.onPlace?.(this.place);
+  }
+
+  /** A turn (dir -1 or 1), as Q and E turn her. */
+  turn(dir: number, big = false) {
+    this.setPlace({ ...this.placeAt, yaw: this.placeAt.yaw + dir * (big ? STEP.turnBig : STEP.turn) });
+    this.onPlace?.(this.place);
+  }
+
+  private ray(e: PointerEvent): THREE.Ray | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    const caster = new THREE.Raycaster();
+    this.camera.updateMatrixWorld();
+    caster.setFromCamera(ndc, this.camera);
+    return caster.ray;
+  }
+
+  /** Her body's box (from her bones, with room for hair, skirt and hands), for grabbing her. */
+  private bodyBox(s: Shown): THREE.Box3 {
+    s.model.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const b of ["Hips", "Spine", "Chest", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"]) {
+      const node = boneNode(s, b);
+      if (node) box.expandByPoint(node.getWorldPosition(new THREE.Vector3()));
+    }
+    if (box.isEmpty()) return box;
+    box.expandByVector(new THREE.Vector3(0.12, 0.12, 0.12));
+    box.max.y += 0.08; // the top of her head
+    return box;
+  }
+
+  private down = (e: PointerEvent) => {
+    const s = this.current;
+    if (!this.moveMode || !s || this.dragging || e.button > 0 || !e.isPrimary) return;
+    const ray = this.ray(e);
+    if (!ray) return;
+    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const p = ray.intersectPlane(floor, new THREE.Vector3());
+    const at = this.placeAt;
+    const d = p ? Math.hypot(p.x - at.x, p.z - at.z) : Infinity;
+    const onRing = d >= RING.inner * 0.8 && d <= RING.grab;
+    const onHer = !onRing && !!ray.intersectBox(this.bodyBox(s), new THREE.Vector3());
+    if (!onRing && !onHer) return; // a drag anywhere else turns the view
+    e.stopPropagation(); // before the canvas's own drag (OrbitControls)
+    e.preventDefault();
+    const plane = dragPlane(this.camera.getWorldPosition(new THREE.Vector3()), at);
+    const grab = this.floorAt(ray, plane, at) ?? { x: at.x, z: at.z };
+    this.dragging = {
+      id: e.pointerId, kind: onRing ? "turn" : "move", from: { ...at }, plane,
+      grab: { x: grab.x - at.x, z: grab.z - at.z },
+      angle: p ? Math.atan2(p.x - at.x, p.z - at.z) : 0,
+    };
+  };
+
+  private drag = (e: PointerEvent) => {
+    const g = this.dragging;
+    if (!g || e.pointerId !== g.id) return;
+    const ray = this.ray(e);
+    if (!ray) return;
+    if (g.kind === "move") {
+      const f = this.floorAt(ray, g.plane, g.from);
+      if (f) this.setPlace({ x: f.x - g.grab.x, z: f.z - g.grab.z, yaw: g.from.yaw });
+    } else {
+      const p = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      if (p) {
+        const a = Math.atan2(p.x - g.from.x, p.z - g.from.z);
+        this.setPlace({ ...g.from, yaw: g.from.yaw + THREE.MathUtils.radToDeg(a - g.angle) });
+      }
+    }
+  };
+
+  private up = (e: PointerEvent) => {
+    if (!this.dragging || e.pointerId !== this.dragging.id) return;
+    this.dragging = null;
+    this.onPlace?.(this.place);
+  };
+
+  /** Where a ray meets the drag's plane, carried back onto the floor (dragPlane). */
+  private floorAt(ray: THREE.Ray, plane: THREE.Plane, anchor: Place): { x: number; z: number } | null {
+    const q = ray.intersectPlane(plane, new THREE.Vector3());
+    if (!q) return null;
+    const n = plane.normal;
+    const flat = Math.hypot(n.x, n.z);
+    // the plane's own ahead and across directions, and the floor's
+    const fx = flat > 1e-6 ? -n.x / flat : 0;
+    const fz = flat > 1e-6 ? -n.z / flat : 1;
+    const ahead = new THREE.Vector3(fx * n.y, flat, fz * n.y);
+    const right = new THREE.Vector3(-fz, 0, fx);
+    const rel = q.sub(new THREE.Vector3(anchor.x, 0, anchor.z));
+    const across = rel.dot(right);
+    const along = rel.dot(ahead);
+    if (Math.hypot(across, along) > 12) return null; // off towards the horizon
+    return { x: anchor.x + right.x * across + fx * along, z: anchor.z + right.z * across + fz * along };
+  }
+
+  // ---------------------------------------------------------------- models and motions
+
+  private *allLooks(): Iterable<LookMesh> {
+    for (const s of this.loaded) yield* s.looks;
+  }
+
+  /** Models that finished building (CostumeKit.freeParts keeps what they use). */
+  private loaded = new Set<Shown>();
+
+  private model(key: string): Promise<Shown | null> {
+    let p = this.models.get(key);
+    if (!p) {
+      const settled: Promise<Shown | null> = (async () => {
+        const outfit = outfitOf(key);
+        const av = await this.kit.avatar(outfit);
+        const built = await this.kit.buildModel(key, av, "viewer", "#ffffff");
+        if (!built) return null;
+        if (this.disposed) {
+          built.cloth?.dispose();
+          this.kit.freeParts([built.model], built.looks);
+          return null;
+        }
+        this.kit.applyLook(built.looks, false);
+        const model = built.model;
+        model.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; // skinned bounds don't follow the motion
+        });
+        // the avatar's nodes and helper bones by name (as LiveStage.loadRig), at rest
+        const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
+        const nodes = av.nodes.map((n) => byName(n.name));
+        const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
+        const shown: Shown = {
+          key, cid: characterOf(built.faceCostume), model, av, looks: built.looks,
+          face: built.face ? new FaceRig(built.face, model) : null, faceJson: built.face,
+          copyFaceBones: built.copyFaceBones,
+          // set up at rest, before any motion (it records the rest pose)
+          subBones: createSubBoneController(model),
+          cloth: built.cloth, mixer: new THREE.AnimationMixer(model), motions: new Map(), bones: new Map(),
+          outfit, faceCostume: built.faceCostume, nodes, sub,
+          subRest: { move: sub.move.map((n) => n?.position.clone() ?? null), rotate: sub.rotate.map((n) => n?.quaternion.clone() ?? null) },
+          solver: null,
+          rest: nodes.map((n) => ({ q: n?.quaternion.clone() ?? new THREE.Quaternion(), p: n?.position.clone() ?? new THREE.Vector3() })),
+          props: [],
+          free: () => {
+            built.cloth?.dispose();
+            this.kit.freeParts([model], built.looks);
+          },
+        };
+        this.loaded.add(shown);
+        return shown;
+      })().catch((e: unknown) => {
+        console.warn(`[viewer] ${key}:`, e);
+        if (this.models.get(key) === settled) this.models.delete(key); // asked for again next time
+        return null;
+      });
+      p = settled;
+      this.models.set(key, p);
+    }
+    return p;
+  }
+
+  private free(s: Shown) {
+    s.mixer.stopAllAction();
+    s.mixer.uncacheRoot(s.model);
+    this.loaded.delete(s);
+    s.free();
+  }
+
+  /** Free the least recently shown models beyond KEEP_MODELS (never the one on screen). */
+  private evict() {
+    const current = this.current?.key;
+    if (current) {
+      const p = this.models.get(current)!;
+      this.models.delete(current);
+      this.models.set(current, p);
+    }
+    const keys = [...this.models.keys()];
+    const keep = this.lowMemory ? 1 : KEEP_MODELS;
+    for (const key of keys.slice(0, Math.max(0, keys.length - keep))) {
+      if (key === current) continue;
+      const p = this.models.get(key);
+      this.models.delete(key);
+      void p?.then((s) => s && this.free(s));
+    }
+  }
+
+  /**
+   * A story motion's clips on this model, loaded and retargeted once; the MOTIONS_KEPT last used are kept, the
+   * older ones' clips and actions dropped from the mixer (the list offers 2522).
+   */
+  private motionClips(s: Shown, id: string): Promise<THREE.AnimationClip[] | null> {
+    let p = s.motions.get(id);
+    if (p) s.motions.delete(id); // to the end: the most recently used
+    else {
+      p = loadMotion(id).then((m) => {
+        if (!m) {
+          s.motions.delete(id);
+          return null;
+        }
+        return retargetMotionClips(m.scene, storyMotionClipList(m.clips, id), s.model);
+      });
+    }
+    s.motions.set(id, p);
+    for (const old of [...s.motions.keys()].slice(0, Math.max(0, s.motions.size - MOTIONS_KEPT))) {
+      if (old === this.motionId && s === this.current) continue;
+      const q = s.motions.get(old);
+      s.motions.delete(old);
+      void q?.then((clips) => {
+        if (s.motions.has(old)) return; // asked for again meanwhile
+        for (const c of clips ?? []) s.mixer.uncacheClip(c);
+      });
+    }
+    return p;
+  }
+
+  private startMotion(s: Shown, id: string, clips: THREE.AnimationClip[], intro = true) {
+    const clock = storyMotionClock(s.mixer, clips, id, { intro, breathing: BREATHING });
+    this.source = clock ? { kind: "story", id, clock } : null;
+    if (!clock) this.onMotionFailed?.(); // it loaded, but has no @l to play
+    void this.attachProps(s, id);
+  }
+
+  /** Pose the shown model at motion time t: its motion (or performance), helper bones and face bones (not the cloth). */
+  private pose(s: Shown, t: number) {
+    const src = this.source;
+    if (src?.kind === "live") {
+      s.solver = src.perf.solverFor(s.av);
+      src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
+      return;
+    }
+    src?.clock.pose(t);
+    s.subBones?.();
+    s.copyFaceBones?.();
+  }
+
+  /**
+   * The props the story plays this motion with on her (motion_items.json: hers, else the ones any character held),
+   * on the bone or socket the scripts used and at their offsets, as the story reader attaches them.
+   */
+  private async attachProps(s: Shown, id: string) {
+    this.dropProps(s);
+    const table = await loadMotionItems();
+    const entry = table[id];
+    const items = entry?.byCharacter[String(s.cid)]?.props ?? entry?.props ?? [];
+    for (const item of items) {
+      if (this.motionId !== id || this.current !== s) return; // another motion or costume meanwhile
+      // a socket written for another costume's rig: the same bone on this one
+      const parent = findItemParent(s.model, item) ?? (item.socketPath ? sameBoneOn(s.model, item.socketPath) : null);
+      if (!parent) continue;
+      const group = new THREE.Group();
+      group.name = `item_${item.id}`;
+      setUnityLocalTransform(group, item.position, item.rotation, item.scale ?? [1, 1, 1]);
+      parent.add(group);
+      s.props.push(group);
+      for (const url of [item.glbUrl, ...(item.extraGlbUrls ?? [])]) {
+        loadProp(this.loader, url)
+          .then(async (g) => {
+            const clone = cloneSkinned(g.scene);
+            await prepareRawProp(clone, g.parser);
+            if (!s.props.includes(group)) return;
+            group.add(clone);
+            this.dirty = true;
+          })
+          .catch((e) => console.warn(`[viewer] prop ${item.id}:`, e));
+      }
+    }
+  }
+
+  private dropProps(s: Shown) {
+    for (const g of s.props) g.removeFromParent();
+    s.props = [];
+  }
+
+  private tick = (now: number) => {
+    this.raf = requestAnimationFrame(this.tick);
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    if (this.controls.update()) this.dirty = true;
+    const s = this.current;
+    const length = this.duration;
+    let step = 0;
+    const src = this.source;
+    const outside = src?.kind === "live" && !this.paused ? this.externalClock?.() ?? null : null;
+    if (s && src && !this.paused && length > 0 && outside !== null) {
+      // the live's audio is the clock: follow it (a jump, its loop or a seek, runs the cloth up again)
+      step = outside - this.run;
+      if (step < 0 || step > 0.25) {
+        step = 0;
+        this.seeked = true;
+        this.seekedAt = 0;
+      }
+      this.time = this.run = Math.min(Math.max(0, outside), length - 1e-3);
+      this.dirty = true;
+      this.onTime?.(this.time, length, this.paused);
+    } else if (s && src && !this.paused && length > 0 && !(src.kind === "live" && this.externalClock)) {
+      step = dt * this.speed;
+      this.run += step;
+      if (this.run < length) this.time = this.run;
+      else if (this.repeat && src.kind === "story") {
+        const { intro, cycle } = src.clock;
+        this.time = intro + ((this.run - intro) % cycle);
+      } else if (this.repeat) {
+        // a song goes back to its start
+        this.time = this.run = 0;
+        this.seeked = true;
+        this.seekedAt = 0;
+      } else {
+        this.time = this.run = length - 1e-3;
+        this.paused = true;
+      }
+      this.dirty = true;
+      this.onTime?.(this.time, length, this.paused);
+    }
+    if (src?.kind === "live" && s && !src.perf.ready(this.run)) this.dirty = true; // drawn again when its chunk is in
+    if (src?.kind === "live" && s && this.framed) this.followHer(s, dt);
+    if (!this.dirty) return;
+    this.dirty = false;
+    if (s && this.seeked && now - this.seekedAt < SCRUB_HOLD_MS) {
+      // the play bar is being dragged: the cloth starts over at each frame, and is run up once it's still
+      this.pose(s, this.run);
+      s.cloth?.reset();
+      s.cloth?.update(0);
+      this.dirty = true;
+    } else if (s && this.seeked) {
+      this.seeked = false;
+      this.runClothUpTo(s, this.run);
+    } else if (s) {
+      this.pose(s, this.run);
+      s.cloth?.update(step);
+    }
+    this.draw();
+  };
+
+  /**
+   * After a jump: run the cloth through the motion's last CLOTH_LEAD_S up to t at CLOTH_STEP_S, so it hangs as if it
+   * had been playing. Before the clock's start she stands still in its first pose, which the cloth settles to.
+   */
+  private runClothUpTo(s: Shown, t: number) {
+    if (!s.cloth) {
+      this.pose(s, t);
+      return;
+    }
+    const steps = Math.max(1, Math.round(CLOTH_LEAD_S / CLOTH_STEP_S));
+    const at = (i: number) => Math.max(0, t - (steps - i) * CLOTH_STEP_S);
+    this.pose(s, at(0));
+    s.cloth.reset();
+    s.cloth.update(0);
+    for (let i = 1; i <= steps; i++) {
+      this.pose(s, at(i));
+      s.cloth.update(CLOTH_STEP_S);
+    }
+  }
+
+  private draw() {
+    const s = this.current;
+    setToonTime(this.run); // the eye highlights' shimmer, on the motion's clock
+    if (s?.face && this.source?.kind !== "live") {
+      const e = s.faceJson?.expressions.find((x) => x.key === (this.expression ?? "expression_normal") && x.enable);
+      const index = e?.index ?? 0;
+      s.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, this.blink ? blinkAt(s.cid, this.run) : 0);
+    }
+    if (s) {
+      // the contact shadow under her hips
+      const hips = boneNode(s, "Hips");
+      if (hips) {
+        const p = hips.getWorldPosition(new THREE.Vector3());
+        this.shadow.position.set(p.x, 0.002, p.z);
+      }
+    }
+    const backdrop = this.backdrop.visible;
+    if (this.matte) {
+      this.scene.background = this.matte === "black" ? MATTE_BLACK : MATTE_WHITE;
+      this.backdrop.visible = false;
+    } else if (backdrop) this.placeBackdrop();
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } finally {
+      this.scene.background = this.plainColor;
+      this.backdrop.visible = backdrop;
+    }
+  }
+}
+
+/** A humanoid bone's node on the shown model (av.bones), looked up once. */
+function boneNode(s: Shown, human: string): THREE.Object3D | null {
+  let node = s.bones.get(human);
+  if (node === undefined) {
+    const i = s.av.bones[human];
+    node = i !== undefined ? s.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(s.av.nodes[i].name)) ?? null : null;
+    s.bones.set(human, node);
+  }
+  return node;
+}
+
+interface MotionItem {
+  id: string;
+  glbUrl: string;
+  extraGlbUrls?: string[];
+  bone: string | null;
+  socketPath: string | null;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale?: [number, number, number];
+}
+type MotionItems = Record<string, { plays: number; props: MotionItem[]; byCharacter: Record<string, { plays: number; props: MotionItem[] }> }>;
+
+let motionItems: Promise<MotionItems> | null = null;
+/** Which props each story motion is played with (scripts/build_motion_items.py), loaded once. */
+function loadMotionItems(): Promise<MotionItems> {
+  motionItems ??= fetch(dataUrl("motion_items.json"))
+    .then((r) => (r.ok ? (r.json() as Promise<MotionItems>) : {}))
+    .catch(() => {
+      motionItems = null; // asked for again next time
+      return {};
+    });
+  return motionItems;
+}
+
+const props = new Map<string, Promise<import("three/examples/jsm/loaders/GLTFLoader.js").GLTF>>();
+/** A prop's GLB (story/ppadv), loaded once and cloned for each use. */
+function loadProp(loader: GLTFLoader, url: string) {
+  let p = props.get(url);
+  if (!p) {
+    p = loader.loadAsync(assetUrl(url));
+    p.catch(() => props.delete(url));
+    props.set(url, p);
+  }
+  return p;
+}
+
+/** The ring at her feet while Move is on: drag it to turn her; its notch points the way she faces. */
+function footRing(): THREE.Group {
+  const group = new THREE.Group();
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+  const band = new THREE.Mesh(new THREE.RingGeometry(RING.inner, RING.outer, 64), material);
+  band.rotation.x = -Math.PI / 2;
+  const notch = new THREE.Shape();
+  notch.moveTo(-0.05, RING.outer - 0.005);
+  notch.lineTo(0.05, RING.outer - 0.005);
+  notch.lineTo(0, RING.outer + 0.07);
+  notch.closePath();
+  const tip = new THREE.Mesh(new THREE.ShapeGeometry(notch), material);
+  tip.rotation.x = Math.PI / 2; // lying on the floor, pointing at +z (her front)
+  group.add(band, tip);
+  group.position.y = 0.004;
+  group.renderOrder = 2;
+  return group;
+}
+
+/**
+ * The plane a drag along the floor runs on: the floor itself while the camera looks down at her from at least
+ * DRAG_MIN_ANGLE, else tilted up towards the camera by what's missing, so a low camera's rays still meet it near her
+ * (floorAt carries the point back down onto the floor).
+ */
+function dragPlane(eye: THREE.Vector3, at: Place): THREE.Plane {
+  const to = new THREE.Vector3(at.x - eye.x, -eye.y, at.z - eye.z);
+  const down = Math.asin(Math.max(-1, Math.min(1, -to.y / (to.length() || 1))));
+  const tilt = Math.max(0, THREE.MathUtils.degToRad(DRAG_MIN_ANGLE) - Math.max(0, down));
+  const flat = Math.hypot(to.x, to.z) || 1;
+  const fx = to.x / flat, fz = to.z / flat;
+  const normal = new THREE.Vector3(-fx * Math.sin(tilt), Math.cos(tilt), -fz * Math.sin(tilt));
+  return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(at.x, 0, at.z));
+}

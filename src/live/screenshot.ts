@@ -1,6 +1,17 @@
 import * as THREE from "three";
 import type { LiveStage } from "./LiveStage";
 
+/**
+ * What captureStagePng draws: the live viewer's stage or the character viewer's. `matte` draws the frame over plain
+ * black or white instead of the background (a see-through PNG is worked out from the two).
+ */
+export interface CaptureTarget {
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  renderOnce(opts?: { suppressBloom?: boolean; matte?: "black" | "white" }): void;
+  resize(): void;
+}
+
 const MAX_SIDE = 16384;
 const MAX_AREA = 120e6;
 
@@ -121,16 +132,40 @@ function shrink(src: ImageData, w: number, h: number, ss: number): ImageData {
 }
 
 /**
+ * The picture with its background taken out, from the same frame drawn over black and over white: a pixel of
+ * colour C and alpha a shows as aC over black and aC + (1 - a) over white, so a = 1 - (white - black) and C = black / a.
+ */
+function unmatte(black: ImageData, white: ImageData): ImageData {
+  const out = new ImageData(black.width, black.height);
+  const b = black.data;
+  const w = white.data;
+  const d = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const diff = (w[i] - b[i] + w[i + 1] - b[i + 1] + w[i + 2] - b[i + 2]) / 3;
+    const a = Math.min(255, Math.max(0, 255 - diff));
+    if (a <= 0) continue;
+    const k = 255 / a;
+    d[i] = Math.min(255, b[i] * k);
+    d[i + 1] = Math.min(255, b[i + 1] * k);
+    d[i + 2] = Math.min(255, b[i + 2] * k);
+    d[i + 3] = a;
+  }
+  return out;
+}
+
+/**
  * Render the current stage view (or a CSS-pixel crop region) at `scale`× DPR with `ss`× supersampling
  * using tiled `camera.setViewOffset`, then save as PNG or copy to the clipboard.
  */
 export async function captureStagePng(
-  stage: LiveStage,
+  stage: CaptureTarget,
   opts: {
     region?: ShotRegion | null;
     scale: number;
     ss: number;
     copy?: boolean;
+    /** No background: each tile drawn over black and over white, and the alpha worked out from the difference. */
+    transparent?: boolean;
     fileName: string;
     onStatus?: (msg: string, isError?: boolean) => void;
   },
@@ -180,7 +215,7 @@ export async function captureStagePng(
     opts.onStatus?.("Capture failed: 2D canvas unavailable", true);
     return false;
   }
-  const scratch = p.ss > 1 ? document.createElement("canvas").getContext("2d", { willReadFrequently: true }) : null;
+  const scratch = p.ss > 1 || opts.transparent ? document.createElement("canvas").getContext("2d", { willReadFrequently: true }) : null;
 
   let failed: unknown = null;
   try {
@@ -192,16 +227,21 @@ export async function captureStagePng(
         const h = Math.min(tile, H - ty);
         renderer.setSize(w, h, false);
         camera.setViewOffset(fullW, fullH, x0 + tx0, y0 + ty, w, h);
-        stage.renderOnce({ suppressBloom: multiTile });
         if (!scratch) {
+          stage.renderOnce({ suppressBloom: multiTile });
           pen.drawImage(canvas, 0, 0, w, h, tx0, ty, w, h);
           continue;
         }
         scratch.canvas.width = w;
         scratch.canvas.height = h;
-        scratch.clearRect(0, 0, w, h);
-        scratch.drawImage(canvas, 0, 0);
-        pen.putImageData(shrink(scratch.getImageData(0, 0, w, h), w, h, p.ss), Math.floor(tx0 / p.ss), Math.floor(ty / p.ss));
+        const grab = (matte?: "black" | "white") => {
+          stage.renderOnce({ suppressBloom: multiTile, matte });
+          scratch.clearRect(0, 0, w, h);
+          scratch.drawImage(canvas, 0, 0);
+          return scratch.getImageData(0, 0, w, h);
+        };
+        const img = opts.transparent ? unmatte(grab("black"), grab("white")) : grab();
+        pen.putImageData(p.ss > 1 ? shrink(img, w, h, p.ss) : img, Math.floor(tx0 / p.ss), Math.floor(ty / p.ss));
       }
     }
   } catch (err) {

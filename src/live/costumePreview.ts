@@ -5,7 +5,7 @@ import { setToonTime } from "../engine/gameToonMaterial";
 import { retargetMotionClips } from "../engine/UberToonMaterial";
 import { assetUrl } from "../remoteAssets";
 import { FaceRig, blinkAt, type Mouth } from "./face";
-import type { PreviewModel } from "./LiveStage";
+import type { PreviewModel } from "./costumeKit";
 import { characterOf, faceOf } from "./wardrobe";
 
 /**
@@ -43,7 +43,7 @@ const SIGNATURE: Record<number, { id: number; intro: boolean }> = {
 };
 const SHARED_POSE = { id: 30111, intro: true };
 /** The additive breathing layer at the motion controllers' own weight (story scripts pass less): her idle. */
-const BREATHING = 0.5;
+export const BREATHING = 0.5;
 /** Built models kept for going back and forth between a few costumes (just the shown one on phones). */
 const KEEP_MODELS = 3;
 /** Zoom: 1 = full body; at the most, about her upper body (the look-at point rises towards the face). */
@@ -82,23 +82,35 @@ export function borrowCanvas(canvas: HTMLCanvasElement, target: HTMLElement, hom
 }
 
 const motionLoader = new GLTFLoader();
-const motions = new Map<number, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
-function loadMotion(id: number) {
-  let p = motions.get(id);
-  if (!p) {
+const motions = new Map<string, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
+/** Motion GLBs kept loaded (the character viewer's list offers 2522; the picker's poses are a dozen). */
+const MOTIONS_KEPT = 12;
+/**
+ * A story motion GLB, loaded once while among the MOTIONS_KEPT last asked for (null if it can't load; asked for
+ * again next time): `mot_00_<id>` for a number, else the motion's whole name (`mot_01_00350`).
+ */
+export function loadMotion(id: number | string) {
+  const name = typeof id === "number" ? `mot_00_${id}` : id;
+  let p = motions.get(name);
+  if (p) {
+    motions.delete(name); // to the end: the most recently asked for
+    motions.set(name, p);
+  } else {
     p = motionLoader
-      .loadAsync(assetUrl(`/assets/3d/motions/mot_00_${id}.glb`))
+      .loadAsync(assetUrl(`/assets/3d/motions/${name}.glb`))
       .then((g) => ({ scene: g.scene, clips: g.animations }))
       .catch((e) => {
-        console.warn(`[preview] mot_00_${id}:`, e);
-        motions.delete(id); // asked for again next time
+        console.warn(`[preview] ${name}:`, e);
+        motions.delete(name); // asked for again next time
         return null;
       });
-    motions.set(id, p);
+    motions.set(name, p);
+    for (const old of [...motions.keys()].slice(0, Math.max(0, motions.size - MOTIONS_KEPT))) motions.delete(old);
   }
   return p;
 }
-const poseOf = (cid: number) => SIGNATURE[cid] ?? SHARED_POSE;
+/** A character's signature pose: its motion id, and whether its @a is a move into the pose (else it starts in @l). */
+export const poseOf = (cid: number) => SIGNATURE[cid] ?? SHARED_POSE;
 
 interface Shown {
   key: string;
@@ -490,7 +502,7 @@ export class CostumePreview {
 }
 
 /** A soft round shadow on the floor under the feet. */
-function contactShadow(): THREE.Mesh {
+export function contactShadow(): THREE.Mesh {
   const c = document.createElement("canvas");
   c.width = c.height = 64;
   const g = c.getContext("2d")!;

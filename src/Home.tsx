@@ -342,6 +342,10 @@ export default function Home() {
           <p className="flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
+            <a href={`${BASE}characters.html`} className={TEXT_LINK}>
+              The cast in 3D
+            </a>
+            {"\u00a0· "}
             <a href={`${BASE}?credits=1`} className={TEXT_LINK}>
               Credits and the projects behind this site
             </a>

@@ -24,7 +24,7 @@ export interface CastOverride {
   source?: number;
   /**
    * Costume id whose head and hair (its face rig and hair meshes) are grafted onto the worn outfit (the
-   * cast costume, or each recorded one): LiveStage.graftHead. A viewer-made combination; the game has none.
+   * cast costume, or each recorded one): CostumeKit.graftHead. A viewer-made combination; the game has none.
    */
   head?: string;
 }
@@ -83,8 +83,9 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
  * keep their letters.
  */
 const LETTERS = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 9012, 9013];
-const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCode(97 + LETTERS.indexOf(cid)) : null);
-const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
+/** A character's letter (a Kozue … m Aoi), as the `cast` codes write her, and back. */
+export const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCode(97 + LETTERS.indexOf(cid)) : null);
+export const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
 const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);
 
 /**
