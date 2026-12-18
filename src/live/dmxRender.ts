@@ -277,7 +277,7 @@ void main() {
 const DENSYOKU_VERT = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorld;
-#ifdef FRESNEL
+#if defined(BULB) || defined(GATHER)
 varying vec3 vNormalV;
 varying vec3 vViewPos;
 #endif
@@ -285,7 +285,7 @@ void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorld = vec3(-w.x, w.y, w.z); // Unity world space
   vUv = uv;
-#ifdef FRESNEL
+#if defined(BULB) || defined(GATHER)
   // view space: the facing term only needs the normal and the direction to the camera in one frame
   vNormalV = normalMatrix * normal;
   vViewPos = (viewMatrix * w).xyz;
@@ -301,10 +301,12 @@ uniform vec4 _BaseColor;
 uniform float uTime;
 varying vec2 vUv;
 varying vec3 vWorld;
-#ifdef FRESNEL
+#if defined(BULB) || defined(GATHER)
 varying vec3 vNormalV;
 varying vec3 vViewPos;
-// 1 - (1 - saturate(dot(N, V)))^power, V towards the camera (its forward axis for an orthographic one)
+// 1 - (1 - saturate(dot(N, V)))^power, V towards the camera (its forward axis for an orthographic one). The powers
+// are constants in the compiled programs (0.51, 0.15): the materials' _FresnelPower isn't in their cbuffer. The normal
+// isn't flipped on back faces (the programs take no front-facing input), so a Cull Off bulb's back is unlit
 float facing(float power) {
   vec3 v = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-vViewPos);
   return 1.0 - pow(1.0 - clamp(dot(normalize(vNormalV), v), 0.0, 1.0), power);
@@ -317,9 +319,11 @@ void main() {
   vec3 srgb = exp2(log2(abs(lin)) * 0.416666657) * 1.05499995 - 0.0549999997;
   srgb = vec3(lin.x <= 0.0031308 ? lin.x * 12.9232101 : srgb.x, lin.y <= 0.0031308 ? lin.y * 12.9232101 : srgb.y,
               lin.z <= 0.0031308 ? lin.z * 12.9232101 : srgb.z);
+  float alpha = _BaseColor.w;
 #if defined(BULB)
   // no texture: the facing term lights the bulb's middle, then a linear-light style mix by the dimmer
   vec3 a = srgb * facing(0.51) * _Intensity;
+  // below 1/3 sRGB a channel goes negative, which the game's float target blends as is (it darkens what's behind)
   vec3 c = _BaseColor.w * (srgb * 3.0 + a - 1.0) + a;
 #elif defined(GATHER)
   // a Gather Texture 2D node: the red of three texels around the uv (Unity rows, bottom-up) as r, g and b
@@ -331,12 +335,9 @@ void main() {
   vec3 g = vec3(textureLod(_Texture2D, vec2(prg.x, 1.0 - prg.y), 0.0).x, textureLod(_Texture2D, vec2(prg.z, 1.0 - prg.w), 0.0).x,
                 textureLod(_Texture2D, vec2(pb.x, 1.0 - pb.y), 0.0).x);
   vec3 c = col * g;
-  float alpha = g.x * _BaseColor.w;
+  alpha *= g.x;
 #else
   vec3 c = srgb * texture2D(_Texture2D, vUv).xyz * _Intensity;
-#endif
-#ifndef GATHER
-  float alpha = _BaseColor.w;
 #endif
 #if defined(SPHERE)
   c = c * _BaseColor.w * 0.7;
@@ -1550,10 +1551,7 @@ export class DmxRenderer {
       name: "dmx-densyoku",
       vertexShader: DENSYOKU_VERT,
       fragmentShader: DENSYOKU_FRAG,
-      defines: {
-        ...(program ? { [program]: "" } : {}),
-        ...(program === "BULB" || program === "GATHER" ? { FRESNEL: "" } : {}),
-      },
+      defines: program ? { [program]: "" } : {},
       uniforms: {
         _Texture2D: { value: this.texture(tex) },
         uNoise: { value: this.texture(noise) },

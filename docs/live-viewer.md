@@ -1127,13 +1127,14 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     ones black and the rest without their noise): `RS_DensyokuLight_2510` (竜胆祭's two dodecahedrons,
     `Densyoku2510/Densyoku_9`/`_10`) is sRGB(_BaseColor) × texture × intensity × dim;
     `RS_DensyokuSphereLight_2603` the same × 0.7, Cull Off; `RS_DensyokuLight_2506` (the bulbs and star
-    outlines of stages 35, 37 and 39, intensity 20, Cull Off) has no texture: a = sRGB × (1 − (1 − N·V)^0.51)
+    outlines of stages 35, 37 and 39, Cull Off; `_Intensity` 0.75 on the eight stage-35 lights the viewer draws, 20
+    on the `Baloon`/`demsyoku` ones it has no mesh for) has no texture: a = sRGB × (1 − (1 − N·V)^0.51)
     × intensity, colour = a + dim × (3 sRGB + a − 1); the first `RS_DensyokuLight` (hall 26's hanging tubes)
     is sRGB × (1 − (1 − N·V)^0.15) × intensity × the red of three texels of `Light_Emit2504` gathered
     round the uv (r, g, b from the left-top, right-top and right-bottom ones), alpha = the first × dim.
     Checked on 撫子祭 (1600 s: the white star outline over the banners, which main drew black) and 竜胆祭
-    (708.5, 710, 5895.8 s: the dodecahedrons glow as in the broadcast); hall 26's tubes weren't checked (its MRS-era
-    lives have no stream camera to line a broadcast shot up with). The cones and pools are the scene's first
+    (708.5, 710, 5895.8 s: the dodecahedrons glow as in the broadcast); hall 26's tubes now glow (103期3月度 500, 1500 s)
+    but weren't compared with a broadcast (its MRS-era lives have no stream camera to line a shot up with). The cones and pools are the scene's first
     content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
     and DstColor blends are unclamped on float targets there too).
   - Follow spots (`LightLookAtTrack`, `dmx/<timeline>.json` `lookAts`, `src/live/lightLookAt.ts`):
