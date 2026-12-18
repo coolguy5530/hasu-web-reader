@@ -121,6 +121,10 @@ a minute, load and read reports together (5 instances max), which bounds what a 
 
 ## Read reports
 
+Live since 2026-12-18 04:53 UTC (signer `hasu-asset-signer-00009-bmz`, admin `hasu-admin-00004-7gn`, which also
+brought the Loads tab's PR markers); the first real reports came at 04:55. The request-log exclusion was widened to
+`/read-report` at 04:52 and took effect within 6 minutes (only the rollout's own two test lines, at 04:53:55, were stored).
+
 How far people get through each story part: `src/readReport.ts` (one call in `App.tsx` per line shown) sends
 `POST /read-report` (`services/asset-signer/loadReport.mjs`, same origin check, localhost rule and 4 KB cap as the
 load reports, and the same 120 a minute per instance, shared with them) for the part open, each time the page is hidden or closed and when
