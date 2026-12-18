@@ -62,4 +62,5 @@ a { color: var(--info); }
 .report .shot { display: block; max-width: min(100%, 480px); max-height: 320px; border-radius: 6px; margin: 0.4rem 0; }
 .report .actions { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin-top: 0.5rem; }
 .report .actions input[type="url"] { flex: 1; min-width: 12rem; }
+#ts-page { flex: 1; max-width: 36rem; min-width: 12rem; }
 .small { font-size: 0.8rem; word-break: break-all; }

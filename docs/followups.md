@@ -416,11 +416,12 @@ Other sessions have these. Check before starting something that overlaps.
   cutover, propose (don't do): removing the GCS signing path (unversioned requests still use it), tuning the $50 budget
   and the 500 GiB/day alert. The old project's bucket copy is the separate item above.
 - **Beta for testers, then a wide release** (#206) (2026-12-17): decided and built, `docs/beta.md`: a standing `beta`
-  branch served by `hasu-beta` behind Google sign-in, testers on the admin's Testers tab, an in-app feedback button
-  into the admin's Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Waiting on
-  the user: the first `hasu-beta` deploy and the signer/admin redeploys, the OAuth client's new origins (by hand), and
-  either publishing the OAuth app or adding each tester as a test user (in Testing, Google refuses anyone else). Then
-  the character viewer (#161, PR #172, its four review leftovers fixed first) is the first feature into `beta`.
+  branch served by `hasu-beta`, testers on the admin's Testers tab, an in-app feedback button into the admin's
+  Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Deployed 2026-12-17 behind
+  Google sign-in; the character viewer (#161) and My camera (#187) are in it. 2026-12-18: per-tester invite links
+  instead of Google sign-in (a friend's suggestion: no Google account or OAuth test user per tester, and Google
+  blocks sign-in in the embedded webviews some chat apps open links in), on branch `worktree-beta-invite-links`; the user is still deciding,
+  so it isn't merged or deployed.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

@@ -1,7 +1,8 @@
 // The beta lane's data in its private bucket (docs/beta.md), used by the beta site (services/beta/: reads the
 // tester list, writes reports) and the admin site (services/admin/: edits both):
 //   site/...            the built `beta` branch (services/beta/deploy-site.sh)
-//   testers.json        { emails: [...] }: who may sign in, besides the owners
+//   testers.json        { testers: [{ id, name, token, added }] }: who's let in, each by their own invite link
+//                       (?invite=<token>); the bucket is private and only the admin site shows the tokens
 //   reports/<id>.json   one feedback report; <id> starts with its UTC time, so names sort oldest first
 //   reports/<id>.jpg    its screenshot, if it has one
 import { randomBytes } from "node:crypto";
@@ -9,33 +10,46 @@ import { randomBytes } from "node:crypto";
 export const SITE_PREFIX = "site/";
 const TESTERS = "testers.json";
 const REPORTS = "reports/";
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const REPORT_ID_RE = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+const NAME_MAX = 40;
 
-export const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
-export const isEmail = (email) => EMAIL_RE.test(email) && email.length <= 254;
+/** A tester's name as the admin typed it, trimmed, runs of spaces made one; "" if that's empty or too long. */
+export function cleanName(name) {
+  const n = String(name || "").trim().replace(/\s+/g, " ");
+  return n.length <= NAME_MAX ? n : "";
+}
 
 export function createBetaStore(storage, { clock = () => Date.now() } = {}) {
   async function testers() {
     const got = await storage.getJson(TESTERS);
-    return { emails: got?.data?.emails ?? [], generation: got?.generation ?? "0" };
+    return { testers: got?.data?.testers ?? [], generation: got?.generation ?? "0" };
   }
 
   return {
     async testers() {
-      return (await testers()).emails;
+      return (await testers()).testers;
     },
 
-    /** Adds or removes one address; read-modify-write, retried if another write got in between. */
+    /**
+     * Adds a tester by name (a new id and invite token) or removes one by id; returns the list. Removing someone and
+     * adding them again replaces a link that got passed around: the new id also ends the old link's sessions. A
+     * name already on the list is a 409. Read-modify-write, retried if another write got in between.
+     */
     async editTesters({ add, remove }) {
       for (let attempt = 0; ; attempt++) {
-        const { emails, generation } = await testers();
-        const set = new Set(emails);
-        if (add) set.add(normalizeEmail(add));
-        if (remove) set.delete(normalizeEmail(remove));
-        const next = [...set].sort();
+        const { testers: list, generation } = await testers();
+        let next = list.filter((t) => t.id !== remove);
+        if (add) {
+          const name = cleanName(add);
+          if (!name) throw Object.assign(new Error(`Give a name of 1 to ${NAME_MAX} characters.`), { status: 400 });
+          if (next.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
+            throw Object.assign(new Error(`${name} is already on the list.`), { status: 409 });
+          }
+          const id = randomBytes(4).toString("hex");
+          next = [...next, { id, name, token: randomBytes(24).toString("base64url"), added: new Date(clock()).toISOString() }];
+        }
         try {
-          await storage.put(TESTERS, JSON.stringify({ emails: next }), "application/json", { ifGenerationMatch: generation });
+          await storage.put(TESTERS, JSON.stringify({ testers: next }), "application/json", { ifGenerationMatch: generation });
           return next;
         } catch (e) {
           if (e.status !== 412 || attempt >= 2) throw e;
