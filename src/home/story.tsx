@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { scrollCarouselTo } from "../components/scrollCarousel";
+import { CAROUSEL_ARROW, scrollCarouselTo, useCarouselPaging } from "../components/scrollCarousel";
 import type { StoryIndexSeries } from "../types/storyIndex";
 
 const BASE = import.meta.env.BASE_URL;
@@ -23,25 +23,15 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   className?: string;
   style?: CSSProperties;
 }) {
-  const row = useRef<HTMLOListElement>(null);
-  // whether there's more to either side, for the arrows
-  const [ends, setEnds] = useState({ start: true, end: false });
-  const measure = () => {
-    const el = row.current;
-    if (el) setEnds({ start: el.scrollLeft <= 1, end: el.scrollLeft >= el.scrollWidth - el.clientWidth - 1 });
-  };
+  const { row, ends, measure, page } = useCarouselPaging<HTMLOListElement>();
   // start at the chapter being read, before the first paint (the cards' sizes are fixed, so the layout is known)
   useLayoutEffect(() => {
     const el = row.current;
     const card = reading != null ? el?.querySelector<HTMLElement>(`[data-series="${reading}"]`) : null;
     if (el && card) scrollCarouselTo(el, card, "start", false);
     measure();
-  }, [reading, series.length]);
-  const page = (d: number) => {
-    const el = row.current;
-    if (el) el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  };
-  const arrow = "flex h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
+  }, [reading, series.length, row, measure]);
+  const arrow = CAROUSEL_ARROW;
   return (
     <section className={className} style={style}>
       <div className="flex items-end gap-2">

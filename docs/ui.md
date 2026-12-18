@@ -55,12 +55,18 @@ focus a Fes×LIVE row with a clip), and small true facts are drawn as instrument
 the moment marked; the members on stage as their badges). Order on a phone: title, the Fes×LIVE montage, Continue
 reading, Story (a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
-untitled cards the user found gave no context; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
+untitled cards the user found gave no context; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, the
+user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`, the ones the viewer's member picker shows,
+grouped by unit in the game's order under each unit's Japanese and English name, swiped like the Story row with
+`useCarouselPaging`; a card opens `characters.html?who=<her letter>`, the heading the viewer as it starts. The unit
+logos aren't used: they're drawn for a light background, and DOLLCHESTRA's is black on the dark page. The sprites'
+transparent margin is cropped so the frame lines up with the name under it; `src/home/members.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
 with its archive thumbnail, or its clip and line when it's one of the hand-picked four), This week (lives and streams within 3 days of today's date in earlier years, each opening
 past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
 `src/home/calendar.tsx`, `public/data/home_calendar.json` from `scripts/build_home_calendar.py`), the concerts as a
 dated list, the footer. On 2026-12-17, 304 of the year's 366 days have a live or stream within 3 days. On a wide screen the
-middle four sit beside the montage and the list.
+middle five sit beside the montage and the list. The footer's "The cast in 3D" link went with the Members row (its
+heading opens the same page).
 
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a

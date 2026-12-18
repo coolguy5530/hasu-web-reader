@@ -263,14 +263,14 @@ export default function CharacterViewer() {
     };
   }, []);
 
-  // no costume in the link: Kaho in her latest live's; one the viewer can't load: her own latest
+  // no costume in the link: the member it names (who), else Kaho, in her latest live's; one the viewer can't load: her own latest
   useEffect(() => {
     if (!catalog) return;
-    if (!worn) setWorn(defaultCostume(catalog, 1031));
+    if (!worn) setWorn((initial.member ? defaultCostume(catalog, initial.member) : null) ?? defaultCostume(catalog, 1031));
     else if (!catalog.costumes.some((c) => c.id === outfitOf(worn) && c.exported)) {
       setWorn(defaultCostume(catalog, characterOf(outfitOf(worn))) ?? defaultCostume(catalog, 1031));
     }
-  }, [worn, catalog]);
+  }, [worn, catalog, initial]);
 
   // no motion in the link: her standing pose, which follows her to the next character picked
   useEffect(() => {

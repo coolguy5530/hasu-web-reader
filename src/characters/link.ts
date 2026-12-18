@@ -6,6 +6,8 @@ import { DEFAULT_BACKGROUND } from "./cast";
  * The character viewer's links: characters.html?c=331d1&m=00_30030&x=laugh&t=1.25&p=1&cam=…
  *  c    the costume, as the choreo viewer's `cast` codes it (wardrobe.costumeCode), with "+" and another costume's
  *       code when she wears its head and hair
+ *  who  without c: a member (her `cast` letter, as `by`), in the outfit the viewer gives her (her latest live's);
+ *       the front page's Members row links this way, and the address bar then carries c
  *  m    the story motion, its name without `mot_` (00_30030 for mot_00_30030); i=0 starts it in its loop (a
  *       signature pose whose @a is a whole scene); or
  *  live, song, by   a recorded performance: the live's folder, the song's (or chapter's) place in its setlist from 0,
@@ -23,6 +25,8 @@ import { DEFAULT_BACKGROUND } from "./cast";
  */
 export interface LinkState {
   worn: string | null;
+  /** `who`: the member to open on when the link names no outfit (only read; a link written carries `c`). */
+  member?: number | null;
   /** The motion's name (`mot_00_30030`). */
   motion: { id: string; intro: boolean } | null;
   /** A recorded performance instead of a story motion. */
@@ -57,6 +61,7 @@ export function parseLink(params: URLSearchParams): LinkState {
   const at = (params.get("at") ?? "").split(",").map(Number);
   return {
     worn: outfit ? rigKey(outfit, head ?? undefined) : null,
+    member: /^[a-z]$/.test(params.get("who") ?? "") ? cidOf(params.get("who")!) ?? null : null,
     motion: motion ? { id: motion, intro: params.get("i") !== "0" } : null,
     performance: /^[\w-]+$/.test(params.get("live") ?? "") && /^\d+$/.test(params.get("song") ?? "") && /^[a-z]$/.test(params.get("by") ?? "")
       && cidOf(params.get("by")!) !== undefined

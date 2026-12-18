@@ -266,6 +266,10 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
+- **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
+  page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
+  link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Not done: a card that opens her in a
+  particular outfit or motion (the viewer picks her latest live's outfit and her standing pose).
 
 ## Story reader (`index.html`)
 
