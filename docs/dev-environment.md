@@ -25,7 +25,7 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
   BGM are silent there (`BGM decode failed` warnings are expected).
 - Phone layouts: check them in the VS Code browser too, not on an emulator or simulator. Open the page, then set
   the device through CDP in `runPlaywrightCode` (2026-12-16: held at 390×844, DPR 3, coarse pointer, and the
-  portrait reader's 4:3 stage and subtitle band rendered):
+  portrait reader's stage and subtitles rendered):
   `const s = await page.context().newCDPSession(page); await s.send("Emulation.setDeviceMetricsOverride",
   { width: 390, height: 844, deviceScaleFactor: 3, mobile: true }); await s.send("Emulation.setTouchEmulationEnabled",
   { enabled: true, maxTouchPoints: 5 });` (`Emulation.clearDeviceMetricsOverride` undoes it). The iPhone simulator

@@ -132,8 +132,11 @@ ruby > rt {
   .cleista-dialogue-grid {
     gap: 0.35rem;
   }
-  /* --sub-scale: a long line is drawn smaller to stay under the top buttons (App.tsx subScale) */
+  /* --sub-scale: a long line is drawn smaller to stay under the top buttons (App.tsx subScale). A block, so the
+     name isn't in a line box of the page's 16 px text (24 px tall round a 12 px name) */
   .cleista-speaker-text {
+    display: block;
+    width: fit-content;
     font-size: calc(12px * var(--sub-scale, 1));
   }
   .cleista-speaker-underline {
@@ -149,12 +152,8 @@ ruby > rt {
   }
 }
 
-/* a line still too tall for a phone's stage at 85% (App.tsx subFit): without furigana, then without the
-   Japanese line (the script under the stage has both) */
+/* a line still too tall for a phone's stage at 85% (App.tsx subFit): without furigana, and smaller still */
 .subs-no-ruby rt {
-  display: none;
-}
-.subs-no-jp .font-jp {
   display: none;
 }
 
@@ -164,21 +163,6 @@ ruby > rt {
 .cleista-stage-picture {
   position: absolute;
   inset: 0;
-}
-
-/* A portrait phone outside full screen: the stage is Cleista's 4:3 and the picture keeps the game's 16:9 at
-   its top, leaving a band under it for the subtitles instead of covering the scene. Up to 450 px wide, where
-   the box stays under 320 px tall and the short-stage subtitles above apply (Cleista boxes up to 720 px). */
-@media (max-width: 450px) and (orientation: portrait) {
-  .cleista-stage-boxed {
-    aspect-ratio: 4 / 3;
-  }
-  .cleista-stage-boxed > .cleista-stage-picture,
-  .cleista-stage-boxed > .cast-strip {
-    bottom: auto;
-    height: calc(100cqw * 9 / 16);
-    height: round(100cqw * 9 / 16, 1px);
-  }
 }
 
 @container reader-stage (max-aspect-ratio: 1 / 1) {
