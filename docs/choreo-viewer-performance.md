@@ -267,6 +267,13 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   costumes (~10–11.6 MB each): smaller downloads, much faster GPU upload (no PNG/WebP decode on the
   main thread) and less GPU memory, so fewer hitches when members first appear. three.js loads both
   (`MeshoptDecoder`, `KTX2Loader`); gltf-transform can convert in the export scripts.
+  Lossless versions don't gain much (2026-12-17, 3d_costume_1001102301; #196). Its ASTC 6x6 textures are 19.4 MB raw and
+  3.58 MB as gzip (large empty areas). zstd supercompression of the same KTX2 levels, which three's `KTX2Loader` reads,
+  takes the `_astc.glb` from 4.65 to 4.35 MB over the wire (−6%). Lossless meshopt (float attributes, no vertex reorder,
+  since the cloth indexes vertices) makes the gzip bigger: 2.29 → 2.87 MB for the plain GLB. Its gains need quantized
+  attributes, which three then reads as normalized integers. Real savings on the texture side need a lossy re-encode
+  (Basis UASTC with RDO, ETC1S, or coarser ASTC blocks), which changes the game's data and the GPU memory.
+  The story reader's costume bytes before line 1 are in story-reader.md, "What a part downloads before its first line".
 - **Prefetch around the playhead and the loop region**, and keep motion chunks and GLBs in the
   Cache API / IndexedDB so revisits and loop jumps never hit the network (signed URLs change, so key
   the cache by asset path, not URL).

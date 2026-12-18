@@ -537,22 +537,6 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", onVisChange);
   }, [settings.pauseWhenHidden]);
 
-  // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
-  // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
-  // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
-  // Tier 3: Low-priority full-episode drain ordered from currentTurnIndex forward
-  useEffect(() => {
-    if (!scenario) return;
-    return startTieredEpisodePreloader(
-      scenario,
-      currentTurnIndex,
-      settings.prefetchMode,
-      settings.enable3DStage,
-      setPreloadProgress,
-      (url) => AudioMixer.prefetchBgm(url)
-    );
-  }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage]);
-
   const activeTranslation = useMemo(() => {
     if (!currentTurn) return { speaker: "", text: "" };
     return (
@@ -623,6 +607,23 @@ export default function App() {
   const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
+  // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
+  // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
+  // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
+  // Tier 3: Low-priority full-episode drain ordered from currentTurnIndex forward
+  // While the line's stage loads, only its voice comes along; the rest waits until the stage is in (#196).
+  useEffect(() => {
+    if (!scenario) return;
+    return startTieredEpisodePreloader(
+      scenario,
+      currentTurnIndex,
+      settings.prefetchMode,
+      settings.enable3DStage,
+      setPreloadProgress,
+      (url) => AudioMixer.prefetchBgm(url),
+      !stageReady
+    );
+  }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageReady]);
   const playOpening =
     settings.enable3DStage &&
     currentTurn !== null &&

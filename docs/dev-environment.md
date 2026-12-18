@@ -42,6 +42,9 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 - `?debug=1` on either viewer opens the diagnostics panel (device, frame timings, texture memory);
   in the story reader also G, or Performance & diagnostics in the settings.
 - Headless Chromium / Playwright works for scripted checks of the real page.
+- What a story part downloads before its first line on a throttled phone: `scripts/story_load.mjs --url <link> [--net
+  4g|slow4g|none] [--override substr=file]`, then `--table run.json ...` (story-reader.md, "What a part downloads before
+  its first line"). Against a branch, measure a production build (`npm run build`, `npx vite preview`), not `npm run dev`.
 - Frame costs of the choreo viewer: `scripts/live_perf.mjs` (playback, a scrub and an orbit, CPU and GPU time per
   frame, variants measured in turn, a CPU throttle for phone-class numbers); `docs/choreo-viewer-performance.md`.
 
