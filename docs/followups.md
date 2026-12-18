@@ -170,7 +170,7 @@ Other sessions have these. Check before starting something that overlaps.
   12–15 at dimmer 0.5 and 17–18 at 1. `PlayCues` sets both globals even with no cue playing (0 then), so the
   last track always decides. The same frames show something else the viewer draws dark: the two dodecahedrons
   (`Densyoku2510/Densyoku_9`, `_10`, `RS_DensyokuLight_2510`), drawn with the 2508 program and no noise texture.
-  That's fixed in its own PR, and it isn't the pools. Grid: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue143-ryudosai-708-5896.png`.
+  #233 fixes that; it isn't the pools. Grid: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue143-ryudosai-708-5896.png`.
 - **103期3月度's crowd, what's left** (#145) (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
   since #75): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
   in seven).
