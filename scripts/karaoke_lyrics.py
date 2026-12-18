@@ -1003,8 +1003,9 @@ ROMAJI_FIXES: dict[tuple[int, str], tuple[str, str]] = {
 
 
 # Words whose dictionary reading isn't what's sung, where the line's other differences from the wiki's romaji keep
-# _readings_from_ref_romaji from taking the wiki's: (songId, the wiki's kanji line) -> {word: sung kana}. A word may
-# span adjacent runs (何百回 is 何百 + 回). Checked by ear against the wiki's romaji, 2026-12-18 (#139).
+# _readings_from_ref_romaji from taking the wiki's: (songId, the wiki's kanji line) -> {word: sung kana}. The word goes
+# into line_to_runs as an explicit reading (as the wiki's own {{Ruby Text}} do), so its run, its romaji spacing and
+# the rest of the line are worked out with it. Checked by ear against the wiki's romaji, 2026-12-18 (#139).
 READING_FIXES: dict[tuple[int, str], dict[str, str]] = {
     (552, "月・火・水・木・金・土・日"): {"月": "げつ", "火": "か", "水": "すい", "木": "もく"},
     (619, "今を何百回\u3000何千回越えたとしても"): {"何百回": "なんびゃっかい"},
@@ -1018,39 +1019,20 @@ READING_FIXES: dict[tuple[int, str], dict[str, str]] = {
     (544, "Don't worry, it's your life\u3000自然体で良い"): {"良": "い"},
     (781, "真正面から！！"): {"真正面": "まっしょうめん"},
     (777, "石段を登りきったそこには別世界"): {"別世界": "べっせかい"},
-    (844, "届ケ\u3000届ケ\u3000月へ"): {"届": "とど"},
+    (844, "届ケ\u3000届ケ\u3000月へ"): {"届ケ": "とどけ"},
 }
 
 
-def apply_reading_fixes(runs: list[dict[str, Any]], fixes: dict[str, str]) -> list[dict[str, Any]]:
-    """Give each word in `fixes` its sung kana, joining the runs it spans into one (every place it appears)."""
+def with_reading_fixes(song_id: int, ja: str) -> str:
+    """The line with READING_FIXES' words marked as explicit readings ({{Ruby Text|word|kana}}), every place they are."""
+    fixes = READING_FIXES.get((song_id, ja), {})
+    for word, kana in fixes.items():
+        if word not in ja:
+            raise ValueError(f"READING_FIXES for song {song_id}: {word!r} isn't in {ja!r}")
     if not fixes:
-        return runs
-    out: list[dict[str, Any]] = []
-    i = 0
-    while i < len(runs):
-        for word, kana in fixes.items():
-            j, text = i, ""
-            while j < len(runs) and len(text) < len(word):
-                if j > i and (runs[j].get("pre") or runs[j - 1].get("post")):
-                    break
-                text += runs[j]["k"]
-                j += 1
-            if text == word:
-                morae = split_kana_morae(kana)
-                run = {k: v for k, v in runs[j - 1].items() if k in ("post", "rSpace")}
-                if runs[i].get("pre"):
-                    run["pre"] = runs[i]["pre"]
-                run["k"] = word
-                run["m"] = [{"r": mora_to_romaji(mo, morae[n + 1] if n + 1 < len(morae) else None), "y": mo}
-                            for n, mo in enumerate(morae)]
-                out.append(dict(sorted(run.items(), key=lambda kv: ["pre", "k", "m", "post", "rSpace"].index(kv[0]))))
-                i = j
-                break
-        else:
-            out.append(runs[i])
-            i += 1
-    return out
+        return ja
+    pattern = re.compile("|".join(re.escape(w) for w in sorted(fixes, key=len, reverse=True)))
+    return pattern.sub(lambda m: f"{{{{Ruby Text|{m.group(0)}|{fixes[m.group(0)]}}}}}", ja)
 
 
 def build_song_lyrics(
@@ -1070,7 +1052,7 @@ def build_song_lyrics(
         fix = ROMAJI_FIXES.get((song_id, ja))
         if ref_r and fix:
             ref_r = ref_r.replace(*fix)
-        runs = apply_reading_fixes(line_to_runs(ja, ref_romaji=ref_r), READING_FIXES.get((song_id, ja), {}))
+        runs = line_to_runs(with_reading_fixes(song_id, ja), ref_romaji=ref_r)
         entry: dict[str, Any] = {"ja": ja, "runs": runs}
         if ref_r:
             entry["refRomaji"] = ref_r
