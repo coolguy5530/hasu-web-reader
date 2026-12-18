@@ -4,6 +4,7 @@ import {
   Share2, Shirt, Smile, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
+import { useSideScrollRow } from "../components/scrollCarousel";
 import { MemberBadge } from "../components/MemberBadge";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "../live/ShortcutsDialog";
 import { copyText } from "../components/copyText";
@@ -979,8 +980,9 @@ function MemberBar({ members, selected, adding, full, onSelect, onRemove, onAdd 
   onAdd: () => void;
 }) {
   const many = members.length > 1;
+  const row = useSideScrollRow<HTMLDivElement>();
   return (
-    <div className="pointer-events-auto mt-0.5 flex max-w-full items-center gap-1.5 overflow-x-auto py-1 pl-0.5 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="On stage">
+    <div ref={row.ref} style={row.style} className="pointer-events-auto mt-0.5 flex max-w-full items-center gap-1.5 overflow-x-auto py-1 pl-0.5 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="On stage">
       {many && members.map((m) => {
         const who = m.worn ? castMember(characterOf(faceOf(m.worn))) : undefined;
         const on = m.id === selected;
@@ -1218,8 +1220,9 @@ function Chip({ on, onClick, children, label }: { on: boolean; onClick: () => vo
 
 /** Whose motions or lives a list shows: everyone, or one member (her badge and name), in a row that scrolls sideways. */
 function MemberFilter({ members, value, onChange }: { members: number[]; value: number | null; onChange: (cid: number | null) => void }) {
+  const row = useSideScrollRow<HTMLDivElement>();
   return (
-    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Whose">
+    <div ref={row.ref} style={row.style} className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Whose">
       <Chip on={value === null} onClick={() => onChange(null)}>All</Chip>
       {members.map((cid) => {
         const m = castMember(cid);
