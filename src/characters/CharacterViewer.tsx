@@ -609,7 +609,7 @@ export default function CharacterViewer() {
 
   const costume = worn ? costumeLabel(catalog, outfitOf(worn)) : null;
   const shown = chrome ? "opacity-100" : "pointer-events-none opacity-0";
-  const roundBtn = `flex h-11 w-11 items-center justify-center rounded-full ${WINDOW} hover:bg-[var(--mc-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)]`;
+  const roundBtn = `flex h-11 w-11 items-center justify-center rounded-full ${WINDOW} hover:bg-game-pale focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent`;
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-ink text-fg" style={theme}>
@@ -642,7 +642,7 @@ export default function CharacterViewer() {
             if (!moveMode) setToast("Drag her to move her, the ring to turn her, the arrows to lift her");
             setMoveMode(!moveMode);
           }}
-          className={`${roundBtn} ${moveMode ? "!bg-[var(--mc)] text-[var(--mc-on)]" : ""}`}
+          className={`${roundBtn} ${moveMode ? "!bg-game-accent text-white" : ""}`}
           aria-pressed={moveMode}
           aria-label="Move her"
           title="Move her (arrow keys; Q and E turn her, Page Up and Down lift her)"
@@ -750,9 +750,9 @@ export default function CharacterViewer() {
             key={id}
             onClick={() => setPanel((p) => (p === id ? null : id))}
             aria-pressed={panel === id}
-            className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${panel === id ? "font-semibold text-[var(--mc-deep)]" : SOFT_TEXT}`}
+            className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${panel === id ? "font-semibold text-game-accent" : SOFT_TEXT}`}
           >
-            {panel === id && <span className="absolute inset-x-3 top-0 h-[3px] rounded-b bg-[var(--mc)]" aria-hidden />}
+            {panel === id && <span className="absolute inset-x-3 top-0 h-[3px] rounded-b bg-game-tab" aria-hidden />}
             <Icon size={20} />
             {label}
           </button>
@@ -768,7 +768,7 @@ export default function CharacterViewer() {
             key={id}
             onClick={() => setPanel((p) => (p === id ? null : id))}
             aria-pressed={panel === id}
-            className={`flex h-16 w-16 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)] ${panel === id ? "bg-[var(--mc)] text-[var(--mc-on)]" : "hover:bg-[var(--mc-soft)]"}`}
+            className={`flex h-16 w-16 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent ${panel === id ? "bg-game-accent text-white" : "hover:bg-game-pale"}`}
           >
             <Icon size={22} />
             {label}
@@ -816,7 +816,7 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, 
     return stage.addTimeListener((time, duration, paused) =>
       setClock((c) => (Math.abs(c.time - time) < 0.02 && c.duration === duration && c.paused === paused ? c : { time, duration, paused })));
   }, [stage]);
-  const btn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)]";
+  const btn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent";
   return (
     <div
       ref={elRef}
@@ -834,7 +834,7 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, 
           {label}
         </div>
         <div className="flex items-center gap-1">
-          <button className={`${btn} bg-[var(--mc)] text-[var(--mc-on)]`} onClick={() => stage.setPaused(!clock.paused)} aria-label={clock.paused ? "Play" : "Pause"}>
+          <button className={`${btn} bg-game-grad text-white shadow-[0_2px_6px_rgba(101,150,252,0.4)]`} onClick={() => stage.setPaused(!clock.paused)} aria-label={clock.paused ? "Play" : "Pause"}>
             {clock.paused ? <Play size={18} fill="currentColor" /> : <Pause size={18} fill="currentColor" />}
           </button>
           <span className="hidden min-w-0 max-w-[40%] truncate px-1.5 font-jp text-sm font-semibold md:block" title={title || undefined}>
@@ -851,10 +851,10 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, 
             value={Math.min(clock.time, clock.duration)}
             onChange={(e) => stage.seek(Number(e.target.value))}
             aria-label="Motion time"
-            className="mx-2 h-11 min-w-0 flex-1 accent-[var(--mc-deep)]"
+            className="mx-2 h-11 min-w-0 flex-1 accent-game-accent"
           />
           <button
-            className={`${btn} w-12 text-xs font-medium tabular-nums hover:bg-[var(--mc-soft)]`}
+            className={`${btn} w-12 text-xs font-medium tabular-nums hover:bg-game-pale`}
             onClick={() => {
               const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
               stage.speed = next;
@@ -866,7 +866,7 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, 
             {speed}×
           </button>
           <button
-            className={`${btn} hover:bg-[var(--mc-soft)] ${fanCam ? "bg-[var(--mc)] text-[var(--mc-on)] hover:bg-[var(--mc)]" : SOFT_TEXT}`}
+            className={`${btn} hover:bg-game-pale ${fanCam ? "bg-game-accent text-white hover:bg-game-accent" : SOFT_TEXT}`}
             onClick={() => onFanCam(!fanCam)}
             aria-pressed={fanCam}
             aria-label="Fan cam"
@@ -875,7 +875,7 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, 
             <Focus size={18} />
           </button>
           <button
-            className={`${btn} hover:bg-[var(--mc-soft)] ${repeat ? "text-[var(--mc-deep)]" : SOFT_TEXT}`}
+            className={`${btn} hover:bg-game-pale ${repeat ? "text-game-accent" : SOFT_TEXT}`}
             onClick={() => {
               stage.repeat = !repeat;
               setRepeat(!repeat);
@@ -900,13 +900,13 @@ function Segmented<T extends string | number>({ options, value, onChange, cols }
   cols?: number;
 }) {
   return (
-    <div className="grid gap-1 rounded-lg bg-[#f0f2f5] p-1" style={{ gridTemplateColumns: `repeat(${cols ?? options.length}, minmax(0, 1fr))` }}>
+    <div className="grid gap-1 rounded-lg bg-game-strip p-1" style={{ gridTemplateColumns: `repeat(${cols ?? options.length}, minmax(0, 1fr))` }}>
       {options.map((o) => (
         <button
           key={String(o.id)}
           onClick={() => onChange(o.id)}
           aria-pressed={value === o.id}
-          className={`min-h-[44px] rounded-md px-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)] ${value === o.id ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "hover:bg-white"}`}
+          className={`min-h-[44px] rounded-md px-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent ${value === o.id ? "bg-game-slate font-semibold text-white" : "bg-white text-game-accent hover:bg-game-pale"}`}
         >
           {o.label}
         </button>
@@ -915,7 +915,11 @@ function Segmented<T extends string | number>({ options, value, onChange, cols }
   );
 }
 
-/** The top of a panel that switches between whole lists (Story / Lives): tabs, underlined in her colour. */
+/**
+ * The top of a panel that switches between whole lists (Story / Lives): the game's tabs (ui_common_tab_base_on/off), the
+ * picked one's label in its accent over a blue underline. Its unpicked label (#d3d4d4) is too faint to read here: ours
+ * is the panel's soft text.
+ */
 function Tabs<T extends string>({ options, value, onChange }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
     <div className={`flex border-b ${RULE}`} role="tablist">
@@ -925,24 +929,24 @@ function Tabs<T extends string>({ options, value, onChange }: { options: { id: T
           role="tab"
           aria-selected={value === o.id}
           onClick={() => onChange(o.id)}
-          className={`relative min-h-[44px] flex-1 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)] ${value === o.id ? "font-semibold" : `${SOFT_TEXT} hover:text-[#1b2230]`}`}
+          className={`relative min-h-[44px] flex-1 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent ${value === o.id ? "font-semibold text-game-accent" : `${SOFT_TEXT} hover:text-[#1b2230]`}`}
         >
           {o.label}
-          {value === o.id && <span className="absolute inset-x-3 -bottom-px h-[3px] rounded-full bg-[var(--mc)]" aria-hidden />}
+          {value === o.id && <span className="absolute inset-x-3 -bottom-px h-[3px] rounded-full bg-game-tab" aria-hidden />}
         </button>
       ))}
     </div>
   );
 }
 
-/** A filter in a row of them: a pill, filled in her soft colour and ringed when on. */
+/** A filter in a row of them: the game's blue pill toggle (ui_common_btn_blue_on/off), filled when on, pale when off. */
 function Chip({ on, onClick, children, label }: { on: boolean; onClick: () => void; children: React.ReactNode; label?: string }) {
   return (
     <button
       onClick={onClick}
       aria-pressed={on}
       aria-label={label}
-      className={`flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${on ? "bg-[var(--mc-soft)] font-semibold ring-2 ring-inset ring-[var(--mc-deep)]" : "bg-white ring-1 ring-inset ring-[#e3e6ec] hover:bg-[#f5f6f8]"}`}
+      className={`flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-accent ${on ? "bg-game-accent font-semibold text-white" : "bg-game-pale text-game-accent hover:bg-[#e3f0ff]"}`}
     >
       {children}
     </button>
@@ -968,7 +972,7 @@ function MemberFilter({ members, value, onChange }: { members: number[]; value: 
 }
 
 const pickedRing = (on: boolean) =>
-  on ? "outline outline-[3px] outline-offset-2 outline-[var(--mc-deep)]" : "hover:outline hover:outline-2 hover:outline-offset-2 hover:outline-[#c9ced8]";
+  on ? "outline outline-[3px] outline-offset-2 outline-game-accent" : "hover:outline hover:outline-2 hover:outline-offset-2 hover:outline-[#c9ced8]";
 
 function CharacterPanel({ current, catalog, onPick }: { current: number | null; catalog: CostumeCatalog | null; onPick: (cid: number) => void }) {
   return (
@@ -993,7 +997,7 @@ function CharacterPanel({ current, catalog, onPick }: { current: number | null; 
                   aria-pressed={m.cid === current}
                   aria-label={`${m.ja} ${m.en}`}
                   title={m.en}
-                  className={`rounded-lg disabled:opacity-40 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${pickedRing(m.cid === current)}`}
+                  className={`rounded-lg disabled:opacity-40 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(m.cid === current)}`}
                 >
                   <img src={assetUrl(cardUrl(m))} alt="" loading="lazy" width={263} height={323} className="h-auto w-full" />
                 </button>
@@ -1030,7 +1034,7 @@ function OutfitPanel({ cid, catalog, worn, onPick }: { cid: number; catalog: Cos
             disabled={!c.exported}
             aria-pressed={on}
             title={`${ja || c.nameJa} (${c.id})`}
-            className={`flex flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${pickedRing(on)}`}
+            className={`flex flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(on)}`}
           >
             <div className="relative aspect-[3/4] w-full">
               {c.thumb ? (
@@ -1039,7 +1043,7 @@ function OutfitPanel({ cid, catalog, worn, onPick }: { cid: number; catalog: Cos
                 <div className="flex h-full items-center justify-center text-[#c9ced8]"><Shirt size={36} /></div>
               )}
               {on && (
-                <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--mc)] text-[var(--mc-on)]">
+                <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-game-accent text-white">
                   <Check size={14} strokeWidth={3} />
                 </span>
               )}
@@ -1168,7 +1172,7 @@ function LivesPanel({ cid, current, stage, onPick }: {
     };
     return (
       <div>
-        <button onClick={() => setOpen(null)} className="mb-2 flex min-h-[44px] items-center gap-1 text-sm font-medium text-[var(--mc-deep)]">
+        <button onClick={() => setOpen(null)} className="mb-2 flex min-h-[44px] items-center gap-1 text-sm font-medium text-game-accent">
           ‹ All {kind === 1 ? "Fes×LIVE" : "With×MEETS"}
         </button>
         <h3 className="font-jp text-sm font-semibold">{entry?.name ?? info?.index.title ?? open}</h3>
@@ -1183,15 +1187,10 @@ function LivesPanel({ cid, current, stage, onPick }: {
               {info.index.members.map((m) => {
                 const who = castMember(m.characterId);
                 return (
-                  <button
-                    key={m.characterId}
-                    onClick={() => pickMember(m.characterId)}
-                    aria-pressed={by === m.characterId}
-                    className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-sm ${by === m.characterId ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "bg-[#f0f2f5] hover:bg-[var(--mc-soft)]"}`}
-                  >
-                    <MemberBadge characterId={m.characterId} size={16} decorative className="ring-1 ring-white/70" />
+                  <Chip key={m.characterId} on={by === m.characterId} onClick={() => pickMember(m.characterId)}>
+                    <MemberBadge characterId={m.characterId} size={18} decorative />
                     <span className="font-jp">{who?.ja.split(" ").pop() ?? m.name}</span>
-                  </button>
+                  </Chip>
                 );
               })}
             </div>
@@ -1242,7 +1241,7 @@ function LivesPanel({ cid, current, stage, onPick }: {
         ))}
       </ul>
       {lives.length > shown && (
-        <button onClick={() => setShown((n) => n + MOTIONS_SHOWN)} className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-[var(--mc-deep)] hover:bg-[var(--mc-soft)]">
+        <button onClick={() => setShown((n) => n + MOTIONS_SHOWN)} className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-game-accent hover:bg-game-pale">
           Show more
         </button>
       )}
@@ -1276,8 +1275,8 @@ function SongRow({ song, on, stage, disabled, onPlay }: {
     return stage.addTimeListener((time) => setT((x) => (Math.abs(x - time) < 0.25 ? x : time)));
   }, [on, stage]);
   return (
-    <li className={`relative rounded-md px-2 pb-1 pt-1.5 ${on ? "bg-[var(--mc-soft)]" : ""}`}>
-      {on && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
+    <li className={`relative rounded-md px-2 pb-1 pt-1.5 ${on ? "bg-game-pale" : ""}`}>
+      {on && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-game-grad" aria-hidden />}
       <button onClick={() => onPlay(0)} disabled={disabled} aria-pressed={on} className="flex min-h-[40px] w-full items-center gap-2 pl-1 text-left">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm">{song.label}</span>
@@ -1302,7 +1301,7 @@ function SongRow({ song, on, stage, disabled, onPlay }: {
         onPointerUp={commit}
         onKeyUp={commit}
         aria-label={`${song.label}: where to start`}
-        className="h-6 w-full accent-[var(--mc-deep)]"
+        className="h-6 w-full accent-game-accent"
       />
     </li>
   );
@@ -1345,7 +1344,7 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
   const signatureInfo = signature ? list.find((m) => m.id === signature.id) : undefined;
   return (
     <div>
-      <label className="flex items-center gap-2 rounded-lg bg-[#f0f2f5] px-3 focus-within:outline focus-within:outline-2 focus-within:outline-[var(--mc-deep)]">
+      <label className="flex items-center gap-2 rounded-lg bg-[#f0f2f5] px-3 focus-within:outline focus-within:outline-2 focus-within:outline-game-accent">
         <Search size={16} className={`shrink-0 ${SOFT_TEXT}`} />
         <input
           value={query}
@@ -1368,7 +1367,7 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
         ))}
       </ul>
       {matches.length > shown && (
-        <button onClick={() => setShown((n) => n + MOTIONS_SHOWN)} className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-[var(--mc-deep)] hover:bg-[var(--mc-soft)]">
+        <button onClick={() => setShown((n) => n + MOTIONS_SHOWN)} className="mt-2 min-h-[44px] w-full rounded-lg text-sm font-medium text-game-accent hover:bg-game-pale">
           Show more
         </button>
       )}
@@ -1385,9 +1384,9 @@ function MotionRow({ m, note, thumb, active, onPick }: { m: MotionInfo; note?: s
       <button
         onClick={onPick}
         aria-pressed={active}
-        className={`relative flex min-h-[48px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active ? "bg-[var(--mc-soft)]" : "hover:bg-[#f5f6f8]"}`}
+        className={`relative flex min-h-[48px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active ? "bg-game-pale" : "hover:bg-[#f5f6f8]"}`}
       >
-        {active && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
+        {active && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-game-grad" aria-hidden />}
         {thumb && (
           // the motion as a loop: its strip slid one frame a step; still on its first for reduced motion
           <span className="ml-1 h-[60px] w-12 shrink-0 overflow-hidden rounded-md bg-white ring-1 ring-inset ring-[#e3e6ec]" aria-hidden>
@@ -1440,7 +1439,7 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
         <p className={`mb-3 text-sm ${SOFT_TEXT}`}>While she dances a live, her face is the recording&apos;s.</p>
       ) : (
         <label className="mb-3 flex min-h-[44px] items-center gap-3 text-sm">
-          <input type="checkbox" checked={blink} onChange={(e) => onBlink(e.target.checked)} className="h-5 w-5 accent-[var(--mc-deep)]" />
+          <input type="checkbox" checked={blink} onChange={(e) => onBlink(e.target.checked)} className="h-5 w-5 accent-game-accent" />
           Blink
         </label>
       )}
@@ -1453,7 +1452,7 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
               key={e.key}
               onClick={() => onPick(e.key)}
               aria-pressed={on}
-              className={`flex flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)] ${pickedRing(on)}`}
+              className={`flex flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(on)}`}
             >
               <div className="aspect-square w-full">{url && <img src={url} alt="" className="h-full w-full" />}</div>
               <div className="bg-white px-1.5 py-1">
@@ -1505,17 +1504,17 @@ function ViewPanel({ framing, fov, background, floorGrid, onFrame, onFov, onBack
           aria-label="Lens"
           aria-valuetext={`${formatMm(mm)} mm`}
           onChange={(e) => onFov(mmToFov(lensStepToMm(Number(e.target.value))))}
-          className="h-11 w-full accent-[var(--mc-deep)]"
+          className="h-11 w-full accent-game-accent"
         />
         <Segmented options={LENS_STOPS.map((s) => ({ id: s, label: s }))} value={LENS_STOPS.find((s) => Math.abs(mm - s) < 0.5) ?? null} onChange={(s) => onFov(mmToFov(s))} />
       </div>
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Where she stands</h3>
-        <button onClick={onResetPlace} className="min-h-[44px] w-full rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-[var(--mc-soft)]">
+        <button onClick={onResetPlace} className="min-h-[44px] w-full rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale">
           Back to centre
         </button>
         <label className="flex min-h-[44px] items-center gap-3 text-sm">
-          <input type="checkbox" checked={floorGrid} onChange={(e) => onFloorGrid(e.target.checked)} className="h-5 w-5 accent-[var(--mc-deep)]" />
+          <input type="checkbox" checked={floorGrid} onChange={(e) => onFloorGrid(e.target.checked)} className="h-5 w-5 accent-game-accent" />
           Floor grid while moving her
         </label>
         <p className={`mt-1.5 hidden text-xs md:block ${SOFT_TEXT}`}>Arrow keys move her, Q and E turn her, Page Up and Down lift her (Shift: bigger steps).</p>
@@ -1616,17 +1615,17 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: 
         <button
           onClick={() => void save(false)}
           disabled={busy}
-          className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--mc)] text-sm font-semibold text-[var(--mc-on)] disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mc-deep)]"
+          className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-game-grad text-sm font-semibold text-white disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-accent"
         >
           {busy ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" /> : <Download size={16} />} Save PNG
         </button>
         {canCopyPng() && (
-          <button onClick={() => void save(true)} disabled={busy} className="flex min-h-[48px] w-12 items-center justify-center rounded-lg bg-[#f0f2f5] hover:bg-[var(--mc-soft)]" aria-label="Copy picture" title="Copy picture">
+          <button onClick={() => void save(true)} disabled={busy} className="flex min-h-[48px] w-12 items-center justify-center rounded-lg bg-[#f0f2f5] hover:bg-game-pale" aria-label="Copy picture" title="Copy picture">
             <Copy size={16} />
           </button>
         )}
       </div>
-      <button onClick={onShare} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-[var(--mc-soft)]">
+      <button onClick={onShare} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-game-pale">
         <Link2 size={16} /> Copy link
       </button>
       <div>
@@ -1637,7 +1636,7 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: 
               key={r.label}
               onClick={() => onRatio(r.value)}
               aria-pressed={ratio === r.value}
-              className={`flex min-h-[44px] items-center gap-3 rounded-md px-3 text-left text-sm ${ratio === r.value ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "hover:bg-white"}`}
+              className={`flex min-h-[44px] items-center gap-3 rounded-md px-3 text-left text-sm ${ratio === r.value ? "bg-game-accent font-semibold text-white" : "hover:bg-white"}`}
             >
               <span className="flex w-6 justify-center"><ShapeGlyph ratio={r.value} /></span>
               {r.label}
@@ -1650,7 +1649,7 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: 
         <Segmented options={[1, 2, 4].map((s) => ({ id: s, label: `${s}×` }))} value={scale} onChange={setScale} />
       </div>
       <label className="flex min-h-[44px] items-center gap-3 text-sm">
-        <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="h-5 w-5 accent-[var(--mc-deep)]" />
+        <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="h-5 w-5 accent-game-accent" />
         See-through background
       </label>
     </div>

@@ -1969,8 +1969,15 @@ copy a link. Linked from the front page's footer.
   last roster; for the 102nd term, who graduated, their 104th term's `040`, the uniform art the official site's member
   pages show, rather than their graduation art: user's pick, 2026-12-17) for the Member picker, grouped under the unit logos
   `image_unit_logo_<unit>`, and her name plate `learning_member_name_<id>` in the header (none for Maika and Aoi: their
-  name on their colour). Her member colour is the accent (CSS `--mc`, with `--mc-deep` darkened to 3:1 on white for
-  outlines, so Kosuzu's yellow still shows). The sections are light round-cornered windows over the stage, as the
+  name on their colour). Her member colour marks her (the name plate, the panels' title bar, the soft fill behind the
+  outfit and face pictures: CSS `--mc`, `--mc-soft`). The controls wear the game's own buttons since 2026-12-18 (the user
+  found three stacked full-width bars in her colour ugly and asked for the game's buttons and colours; values read from
+  the 5.1.0 APK's prefabs and sprites, `.inspect-tmp/game-buttons/notes.md`; Tailwind `game-*`): tabs for switching
+  whole lists (Story / Lives; `ui_common_tab_base_on`, `#73a1ff` label over a `#7cb5fd` line; the unpicked label is
+  our soft text, the game's `#d3d4d4` being too faint to read), blue pills for filters (`ui_common_btn_blue_on/off`:
+  `#73a1ff` with white, `#f0f8ff` with `#73a1ff`), the settings popup's toggle for View's settings (`#5d6c75` picked, on
+  a `#f7f8f8` strip), and the `#65defc`→`#938aff` gradient for the two main actions (play, Save). The game has no 3D
+  viewer, Photo Studio or costume/motion picker screen to copy (5.1.0's code and scenes). The sections are light round-cornered windows over the stage, as the
   game's menus are; on a phone a sheet above the tabs, on a wide screen a window beside a rail of tabs.
 - **Background**: a story background (`story/backgrounds/`) behind her, on a plane riding on the camera so it stays
   put while the view turns, filling the frame at any lens (as the story draws its 3D characters over a still). The

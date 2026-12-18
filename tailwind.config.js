@@ -73,6 +73,22 @@ export default {
         muted: "#98a2b3",
         // the game's periwinkle, the one accent across the site, as the reader had it (the user, 2026-12-17)
         action: "#9db8ff",
+        // the game's own buttons (its 5.1.0 UI, read from the APK's prefabs and sprites, 2026-12-18), which the
+        // character viewer's controls take: the accent (selected pills and labels, ui_common_btn_blue_on), the tab
+        // underline (ui_common_tab_base_on), the pale fill (ui_common_btn_blue_off), the settings toggle's dark
+        // (quality_setting_tab_on), its strip, and the gradient's two ends (bgImage game-grad)
+        game: {
+          accent: "#73a1ff",
+          tab: "#7cb5fd",
+          pale: "#f0f8ff",
+          slate: "#5d6c75",
+          strip: "#f7f8f8",
+          from: "#65defc",
+          to: "#938aff",
+        },
+      },
+      backgroundImage: {
+        "game-grad": "linear-gradient(90deg, #65defc, #938aff)",
       },
       fontFamily: {
         sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],

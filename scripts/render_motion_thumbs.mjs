@@ -93,8 +93,16 @@ let failed = 0;
 const started = Date.now();
 // her page, opened again when it went away (the dev server reloads it when a source file changes)
 const open = async (member) => {
-  await page.goto(`${site}characters.html?who=${member.letter}`, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => window.__characterStage?.shown, null, { timeout: 120000 });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto(`${site}characters.html?who=${member.letter}`, { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => window.__characterStage?.shown, null, { timeout: 120000 });
+      return;
+    } catch (e) {
+      if (attempt >= 3) throw e; // the dev server rebuilding (a source file changed) can hold a load up for a while
+      console.error(`reopening ${member.letter}: ${e.message.split("\n")[0]}`);
+    }
+  }
 };
 for (const [member, ids] of groups) {
   await open(member);
