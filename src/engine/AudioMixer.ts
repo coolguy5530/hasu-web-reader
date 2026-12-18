@@ -94,10 +94,18 @@ export class AudioMixer {
   private readonly voiceElement: HTMLAudioElement;
   /** voices and SEs play on BufferedAudio (webmSourceIsSilent, unless webmDecodes says no) */
   private useBuffers = false;
+  /** WebKit: the element's source node is silent (webmSourceIsSilent), so the analyser hears an element voice as nothing */
+  private elementSourceSilent = false;
   /** decoded clips for BufferedAudio, least recently used first (CLIP_CACHE_BYTES) */
   private clipCache = new Map<string, { buf: AudioBuffer | null; p: Promise<AudioBuffer> }>();
   private readonly clips: ClipLoader = {
-    get: (url) => this.clipCache.get(url)?.buf ?? undefined,
+    get: (url) => {
+      const e = this.clipCache.get(url);
+      if (!e?.buf) return undefined;
+      this.clipCache.delete(url); // re-insert as most recently used
+      this.clipCache.set(url, e);
+      return e.buf;
+    },
     load: (url) => this.loadClip(url),
   };
   // a line's onStarted still waiting for its voice: a replay of the voice while it opens takes it over
@@ -295,7 +303,8 @@ export class AudioMixer {
         this.freqData = new Uint8Array(analyser.frequencyBinCount);
         this.applyVolumes();
         if (this.currentBgmUrl && !this.bgmLoop && !this.bgmFallback) this.attachBgm(this.bgmToken);
-        if (webmSourceIsSilent()) {
+        this.elementSourceSilent = webmSourceIsSilent();
+        if (this.elementSourceSilent) {
           // WebKit: the voice on BufferedAudio, into the analyser and the reverb like the element's source node
           const voice = new BufferedAudio(ctx, this.clips);
           voice.output.connect(analyser);
@@ -313,6 +322,14 @@ export class AudioMixer {
               this.voiceAudio = this.voiceElement;
               this.currentVoiceUrl = null;
               this.voiceHeld = false;
+            }
+            // the beds already started on it go on elements (one-shots that couldn't decode are gone)
+            for (const t of Array.from(this.tracks)) {
+              if (!(t.el instanceof BufferedAudio)) continue;
+              const bed = t.kind === "bed" && this.ambience.get(t.id) === t;
+              const url = t.el.src;
+              this.disposeTrack(t);
+              if (bed) this.ambience.set(t.id, this.createTrack(t.id, url, "bed", t.scriptVol, t.gain));
             }
           });
         }
@@ -586,25 +603,31 @@ export class AudioMixer {
     return p;
   }
 
+  /** The decoded clips' PCM bytes. */
+  private clipCacheBytes(): number {
+    let total = 0;
+    for (const e of this.clipCache.values()) if (e.buf) total += e.buf.length * e.buf.numberOfChannels * 4;
+    return total;
+  }
+
   /** Drop the least recently used decoded clips past CLIP_CACHE_BYTES, except `keep` (just decoded). */
   private trimClipCache(keep: string) {
-    const bytes = (b: AudioBuffer | null) => (b ? b.length * b.numberOfChannels * 4 : 0);
-    let total = 0;
-    for (const e of this.clipCache.values()) total += bytes(e.buf);
+    let total = this.clipCacheBytes();
     for (const [url, e] of this.clipCache) {
       if (total <= CLIP_CACHE_BYTES) break;
       if (url === keep || !e.buf) continue;
-      total -= bytes(e.buf);
+      total -= e.buf.length * e.buf.numberOfChannels * 4;
       this.clipCache.delete(url);
     }
   }
 
   /**
-   * The preloader's lookahead for a voice: on WebKit, decoded into the clip cache so it starts at once (BufferedAudio
-   * plays a clip once it's all in); null elsewhere (the element streams it: just download it).
+   * The preloader's lookahead for a voice or SE: on WebKit, decoded into the clip cache so it starts at once
+   * (BufferedAudio plays a clip once it's all in), while the cache has room (the lookahead runs from the next line on, so
+   * a full cache keeps the nearest); null elsewhere, or once it's full (just download it).
    */
-  public prefetchVoice(url: string): Promise<void> | null {
-    if (!this.useBuffers) return null;
+  public prefetchClip(url: string): Promise<void> | null {
+    if (!this.useBuffers || (!this.clipCache.has(url) && this.clipCacheBytes() >= CLIP_CACHE_BYTES)) return null;
     return this.loadClip(url).then(
       () => {},
       () => {}
@@ -623,6 +646,7 @@ export class AudioMixer {
       return { level: 0.25 + 0.25 * Math.abs(Math.sin(t * 9.5) * Math.sin(t * 3.7)), vowel: "A" };
     };
     if (!analyser || !timeData || !freqData || !this.ctx || this.ctx.state !== "running") return flap();
+    if (this.elementSourceSilent && this.voiceAudio === this.voiceElement) return flap(); // WebKit that can't decode WebM
 
     analyser.getFloatTimeDomainData(timeData);
     let sum = 0;

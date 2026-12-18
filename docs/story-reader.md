@@ -223,10 +223,16 @@ output goes where the element's source node went, so the voice's cuts, auto mode
 
 - **Decoding:** clips are fetched with `force-cache` (the preloader's copy) and decoded at the context's rate. They're
   kept within 32 MB of PCM (`CLIP_CACHE_BYTES`; Safari reloads a page that holds too much, #211).
-- **Preloading:** the preloader's lookahead decodes the next lines' voices (`AudioMixer.prefetchVoice`). A clip starts
-  once it's all in, unlike the element, which streams.
+- **Preloading:** the preloader's lookahead decodes the next lines' voices and SEs (`AudioMixer.prefetchClip`), nearest
+  first, while the cache has room (beyond that it only downloads them). A clip starts once it's all in, unlike the
+  element, which streams.
+- **A context that won't run** (no tap yet, or interrupted by a call or the screen locking): `play()` resumes it and waits
+  up to 1.5 s, then refuses, as an element does before the first tap. WebKit lets a page that has had a tap resume
+  without another. A refused voice's line reads on without it, like the BGM, which has needed a running context
+  all along.
 - **Fallback:** a built-in 517-byte WebM checks that `decodeAudioData` takes WebM (`webmDecodes`). Where it doesn't,
-  everything goes back to elements (heard, around the mixer).
+  the voice, the beds already started and everything after go back to elements (heard, around the mixer), and the
+  mouths get the procedural flap.
 - **Checked 2026-12-17 in iOS 27 Simulator Safari** with a temporary probe on the mixer: the voice, ambience beds and
   one-shots play on `BufferedAudio` with the voice element paused. The signal after the voice gain and the SE bus drops
   to 0 when muted, and the analyser moves the mouth (muted too, as the analyser comes before the voice gain). In auto

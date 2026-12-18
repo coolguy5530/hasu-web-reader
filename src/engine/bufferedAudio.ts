@@ -25,8 +25,11 @@ export interface ClipLoader {
 
 const domError = (name: string, message: string) => new DOMException(message, name);
 
-/** How long play() waits for a suspended or interrupted context it resumed, before refusing like the element would. */
-const RESUME_WAIT_MS = 500;
+/**
+ * How long play() waits for a suspended or interrupted context it resumed, before refusing like the element would. WebKit
+ * lets a page that has had a gesture resume after an interruption (a call, the screen locking) without another one.
+ */
+const RESUME_WAIT_MS = 1500;
 
 /**
  * An <audio> element's playback on a decoded Web Audio buffer, for the parts AudioMixer uses (AudioPlayer).
@@ -88,10 +91,6 @@ export class BufferedAudio extends EventTarget implements AudioPlayer {
 
   get readyState(): number {
     return this.buffer ? 4 : 0; // HAVE_ENOUGH_DATA : HAVE_NOTHING
-  }
-
-  get duration(): number {
-    return this.buffer?.duration ?? NaN;
   }
 
   get paused(): boolean {
