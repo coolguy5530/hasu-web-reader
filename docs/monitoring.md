@@ -131,6 +131,11 @@ a minute, load and read reports together (5 instances max), which bounds what a 
 
 ## Tab ends
 
+Live since 2026-12-18 07:45 UTC: signer revision `hasu-asset-signer-00010-d6b` (deployed first, 07:12, so the site's
+first reports kept their ends), the site (#223), and the metric `hasu_tab_ends` with its dashboard tile. The Loads tab's
+panel goes live with hasu-admin's next deploy, which also carries #226's beta tabs. The `tab-end` with id
+`deploy-check` was the rollout's test.
+
 How often the browser kills or discards a page instead of the reader closing it (#211: iPhone Safari killed the
 story reader's tab over its memory limit and reloaded it, which looked like the site starting over). A page that ends
 normally (closed, reloaded, navigated away, into the back-forward cache) fires `pagehide`; a killed one doesn't, and
