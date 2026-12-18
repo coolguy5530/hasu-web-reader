@@ -1122,7 +1122,18 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     (receivers, pools, then members and layer 25) with a full-resolution depth pass of the receivers
     (camera layers, redrawn only when the view changes; pools depth-tested GreaterEqual against it).
     `RS_DensyokuLight_2508` (sRGB(_BaseColor) × texture × intensity × dim, overlay
-    with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
+    with a world-space noise texture; Blend SrcAlpha One). Every Densyoku version is its own Shader Graph
+    program (read 2026-12-18; until then the viewer drew them all with 2508's, which left the texture-less
+    ones black and the rest without their noise): `RS_DensyokuLight_2510` (竜胆祭's two dodecahedrons,
+    `Densyoku2510/Densyoku_9`/`_10`) is sRGB(_BaseColor) × texture × intensity × dim;
+    `RS_DensyokuSphereLight_2603` the same × 0.7, Cull Off; `RS_DensyokuLight_2506` (the bulbs and star
+    outlines of stages 35, 37 and 39, intensity 20, Cull Off) has no texture: a = sRGB × (1 − (1 − N·V)^0.51)
+    × intensity, colour = a + dim × (3 sRGB + a − 1); the first `RS_DensyokuLight` (hall 26's hanging tubes)
+    is sRGB × (1 − (1 − N·V)^0.15) × intensity × the red of three texels of `Light_Emit2504` gathered
+    round the uv (r, g, b from the left-top, right-top and right-bottom ones), alpha = the first × dim.
+    Checked on 撫子祭 (1600 s: the white star outline over the banners, which main drew black) and 竜胆祭
+    (708.5, 710, 5895.8 s: the dodecahedrons glow as in the broadcast); hall 26's tubes weren't checked (its MRS-era
+    lives have no stream camera to line a broadcast shot up with). The cones and pools are the scene's first
     content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
     and DstColor blends are unclamped on float targets there too).
   - Follow spots (`LightLookAtTrack`, `dmx/<timeline>.json` `lookAts`, `src/live/lightLookAt.ts`):
