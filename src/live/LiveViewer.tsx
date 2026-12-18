@@ -42,6 +42,7 @@ import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
+import { loadShown } from "../loadReport";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -1209,6 +1210,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             setGate((p) => (p.done === done && p.total === total && p.label === label ? p : { done, total, label }));
             if (done >= total || now - g.startedAt > GATE_TIMEOUT_MS) {
               g.open = false;
+              loadShown({ astc: stage.useAstc, timedOut: done < total }); // this visit's load time (src/loadReport.ts)
               stage.uploadBudgetMs = UPLOAD_BUDGET_MS;
               setGatePhase("fading");
               g.fadeTimer = window.setTimeout(() => setGatePhase("done"), GATE_FADE_MS);

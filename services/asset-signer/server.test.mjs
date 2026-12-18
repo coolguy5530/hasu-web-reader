@@ -11,12 +11,20 @@ import {
   parseStableWindowSec,
   stableWindow,
 } from "./server.mjs";
+import { createLoadReportHandler, sanitizeLoadReport } from "./loadReport.mjs";
 
-function invoke(handler, { method = "GET", url = "/", headers = {} } = {}) {
+function invoke(handler, { method = "GET", url = "/", headers = {}, body: reqBody } = {}) {
   let statusCode = 200;
   let responseHeaders = {};
   let body = "";
-  const req = { method, url, headers };
+  const req = {
+    method,
+    url,
+    headers,
+    async *[Symbol.asyncIterator]() {
+      if (reqBody !== undefined) yield Buffer.from(reqBody);
+    },
+  };
   const res = {
     writeHead(code, hdrs = {}) {
       statusCode = code;
@@ -264,5 +272,58 @@ assert.ok(
     "content-type:video/mp4\nhost:storage.googleapis.com\nx-goog-content-length-range:0,15000000\n\ncontent-type;host;x-goog-content-length-range\n"
   )
 );
+
+// 6. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
+const report = {
+  v: 1, page: "story", id: "103-ep1-part1", outcome: "shown", ms: 4321.6, ttfb: 180,
+  kinds: { costume: { n: 3, ms: 2100, end: 3900, bytes: 52_000_000 }, bogus: { n: 1 }, motion: { n: 0 } },
+  astc: true, device: "phone", os: "ios", vw: 390, vh: 844, dpr: 3, net: "4g", mem: 4,
+  stalls: 1, stallMs: 800, netStalls: 0,
+  ip: "203.0.113.9", userAgent: "Mozilla/5.0 (iPhone…)", url: "https://coolguy5530.github.io/?story=x",
+};
+const clean = sanitizeLoadReport(report);
+assert.equal(clean.ms, 4322);
+assert.deepEqual(clean.kinds, { costume: { n: 3, ms: 2100, end: 3900, bytes: 52_000_000 } });
+assert.equal("ip" in clean || "userAgent" in clean || "url" in clean, false);
+assert.equal(sanitizeLoadReport({ ...report, net: undefined }).net, "unknown");
+assert.equal(sanitizeLoadReport({ ...report, id: "../../etc" }).id, undefined);
+assert.equal(sanitizeLoadReport({ ...report, device: "<script>" }).device, "desktop");
+assert.equal(sanitizeLoadReport({ ...report, ms: -1 }), null);
+assert.equal(sanitizeLoadReport({ ...report, page: "admin" }), null);
+assert.equal(sanitizeLoadReport({ ...report, v: 2 }), null);
+assert.equal(sanitizeLoadReport({ ...report, ms: 9e9 }).ms, 600_000);
+
+const logged = [];
+let reportNow = 0;
+const reportHandler = createSignerHandler({
+  signUrl,
+  loadReport: createLoadReportHandler({
+    allowedHosts: ["coolguy5530.github.io", "localhost"],
+    maxPerMin: 2,
+    log: (e) => logged.push(e),
+    clock: () => reportNow,
+  }),
+});
+const post = (body, origin = "https://coolguy5530.github.io") =>
+  invoke(reportHandler, { method: "POST", url: "/load-report", headers: { origin }, body });
+assert.equal((await post(JSON.stringify(report))).status, 204);
+assert.equal(logged.length, 1);
+assert.equal(logged[0].event, "load-report");
+assert.equal(logged[0].site, "coolguy5530.github.io");
+assert.equal(logged[0].severity, "INFO");
+assert.equal(logged[0].ip, undefined);
+assert.equal((await post(JSON.stringify(report), "http://localhost:5173")).status, 204); // ignored
+assert.equal((await post(JSON.stringify(report), "https://evil.example.com")).status, 403);
+assert.equal((await post("not json")).status, 204);
+assert.equal((await post("x".repeat(5000))).status, 413);
+assert.equal(logged.length, 1);
+await post(JSON.stringify(report)); // 2nd this minute: kept
+await post(JSON.stringify(report)); // 3rd: over the cap
+assert.equal(logged.length, 2);
+reportNow += 60_000;
+await post(JSON.stringify(report));
+assert.equal(logged.length, 3);
+// GET /load-report is an asset path, not a report: refused as an unknown prefix
+assert.equal((await invoke(reportHandler, { url: "/load-report", headers: { origin: "https://coolguy5530.github.io" } })).status, 403);
 
 console.log("All asset-signer tests passed.");

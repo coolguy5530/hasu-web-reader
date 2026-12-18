@@ -54,6 +54,8 @@ import { HomeLink } from "./components/HomeLink";
 import { FOCUS, TAP_44 } from "./components/readerFocus";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
+import { loadShown } from "./loadReport";
+import { astcSupported } from "./engine/astcSupport";
 import { ReloadLatestFilesButton } from "./components/ReloadLatestFilesButton";
 import {
   Bookmark,
@@ -636,6 +638,13 @@ export default function App() {
       setFirstTurnReady(true);
     }
   }, [stageReady, currentTurn]);
+
+  // the first line is on screen: this visit's load time (src/loadReport.ts; once per page load)
+  useEffect(() => {
+    if (firstTurnReady && scenario && !scenarioLoadingSlug) {
+      loadShown({ id: scenario.slug ?? slugForScriptId(scenario.scriptId), astc: astcSupported() });
+    }
+  }, [firstTurnReady, scenario, scenarioLoadingSlug]);
 
   // Cleista top-center loading status pill (#stageJpLoading) with 80ms show grace & 200ms hide debounce
   const rawStatusText = useMemo(() => {

@@ -12,7 +12,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-archive-assets/<path>`. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
-| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
 ```
 browser (Pages or localhost)
@@ -394,6 +394,9 @@ All asset URLs in the app and in the compiled scenario JSON are written as `/ass
 `<img>` / `<audio>` sources built by joining a bucket base and a file name don't pass through any
 of these, so that code calls `assetUrl` itself (the live viewer's audio, the member symbols).
 
+On top of them, `src/loadReport.ts` (story reader and live pages only, not localhost) adds a fetch wrapper that only
+reads each bucket response's `Content-Length` for the load report (docs/monitoring.md, "Load reports").
+
 Under those wrappers, a GET or HEAD that fails at the network level is retried after about 1 s and 3 s
 (±25%; not when offline or aborted). An HTTP error status isn't retried, and the bucket's 404s for files a
 live lacks (`dmx.json`, `renderers.json`) do reach the page as 404s. A dropped connection fails every download riding on it at once: on 2026-12-14
@@ -456,6 +459,10 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
+0. `POST /load-report`: a browser's load report (docs/monitoring.md, "Load reports"; `loadReport.mjs`), logged
+   as a `load-report` event and answered 204. Needs an allowed `Origin`; localhost origins
+   (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
+   413; at most 120 are logged per instance per minute.
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`

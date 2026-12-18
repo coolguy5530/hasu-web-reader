@@ -1,6 +1,7 @@
 // hasu-admin: a private, read-only monitoring site for hasu-web-reader (Cloud Run, project hasu-archive).
 // Sign in with Google, then the email must be on ALLOWED_EMAILS (auth.mjs). It shows which lives
-// people open, the signer's traffic/latency/instances, bucket sizes, and recent service events.
+// people open, the signer's traffic/latency/instances, bucket sizes, real visitors' load times (Loads),
+// and recent service events.
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -51,6 +52,75 @@ export function countLiveOpens(entries, days, now) {
     }
   }
   return { days: Object.entries(perDay).map(([day, opens]) => ({ day, opens })), lives, sites };
+}
+
+/** The nearest-rank percentile (0-100) of a list of numbers, or null if it's empty. */
+export function percentile(values, p) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))];
+}
+
+/**
+ * The signer's load-report events (#197, services/asset-signer/loadReport.mjs) -> per page (story, live):
+ * time to the first line / frame at p50 and p95 (loads that got there), how many left before it, split by
+ * device and connection type, by browser cache (cold: the site's JS was downloaded), per day, per part or
+ * live, and per asset kind (the medians of busy time, when the last one arrived, and bytes).
+ */
+export function summarizeLoads(entries, days, now) {
+  const pages = {};
+  const range = dayRange(days, now);
+  for (const e of entries) {
+    const r = e.jsonPayload;
+    if (r?.event !== "load-report" || !r.page || !Number.isFinite(r.ms)) continue;
+    const pg = (pages[r.page] ??= { all: [], groups: {}, cache: {}, days: Object.fromEntries(range.map((d) => [d, []])), ids: {}, kinds: {}, astc: 0, stalled: 0, left: 0 });
+    const shown = r.outcome === "shown";
+    pg.all.push(r);
+    if (!shown) pg.left++;
+    const group = (pg.groups[`${r.device ?? "?"}\t${r.net ?? "unknown"}`] ??= { ms: [], left: 0 });
+    if (!shown) group.left++;
+    if (!shown) continue;
+    group.ms.push(r.ms);
+    const js = r.kinds?.js;
+    (pg.cache[!js ? "unknown" : js.bytes > 0 ? "cold" : "warm"] ??= []).push(r.ms);
+    pg.days[dayOf(e.timestamp)]?.push(r.ms);
+    if (r.id) (pg.ids[r.id] ??= []).push(r.ms);
+    for (const [k, v] of Object.entries(r.kinds ?? {})) {
+      const kk = (pg.kinds[k] ??= { n: 0, ms: [], end: [], bytes: [] });
+      kk.n++;
+      kk.ms.push(v.ms ?? 0);
+      kk.end.push(v.end ?? 0);
+      kk.bytes.push(v.bytes ?? 0);
+    }
+    if (r.astc) pg.astc++;
+    if (r.stalls > 0) pg.stalled++;
+  }
+  const stats = (ms) => ({ n: ms.length, p50: percentile(ms, 50), p95: percentile(ms, 95) });
+  return Object.fromEntries(
+    Object.entries(pages).map(([page, pg]) => {
+      const shown = pg.all.length - pg.left;
+      return [page, {
+        loads: pg.all.length,
+        left: pg.left,
+        ...stats(pg.all.filter((r) => r.outcome === "shown").map((r) => r.ms)),
+        astc: pg.astc,
+        stalled: pg.stalled,
+        shown,
+        groups: Object.entries(pg.groups)
+          .map(([key, g]) => {
+            const [device, net] = key.split("\t");
+            return { device, net, left: g.left, ...stats(g.ms) };
+          })
+          .sort((a, b) => b.n + b.left - (a.n + a.left)),
+        cache: Object.fromEntries(Object.entries(pg.cache).map(([k, ms]) => [k, stats(ms)])),
+        days: Object.entries(pg.days).map(([day, ms]) => ({ day, ...stats(ms) })),
+        ids: Object.entries(pg.ids).map(([id, ms]) => ({ id, ...stats(ms) })).sort((a, b) => b.n - a.n).slice(0, 15),
+        kinds: Object.fromEntries(
+          Object.entries(pg.kinds).map(([k, v]) => [k, { n: v.n, ms: percentile(v.ms, 50), end: percentile(v.end, 50), bytes: percentile(v.bytes, 50) }])
+        ),
+      }];
+    })
+  );
 }
 
 /** A small TTL cache for the expensive reads; concurrent misses share one fetch. */
@@ -127,11 +197,19 @@ export function createAdminHandler({
     };
   });
 
+  const loads = cached(120_000, async (days) => {
+    const entries = await logEntries(
+      `${signerLogs} AND jsonPayload.event="load-report" AND timestamp>="${since(days)}"`,
+      { max: 20_000 }
+    );
+    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= 20_000, pages: summarizeLoads(entries, days, clock()) };
+  });
+
   const events = cached(30_000, async (hours, minSeverity) => {
-    // Signer logs at minSeverity and up (excluding per-request access logs), plus admin sign-in/error audit logs
+    // Signer logs at minSeverity and up (excluding per-request access logs and load reports, the Loads tab's), plus admin sign-in/error audit logs
     const entries = await logEntries(
       `resource.type="cloud_run_revision" AND timestamp>="${since(hours / 24)}" AND (` +
-        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND severity>=${minSeverity}) OR ` +
+        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND severity>=${minSeverity}) OR ` +
         `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-"))`,
       { max: 300 }
     );
@@ -247,6 +325,10 @@ export function createAdminHandler({
       if (req.method === "GET" && path === "/api/overview") {
         const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 14));
         return send(res, 200, await overview(`d${days}`, days));
+      }
+      if (req.method === "GET" && path === "/api/loads") {
+        const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
+        return send(res, 200, await loads(`d${days}`, days));
       }
       if (req.method === "GET" && path === "/api/events") {
         const hours = Math.min(24 * 30, Math.max(1, Number(url.searchParams.get("hours")) || 72));

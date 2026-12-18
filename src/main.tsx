@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { installRemoteAssets } from "./remoteAssets";
+import { startLoadReport } from "./loadReport";
 
 installRemoteAssets();
 
@@ -12,6 +13,7 @@ const Home = lazy(() => import("./Home"));
 const CreditsPage = lazy(() => import("./CreditsPage"));
 const params = new URLSearchParams(window.location.search);
 const reader = ["story", "script", "line", "menu", "resume", "cast"].some((k) => params.has(k));
+if (reader) startLoadReport("story", params.get("story") ?? params.get("script"));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -10,7 +10,7 @@ import {
   signSession,
   verifyGoogleIdToken,
 } from "./auth.mjs";
-import { countLiveOpens, createAdminHandler, dayRange } from "./server.mjs";
+import { countLiveOpens, createAdminHandler, dayRange, percentile, summarizeLoads } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -95,6 +95,41 @@ assert.deepEqual(opens.lives, { "fes-20250629": 2, "wm-20251124": 1 });
 assert.deepEqual(opens.sites, { "coolguy5530.github.io": 3, "local dev (localhost)": 1 });
 assert.deepEqual(opens.days.map((d) => d.opens), [1, 2]);
 
+// load reports (#197): p50/p95 of the loads that showed, the ones that left counted apart
+assert.equal(percentile([], 50), null);
+assert.equal(percentile([5, 1, 3, 2, 4], 50), 3);
+assert.equal(percentile([5, 1, 3, 2, 4], 95), 5);
+const lr = (ts, over) => ({
+  timestamp: ts,
+  jsonPayload: { event: "load-report", page: "story", id: "103-ep1-part1", outcome: "shown", device: "phone", net: "4g", ...over },
+});
+const loads = summarizeLoads(
+  [
+    lr("2026-12-10T01:00:00Z", { ms: 2000, kinds: { js: { n: 4, bytes: 1_800_000 }, costume: { n: 3, ms: 900, end: 1800, bytes: 40e6 } }, astc: true }),
+    lr("2026-12-10T02:00:00Z", { ms: 4000, kinds: { js: { n: 4, bytes: 0 }, costume: { n: 3, ms: 2000, end: 3800, bytes: 30e6 } }, stalls: 2 }),
+    lr("2026-12-09T02:00:00Z", { ms: 9000, device: "desktop", net: "unknown" }),
+    lr("2026-12-10T03:00:00Z", { ms: 15000, outcome: "left" }),
+    lr("2026-12-10T03:00:00Z", { page: "live", id: "fes-20250629", ms: 6000 }),
+    { timestamp: "2026-12-10T03:00:00Z", jsonPayload: { event: "admin-login" } },
+  ],
+  2,
+  NOW
+);
+assert.deepEqual(Object.keys(loads).sort(), ["live", "story"]);
+const story = loads.story;
+assert.equal(story.loads, 4);
+assert.equal(story.left, 1);
+assert.equal(story.shown, 3);
+assert.deepEqual([story.n, story.p50, story.p95], [3, 4000, 9000]);
+assert.deepEqual(story.groups[0], { device: "phone", net: "4g", left: 1, n: 2, p50: 2000, p95: 4000 });
+assert.deepEqual(story.cache.cold, { n: 1, p50: 2000, p95: 2000 });
+assert.deepEqual(story.cache.warm, { n: 1, p50: 4000, p95: 4000 });
+assert.deepEqual(story.days.map((d) => d.n), [1, 2]);
+assert.deepEqual(story.ids, [{ id: "103-ep1-part1", n: 3, p50: 4000, p95: 9000 }]);
+assert.deepEqual(story.kinds.costume, { n: 2, ms: 900, end: 1800, bytes: 30e6 });
+assert.equal(story.astc, 1);
+assert.equal(story.stalled, 1);
+
 // ---- the handler ----
 const handler = createAdminHandler({
   project: "p",
@@ -138,7 +173,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -161,6 +196,9 @@ const ov = (await invoke({ url: "/api/overview?days=2", headers: session })).jso
 assert.equal(ov.liveOpens.days.length, 2);
 assert.equal(ov.quota, undefined);
 assert.equal(ov.shares, undefined);
+const ld = (await invoke({ url: "/api/loads?days=3", headers: session })).json();
+assert.equal(ld.days, 3);
+assert.deepEqual(ld.pages, {});
 const ev = (await invoke({ url: "/api/events?hours=24&severity=WARNING", headers: session })).json();
 assert.deepEqual(ev.events, []);
 
