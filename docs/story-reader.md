@@ -828,13 +828,50 @@ and the part ended on the black. From the 5.1.0 code (RVAs) and data:
   for one line). While it buffers the line's timers hold, so the commands after it keep to the picture; a movie
   that fails to load, or gets no data for 20 s, lets them go on. iOS plays media with sound only once the element
   has played inside a gesture, and the movie starts from a timer, so the element is played and stopped on the
-  reader's first tap. It pauses with the stage and hides the subtitles (the game's message window
-  is under it: the recording shows no text over the movie). Where sound still isn't allowed, the picture plays
+  reader's first tap. It pauses with the stage and hides the subtitles: the recording shows no text over the movie,
+  though the game's message window is over it (it's on the `UI` canvas, "Message text" below); no message can start
+  while it plays, and line 178's was emptied when its voice ended, 8 s before. Where sound still isn't allowed, the picture plays
   muted rather than not at all. Jumping to another line drops it.
 - **Checked** in headless Chrome (1280 x 800 and a 390 x 844 phone, the Project SEKAI cast, Prev during the movie) and
   against the YouTube recording (`Gg1dDzcMSkU`): its audio matches the movie at 4046.34 s (correlation 0.91), 7.7 s
   after line 178 starts there (the reader: 8.0 s, the script's 1.5 + 1.5 + 1 + 4 s of waits). The recording cuts to
   an end card when the movie ends, so the fade after it isn't in there.
+
+## Message text: what draws over what, and the voice's end (#124)
+
+From the 5.1.0 code and the APK's `resources.assets` (2026-12-17):
+
+- **Two canvases.** `StoryTransitionWindow` (the 3D view `StoryCameraImage`, the movie, stills, effects, the novel view,
+  `TransitionLayer/TransitionImage` for the fades, in that order) and `StoryUIWindow` (`Main`: the scene-change card,
+  `Message` and `Name`, both TextMeshPro with no window behind them, the tap areas; `Menu`, `BlackRim`) are separate
+  prefabs with no Canvas of their own. `StoryScreenBase.SetUI` (RVA 0x4161A5C) parents them under the `StoryLandscape`
+  / `StoryPortrait` prefab's `Transition` and `UI` objects, each a Screen Space - Camera canvas that
+  `OnInitialize` (0x41619B4) gives `Camera.main`. `Transition`'s sorting order is 0, `UI`'s 1, same sorting layer, so
+  **the message text draws over the fades, the movie and the stills**, never under them.
+- **The text goes when its voice ends.** `MessageCommand.DoExecute` (0x413B78C) plays a message's voice through
+  `StorySoundManager.PlayVoice(…, messageVoice: true, …, onFinish)` (0x4165F1C) with `onFinish` = a lambda
+  (`<DoExecute>b__17_0`, 0x413BC5C) calling `StoryUIManager.DoHideMessage` (0x416EAE0: `SetMessage` with empty name and
+  text). PlayVoice keeps one `PlaybackCallBack` for the message voice, due at the clip's length minus its fade-out
+  (none in the scripts); `OnUpdate` (0x41638B8) adds `Time.deltaTime` while the story isn't paused and, once it's due,
+  `StopVoice(cue, fade, onFinish)` empties the message. A later message's PlayVoice replaces the callback, so a text only
+  goes when nothing follows before its voice ends. Only the first message of a split recording plays the voice
+  (`IsPlayVoice` = `MessageCommandData.IsFirstMnemonic`), so the last part's text goes at the clip's end. Unvoiced
+  messages stay up. No fade or transition command touches the message (`TransitionCommand.OnExecute`, 0x4145804).
+- **In the recordings:** 103 Episode 1 Part 5 (`Gg1dDzcMSkU`), line 178's voice (2.70 s) starts at 4038.66 s; its text
+  is at full brightness over the darkening picture at 4041.2 s and gone at 4041.3 s, with the screen still half lit.
+  Line 177's (the last third of a 12.41 s recording split at 0, 4 and 9 s) goes at 4038.0 s, half a second before line
+  178. Line 25's (1.87 s) goes about a second before the blackout that follows it, on a bright picture. So #124's
+  "text gone under the blackout" was the voice ending as the fade started.
+- **How often:** over the 398 parts, 33,944 of 37,887 voiced lines (90%) lose their text before the next line starts
+  in the game: a median 0.93 s early (10% under 0.44 s, 10% over 1.99 s; 3,367 over 2 s, most before a fade or a scene
+  change; the clip lengths from the local store's `.webm`s).
+- **In the reader** (`App.tsx`, `voiceEnded`): in auto mode the subtitles hide when the line's voice plays to the end
+  of its recording (`AudioMixer`'s `onEnded` with `voiceEndSec` null), until the next line, Voice (replay) or auto mode
+  is turned off. Outside auto mode they stay up while the reader waits for Next. The fade layer stays under the
+  subtitles, as the game's `Transition` canvas is under `UI`. Not ported: a `[ボイス再生]` that cuts a line's voice
+  ends the line when it ends (the reader's `playScriptVoice` hands the line's `onEnded` over), where the game's
+  callback still fires at the message clip's length; and an unvoiced line shown while the line before's voice still
+  plays loses its text when that voice ends in the game.
 
 ## Novel mode (`ノベル開始` ... `ノベル終了`, `School.Story.NovelView`)
 
