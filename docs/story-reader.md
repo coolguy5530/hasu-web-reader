@@ -1053,6 +1053,51 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the motion source (the story plays
   script motions, not a recording).
 
+## What a part downloads before its first line (#196)
+
+`scripts/story_load.mjs` opens a link the way a phone does: headless Chrome at an iPhone's 390×844 CSS px (DPR 3,
+touch, iPhone UA), Chrome's Fast 4G throttle (9 Mbit/s, 170 ms RTT), the CPU slowed 4×, and an empty cache. It logs every
+request's bytes over the wire up to line 1's voice, and `--table` groups runs by kind. On 2026-12-17, the deployed site,
+in MB before line 1's stage was ready (the requests in brackets):
+
+| | 103-ep17-part1 (2 cast, 1 shown) | 104-ep3-part3 (4, 3 shown) | 105-ep6-part5 (9, 1 shown) |
+| --- | --- | --- | --- |
+| costumes, ASTC (`astc=0`) | 8.83 (4.79) | 17.52 (9.64) | 47.21 (29.81) |
+| props and sets | 3.34 | 3.53 | 0 |
+| motions | 1.49 (4) | 0 (gate timed out) | 0 (timed out) |
+| fonts (Noto Sans JP slices) | 1.08 (42) | 1.11 (43) | 1.29 (48) |
+| background, stills | 0.63 | 0.30 | 0.25 |
+| JS, CSS, HTML / scenario / catalog | 0.48 / 0.16 / 0.12 | same | 0.48 / 0.18 / 0.12 |
+| total, ASTC (`astc=0`) | 16.5 (11.5) | 23.5 (20.5) | 49.9 (32.5) |
+| stage ready, ASTC | 19.1 s | 18.0 s, timed out | 17.8 s, timed out |
+
+The BGM (2.1–2.3 MB, one file) comes as line 1 starts. Voices are 20–40 kB each. The fonts are paid once per browser:
+about 2,200 Japanese characters of the transcript are laid out under the stage on a phone, against ~60 on screen.
+
+- **The gate waited for members the line doesn't show.** The game spawns a part's cast at its start and hides most of it
+  in the same moment (105-ep6-part5's opening spawns nine at 8 s and hides eight). 252 of the 398 parts had hidden costumes
+  in line 1's gate. Across all parts the median gate was 19.6 MB of ASTC costumes, of which 9.0 MB are shown on line 1 (p90
+  41 → 34 MB, the most 87 MB; bucket sizes, gzip as stored). Since #196 the gate waits only for the members a line shows
+  (`charactersShown`: visible in its state, or at the end of a moment of its opening or timeline). The others load one at a
+  time once the gate settles (a hidden spawn in the opening joins the same queue), and their commands wait for their
+  models, as a spawn's do. A spawn hidden again in the same moment is applied hidden (`settleSpawns`), so a model that
+  arrives late never flashes on: frames every second through 105-ep6-part5's opening and line 1 on throttled 4G, while
+  its eight hidden members came in, showed only Ceras.
+- **On 4G the first gate timed out** (15 s): 104-ep3-part3's and 105-ep6-part5's openings were skipped and line 1 opened
+  with members missing.
+- **The preloader shared the connection with the gate**: line 2–6's costumes, voices and motions started 120 ms after
+  the gate's own downloads. Now new preloads wait until the line's stage is in (its opening playing, or the line
+  started), with only the line's own sound (voice, BGM, SEs) and the motions its commands start coming along; downloads
+  already running go on. Within its window, members a line doesn't show come after
+  the lookahead's voices, motions and sounds. A member's motion used to start downloading only once her costume had
+  loaded; now both start together.
+
+After those changes (same phone, same throttle, a local production build): 105-ep6-part5 had **8.0 MB** before line 1
+and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and timed out), and 29.5 MB by line 1's voice
+(was 50.0); 103-ep17-part1 had 12.5 MB at 13.1 s (16.5 MB, 19.1 s), its BGM (2.1 MB) among them. 104-ep3-part3 shows three
+members on line 1 (12.9 MB of ASTC costumes) and still timed out.
+For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:

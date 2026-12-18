@@ -384,6 +384,48 @@ function groupMoments(events: IntraEvent[]): { atSec: number; events: IntraEvent
   return moments;
 }
 
+/** Whether each character a moment spawns, shows or hides is shown at its end (the game draws no frame in between). */
+function momentVisibility(events: IntraEvent[], visible = new Map<string, boolean>()): Map<string, boolean> {
+  for (const ev of events) {
+    if (!ev.character) continue;
+    if (ev.type === "char_spawn" && ev.characterState) visible.set(ev.character, ev.characterState.visible !== false);
+    else if (ev.type === "char_visibility") visible.set(ev.character, Boolean(ev.visible));
+    else if (ev.type === "char_hide") visible.set(ev.character, false);
+  }
+  return visible;
+}
+
+/**
+ * A moment's events with each spawn shown as the moment leaves her: the game spawns a part's cast and hides most of
+ * them in the same moment (105-ep6-part5's opening spawns nine at 8 s and hides eight), and a model that arrives
+ * after that moment would otherwise show until the hide that waited for it.
+ */
+function settleSpawns(events: IntraEvent[]): IntraEvent[] {
+  const end = momentVisibility(events);
+  return events.map((ev) =>
+    ev.type === "char_spawn" && ev.characterState && ev.characterState.visible !== end.get(ev.character)
+      ? { ...ev, characterState: { ...ev.characterState, visible: Boolean(end.get(ev.character)) } }
+      : ev
+  );
+}
+
+/**
+ * The characters a line shows (#196): visible in its state, or at the end of a moment of its opening (from the part's
+ * empty start) or of its timeline. The stage gate waits only for these; the rest of the cast (8 of 105-ep6-part5's 9
+ * on line 1, 36 MB of ASTC costumes) loads once the line is in.
+ */
+function charactersShown(snap: StageSnapshot, opening: IntraEvent[], timeline: IntraEvent[]): Set<string> {
+  const shown = new Set(Object.values(snap.characters).filter((c) => c.visible).map((c) => c.name));
+  const play = (events: IntraEvent[], visible: Map<string, boolean>) => {
+    for (const moment of groupMoments(events)) {
+      for (const [name, v] of momentVisibility(moment.events, visible)) if (v) shown.add(name);
+    }
+  };
+  play(opening, new Map());
+  play(timeline, new Map(Object.values(snap.characters).map((c) => [c.name, c.visible])));
+  return shown;
+}
+
 /**
  * How long a line's preEvents run (the sum of their waits): turn 0's opening, or a later line's lead-in after a novel
  * text's tap; 0 when it has none.
@@ -808,7 +850,13 @@ export function startTieredEpisodePreloader(
   enable3D: boolean,
   onProgress?: (progress: PreloadProgress) => void,
   /** decodes an upcoming BGM ahead of its cue (AudioMixer.prefetchBgm) */
-  prefetchBgm: (url: string) => Promise<void> = prewarmAudioAsync
+  prefetchBgm: (url: string) => Promise<void> = prewarmAudioAsync,
+  /**
+   * The anchor line's stage is still loading: only its own sound (voice, BGM, SEs) and the motions its commands start
+   * come now, so the rest of the part doesn't share the connection with the downloads the line waits for (#196). Run
+   * it again once the stage is in.
+   */
+  lineOnly = false
 ): () => void {
   const manifest: AssetManifest | undefined = scenario.assetManifest;
   if (!manifest || mode === "off") {
@@ -833,6 +881,9 @@ export function startTieredEpisodePreloader(
 
   // a character's task is for the costume the cast dresses her in now (a re-cast since the last run warms the new one)
   const charKey = (c: ManifestCharacterAsset) => `char:${wornAsset(c, getCastState().wardrobe).costumeId}:${c.name}`;
+
+  // the cast standing hidden in the window (a part spawns its whole cast at the start): warmed after what's shown
+  const hiddenCast: ManifestCharacterAsset[] = [];
 
   // --- Tier 1: Episode Cast & Scene Backbone ---
   // In "all" mode, warm every character, background, and prop in the episode.
@@ -875,12 +926,13 @@ export function startTieredEpisodePreloader(
           await prewarmTextureAsync(stillUrl, true);
         });
       }
+      // (a hidden cast waits for the window's lookahead: StageCanvas loads it after its gate)
+      const shown = charactersShown(t.stateBefore, i === 0 ? t.preEvents : [], t.intraEvents);
       if (enable3D) {
         for (const c of Object.values(t.stateBefore.characters)) {
           const entry = charByCostume.get(c.costumeId);
-          if (entry) {
-            enqueue(charKey(entry), "backbone", () => prewarmCharacterAsset(entry));
-          }
+          if (entry && !shown.has(c.name)) hiddenCast.push(entry);
+          else if (entry) enqueue(charKey(entry), "backbone", () => prewarmCharacterAsset(entry));
         }
         const handProps = Object.values(t.stateBefore.characters).flatMap((c) => Object.values(c.items ?? {}));
         for (const p of [...Object.values(t.stateBefore.props), ...handProps]) {
@@ -905,9 +957,8 @@ export function startTieredEpisodePreloader(
         }
         if (enable3D && ev.characterState?.costumeId) {
           const entry = charByCostume.get(ev.characterState.costumeId);
-          if (entry) {
-            enqueue(charKey(entry), "backbone", () => prewarmCharacterAsset(entry));
-          }
+          if (entry && !shown.has(ev.character)) hiddenCast.push(entry);
+          else if (entry) enqueue(charKey(entry), "backbone", () => prewarmCharacterAsset(entry));
         }
         const heldProp = enable3D && ev.type === "char_item" && ev.id ? propById.get(ev.id) : undefined;
         if (heldProp) enqueue(`prop:${heldProp.id}`, "backbone", () => prewarmPropAsset(heldProp));
@@ -978,6 +1029,8 @@ export function startTieredEpisodePreloader(
     }
   }
 
+  for (const entry of hiddenCast) enqueue(charKey(entry), "lookahead", () => prewarmCharacterAsset(entry));
+
   // --- Tier 3: Idle Full-Episode Drain (only when the user explicitly selects "all") ---
   if (mode === "all") {
     const yieldMs = 10;
@@ -1002,6 +1055,19 @@ export function startTieredEpisodePreloader(
         );
       }
     }
+  }
+
+  if (lineOnly) {
+    const t = scenario.turns[anchorTurnIndex];
+    const events = t ? [...t.preEvents, ...t.intraEvents] : [];
+    const keep = new Set([
+      `voice:${t?.voiceUrl}`,
+      `bgm:${t?.stateBefore.audio.bgmUrl}`,
+      ...events.map((ev) => `bgm:${ev.audio?.bgmUrl}`),
+      ...events.map((ev) => `se:${ev.seUrl}`),
+      ...events.map((ev) => `mot:${ev.motionUrl}`),
+    ]);
+    tasks.splice(0, tasks.length, ...tasks.filter((task) => keep.has(task.key)));
   }
 
   const total = tasks.length;
@@ -2065,6 +2131,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         charactersRef.current.delete(cState.name);
       }
       loadingCharsRef.current.add(cState.name);
+      // her motion downloads with the model, not after it (applyCharacterMotion takes it from the cache)
+      if (cState.motionUrl) loadGltfCached(gltfLoaderRef.current, cState.motionUrl).catch(() => {});
       try {
         const clothJson = loadClothJsonCached(outfitOf(cState.costumeId)); // small: usually there before the model
         const [gltf, emotionData, toonParams] = await Promise.all([
@@ -2545,7 +2613,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // The line's state at once (its first frame; again when an opening is cut short). `afterOpening`: the opening has
     // played up to line 1's message, so this brings in what runs with it (in order: expression blends, look-at
     // turns, the motions started there) and leaves the fade and character moves the opening left running.
-    const applySnapshot = (track: (name: string, promise: Promise<unknown>) => void, afterOpening = false) => {
+    // `deferHidden`: a character the line doesn't show and whose model isn't on stage loads after the gate (hiddenLoads)
+    const applySnapshot = (
+      track: (name: string, promise: Promise<unknown>) => void,
+      afterOpening = false,
+      deferHidden = false
+    ) => {
       const inOrder = arrivedInOrder || afterOpening;
       // After the opening, only what line 1's own moment changed from where the opening's commands left the camera,
       // background and depth of field: a zoom, DOF change or pan the opening left running goes on (a camera or
@@ -2607,6 +2680,22 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
       for (const cState of Object.values(snap.characters)) {
         const worn = dressed(cState).state;
+        const onStage = charactersRef.current.get(cState.name);
+        if (!shown.has(cState.name) && onStage?.costumeId !== worn.costumeId) {
+          if (!deferHidden) {
+            if (hiddenNames.has(cState.name)) continue; // (queued: the queue applies her state)
+          } else {
+            if (onStage) onStage.rootGroup.visible = false; // (her previous costume, until the new one is in)
+            // an earlier line's load of her, still going, mustn't put her on stage in its state (syncCharacter's gen),
+            // nor a re-cast (which re-syncs the members loading) before the queue gets to her
+            charSyncGenRef.current.set(cState.name, (charSyncGenRef.current.get(cState.name) ?? 0) + 1);
+            loadingCharsRef.current.delete(cState.name);
+            lastCharStateRef.current.set(cState.name, { state: cState, turnIndex: turn.index });
+            hiddenLoads.push(cState);
+            hiddenNames.add(cState.name);
+            continue;
+          }
+        }
         const label = assetBasename(worn.glbUrl, worn.costumeId || worn.name);
         track(label, syncCharacter(cState, turn.index, inOrder, afterOpening));
       }
@@ -2627,7 +2716,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         void syncProps(snap.props);
       }
     };
-    applySnapshot(addLoad);
+    // who the line shows (a lead-in's character commands are left to the snapshot), and the rest of its cast, loaded
+    // once the gate settles: on cellular a hidden cast held line 1 for up to the gate's 15 s and the opening was cut
+    const shown = charactersShown(snap, leadIn ? [] : opening, turn.intraEvents);
+    const hiddenLoads: CharacterState[] = [];
+    const hiddenNames = new Set<string>(); // (and the hidden spawns queued with them)
+    applySnapshot(addLoad, false, true);
 
     if (playsOpening && !leadIn) {
       applyFade({ active: true, color: "#000000", duration: 0 }, 0);
@@ -2640,7 +2734,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           );
         } else if (ev.type === "char_spawn" && ev.characterState?.glbUrl) {
           const scripted = ev.characterState as CharacterState;
-          if (snap.characters[scripted.name]?.costumeId !== scripted.costumeId) {
+          if (shown.has(scripted.name) && snap.characters[scripted.name]?.costumeId !== scripted.costumeId) {
             const { state: c, instance } = dressed(scripted); // the costume she'll be wearing
             addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadCostumeGltfCached(gltfLoaderRef.current, c.glbUrl, instance).catch(() => null));
           }
@@ -2684,6 +2778,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // 4. Play the line's timeline once the stage gate settles (or times out: 15s on first load,
     // 5s on subsequent turns, matching Cleista's FIRST_PAINT_WARM_TIMEOUT_MS / WARM_GATE_TIMEOUT_MS).
     const pendingSpawns = new Map<string, Promise<void>>();
+    // the cast the line doesn't show, loaded one at a time once the gate settles (the preloader warms them in the order
+    // they appear); a command for one waits for her model, as for a spawn
+    let hiddenQueue = Promise.resolve();
+    const loadHidden = (c: CharacterState, inOrder: boolean) => {
+      hiddenQueue = hiddenQueue
+        .then(() => (cancelled ? undefined : syncCharacter(c, turn.index, inOrder)))
+        .catch((err) => console.warn(`[StageCanvas] Character load failed for ${c.name}:`, err));
+      pendingSpawns.set(c.name, hiddenQueue);
+    };
     const applyEvent = (ev: IntraEvent, alive: () => boolean = () => true) => {
       const spawning =
         ev.character && ev.type !== "char_spawn" ? pendingSpawns.get(ev.character) : undefined;
@@ -2749,8 +2852,19 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           break;
         case "char_spawn":
           if (ev.characterState) {
+            const scripted = ev.characterState as CharacterState;
+            // spawned hidden (as its moment leaves her: settleSpawns) for the whole line, before her model is in: she waits
+            // her turn in the hidden queue, which may hold her already with the line's state (a cast spawned in its opening)
+            if (!scripted.visible && !shown.has(ev.character) && c?.costumeId !== dressed(scripted).state.costumeId) {
+              if (c) c.rootGroup.visible = false; // (her previous costume)
+              if (!hiddenNames.has(ev.character)) {
+                hiddenNames.add(ev.character);
+                loadHidden(scripted, false);
+              }
+              break;
+            }
             // events for this character in the same (or a later) moment wait for its model
-            pendingSpawns.set(ev.character, syncCharacter(ev.characterState, turn.index, false));
+            pendingSpawns.set(ev.character, syncCharacter(scripted, turn.index, false));
           }
           break;
         case "char_move":
@@ -2965,7 +3079,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // Arm the line's timed intraEvents (held until the line starts)
       for (const { atSec, events } of moments) {
-        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev)), Math.max(0, atSec * 1000));
+        const settled = settleSpawns(events);
+        scheduleIntraTimer(() => settled.forEach((ev) => applyEvent(ev)), Math.max(0, atSec * 1000));
       }
       // (already started when App's line didn't wait for ours: the 3D stage off, or switched back on)
       if (!lineStartSignal || lineStartSignal.current.turn === turn) beginLine();
@@ -3041,7 +3156,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // (an event waiting on a character still loading is dropped if the opening has ended by then)
       const alive = () => !openingDone;
       for (const { atSec, events } of groupMoments(opening)) {
-        const run = leadIn ? events.filter((ev) => !STAGE_EVENT.test(ev.type)) : events;
+        const run = leadIn ? events.filter((ev) => !STAGE_EVENT.test(ev.type)) : settleSpawns(events);
         if (run.length) scheduleIntraTimer(() => run.forEach((ev) => applyEvent(ev, alive)), atSec * 1000);
       }
       scheduleIntraTimer(() => endOpening(false), openingSec * 1000);
@@ -3052,6 +3167,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (cancelled || gateSettled) return;
       gateSettled = true;
       firstGateDoneRef.current = true;
+      for (const c of hiddenLoads) loadHidden(c, arrivedInOrder);
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);
