@@ -763,7 +763,14 @@ section (beside the picture on wide screens, under it on phones); in full screen
 under the camera row and above the controls, fading with them while it plays, and a "My camera" chip in the camera row
 puts it away. On the seek bar (and in full screen) keys show as diamonds, switches as squares and pushes and orbits as
 spans at least 3 px wide, lined up with the live's time; marks closer than 9 px at the bar's width merge into one with a
-count. The MP4 export dialog offers the work's span as a range.
+count. While the playhead is in a song the bar spans just that song (its start at the left edge, its end at the
+right; added 2026-12-18 at the user's request), so keys a second apart sit clearly apart and a tap or drag seeks within
+the song; a drag keeps the range it started with, so it doesn't change under the finger at the song's end. Playback
+into the next song moves the zoom with it. Between songs (an MC, the waiting) the bar is the whole live: a gap's own span
+would be a stretch with nothing to place, and the whole live shows where the songs are. A chip at the bar's left end
+says which (♪ and the song's title, or Whole live; icons only under 430 px wide) and switches; the choice is kept for the
+session (`sessionStorage` `live-viewer:mycam-zoom`). Other views keep the whole-live bar, and the time readout stays in
+live time (`myCamera.ts` `barRange`, `barFrac`, `barTime`). The MP4 export dialog offers the work's span as a range.
 
 **Recording.** Record starts playback and hands the view to the free camera (drag, pinch, wheel); every drawn frame at
 least 1/30 s after the last is a sample (position, euler unwrapped to stay continuous, fov). Stop, a seek, the loop's

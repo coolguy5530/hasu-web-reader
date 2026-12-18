@@ -34,7 +34,7 @@ import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
 import { MyCameraMarks, MyCameraPanel } from "./MyCameraPanel";
-import { compileWork, decodeMoves, encodeMoves, insertKeys, keyPose, linkLeavesOutKeys, nextGroup, parseFile, toCsv, type FixedCam, type MyClip } from "./myCamera";
+import { barFrac, barRange, barTime, compileWork, decodeMoves, encodeMoves, insertKeys, keyPose, linkLeavesOutKeys, nextGroup, parseFile, toCsv, type BarRange, type FixedCam, type MyClip } from "./myCamera";
 import LiveBrowser, { loadLiveIndex } from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
@@ -212,6 +212,8 @@ function loadPractice(): boolean {
 const GLIDE_KEY = "live-viewer:glide";
 /** My camera's first-use line was dismissed on this device (any live). */
 const MY_HINT_KEY = "live-viewer:mycam-hint";
+/** My camera's seek bar zoomed to the song (the default) or the whole live: kept for the session (sessionStorage). */
+const MY_ZOOM_KEY = "live-viewer:mycam-zoom";
 function loadGlide(): boolean {
   try {
     return localStorage.getItem(GLIDE_KEY) !== "0";
@@ -384,6 +386,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [myPanelOpen, setMyPanelOpen] = useState(true);
   /** The seek bar's width, for its marks (MyCameraMarks). */
   const [scrubW, setScrubW] = useState(0);
+  /** My camera: the seek bar zooms to the song the playhead is in (else the whole live). */
+  const [myZoom, setMyZoomState] = useState(() => {
+    try {
+      return sessionStorage.getItem(MY_ZOOM_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const setMyZoom = (on: boolean) => {
+    setMyZoomState(on);
+    try {
+      sessionStorage.setItem(MY_ZOOM_KEY, on ? "1" : "0");
+    } catch {}
+  };
+  /** The bar's range while a drag on it lasts: it doesn't change under the finger at a song's end. */
+  const scrubRangeRef = useRef<BarRange | null>(null);
   /** Recording the free camera: the span so far. */
   const [myRec, setMyRec] = useState<{ start: number; duration: number } | null>(null);
   /** A line in the panel for a moment: what loading a file did, a save that failed. */
@@ -1938,12 +1956,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const pct = (t: number) => `${duration ? (Math.max(0, t) / duration) * 100 : 0}%`;
+  // the seek bar's range: the whole live, or in My camera the song the playhead is in (myCamera.ts barRange)
+  const barSong = myCam && myZoom ? songs.find((s) => time >= s.start && time < s.end) : undefined;
+  const bar = scrubRangeRef.current ?? barRange(songs, time, duration, myCam && myZoom);
+  const pct = (t: number) => `${barFrac(bar, t) * 100}%`;
   const scrubTo = (x: number) => {
     const el = scrubRef.current;
     if (!el || !duration) return;
     const r = el.getBoundingClientRect();
-    seek(((x - r.left) / r.width) * duration);
+    seek(barTime(bar, (x - r.left) / r.width));
   };
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
   const currentCover = useMemo(() => {
@@ -2679,11 +2700,38 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               : "border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]"
           } ${gatePhase === "open" ? (overlay ? "invisible" : "pointer-events-none opacity-40") : ""}`}
         >
+          {/* My camera: the bar zooms to the song the playhead is in; the chip at its left end says so and toggles */}
+          <div className={`flex items-center gap-1.5 ${phone ? "order-last" : ""}`}>
+          {myCam && songs.length > 0 && (
+            <div className="flex shrink-0 overflow-hidden rounded-md text-[11px] ring-1 ring-white/20" role="group" aria-label="Seek bar range">
+              <button
+                onClick={() => setMyZoom(true)}
+                disabled={!songs.some((s) => time >= s.start && time < s.end)}
+                className={`relative flex h-6 max-w-[11rem] items-center gap-1 px-1.5 disabled:opacity-40 ${TAP_MIN_44} ${barSong ? "bg-action text-ink" : "bg-black/60 text-slate-200"}`}
+                aria-pressed={!!barSong}
+                aria-label={`Zoom the bar to this song${currentSong ? `: ${currentSong.label}` : ""}`}
+                title={currentSong?.label}
+              >
+                <Music size={11} className="shrink-0" />
+                <span className={`truncate ${narrow ? "hidden" : ""}`}>{currentSong?.label ?? "Song"}</span>
+              </button>
+              <button
+                onClick={() => setMyZoom(false)}
+                className={`relative flex h-6 items-center gap-1 px-1.5 ${TAP_MIN_44} ${barSong ? "bg-black/60 text-slate-200" : "bg-action text-ink"}`}
+                aria-pressed={!barSong}
+                aria-label="Whole live"
+              >
+                <Maximize2 size={11} className={`shrink-0 ${narrow ? "" : "hidden"}`} />
+                <span className={narrow ? "hidden" : ""}>Whole live</span>
+              </button>
+            </div>
+          )}
           <div
             ref={scrubRef}
-            className={`relative cursor-pointer touch-none ${phone ? "order-last h-7" : "h-7 touch:h-10"}`}
+            className={`relative min-w-0 flex-1 cursor-pointer touch-none ${phone ? "h-7" : "h-7 touch:h-10"}`}
             onPointerDown={(e) => {
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              scrubRangeRef.current = bar;
               scrubTo(e.clientX);
             }}
             onPointerMove={(e) => {
@@ -2691,6 +2739,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               stageRef.current?.scrubbed(); // a drag: the stage skips the cloth's steps meanwhile
               scrubTo(e.clientX);
             }}
+            onPointerUp={() => (scrubRangeRef.current = null)}
+            onPointerCancel={() => (scrubRangeRef.current = null)}
           >
             <div className={`absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded ${phone ? "bg-white/30" : "bg-slate-800"}`} />
             {songs.map((s) => (
@@ -2709,7 +2759,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}
               />
             ))}
-            {myCam && <MyCameraMarks clips={myClips} duration={duration} width={scrubW} />}
+            {myCam && <MyCameraMarks clips={myClips} range={bar} width={scrubW} />}
             {loopA !== null && loopB !== null && (
               <div
                 className={`absolute top-1/2 h-3 -translate-y-1/2 rounded ${loopOn ? "bg-emerald-500/50" : "bg-emerald-500/20"}`}
@@ -2717,6 +2767,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               />
             )}
             <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow touch:h-5 touch:w-5" style={{ left: pct(time) }} />
+          </div>
           </div>
           {/* phones: one row like YouTube's mobile player (time … gear, subtitles, View, full screen; play and the
               skips are in the middle of the picture, the frame steps behind the gear); elsewhere the row wraps */}

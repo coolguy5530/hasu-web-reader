@@ -723,6 +723,26 @@ export function parseFile(text: string, members: MemberName[] = []): ParseResult
   return text.trimStart().startsWith("{") ? parseV1Json(JSON.parse(text)) : parseCsv(text, members);
 }
 
+// ---------------------------------------------------------------------------------------------- the seek bar
+
+/** What the seek bar spans, in video seconds. */
+export interface BarRange {
+  start: number;
+  end: number;
+}
+
+/** My camera's seek bar: zoomed to the song the playhead is in (`zoom`), else the whole live (between songs too). */
+export function barRange(songs: { start: number; end: number }[], t: number, duration: number, zoom: boolean): BarRange {
+  const song = zoom ? songs.find((s) => t >= s.start && t < s.end && s.end > s.start) : undefined;
+  return song ? { start: song.start, end: song.end } : { start: 0, end: duration };
+}
+
+/** Where time t falls on the bar, 0 to 1 (clamped: what's outside the range sits at its ends). */
+export const barFrac = (r: BarRange, t: number) => (r.end > r.start ? Math.min(1, Math.max(0, (t - r.start) / (r.end - r.start))) : 0);
+
+/** The time at a point on the bar, 0 to 1 (a tap or a drag). */
+export const barTime = (r: BarRange, frac: number) => r.start + Math.min(1, Math.max(0, frac)) * (r.end - r.start);
+
 // ---------------------------------------------------------------------------------------------- links
 
 /** Links carry the keys only when there are at most this many (about 36 characters each). */

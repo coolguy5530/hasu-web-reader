@@ -11,8 +11,8 @@ import { TAP_MIN_44 } from "../components/tapArea";
 import { parseTimeInput } from "./format";
 import { MemberBadge } from "../components/MemberBadge";
 import {
-  INTERPS, SHOTS, clipEnd, editClip, insertClip, isPoint, moveGroup,
-  type Interp, type KeyClip, type KeyPose, type MoveClip, type MyClip, type Shot,
+  INTERPS, SHOTS, barFrac, clipEnd, editClip, insertClip, isPoint, moveGroup,
+  type BarRange, type Interp, type KeyClip, type KeyPose, type MoveClip, type MyClip, type Shot,
 } from "./myCamera";
 
 const SHOT_LABEL: Record<Shot, string> = { face: "Face", bust: "Bust", full: "Full", wide: "Wide" };
@@ -501,14 +501,16 @@ function ShotEditor(props: {
 
 /**
  * The actions on the seek bar: keys as diamonds and switches as squares, pushes and orbits as spans (at least 3 px
- * wide), so they line up with the live's time. Marks closer than 9 px at the bar's width merge into one with a count.
+ * wide), so they line up with the live's time (the bar's range: a song when zoomed). Marks closer than 9 px at the
+ * bar's width merge into one with a count.
  */
-export function MyCameraMarks({ clips, duration, width }: { clips: MyClip[]; duration: number; width: number }) {
-  if (!duration || !width || !clips.length) return null;
-  const x = (t: number) => (Math.max(0, Math.min(duration, t)) / duration) * width;
+export function MyCameraMarks({ clips, range, width }: { clips: MyClip[]; range: BarRange; width: number }) {
+  if (range.end <= range.start || !width || !clips.length) return null;
+  const x = (t: number) => barFrac(range, t) * width;
+  const inside = (c: MyClip) => c.start + c.duration >= range.start && c.start <= range.end;
   const clusters: { x: number; n: number; kinds: Set<string> }[] = [];
   for (const c of clips) {
-    if (!isPoint(c)) continue;
+    if (!isPoint(c) || !inside(c)) continue;
     const px = x(c.start);
     const last = clusters[clusters.length - 1];
     if (last && px - last.x < 9) {
@@ -519,7 +521,7 @@ export function MyCameraMarks({ clips, duration, width }: { clips: MyClip[]; dur
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 h-3" aria-hidden>
       {clips.map((c, i) =>
-        isPoint(c) ? null : (
+        isPoint(c) || !inside(c) ? null : (
           <div key={i} className="absolute top-[3px] h-1.5 rounded-sm bg-action" style={{ left: x(c.start), width: Math.max(3, x(clipEnd(c)) - x(c.start)) }} />
         ),
       )}

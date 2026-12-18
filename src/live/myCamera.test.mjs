@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DISTANCE, HIPS, MAX_LINK_KEYS, SHOT_FRAME, PathRecorder, compileWork, decodeMoves, editClip, encodeMoves, insertClip, insertKeys,
+  DISTANCE, HIPS, MAX_LINK_KEYS, SHOT_FRAME, PathRecorder, barFrac, barRange, barTime, compileWork, decodeMoves, editClip, encodeMoves, insertClip, insertKeys,
   keySampler, linkLeavesOutKeys, moveGroup, parseCsv, parseFile, parseV1Json, replaceClip, shotFov, simplifyPath, toCsv,
   unityEulerAngles,
 } from "./myCamera.ts";
@@ -223,4 +223,18 @@ test("links: actions round-trip, a handful of keys go in, more stay file-only, v
     { kind: "switch", start: 1284, duration: 0, camera: "stand" },
   ], "version 1: whole degrees");
   assert.equal(decodeMoves("3_k.1.2"), null);
+});
+
+test("the seek bar zooms to the song the playhead is in; between songs it's the whole live", () => {
+  const songs = [{ start: 100, end: 300 }, { start: 400, end: 500 }];
+  assert.deepEqual(barRange(songs, 150, 1000, true), { start: 100, end: 300 });
+  assert.deepEqual(barRange(songs, 350, 1000, true), { start: 0, end: 1000 }, "an MC between songs");
+  assert.deepEqual(barRange(songs, 150, 1000, false), { start: 0, end: 1000 }, "Whole live chosen");
+  assert.deepEqual(barRange(songs, 300, 1000, true), { start: 0, end: 1000 }, "a song's end is outside it");
+  const r = barRange(songs, 450, 1000, true);
+  close(barFrac(r, 425), 0.25, 1e-12);
+  close(barTime(r, 0.25), 425, 1e-12);
+  assert.equal(barFrac(r, 50), 0, "before the song: its left end");
+  assert.equal(barTime(r, 1.4), 500, "a drag past the end stays in the song");
+  close(barTime(r, barFrac(r, 437.3)), 437.3, 1e-9);
 });
