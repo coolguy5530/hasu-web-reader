@@ -104,6 +104,9 @@ choreo viewer, `live.html`), the way the game showed them.
 - **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode
   live player, Project Sekai videos. (The Project Sekai cast swap was merged into the reader on
   2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.)
+- **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
+  into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
+  the user says go and the admin's Feedback tab has no open blocker.
 - **After writing to the bucket**, regenerate and commit `src/assetVersions.ts`
   (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
   run `uv run scripts/update_asset_versions.py`) and deploy, or the CDN and browsers keep the old files for
@@ -132,6 +135,8 @@ choreo viewer, `live.html`), the way the game showed them.
   and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
+- `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
+  button and reports, deploying, trying it locally.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).

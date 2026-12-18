@@ -22,7 +22,12 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base: basePath,
-    define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
+    define: {
+      __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+      // the beta lane's build (services/beta/deploy-site.sh, docs/beta.md): the feedback button, no load reports
+      __BETA__: JSON.stringify(process.env.VITE_BETA === "1"),
+      __BETA_SHA__: JSON.stringify(process.env.VITE_BETA_SHA ?? ""),
+    },
     // When all /assets/* come from VITE_ASSET_BASE_URL, skip copying the multi-GB local
     // public/assets/ cache into dist/ and copy only PUBLIC_DIRS and the files at public/'s top level
     // (web app manifests, icon).

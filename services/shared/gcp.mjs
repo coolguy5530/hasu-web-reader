@@ -1,4 +1,4 @@
-// The Google APIs the admin site reads, over plain REST with the service account's token from
+// The Google APIs the admin and beta sites use, over plain REST with the service account's token from
 // the metadata server (or GCP_ACCESS_TOKEN for local runs).
 
 export function createMetadataAuth({ fetchImpl = globalThis.fetch, localToken = process.env.GCP_ACCESS_TOKEN || "" } = {}) {
@@ -83,5 +83,53 @@ export function createMonitoring({ project, getAccessToken, fetchImpl = globalTh
         .map((p) => [Date.parse(p.interval.endTime), Number(p.value.int64Value ?? p.value.doubleValue ?? 0)])
         .reverse(),
     }));
+  };
+}
+
+/**
+ * One Cloud Storage bucket over the JSON API: the beta site's files, its tester list and feedback reports
+ * (services/beta/, docs/beta.md). get() returns the raw Response (to stream) or null for a missing object.
+ */
+export function createStorage({ bucket, getAccessToken, fetchImpl = globalThis.fetch }) {
+  const base = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o`;
+  const obj = (name) => `${base}/${encodeURIComponent(name)}`;
+  async function get(name, { headers } = {}) {
+    const res = await call(fetchImpl, getAccessToken, `${obj(name)}?alt=media`, { headers });
+    if (res.status === 404) return null;
+    if (!res.ok && res.status !== 304) throw new Error(`GET gs://${bucket}/${name}: HTTP ${res.status}`);
+    return res;
+  }
+  return {
+    get,
+    /** { data, generation } or null; pass `generation` to put() so it fails if someone wrote in between. */
+    async getJson(name) {
+      const res = await get(name);
+      return res ? { data: await res.json(), generation: res.headers.get("x-goog-generation") } : null;
+    },
+    /** Writes an object. ifGenerationMatch "0" = only if it doesn't exist yet; a lost race throws with status 412. */
+    async put(name, body, contentType, { ifGenerationMatch } = {}) {
+      const q = new URLSearchParams({ uploadType: "media", name });
+      if (ifGenerationMatch != null) q.set("ifGenerationMatch", String(ifGenerationMatch));
+      const res = await call(fetchImpl, getAccessToken, `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o?${q}`, {
+        method: "POST",
+        body,
+        headers: { "Content-Type": contentType },
+      });
+      if (!res.ok) throw Object.assign(new Error(`PUT gs://${bucket}/${name}: HTTP ${res.status}`), { status: res.status });
+      return res.json();
+    },
+    /** Objects under `prefix` ({ name, size, updated }), in name order, up to `max`. */
+    async list(prefix, { max = 1000 } = {}) {
+      const out = [];
+      let pageToken = "";
+      do {
+        const q = new URLSearchParams({ prefix, fields: "items(name,size,updated),nextPageToken", maxResults: String(Math.min(1000, max - out.length)) });
+        if (pageToken) q.set("pageToken", pageToken);
+        const page = await callJson(fetchImpl, getAccessToken, `${base}?${q}`);
+        out.push(...(page.items || []));
+        pageToken = page.nextPageToken || "";
+      } while (pageToken && out.length < max);
+      return out;
+    },
   };
 }

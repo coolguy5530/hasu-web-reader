@@ -4,7 +4,13 @@ import LiveBrowser from "./LiveBrowser";
 import "../index.css";
 import { installRemoteAssets } from "../remoteAssets";
 import { startLoadReport } from "../loadReport";
+import { betaEarly } from "../beta/early";
 
+// the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
+if (__BETA__) {
+  betaEarly();
+  void import("../beta").then((m) => m.installBeta());
+}
 installRemoteAssets();
 
 // live.html?live=<id> opens that live; without one, the Fes×LIVE browser is the page (which then

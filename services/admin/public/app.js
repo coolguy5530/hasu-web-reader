@@ -1,4 +1,5 @@
-// The admin page: sign in, then Overview, Loads, Reading and Events tabs fed by the server's /api routes (server.mjs).
+// The admin page: sign in, then Overview, Loads, Reading, Events, Feedback and Testers tabs fed by the server's /api
+// routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmtInt = (n) => (n == null ? "–" : Number(n).toLocaleString());
@@ -428,9 +429,121 @@ async function renderEvents() {
     : `<p class="dim">Nothing in this window.</p>`;
 }
 
+// ---- Feedback: the beta's in-app reports (docs/beta.md) ----
+
+const REPO = "coolguy5530/hasu-web-reader";
+/** Reports carry what a page sent: link only http(s) addresses (the CSP blocks javascript: too). */
+const linkOrText = (u) => (/^https?:\/\//i.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u));
+
+/** A prefilled "new issue" link. No tester email: the repo is public; the report on this site has it. */
+function issueLink(r) {
+  const c = r.context || {};
+  const v = c.viewport || {};
+  const title = `Beta: ${(r.text || "screenshot").split("\n")[0].slice(0, 70)}`;
+  const body = [
+    r.text || "(no text)",
+    "",
+    `**Page:** ${c.url || "?"}`,
+    `**Device:** ${c.ua || "?"} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${c.net}` : ""}`,
+    `**Build:** beta ${c.build || "?"}`,
+    ...(c.errors?.length ? ["", "**Recent errors:**", "```", ...c.errors.slice(-8), "```"] : []),
+    "",
+    `From beta feedback report \`${r.id}\` (${r.screenshot ? "with a screenshot, " : ""}on the admin site's Feedback tab).`,
+  ].join("\n").slice(0, 6000);
+  return `https://github.com/${REPO}/issues/new?${new URLSearchParams({ title, body, labels: "beta-feedback" })}`;
+}
+
+async function renderFeedback() {
+  const el = $("#feedback");
+  const show = el.dataset.show || "open";
+  el.innerHTML = `<div class="toolbar">
+    <select id="fb-show">${[["open", "not resolved"], ["blockers", "open blockers"], ["all", "everything"]].map(([v, l]) => `<option value="${v}" ${v === show ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <button id="fb-reload">Reload</button><span id="fb-sum"></span></div><p class="dim">Loading…</p>`;
+  $("#fb-show").onchange = (e) => ((el.dataset.show = e.target.value), renderFeedback());
+  $("#fb-reload").onclick = renderFeedback;
+  let data;
+  try {
+    data = await api("/api/beta/feedback");
+  } catch (e) {
+    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const blockers = data.reports.filter((r) => r.blocker && !r.resolved).length;
+  const n = data.reports.length;
+  $("#fb-sum").textContent = `${n} report${n === 1 ? "" : "s"} · ${blockers} open blocker${blockers === 1 ? "" : "s"}`;
+  const list = data.reports.filter((r) => (show === "all" ? true : show === "blockers" ? r.blocker && !r.resolved : !r.resolved));
+  if (!list.length) {
+    el.querySelector("p").outerHTML = `<p class="dim">Nothing here.</p>`;
+    return;
+  }
+  el.querySelector("p").outerHTML = `<div class="reports">${list
+    .map((r) => {
+      const c = r.context || {};
+      const v = c.viewport || {};
+      return `<div class="panel report${r.blocker && !r.resolved ? " blocker" : ""}" data-id="${esc(r.id)}">
+        <div class="dim">${fmtTime(r.createdAt)} · ${esc(r.email)}${r.resolved ? " · resolved" : ""}</div>
+        <p class="text">${esc(r.text) || '<span class="dim">(no text)</span>'}</p>
+        ${r.screenshot ? `<a href="/api/beta/feedback/${esc(r.id)}.jpg" target="_blank" rel="noopener"><img class="shot" src="/api/beta/feedback/${esc(r.id)}.jpg" alt="screenshot" loading="lazy"></a>` : ""}
+        <div class="dim small">${c.url ? `${linkOrText(c.url)}<br>` : ""}${esc(c.ua)} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${esc(c.net)}` : ""} · beta ${esc(c.build || "?")}</div>
+        ${c.errors?.length ? `<details><summary>${c.errors.length} recent error${c.errors.length === 1 ? "" : "s"}</summary><pre>${esc(c.errors.join("\n"))}</pre></details>` : ""}
+        <div class="actions">
+          <label><input type="checkbox" data-field="blocker" ${r.blocker ? "checked" : ""}> blocker</label>
+          <label><input type="checkbox" data-field="resolved" ${r.resolved ? "checked" : ""}> resolved</label>
+          ${r.issueUrl ? linkOrText(r.issueUrl) : `<a href="${esc(issueLink(r))}" target="_blank" rel="noopener">Make issue</a>
+            <input type="url" placeholder="paste the issue's URL" data-field="issueUrl"><button data-save>Save</button>`}
+        </div></div>`;
+    })
+    .join("")}</div>`;
+  for (const card of el.querySelectorAll(".report")) {
+    const save = async (patch) => {
+      try {
+        await api(`/api/beta/feedback/${card.dataset.id}`, { method: "POST", body: patch });
+        renderFeedback();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+    for (const box of card.querySelectorAll("input[type=checkbox]")) box.onchange = () => save({ [box.dataset.field]: box.checked });
+    const btn = card.querySelector("[data-save]");
+    if (btn) btn.onclick = () => save({ issueUrl: card.querySelector("[data-field=issueUrl]").value.trim() });
+  }
+}
+
+// ---- Testers: who may sign in to the beta, besides the owners ----
+
+async function renderTesters() {
+  const el = $("#testers");
+  el.innerHTML = `<form id="ts-add" class="toolbar"><input type="email" required placeholder="friend@gmail.com" autocomplete="off"><button>Add</button></form><p class="dim">Loading…</p>`;
+  const edit = async (body) => {
+    try {
+      await api("/api/beta/testers", { method: "POST", body });
+      renderTesters();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  $("#ts-add").onsubmit = (e) => {
+    e.preventDefault();
+    edit({ add: e.target.querySelector("input").value });
+  };
+  let data;
+  try {
+    data = await api("/api/beta/testers");
+  } catch (e) {
+    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  el.querySelector("p").outerHTML = `<div class="panel">${
+    data.emails.length
+      ? `<table>${data.emails.map((m) => `<tr><td>${esc(m)}</td><td class="num"><button data-remove="${esc(m)}">Remove</button></td></tr>`).join("")}</table>`
+      : `<p class="dim">No testers yet.</p>`
+  }<p class="dim">They sign in with that Google account. Adding or removing someone takes effect within a minute; the owners are always let in.</p></div>`;
+  for (const b of el.querySelectorAll("[data-remove]")) b.onclick = () => confirm(`Remove ${b.dataset.remove}?`) && edit({ remove: b.dataset.remove });
+}
+
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, events: renderEvents };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, events: renderEvents, feedback: renderFeedback, testers: renderTesters };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

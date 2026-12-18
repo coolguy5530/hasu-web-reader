@@ -9,7 +9,7 @@ import {
   readSession,
   signSession,
   verifyGoogleIdToken,
-} from "./auth.mjs";
+} from "../shared/auth.mjs";
 import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
@@ -206,7 +206,8 @@ const handler = createAdminHandler({
   clock,
 });
 
-function invoke({ method = "GET", url = "/", headers = {}, body } = {}) {
+const invoke = (opts) => invokeWith(handler, opts);
+function invokeWith(handler, { method = "GET", url = "/", headers = {}, body } = {}) {
   const r = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))]);
   Object.assign(r, { method, url, headers: { host: "admin.run.app", ...headers } });
   let status = 200;
@@ -272,6 +273,39 @@ assert.deepEqual(ev.events, []);
 // legacy share endpoints are gone
 assert.equal((await invoke({ url: "/api/shares", headers: session })).status, 404);
 assert.equal((await invoke({ method: "POST", url: "/api/shares/aaaaaaaaa1/takedown", headers: { ...session, ...json, origin: "https://admin.run.app" }, body: {} })).status, 404);
+
+// the beta lane's routes: 503 without a bucket; with one, the tester list and reports (../shared/betaStore.mjs,
+// tested with services/beta/)
+assert.equal((await invoke({ url: "/api/beta/testers", headers: session })).status, 503);
+assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
+{
+  const edits = [];
+  let testers = ["a@example.com"];
+  const reports = [{ id: "20261217T120000Z-0123abcd", email: "a@example.com", text: "hi", blocker: false }];
+  const betaHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    beta: {
+      testers: async () => testers,
+      editTesters: async (e) => (edits.push(e), (testers = [...testers, e.add].filter(Boolean))),
+      reports: async () => reports,
+      updateReport: async (id, patch) => (id === reports[0].id ? { ...reports[0], blocker: patch.blocker } : null),
+      screenshot: async (id) => (id === reports[0].id ? new Response(Buffer.from([0xff, 0xd8, 0xff])) : null),
+    },
+  });
+  const call = (opts) => invokeWith(betaHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  assert.deepEqual((await call({ url: "/api/beta/testers", headers: session })).json(), { emails: ["a@example.com"] });
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "not an email" } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: { ...write, origin: "https://evil.example.com" }, body: { add: "b@example.com" } })).status, 403);
+  assert.deepEqual((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "b@example.com" } })).json(), { emails: ["a@example.com", "b@example.com"] });
+  assert.deepEqual(edits, [{ add: "b@example.com", remove: undefined }]);
+  assert.equal((await call({ url: "/api/beta/feedback", headers: session })).json().reports[0].text, "hi");
+  const img = await call({ url: "/api/beta/feedback/20261217T120000Z-0123abcd.jpg", headers: session });
+  assert.equal(img.headers["content-type"], "image/jpeg");
+  assert.equal((await call({ url: "/api/beta/feedback/nope.jpg", headers: session })).status, 404);
+  assert.equal((await call({ method: "POST", url: "/api/beta/feedback/20261217T120000Z-0123abcd", headers: write, body: { blocker: true } })).json().blocker, true);
+  assert.equal((await call({ method: "POST", url: "/api/beta/feedback/nope", headers: write, body: { blocker: true } })).status, 404);
+}
 
 // sign-out clears the cookie
 const out = await invoke({ method: "POST", url: "/auth/logout", headers: { ...session, ...json }, body: {} });

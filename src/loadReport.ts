@@ -44,10 +44,13 @@ export function assetKind(url: string): Kind {
   return "other";
 }
 
-/** Whether reports go out from this page: a signer to send to, sendBeacon, and not localhost (unless testing). */
+/**
+ * Whether reports go out from this page: a signer to send to, sendBeacon, and not localhost (unless testing). Never
+ * from the beta build: a few testers' visits would skew the admin site's Loads and Reading for the real site.
+ */
 export function reportsOn(): boolean {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  return !!BASE && typeof navigator.sendBeacon === "function" && (!local || import.meta.env.VITE_LOAD_REPORT_LOCAL === "1");
+  return !__BETA__ && !!BASE &&typeof navigator.sendBeacon === "function" && (!local || import.meta.env.VITE_LOAD_REPORT_LOCAL === "1");
 }
 
 /** One beacon to the signer (`path`: /load-report, /read-report); a string body is text/plain, so no preflight. */

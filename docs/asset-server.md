@@ -13,7 +13,8 @@ to download and upload, and how the app loads them. Checked against the live buc
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
-| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta`; it has no access to this bucket. See `docs/monitoring.md`. |
+| `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers, from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 
 ```
 browser (Pages or localhost)
@@ -497,7 +498,8 @@ Per request:
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
-   (`coolguy5530.github.io,localhost,127.0.0.1`). No header → 403. So `curl` without
+   (`coolguy5530.github.io,localhost,127.0.0.1`, plus the beta site `hasu-beta` under both of its Cloud Run URLs, added
+   2026-12-17, `docs/beta.md`). No header → 403. So `curl` without
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
    hotlinking: headers are easy to forge.
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
@@ -669,6 +671,9 @@ the signer tests, and `npm run build` with `VITE_BASE_PATH=/hasu-web-reader/` an
 bucket at runtime, so a new asset works without a deploy. A deploy that includes the regenerated
 `src/assetVersions.ts` is what makes browsers pick up a re-uploaded file straight away. New or
 rebuilt scenario JSON in `public/data/` always needs a deploy.
+
+The beta (`docs/beta.md`) isn't on Pages: `services/beta/deploy-site.sh`, run by hand from the `beta` branch, builds
+it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` to `gs://hasu-archive-beta/site/`.
 
 ## Gotchas
 
