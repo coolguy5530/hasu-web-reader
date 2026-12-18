@@ -1291,9 +1291,16 @@ export default function App() {
     const ro = new ResizeObserver(fit);
     ro.observe(stage);
     ro.observe(clone);
-    return () => ro.disconnect();
-    // the stage and the copy only exist once the part has loaded (the loading screen returns early below)
-  }, [settings.showSubtitles, Boolean(scenario && currentTurn)]);
+    // Noto Sans JP arrives in slices as new characters show; a slice can re-wrap the line at a smaller scale
+    // without changing the full-size copy's height (seen at 360 px: fitted at 75%, over the buttons; 74% fits)
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      ro.disconnect();
+      document.fonts.removeEventListener("loadingdone", fit);
+    };
+    // the stage and the copy only exist once the part has loaded (the loading screen returns early below); each
+    // line refits, as two lines can share the full-size height and still wrap differently when smaller
+  }, [settings.showSubtitles, Boolean(scenario && currentTurn), currentTurn?.index]);
 
   if (!scenario || !currentTurn) {
     return (
