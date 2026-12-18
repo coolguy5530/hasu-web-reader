@@ -19,7 +19,8 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
   full screen, drifting in with the title rising over it, then settling into the montage's frame) is the one
   page-wide animation, and only under `motion-safe`.
 - **The game is the identity.** Only the game's own pictures and colours: member colours
-  (`src/live/memberColors.ts`), live and story art, the home wallpaper; Japanese names first, English beside them. No
+  (`src/live/memberColors.ts`; a member is marked by her badge, `src/components/MemberBadge.tsx`: a circle in her
+  colour with her symbol inside, as the karaoke marks its singers, not a bare colour dot; the user, 2026-12-18), live and story art, the home wallpaper; Japanese names first, English beside them. No
   new illustration, no glow, no added gradients (the entrance's scrim, under its title, is the one exception).
 - **Things sit on the page,** separated by space and `line` dividers, not boxed. A uniform grid only where the items
   are records of one kind (lives, series).
@@ -51,7 +52,7 @@ its amber (it marks the group singing, against the members' colours), and the ar
 
 Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
 focus a Fes×LIVE row with a clip), and small true facts are drawn as instruments (the live's setlist as a ribbon with
-the moment marked; the members on stage as their colours). Order on a phone: title, the Fes×LIVE montage, Continue
+the moment marked; the members on stage as their badges). Order on a phone: title, the Fes×LIVE montage, Continue
 reading, Story (a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
 untitled cards the user found gave no context; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,

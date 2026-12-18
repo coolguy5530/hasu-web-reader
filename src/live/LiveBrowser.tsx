@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
-import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
+import { MEMBER_NAMES_EN } from "./memberColors";
+import { MemberBadge } from "../components/MemberBadge";
 import { jstDate } from "./format";
 
 /**
@@ -966,7 +967,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 key={c.characterId}
                 label={
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[c.characterId] ?? "#94a3b8" }} />
+                    <MemberBadge characterId={c.characterId} decorative />
                     {t.memberName(c.characterId, c.label)}
                   </span>
                 }

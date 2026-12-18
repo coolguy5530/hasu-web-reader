@@ -2,8 +2,8 @@
  * Official Hasunosora member symbol icons exported from the game's `charasymbol` bundle
  * (`scripts/export_live_charasymbols.py` -> `live/ui/symbol/icon_charasymbol_<id>.webp`).
  *
- * Shared between karaokeCanvas.ts (2D Canvas drawImage + offline MP4 export) and
- * LiveViewer.tsx's Members sidebar.
+ * Drawn by karaokeCanvas.ts (2D Canvas drawImage + offline MP4 export) and by every member badge
+ * (src/components/MemberBadge.tsx).
  */
 import { assetUrl } from "../remoteAssets";
 

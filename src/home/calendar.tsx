@@ -1,7 +1,8 @@
 import { useMemo, type CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
-import { MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
+import { MEMBER_NAMES_EN } from "../live/memberColors";
+import { MemberBadge } from "../components/MemberBadge";
 import { jstDate } from "../live/format";
 import { clipPoster, liveLink, type HomeClip } from "./clips";
 
@@ -122,21 +123,24 @@ export function ThisWeek({ lives, cal, clips, skip, today, className, style }: {
       <h2 className="text-lg font-semibold">This week</h2>
       <ul className="mt-3 space-y-4">
         {birthdays.map((b) => (
-          <li key={b.c} className="border-l-2 pl-3" style={{ borderColor: MEMBER_COLORS[b.c] }}>
-            <p className="font-medium">{birthdayLine(MEMBER_NAMES_EN[b.c] ?? b.given, b.n)}</p>
-            <p className="text-xs text-muted">
-              <span lang="ja" className="font-jp">
-                {b.month}月{b.day}日
-              </span>
-              {b.streams.map((l) => (
-                <span key={l.viewer!.id}>
-                  {" · "}
-                  <a href={fromTheStart(l.viewer!.id, cal)} className="font-jp text-fg underline decoration-line underline-offset-2 hover:decoration-fg">
-                    {l.name}
-                  </a>
+          <li key={b.c} className="flex items-start gap-3">
+            <MemberBadge characterId={b.c} size={28} decorative className="mt-0.5" />
+            <div className="min-w-0">
+              <p className="font-medium">{birthdayLine(MEMBER_NAMES_EN[b.c] ?? b.given, b.n)}</p>
+              <p className="text-xs text-muted">
+                <span lang="ja" className="font-jp">
+                  {b.month}月{b.day}日
                 </span>
-              ))}
-            </p>
+                {b.streams.map((l) => (
+                  <span key={l.viewer!.id}>
+                    {" · "}
+                    <a href={fromTheStart(l.viewer!.id, cal)} className="font-jp text-fg underline decoration-line underline-offset-2 hover:decoration-fg">
+                      {l.name}
+                    </a>
+                  </span>
+                ))}
+              </p>
+            </div>
           </li>
         ))}
         {events.map((l) => {
