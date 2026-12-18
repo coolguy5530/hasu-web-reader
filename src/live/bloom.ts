@@ -33,16 +33,28 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
-/** The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. */
+/**
+ * The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. Each tap goes through
+ * finiteColor, which works like URP's Stop NaN pass (StopNaN.shader: a texel with a NaN or ±Inf channel turns black,
+ * tested on the bits like Common.hlsl's IsNaN / IsInf, which fast maths can't drop), as the story's depth of field
+ * does (storyDof.ts). The float scene target keeps such texels, and without the guard the prefilter would carry one
+ * into the whole chain. Only reads of the scene target need it (the 8-bit targets can't hold them); one TAPS keeps
+ * the passes alike. Unlike URP's per-texel pass it tests the bilinear taps, so a bad texel blacks out the taps that
+ * touch it. Negative channels become 0, as the game's B10G11R11 target stores them. The game's bloom has no guard:
+ * it runs (AfterRenderingTransparents) before URP's post, where Stop NaN would be.
+ */
 const TAPS = /* glsl */ `
 uniform sampler2D tMain;
 uniform vec2 uTexel;
 varying vec2 vUv;
+vec3 finiteColor(vec3 c) {
+  return any(greaterThanEqual(floatBitsToUint(c) & 0x7FFFFFFFu, uvec3(0x7F800000u))) ? vec3(0.0) : max(c, 0.0);
+}
 vec3 taps(float k) {
   vec4 o = uTexel.xyxy * vec4(-k, -k, k, -k) + vUv.xyxy;
-  vec3 s = texture2D(tMain, o.xy).rgb + texture2D(tMain, o.zw).rgb;
+  vec3 s = finiteColor(texture2D(tMain, o.xy).rgb) + finiteColor(texture2D(tMain, o.zw).rgb);
   o = uTexel.xyxy * vec4(-k, k, k, k) + vUv.xyxy;
-  s += texture2D(tMain, o.xy).rgb + texture2D(tMain, o.zw).rgb;
+  s += finiteColor(texture2D(tMain, o.xy).rgb) + finiteColor(texture2D(tMain, o.zw).rgb);
   return s * 0.25;
 }`;
 
@@ -70,8 +82,8 @@ ${TAPS}
 uniform sampler2D tSource;
 uniform float uIntensity;
 void main() {
-  vec4 src = texture2D(tSource, vUv);
-  gl_FragColor = vec4(taps(0.5) * uIntensity + src.rgb, 1.0); // the game's targets have no alpha
+  vec3 src = finiteColor(texture2D(tSource, vUv).rgb);
+  gl_FragColor = vec4(taps(0.5) * uIntensity + src, 1.0); // the game's targets have no alpha
 }`;
 
 function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
