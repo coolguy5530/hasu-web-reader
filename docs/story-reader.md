@@ -624,8 +624,20 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   Android Chrome 133 and desktop Chrome read 0.04 for the WebM. Every voice is Opus `.webm`, so on iPhones (every
   browser there is WebKit) the context ran, the analyser heard nothing and no mouth moved, since the first commit
   (not a regression). Now, until the analyser has heard anything (above -80 dBFS) in the session, each voice clip
-  is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (RMS of 1024 samples
-  every 512, like the analyser's window), read at the element's `currentTime`. The preloader's lookahead decodes the
+  is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (21 ms windows every
+  10.7 ms, like the analyser's 1024 samples at 48 kHz), read at the element's `currentTime`. It's decoded at 8 kHz
+  (an `OfflineAudioContext`), since loudness doesn't need the full band. Measured 2026-12-17 in iOS 27 Simulator Safari
+  (`.inspect-tmp/issue210/www/bench8k.html`) against decoding at 48 kHz:
+
+  | clip | decode (off the main thread) | envelope pass (main thread) | PCM held during it |
+  |---|---|---|---|
+  | median voice, 26 KB / 4.7 s | 7 ms, both rates | <1 ms | 0.9 → 0.2 MB |
+  | p99, 110 KB / 18.9 s | 29 → 23 ms | 1 → <1 ms | 3.6 → 0.6 MB |
+  | longest (of 36,250), 780 KB / 103 s | 137 → 136 ms | 15 → 2 ms | 39.6 → 6.6 MB |
+
+  In Chrome with the CPU throttled 6× (an older phone), the 48 kHz pass took 221 ms on the longest clip. The
+  open/shut gate (level > 0.08) differed from the 48 kHz envelope's on 3–5% of 10 ms frames, all at the threshold
+  (quiet tails, sibilants above 4 kHz), with no time shift: 0 ms matched best of ±20 ms. The preloader's lookahead decodes the
   next lines' voices (`AudioMixer.prefetchVoice`), so a line's envelope is usually ready when it starts. After the
   first audible analyser frame (Chrome, Firefox) no new decode starts. A failed decode gives the procedural flap
   and is tried again on the next play; after two decode failures in a row (a WebKit that can't decode WebM) the
