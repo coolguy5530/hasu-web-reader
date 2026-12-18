@@ -462,7 +462,7 @@ const REPO = "coolguy5530/hasu-web-reader";
 /** Reports carry what a page sent: link only http(s) addresses (the CSP blocks javascript: too). */
 const linkOrText = (u) => (/^https?:\/\//i.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u));
 
-/** A prefilled "new issue" link. No tester email: the repo is public; the report on this site has it. */
+/** A prefilled "new issue" link. No tester name: the repo is public; the report on this site has it. */
 function issueLink(r) {
   const c = r.context || {};
   const v = c.viewport || {};
@@ -509,7 +509,7 @@ async function renderFeedback() {
       const c = r.context || {};
       const v = c.viewport || {};
       return `<div class="panel report${r.blocker && !r.resolved ? " blocker" : ""}" data-id="${esc(r.id)}">
-        <div class="dim">${fmtTime(r.createdAt)} · ${esc(r.email)}${r.resolved ? " · resolved" : ""}</div>
+        <div class="dim">${fmtTime(r.createdAt)} · ${esc(r.tester || r.email)}${r.resolved ? " · resolved" : ""}</div>
         <p class="text">${esc(r.text) || '<span class="dim">(no text)</span>'}</p>
         ${r.screenshot ? `<a href="/api/beta/feedback/${esc(r.id)}.jpg" target="_blank" rel="noopener"><img class="shot" src="/api/beta/feedback/${esc(r.id)}.jpg" alt="screenshot" loading="lazy"></a>` : ""}
         <div class="dim small">${c.url ? `${linkOrText(c.url)}<br>` : ""}${esc(c.ua)} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${esc(c.net)}` : ""} · beta ${esc(c.build || "?")}</div>
@@ -537,11 +537,29 @@ async function renderFeedback() {
   }
 }
 
-// ---- Testers: who may sign in to the beta, besides the owners ----
+// ---- Testers: who's let in to the beta, each by their own invite link ----
+
+/** A tester's invite link: the site's root, or the page pasted in `page` (any beta address), plus their token. */
+function inviteLink(siteUrl, token, page) {
+  // the path is set on the site's URL, never parsed against it: a pasted "//host/..." path must stay on the site
+  const u = new URL(siteUrl);
+  try {
+    const p = new URL(page);
+    [u.pathname, u.search, u.hash] = [p.pathname, p.search, p.hash];
+  } catch {
+    u.pathname = "/";
+  }
+  u.searchParams.set("invite", token);
+  return u.href;
+}
 
 async function renderTesters() {
   const el = $("#testers");
-  el.innerHTML = `<form id="ts-add" class="toolbar"><input type="email" required placeholder="friend@gmail.com" autocomplete="off"><button>Add</button></form><p class="dim">Loading…</p>`;
+  const page = el.dataset.page || "";
+  el.innerHTML = `<form id="ts-add" class="toolbar"><input required maxlength="40" placeholder="Name" autocomplete="off"><button>Add</button></form>
+    <div class="toolbar"><input id="ts-page" type="url" placeholder="Page to open (optional): paste a beta link" value="${esc(page)}" autocomplete="off"></div>
+    <p class="dim">Loading…</p>`;
+  $("#ts-page").oninput = (e) => (el.dataset.page = e.target.value.trim());
   const edit = async (body) => {
     try {
       await api("/api/beta/testers", { method: "POST", body });
@@ -561,12 +579,36 @@ async function renderTesters() {
     el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
     return;
   }
+  if (!data.siteUrl) {
+    el.querySelector("p").outerHTML = `<p class="error">BETA_SITE_URL isn't set on this service.</p>`;
+    return;
+  }
   el.querySelector("p").outerHTML = `<div class="panel">${
-    data.emails.length
-      ? `<table>${data.emails.map((m) => `<tr><td>${esc(m)}</td><td class="num"><button data-remove="${esc(m)}">Remove</button></td></tr>`).join("")}</table>`
+    data.testers.length
+      ? `<table>${data.testers
+          .map(
+            (t) => `<tr><td>${esc(t.name)}</td><td class="dim">added ${fmtTime(t.added)}</td>
+              <td class="num"><button data-copy="${esc(t.id)}">Copy link</button> <button data-remove="${esc(t.id)}">Remove</button></td></tr>`
+          )
+          .join("")}</table>`
       : `<p class="dim">No testers yet.</p>`
-  }<p class="dim">They sign in with that Google account. Adding or removing someone takes effect within a minute; the owners are always let in.</p></div>`;
-  for (const b of el.querySelectorAll("[data-remove]")) b.onclick = () => confirm(`Remove ${b.dataset.remove}?`) && edit({ remove: b.dataset.remove });
+  }<p class="dim">Send each person their own link. Opening it lets that browser in for 90 days. Removing someone ends their access within a minute; if a link gets passed around, remove them and add them again for a new one.</p></div>`;
+  const byId = new Map(data.testers.map((t) => [t.id, t]));
+  for (const b of el.querySelectorAll("[data-copy]")) {
+    b.onclick = async () => {
+      const link = inviteLink(data.siteUrl, byId.get(b.dataset.copy).token, $("#ts-page").value.trim());
+      try {
+        await navigator.clipboard.writeText(link);
+        b.textContent = "Copied";
+        setTimeout(() => (b.textContent = "Copy link"), 1500);
+      } catch {
+        prompt("Copy this link:", link);
+      }
+    };
+  }
+  for (const b of el.querySelectorAll("[data-remove]")) {
+    b.onclick = () => confirm(`Remove ${byId.get(b.dataset.remove).name}? Their link stops working.`) && edit({ remove: b.dataset.remove });
+  }
 }
 
 // ---- sign-in and tabs ----

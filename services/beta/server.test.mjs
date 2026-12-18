@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign } from "node:crypto";
 import http from "node:http";
 import { signSession } from "../shared/auth.mjs";
 import { createBetaStore } from "../shared/betaStore.mjs";
@@ -64,18 +63,30 @@ assert.equal("extra" in ctx, false);
   const storage = fakeStorage();
   const store = createBetaStore(storage, { clock });
   assert.deepEqual(await store.testers(), []);
-  assert.deepEqual(await store.editTesters({ add: " Friend@Example.com " }), ["friend@example.com"]);
-  assert.deepEqual(await store.editTesters({ add: "b@example.com" }), ["b@example.com", "friend@example.com"]);
-  assert.deepEqual(await store.editTesters({ remove: "FRIEND@example.com" }), ["b@example.com"]);
-  const id = await store.addReport({ email: "b@example.com", text: "hi" }, jpeg);
+  const [friend] = await store.editTesters({ add: "  Hana   Hinoshita " });
+  assert.equal(friend.name, "Hana Hinoshita");
+  assert.match(friend.id, /^[0-9a-f]{8}$/);
+  assert.match(friend.token, /^[\w-]{32}$/);
+  assert.equal(friend.added, "2026-12-17T12:00:00.000Z");
+  const two = await store.editTesters({ add: "Ruri" });
+  assert.deepEqual(two.map((t) => t.name), ["Hana Hinoshita", "Ruri"]);
+  assert.notEqual(two[0].token, two[1].token);
+  await assert.rejects(store.editTesters({ add: "ruri" }), { status: 409 });
+  await assert.rejects(store.editTesters({ add: "x".repeat(41) }), { status: 400 });
+  assert.deepEqual((await store.editTesters({ remove: friend.id })).map((t) => t.name), ["Ruri"]);
+  // added again: a new id and token, so the old link and its sessions stop working
+  const [again] = (await store.editTesters({ add: "Hana Hinoshita" })).slice(-1);
+  assert.notEqual(again.id, friend.id);
+  assert.notEqual(again.token, friend.token);
+  const id = await store.addReport({ tester: "Ruri", text: "hi" }, jpeg);
   assert.match(id, /^20261217T120000Z-[0-9a-f]{8}$/);
   now += 1000;
-  const id2 = await store.addReport({ email: "b@example.com", text: "later" }, null);
+  const id2 = await store.addReport({ tester: "Ruri", text: "later" }, null);
   const listed = await store.reports();
   assert.equal(listed.total, 2);
   assert.deepEqual(listed.reports.map((r) => [r.text, r.screenshot, r.blocker]), [["later", false, false], ["hi", true, false]]);
-  assert.equal((await store.updateReport(id, { blocker: true, issueUrl: "https://github.com/x/y/issues/1", email: "forged" })).blocker, true);
-  assert.equal((await store.reports()).reports[1].email, "b@example.com");
+  assert.equal((await store.updateReport(id, { blocker: true, issueUrl: "https://github.com/x/y/issues/1", tester: "forged" })).blocker, true);
+  assert.equal((await store.reports()).reports[1].tester, "Ruri");
   assert.equal(await store.updateReport("../testers", { blocker: true }), null);
   assert.ok(await store.screenshot(id));
   assert.equal(await store.screenshot(id2), null);
@@ -116,92 +127,100 @@ await storage.put("site/index.html", "<p>home</p>", "text/html");
 await storage.put("site/characters.html", "<p>chara</p>", "text/html");
 await storage.put("site/manifest.webmanifest", '{"name":"x"}', "application/manifest+json");
 await storage.put("site/static/index-abc.js", "console.log(1)", "text/javascript");
-await store.editTesters({ add: "friend@example.com" });
-// a stand-in for Google's signing key (../admin/server.test.mjs tests the token checks themselves)
-const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-function idToken(email) {
-  const claims = { iss: "https://accounts.google.com", aud: "cid", email, email_verified: true, iat: now / 1000 - 10, exp: now / 1000 + 3600 };
-  const head = `${b64({ alg: "RS256", kid: "k1" })}.${b64(claims)}`;
-  return `${head}.${sign("RSA-SHA256", Buffer.from(head), privateKey).toString("base64url")}`;
-}
-const handler = createBetaHandler({
-  clientId: "cid",
-  owners: ["owner@example.com"],
-  sessionSecret: SECRET,
-  getKey: async (kid) => (kid === "k1" ? publicKey : null),
-  storage,
-  store,
-  clock,
-});
+let [friend, other] = await store.editTesters({ add: "Hana" }).then(() => store.editTesters({ add: "Ruri" }));
+const handler = createBetaHandler({ sessionSecret: SECRET, storage, store, clock });
 const server = http.createServer(handler);
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
-const as = (email) => ({ cookie: `${BETA_COOKIE}=${signSession(email, SECRET, { clock })}` });
+const as = (t) => ({ cookie: `${BETA_COOKIE}=${signSession(t.id, SECRET, { clock })}` });
 const get = (path, headers = {}) => fetch(base + path, { headers, redirect: "manual" });
 
-// signed out: pages ask to sign in at the same address, files and the API don't answer
+// signed out: pages say to open the invite link, files and the API don't answer
 let r = await get("/characters.html?chara=1041&live=fes-1");
 assert.equal(r.status, 200);
-assert.match(await r.text(), /Sign in with the Google account/);
-assert.match(r.headers.get("content-security-policy"), /accounts\.google\.com/);
+assert.match(await r.text(), /Open the invite link you were sent/);
+assert.match(r.headers.get("content-security-policy"), /default-src 'none'/);
 assert.equal((await get("/static/index-abc.js")).status, 401);
 assert.equal((await get("/api/me")).status, 401);
 assert.equal((await get("/robots.txt")).status, 200);
-assert.equal((await get("/_beta/signin.js")).status, 200);
+assert.equal((await get("/_beta/invite.css")).status, 200);
 // the manifests and icons at the root: browsers fetch a manifest without cookies
 assert.equal(await (await get("/manifest.webmanifest")).text(), '{"name":"x"}');
 assert.equal((await get("/favicon.ico")).status, 404); // public, just not in this fake bucket
 assert.equal((await get("/data/catalog.webmanifest")).status, 401); // the root only
 
+// an invite link: a 90-day cookie, then the same address without the token
+r = await get(`/characters.html?chara=1041&invite=${friend.token}#x`);
+assert.equal(r.status, 302);
+assert.equal(r.headers.get("location"), "/characters.html?chara=1041");
+assert.match(r.headers.get("set-cookie"), /^hasu_beta=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=7776000$/); // Secure off on 127.0.0.1
+const fromInvite = { cookie: r.headers.get("set-cookie").split(";")[0] };
+assert.equal(await (await get("/characters.html?chara=1041", fromInvite)).text(), "<p>chara</p>");
+assert.deepEqual(await (await get("/api/me", fromInvite)).json(), { name: "Hana" });
+assert.equal((await get(`/?invite=${other.token}`)).headers.get("location"), "/");
+// never a redirect off the site, whatever the raw path
+const rawGet = (path, headers) =>
+  new Promise((ok, fail) => http.get({ host: "127.0.0.1", port: server.address().port, path, headers }, (res) => ok(res.resume())).on("error", fail));
+assert.equal((await rawGet(`/.//evil.example.com/?invite=${friend.token}`)).headers.location, "/evil.example.com/");
+assert.equal((await rawGet(`/\\evil.example.com/?invite=${friend.token}`)).headers.location, "/");
+assert.equal((await rawGet(`//evil.example.com/?invite=${friend.token}`)).headers.location, "/");
+// an unknown token: the signed-out page says so, and no cookie
+r = await get("/characters.html?invite=nope");
+assert.equal(r.status, 200);
+assert.equal(r.headers.get("set-cookie"), null);
+assert.match(await r.text(), /doesn't work anymore/);
+// ...but a browser already in just loses the token
+r = await get("/characters.html?chara=1041&invite=nope", fromInvite);
+assert.deepEqual([r.status, r.headers.get("location"), r.headers.get("set-cookie")], [302, "/characters.html?chara=1041", null]);
+// a tester list that couldn't be read yet: try again, not "doesn't work anymore"
+{
+  const down = createBetaHandler({ sessionSecret: SECRET, storage, store: { testers: async () => Promise.reject(new Error("bucket down")) }, clock });
+  const s = http.createServer(down);
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  const res = await fetch(`http://127.0.0.1:${s.address().port}/?invite=${friend.token}`, { redirect: "manual" });
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), /Try again/);
+  s.close();
+}
+
 // a tester's session: the site, with its cache headers
-r = await get("/characters.html?chara=1041", as("friend@example.com"));
+r = await get("/characters.html?chara=1041", as(friend));
 assert.equal(await r.text(), "<p>chara</p>");
 assert.equal(r.headers.get("cache-control"), "no-cache");
 assert.equal(r.headers.get("x-robots-tag"), "noindex, nofollow");
-r = await get("/static/index-abc.js", as("friend@example.com"));
+r = await get("/static/index-abc.js", as(friend));
 assert.equal(await r.text(), "console.log(1)");
 assert.match(r.headers.get("cache-control"), /immutable/);
-assert.equal(await (await get("/", as("owner@example.com"))).text(), "<p>home</p>");
-assert.equal((await get("/nope.js", as("friend@example.com"))).status, 404);
+assert.equal(await (await get("/", as(other))).text(), "<p>home</p>");
+assert.equal((await get("/nope.js", as(friend))).status, 404);
 // dot segments resolve inside site/ (URL parsing does it before siteObject's own check): the tester list in the
 // bucket's root is never served. Sent raw, since fetch() would resolve them itself.
-const rawStatus = (path, headers) =>
-  new Promise((ok, fail) => http.get({ host: "127.0.0.1", port: server.address().port, path, headers }, (res) => ok(res.resume().statusCode)).on("error", fail));
-assert.equal(await rawStatus("/%2e%2e/testers.json", as("friend@example.com")), 404);
-assert.equal(await rawStatus("/../testers.json", as("friend@example.com")), 404);
-assert.equal(await rawStatus("/a//b.js", as("friend@example.com")), 400);
-assert.deepEqual(await (await get("/api/me", as("friend@example.com"))).json(), { email: "friend@example.com" });
-// someone not on the list, with a validly signed cookie (e.g. taken off the list)
-assert.match(await (await get("/", as("stranger@example.com"))).text(), /Sign in/);
+const rawStatus = async (path, headers) => (await rawGet(path, headers)).statusCode;
+assert.equal(await rawStatus("/%2e%2e/testers.json", as(friend)), 404);
+assert.equal(await rawStatus("/../testers.json", as(friend)), 404);
+assert.equal(await rawStatus("/a//b.js", as(friend)), 400);
+// a validly signed cookie for an id not on the list (e.g. taken off it)
+assert.match(await (await get("/", as({ id: "00000000" }))).text(), /Open the invite link/);
 
-// taking a tester off ends their access once the cached list expires (a minute)
-await store.editTesters({ remove: "friend@example.com" });
-assert.equal((await get("/static/index-abc.js", as("friend@example.com"))).status, 200);
+// taking a tester off ends their access once the cached list expires (a minute); adding them again is a new id
+await store.editTesters({ remove: friend.id });
+assert.equal((await get("/static/index-abc.js", as(friend))).status, 200);
 now += 61_000;
-assert.equal((await get("/static/index-abc.js", as("friend@example.com"))).status, 401);
-await store.editTesters({ add: "friend@example.com" });
+assert.equal((await get("/static/index-abc.js", as(friend))).status, 401);
+assert.equal((await get("/static/index-abc.js", fromInvite)).status, 401);
+assert.match(await (await get(`/?invite=${friend.token}`)).text(), /doesn't work anymore/);
+friend = (await store.editTesters({ add: "Hana" })).find((t) => t.name === "Hana");
 now += 61_000;
+assert.equal((await get("/static/index-abc.js", fromInvite)).status, 401);
+assert.equal((await get("/static/index-abc.js", as(friend))).status, 200);
 
-// sign-in and logout: JSON from our own origin only
+// the old sign-in routes are gone
 const post = (path, body, headers = {}) =>
   fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
-assert.equal((await fetch(base + "/auth/logout", { method: "POST", body: "x" })).status, 403);
-assert.equal((await post("/auth/logout", {}, { origin: "https://evil.example.com" })).status, 403);
-r = await post("/auth/google", { credential: idToken("friend@example.com") });
-assert.equal(r.status, 200);
-assert.match(r.headers.get("set-cookie"), /^hasu_beta=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/); // Secure off on 127.0.0.1
-const fromSignIn = { cookie: r.headers.get("set-cookie").split(";")[0] };
-assert.equal(await (await get("/characters.html", fromSignIn)).text(), "<p>chara</p>");
-r = await post("/auth/google", { credential: idToken("stranger@example.com") });
-assert.equal(r.status, 403);
-assert.match((await r.json()).error, /tester list/);
-r = await post("/auth/logout", {});
-assert.match(r.headers.get("set-cookie"), /hasu_beta=; .*SameSite=Lax; Max-Age=0/);
-assert.equal((await post("/auth/dev", {})).status, 404); // no dev login unless asked for
+assert.equal((await post("/auth/google", { credential: "x" })).status, 405);
 
 // feedback
-const tester = as("friend@example.com");
+const tester = as(friend);
 const shot = `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 assert.equal((await post("/api/feedback", { text: "hi" })).status, 401);
 assert.equal((await post("/api/feedback", { text: "hi" }, { ...tester, origin: "https://evil.example.com" })).status, 403);
@@ -221,14 +240,14 @@ assert.equal(r.status, 200);
 const { id } = await r.json();
 const report = (await store.reports()).reports.find((x) => x.id === id);
 assert.deepEqual(
-  [report.id, report.email, report.text, report.screenshot, report.context.url, report.context.errors],
-  [id, "friend@example.com", "The fan cam jumps", true, "https://beta/characters.html?chara=1041", ["TypeError: x"]]
+  [report.id, report.tester, report.testerId, report.text, report.screenshot, report.context.url, report.context.errors],
+  [id, "Hana", friend.id, "The fan cam jumps", true, "https://beta/characters.html?chara=1041", ["TypeError: x"]]
 );
 assert.ok(storage.objects.has(`reports/${id}.jpg`));
 // 30 a day per tester (2 sent above; the failed one doesn't count)
 for (let i = 2; i < 30; i++)assert.equal((await post("/api/feedback", { text: `n${i}` }, tester)).status, 200);
 assert.equal((await post("/api/feedback", { text: "one more" }, tester)).status, 429);
-assert.equal((await post("/api/feedback", { text: "the owner's" }, as("owner@example.com"))).status, 200);
+assert.equal((await post("/api/feedback", { text: "another tester's" }, as(other))).status, 200);
 now += 86_400_000;
 assert.equal((await post("/api/feedback", { text: "next day" }, tester)).status, 200);
 // too big a body

@@ -304,13 +304,19 @@ assert.equal((await invoke({ url: "/api/beta/testers", headers: session })).stat
 assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
 {
   const edits = [];
-  let testers = ["a@example.com"];
-  const reports = [{ id: "20261217T120000Z-0123abcd", email: "a@example.com", text: "hi", blocker: false }];
+  const SITE = "https://beta.run.app";
+  let testers = [{ id: "0000000a", name: "A", token: "t".repeat(32), added: "2026-12-17T12:00:00.000Z" }];
+  const reports = [{ id: "20261217T120000Z-0123abcd", tester: "A", text: "hi", blocker: false }];
   const betaHandler = createAdminHandler({
     project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    betaSiteUrl: SITE,
     beta: {
       testers: async () => testers,
-      editTesters: async (e) => (edits.push(e), (testers = [...testers, e.add].filter(Boolean))),
+      editTesters: async (e) => {
+        edits.push(e);
+        if (testers.some((t) => t.name === e.add)) throw Object.assign(new Error(`${e.add} is already on the list.`), { status: 409 });
+        return (testers = [...testers, ...(e.add ? [{ id: "0000000b", name: e.add, token: "u".repeat(32), added: "" }] : [])]);
+      },
       reports: async () => ({ reports, total: reports.length }),
       updateReport: async (id, patch) => (id === reports[0].id ? { ...reports[0], blocker: patch.blocker } : null),
       screenshot: async (id) => (id === reports[0].id ? new Response(Buffer.from([0xff, 0xd8, 0xff])) : null),
@@ -318,11 +324,15 @@ assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
   });
   const call = (opts) => invokeWith(betaHandler, opts);
   const write = { ...session, ...json, origin: "https://admin.run.app" };
-  assert.deepEqual((await call({ url: "/api/beta/testers", headers: session })).json(), { emails: ["a@example.com"] });
-  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "not an email" } })).status, 400);
-  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: { ...write, origin: "https://evil.example.com" }, body: { add: "b@example.com" } })).status, 403);
-  assert.deepEqual((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "b@example.com" } })).json(), { emails: ["a@example.com", "b@example.com"] });
-  assert.deepEqual(edits, [{ add: "b@example.com", remove: undefined }]);
+  assert.deepEqual((await call({ url: "/api/beta/testers", headers: session })).json(), { testers, siteUrl: SITE });
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "   " } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "x".repeat(41) } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: { ...write, origin: "https://evil.example.com" }, body: { add: "B" } })).status, 403);
+  const added = (await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "B" } })).json();
+  assert.deepEqual([added.testers.map((t) => t.name), added.siteUrl], [["A", "B"], SITE]);
+  const dup = await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "A" } });
+  assert.deepEqual([dup.status, dup.json().error], [409, "A is already on the list."]);
+  assert.deepEqual(edits.slice(0, 1), [{ add: "B", remove: undefined }]);
   assert.equal((await call({ url: "/api/beta/feedback", headers: session })).json().reports[0].text, "hi");
   const img = await call({ url: "/api/beta/feedback/20261217T120000Z-0123abcd.jpg", headers: session });
   assert.equal(img.headers["content-type"], "image/jpeg");
