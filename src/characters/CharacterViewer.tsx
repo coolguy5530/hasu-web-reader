@@ -961,7 +961,7 @@ export default function CharacterViewer() {
 /**
  * Who's on the stage: a face per member (her select card's, in a circle), the chosen one ringed in the game's gradient
  * (its chosen-icon frame, ui_shop_frame_choice) with a button to take her off, and + to add another. Alone on stage,
- * just the +.
+ * "Add member +" (the user's wording: + alone didn't say what it adds).
  */
 function MemberBar({ members, selected, adding, full, onSelect, onRemove, onAdd }: {
   members: { id: string; worn: string | null }[];
@@ -1014,8 +1014,8 @@ function MemberBar({ members, selected, adding, full, onSelect, onRemove, onAdd 
         title={full && !adding ? `The stage holds ${MAX_MEMBERS} here` : adding ? "Stop adding" : "Add a member"}
         className={`flex h-11 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-sm font-medium shadow-sm disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${adding ? "bg-game-accent text-white" : "bg-white/90 text-game-accent"} ${many ? "w-11 px-0" : ""}`}
       >
+        {!many && <span>Add member</span>}
         <Plus size={18} />
-        {!many && <span>Add</span>}
       </button>
     </div>
   );

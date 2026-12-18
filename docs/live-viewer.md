@@ -2051,8 +2051,8 @@ copy a link. Linked from the front page's footer.
   performer's `cast` letter) and `fan=1`.
 - **Several members on stage** (phases 1 and 2 of the user's ask, 2026-12-18, after Cleista's "On stage" bar, read from
   its `cast.js` / `cast-ui.js` / `page.js`, and Unity's and Blender's list-plus-selection): under the header, a face per
-  member (her select card's, in a circle; the chosen one ringed in the game's gradient, with × to take her off) and +,
-  which opens the Member window as "Add a member" (Esc, another tab or + again stops). She comes on 0.7 m right of the
+  member (her select card's, in a circle; the chosen one ringed in the game's gradient, with × to take her off) and +
+  ("Add member +" while she's alone, the user's wording), which opens the Member window as "Add a member" (Esc, another tab or + again stops). She comes on 0.7 m right of the
   rightmost member (Cleista: 0.62 m), in her latest live's outfit, her own standing pose, smiling. Tap a member on the
   stage to choose her (with Move on, dragging one chooses and moves her). Every window, the keys and the ring / lift
   handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
