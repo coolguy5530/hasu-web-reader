@@ -148,8 +148,16 @@ Reload carried the same with `heapMB`. A normal reload or navigation counts noth
 | `killed-hidden` | the page was in the background: the system reclaiming the tab or the browser app, or the user quitting the browser with the tab open (it comes back when the reader returns; `gapS` is how long that took) |
 | `discarded` | `document.wasDiscarded` on the next page: Chrome or Edge dropped the tab to save memory and reloaded it on return. Not seen in a test (no way to force it headless) |
 
+A tab Chrome duplicates (or `window.open` opens) starts with a copy of the marker; each page tags its own and answers a
+`BroadcastChannel` question from the next page, so a copy of a page still running counts nothing (checked 2026-12-18:
+a reader opened with `window.open` from a running one counted no end, and its own crash afterwards one). A page restored
+from the back-forward cache doesn't count the time it sat there in `ranS`. `ranS` and `gapS` are to the last write, so
+they're good to about 5 s.
+
 Ends wait in sessionStorage (at most 5) until a load report goes out (sendBeacon queued it), so a tab killed again
-before its report still counts the first. Not counted: a tab closed after a kill without loading the page again, ends
+before its report still counts the first; one the signer drops after that (over its rate cap, or an old signer
+without the fields: deploy the signer before the site) is lost. Per-100 rates count only visits from clients that
+report ends (load reports with a `browser`). Not counted: a tab closed after a kill without loading the page again, ends
 in browsers without sessionStorage, and Firefox's tab unloading if it fires `pagehide` (unchecked). The signer logs
 each end as a `tab-end` INFO event (`how`, `page`, `id`, `line`, `parts`, `ranS`: seconds the page ran, `gapS`: from
 its last sign of life to the next page, `heapMB`, plus the reporting visit's `device`, `os`, `browser`, `nav`), which

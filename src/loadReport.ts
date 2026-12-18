@@ -273,5 +273,6 @@ function send() {
   observer?.disconnect();
   s.entries = [];
   s.fetched = [];
+  // (queued is all a beacon tells: one the signer drops, over its rate cap, is lost)
   if (sendReport("/load-report", body) && ended.length) clearTabEnds();
 }

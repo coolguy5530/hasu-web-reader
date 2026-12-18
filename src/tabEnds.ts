@@ -31,6 +31,8 @@ export interface TabEnd {
 }
 
 interface Marker {
+  /** this page's own (a tab duplicated in Chrome, or opened by window.open, starts with a copy of the marker) */
+  tag: string;
   page: string;
   id?: string;
   line?: number;
@@ -45,6 +47,9 @@ interface Marker {
 const MARKER = "hasu.tab.page";
 const PENDING = "hasu.tab.ends";
 const MAX_PENDING = 5;
+/** a page whose marker another tab copied answers here that it's alive (duplicated tabs: no end) */
+const CHANNEL = "hasu.tab.alive";
+const ALIVE_WAIT_MS = 500;
 /** how often a running page writes its marker (the gap's resolution) */
 const HEARTBEAT_MS = 5000;
 
@@ -79,10 +84,32 @@ function save() {
   write(MARKER, marker);
 }
 
+/** Whether the page that wrote `tag` still runs in another tab (BroadcastChannel; without it, assume not). */
+function stillAlive(channel: BroadcastChannel | null, tag: string): Promise<boolean> {
+  if (!channel || !tag) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => (channel.removeEventListener("message", onReply), resolve(false)), ALIVE_WAIT_MS);
+    const onReply = (e: MessageEvent) => {
+      if (e.data?.alive !== tag) return;
+      window.clearTimeout(timer);
+      channel.removeEventListener("message", onReply);
+      resolve(true);
+    };
+    channel.addEventListener("message", onReply);
+    channel.postMessage({ ask: tag });
+  });
+}
+
 /** Start keeping this page's marker (once, as the page starts), after counting the last page's end if it didn't close. */
 export function watchTabEnds(page: string, id: string | null) {
   if (marker) return;
   const prev = read<Marker>(MARKER);
+  let channel: BroadcastChannel | null = null;
+  try {
+    channel = new BroadcastChannel(CHANNEL);
+  } catch {
+    // no BroadcastChannel (Safari before 15.4): a duplicated tab counts as an end
+  }
   if (prev && !prev.closed) {
     const discarded = (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
     const end: TabEnd = {
@@ -95,10 +122,16 @@ export function watchTabEnds(page: string, id: string | null) {
       gapS: Math.max(0, Math.round((Date.now() - prev.seen) / 1000)),
       heapMB: prev.heapMB,
     };
-    write(PENDING, [...(read<TabEnd[]>(PENDING) ?? []), end].slice(-MAX_PENDING));
+    void stillAlive(channel, prev.tag).then((alive) => {
+      if (!alive) write(PENDING, [...(read<TabEnd[]>(PENDING) ?? []), end].slice(-MAX_PENDING));
+    });
   }
   const now = Date.now();
-  marker = { page, id: id ?? undefined, parts: 0, start: now, seen: now, visible: true, closed: false };
+  const tag = Math.random().toString(36).slice(2, 10);
+  marker = { tag, page, id: id ?? undefined, parts: 0, start: now, seen: now, visible: true, closed: false };
+  channel?.addEventListener("message", (e) => {
+    if (e.data?.ask === tag && marker && !marker.closed) channel?.postMessage({ alive: tag });
+  });
   save();
   window.setInterval(() => document.visibilityState !== "hidden" && save(), HEARTBEAT_MS);
   document.addEventListener("visibilitychange", save);
@@ -108,9 +141,10 @@ export function watchTabEnds(page: string, id: string | null) {
     marker.closed = true;
     write(MARKER, marker);
   });
-  // back from the back-forward cache: running again
+  // back from the back-forward cache: running again (the time it sat there isn't time it ran)
   window.addEventListener("pageshow", (e) => {
     if (!e.persisted || !marker) return;
+    marker.start = Date.now() - (marker.seen - marker.start);
     marker.closed = false;
     save();
   });

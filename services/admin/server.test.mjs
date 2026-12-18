@@ -149,6 +149,8 @@ const ends = summarizeTabEnds([
   te("2026-12-10T01:50:00Z", { how: "killed-hidden", ranS: 30, gapS: 900 }),
   te("2026-12-10T02:10:00Z", { how: "discarded", device: "desktop", os: "windows", browser: "chrome", heapMB: 400 }),
   te("2026-12-10T02:20:00Z", { how: "teleported" }),
+  te("2026-12-10T02:20:00Z", { how: "toString" }),
+  lr("2026-12-10T02:30:00Z", { ms: 2000 }), // a client from before tab ends: no browser, not a visit here
 ]);
 assert.deepEqual(Object.keys(ends), ["story"]);
 assert.equal(ends.story.visits, 3);

@@ -60,20 +60,14 @@ export function percentile(values, p) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))];
 }
 
-/**
- * The signer's load-report events (#197, services/asset-signer/loadReport.mjs) -> per page (story, live):
- * time to the first line / frame at p50 and p95 (loads that got there with the page in front all along), how
- * many left before it or were backgrounded meanwhile, split by
- * device and connection type, by browser cache (cold: the site's JS was downloaded), over time (every visit as a
- * point, and p50/p95 per `loadBucketMs` bucket), per part or live, and per asset kind (the medians of busy time,
- * when the last one arrived, and bytes).
- */
+const TAB_END_HOWS = new Set(["killed", "killed-hidden", "discarded"]);
+
 /**
  * The signer's tab-end events (src/tabEnds.ts: a page that ended without closing, counted by the next page in its
  * tab) against the load reports (visits) -> per page: how many were killed on screen, killed in the background or
- * discarded, by device, OS and browser (visits from the load reports of the same classes), for the pages killed on
- * screen how long they had run, how soon the tab came back, the JS heap (Chrome) and the parts read, where they
- * were (part or live), and the latest ones.
+ * discarded, by device, OS and browser (visits: the load reports of the same classes from clients that report ends),
+ * for the pages killed on screen how long they had run, how soon the tab came back, the JS heap (Chrome) and the
+ * parts read, where they were (part or live), and the latest ones.
  */
 export function summarizeTabEnds(entries) {
   const pages = {};
@@ -81,11 +75,12 @@ export function summarizeTabEnds(entries) {
   const group = (p, r) => (p.groups[`${r.device ?? "?"}\t${r.os ?? "?"}\t${r.browser ?? "?"}`] ??= { visits: 0, killed: 0, "killed-hidden": 0, discarded: 0 });
   for (const e of entries) {
     const r = e.jsonPayload;
-    if (r?.event === "load-report" && r.page) {
+    // visits from clients that report tab ends (they send `browser`, since 2026-12-18)
+    if (r?.event === "load-report" && r.page && r.browser) {
       const p = page(r.page);
       p.visits++;
       group(p, r).visits++;
-    } else if (r?.event === "tab-end" && r.page && r.how in { killed: 1, "killed-hidden": 1, discarded: 1 }) {
+    } else if (r?.event === "tab-end" && r.page && TAB_END_HOWS.has(r.how)) {
       const p = page(r.page);
       p.ends[r.how]++;
       group(p, r)[r.how]++;
@@ -116,6 +111,14 @@ export function summarizeTabEnds(entries) {
   );
 }
 
+/**
+ * The signer's load-report events (#197, services/asset-signer/loadReport.mjs) -> per page (story, live):
+ * time to the first line / frame at p50 and p95 (loads that got there with the page in front all along), how
+ * many left before it or were backgrounded meanwhile, split by
+ * device and connection type, by browser cache (cold: the site's JS was downloaded), over time (every visit as a
+ * point, and p50/p95 per `loadBucketMs` bucket), per part or live, and per asset kind (the medians of busy time,
+ * when the last one arrived, and bytes).
+ */
 export function summarizeLoads(entries, days, now) {
   const pages = {};
   const step = loadBucketMs(days);

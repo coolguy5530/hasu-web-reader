@@ -342,7 +342,7 @@ assert.equal(sanitizeLoadReport({ ...report, bytesFrom: "timing" }).bytesFrom, "
 assert.equal(sanitizeLoadReport({ ...report, bytesFrom: "guess" }).bytesFrom, undefined);
 assert.equal(sanitizeLoadReport({ ...report, ms: 9e9 }).ms, 600_000);
 // pages that ended without closing (src/tabEnds.ts), the navigation type and the browser family
-assert.equal(clean.browser, "other");
+assert.equal(clean.browser, undefined);
 assert.equal(clean.ended, undefined);
 const withEnds = sanitizeLoadReport({
   ...report, nav: "back_forward", browser: "safari",
@@ -359,7 +359,7 @@ assert.deepEqual(withEnds.ended[0], { how: "killed", page: "story", id: "105-ep6
 assert.deepEqual(withEnds.ended[1], { how: "discarded", page: "live" });
 assert.equal(withEnds.ended.length, 4); // the first 5 sent, one not an end
 assert.equal(sanitizeLoadReport({ ...report, nav: "teleport", browser: "netscape", ended: "x" }).nav, undefined);
-assert.equal(sanitizeLoadReport({ ...report, browser: "netscape" }).browser, "other");
+assert.equal(sanitizeLoadReport({ ...report, browser: "netscape" }).browser, undefined);
 assert.equal(sanitizeLoadReport({ ...report, ended: [{ how: "bogus", page: "story" }] }).ended, undefined);
 
 const logged = [];

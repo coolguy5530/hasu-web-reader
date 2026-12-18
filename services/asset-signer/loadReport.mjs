@@ -72,8 +72,8 @@ export function sanitizeLoadReport(raw) {
     stallMs: int(raw.stallMs),
     netStalls: int(raw.netStalls, 10_000),
     nav: oneOf(raw.nav, NAVS),
-    // a label of the tab-end metric, so never empty
-    browser: oneOf(raw.browser, BROWSERS) ?? "other",
+    // absent from clients before tab ends (the admin's per-100 rates count only visits that could report one)
+    browser: oneOf(raw.browser, BROWSERS),
     ended: sanitizeTabEnds(raw.ended),
   });
 }
@@ -140,7 +140,7 @@ const REPORTS = {
         ...e,
         device: r.device,
         os: r.os,
-        browser: r.browser,
+        browser: r.browser ?? "other", // (a label of the tab-end metric, so never empty)
         nav: r.nav,
       })),
     }),

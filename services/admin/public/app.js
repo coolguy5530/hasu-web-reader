@@ -310,6 +310,7 @@ function drawLoads(el, o) {
     const p = o.pages[page];
     if (!p) {
       panels.push(`<div class="panel wide"><h2>${name}</h2><p class="dim">No reports in this window.</p></div>`);
+      if (o.tabEnds?.[page]) panels.push(tabEndsPanel(o.tabEnds[page], unit)); // (ends a later visit to the other page carried)
       continue;
     }
     panels.push(`<div class="panel wide"><h2>${name}</h2><div class="stats">
@@ -375,7 +376,7 @@ function tabEndsPanel(t, unit) {
       <div class="stat"><b>${per100(t.ends["killed-hidden"], t.visits)}</b><span>killed in the background (${fmtInt(t.ends["killed-hidden"])})</span></div>
       <div class="stat"><b>${per100(t.ends.discarded, t.visits)}</b><span>discarded (${fmtInt(t.ends.discarded)})</span></div>
       <div class="stat"><b>${fmtDur(k.ranS)}</b><span>killed on screen after, median</span></div>
-      <div class="stat"><b>${k.parts ?? "–"}</b><span>${unit}s opened by then, median</span></div>
+      ${unit === "part" ? `<div class="stat"><b>${k.parts ?? "–"}</b><span>parts opened by then, median</span></div>` : ""}
       <div class="stat"><b>${k.heapMB == null ? "–" : `${fmtInt(k.heapMB)} MB`}</b><span>JS heap by then, median (Chrome only)</span></div>
     </div>
     <table><tr><th>Device</th><th>OS</th><th>Browser</th><th class="num">Visits</th><th class="num">Killed on screen</th><th class="num">In background</th><th class="num">Discarded</th></tr>${t.groups
