@@ -524,7 +524,7 @@ export default function PhotoStudio({
                 type="button"
                 onClick={() => void saveFramedPng()}
                 disabled={busy}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-action py-2 font-semibold text-ink hover:brightness-110 disabled:opacity-50 sm:py-1.5"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-action py-2 font-semibold text-ink enabled:hover:brightness-110 disabled:opacity-50 sm:py-1.5"
               >
                 <Download size={12} /> {busy ? "Rendering…" : "Save PNG"}
               </button>
