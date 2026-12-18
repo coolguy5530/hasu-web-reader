@@ -60,7 +60,10 @@ user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`,
 grouped by unit in the game's order under each unit's logo (28 px tall, Edel Note's square emblem 44 px so it reads, the
 cards' tops kept in line; the 106th term, in no unit, by name), each group in its own box (2026-12-18, the user found the
 loose row plain): the game has no unit colour (`UnitsRecord` has none), so a box is drawn in its members' colours, a band
-of each along its top and a wash of them left to right fading downwards, each colour over her card; swiped
+of each along its top and a wash of them left to right fading downwards, each colour over her card. The cards size to
+the row (the section is a CSS container: 96 px, narrower where a box of three wouldn't fit), so a whole box shows on a
+360 px phone and in the wide layout's 320 px sidebar, where a 336 px box was cut off. Titled "Member 3D viewer" so it
+reads as a viewer (the user's ask, 2026-12-18); swiped
 like the Story row with `useCarouselPaging`; a card opens `characters.html?who=<her letter>`, the heading the viewer as
 it starts. DOLLCHESTRA's unit logo is black and vanished on the dark page, so it's the game's white one from its gacha
 banners (`image_gacha_unit_logo_102`, the user's ask on 2026-12-18; the game has white ones for 101, 103 and 105 too,

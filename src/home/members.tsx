@@ -48,14 +48,15 @@ export function MembersRow({ className, style }: { className?: string; style?: C
   const { row, ends, measure, page } = useCarouselPaging<HTMLDivElement>();
   useLayoutEffect(measure, [measure]);
   return (
-    <section className={className} style={style}>
+    // a container, so the cards size to the row: a whole box fits on the narrowest phone and in the wide layout's sidebar
+    <section className={className} style={{ containerType: "inline-size", ...style }}>
       <div className="flex items-end gap-2">
         <a href={`${BASE}characters.html`} className="group min-w-0 flex-1">
           <h2 className="flex items-baseline gap-2">
-            <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Members</span>
+            <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Member 3D viewer</span>
             <span className="font-jp text-sm text-muted">メンバー</span>
           </h2>
-          <span className="mt-0.5 block text-sm text-muted">In 3D, in any outfit, pose or live part</span>
+          <span className="mt-0.5 block text-sm text-muted">Any outfit, pose or live part</span>
         </a>
         {/* a mouse can't swipe: arrows where the pointer is fine */}
         <div className="-mr-2 hidden shrink-0 text-muted [@media(pointer:fine)]:flex">
@@ -88,7 +89,8 @@ export function MembersRow({ className, style }: { className?: string; style?: C
             </div>
             <ul className="flex gap-3" aria-label={u.en}>
               {u.members.map((m) => (
-                <li key={m.cid} className="w-24 shrink-0">
+                // 96 px, narrower where a box of three (3 cards, 2 gaps, its padding: 48 px) would overflow the row
+                <li key={m.cid} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0">
                   <a href={`${BASE}characters.html?who=${letterOf(m.cid)}`} aria-label={`${m.ja} ${m.en} in 3D`} className="group block focus-visible:outline-none">
                     {/* the sprite has a transparent margin round its frame (its drop shadow): drawn wider than the column
                         so the frame meets the column's edges and the name under it lines up */}
