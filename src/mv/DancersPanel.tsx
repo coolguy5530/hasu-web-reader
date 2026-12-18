@@ -1,10 +1,10 @@
 /**
  * Who dances each position of a Project Sekai MV, and in what: a row per position (member, costume) that opens the
  * site's costume picker (CastEditor.tsx's CostumePickerDialog, with the MV's words and no motion choice). "Default"
- * puts the position's default costume back (cast.ts).
+ * puts the position's default costume back (cast.ts); a row's other button empties the position.
  */
 import { useState } from "react";
-import { X } from "lucide-react";
+import { UserMinus, X } from "lucide-react";
 import { CAST_NAMES_EN } from "../live/memberColors";
 import { CostumePickerDialog, MemberIcon, costumeName, type PickerWords } from "../live/CastEditor";
 import { characterOf, type CostumeCatalog } from "../live/wardrobe";
@@ -28,7 +28,7 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose
   const [picking, setPicking] = useState<number | null>(null);
   const label = (costume: string | null) => {
     const c = costume && catalog?.costumes.find((x) => x.id === costume);
-    return c && catalog ? costumeName(c, catalog).name : costume ?? "Nobody";
+    return c && catalog ? costumeName(c, catalog).name : costume ?? "Tap to put someone here";
   };
   return (
     <div className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-line bg-surface/95 backdrop-blur">
@@ -42,10 +42,10 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose
         {cast.map((costume, i) => {
           const cid = costume ? characterOf(costume) : null;
           return (
-            <li key={i}>
+            <li key={i} className="flex items-center hover:bg-ink/60">
               <button
                 onClick={() => setPicking(i)}
-                className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-ink/60"
+                className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
               >
                 <span className="w-5 text-right font-mono text-xs text-muted">{i + 1}</span>
                 {cid ? <MemberIcon cid={cid} size={22} /> : <span className="h-[22px] w-[22px]" />}
@@ -54,6 +54,16 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose
                   <span className="block truncate text-xs text-muted">{label(costume)}</span>
                 </span>
               </button>
+              {costume && (
+                <button
+                  aria-label={`Empty position ${i + 1}`}
+                  title="Nobody here"
+                  onClick={() => onChange(i, null)}
+                  className="mr-2 rounded-md p-1.5 text-muted hover:text-fg touch:p-2.5"
+                >
+                  <UserMinus size={15} />
+                </button>
+              )}
             </li>
           );
         })}

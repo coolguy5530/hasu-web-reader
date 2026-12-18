@@ -32,7 +32,6 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [vocal, setVocal] = useState<string | null>(params.get("vocal"));
   const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(Number(params.get("t") ?? 0) || 0);
   const [mode, setMode] = useState<"mv" | "free">("mv");
   const [loading, setLoading] = useState(true);
   const [cast, setCast] = useState<(string | null)[]>([]);
@@ -45,6 +44,17 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const pending = useRef<number | null>(Number(params.get("t") ?? 0) || null);
   // the vocal can't be played here (an unsupported codec or a failed load)
   const noAudio = useRef(false);
+  // the clock's time and play state for the frame loop (React state would re-render the page every frame), the play
+  // bar's slider and label it updates, and whether to resume once a new vocal has loaded
+  const timeRef = useRef(Number(params.get("t") ?? 0) || 0);
+  const playingRef = useRef(false);
+  const slider = useRef<HTMLInputElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
+  const resumeAfterLoad = useRef(false);
+  const setPlay = (on: boolean) => {
+    playingRef.current = on;
+    setPlaying(on);
+  };
 
   useEffect(() => {
     const stage = new MvStage(holder.current!, source);
@@ -81,12 +91,15 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       if (w && t >= end) {
         wall.current = null;
         pending.current = end;
+        playingRef.current = false;
         setPlaying(false);
         t = end;
       }
       stage.update(t);
       stage.render();
-      setTime(t);
+      timeRef.current = t;
+      if (slider.current && document.activeElement !== slider.current) slider.current.value = String(t);
+      if (label.current) label.current.textContent = `${fmt(t)} / ${fmt(end)}`;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -112,37 +125,58 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const startWall = (t: number) => {
     pending.current = null;
     wall.current = { from: t, at: performance.now() };
-    setPlaying(true);
+    setPlay(true);
   };
   const play = (t: number) => {
     const a = audio.current;
     if (!a || !audioCovers(t)) return startWall(t);
-    void a.play().then(() => setPlaying(true)).catch(() => {
+    wall.current = null;
+    void a.play().then(() => setPlay(true)).catch(() => {
       noAudio.current = true; // play silently rather than not at all
       startWall(t);
     });
   };
   const toggle = () => {
     const a = audio.current;
-    if (playing) {
+    const t = timeRef.current;
+    if (playingRef.current) {
       a?.pause();
-      if (wall.current) pending.current = time;
+      if (wall.current) pending.current = t;
       wall.current = null;
-      setPlaying(false);
-    } else play(time >= duration - 0.05 ? (seek(0), 0) : time);
+      setPlay(false);
+    } else if (t >= duration - 0.05) {
+      seek(0);
+      play(0);
+    } else play(t);
   };
   const seek = (t: number) => {
     const a = audio.current;
-    if (wall.current || !audioCovers(t)) {
+    timeRef.current = t;
+    if (audioCovers(t)) {
+      // back into the song (from the tail on wall time too): the audio is the clock again
+      const resume = playingRef.current && !!wall.current;
+      wall.current = null;
+      if (a && a.readyState >= 1) {
+        a.currentTime = t;
+        pending.current = null;
+      } else pending.current = t;
+      if (resume) play(t);
+    } else {
       a?.pause();
-      if (playing) wall.current = { from: t, at: performance.now() };
+      if (playingRef.current) wall.current = { from: t, at: performance.now() };
       else pending.current = t;
-    } else if (a && a.readyState >= 1) {
-      a.currentTime = t;
-      pending.current = null;
-    } else pending.current = t;
-    setTime(t);
+    }
     setQuery({ t: t > 0 ? t.toFixed(1) : null });
+  };
+  const changeVocal = (v: string) => {
+    // the new vocal picks up where this one is, playing if it was
+    resumeAfterLoad.current = playingRef.current;
+    pending.current = timeRef.current;
+    wall.current = null;
+    noAudio.current = false;
+    audio.current?.pause();
+    setPlay(false);
+    setVocal(v);
   };
 
   return (
@@ -153,7 +187,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           <div className="truncate text-sm font-semibold">{meta ? meta.title ?? meta.name : "Project Sekai MV"}</div>
           {meta?.title && <div className="truncate text-xs text-muted">{meta.name}</div>}
         </div>
-        {meta && (
+        {meta && !loading && (
           <button
             aria-label="Dancers"
             title="Dancers"
@@ -168,7 +202,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             aria-label="Vocal"
             className="max-w-[45%] rounded-md border border-line bg-surface px-2 py-1 text-xs"
             value={vocal ?? ""}
-            onChange={(e) => setVocal(e.target.value)}
+            onChange={(e) => changeVocal(e.target.value)}
           >
             {meta.vocals.map((v) => (
               <option key={v.assetbundleName} value={v.assetbundleName}>{v.type.replace(/_/g, " ")} · {v.assetbundleName}</option>
@@ -204,12 +238,13 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           {playing ? <Pause size={20} /> : <Play size={20} />}
         </button>
         <input
+          ref={slider}
           aria-label="Seek"
-          type="range" min={0} max={duration || 1} step={0.01} value={Math.min(time, duration || 1)}
-          onChange={(e) => seek(Number(e.target.value))}
+          type="range" min={0} max={duration || 1} step={0.01} defaultValue={timeRef.current}
+          onInput={(e) => seek(Number((e.target as HTMLInputElement).value))}
           className="flex-1 accent-action"
         />
-        <span className="w-24 text-right font-mono text-xs text-muted">{fmt(time)} / {fmt(duration)}</span>
+        <span ref={label} className="w-24 text-right font-mono text-xs text-muted">{fmt(timeRef.current)} / {fmt(duration)}</span>
         <button
           aria-label={mode === "mv" ? "Free camera" : "MV camera"}
           title={mode === "mv" ? "Free camera" : "MV camera"}
@@ -230,10 +265,13 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         onEnded={() => {
           const a = audio.current;
           if (a && a.duration < duration) startWall(a.duration);
-          else setPlaying(false);
+          else setPlay(false);
         }}
         onError={() => {
           noAudio.current = true;
+          // mid-song: carry on silently on wall time rather than freeze; a resume waiting on this vocal starts there
+          if ((playingRef.current && !wall.current) || resumeAfterLoad.current) startWall(timeRef.current);
+          resumeAfterLoad.current = false;
         }}
         onLoadedMetadata={() => {
           const a = audio.current;
@@ -241,6 +279,10 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           pending.current = null;
           if (a && t !== null && t < a.duration) a.currentTime = t;
           else if (t !== null) pending.current = t; // past the song: stays on wall time
+          if (resumeAfterLoad.current) {
+            resumeAfterLoad.current = false;
+            play(t ?? timeRef.current);
+          }
         }}
       />
     </div>

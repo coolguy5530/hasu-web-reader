@@ -19,7 +19,7 @@ import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { hasUnityMaterials, prepareLiveCostume } from "../live/memberToon";
 import { FaceRig, type FaceJson } from "../live/face";
 import type { AvatarJson } from "../live/humanoid";
-import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
+import { createFaceBonesCopier, recordedPairs, type FaceBonePairs } from "../engine/faceBonesCopier";
 import { createSubBoneController } from "../engine/subBoneController";
 import {
   createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
@@ -51,16 +51,15 @@ const json = async <T>(url: string): Promise<T> => {
   return (await r.json()) as T;
 };
 
-/** FaceBonesCopier's pairs for a live costume (LiveStage.liveFaceBonePairs). */
-function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
+/**
+ * FaceBonesCopier's pairs for a costume: the ones export_costume.py records from the prefab's FaceBonesCopier (all 475
+ * costumes have them), as GLTFLoader names the nodes. As LiveStage's faceBonePairs.
+ */
+function faceBonePairs(model: THREE.Object3D): FaceBonePairs {
   const name = THREE.PropertyBinding.sanitizeNodeName;
-  const chr = av.nodes[av.hips].name.slice(0, 3); // "Kah" of KahDeA_Hips
   const out: FaceBonePairs = {};
-  const fields = [["spine03", "UpperChest", "Spine_03"], ["neck", "Neck", "Neck"], ["head", "Head", "Head"],
-    ["leftEye", "LeftEye", "LEye"], ["rightEye", "RightEye", "REye"]] as const;
-  for (const [field, human, face] of fields) {
-    const body = av.bones[human] ?? (human === "UpperChest" ? av.bones.Chest : undefined);
-    if (body !== undefined) out[field] = [name(`${chr}_${face}`), name(av.nodes[body].name)];
+  for (const [k, [face, body]] of Object.entries(recordedPairs(model) ?? {}) as [keyof FaceBonePairs, [string, string]][]) {
+    out[k] = [name(face), name(body)];
   }
   return out;
 }
@@ -197,7 +196,7 @@ function finishPerformer(
   // set up from the rest pose, before anything moves the bones
   const subBones = createSubBoneController(model);
   const cloth = clothJson ? createCostumeCloth(model, clothJson) : null;
-  const pairs = liveFaceBonePairs(avatar);
+  const pairs = faceBonePairs(model);
   const spine = pairs.spine03;
   const copyFace = spine && model.getObjectByName(spine[0]) && model.getObjectByName(spine[1])
     ? createFaceBonesCopier(model, pairs) : null;

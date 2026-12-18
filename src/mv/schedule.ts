@@ -11,9 +11,13 @@ export function activeClip(clips: TimelineClip[], t: number): TimelineClip | nul
   return best ?? clips[0] ?? null;
 }
 
+/**
+ * The clip's own time at song time t: held at its first frame before it starts and at its last after it ends (the MVs'
+ * clips all hold), i.e. within [clipIn, clipIn + duration · timeScale], not the whole asset; then within the asset.
+ */
 export function clipTimeOf(c: TimelineClip, length: number, t: number): number {
-  const raw = (t - c.start) * (c.timeScale || 1) + (c.clipIn || 0);
-  return Math.min(Math.max(raw, 0), length);
+  const local = Math.min(Math.max(t - c.start, 0), c.duration);
+  return Math.min(Math.max(local * (c.timeScale || 1) + (c.clipIn || 0), 0), length);
 }
 
 /** The frames around clip time t: indices i, j and the weight of j. */

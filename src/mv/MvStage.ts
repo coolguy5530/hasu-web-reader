@@ -35,6 +35,8 @@ export type CameraMode = "mv" | "free";
 interface Slot {
   position: number;
   costume: string | null;
+  /** bumped by every dress(): a load that finishes after a newer one started is dropped */
+  token: number;
   performer: HasuPerformer | null;
   rig: PosedRig | null;
   face: FaceDriver | null;
@@ -113,24 +115,25 @@ export class MvStage implements PreviewSource {
     const meta = await this.source.meta();
     this.meta = meta;
     const usable = meta.tracks.filter((t) => t.clips.every((c) => !meta.motions[c.clip]?.still));
-    await Promise.all(Object.entries(meta.camera.clips).map(async ([name, c]) =>
-      this.cameras.set(name, await this.source.camera(name, c.frames, c.fps))));
     this.slots = meta.positions.map((_, position) => ({
-      position, costume: null, performer: null, rig: null, face: null,
+      position, costume: null, token: 0, performer: null, rig: null, face: null,
       motionTrack: trackFor(usable, position, "motion", "female"),
       faceTrack: trackFor(usable, position, "face", "female"),
     }));
-    await Promise.all(this.slots.map(async (s) => {
+    // everything at once: the costumes (the biggest part) don't wait for the clips
+    const clips: Promise<unknown>[] = Object.entries(meta.camera.clips).map(async ([name, c]) =>
+      this.cameras.set(name, await this.source.camera(name, c.frames, c.fps)));
+    for (const s of this.slots) {
       for (const c of s.motionTrack?.clips ?? []) {
         const m = meta.motions[c.clip];
-        if (m) this.motions.set(c.clip, await this.source.motion(c.clip, m.frames, m.fps));
+        if (m) clips.push(this.source.motion(c.clip, m.frames, m.fps).then((x) => this.motions.set(c.clip, x)));
       }
       for (const c of s.faceTrack?.clips ?? []) {
         const f = meta.faces[c.clip];
-        if (f) this.faces.set(c.clip, await this.source.face(c.clip, f.frames, f.fps, f.shapes));
+        if (f) clips.push(this.source.face(c.clip, f.frames, f.fps, f.shapes).then((x) => this.faces.set(c.clip, x)));
       }
-    }));
-    await Promise.all(this.slots.map((s) => this.dress(s, cast[s.position] ?? null)));
+    }
+    await Promise.all([...clips, ...this.slots.map((s) => this.dress(s, cast[s.position] ?? null))]);
     return meta;
   }
 
@@ -142,6 +145,7 @@ export class MvStage implements PreviewSource {
 
   private async dress(s: Slot, costume: string | null) {
     if (s.costume === costume && (s.performer || !costume)) return;
+    const token = ++s.token;
     s.costume = costume;
     s.performer?.dispose();
     s.performer = null;
@@ -151,7 +155,7 @@ export class MvStage implements PreviewSource {
     this.onSlotChange(s.position, "loading");
     try {
       const p = await loadHasuPerformer(costume);
-      if (this.disposed || s.costume !== costume) return p.dispose();
+      if (this.disposed || s.token !== token) return p.dispose();
       const av = p.avatar;
       const byName = (n: string) => p.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
       s.performer = p;
@@ -161,6 +165,7 @@ export class MvStage implements PreviewSource {
       this.scene.add(p.model);
       this.onSlotChange(s.position, "ready");
     } catch (e) {
+      if (s.token !== token) return;
       console.warn(`[mv] position ${s.position} (${costume}):`, e);
       this.onSlotChange(s.position, "error", String(e));
     }
