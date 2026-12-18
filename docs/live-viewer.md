@@ -2042,13 +2042,14 @@ copy a link. Linked from the front page's footer.
   `focusCameraAreaLimit`) the camera waits at the arena view, as the game's does: in KNOT (fes-20231129) Kozue sits
   out at the side, about 6.7 m from the centre, and the fan cam on her shows the arena view without her. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
   performer's `cast` letter) and `fan=1`.
-- **Where she stands** (View → Move her or the move button on the stage, as Cleista's viewer has it, read from its `cast-keys.js` / `cast-pointer.js`
+- **Where she stands** (the move button on the stage, as Cleista's viewer has it; View keeps Back to centre and the
+  floor grid, its Move her button and Height slider removed at the user's ask on 2026-12-18; read from its `cast-keys.js` / `cast-pointer.js`
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
   her (5°, Shift 15°); with Move on, dragging her moves her and dragging the ring at her feet turns her (other drags
   still turn the view). A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
   She can be lifted off the floor, 0–3 m (added 2026-12-18 at the user's ask, to sit her on something or line her up
   with a background; Cleista's viewer has no height: its `cast.js` `cleanPlace` keeps x, z and yaw only, checked the
-  same day): Page Up / Page Down (5 cm, Shift 25 cm), View's Height slider, or, with Move on, the lift handle, a round
+  same day): Page Up / Page Down (5 cm, Shift 25 cm) or, with Move on, the lift handle, a round
   knob with up and down chevrons on a rod standing on a disc on the floor beside her (the camera's right of her, 0.6 m out, pulled
   in to stay on a phone's screen, 40 px on screen, and along its rod to stay between 90 px from the top and 120 px from
   the bottom; a mouse gets an up-and-down cursor over it). A chevron fades where she can't go on (down at the floor, the
