@@ -347,16 +347,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [myCam, setMyCamState] = useState(false);
   const myCamKey = `${storageKey}:mycam`;
   /** The work: clips on one track, sorted, not overlapping. Kept on the device per live (the file's JSON). */
+  /**
+   * Don't write the work to the device until the visitor edits it: the clips shown are a link's and they have work of
+   * their own here, or what's stored couldn't be read (a newer version's, say), which mustn't be erased.
+   */
+  const myFromLink = useRef(false);
   const [myClips, setMyClipsState] = useState<MyClip[]>(() => {
     try {
       const raw = localStorage.getItem(myCamKey);
       return raw ? parseFile(JSON.parse(raw)).clips : [];
     } catch {
+      myFromLink.current = true;
       return [];
     }
   });
-  /** The clips shown are a link's and the visitor has work of their own here: theirs isn't replaced until they edit. */
-  const myFromLink = useRef(false);
   const setMyClips = useCallback((c: MyClip[]) => {
     myFromLink.current = false;
     setMyClipsState(c);
@@ -1386,12 +1390,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // kept on the device per live (not a link's moves while the visitor has their own)
   useEffect(() => {
     if (myFromLink.current) return;
-    try {
-      if (myClips.length) localStorage.setItem(myCamKey, JSON.stringify(toFile(liveId, myClips)));
-      else localStorage.removeItem(myCamKey);
-    } catch {
-      setMyNote("Couldn't keep it on this device. Save a file.");
-    }
+    // a moment after the last change: a drag changes the work on every pointer move
+    const id = window.setTimeout(() => {
+      try {
+        if (myClips.length) localStorage.setItem(myCamKey, JSON.stringify(toFile(liveId, myClips)));
+        else localStorage.removeItem(myCamKey);
+      } catch {
+        setMyNote("Couldn't keep it on this device. Save a file.");
+      }
+    }, 300);
+    return () => window.clearTimeout(id);
   }, [myClips, myCamKey, liveId]);
 
   useEffect(() => {
@@ -1959,7 +1967,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         duration={duration}
         seek={seek}
         members={index!.members}
-        focusable={stageRef.current?.focusableMembers() ?? []}
+        focusable={() => stageRef.current?.focusableMembers() ?? []}
         cameras={myCameras}
         recording={myRec}
         onRecord={startRecording}

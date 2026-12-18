@@ -51,8 +51,8 @@ import { CROSS_SHADOW_TEXTURE, CrossShadow, CrossShadowKit, MetaballShadow, foot
 import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
 import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, focusable, type FocusTarget } from "./idolCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
-import { TimelineCameraPlayer, type TimelineCameraJson } from "./timelineCamera";
-import { PathRecorder, basisRotation, type PathClip } from "./myCamera";
+import { TimelineCameraPlayer, lookRotation, type TimelineCameraJson } from "./timelineCamera";
+import { PathRecorder, type PathClip } from "./myCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
@@ -631,7 +631,7 @@ export class LiveStage {
    * by its own TimelineCameraPlayer on video time. While recording, the free camera has the view and is sampled.
    */
   private myCam = false;
-  private readonly myCamPlayer = new TimelineCameraPlayer("", () => this.invalidate());
+  private readonly myCamPlayer = new TimelineCameraPlayer(null, () => this.invalidate()); // never fetches
   private myCamRecorder: PathRecorder | null = null;
   /** A My camera clip set the view at the last update (so its fov goes back to the viewer's when none does). */
   private myCamShown = false;
@@ -3632,9 +3632,13 @@ export class LiveStage {
     if (on) {
       if (this.onAir) this.setOnAir(false);
       if (this.fixedView || this.fanCamActive) {
+        // from the Arena / Stand view or the fan cam: the free camera with the viewer's own fov, as they hand it back
         this.fixedView = null;
         this.fanCamActive = false;
         this.idolInput.enabled = false;
+        this.camera.fov = DEFAULT_FOV;
+        this.camera.up.set(0, 1, 0);
+        this.camera.updateProjectionMatrix();
       }
       this.follow = null;
     }
@@ -3718,7 +3722,7 @@ export class LiveStage {
     // three's camera looks down -z with +y up, Unity's down +z: forward = -(column 2), up = column 1
     const fwd = toGltfT([-e[8], -e[9], -e[10]]);
     const up = toGltfT([e[4], e[5], e[6]]);
-    return { position: toGltfT(this.camera.position.toArray() as Vec3), rotation: basisRotation(fwd, up), fov: this.camera.fov };
+    return { position: toGltfT(this.camera.position.toArray() as Vec3), rotation: lookRotation(fwd, up), fov: this.camera.fov };
   }
 
   /** Point the main camera like a Unity camera pose (position, rotation looking down +z, vertical fov). */

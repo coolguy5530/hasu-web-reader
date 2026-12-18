@@ -4,10 +4,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DISTANCE, HIPS, RATE, SHOT_FRAME, PathRecorder, basisRotation, compileWork, decodeMoves, encodeMoves, insertClip, moveClip,
+  DISTANCE, HIPS, RATE, SHOT_FRAME, PathRecorder, compileWork, editClip, decodeMoves, encodeMoves, insertClip, moveClip,
   parseFile, replaceClip, shotFov, simplifyPath, toFile, trimClip, unityEulerAngles,
 } from "./myCamera.ts";
-import { TimelineCameraPlayer } from "./timelineCamera.ts";
+import { TimelineCameraPlayer, lookRotation } from "./timelineCamera.ts";
 import { unityEuler } from "./broadcastCamera.ts";
 import { qrot } from "./humanoid.ts";
 
@@ -22,7 +22,7 @@ const pivot = (shot) => [HIPS_AT[0], SHOT_FRAME[shot].y, HIPS_AT[2]];
 const rad = (d) => (d * Math.PI) / 180;
 
 function play(clips, times) {
-  const player = new TimelineCameraPlayer("", () => {});
+  const player = new TimelineCameraPlayer(null, () => {});
   player.set("my", compileWork(clips, env));
   return times.map((t) => player.pose("my", t, 0, bone));
 }
@@ -40,10 +40,10 @@ test("unityEulerAngles inverts unityEuler", () => {
   }
 });
 
-test("basisRotation is Unity's LookRotation(forward, up)", () => {
+test("lookRotation(forward, up) is Unity's LookRotation (the recorder's camera pose)", () => {
   for (const e of [[0, 0, 0], [10, 20, 30], [-45, 170, 5], [80, -120, -60], [2, 180, 0], [-89, 33, 0]]) {
     const q = unityEuler(e);
-    const r = basisRotation(qrot(q, [0, 0, 1]), qrot(q, [0, 1, 0]));
+    const r = lookRotation(qrot(q, [0, 0, 1]), qrot(q, [0, 1, 0]));
     close(Math.abs(q.reduce((s, v, i) => s + v * r[i], 0)), 1, 1e-9, `euler ${e}`);
   }
 });
@@ -157,6 +157,19 @@ test("moveClip and replaceClip stay between the neighbours", () => {
   assert.equal(replaceClip([a, b, c], 1, { ...b, duration: 30 })[1].duration, 5);
   const t = trimClip({ kind: "path", start: 1, duration: 4, keys: [[0, 0, 0, 0, 0, 0, 0, 30], [4, 4, 0, 0, 0, 0, 0, 30]] }, 2, 3);
   assert.deepEqual(t.keys.map((k) => k.slice(0, 2)), [[0, 1], [1, 2]]);
+});
+
+test("edge cases: an exact MIN_CLIP room, a move to a new place, a short zoom's last frame", () => {
+  const path = { kind: "path", start: 0.5, duration: 1, keys: [[0, 0, 0, 0, 0, 0, 0, 30], [1, 1, 0, 0, 0, 0, 0, 30]] };
+  const list = [{ kind: "cut", start: 0, duration: 0.5, camera: "arena" }, path, { kind: "cut", start: 0.9, duration: 1, camera: "arena" }];
+  const squeezed = replaceClip([list[0], { ...path, duration: 0.4 }, list[2]], 1, { ...path, start: 0.7 });
+  assert.ok(squeezed.every(Boolean), "no hole in the list");
+  const a = { kind: "cut", start: 10, duration: 4, camera: "arena" };
+  const b = { kind: "cut", start: 20, duration: 4, camera: "arena" };
+  const moved = editClip([a, b], 0, { ...a, start: 40 });
+  assert.deepEqual(moved.map((c) => [c.start, c.duration]), [[20, 4], [40, 4]], "moved whole, not squeezed against b");
+  const [end] = play([{ kind: "zoom", start: 0, duration: 0.21, member: 1031, from: "full", to: "face" }], [0.21]);
+  close(end.fov, shotFov(SHOT_FRAME.face.height), 1e-6, "reaches its end");
 });
 
 test("links carry the moves and leave the paths out", () => {

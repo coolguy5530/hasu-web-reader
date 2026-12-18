@@ -164,16 +164,17 @@ const _r = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _f = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const _upArg = new THREE.Vector3();
 
 /**
- * Unity's Quaternion.LookRotation(d) with world up: the rotation whose forward (+z) is d. Unity is left-handed,
- * so right = up × forward and up' = forward × right; three builds the quaternion from that basis.
+ * Unity's Quaternion.LookRotation(d, up) (world up by default): the rotation whose forward (+z) is d. Unity is
+ * left-handed, so right = up × forward and up' = forward × right; three builds the quaternion from that basis.
  */
-function lookRotation(d: Vec3): Quat {
+export function lookRotation(d: Vec3, up?: Vec3): Quat {
   _f.set(d[0], d[1], d[2]);
   if (_f.lengthSq() < 1e-10) return [0, 0, 0, 1];
   _f.normalize();
-  _r.crossVectors(UP, _f);
+  _r.crossVectors(up ? _upArg.set(up[0], up[1], up[2]) : UP, _f);
   if (_r.lengthSq() < 1e-12) _r.set(1, 0, 0);
   _r.normalize();
   _u.crossVectors(_f, _r);
@@ -222,11 +223,14 @@ export class TimelineCameraPlayer {
   private lastKey = "";
   private lastT = NaN;
 
-  constructor(private liveBase: string, private onLoad: () => void) {}
+  constructor(private liveBase: string | null, private onLoad: () => void) {}
 
-  /** Start loading a timeline's camera; a missing file (404) isn't asked for again, other failures are retried. */
+  /**
+   * Start loading a timeline's camera; a missing file (404) isn't asked for again, other failures are retried. A
+   * player made with no liveBase (My camera's) never fetches: it plays only what set() gives it.
+   */
   private load(timeline: string) {
-    if (this.ready.has(timeline) || this.pending.has(timeline)) return;
+    if (this.liveBase === null || this.ready.has(timeline) || this.pending.has(timeline)) return;
     this.pending.set(
       timeline,
       fetch(`${this.liveBase}/camera/${timeline}.json`)

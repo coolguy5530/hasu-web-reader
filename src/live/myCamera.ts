@@ -127,13 +127,14 @@ function chainRig(clip: CameraClip): TimelineCam {
   };
 }
 
+/** About RATE frames a second, the last exactly on the clip's end (its rate is then (frames − 1) / duration). */
 const frameCount = (duration: number) => Math.max(2, Math.round(duration * RATE) + 1);
 
 /** Values of f(k) (k = eased 0..1 over the clip) at every frame, n numbers a frame. */
 function bake(duration: number, n: number, f: (k: number) => number[]): number[] {
   const frames = frameCount(duration);
   const out: number[] = [];
-  for (let i = 0; i < frames; i++) out.push(...f(easeInOut(Math.min(1, i / RATE / duration))).slice(0, n));
+  for (let i = 0; i < frames; i++) out.push(...f(easeInOut(i / (frames - 1))).slice(0, n));
   return out;
 }
 
@@ -158,7 +159,7 @@ export function samplePath(keys: PathKey[], s: number): PathKey {
 }
 
 function cameraClip(c: MyClip, frames: number, channels: Record<string, number[]>): CameraClip {
-  return { start: c.start, end: clipEnd(c), clipIn: 0, scale: 1, rate: RATE, t0: 0, frames, channels };
+  return { start: c.start, end: clipEnd(c), clipIn: 0, scale: 1, rate: frames > 1 ? (frames - 1) / c.duration : RATE, t0: 0, frames, channels };
 }
 
 function activeClip(c: MyClip, camera: string, member: number | null): ActiveClip {
@@ -186,7 +187,7 @@ function compileClip(c: MyClip, key: string, env: CompileEnv): { rig: TimelineCa
     const e: number[] = [];
     const fov: number[] = [];
     for (let i = 0; i < frames; i++) {
-      const k = samplePath(c.keys, Math.min(c.duration, i / RATE));
+      const k = samplePath(c.keys, (c.duration * i) / (frames - 1));
       p.push(k[1], k[2], k[3]);
       e.push(k[4], k[5], k[6]);
       fov.push(k[7]);
@@ -269,41 +270,6 @@ export function unityEulerAngles(q: Quat): Vec3 {
   }
   const d = 180 / Math.PI;
   return [ex * d, ey * d, ez * d];
-}
-
-/**
- * Unity's Quaternion.LookRotation(forward, up): the rotation whose +z is `forward` and whose +y is as close to `up`
- * as it can be. Componentwise, so it holds in Unity's left-handed space (right = up × forward).
- */
-export function basisRotation(forward: Vec3, up: Vec3): Quat {
-  const norm = (v: Vec3): Vec3 => {
-    const l = Math.hypot(v[0], v[1], v[2]) || 1;
-    return [v[0] / l, v[1] / l, v[2] / l];
-  };
-  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const f = norm(forward);
-  let r = cross(up, f);
-  if (Math.hypot(r[0], r[1], r[2]) < 1e-9) r = Math.abs(f[1]) < 0.9 ? cross([0, 1, 0], f) : cross([1, 0, 0], f);
-  r = norm(r);
-  const u = cross(f, r);
-  // the rotation matrix with columns r, u, f, as a quaternion
-  const [m00, m01, m02, m10, m11, m12, m20, m21, m22] = [r[0], u[0], f[0], r[1], u[1], f[1], r[2], u[2], f[2]];
-  const tr = m00 + m11 + m22;
-  let q: Quat;
-  if (tr > 0) {
-    const s = Math.sqrt(tr + 1) * 2;
-    q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4];
-  } else if (m00 > m11 && m00 > m22) {
-    const s = Math.sqrt(1 + m00 - m11 - m22) * 2;
-    q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
-  } else if (m11 > m22) {
-    const s = Math.sqrt(1 + m11 - m00 - m22) * 2;
-    q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s];
-  } else {
-    const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
-    q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s];
-  }
-  return q;
 }
 
 const round = (v: number, places: number) => {
@@ -404,7 +370,7 @@ export const sortClips = (clips: MyClip[]) => clips.slice().sort((a, b) => a.sta
 export function trimClip(c: MyClip, from: number, to: number): MyClip | null {
   const start = Math.max(c.start, from);
   const end = Math.min(clipEnd(c), to);
-  if (end - start < MIN_CLIP) return null;
+  if (end - start < MIN_CLIP - 1e-6) return null; // (a room of exactly MIN_CLIP computes a hair under it)
   if (c.kind !== "path") return { ...c, start, duration: end - start };
   const a = start - c.start;
   const b = end - c.start;
@@ -460,8 +426,14 @@ export function replaceClip(clips: MyClip[], i: number, edited: MyClip, liveEnd 
   const duration = Math.max(MIN_CLIP, Math.min(edited.duration, hi - start));
   const c = { ...edited, start: round(start, 3), duration: round(duration, 3) } as MyClip;
   const out = clips.slice();
-  out[i] = c.kind === "path" && duration < edited.duration ? trimClip(c, start, start + duration)! : c;
+  out[i] = (c.kind === "path" && duration < edited.duration ? trimClip(c, start, start + duration) : null) ?? c;
   return out;
+}
+
+/** Save clip i (of a sorted list) as edited in the sheet: a new start moves it there (taken out, added as new); else it's replaced in place. */
+export function editClip(clips: MyClip[], i: number, edited: MyClip, liveEnd = Infinity): MyClip[] {
+  if (edited.start === clips[i].start) return replaceClip(clips, i, edited, liveEnd);
+  return insertClip(clips.filter((_, k) => k !== i), edited);
 }
 
 // ---------------------------------------------------------------------------------------------- the file

@@ -10,7 +10,7 @@ import { Circle, Download, Ellipsis, Plus, RotateCcw, RotateCw, Route, Square, T
 import { fmt } from "./format";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { MemberBadge } from "../components/MemberBadge";
-import { SHOTS, insertClip, moveClip, replaceClip, type MoveClip, type MyClip, type Shot } from "./myCamera";
+import { SHOTS, editClip, insertClip, moveClip, type MoveClip, type MyClip, type Shot } from "./myCamera";
 
 /** The sheet open: a new move (index null) or clip `index`. */
 export interface SheetState {
@@ -38,8 +38,8 @@ export function MyCameraStrip(props: {
   duration: number;
   seek: (t: number) => void;
   members: { characterId: number; name: string }[];
-  /** Members the game's cameras could focus on now, nearest the centre first (LiveStage.focusableMembers). */
-  focusable: number[];
+  /** Members the game's cameras could focus on now, nearest the centre first (LiveStage.focusableMembers; asked when a sheet opens). */
+  focusable: () => number[];
   cameras: { id: string; label: string }[];
   recording: { start: number; duration: number } | null;
   onRecord: () => void;
@@ -97,7 +97,7 @@ export function MyCameraStrip(props: {
       )}
       <button
         onClick={() => props.onSheet({ index: null })}
-        disabled={!!recording}
+        disabled={!!recording || (!props.members.length && !props.cameras.length)}
         className={`${btn} bg-black/60 text-slate-100 hover:bg-black/80 disabled:opacity-40`}
         aria-label="Add a move here"
       >
@@ -225,9 +225,10 @@ export function MyCameraStrip(props: {
           onCancel={() => props.onSheet(null)}
           onSave={(c) => {
             const i = props.sheet!.index;
-            const next = i === null ? insertClip(clips, c) : replaceClip(clips, i, c, duration);
+            const next = i === null ? insertClip(clips, c) : editClip(clips, i, c, duration);
             onChange(next);
-            onSelect(i === null ? next.indexOf(c) : i);
+            const at = next.findIndex((x) => x.start === c.start && x.kind === c.kind);
+            onSelect(at >= 0 ? at : null);
             props.onSheet(null);
           }}
           onDelete={() => {
@@ -248,7 +249,7 @@ function MoveSheet(props: {
   time: number;
   members: { characterId: number; name: string }[];
   /** Members the game's cameras could focus on now, nearest the centre first (LiveStage.focusableMembers). */
-  focusable: number[];
+  focusable: () => number[];
   cameras: { id: string; label: string }[];
   panelClass: string;
   /** A popover (its own width), not a sheet docked full width. */
@@ -258,16 +259,22 @@ function MoveSheet(props: {
   onCancel: () => void;
 }) {
   const { clip, members, cameras } = props;
-  const firstMember = props.focusable[0] ?? members[0]?.characterId ?? 0;
-  const [draft, setDraft] = useState<MyClip>(
-    () => clip ?? { kind: "zoom", start: Math.round(Math.max(0, props.time) * 100) / 100, duration: 4, member: firstMember, from: "full", to: "face" },
-  );
+  const [focusable] = useState(props.focusable);
+  const firstMember = focusable[0] ?? members[0]?.characterId ?? 0;
+  const [draft, setDraft] = useState<MyClip>(() => {
+    if (clip) return clip;
+    const start = Math.round(Math.max(0, props.time) * 100) / 100;
+    // a stream with nobody in 3D (an avatar-less With×MEETS) has only cuts to offer
+    return members.length || !cameras.length
+      ? { kind: "zoom", start, duration: 4, member: firstMember, from: "full", to: "face" }
+      : { kind: "cut", start, duration: 4, camera: cameras[0].id };
+  });
   const member = draft.kind === "zoom" || draft.kind === "orbit" ? draft.member : firstMember;
   const base = { start: draft.start, duration: draft.duration };
   const kinds: { id: string; label: string; on: boolean; make: () => MoveClip; off?: boolean }[] = [
-    { id: "push", label: "Push in", on: draft.kind === "zoom" && isPush(draft), make: () => ({ kind: "zoom", ...base, member, from: "full", to: "face" }) },
-    { id: "pull", label: "Pull back", on: draft.kind === "zoom" && !isPush(draft), make: () => ({ kind: "zoom", ...base, member, from: "face", to: "wide" }) },
-    { id: "orbit", label: "Orbit", on: draft.kind === "orbit", make: () => ({ kind: "orbit", ...base, member, degrees: 90, shot: "bust" }) },
+    { id: "push", label: "Push in", on: draft.kind === "zoom" && isPush(draft), make: () => ({ kind: "zoom", ...base, member, from: "full", to: "face" }), off: !members.length },
+    { id: "pull", label: "Pull back", on: draft.kind === "zoom" && !isPush(draft), make: () => ({ kind: "zoom", ...base, member, from: "face", to: "wide" }), off: !members.length },
+    { id: "orbit", label: "Orbit", on: draft.kind === "orbit", make: () => ({ kind: "orbit", ...base, member, degrees: 90, shot: "bust" }), off: !members.length },
     { id: "cut", label: "Cut", on: draft.kind === "cut", make: () => ({ kind: "cut", ...base, camera: cameras[0]?.id ?? "arena" }), off: !cameras.length },
   ];
   const set = (patch: Partial<MoveClip>) => setDraft((d) => ({ ...d, ...patch }) as MyClip);
@@ -314,7 +321,7 @@ function MoveSheet(props: {
                 <button
                   key={m.characterId}
                   onClick={() => set({ member: m.characterId })}
-                  className={`relative flex h-9 w-9 items-center justify-center rounded-full ${TAP_MIN_44} ${member === m.characterId ? "ring-2 ring-action" : props.focusable.includes(m.characterId) ? "" : "opacity-50"}`}
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-full ${TAP_MIN_44} ${member === m.characterId ? "ring-2 ring-action" : focusable.includes(m.characterId) ? "" : "opacity-50"}`}
                   aria-label={m.name}
                   aria-pressed={member === m.characterId}
                   title={m.name}
