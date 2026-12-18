@@ -20,7 +20,9 @@ g services enable compute.googleapis.com
 #    for 7 days, keyed on path + v only (Expires/KeyName/Signature never split the cache)
 CACHE=(--enable-cdn --cache-mode=FORCE_CACHE_ALL --default-ttl=604800 --client-ttl=604800
   --signed-url-cache-max-age=604800 --serve-while-stale=86400
-  --negative-caching-policy=404=60,410=60 --cache-key-query-string-whitelist=v)
+  --negative-caching-policy=404=60,410=60 --cache-key-query-string-whitelist=v
+  # lets the pages' Resource Timing size the files (load reports, docs/monitoring.md); since 2026-12-18
+  --custom-response-header="Timing-Allow-Origin: *")
 if exists compute backend-buckets describe "$NAME"; then
   g compute backend-buckets update "$NAME" "${CACHE[@]}" >/dev/null
 else

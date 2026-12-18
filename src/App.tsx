@@ -56,6 +56,7 @@ import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { loadShown } from "./loadReport";
+import { readLine } from "./readReport";
 import { astcSupported } from "./engine/astcSupport";
 import { ReloadLatestFilesButton } from "./components/ReloadLatestFilesButton";
 import {
@@ -449,6 +450,13 @@ export default function App() {
     window.history.replaceState({}, "", url.toString());
     setParam("cast", castParam(castState)); // (kept readable)
   }, [scenario, currentTurn, castState]);
+
+  // how far each part opened gets read (src/readReport.ts)
+  useEffect(() => {
+    if (scenario && currentTurn && !scenarioLoadingSlug) {
+      readLine(scenario.slug ?? slugForScriptId(scenario.scriptId), scenario.turns.length, currentTurn.index + 1);
+    }
+  }, [scenario, currentTurn, scenarioLoadingSlug]);
 
   // Remember the line reached in each part (src/readerLibrary.ts), for "continue reading".
   useEffect(() => {

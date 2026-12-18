@@ -14,7 +14,7 @@ import {
   signCdnUrl,
   stableWindow,
 } from "./server.mjs";
-import { createLoadReportHandler, sanitizeLoadReport } from "./loadReport.mjs";
+import { createLoadReportHandler, createReadReportHandler, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {}, body: reqBody } = {}) {
   let statusCode = 200;
@@ -381,5 +381,22 @@ await reportHandler(broken, { writeHead() { throw new Error("no reply expected")
 assert.equal(logged.length, 3);
 // GET /load-report is an asset path, not a report: refused as an unknown prefix
 assert.equal((await invoke(reportHandler, { url: "/load-report", headers: { origin: "https://coolguy5530.github.io" } })).status, 403);
+
+// 8. Read reports: how far a part was read, per page load (`s`); clamped to the part's lines
+const read = { v: 1, s: "a1b2c3d4", n: 2, part: "103-ep1-part1", lines: 120, start: 1, max: 80, last: 79, secs: 412, device: "phone", os: "ios", url: "x" };
+assert.deepEqual(sanitizeReadReport(read), { s: "a1b2c3d4", n: 2, part: "103-ep1-part1", lines: 120, start: 1, max: 80, last: 79, secs: 412, device: "phone", os: "ios" });
+assert.equal(sanitizeReadReport({ ...read, max: 500 }).max, 120);
+assert.equal(sanitizeReadReport({ ...read, s: "persistent-user-id" }), null);
+assert.equal(sanitizeReadReport({ ...read, part: "../x" }), null);
+assert.equal(sanitizeReadReport({ ...read, lines: 0 }), null);
+const readLogged = [];
+const readHandler = createSignerHandler({
+  signUrl,
+  readReport: createReadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => readLogged.push(e) }),
+});
+const readRes = await invoke(readHandler, { method: "POST", url: "/read-report", headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(read) });
+assert.equal(readRes.status, 204);
+assert.equal(readLogged[0].event, "read-report");
+assert.equal(readLogged[0].message, "read-report 103-ep1-part1 80/120 lines, 412 s");
 
 console.log("All asset-signer tests passed.");

@@ -44,7 +44,22 @@ export function assetKind(url: string): Kind {
   return "other";
 }
 
-function deviceClass() {
+/** Whether reports go out from this page: a signer to send to, sendBeacon, and not localhost (unless testing). */
+export function reportsOn(): boolean {
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  return !!BASE && typeof navigator.sendBeacon === "function" && (!local || import.meta.env.VITE_LOAD_REPORT_LOCAL === "1");
+}
+
+/** One beacon to the signer (`path`: /load-report, /read-report); a string body is text/plain, so no preflight. */
+export function sendReport(path: string, body: object) {
+  try {
+    navigator.sendBeacon(`${BASE}${path}`, JSON.stringify(body));
+  } catch {
+    // a beacon refused (too big, blocked): this one goes unreported
+  }
+}
+
+export function deviceClass() {
   const coarse = matchMedia("(pointer: coarse)").matches;
   const device = !coarse ? "desktop" : Math.min(screen.width, screen.height) < 600 ? "phone" : "tablet";
   const ua = navigator.userAgent;
@@ -80,9 +95,7 @@ let observer: PerformanceObserver | null = null;
 
 /** Start measuring this visit (call once, first thing in the entry point). */
 export function startLoadReport(page: Page, id: string | null) {
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  if (state || !BASE || typeof navigator.sendBeacon !== "function" || document.visibilityState === "hidden") return;
-  if (local && import.meta.env.VITE_LOAD_REPORT_LOCAL !== "1") return;
+  if (state || !reportsOn() || document.visibilityState === "hidden") return;
   const s: State = (state = {
     page, id, shownAt: null, wasHidden: false, sent: false, timer: 0, entries: [], fetched: [], stalls: 0, stallMs: 0, netStalls: 0,
   });
@@ -234,9 +247,5 @@ function send() {
   observer?.disconnect();
   s.entries = [];
   s.fetched = [];
-  try {
-    navigator.sendBeacon(`${BASE}/load-report`, JSON.stringify(body)); // a string: text/plain, no preflight
-  } catch {
-    // a beacon refused (too big, blocked): the visit goes unreported
-  }
+  sendReport("/load-report", body);
 }

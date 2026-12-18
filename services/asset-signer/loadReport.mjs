@@ -1,7 +1,9 @@
 /**
- * Real-user load reports (#197): `POST /load-report`, one small JSON beacon per visit to the story
- * reader or a live (src/loadReport.ts), written to the log as one structured `load-report` event for
- * the log-based metric `hasu_load_time` and the admin site's Loads tab (docs/monitoring.md).
+ * Real-user reports, small JSON beacons written to the log as one structured event each (docs/monitoring.md):
+ * - `POST /load-report` (#197): one per visit to the story reader or a live (src/loadReport.ts), a
+ *   `load-report` event for the log-based metric `hasu_load_time` and the admin site's Loads tab;
+ * - `POST /read-report`: how far a reader got in a story part (src/readReport.ts), a `read-report` event for
+ *   the Reading tab.
  *
  * Only whitelisted fields of known shapes are kept (sanitizeLoadReport): no IP, user agent, URL or id
  * of the visitor reaches the event. Reports from localhost pages are dropped, and each instance logs
@@ -9,6 +11,7 @@
  */
 
 export const LOAD_REPORT_PATH = "/load-report";
+export const READ_REPORT_PATH = "/read-report";
 const MAX_BODY = 4096;
 const MAX_MS = 600_000;
 
@@ -63,6 +66,44 @@ export function sanitizeLoadReport(raw) {
   });
 }
 
+/**
+ * A read report: one story part in one page load, sent again (cumulative, `n` counting up) each time the page is
+ * hidden or another part opens. `s` is a random tag made per page load (never stored on the device), so the admin
+ * can keep the last report of each part read without any id that outlives the page.
+ */
+export function sanitizeReadReport(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 1) return null;
+  const part = typeof raw.part === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw.part) ? raw.part : undefined;
+  const s = typeof raw.s === "string" && /^[a-z0-9]{8}$/.test(raw.s) ? raw.s : undefined;
+  const lines = int(raw.lines, 100_000);
+  const max = int(raw.max, 100_000);
+  if (!part || !s || !lines || !max) return null;
+  const clampLine = (v) => (v === undefined ? undefined : Math.max(1, Math.min(lines, v)));
+  return drop({
+    s,
+    n: int(raw.n, 10_000) ?? 0,
+    part,
+    lines,
+    start: clampLine(int(raw.start, 100_000)),
+    max: clampLine(max),
+    last: clampLine(int(raw.last, 100_000)),
+    secs: int(raw.secs, 86_400),
+    device: oneOf(raw.device, DEVICES) ?? "desktop",
+    os: oneOf(raw.os, OSES) ?? "other",
+  });
+}
+
+const REPORTS = {
+  "load-report": {
+    sanitize: sanitizeLoadReport,
+    message: (r) => `load-report ${r.page} ${r.id ?? "?"} ${r.outcome} ${r.ms} ms`,
+  },
+  "read-report": {
+    sanitize: sanitizeReadReport,
+    message: (r) => `read-report ${r.part} ${r.max}/${r.lines} lines, ${r.secs ?? "?"} s`,
+  },
+};
+
 function originHost(headers) {
   try {
     return new URL(headers.origin).hostname.toLowerCase();
@@ -72,10 +113,11 @@ function originHost(headers) {
 }
 
 /**
- * The route's handler. Answers 204 to everything it accepts or ignores (a beacon never reads the reply),
- * 403 to a foreign origin, 413 to an oversized body.
+ * A report route's handler (`event`: a key of REPORTS). Answers 204 to everything it accepts or ignores (a beacon
+ * never reads the reply), 403 to a foreign origin, 413 to an oversized body.
  */
-export function createLoadReportHandler({
+export function createReportHandler({
+  event,
   allowedHosts,
   ignoredHosts = ["localhost", "127.0.0.1"],
   maxPerMin = 120,
@@ -83,12 +125,13 @@ export function createLoadReportHandler({
   clock = () => Date.now(),
   cors = {},
 }) {
+  const { sanitize, message } = REPORTS[event];
   const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   let windowStart = 0;
   let count = 0;
 
-  return async function handleLoadReport(req, res) {
+  return async function handleReport(req, res) {
     const done = (status) => {
       res.writeHead(status, cors);
       res.end();
@@ -111,7 +154,7 @@ export function createLoadReportHandler({
     if (ignored.has(host)) return done(204);
     let report;
     try {
-      report = sanitizeLoadReport(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      report = sanitize(JSON.parse(Buffer.concat(chunks).toString("utf8")));
     } catch {
       report = null;
     }
@@ -121,11 +164,14 @@ export function createLoadReportHandler({
     if (++count > maxPerMin) return done(204);
     log({
       severity: "INFO",
-      message: `load-report ${report.page} ${report.id ?? "?"} ${report.outcome} ${report.ms} ms`,
-      event: "load-report",
+      message: message(report),
+      event,
       site: host,
       ...report,
     });
     return done(204);
   };
 }
+
+export const createLoadReportHandler = (opts) => createReportHandler({ ...opts, event: "load-report" });
+export const createReadReportHandler = (opts) => createReportHandler({ ...opts, event: "read-report" });

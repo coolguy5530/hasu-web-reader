@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
-import { LOAD_REPORT_PATH, createLoadReportHandler } from "./loadReport.mjs";
+import { LOAD_REPORT_PATH, READ_REPORT_PATH, createLoadReportHandler, createReadReportHandler } from "./loadReport.mjs";
 
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
@@ -429,6 +429,12 @@ export function createSignerHandler({
     clock,
     cors: CORS_HEADERS,
   }),
+  readReport = createReadReportHandler({
+    allowedHosts,
+    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
+    clock,
+    cors: CORS_HEADERS,
+  }),
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
@@ -491,6 +497,7 @@ export function createSignerHandler({
     }
 
     if (rawPathname === LOAD_REPORT_PATH && req.method === "POST") return loadReport(req, res);
+    if (rawPathname === READ_REPORT_PATH && req.method === "POST") return readReport(req, res);
 
     if (req.method === "OPTIONS") {
       if (!checkRequestOrigin(req.headers, allowedHosts)) {
