@@ -9,7 +9,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | Piece | What it is |
 | --- | --- |
 | `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
-| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-archive-assets/<path>`. |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL for `<path>` in the bucket: on the Cloud CDN for versioned requests (since 2026-12-18), a GCS V4 URL otherwise (up to 7 days for versioned links, 1 hour otherwise). |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
@@ -365,8 +365,9 @@ scripts/update_store_manifest.sh
 `npm run build-scenarios` checks references against the manifest, not against your local cache, so
 **re-run it after every upload** or the build will report assets as missing.
 
-**After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or browsers
-can keep showing the old files for up to 6 days (a versioned link's window). Upload only what changed:
+**After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or viewers
+can keep getting the old files for up to 7 days (the CDN's copy for that version, which every viewer shares; or
+purge it, "Cloud CDN" below). Upload only what changed:
 re-uploading unchanged GLB/JSON still bumps their directory's version (gcloud's gzip header holds a
 timestamp), and returning users then re-download that whole directory. Uploads made some other way (a direct
 `gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
@@ -435,14 +436,18 @@ How long browsers keep a file:
   valid 7 days (the V4 maximum). Every instance hands out the identical link for the whole window, the
   302 is cached for a day (never past the link's expiry, less an hour), and the object's 7-day
   `Cache-Control` lets the browser reuse the file. So a file is downloaded at most once per window, and a
-  new version always means a new link. **A file overwritten without regenerating the versions can stay
-  stale for up to 6 days**, until the window rolls over. Google rotating the signBlob key occasionally
+  new version always means a new link. **A file overwritten without regenerating the versions stays
+  stale for up to 7 days, for every viewer**: the CDN keys its copy on path + `v`, so a new window's link still
+  gets it (see "Cloud CDN" for purging). Before the CDN (until 2026-12-18) it was up to 6 days, in the browsers
+  that had it. Google rotating the signBlob key occasionally
   changes a link mid-window (one extra download).
 - **Unversioned requests** (pages from before versioning): 1-hour links re-signed every 45
   minutes and a 15-minute 302, so at most about an hour.
 
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
 the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies.
+Since the CDN (2026-12-18) that only skips the browser's cache: a versioned file still comes from the CDN's copy,
+so a re-upload with the same `v` needs new versions or a purge.
 Three.js `TextureLoader` images and `<audio>` elements don't go through `fetch`, so it doesn't
 refresh those.
 
@@ -481,7 +486,8 @@ Per request:
    revision fails to start.
 6. 302 with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
    link expires), `max-age=900` otherwise. It never checks that the object exists: a
-   missing file shows up as a 404 from `storage.googleapis.com` after the redirect.
+   missing file shows up as a 404 after the redirect: from the CDN host for versioned requests (cached for 60 s,
+   so a file uploaded right after can 404 for another minute), from `storage.googleapis.com` otherwise.
 
 Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
@@ -560,6 +566,11 @@ release `hasu-assets-cdn-ip`.** A custom domain later is a new certificate on th
   signer reads as `CDN_SIGNING_KEY`. To rotate: add a second key to the backend bucket (up to 3), add it as a new
   secret version, set `CDN_KEY_NAME` and redeploy, then delete the old key once the links it signed have expired
   (7 days).
+
+**Made-up versions.** The signer can't tell a real `v` from a made-up one (the versions live in the client), so
+anyone sending an allowed `Origin` can mint links that miss the cache: each costs fill and processing on top of
+egress, about $0.14/GiB against $0.12 for the same abuse of a GCS link, and can push real entries out of an edge.
+Not mitigated; the 500 GiB/day alert would show it.
 
 **Access stays the same.** The bucket is still private with public access prevention enforced. Cloud CDN doesn't
 block unsigned requests itself: it forwards them to the bucket without credentials, and the bucket answers 403;

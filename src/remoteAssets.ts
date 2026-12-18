@@ -122,7 +122,8 @@ export function rewriteAssetUrls<T>(data: T): T {
  * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
  * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
  * also replaces its cached copy for later visits. Three.js TextureLoader images and <audio> elements
- * don't go through fetch and aren't covered.
+ * don't go through fetch and aren't covered. It skips only the browser's cache: a versioned file still comes
+ * from the Cloud CDN's copy for that v (docs/asset-server.md, "Cloud CDN").
  */
 const REFRESH_FLAG = "hasu-reader.refreshAssets";
 const REFRESH_PARAM = "refreshAssets"; // the flag when sessionStorage isn't available
