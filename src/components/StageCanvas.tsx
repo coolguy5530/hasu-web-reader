@@ -79,6 +79,9 @@ const STORY_CAMERA_FOV = 10;
  */
 const LEGACY_BG_SIZE: [number, number] = [19.2, 10.8];
 const LEGACY_CAMERA_FOV = 10.5;
+/** The orbit view turns about a member's chest this high above her feet, or this far ahead with no one in the shot (m) */
+const ORBIT_PIVOT_HEIGHT_M = 1.2;
+const ORBIT_PIVOT_FALLBACK_M = 5;
 
 /**
  * A camera or background move's identity across lines: the copy a later line resumes it with (build_scenarios.py
@@ -1391,6 +1394,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // (`move`: the moveId of the カメラ移動 / カメラ回転 the tween plays, "" for a cut or a snapshot)
   const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
   const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
+  // Where the story camera is now. It runs under the orbit view too (#183): the user's view stays theirs across
+  // lines, jumps and parts, and leaving orbit view goes back to the shot the script has reached.
+  const storyCamPosRef = useRef(new THREE.Vector3(0, 0.1, 7.2));
+  const storyCamQuatRef = useRef(new THREE.Quaternion());
+  const storyCamFovRef = useRef(STORY_CAMERA_FOV);
   const storyDofRef = useRef<StoryDof | null>(null);
   const storyPostRef = useRef<StoryPost | null>(null);
   const cameraEffectRef = useRef<StoryCameraEffect | null>(null);
@@ -1522,19 +1530,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // [カメラズーム] field-of-view tween
       const fovTween = camFovRef.current;
-      if (camera.fov !== fovTween.to) {
+      if (storyCamFovRef.current !== fovTween.to) {
         const k = fovTween.dur <= 0.001 ? 1 : Math.min(1, (now - fovTween.start) / fovTween.dur);
         const eased = fovTween.linear ? k : 1 - (1 - k) * (1 - k); // DOTween OutQuad
-        camera.fov = k >= 1 ? fovTween.to : fovTween.from + (fovTween.to - fovTween.from) * eased;
-        camera.updateProjectionMatrix();
+        storyCamFovRef.current = k >= 1 ? fovTween.to : fovTween.from + (fovTween.to - fovTween.from) * eased;
       }
 
-      // Update camera interpolation in ADV mode
+      // The story camera's moves, always; the picture is drawn from it in ADV mode, from the user's camera in orbit view
+      const progress = (tw: { start: number; dur: number; ease: number }) =>
+        tw.dur <= 0.001 ? 1 : storyEase(Math.min(1, (now - tw.start) / tw.dur), tw.ease);
+      storyCamPosRef.current.lerpVectors(camFromPosRef.current, camToPosRef.current, progress(camPosTweenRef.current));
+      storyCamQuatRef.current.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, progress(camRotTweenRef.current));
       if (cameraModeRef.current === "adv") {
-        const progress = (tw: { start: number; dur: number; ease: number }) =>
-          tw.dur <= 0.001 ? 1 : storyEase(Math.min(1, (now - tw.start) / tw.dur), tw.ease);
-        camera.position.lerpVectors(camFromPosRef.current, camToPosRef.current, progress(camPosTweenRef.current));
-        camera.quaternion.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, progress(camRotTweenRef.current));
+        camera.position.copy(storyCamPosRef.current);
+        camera.quaternion.copy(storyCamQuatRef.current);
+        if (camera.fov !== storyCamFovRef.current) {
+          camera.fov = storyCamFovRef.current;
+          camera.updateProjectionMatrix();
+        }
       } else if (controlsRef.current) {
         controlsRef.current.update();
       }
@@ -1908,17 +1921,45 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     ).then(() => redrawRef.current?.());
   }, [castState]);
 
+  /**
+   * Start the orbit view at the story camera's shot, turning about what it looks at: a point on its line of sight as far
+   * away as the member nearest that line (her chest), or ORBIT_PIVOT_FALLBACK_M with no one in front of it
+   */
+  const seatOrbit = () => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    camera.position.copy(storyCamPosRef.current);
+    camera.quaternion.copy(storyCamQuatRef.current);
+    camera.fov = storyCamFovRef.current;
+    camera.updateProjectionMatrix();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const toChar = new THREE.Vector3();
+    let depth = ORBIT_PIVOT_FALLBACK_M;
+    let nearest = Infinity;
+    for (const c of charactersRef.current.values()) {
+      if (!c.rootGroup.visible) continue;
+      c.rootGroup.getWorldPosition(toChar);
+      toChar.y += ORBIT_PIVOT_HEIGHT_M;
+      toChar.sub(camera.position);
+      const d = toChar.dot(forward);
+      if (d <= camera.near) continue;
+      const offAxis = toChar.addScaledVector(forward, -d).length() / d;
+      if (offAxis < nearest) {
+        nearest = offAxis;
+        depth = d;
+      }
+    }
+    controls.target.copy(camera.position).addScaledVector(forward, depth);
+    controls.update();
+  };
+
   // Toggle OrbitControls when cameraMode changes
   useEffect(() => {
     if (!controlsRef.current || !cameraRef.current) return;
     controlsRef.current.enabled = cameraMode === "orbit";
     if (cameraMode === "orbit") {
-      controlsRef.current.target.set(
-        camToPosRef.current.x,
-        camToPosRef.current.y,
-        2.0
-      );
-      controlsRef.current.update();
+      seatOrbit();
     } else if (novelFrozenRef.current) {
       redrawRef.current?.(); // back on the scripted camera: the novel picture from it, not the orbit view's
     }
@@ -2012,20 +2053,28 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   ) => {
     const camera = cameraRef.current;
     if (!camera) return;
+    // (the story camera's pose, not the camera's: in orbit view that's the user's, left where they put it)
+    const adv = cameraModeRef.current === "adv";
     const tween = { start: stageNowSecRef.current - (opts.elapsedSec ?? 0), dur: durationSec, ease: opts.easing ?? 0, move: opts.move ?? "" };
     if (opts.only !== "rotation") {
       if (opts.from && opts.only === "position") unityCamPos(opts.from, camFromPosRef.current);
-      else camFromPosRef.current.copy(camera.position);
+      else camFromPosRef.current.copy(storyCamPosRef.current);
       unityCamPos(pos, camToPosRef.current);
       camPosTweenRef.current = tween;
-      if (durationSec <= 0.001) camera.position.copy(camToPosRef.current);
+      if (durationSec <= 0.001) {
+        storyCamPosRef.current.copy(camToPosRef.current);
+        if (adv) camera.position.copy(camToPosRef.current);
+      }
     }
     if (opts.only !== "position") {
       if (opts.from && opts.only === "rotation") unityCamQuat(opts.from, camFromQuatRef.current);
-      else camFromQuatRef.current.copy(camera.quaternion);
+      else camFromQuatRef.current.copy(storyCamQuatRef.current);
       unityCamQuat(rot, camToQuatRef.current);
       camRotTweenRef.current = { ...tween };
-      if (durationSec <= 0.001) camera.quaternion.copy(camToQuatRef.current);
+      if (durationSec <= 0.001) {
+        storyCamQuatRef.current.copy(camToQuatRef.current);
+        if (adv) camera.quaternion.copy(camToQuatRef.current);
+      }
     }
   };
 
@@ -2037,8 +2086,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const t = camFovRef.current;
     // a line's snapshot already holds the zoom's target: let a zoom still running finish
     if (durationSec <= 0.001 && t.to === fov && stageNowSecRef.current < t.start + t.dur) return;
-    camFovRef.current = { from: camera.fov, to: fov, start: stageNowSecRef.current, dur: durationSec, linear: ease === "linear" };
-    if (durationSec <= 0.001 && camera.fov !== fov) {
+    camFovRef.current = { from: storyCamFovRef.current, to: fov, start: stageNowSecRef.current, dur: durationSec, linear: ease === "linear" };
+    if (durationSec <= 0.001) storyCamFovRef.current = fov;
+    // (the orbit view keeps the field of view it was entered with)
+    if (durationSec <= 0.001 && camera.fov !== fov && cameraModeRef.current === "adv") {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
@@ -2648,12 +2699,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // held 2.6 GB (scripts/story_memory.mjs) and iPhone Safari killed the tab and reloaded it.
   const partRef = useRef<ScenarioData | null>(null);
   const partGenRef = useRef(0);
+  // an orbit view of the last part's set: started again at the new part's first shot, when its first line starts
+  const reseatOrbitRef = useRef(false);
   useEffect(() => {
     if (!part || partRef.current === part) return;
     const previous = partRef.current;
     partRef.current = part;
     if (!previous) return;
     partGenRef.current++; // (a prop of the last part still loading stays off: syncProps)
+    reseatOrbitRef.current = true;
     // (a move of the last part isn't one this part's lines carry on: moveId is per part)
     camPosTweenRef.current.move = camRotTweenRef.current.move = bgMoveRef.current = "";
     const scene = sceneRef.current;
@@ -3313,6 +3367,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
     const startLine = () => {
       setLineHeld(true);
+      if (reseatOrbitRef.current) {
+        reseatOrbitRef.current = false;
+        if (cameraModeRef.current === "orbit") seatOrbit();
+      }
       // Draw one frame immediately so the loaded stage is painted before lifting any cover (a frozen novel picture
       // only on a jump: read in order it changes when the script captures it)
       if (!novelFrozenRef.current || needsCapture) renderOnceRef.current?.();

@@ -1202,6 +1202,26 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   alias first: "Props and hand props") and cut line 67's pan to its end ("Story scripts", `resumed_moves`). Both match
   the recording since (#132).
 
+## Orbit view (`3D Orbit` / Free camera, `StageCanvas.tsx` `seatOrbit`, #183)
+
+The camera button (on phones, Free camera in the settings) swaps the story camera for three's `OrbitControls`. Not
+in the game, so its behaviour is the reader's own choice:
+- **The story camera keeps running underneath.** Its cuts, `カメラ移動 / 回転` tweens and `[カメラズーム]` go into a pose
+  and field of view of its own (`storyCamPosRef` / `storyCamQuatRef` / `storyCamFovRef`), copied onto the drawn camera
+  only in ADV view, so leaving orbit view puts you on the shot the script has reached, mid-pan if one is running. Until
+  2026-12-18 a line's snapshot cut wrote straight onto the drawn camera, and `OrbitControls.update` carried on from
+  there: every line, back, script-list jump or part change dropped the user's view for the script's shot. A tween
+  started in orbit view began from the orbit camera's pose, and a zoom changed the orbit view's field of view.
+- **The view stays yours within a part.** Advancing, going back and jumps keep the orbit camera and its pivot as you
+  left them (it doesn't follow the new line's speaker, which would throw away your angle every line). A part change
+  starts it again at the new part's first shot when its first line starts (the old set's angle often faced nothing).
+- **Entering it starts at the shot**, turning about a point on the camera's line of sight as far away as the member
+  nearest that line (1.2 m above her feet), 5 m ahead with no one there. Until 2026-12-18 the pivot was the story camera's x and y at
+  z = 2, beside the camera, so the first drag swung the view off the cast.
+- Taps don't advance in orbit view (the picture's and the letterbox bars' only advance in ADV). The subtitles let drags
+  through to the camera (they cover most of a phone's picture), but their Japanese words still open lookups.
+- Depth of field and novel mode's frozen picture apply to the story camera only (see those sections).
+
 ## Cast editor (`src/components/CastStrip.tsx`, `src/storyWardrobe.ts`, #185)
 
 Since 2026-12-17 the reader has the choreo viewer's cast editor (docs/live-viewer.md "Cast editor"): each character of a

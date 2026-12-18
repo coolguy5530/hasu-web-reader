@@ -2595,9 +2595,11 @@ export default function App() {
                             : "visible",
                         ["--sub-scale" as string]: subScale,
                       }}
-                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
-                        subFit.noRuby ? "subs-no-ruby" : ""
-                      }`}
+                      // in orbit view a drag on the subtitles turns the camera, as on the rest of the picture (they
+                      // cover most of a phone's): taps advance in the scripted camera only, as on the picture (#183)
+                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent ${
+                        settings.cameraMode === "orbit" ? "orbit-passthrough" : "cursor-pointer"
+                      } ${subFit.noRuby ? "subs-no-ruby" : ""}`}
                     >
                       {subtitleGrid(revealedChars)}
                     </div>
