@@ -1054,6 +1054,33 @@ export class CharacterStage {
     return { ...this.placeAt };
   }
 
+  /**
+   * A small picture of the stage as it is (a saved scene's): drawn as Save draws one, without the ring and handles,
+   * cut to `w` x `h` from the middle of what the page's controls leave open below the top (insets: on a phone the open
+   * sheet covers the bottom, and shots frame her above it). A WebP data URL, or null where the canvas can't be read.
+   */
+  thumbnail(w: number, h: number): string | null {
+    this.renderOnce();
+    const src = this.renderer.domElement;
+    const k = src.width / (src.clientWidth || src.width);
+    // (from the canvas's top: the header floats over the picture, and heads go under it)
+    const { bottom, left, right } = this.insets;
+    const ox = left * k, oy = 0;
+    const ow = Math.max(1, src.width - (left + right) * k), oh = Math.max(1, src.height - bottom * k);
+    const tile = document.createElement("canvas");
+    tile.width = w;
+    tile.height = h;
+    const scale = Math.max(w / ow, h / oh);
+    const sw = w / scale, sh = h / scale;
+    tile.getContext("2d")!.drawImage(src, ox + (ow - sw) / 2, oy + (oh - sh) / 2, sw, sh, 0, 0, w, h);
+    this.dirty = true;
+    try {
+      return tile.toDataURL("image/webp", 0.8);
+    } catch {
+      return null;
+    }
+  }
+
   setPlace(p: Place) {
     this.placeActor(this.sel, p);
   }
@@ -1373,9 +1400,9 @@ export class CharacterStage {
 
   // ---------------------------------------------------------------- the members
 
-  /** The members on the stage, in the order they came on: each one's id and the costume she wears (null while loading). */
-  get members(): { id: string; key: string | null }[] {
-    return this.actors.map((a) => ({ id: a.id, key: a.current?.key ?? null }));
+  /** The members on the stage, in the order they came on: each one's id, the costume she wears (null while loading) and her place. */
+  get members(): { id: string; key: string | null; place: Place }[] {
+    return this.actors.map((a) => ({ id: a.id, key: a.current?.key ?? null, place: { ...a.place } }));
   }
 
   get selected(): string {

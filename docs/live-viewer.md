@@ -2063,8 +2063,8 @@ copy a link. Linked from the front page's footer.
   shared, and the clock runs on the chosen member's motion. At most 3 members on touch screens, 6 elsewhere (Cleista:
   2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). A live is danced
   with one member on stage for now (the Lives tab says so with others on; adding someone takes the dancer back to her
-  story motion). Not yet (phase 3): line up, frame everyone, lock places, a member on her own clock, links that carry
-  the group (a link is the chosen member's).
+  story motion). Links carry the group (`w`, `si`, below; 2026-12-18). Not yet (phase 3): line up, frame everyone, lock
+  places, a member on her own clock.
 - **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
   among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
   viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth) and mouse gestures.
@@ -2111,6 +2111,19 @@ copy a link. Linked from the front page's footer.
 - **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept
   in the address bar; Copy link adds `t`/`p` (paused there), `s`, `r=0`, `b=0` and the view: `v`/`a` (the shot and
   angle, fitted again to the screen that opens the link, so a desktop's Full body is a phone's too), or `cam`
-  (target, camera, fov) once the view was moved by hand. `src/characters/link.ts`.
+  (target, camera, fov) once the view was moved by hand. With others on the stage each has a `w=c~m~x~at~flags` (her
+  costume, motion, expression and place; flags `i` for i=0 and `b` for b=0), in the order of the bar of faces, and `si`
+  says where the chosen member, whom the other parameters are about, comes among them; the address bar keeps them too.
+  Old links (one member) read as before. A performance is danced alone, so a link with `live` drops any `w`.
+  `src/characters/link.ts`.
+- **Coming back, and saved scenes** (2026-12-18, the user's idea; with the group links, on one format): a scene is a
+  full link's query string. The page keeps it in the browser (`localStorage` `characters:last`) whenever it's hidden
+  or left (`visibilitychange`, `pagehide`: a phone may close a hidden tab), and `characters.html` opened with no link
+  comes back to it (a link, or the front page's `who=`, opens what it names). Save → Scenes: Save scene keeps it under
+  who's on the stage (`梢・花帆`), with a 160 x 120 picture of what the controls leave open (`CharacterStage.thumbnail`,
+  drawn as Save draws, no ring or handles), up to 40 (`characters:scenes`); rename, delete, and a tap opens one as its
+  link. New scene starts over with Kaho alone and forgets the scene left (saved ones stay). Cleista's viewer keeps its
+  settings and "Saved views" (the camera and lens only) in the browser but not who's on the stage, read in its
+  `page.js` the same day. `src/characters/scenes.ts`.
 - Units and full names come from the masterdata (`units.tsv`, `unitcharacters.tsv`, `characters.tsv`) in
   `src/characters/cast.ts`.

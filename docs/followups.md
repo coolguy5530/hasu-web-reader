@@ -256,8 +256,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
-  built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3 left (line
-  up, frame everyone, lock places, a member on her own clock, links that carry the group), then phase 4, lives with
+  built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
+  carry the group, coming back to the scene left and saved scenes built 2026-12-18; left: line up, frame everyone, lock
+  places, a member on her own clock; then phase 4, lives with
   several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
   each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
   window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the

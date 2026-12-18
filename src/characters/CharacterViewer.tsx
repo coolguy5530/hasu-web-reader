@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  Aperture, Check, Copy, Download, Focus, Keyboard, Link2, Loader2, Move, Pause, PersonStanding, Play, Plus, Repeat, RotateCcw, Search,
-  Share2, Shirt, Smile, Users, X,
+  Aperture, Bookmark, Check, Copy, Download, Focus, Keyboard, Link2, Loader2, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
+  RotateCcw, Search, Share2, Shirt, Smile, Trash2, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
 import { useSideScrollRow } from "../components/scrollCarousel";
@@ -19,7 +19,8 @@ import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, TOP_BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
-import { buildLink, parseLink, type LinkState } from "./link";
+import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
+import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
 
 /**
  * The character viewer (characters.html): one character in 3D, outside a story or a live. Pick her and an outfit
@@ -82,6 +83,17 @@ interface MemberRecord {
   motion: { id: string; intro: boolean; signature: boolean } | null;
   expression: string | null;
   blink: boolean;
+}
+
+/** A link's other member as the page keeps her: her own motion, else her standing pose (which follows her costume). */
+function otherRecord(o: OtherMember): MemberRecord {
+  const cid = characterOf(faceOf(o.worn));
+  return {
+    worn: o.worn,
+    motion: o.motion ? { ...o.motion, signature: false } : { ...signatureOf(cid), signature: true },
+    expression: o.expression,
+    blink: o.blink,
+  };
 }
 
 /** The most members on the stage at once: each is a costume, its cloth and its motion (Cleista's viewer allows 2, 4 or 6 by its graphics setting). */
@@ -234,7 +246,11 @@ export default function CharacterViewer() {
   const tabsRef = useRef<HTMLElement>(null);
   const [stage, setStage] = useState<CharacterStage | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
-  const initial = useMemo(() => parseLink(new URLSearchParams(window.location.search)), []);
+  // a link, else the scene the viewer was left on (kept in the browser), else Kaho on her own
+  const resumed = useMemo(() => (window.location.search ? null : lastScene()), []);
+  const initial = useMemo(() => parseLink(new URLSearchParams(resumed ?? window.location.search)), [resumed]);
+  /** Leaving for a fresh start: the scene isn't kept on the way out. */
+  const startingOver = useRef(false);
   const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [worn, setWorn] = useState<string | null>(initial.worn);
@@ -295,6 +311,9 @@ export default function CharacterViewer() {
   const [selId, setSelId] = useState("m1");
   const selRef = useRef(selId);
   selRef.current = selId;
+  /** The chosen member's costume, for a stage made again (a hot reload) to start her in. */
+  const selWorn = useRef(worn);
+  selWorn.current = worn;
   const records = useRef(new Map<string, MemberRecord>());
   /** Picking a member in the Member window adds her to the stage instead of changing the selected one. */
   const [adding, setAdding] = useState(false);
@@ -384,23 +403,48 @@ export default function CharacterViewer() {
     s.onMotionFailed = () => setToast("Couldn't load this motion");
     s.onAbsent = (away) => away && setToast("She's not on stage here");
     s.onPick = (id) => selectRef.current(id);
-    if (initial.place) s.setPlace(initial.place);
     s.onFanCam = (on) => {
       setFanCam(on);
       if (on) setFraming({ shot: null, angle: null }); // its own shot: none of the View panel's is on
     };
+    // the other members a link (or the scene come back to) brings, in their order, each set up while she's the one
+    // chosen; then the chosen one, whom the page's own state is about. (A hot reload remakes the stage from the link.)
+    records.current.clear();
+    const others = initial.others.slice(0, MAX_MEMBERS - 1);
+    const at = Math.min(initial.selIndex, others.length);
+    const list: { id: string; worn: string | null }[] = [];
+    let chosen = s.selected;
+    for (let i = 0; i <= others.length; i++) {
+      const id = i === 0 ? s.selected : s.addMember();
+      if (i === at) {
+        chosen = id;
+        list.push({ id, worn: selWorn.current ?? initial.worn });
+        continue;
+      }
+      const o = others[i < at ? i : i - 1];
+      const r = otherRecord(o);
+      void s.show(o.worn);
+      if (r.motion) void s.setMotion(r.motion.id, { intro: r.motion.intro });
+      s.setExpression(o.expression);
+      s.setBlink(o.blink);
+      s.setPlace(o.place);
+      records.current.set(id, r);
+      list.push({ id, worn: o.worn });
+    }
+    s.select(chosen);
+    if (initial.place) s.setPlace(initial.place);
     if (initial.fanCam) s.setFanCam(true);
     if (initial.performance) s.awaitPerformance();
     // a shot is fitted once she's on, to this screen; an exact view goes in as it is
     if (initial.shot) s.frame(initial.shot.shot, initial.shot.angle);
     else if (initial.view) s.setView(initial.view);
-    // a new stage has one member, under its own id: the page's list starts over with her (a hot reload remakes the stage)
-    records.current.clear();
-    setMembers((ms) => [{ id: s.selected, worn: ms.find((m) => m.id === selRef.current)?.worn ?? initial.worn }]);
-    setSelId(s.selected);
+    setMembers(list);
+    setSelId(chosen);
+    // the address bar says what's on: the scene come back to, as its link
+    if (resumed) window.history.replaceState(window.history.state, "", window.location.pathname + resumed);
     setStage(s);
     return () => s.dispose();
-  }, [initial]);
+  }, [initial, resumed]);
 
   useEffect(() => {
     let live = true;
@@ -618,20 +662,62 @@ export default function CharacterViewer() {
     shot: stage?.shot ?? null,
     fanCam,
     view: stage?.getView() ?? null,
+    ...othersState(),
   });
+
+  /** The other members as the link writes them, and where the chosen one comes among them. */
+  const othersState = (): { others: OtherMember[]; selIndex: number } => {
+    const places = new Map(stage?.members.map((m) => [m.id, m.place]));
+    const others: OtherMember[] = [];
+    let selIndex = 0;
+    for (const m of members) {
+      if (m.id === selId) {
+        selIndex = others.length;
+        continue;
+      }
+      const r = records.current.get(m.id);
+      if (!r?.worn) continue;
+      others.push({
+        worn: r.worn,
+        motion: r.motion ? { id: r.motion.id, intro: r.motion.intro } : null,
+        expression: r.expression,
+        blink: r.blink,
+        place: places.get(m.id) ?? { x: 0, z: 0, yaw: 0, y: 0 },
+      });
+    }
+    return { others, selIndex };
+  };
+  const linkStateRef = useRef(linkState);
+  linkStateRef.current = linkState;
+
+  // the scene is kept in the browser whenever the page is left or hidden (a phone's tab may be closed while hidden),
+  // to come back to; a fresh start keeps nothing
+  useEffect(() => {
+    if (!stage) return;
+    const keep = () => {
+      const state = linkStateRef.current();
+      if (startingOver.current || !state.worn) return;
+      keepLastScene(new URL(buildLink(state, true)).search);
+    };
+    const onHidden = () => document.visibilityState === "hidden" && keep();
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", keep);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", keep);
+    };
+  }, [stage]);
 
   // the address bar keeps the costume, motion, expression and background (Copy link adds the clock and the view); a
   // shared link stays as it came (with its clock and view, for a reload) until one of them changes
   useEffect(() => {
-    if (!worn) return;
-    // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
-    const sameMotion = perfChoice ? true : motion?.id === initial.motion?.id;
-    const unchanged = worn === initial.worn && sameMotion && expression === initial.expression
-      && background === initial.background && perfChoice === initial.performance;
-    if (unchanged) return;
+    // (not before the stage: the page's list of members is the stage's from then)
+    if (!worn || !stage) return;
     const url = buildLink(linkState(), false);
+    // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
+    if (url === buildLink(initial, false)) return;
     if (url !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  }, [worn, motion, expression, background, perfChoice]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, worn, motion, expression, background, perfChoice, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!toast) return;
@@ -680,6 +766,21 @@ export default function CharacterViewer() {
       }
     }
     setToast((await copyText(url)) ? "Link copied" : "Couldn't copy the link");
+  };
+
+  /** A saved scene's first name: who's on the stage (her given name, in the order they stand). */
+  const sceneName = () =>
+    members
+      .map((m) => (m.id === selId ? worn : m.worn))
+      .map((w) => (w ? castMember(characterOf(faceOf(w)))?.ja.split(" ").pop() : null))
+      .filter(Boolean)
+      .join("・") || "Scene";
+
+  /** A fresh start: Kaho on her own, and the scene left isn't kept to come back to (saved scenes stay). */
+  const startOver = () => {
+    startingOver.current = true;
+    forgetLastScene();
+    window.location.assign(window.location.pathname);
   };
 
   const pickCharacter = (next: number) => {
@@ -914,7 +1015,18 @@ export default function CharacterViewer() {
               />
             )}
             {panel === "save" && stage && (
-              <SavePanel stage={stage} box={boxRef} ratio={ratio} onRatio={setRatio} fileName={() => fileName(member?.en, worn, motion?.id)} onShare={() => void share()} onStatus={setToast} />
+              <SavePanel
+                stage={stage}
+                box={boxRef}
+                ratio={ratio}
+                onRatio={setRatio}
+                fileName={() => fileName(member?.en, worn, motion?.id)}
+                onShare={() => void share()}
+                onStatus={setToast}
+                scene={() => new URL(buildLink(linkState(), true)).search}
+                sceneName={sceneName}
+                onStartOver={startOver}
+              />
             )}
           </div>
         </section>
@@ -1864,7 +1976,7 @@ function ShapeGlyph({ ratio }: { ratio: number }) {
   return <span className="inline-block shrink-0 rounded-[3px] border-2 border-current" style={{ width: w, height: h }} aria-hidden />;
 }
 
-function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: {
+function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, scene, sceneName, onStartOver }: {
   stage: CharacterStage;
   box: React.RefObject<HTMLDivElement | null>;
   ratio: number;
@@ -1872,6 +1984,10 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: 
   fileName: () => string;
   onShare: () => void;
   onStatus: (msg: string) => void;
+  /** The scene as it is now (its link's query string), its first name, and a fresh start. */
+  scene: () => string;
+  sceneName: () => string;
+  onStartOver: () => void;
 }) {
   const [scale, setScale] = useState(2);
   const [transparent, setTransparent] = useState(false);
@@ -1914,6 +2030,7 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: 
       <button onClick={onShare} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-game-pale">
         <Link2 size={16} /> Copy link
       </button>
+      <SavedScenesList stage={stage} scene={scene} sceneName={sceneName} onStatus={onStatus} onStartOver={onStartOver} />
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Shape</h3>
         <div className="grid grid-cols-1 gap-1 rounded-lg bg-[#f0f2f5] p-1">
@@ -1938,6 +2055,95 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus }: 
         <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="h-5 w-5 accent-game-accent" />
         See-through background
       </label>
+    </div>
+  );
+}
+
+/**
+ * Scenes saved in this browser (scenes.ts): Save scene keeps the stage as it is, with a small picture of it, under the
+ * names of who's on it; a scene opens as its link would. New scene starts over (the saved ones stay).
+ */
+function SavedScenesList({ stage, scene, sceneName, onStatus, onStartOver }: {
+  stage: CharacterStage;
+  scene: () => string;
+  sceneName: () => string;
+  onStatus: (msg: string) => void;
+  onStartOver: () => void;
+}) {
+  const [list, setList] = useState<SavedScene[]>(savedScenes);
+  const [editing, setEditing] = useState<string | null>(null);
+  const store = (next: SavedScene[]) => {
+    if (!storeScenes(next)) {
+      onStatus("Couldn't save: this browser's storage is full or off");
+      return false;
+    }
+    setList(next);
+    return true;
+  };
+  const save = () => {
+    const thumb = stage.thumbnail(160, 120);
+    const s: SavedScene = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: sceneName(), query: scene(), thumb, saved: Date.now() };
+    if (store([s, ...list].slice(0, MAX_SCENES))) onStatus("Scene saved");
+  };
+  const rename = (id: string, name: string) => {
+    setEditing(null);
+    const n = name.trim();
+    if (n) store(list.map((s) => (s.id === id ? { ...s, name: n.slice(0, 60) } : s)));
+  };
+  const open = (s: SavedScene) => window.location.assign(window.location.pathname + s.query);
+  const iconBtn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#5b6474] hover:bg-game-pale hover:text-[#1b2230]";
+  return (
+    <div>
+      <h3 className="mb-1.5 text-xs font-semibold">Scenes</h3>
+      <div className="flex gap-2">
+        <button onClick={save} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-game-pale">
+          <Bookmark size={16} /> Save scene
+        </button>
+        <button onClick={onStartOver} className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale">
+          <Plus size={16} /> New scene
+        </button>
+      </div>
+      {list.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {list.map((s) => (
+            <li key={s.id} className="flex items-center gap-2">
+              {editing === s.id ? (
+                <input
+                  autoFocus
+                  defaultValue={s.name}
+                  aria-label="Scene name"
+                  maxLength={60}
+                  onBlur={(e) => rename(s.id, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") rename(s.id, e.currentTarget.value);
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setEditing(null);
+                    }
+                  }}
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[#c9d0db] px-2 font-jp text-sm"
+                />
+              ) : (
+                <button onClick={() => open(s)} className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-game-pale">
+                  <span className="aspect-[4/3] w-16 shrink-0 overflow-hidden rounded bg-[#1b2230]">
+                    {s.thumb && <img src={s.thumb} alt="" className="h-full w-full object-cover" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate font-jp text-sm font-semibold">{s.name}</span>
+                    <span className={`block text-xs ${SOFT_TEXT}`}>{new Date(s.saved).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                  </span>
+                </button>
+              )}
+              <button onClick={() => setEditing(s.id)} className={iconBtn} aria-label={`Rename ${s.name}`} title="Rename">
+                <Pencil size={16} />
+              </button>
+              <button onClick={() => store(list.filter((x) => x.id !== s.id))} className={iconBtn} aria-label={`Delete ${s.name}`} title="Delete">
+                <Trash2 size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
