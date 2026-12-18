@@ -26,7 +26,10 @@ Other sessions have these. Check before starting something that overlaps.
   Fanfare!!!'s skit in fes-20241028, where all three react with their mouths open, so Rurino's 「ひーひめっち！…」
   (836 s) and Hime's 「ミラパのアクスタ…」 (844 s) show as the group; the "la la la" outros of Dream Believers and
   KEY of Like! (no lines by design); 69 lines with runs of 0.04 s morae in fast parts (BLAST!!, 37.5℃ no Fantasy,
-  Do! Do! Do!: rap speed or misaligned?); 39 lines whose readings still disagree with the wiki's romaji (月・火・水…).
+  Do! Do! Do!: rap speed or misaligned?); 18 lines whose readings still differ from the wiki's romaji (2026-12-18; 21 more
+  fixed by `READING_FIXES`): On your mark's いこう/いく, which the wiki romanizes yukou/yuku (which is sung?); 〇 and ✕
+  with no reading (Pleasure Feather, WAWO!); リデュース's デュ and Do! Do! Do!'s りゃ split wrong; the wiki's own slips
+  (Retrofuture's 讃頌, Sparkly Spot's shifted romaji lines); and long vowels and っ that make no audible difference.
   The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 21
   performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
   versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii (no video),

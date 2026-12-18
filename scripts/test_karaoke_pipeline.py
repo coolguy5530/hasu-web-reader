@@ -247,6 +247,16 @@ class TestZuraMaruSingers(unittest.TestCase):
             self.assertGreaterEqual(perf["corr"], karaoke_zuramaru.MIN_CORR, key)
             self.assertGreaterEqual(perf["corr"] - perf["rival"], 0.1, key)  # clear of the next best offset
 
+    def test_reading_fixes(self) -> None:
+        # a word spanning two runs (何百 + 回) becomes one run with the sung reading; the other runs stay
+        runs = karaoke_lyrics.line_to_runs("今を何百回")
+        out = karaoke_lyrics.apply_reading_fixes(runs, {"何百回": "なんびゃっかい"})
+        self.assertEqual([r["k"] for r in out][-1], "何百回")
+        self.assertEqual("".join(m["r"] for m in out[-1]["m"]), "nanbyakkai")
+        self.assertEqual(out[0], runs[0])
+        doc = karaoke_lyrics.build_song_lyrics(705, "", "", ["永遠まで（永遠まで）"], ["Towa made (towa made)"])
+        self.assertEqual([r["m"][0]["y"] for r in doc["lines"][0]["runs"] if r["k"] == "永遠"], ["と", "と"])
+
     def test_romaji_fixes(self) -> None:
         doc = karaoke_lyrics.build_song_lyrics(503, "", "", ["浮世を駆け抜けて 咲き誇れ"], ["Ikiyo o kakenukete sakihokore"])
         first = doc["lines"][0]["runs"][0]
