@@ -23,7 +23,6 @@
 import { useState } from "react";
 import { assetUrl } from "../remoteAssets";
 import { TAP_MIN_44 } from "../components/tapArea";
-import { MemberIcon } from "../components/MemberIcon";
 import { MEMBER_COLORS } from "./LiveStage";
 import type { FixedView } from "./fixedCamera";
 
@@ -43,6 +42,22 @@ const ORDER: DialView[] = ["dynamic", "arena", "stand", "focus"];
 
 /** A cell's centre for scroll position p, relative to the disc's centre (y up), in canvas units. */
 const onArc = (p: number, r = RADIUS) => [r * Math.cos(Math.PI - p * Math.PI), r * Math.sin(Math.PI - p * Math.PI)];
+
+/**
+ * A member's icon as the game's CommonCharaIcon draws it: a white back, the face icon masked to the circle and a
+ * frame in her colour, all on one element's round edge (separate circles stacked on top of each other
+ * anti-alias their edges separately, leaving a light seam round the face). frame: the ring's width and size the
+ * icon's outer width, in pixels.
+ */
+function MemberIcon({ src, srcSet, size, color, frame }: { src: string; srcSet: string; size: number; color: string; frame: number }) {
+  return (
+    <span className="block h-full w-full overflow-hidden rounded-full bg-white" style={{ border: `${frame}px solid ${color}` }}>
+      {/* srcSet: copies already shrunk with Lanczos, so the browser picks one near the drawn size instead of
+          shrinking the 256 px icon itself (its filtering speckles the line art: hair, lashes) */}
+      <img src={src} srcSet={srcSet} sizes={`${size - 2 * frame}px`} alt="" className="h-full w-full object-cover" draggable={false} />
+    </span>
+  );
+}
 
 /** compact: in a phone's one-row play bar, with the other buttons there. */
 export function ViewButton({ uiBase, onClick, active, compact = false }: { uiBase: string; onClick: () => void; active: boolean; compact?: boolean }) {
