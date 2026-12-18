@@ -723,7 +723,7 @@ Sequencer shot lists): one camera with values (position, angles, fov) and action
 | --- | --- | --- |
 | `KEY` | sets the camera's values at a time; between two keys they interpolate as the earlier key says: **linear** (the default, a plain lerp), **ease** (3k² − 2k³, Timeline's default mix curve) or **hold** (stay, then jump at the next key: a cut). Angles go the shortest way (each key's euler unwrapped to the nearest turn of the one before). | keys in a row make a run: an animated rig (`Cam_Move/Cam`'s position, euler and `field of view`) with one clip per segment, a linear segment its two ends (the player interpolates between frames as the key does), an eased one baked at 30 fps (the song cameras' clip rate; at most 600 frames), under one ActiveCameraTrack clip, `trackingMode` 0 with `useComplexBasePoint` false (root at the world origin). A hold ends its run at that key: the game holds a clip past its end, so the camera stays, and the next run comes on at its first key. The work's first run is on air from 0 s, so its first key holds before it. |
 | `SWITCH` | puts the camera on one of the venue's fixed cameras (it jumps there and stays) | a run of one key with the camera's pose and fov |
-| `PUSH` | push in / pull back on a member from one shot size to another over a duration | the song cameras' `Cam_X` chain round her base point: `trackingPoints` [(member, Hips, 1)], `useComplexBasePoint` and `ignoreHeight` true, `smoothTimeSec` 0.8, `shouldUpdateTracePoint` true; `Cam_Move` y, `Cam_RotX` and `Cam` fov eased from one shot's to the other's; `Cam_PosZ` 5.5 m, `Cam_Offset` 180° |
+| `PUSH` | push in / pull back on a member from one shot size to another over a duration | the song cameras' `Cam_X` chain round her base point: `trackingPoints` [(member, Head, 1)], `useComplexBasePoint` true, `ignoreHeight` false (her head followed up and down), `smoothTimeSec` 0.25, `shouldUpdateTracePoint` true; `Cam_Move` y, `Cam_RotX` and `Cam` fov eased from one shot's to the other's; `Cam_PosZ` 5.5 m, `Cam_Offset` 180° |
 | `ORBIT` | N° round a member over a duration | as `PUSH`; `Cam_RotY` eased from 0° (the audience side) to N° (positive: clockwise seen from above); the shot's `Cam_Move` y, `Cam_RotX` and fov |
 
 A recording is `KEY` actions: the samples simplified into linear keys that share a group (`r1`, `r2`, …), shown as one
@@ -734,15 +734,23 @@ short there; a push, orbit or recording removes the keys and switches inside its
 (the part before stays, else the part after). Between and after clips the last one holds, as in the game; before the
 first action there is no camera work unless it's a key or switch (above), so the free camera stays where it is.
 
-The song timelines set the shots' numbers. Their near cameras (fes-20260330 `EdelNote_2603Camera/Cam_Near_*`) track one
-member's hips with `ignoreHeight`, `smoothTimeSec` 0.8–1.0, `Cam_PosZ` 5.5–5.76 m; over fes-20260330's and
-fes-20251031's 14 timelines (1,672 rig clips, counted 2026-12-18), 80% have `Cam_Move` y 0.8–1.4 m (median 1.2),
-`Cam_RotX` −3.5° to 7.6° (median 0.8°; positive puts the camera below the pivot, looking up) and 8–44° of fov, and 926
-of the 1,177 ActiveCameraTrack clips track the hips alone (1,071 ignore height). A shot is the frame's height at 5.5 m
-(fov = 2·atan(h / 2 / 5.5)), the pivot's height (`Cam_Move` y, the frame's centre) and `Cam_RotX`: Face 0.45 m, 1.42 m,
-2°; Bust 1.1 m, 1.2 m, 3°; Full 2.3 m, 0.85 m, 0°; Wide 5 m, 1.0 m, −4°, picked inside those ranges, not copied from
-one clip. A first try tracked her Head with `Cam_RotX` 7° (the near cameras' value) and a Full shot put the camera at
-the crowd's height on fes-20250629's hall stage, behind their penlights. The fixed cameras are the venue's Arena and
+The song timelines set the shots' numbers. Over fes-20260330's and fes-20251031's 14 timelines (1,672 rig clips,
+counted 2026-12-18), 80% have `Cam_Move` y 0.8–1.4 m above the floor (median 1.2), `Cam_RotX` −3.5° to 7.6° (median
+0.8°; positive puts the camera below the pivot, looking up) and 8–44° of fov; their near cameras (fes-20260330
+`EdelNote_2603Camera/Cam_Near_*`) sit at `Cam_PosZ` 5.5–5.76 m. Most single-member clips (418) track the hips at a fixed
+height (`ignoreHeight`), but those go no tighter than 8.6° in 90% of cases (median 14°); the face-tight ones track
+higher and follow the height: 15 look at the Head (median 8.2°, 10% under 3.5°), 53 the Neck (median 19°). So a push or
+orbit tracks her **Head bone, following its height**, as those clips and the game's fan cam do, with the fan cam's
+0.25 s follow (`IdolCamera` `followSpeed`). A shot is the frame's height at 5.5 m (fov = 2·atan(h / 2 / 5.5)), the pivot's
+height above her Head bone (`Cam_Move` y, the frame's centre) and `Cam_RotX`: Face 0.77 m (8.0°), +0.13 m, 2°; Bust
+1.1 m, −0.09 m, 3°; Full 2.3 m, −0.44 m, 0°; Wide 5 m, −0.29 m, −4°. The heights keep the framing of the first version's
+floor-based numbers for a member whose head stands at 1.29 m (Ceras's median in fes-20250629); Izumi's stands at 1.44 m,
+which a fixed height framed 14 cm low. The first version tracked the hips at a fixed height with Face at 0.45 m (4.7°,
+tighter than 99.3% of the timelines' frames): a tester saw Ceras's face drop out of a push-in, and in the tight part of
+that push (fes-20250629, 1251 s) her head went past the frame's edge in 25 of 150 frames; with the head followed and
+Face at 8°, 0 of 150, and 0 over five push-ins and an orbit across the song (`.inspect-tmp/my-camera/push-track*.mjs`).
+An earlier try tracked her Head with `Cam_RotX` 7° (the near cameras' value) and a Full shot put the camera at the
+crowd's height on fes-20250629's hall stage, behind their penlights. The fixed cameras are the venue's Arena and
 Stand views at their default framing (`stageCameras.json`) and the stream's own created fixed cameras (`index.json`
 `cameras`), where the live has them. A new shot picks the member nearest the stage's centre line among those the game's
 cameras could focus (`IsFocusableChecker`, `LiveStage.focusableMembers`); in fes-20250629 the members not singing wait
