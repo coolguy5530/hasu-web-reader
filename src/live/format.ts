@@ -13,6 +13,17 @@ export function jstDate(iso: string | null): string {
   return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
+/** Seconds from "75.5", "1:15.5" or "0:01:15.5" (what a time field takes); NaN if it's none of them or empty. */
+export function parseTimeInput(text: string): number {
+  if (!text.trim()) return NaN;
+  const parts = text.trim().split(":").map(Number);
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return NaN;
+}
+
 /** "m:ss" for whole seconds (rounded, so it agrees with `fmt`); minutes keep counting past an hour like the transport's. */
 export function fmtSec(t: number): string {
   const s = Math.round(Math.max(0, t));
