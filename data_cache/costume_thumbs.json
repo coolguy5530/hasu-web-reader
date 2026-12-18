@@ -4,7 +4,6 @@
   "code": {
    "scripts/costume_thumbs_driver.js": "1700b460b761",
    "scripts/render_costume_thumbs.mjs": "f3a8679cb89e",
-   "src/assetPaths.ts": "e8aca07887c6",
    "src/engine/castSwap/utjSpringBone.ts": "acf82b8a2652",
    "src/engine/cloth.ts": "7f405034a6d2",
    "src/engine/faceBonesCopier.ts": "41faa373927d",
@@ -25,7 +24,6 @@
    "src/live/subbones.ts": "830cd7f5c7de",
    "src/live/textureCap.ts": "0e88fff6f801",
    "src/live/wardrobe.ts": "d0a8197bb013",
-   "src/remoteAssets.ts": "15a0de55dfc4",
    "three": "0.170.0"
   },
   "assets": {
