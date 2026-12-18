@@ -19,6 +19,7 @@ import { assetUrl } from "../remoteAssets";
 import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
+import { SelectionOutline } from "./selectionOutline";
 import type { LiveSong } from "../live/setlist";
 
 /**
@@ -303,6 +304,10 @@ export class CharacterStage {
   /** A drag on the view is under way, and whether it has moved the camera yet. */
   private gesture = false;
   private matte: "black" | "white" | null = null;
+  /** A picture is being drawn (renderOnce): no controls, no outline. */
+  private picture = false;
+  /** The selected member's outline, with others on the stage (made when first needed). */
+  private outline: SelectionOutline | null = null;
 
   onStatus: ((status: StageStatus) => void) | null = null;
   /** Called each frame the clock moved, and when the motion changes: the time, the clock's length, whether it's paused. */
@@ -414,6 +419,7 @@ export class CharacterStage {
     this.showBackdrop(null);
     this.backdrop.geometry.dispose();
     (this.backdrop.material as THREE.Material).dispose();
+    this.outline?.dispose();
     this.kit.dispose();
     this.ktx2.dispose();
     this.renderer.dispose();
@@ -1031,10 +1037,12 @@ export class CharacterStage {
     this.matte = opts?.matte ?? null;
     const ring = this.ring.visible;
     this.ring.visible = false; // pictures are of her, not the controls
+    this.picture = true;
     try {
       this.draw();
     } finally {
       this.matte = null;
+      this.picture = false;
       this.ring.visible = ring;
     }
   }
@@ -1708,6 +1716,24 @@ export class CharacterStage {
     } finally {
       this.scene.background = this.plainColor;
       this.backdrop.visible = backdrop;
+    }
+    if (!this.picture && this.actors.length > 1 && s?.model.visible) this.drawOutline();
+  }
+
+  /** Outline the selected member: everything else on the stage hidden while her silhouette is drawn (SelectionOutline). */
+  private drawOutline() {
+    this.outline ??= new SelectionOutline();
+    const hidden: THREE.Object3D[] = [this.backdrop, this.lifter, this.floor, this.ring];
+    for (const a of this.actors) {
+      hidden.push(a.shadow);
+      if (a !== this.sel) hidden.push(a.stand);
+    }
+    const was = hidden.map((o) => o.visible);
+    for (const o of hidden) o.visible = false;
+    try {
+      this.outline.draw(this.renderer, this.scene, this.camera);
+    } finally {
+      hidden.forEach((o, i) => (o.visible = was[i]));
     }
   }
 }
