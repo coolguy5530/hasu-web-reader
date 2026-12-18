@@ -114,7 +114,8 @@ type Want = { kind: "story"; id: string; intro: boolean } | { kind: "live"; perf
 
 /**
  * Where she stands: metres on the floor, facing in degrees (0: towards the camera's front view, +z), and `y` metres
- * up off it (to sit her on something in a background; Cleista's viewer keeps them on the floor).
+ * up off it, or below it when negative (to sit her on something in a background, or meet its floor; Cleista's viewer
+ * keeps them on the floor).
  */
 export interface Place {
   x: number;
@@ -125,8 +126,9 @@ export interface Place {
 
 /** Arrow keys and Q/E: a step and a turn, Shift for big ones (Cleista's viewer's steps); Page Up/Down lift her as far. */
 const STEP = { move: 0.05, moveBig: 0.25, turn: 5, turnBig: 15 };
-/** How high she can be lifted (m). */
+/** How high she can be lifted, and how far sunk below the floor (to meet a lower floor in a background) (m). */
 export const MAX_LIFT = 3;
+export const MIN_LIFT = -3;
 /** The ring at her feet (Move on): its inner and outer radius and how far out it can still be grabbed (m). */
 const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
 /**
@@ -933,7 +935,7 @@ export class CharacterStage {
   }
 
   setPlace(p: Place) {
-    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, 0, MAX_LIFT) };
+    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, MIN_LIFT, MAX_LIFT) };
     this.stand.position.set(this.placeAt.x, this.placeAt.y, this.placeAt.z);
     this.stand.rotation.y = THREE.MathUtils.degToRad(this.placeAt.yaw);
     this.dirty = true;
@@ -1016,7 +1018,7 @@ export class CharacterStage {
     const top = LIFT.topPx, bottom = h - LIFT.bottomPx;
     if (screenY(ky) < top || screenY(ky) > bottom) {
       const high = screenY(ky) < top;
-      let lo = high ? 0 : ky, hi = high ? ky : ky + 10;
+      let lo = high ? ky - 10 : ky, hi = high ? ky : ky + 10;
       for (let i = 0; i < 20; i++) {
         const mid = (lo + hi) / 2;
         if (high ? screenY(mid) < top : screenY(mid) > bottom) {
@@ -1030,7 +1032,9 @@ export class CharacterStage {
     this.lifter.position.set(kx, 0, kz);
     const { knob, pole } = this.lifter.userData as { knob: THREE.Sprite; pole: THREE.Mesh };
     knob.position.y = ky;
-    pole.scale.y = Math.max(ky, 1e-3);
+    // from the floor up to the knob, or down to it when she's sunk below the floor
+    pole.position.y = Math.min(0, ky);
+    pole.scale.y = Math.max(Math.abs(ky), 1e-3);
     const dist = this.camera.position.distanceTo(new THREE.Vector3(kx, ky, kz));
     const size = (LIFT.px / h) * 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     knob.scale.set(size, size, 1);
@@ -1452,7 +1456,8 @@ export class CharacterStage {
         const p = hips.getWorldPosition(new THREE.Vector3());
         this.shadow.position.set(p.x, 0.002, p.z);
       }
-      // it stays on the floor when she's lifted, fainter the higher she is
+      // it stays on the floor when she's lifted, fainter the higher she is; none when she's sunk below it
+      this.shadow.visible = this.placeAt.y >= 0;
       (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - this.placeAt.y / 2);
     }
     // the lift handle goes with the ring (pictures hide both)

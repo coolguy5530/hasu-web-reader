@@ -11,7 +11,7 @@ import { MEMBER_COLORS } from "../live/memberColors";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
-import { CharacterStage, DEFAULT_FOV, MAX_LIFT, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
+import { CharacterStage, DEFAULT_FOV, MAX_LIFT, MIN_LIFT, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
@@ -1441,7 +1441,7 @@ function ViewPanel({ framing, fov, background, moveMode, lift, onFrame, onFov, o
         </h3>
         <input
           type="range"
-          min={0}
+          min={MIN_LIFT * 100}
           max={MAX_LIFT * 100}
           step={1}
           value={Math.round(lift * 100)}
