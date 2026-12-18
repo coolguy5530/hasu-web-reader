@@ -1249,6 +1249,7 @@ export default function App() {
   const subMeasureRef = useRef<HTMLDivElement>(null);
   const [subFit, setSubFit] = useState({ scale: 1, noRuby: false });
   const subScale = subFit.scale;
+  const subRefitRef = useRef(() => {});
   useLayoutEffect(() => {
     const stage = stageContainerRef.current;
     const clone = subMeasureRef.current;
@@ -1283,10 +1284,13 @@ export default function App() {
         }
         return lo >= min ? lo / 100 : 0;
       };
+      // no furigana to drop (turned off, or none in the line): straight to the floor
+      if (!clone.querySelector("rt")) return set({ scale: scaleFor(false, MIN) || MIN / 100, noRuby: false });
       const withRuby = scaleFor(false, RUBY_MIN);
       if (withRuby) return set({ scale: withRuby, noRuby: false });
       set({ scale: scaleFor(true, MIN) || MIN / 100, noRuby: true });
     };
+    subRefitRef.current = fit;
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(stage);
@@ -1297,10 +1301,19 @@ export default function App() {
     return () => {
       ro.disconnect();
       document.fonts.removeEventListener("loadingdone", fit);
+      subRefitRef.current = () => {};
     };
-    // the stage and the copy only exist once the part has loaded (the loading screen returns early below); each
-    // line refits, as two lines can share the full-size height and still wrap differently when smaller
-  }, [settings.showSubtitles, Boolean(scenario && currentTurn), currentTurn?.index]);
+    // the stage and the copy only exist once the part has loaded (the loading screen returns early below)
+  }, [settings.showSubtitles, Boolean(scenario && currentTurn)]);
+  // and a new line or subtitle setting refits: the copy's full-size height can stay the same while the text
+  // wraps differently when smaller, which the ResizeObserver doesn't see
+  useLayoutEffect(() => subRefitRef.current(), [
+    currentTurn?.index,
+    settings.primaryTranslationId,
+    settings.showSecondaryLanguage,
+    settings.subtitleLayout,
+    settings.showFurigana,
+  ]);
 
   if (!scenario || !currentTurn) {
     return (
