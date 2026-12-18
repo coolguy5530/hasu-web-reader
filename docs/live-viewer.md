@@ -610,7 +610,10 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   Of the 19 performances' 1,001 lines, 88 changed singers on 2026-12-17; the QC page flags a line where `lip/`
   overruled the video ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
   The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
-  Sakura Vers. one (0.846 against 0.750). `karaoke.json`'s `source.singers` credits ZuraMaru.
+  Sakura Vers. one (0.846 against 0.750). A song that took singers from a video names it (`singersVideo` in
+  `karaoke.json`), and the file's `source.singers` credits ZuraMaru when any song does. The lineup check compares the
+  video's members with the members who sing the performance (mouths open 5% of the song or more; the end of an MC
+  inside the slice opens one 0.2–1% of it).
 - **Hand fixes** (`scripts/karaoke_ass.py`): export a song to Aegisub `.ass` (`\kf` morae, karaskel `#` furigana,
   one style per member) and import the edited timings and singers back.
 - **Drawing** (`src/live/karaokeCanvas.ts`, also used by MP4 export): one 2D canvas, two pre-rendered bitmaps per

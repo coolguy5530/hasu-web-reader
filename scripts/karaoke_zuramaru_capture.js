@@ -1,6 +1,7 @@
 // Capture a ZuraMaru lyric video's frames for karaoke_zuramaru.py (#139): a Playwright snippet for the VS Code
-// browser's runPlaywrightCode, on a YouTube tab signed in to YouTube (yt-dlp and headless Chrome are bot-walled from
-// this network, 2026-12-17). Start `uv run scripts/karaoke_zuramaru.py serve` first, set VIDEOS, run it.
+// browser's runPlaywrightCode (the body of an async function of `page`, hence the top-level await and return), on a
+// tab signed in to YouTube (yt-dlp and headless Chrome are bot-walled from this network, 2026-12-17). Start
+// `uv run scripts/karaoke_zuramaru.py serve` first, set VIDEOS, run it.
 //
 // The VS Code browser (Electron) has H.264 but no AAC or Opus decoder, so YouTube refuses to play ("Your browser can't
 // play this video"). The init script below tells the player audio is supported and hands it a SourceBuffer that
@@ -43,7 +44,7 @@ const capture = async ({id, sink}) => {
   const c = document.createElement('canvas'); c.width = 960; c.height = 540;
   const g = c.getContext('2d');
   const end = p.getDuration() - 0.05;
-  let n = 0;
+  let n = 0, missed = 0;
   for (let t = 0; t <= end; t = +(t + 0.5).toFixed(3)) {
     await new Promise(res => {
       const f = () => { v.removeEventListener('seeked', f); res(); };
@@ -51,6 +52,8 @@ const capture = async ({id, sink}) => {
     });
     for (let k = 0; v.readyState < 2 && k < 100; k++) await new Promise(r => setTimeout(r, 50));
     p.pauseVideo();
+    // a seek that stalled past 8 s shows the previous frame: leave the gap rather than file it under the wrong time
+    if (Math.abs(v.currentTime - t) > 0.1 || v.readyState < 2) { missed++; continue; }
     g.drawImage(v, 0, 0, 960, 540);
     // toDataURL, not toBlob: toBlob is throttled to 1 a second in a hidden tab
     const bin = atob(c.toDataURL('image/jpeg', 0.9).split(',')[1]);
@@ -59,7 +62,7 @@ const capture = async ({id, sink}) => {
     n++;
   }
   const pr = p.getPlayerResponse().videoDetails;
-  const meta = {id, title: pr.title, dur: +pr.lengthSeconds, desc: pr.shortDescription, done: n};
+  const meta = {id, title: pr.title, dur: +pr.lengthSeconds, desc: pr.shortDescription, done: n, missed};
   await fetch(`${sink}/${id}/meta.json`, {method: 'POST', body: JSON.stringify(meta)});
   return meta;
 };
@@ -74,6 +77,6 @@ for (const id of VIDEOS) {
   await page.evaluate(() => document.getElementById('movie_player').setPlaybackQualityRange('hd1080', 'hd1080'));
   await page.waitForTimeout(2500);
   const meta = await page.evaluate(capture, {id, sink: SINK});
-  log.push([id, meta.title, meta.dur, meta.done]);
+  log.push([id, meta.title, meta.dur, meta.done, meta.missed]);
 }
 return log;

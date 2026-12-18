@@ -25,6 +25,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import functools
 import html
 import json
 import math
@@ -238,7 +239,7 @@ def attribute_singers_for_span(
     if peak < active_thresh:
         return []
     active = sorted(cid for cid, sc in scores.items() if sc >= active_thresh and sc >= peak * rel_thresh)
-    return _group_or(active, len(openings))
+    return group_or(active, len(openings))
 
 
 def _span_mask(grid: np.ndarray, t_start: float, t_end: float, edge_trim_s: float = 0.08) -> np.ndarray:
@@ -250,7 +251,7 @@ def _span_mask(grid: np.ndarray, t_start: float, t_end: float, edge_trim_s: floa
     return m if m.any() else (grid >= t_start) & (grid <= t_end)
 
 
-def _group_or(active: list[int], total_singers: int) -> list[int]:
+def group_or(active: list[int], total_singers: int) -> list[int]:
     # Full group rule: units/subgroups are 2-4 members; 5+ active (or >= N-1 of 4+) is full-group chorus ([])
     if total_singers >= 4 and (len(active) >= 5 or len(active) >= total_singers - 1):
         return []
@@ -266,34 +267,48 @@ ZM_SHUT = 0.12
 ZM_CLEAR = 0.50
 
 
+def zuramaru_perf_key(live: str, song_id: int, start: float) -> str:
+    """A performance's key in karaoke_zuramaru.json: live/songId/start rounded to the second."""
+    return f"{live}/{song_id}/{int(round(start))}"
+
+
+def zuramaru_named_on_grid(members: dict[str, list[list[float]]], grid: np.ndarray, offset: float) -> dict[int, np.ndarray]:
+    """cid -> whether the video names the member at each live time in `grid` (spans on the video's clock + offset)."""
+    out = {}
+    for c, spans in members.items():
+        on = np.zeros(len(grid), dtype=bool)
+        for a, b in spans:
+            on |= (grid >= a + offset) & (grid < b + offset)
+        out[int(c)] = on
+    return out
+
+
+@functools.cache
+def _zuramaru_doc() -> dict[str, Any] | None:
+    return json.loads(ZURAMARU_PATH.read_text(encoding="utf-8")) if ZURAMARU_PATH.exists() else None
+
+
 def zuramaru_track(
-    live: str, song_id: int, start: float, grid: np.ndarray, openings: dict[int, np.ndarray], live_members: set[int],
+    live: str, song_id: int, start: float, grid: np.ndarray, openings: dict[int, np.ndarray],
 ) -> tuple[dict[int, np.ndarray] | None, str]:
-    """cid -> whether ZuraMaru's video names the member at each `grid` time, or None (and why) where it can't be used.
+    """cid -> whether ZuraMaru's video names the member at each `grid` time, and the video's id; or None and why not.
 
     Only where the video's lineup is the performance's: a 104th video's parts were handed to other members when the
     105th sang the song (Natsumeki Pain), so its names would be the wrong people.
     """
-    if not ZURAMARU_PATH.exists():
+    doc = _zuramaru_doc()
+    if doc is None:
         return None, "no karaoke_zuramaru.json"
-    doc = json.loads(ZURAMARU_PATH.read_text(encoding="utf-8"))
-    perf = doc["performances"].get(f"{live}/{song_id}/{int(round(start))}")
+    perf = doc["performances"].get(zuramaru_perf_key(live, song_id, start))
     if not perf:
         return None, "no video for this performance"
     members = doc["videos"][perf["video"]]["members"]
-    cids = {int(c) for c in members}
     # who sings it: a member whose mouth opens a few times in the slice (the end of an MC, 0.2-1% of it) doesn't;
     # the song's singers open theirs 27-42% of it (2026-12-17)
     singers = {c for c, arr in openings.items() if (arr > 0.22).mean() >= 0.05}
-    if not singers <= cids or not cids <= live_members:
+    if singers != {int(c) for c in members}:
         return None, f"video {perf['video']}'s lineup isn't this performance's"
-    named = {}
-    for c, spans in members.items():
-        on = np.zeros(len(grid), dtype=bool)
-        for a, b in spans:
-            on |= (grid >= a + perf["offset"]) & (grid < b + perf["offset"])
-        named[int(c)] = on
-    return named, f"video {perf['video']} at offset {perf['offset']:.2f}"
+    return zuramaru_named_on_grid(members, grid, perf["offset"]), perf["video"]
 
 
 def zuramaru_named(named: dict[int, np.ndarray], grid: np.ndarray, t_start: float, t_end: float) -> list[int] | None:
@@ -323,7 +338,7 @@ def attribute_singers(
         return lip
     if any(s >= ZM_CLEAR for c, s in scores.items() if c not in named):
         return lip
-    return _group_or(named, len(openings))
+    return group_or(named, len(openings))
 
 
 _CLAUSE_END_TOKENS = {"て", "なら", "たら", "けど", "けれど", "から", "のに", "って", "ば", "よ", "ね", "さ", "わ"}
@@ -1057,7 +1072,7 @@ def align_song_lyrics(
         if openings and lip_mean < 0.12:
             flags.append("low-lip")
         named = zuramaru_named(zm, lip_grid, t0, t1) if zm else None
-        if named is not None and _group_or(named, len(openings)) != kl["c"]:
+        if named is not None and group_or(named, len(openings)) != kl["c"]:
             flags.append("lip/ over video (" + "+".join(MEMBER_NAMES[c][0] for c in named) + ")")
         if max_mora > 2.2:
             flags.append(f"long-mora({max_mora:.2f}s)")
@@ -1228,21 +1243,22 @@ def main() -> None:
         log_probs, frame_dur, vocab, blank_id = compute_ctc_emissions(waveform, args.model)
         lyrics_doc = json.loads(lyrics_path.read_text(encoding="utf-8"))
         fix = SONG_FIXES.get((args.live, int(sid), int(round(song_start))), {})
-        keep = set(fix.get("lines", range(len(lyrics_doc["lines"]))))
+        keep = list(fix.get("lines", range(len(lyrics_doc["lines"]))))
+        stray = (set(fix.get("windows", {})) | set(fix.get("insert", {}))) - set(keep)
+        if stray:
+            raise ValueError(f"SONG_FIXES for {args.live} {sid}: windows or inserts on lines it drops: {sorted(stray)}")
         lines_in: list[dict[str, Any]] = []
         windows: dict[int, tuple[float, float]] = {}
-        for li, line in enumerate(lyrics_doc["lines"]):
-            if li in keep:
-                if li in fix.get("windows", {}):
-                    windows[len(lines_in)] = fix["windows"][li]
-                lines_in.append(line)
+        for li in keep:
+            if li in fix.get("windows", {}):
+                windows[len(lines_in)] = fix["windows"][li]
+            lines_in.append(lyrics_doc["lines"][li])
             for ja, romaji, w in fix.get("insert", {}).get(li, []):
                 windows[len(lines_in)] = w
                 lines_in.append({"ja": ja, "runs": line_to_runs(ja, ref_romaji=romaji), "refRomaji": romaji})
         lyrics_doc = {**lyrics_doc, "lines": lines_in}
-        live_members = {int(m["characterId"]) for m in ix.get("members", [])}
-        zm, zm_note = zuramaru_track(args.live, int(sid), song_start, lip_grid, openings, live_members)
-        print(f"  [zm]    {'singers from ZuraMaru' if zm else 'lip/ only'}: {zm_note}")
+        zm, zm_note = zuramaru_track(args.live, int(sid), song_start, lip_grid, openings)
+        print(f"  [zm]    {f'singers from ZuraMaru video {zm_note}' if zm else f'lip/ only: {zm_note}'}")
         lines, qc = align_song_lyrics(
             lyrics_doc, log_probs, frame_dur, slice_start, vocab, blank_id, lip_grid, openings, vowels,
             None if args.no_demucs else waveform, windows, zm,
@@ -1256,6 +1272,8 @@ def main() -> None:
             "end": round(song_end, 2),
             "lines": lines,
         }
+        if zm:
+            song_entry["singersVideo"] = zm_note  # the ZuraMaru video it took singers from
         existing_songs[(int(sid), int(round(song_start)))] = song_entry
         flagged = sum(1 for r in qc if r["flags"])
         print(f"  [done]  {len(lines)} lines aligned ({flagged} flagged in QC)")
@@ -1266,8 +1284,9 @@ def main() -> None:
         "version": 1,
         "source": {
             "aligner": args.model,
-            "singers": "lip/, and ZuraMaru's colour-coded lyric videos (youtube.com/@ZuraMaru_5) where their lineup "
-                       "is the performance's",
+            "singers": "lip/" if not any(s.get("singersVideo") for s in all_songs) else
+                       "lip/, and ZuraMaru's colour-coded lyric videos (youtube.com/@ZuraMaru_5) for the songs with a "
+                       "singersVideo",
             "verified": False,
         },
         "songs": all_songs,

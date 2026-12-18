@@ -51,10 +51,6 @@ def save(doc: dict) -> None:
     DATA.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def perf_key(live: str, song: int, start: float) -> str:
-    return f"{live}/{song}/{int(round(start))}"
-
-
 # ---------------------------------------------------------------------------
 # serve: receive the capture's frames
 # ---------------------------------------------------------------------------
@@ -105,15 +101,31 @@ def name_ratios(frames: Path, n_slots: int) -> tuple[np.ndarray, np.ndarray]:
     """
     from PIL import Image
 
+    # f_<ms>_<height>.jpg: keep the height most frames have (the stream can drop to 720p, softening the names' edges)
+    # and one frame per time
+    by_time: dict[int, Path] = {}
     files = sorted(frames.glob("f_*.jpg"))
-    ts = np.array([int(f.name.split("_")[1]) / 1000 for f in files])
+    heights = [f.stem.split("_")[2] for f in files]
+    main_h = max(set(heights), key=heights.count)
+    for f, h in zip(files, heights):
+        if h == main_h:
+            by_time.setdefault(int(f.stem.split("_")[1]), f)
+    if len(by_time) < len(files):
+        print(f"  left out {len(files) - len(by_time)} frames at another height or a repeated time")
+    ts = np.array(sorted(by_time)) / 1000
     edges = np.linspace(0, 959, n_slots + 1).astype(int)
-    energy = np.zeros((len(files), n_slots))
-    for i, f in enumerate(files):
-        band = np.asarray(Image.open(f).convert("L"), dtype=np.float32)[NAME_BAND[0]:NAME_BAND[1]]
+    energy = np.zeros((len(ts), n_slots))
+    for i, t in enumerate(sorted(by_time)):
+        band = np.asarray(Image.open(by_time[t]).convert("L"), dtype=np.float32)[NAME_BAND[0]:NAME_BAND[1]]
         e = np.abs(np.diff(band, axis=1))
         energy[i] = [e[:, edges[k]:edges[k + 1]].mean() for k in range(n_slots)]
-    return ts, energy / np.percentile(energy, 10, axis=0)
+    # each slot's usual, over the frames that show the portraits: a black or plain frame (a fade, the end card) has a
+    # fraction of the whole band's energy (one slot alone can't tell: Ceras's plain portrait reads a quarter of her
+    # named frames in the B.G.P. video)
+    total = energy.sum(axis=1)
+    shown = total > 0.3 * np.median(total)
+    base = np.percentile(energy[shown], 10, axis=0)
+    return ts, energy / base
 
 
 def spans_of(ts: np.ndarray, on: np.ndarray) -> list[list[float]]:
@@ -163,17 +175,6 @@ def track(video: str, song: int, slots: list[str], title: str, frames: Path) -> 
 # offset: put the video on the live's clock
 # ---------------------------------------------------------------------------
 
-def named_on_grid(members: dict[str, list[list[float]]], grid: np.ndarray, offset: float) -> dict[int, np.ndarray]:
-    """cid -> whether the video names the member at each live time in `grid`."""
-    out = {}
-    for c, spans in members.items():
-        on = np.zeros(len(grid), dtype=bool)
-        for a, b in spans:
-            on |= (grid >= a + offset) & (grid < b + offset)
-        out[int(c)] = on
-    return out
-
-
 def live_lip(live: str, start: float, end: float, step: float = 0.1):
     live_dir = ka.default_store() / live
     ix = json.loads((live_dir / "index.json").read_text(encoding="utf-8"))
@@ -201,7 +202,7 @@ def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
     vid_end = max(b for spans in members.values() for _, b in spans)
 
     def score(off: float) -> float:
-        named = named_on_grid({str(c): members[str(c)] for c in common}, grid, off)
+        named = ka.zuramaru_named_on_grid({str(c): members[str(c)] for c in common}, grid, off)
         inside = (grid >= off) & (grid <= off + vid_end)
         if inside.mean() < 0.6:
             return -1.0
@@ -219,7 +220,8 @@ def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
           f"{rival:.3f}) over {', '.join(ka.MEMBER_NAMES[c][0] for c in common)}")
     if (corr < MIN_CORR or corr - rival < 0.1) and not force:
         raise SystemExit("not a clear match; not saved (--force to save anyway)")
-    doc["performances"][perf_key(live, song, t0)] = {"video": video, "offset": round(off, 2), "corr": round(corr, 3)}
+    key = ka.zuramaru_perf_key(live, song, t0)
+    doc["performances"][key] = {"video": video, "offset": round(off, 2), "corr": round(corr, 3)}
     save(doc)
 
 
@@ -229,12 +231,12 @@ def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
 
 def compare(live: str, song: int, start: float, karaoke: Path | None) -> None:
     doc = load()
-    perf = doc["performances"][perf_key(live, song, start)]
+    perf = doc["performances"][ka.zuramaru_perf_key(live, song, start)]
     members = doc["videos"][perf["video"]]["members"]
     kj = json.loads((karaoke or ka.default_store() / live / "karaoke.json").read_text(encoding="utf-8"))
     entry = next(s for s in kj["songs"] if s["songId"] == song and abs(s["start"] - start) < 2)
     grid, openings, _ = live_lip(live, entry["start"] - 5, entry["end"] + 5, step=ka.LIP_STEP)
-    named = named_on_grid(members, grid, perf["offset"])
+    named = ka.zuramaru_named_on_grid(members, grid, perf["offset"])
 
     def label(cs: list[int]) -> str:
         return "+".join(ka.MEMBER_NAMES[c][0] for c in cs) if cs else "ALL"
@@ -244,9 +246,10 @@ def compare(live: str, song: int, start: float, karaoke: Path | None) -> None:
         ms = [m for r in line["runs"] for m in (r.get("m") or [])]
         a, b = ms[0]["t"], ms[-1]["t"] + ms[-1]["d"]
         zm = ka.zuramaru_named(named, grid, a, b)
+        zm = None if zm is None else ka.group_or(zm, len(openings))  # the video's whole group is [] too
         zm_s = "-" if zm is None else label(zm)
         lip_s = label(line["c"])
-        mark = "" if zm is None or set(zm or ()) == set(line["c"]) else "  <<"
+        mark = "" if zm is None or zm == line["c"] else "  <<"
         differ += bool(mark)
         text = "".join(f"{r.get('pre', '')}{r['k']}{r.get('post', '')}" for r in line["runs"])
         print(f"{i:3d} {a:8.2f}-{b:8.2f}  karaoke: {lip_s:30s} video: {zm_s:30s}{mark} {text}")
