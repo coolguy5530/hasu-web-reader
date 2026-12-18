@@ -2655,7 +2655,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
               // menu and the costume picker render inside it
               <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
-                <MemberBadge characterId={m.characterId} decorative className="mr-1" style={away ? { opacity: 0.35 } : undefined} />
+                <MemberBadge characterId={m.characterId} decorative className="mr-1" style={off || away ? { opacity: 0.35 } : undefined} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
                     {castLabel(m.characterId, m.name, o)}

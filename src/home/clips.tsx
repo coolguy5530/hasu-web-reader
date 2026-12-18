@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
+import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { fmtClock, jstDate } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
@@ -137,7 +137,7 @@ export function MemberRow({ ids }: { ids: number[] }) {
   const named = ids.filter((id) => MEMBER_COLORS[id]);
   if (!named.length) return null;
   return (
-    <span className="flex flex-wrap items-center gap-1" role="img" aria-label={`On stage: ${named.map((id) => MEMBER_NAMES_EN[id] ?? id).join(", ")}`}>
+    <span className="flex flex-wrap items-center gap-1" role="img" aria-label={`On stage: ${named.map((id) => CAST_NAMES_EN[id] ?? id).join(", ")}`}>
       {named.map((id) => (
         <MemberBadge key={id} characterId={id} decorative />
       ))}
