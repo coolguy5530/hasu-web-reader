@@ -596,7 +596,10 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   can't time that quiet English line (it crushed two of them into 0.5 s of a 1.4–1.5 s voice), so `spread` lays each
   mora over the vocal stem's voice inside the window (its longest voiced run, between the neighbouring
   lines), by its CTC tokens; with too little voice there, or no vocal stem, the aligner's timing stays. 浮世 in On your mark is sung
-  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`).
+  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`). Where the dictionary's
+  reading isn't what's sung and another difference in the line keeps the wiki's romaji from replacing it,
+  `READING_FIXES` gives the word its sung kana (21 lines in 10 songs, checked by ear 2026-12-18: 月・火・水・木 げつ・か・すい・もく,
+  何百回 なんびゃっかい, 一等賞 いっとうしょう, 永遠 とわ in Hanamusubi, 1+1=100 いちたすいちわひゃく…).
 - **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17/18):
   ZuraMaru (youtube.com/@ZuraMaru_5) makes colour-coded lyric videos that write each member's name over their portrait
   while they sing, so a video says who sings when on the studio recording's clock, hand-offs inside a line included.

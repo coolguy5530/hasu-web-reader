@@ -186,6 +186,23 @@ the clips that play once and then round `@l` (`AdvCharaMotionBaseLayer.CurrentSt
 before the message is caught mid-transition from the motion before (`CreateTransitionMotionState`). The reader
 does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snapshot's `motionElapsedSec`; see
 "Story script commands", the opening); a jump to a later line still starts a motion from an earlier line at `@l`.
+**A tap is that skip too** (2026-12-18, #182): `StoryUIWindow.OnClickMessageArea` → `SkipLine` →
+`StorySystem.SetSkipLine` (5.1.0 RVA 0x4169098) runs the commands up to the next message in skip mode
+(`StoryCore.Execute`), then always calls `StorySystem.SetMotionImmediately(ProgramCount, isBackward)` (0x4169410), which
+takes `GetMotionState` for that line and calls `ModelHandler.SetMotionImmediately` on every character (no blend; it
+ends with `MagicaClothController.ResetClothes`, so her cloth restarts there too). The game's story runs as one timeline,
+so only a tap reaches a message early; the reader waits at each line's end. So a tap on Next before the line before has
+played out (the stage clock on it under its `durationSec` by more than 0.25 s, or one of its timed events still waiting;
+never in auto mode, which plays it out: App's `autoAdvanceRef`) first sets each character to where that line, played through, leaves her at the new
+message (`skipSeeks` in `StageCanvas.tsx`: the last motion command the line before started, at its message or in its
+timeline, sought by the message time minus the command's, even one still running), and the new line's own motion then
+blends from that pose. Before, a motion command the tap cut off never ran and the next one blended from wherever the
+cut-short line had got to: in 105 Episode 4 Part 3, Next 0.7 s into line 42 (Kosuzu still running in, `mot_00_40360`,
+her `mot_00_00010` stand due at 1 s) opened line 43's close-up on an empty frame, then slid her in from the left over
+0.5 s; the recording shows her in place at the cut. And a motion started mid-line that the next line keeps (9,466 such
+lines across the 103rd–105th terms) started over on the next line: 103 Episode 1 Part 1, Next 0.7 s into line 20, and
+Sayaka and Kaho sat down on the bus seat during line 21 instead of being seated. A motion older than the line before
+(in its loop) and a 即時再生 or a newly shown character's default pose at its message (held poses) aren't re-sought.
 `updateStoryMotion` replaces `mixer.update` in the render loop. Two three.js traps it handles:
 the mixer only writes a property when its animated value changes (a held pose stops being written
 after one frame), so anything that edits bones after `mixer.update` must put the mixer's values
@@ -1202,6 +1219,30 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   alias first: "Props and hand props") and cut line 67's pan to its end ("Story scripts", `resumed_moves`). Both match
   the recording since (#132).
 
+## Orbit view (`3D Orbit` / Free camera, `StageCanvas.tsx` `seatOrbit`, #183)
+
+The camera button (on phones, Free camera in the settings) swaps the story camera for three's `OrbitControls`. Not
+in the game, so its behaviour is the reader's own choice:
+- **The story camera keeps running underneath.** Its cuts, `カメラ移動 / 回転` tweens and `[カメラズーム]` go into a pose
+  and field of view of its own (`storyCamPosRef` / `storyCamQuatRef` / `storyCamFovRef`), copied onto the drawn camera
+  only in ADV view, so leaving orbit view puts you on the shot the script has reached, mid-pan if one is running. Until
+  2026-12-18 a line's snapshot cut wrote straight onto the drawn camera, and `OrbitControls.update` carried on from
+  there: every line, back, script-list jump or part change dropped the user's view for the script's shot. A tween
+  started in orbit view began from the orbit camera's pose, and a zoom changed the orbit view's field of view.
+- **The view stays yours within a part.** Advancing, going back and jumps keep the orbit camera and its pivot as you
+  left them (it doesn't follow the new line's speaker, which would throw away your angle every line). A part change
+  starts it again at the shot of the line it opens on once its stage is in, before an opening plays (the old set's angle
+  often faced nothing); so does an orbit view entered while the first part was still loading.
+- **Entering it starts at the shot**, turning about a point on the camera's line of sight as far away as the member in
+  the frame nearest its centre (1.2 m above her feet), 5 m ahead with no one in it. Level: `OrbitControls` keeps the
+  camera's up, so a tilted shot's roll goes. Until 2026-12-18 the pivot was the story camera's x and y at z = 2, beside
+  the camera, so the first drag swung the view off the cast.
+- **A tap advances, a drag turns the camera** (8 px apart; a second finger is a pinch). Until 2026-12-18 the picture
+  didn't advance at all in orbit view, and the subtitles over it (most of a phone's picture) took every touch, so a
+  phone could only orbit from the strip above them. The subtitles now let presses through to the picture; their
+  Japanese words still open lookups (a drag that starts on one doesn't turn the camera).
+- Depth of field and novel mode's frozen picture apply to the story camera only (see those sections).
+
 ## Cast editor (`src/components/CastStrip.tsx`, `src/storyWardrobe.ts`, #185)
 
 Since 2026-12-17 the reader has the choreo viewer's cast editor (docs/live-viewer.md "Cast editor"): each character of a
@@ -1365,6 +1406,31 @@ context doesn't reload the page.
   How often it happens to real readers, in every browser, is counted since 2026-12-18 (docs/monitoring.md, "Tab
   ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
   `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
+
+## Furigana and word lookup (`scripts/jp_lexer.py`, `scripts/hasu_terms.json`)
+
+The build splits each line into words (`tokensJp`) with a Yomitan-style parser over JMdict plus `hasu_terms.json`,
+the series' names and terms, which rank ahead of JMdict; each part carries the entries its words use (`lexicon`). The
+reader's furigana is the first entry's reading over the word's kanji (`splitFurigana` in
+`src/components/JapaneseLookupText.tsx`). A name missing from the list comes out split into dictionary words with
+their readings: 徒町 as 徒 むだ + 町 まち in 643 places, 広実 as 広 + 実 じつ (#184).
+
+- **New terms go at the end of the list**: a term's id is its position (`x0`, `x1`, …), so inserting one renumbers
+  every later term in every part.
+- **Readings**: the scripts carry no ruby and the master data has no kana for the side characters, places and
+  events. For #184 (2026-12-18, 37 terms) each reading was checked against the voice clips with
+  `scripts/check_term_readings.py` (the karaoke aligner's CTC model scores each candidate reading on the shortest
+  voiced lines), next to the romanized names in the aligned translations. The voices settled what those disagree on:
+  大道広実 おおみち ひろみ (Korean: 다이도), 雪佳 せっか (one English translation: Yukika), and the festivals'
+  祭 さい (竜胆祭, 撫子祭, 蓮華祭, 瑞蓮祭). The model hears g and k alike (it scores 夕霧 as ゆうきり), so
+  襟川 えりかわ rests on the Korean translation's 에리카와. 近江町's losses are close (おうみちょう 5 of 8 clips), but six of
+  the eight transcriptions say "omichou"/"omicho" and the English has Omicho on all 24 lines.
+- **Known gap**: punctuation ends a word, so a stammered name stays split: 105-ep4-part3 line 118's 「大道広、実」
+  reads 実 as じつ.
+- **Rebuilding all parts** (`npm run build-scenarios`): 103-ep1-part1's curated English (`en_curated`) comes from
+  `hasu-dub/ep1-part1-script.txt` next to the checkout (`HASU_DUB_DIR`, the repo root's parent: from a worktree
+  that's `hasu-web-reader.worktrees/`, where it never is), so unless it's there leave 10300101 out (pass the other
+  ids), or its curated English is dropped. With that, a rebuild on 2026-12-18 reproduced the other 396 parts byte for byte.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
