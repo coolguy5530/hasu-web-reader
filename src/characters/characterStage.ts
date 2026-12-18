@@ -17,7 +17,7 @@ import { isTouch } from "../live/touch";
 import { characterOf, outfitOf } from "../live/wardrobe";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { findItemParent, prepareRawProp, sameBoneOn, setUnityLocalTransform } from "../engine/storyItems";
+import { findItemParent, prepareRawProp, releaseGlbBinary, sameBoneOn, setUnityLocalTransform } from "../engine/storyItems";
 import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
@@ -419,7 +419,9 @@ export class CharacterStage {
     this.want = { kind: "live", perf };
     const s = this.current;
     if (s) {
-      s.mixer.stopAllAction();
+      // the story motion's actions stop at the performance's first pose (pose): stopping them restores the bones
+      // they animated to the bind pose, which she'd show while the chunks load
+      this.mixerPending = s;
       this.dropProps(s);
     }
     this.source = { kind: "live", perf };
@@ -483,6 +485,8 @@ export class CharacterStage {
 
   /** The model whose bones go back to rest when the next story motion starts on it (leavePerformance). */
   private restPending: Shown | null = null;
+  /** The model whose story motion actions stop at the performance's first pose (setPerformance). */
+  private mixerPending: Shown | null = null;
 
   /** The performance whose last frame she holds while the next one's first pose loads (leavePerformance). */
   private outgoing: Performance | null = null;
@@ -1163,6 +1167,7 @@ export class CharacterStage {
   }
 
   private startMotion(s: Shown, id: string, clips: THREE.AnimationClip[], intro = true) {
+    this.mixerPending = null; // (storyMotionClock stops the old actions)
     if (this.restPending) {
       // a performance's pose gives way: bones the motion doesn't animate go back to rest
       if (this.restPending === s) {
@@ -1187,7 +1192,16 @@ export class CharacterStage {
     if (src?.kind === "live") {
       s.solver = src.perf.solverFor(s.av);
       const first = !src.perf.everPosed;
-      const posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
+      // the cloth's run-up poses earlier times: only its last pose moves the chunk caches' playhead (asking for an
+      // earlier chunk would abort the look-ahead download)
+      const prefetch = !this.clothRunning || t >= this.clothTarget;
+      let posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t, prefetch);
+      if (posed && this.mixerPending === s) {
+        // the story motion's actions stop now (their bones go to the bind pose), and the pose goes on again
+        this.mixerPending = null;
+        s.mixer.stopAllAction();
+        posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t, prefetch);
+      }
       const absent = !posed && !src.perf.waiting;
       this.livePending = !posed && !absent; // drawn again next frame, until its chunks are in
       this.absent = absent;
@@ -1252,6 +1266,7 @@ export class CharacterStage {
           .then(async (g) => {
             const clone = cloneSkinned(g.scene);
             await prepareRawProp(clone, g.parser);
+            releaseGlbBinary(g); // its textures are in: later copies take them from the parser's cache (as the story reader)
             if (!s.props.includes(group)) return disposeMaterials(clone); // dropped while it loaded
             group.add(clone);
             this.dirty = true;
@@ -1355,6 +1370,7 @@ export class CharacterStage {
     const steps = Math.max(1, Math.round(CLOTH_LEAD_S / CLOTH_STEP_S));
     const at = (i: number) => Math.max(0, t - (steps - i) * CLOTH_STEP_S);
     this.clothRunning = true;
+    this.clothTarget = t;
     try {
       this.pose(s, at(0));
       s.cloth.reset();
@@ -1370,6 +1386,8 @@ export class CharacterStage {
 
   /** runClothUpTo is posing her (a first pose inside it doesn't start another run). */
   private clothRunning = false;
+  /** The time runClothUpTo runs up to. */
+  private clothTarget = 0;
 
   private draw() {
     const s = this.current;
@@ -1487,8 +1505,10 @@ function disposeMaterials(root: THREE.Object3D) {
   root.traverse((o) => {
     const m = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
     for (const x of Array.isArray(m) ? m : m ? [m] : []) {
-      const map = (x as THREE.MeshBasicMaterial).map;
-      if (map?.userData.ownClone) map.dispose(); // gamePropMaterial's tiled copy (the GLB's own texture stays cached)
+      // the texture copies made for this material alone (gamePropMaterial's tiled map, roomBgMaterial's uniforms);
+      // the GLB's own textures stay cached for the next copy of the prop
+      const textures = [(x as THREE.MeshBasicMaterial).map, ...Object.values((x as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u.value)];
+      for (const t of textures) if ((t as THREE.Texture | null)?.isTexture && (t as THREE.Texture).userData.ownClone) (t as THREE.Texture).dispose();
       x.dispose();
     }
   });

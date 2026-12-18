@@ -164,6 +164,9 @@ export interface Sample {
  */
 export const MAX_BLEND_GAP = 0.5;
 
+/** Avatar root for indexes exported without costumes[].root: fes-20260330's spawns all carry this. */
+export const LEGACY_ROOT: Vec3 = [100, 0, 0];
+
 /**
  * Fastest root movement (packet units, about metres, per second) that is blended. A faster step is a
  * teleport, held and then snapped like a gap: when tracking pauses the stream keeps repeating the last

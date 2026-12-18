@@ -14,7 +14,7 @@ import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
-import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
+import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
@@ -315,8 +315,6 @@ const _mat = new THREE.Matrix4();
 const _inv = new THREE.Matrix4();
 /** Reflection through the x = 0 plane. */
 const MIRROR_X = new THREE.Matrix4().makeScale(-1, 1, 1);
-/** Avatar root for indexes exported without costumes[].root: fes-20260330's spawns all carry this. */
-const LEGACY_ROOT: Vec3 = [100, 0, 0];
 
 export class LiveStage {
   readonly renderer: THREE.WebGLRenderer;

@@ -87,6 +87,7 @@ export async function createRoomBgMaterial(
     const loaded = await texture(i).catch(() => null);
     if (!loaded) return white; // drawn untextured rather than losing the whole set (gamePropMaterial does the same)
     const t = loaded.clone(); // the loader caches textures; another material may use it differently
+    t.userData.ownClone = true; // this material's alone: disposed with it
     t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
     t.needsUpdate = true;
     return t;

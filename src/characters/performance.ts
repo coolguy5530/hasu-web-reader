@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ChunkStore, type LiveIndex } from "../live/motion";
+import { ChunkStore, LEGACY_ROOT, type LiveIndex } from "../live/motion";
 import { RETRY_MS } from "../live/chunkCache";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "../live/face";
 import { SubBoneStore } from "../live/subbones";
@@ -32,7 +32,6 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 
 /** The live costume a recording places members with when its index predates costumes[].root (LiveStage LEGACY_ROOT). */
 const LEGACY_ROTATION: Quat = [0, 0, 0, 1];
-const LEGACY_ROOT: Vec3 = [100, 0, 0];
 
 export interface LiveInfo {
   id: string;
@@ -353,9 +352,9 @@ export class Performance {
    * expression and prop tracks, and for the first pose the models of the props she holds then. So a performer
    * switched to mid-song comes on whole, not at the wrong height without face or props for a frame.
    */
-  pose(target: PerformanceTarget, t: number): boolean {
+  pose(target: PerformanceTarget, t: number, prefetch = true): boolean {
     const v = this.song.start + t;
-    this.prefetch(t);
+    if (prefetch) this.prefetch(t);
     this.waiting = true;
     // where she stood when the song began, before anything (a mid-song start fetches the song's first chunk too)
     if (!this.origin) {
@@ -421,7 +420,12 @@ export class Performance {
   private helperBones(target: PerformanceTarget, v: number, blend: boolean, recorded: string | null) {
     const sb = this.subs.sample(this.performer, v, blend);
     if (!sb) {
-      target.subBones?.();
+      if (target.subBones) target.subBones();
+      else {
+        // neither: back to rest (as LiveStage), not the last stream offsets
+        target.sub.move.forEach((n, i) => n && target.subRest.move[i] && n.position.copy(target.subRest.move[i]!));
+        target.sub.rotate.forEach((n, i) => n && target.subRest.rotate[i] && n.quaternion.copy(target.subRest.rotate[i]!));
+      }
       return;
     }
     const ownBody = !!recorded && characterOf(outfitOf(target.outfit)) === characterOf(recorded);

@@ -40,7 +40,7 @@ import type { PreviewModel } from "../live/LiveStage";
 import { isTouch } from "../live/touch";
 import { setStoryPreviewSource } from "../storyPreview";
 import { costumeGlb, costumeInstance, dressed, emotionDataUrl, wornAsset } from "../storyWardrobe";
-import { findItemParent, prepareRawProp, setUnityLocalTransform } from "../engine/storyItems";
+import { findItemParent, prepareRawProp, releaseGlbBinary, setUnityLocalTransform } from "../engine/storyItems";
 import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -430,22 +430,6 @@ async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
     Array.from({ length: count }, (_, i) => (gltf.parser.cache.get(`texture:${i}`) as Promise<THREE.Texture> | undefined)?.catch(() => null))
   );
   for (const t of textures) if (t && !inUse.has(t)) t.dispose();
-}
-
-/**
- * Let go of a loaded GLB's binary chunk and the buffer views GLTFParser copied out of it, which it keeps for later
- * loads: the geometry keeps views of its own and the textures their decoded data, so once nothing more is asked of the
- * parser they're a second (and for textures a third) copy of the file. Call it when every texture the scene uses has
- * been loaded (a texture asked for afterwards fails to load). #211: costumes, props and motions held twice what
- * they draw, and Safari killed the tab.
- */
-function releaseGlbBinary(gltf: any) {
-  const parser = gltf.parser;
-  if (typeof parser?.cache?.remove !== "function") return; // (GLTFParser's internals: a three upgrade may change them)
-  const bin = parser.extensions?.KHR_binary_glTF;
-  if (bin) bin.body = null;
-  parser.json.buffers?.forEach((_: unknown, i: number) => parser.cache.remove(`buffer:${i}`));
-  parser.json.bufferViews?.forEach((_: unknown, i: number) => parser.cache.remove(`bufferView:${i}`));
 }
 
 /**

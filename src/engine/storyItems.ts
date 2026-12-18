@@ -135,3 +135,20 @@ export function sameBoneOn(modelScene: THREE.Object3D, socketPath: string): THRE
   const ref = reference as THREE.Object3D | null;
   return ref?.getObjectByName(`${ref.name.slice(0, -"Reference".length)}${bone}`) ?? null;
 }
+
+/**
+ * Let go of a loaded GLB's binary chunk and the buffer views GLTFParser copied out of it, which it keeps for later
+ * loads: the geometry keeps views of its own and the textures their decoded data, so once nothing more is asked of the
+ * parser they're a second (and for textures a third) copy of the file. Call it when every texture the scene uses has
+ * been loaded (a texture asked for afterwards fails to load). #211: costumes, props and motions held twice what
+ * they draw, and Safari killed the tab.
+ */
+export function releaseGlbBinary(gltf: { parser?: unknown }) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parser = gltf.parser as any;
+  if (typeof parser?.cache?.remove !== "function") return; // (GLTFParser's internals: a three upgrade may change them)
+  const bin = parser.extensions?.KHR_binary_glTF;
+  if (bin) bin.body = null;
+  parser.json.buffers?.forEach((_: unknown, i: number) => parser.cache.remove(`buffer:${i}`));
+  parser.json.bufferViews?.forEach((_: unknown, i: number) => parser.cache.remove(`bufferView:${i}`));
+}

@@ -462,7 +462,9 @@ export default function CharacterViewer() {
   // shared link stays as it came (with its clock and view, for a reload) until one of them changes
   useEffect(() => {
     if (!worn) return;
-    const unchanged = worn === initial.worn && motion?.id === initial.motion?.id && expression === initial.expression
+    // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
+    const sameMotion = perfChoice ? true : motion?.id === initial.motion?.id;
+    const unchanged = worn === initial.worn && sameMotion && expression === initial.expression
       && background === initial.background && perfChoice === initial.performance;
     if (unchanged) return;
     const url = buildLink(linkState(), false);

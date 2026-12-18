@@ -2010,7 +2010,9 @@ copy a link. Linked from the front page's footer.
   ground scale) and then popped (an 18 cm jump of the right hand with a 600 ms avatar fetch). A live's chunks and
   tracks are let go of (`releaseLive`, downloads aborted) once the stage is on another live or a story motion; a
   failed `expressions.json` / `items.json` fetch isn't kept (a 404 is: the live has none), so the next performance
-  of the live asks again. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
+  of the live asks again. A performer with no frame at the playhead (off stage, or not in that song or chapter) isn't
+  drawn, as the game doesn't draw her, with a note; one who isn't there when the song begins dances round where she
+  comes on. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
   viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
   (`expressionRemap` onto another character's face), the game's auto blink and the hand props the stream spawned
   (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the

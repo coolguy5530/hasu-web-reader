@@ -96,14 +96,15 @@ export function loadMotion(id: number | string) {
     motions.delete(name); // to the end: the most recently asked for
     motions.set(name, p);
   } else {
-    p = motionLoader
+    const loading: Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null> = motionLoader
       .loadAsync(assetUrl(`/assets/3d/motions/${name}.glb`))
       .then((g) => ({ scene: g.scene, clips: g.animations }))
       .catch((e) => {
         console.warn(`[preview] ${name}:`, e);
-        motions.delete(name); // asked for again next time
+        if (motions.get(name) === loading) motions.delete(name); // asked for again next time (not a newer load's entry)
         return null;
       });
+    p = loading;
     motions.set(name, p);
     for (const old of [...motions.keys()].slice(0, Math.max(0, motions.size - MOTIONS_KEPT))) motions.delete(old);
   }
