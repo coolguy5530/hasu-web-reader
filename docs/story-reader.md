@@ -613,6 +613,23 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   `LipWeights` (never the same index twice) **on top of** the expression's mouth; 0.2 s after the
   last pulse the vowel keys snap back. `PlayLipSync` (per-vowel) is never called.
   `[キャラ口パク開始 c sec]` runs the same flap for `sec` seconds without a voice.
+- **What "audible" means in the reader** (`AudioMixer.getLipSync`): the game analyses the voice as it plays
+  (`StorySoundManager.SetLipSync` puts a `CriLipsAtomAnalyzer` on the voice's `CriAtomSource`); there's no
+  precomputed lip track for story voices. The reader routes the voice `<audio>` through
+  `createMediaElementSource` into an `AnalyserNode` and gates the flap on its RMS (`VOICE_AUDIBLE_LEVEL`, ours).
+  **WebKit gives that node silence for WebM** (#210, measured 2026-12-17 in iOS 27 Simulator Safari with
+  `.inspect-tmp/issue210/www/fmt.html`): the same clip read 0.0000 peak RMS as `.webm` (same-origin, cross-origin
+  and signer→CDN alike) and 0.040 as `.m4a` or `.mp3`, while the element played out loud. So it isn't CORS or the
+  redirect; the bucket's, the signer's 302 and the Cloud CDN's responses all carry `Access-Control-Allow-Origin: *`.
+  Android Chrome 133 and desktop Chrome read 0.04 for the WebM. Every voice is Opus `.webm`, so on iPhones (every
+  browser there is WebKit) the context ran, the analyser heard nothing and no mouth moved, since the first commit
+  (not a regression). Now, until the analyser has heard anything (above -80 dBFS) in the session, each voice clip
+  is also fetched and `decodeAudioData`'d (that works on WebKit) into a loudness envelope (RMS of 1024 samples
+  every 512, like the analyser's window), read at the element's `currentTime`. The preloader's lookahead decodes the
+  next lines' voices (`AudioMixer.prefetchVoice`), so a line's envelope is usually ready when it starts. After the
+  first audible analyser frame (Chrome, Firefox) no new decode starts. A failed decode gives the procedural flap
+  and is tried again on the next play; after two decode failures in a row (a WebKit that can't decode WebM) the
+  reader stops decoding and flaps.
 - `[顔紅潮操作 c lv fade]` (`SchoolTears.FlushingController`, `src/engine/faceFlush.ts`) fades
   `_SecondaryColor.a` on the face material (secondary texture `face_cheek_cry`) over 0.1–10 s.
   The shipped iOS UberToon programs never sample `_SecondaryTex`, so nothing is drawn (Android's

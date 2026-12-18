@@ -856,8 +856,11 @@ export function startTieredEpisodePreloader(
    * come now, so the rest of the part doesn't share the connection with the downloads the line waits for (#196). Run
    * it again once the stage is in.
    */
-  lineOnly = false
+  lineOnly = false,
+  /** a voice in the lookahead window, where lip-sync decodes it (AudioMixer.prefetchVoice; null: just download it) */
+  prefetchVoice: (url: string) => Promise<void> | null = () => null
 ): () => void {
+  const prewarmVoice = (url: string) => prefetchVoice(url) ?? prewarmAudioAsync(url);
   const manifest: AssetManifest | undefined = scenario.assetManifest;
   if (!manifest || mode === "off") {
     onProgress?.({ loaded: 0, total: 0, tier: "idle" });
@@ -969,7 +972,7 @@ export function startTieredEpisodePreloader(
   // --- Tier 2: Immediate Sliding Lookahead Window (N .. N + lookaheadTurns) ---
   for (const v of manifest.audio.voices) {
     if (v.firstTurnIndex >= anchorTurnIndex && v.firstTurnIndex <= maxLookaheadIdx) {
-      enqueue(`voice:${v.url}`, "lookahead", () => prewarmAudioAsync(v.url));
+      enqueue(`voice:${v.url}`, "lookahead", () => prewarmVoice(v.url));
     }
   }
   if (enable3D) {
@@ -998,7 +1001,7 @@ export function startTieredEpisodePreloader(
     const t = scenario.turns[i];
     if (!t) continue;
     if (t.voiceUrl) {
-      enqueue(`voice:${t.voiceUrl}`, "lookahead", () => prewarmAudioAsync(t.voiceUrl!));
+      enqueue(`voice:${t.voiceUrl}`, "lookahead", () => prewarmVoice(t.voiceUrl!));
     }
     if (t.stateBefore.audio.bgmUrl) {
       const bUrl = t.stateBefore.audio.bgmUrl;
