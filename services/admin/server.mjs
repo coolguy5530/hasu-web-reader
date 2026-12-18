@@ -60,6 +60,57 @@ export function percentile(values, p) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))];
 }
 
+const TAB_END_HOWS = new Set(["killed", "killed-hidden", "discarded"]);
+
+/**
+ * The signer's tab-end events (src/tabEnds.ts: a page that ended without closing, counted by the next page in its
+ * tab) against the load reports (visits) -> per page: how many were killed on screen, killed in the background or
+ * discarded, by device, OS and browser (visits: the load reports of the same classes from clients that report ends),
+ * for the pages killed on screen how long they had run, how soon the tab came back, the JS heap (Chrome) and the
+ * parts read, where they were (part or live), and the latest ones.
+ */
+export function summarizeTabEnds(entries) {
+  const pages = {};
+  const page = (name) => (pages[name] ??= { visits: 0, ends: { killed: 0, "killed-hidden": 0, discarded: 0 }, groups: {}, ran: [], gap: [], heap: [], parts: [], ids: {}, recent: [] });
+  const group = (p, r) => (p.groups[`${r.device ?? "?"}\t${r.os ?? "?"}\t${r.browser ?? "?"}`] ??= { visits: 0, killed: 0, "killed-hidden": 0, discarded: 0 });
+  for (const e of entries) {
+    const r = e.jsonPayload;
+    // visits from clients that report tab ends (they send `browser`, since 2026-12-18)
+    if (r?.event === "load-report" && r.page && r.browser) {
+      const p = page(r.page);
+      p.visits++;
+      group(p, r).visits++;
+    } else if (r?.event === "tab-end" && r.page && TAB_END_HOWS.has(r.how)) {
+      const p = page(r.page);
+      p.ends[r.how]++;
+      group(p, r)[r.how]++;
+      if (r.how === "killed") {
+        if (Number.isFinite(r.ranS)) p.ran.push(r.ranS);
+        if (Number.isFinite(r.gapS)) p.gap.push(r.gapS);
+        if (Number.isFinite(r.heapMB)) p.heap.push(r.heapMB);
+        if (Number.isFinite(r.parts)) p.parts.push(r.parts);
+        if (r.id) p.ids[r.id] = (p.ids[r.id] ?? 0) + 1;
+      }
+      p.recent.push({ t: e.timestamp, how: r.how, id: r.id, line: r.line, ranS: r.ranS, device: r.device, os: r.os, browser: r.browser });
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(pages).map(([name, p]) => [name, {
+      visits: p.visits,
+      ends: p.ends,
+      groups: Object.entries(p.groups)
+        .map(([key, g]) => {
+          const [device, os, browser] = key.split("\t");
+          return { device, os, browser, ...g };
+        })
+        .sort((a, b) => b.killed - a.killed || b.visits - a.visits),
+      killed: { ranS: percentile(p.ran, 50), gapS: percentile(p.gap, 50), heapMB: percentile(p.heap, 50), parts: percentile(p.parts, 50) },
+      ids: Object.entries(p.ids).map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n).slice(0, 10),
+      recent: p.recent.sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 15),
+    }])
+  );
+}
+
 /**
  * The signer's load-report events (#197, services/asset-signer/loadReport.mjs) -> per page (story, live):
  * time to the first line / frame at p50 and p95 (loads that got there with the page in front all along), how
@@ -288,10 +339,13 @@ export function createAdminHandler({
 
   const loads = cached(120_000, async (days) => {
     const entries = await logEntries(
-      `${signerLogs} AND jsonPayload.event="load-report" AND timestamp>="${since(days)}"`,
+      `${signerLogs} AND (jsonPayload.event="load-report" OR jsonPayload.event="tab-end") AND timestamp>="${since(days)}"`,
       { max: LOADS_MAX } // a few entries.list pages: the Logging API allows 60 reads a minute per project
     );
-    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, pages: summarizeLoads(entries, days, clock()) };
+    return {
+      generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX,
+      pages: summarizeLoads(entries, days, clock()), tabEnds: summarizeTabEnds(entries),
+    };
   });
 
   // merged PRs, marked on the Loads chart: one read of the last 30 days, every 10 minutes (a failure too, so a

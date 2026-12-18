@@ -12,10 +12,15 @@
  * (cache hits included; <img> and <audio> loads, which don't use fetch, have none). Where the bucket's entries
  * do carry sizes (the CDN sending the header), those are used and the tap isn't (`bytesFrom`).
  *
- * Nothing that identifies the visitor is sent: a coarse device class, OS family, viewport and connection
+ * Earlier pages in the same tab that ended without closing (killed or discarded: src/tabEnds.ts) ride along as `ended`,
+ * with how this page was opened (`nav`).
+ *
+ * Nothing that identifies the visitor is sent: a coarse device class, OS and browser family, viewport and connection
  * type, no user agent or id. Not sent from localhost (VITE_LOAD_REPORT_LOCAL=1 to test), from a page
  * opened in a background tab, or without a signer to send to.
  */
+
+import { clearTabEnds, pendingTabEnds, watchTabEnds } from "./tabEnds";
 
 type Page = "story" | "live";
 type Kind = "js" | "data" | "costume" | "motion" | "audio" | "video" | "stage" | "image" | "other";
@@ -54,11 +59,11 @@ export function reportsOn(): boolean {
 }
 
 /** One beacon to the signer (`path`: /load-report, /read-report); a string body is text/plain, so no preflight. */
-export function sendReport(path: string, body: object) {
+export function sendReport(path: string, body: object): boolean {
   try {
-    navigator.sendBeacon(`${BASE}${path}`, JSON.stringify(body));
+    return navigator.sendBeacon(`${BASE}${path}`, JSON.stringify(body));
   } catch {
-    // a beacon refused (too big, blocked): this one goes unreported
+    return false; // a beacon refused (too big, blocked): this one goes unreported
   }
 }
 
@@ -73,6 +78,17 @@ export function deviceClass() {
     : /Linux|CrOS/.test(ua) ? "linux"
     : "other";
   return { device, os };
+}
+
+/** The browser's family, from its user agent (only this word is sent). Every iOS browser is WebKit underneath. */
+export function browserFamily(): string {
+  const ua = navigator.userAgent;
+  return /SamsungBrowser/.test(ua) ? "samsung"
+    : /Edg(e|A|iOS)?\//.test(ua) ? "edge"
+    : /Firefox\/|FxiOS/.test(ua) ? "firefox"
+    : /Chrome\/|CriOS/.test(ua) ? "chrome"
+    : /Safari\//.test(ua) ? "safari"
+    : "other";
 }
 
 interface State {
@@ -98,7 +114,9 @@ let observer: PerformanceObserver | null = null;
 
 /** Start measuring this visit (call once, first thing in the entry point). */
 export function startLoadReport(page: Page, id: string | null) {
-  if (state || !reportsOn() || document.visibilityState === "hidden") return;
+  if (!reportsOn()) return;
+  watchTabEnds(page, id); // (a page opened in the background counts the last one's end too, for a later report)
+  if (state || document.visibilityState === "hidden") return;
   const s: State = (state = {
     page, id, shownAt: null, wasHidden: false, sent: false, timer: 0, entries: [], fetched: [], stalls: 0, stallMs: 0, netStalls: 0,
   });
@@ -227,6 +245,8 @@ function send() {
   const until = s.shownAt ?? performance.now();
   const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   const conn = (navigator as Navigator & { connection?: { effectiveType?: string } }).connection;
+  // earlier pages in this tab that ended without closing (src/tabEnds.ts)
+  const ended = pendingTabEnds();
   const body = {
     v: 1,
     page: s.page,
@@ -246,9 +266,13 @@ function send() {
     stalls: s.stalls,
     stallMs: Math.round(s.stallMs),
     netStalls: s.netStalls,
+    nav: nav?.type,
+    browser: browserFamily(),
+    ended: ended.length ? ended : undefined,
   };
   observer?.disconnect();
   s.entries = [];
   s.fetched = [];
-  sendReport("/load-report", body);
+  // (queued is all a beacon tells: one the signer drops, over its rate cap, is lost)
+  if (sendReport("/load-report", body) && ended.length) clearTabEnds();
 }

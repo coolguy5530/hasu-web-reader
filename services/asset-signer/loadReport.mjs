@@ -2,6 +2,8 @@
  * Real-user reports, small JSON beacons written to the log as one structured event each (docs/monitoring.md):
  * - `POST /load-report` (#197): one per visit to the story reader or a live (src/loadReport.ts), a
  *   `load-report` event for the log-based metric `hasu_load_time` and the admin site's Loads tab;
+ *   Earlier pages in the tab that ended without closing (`ended`, src/tabEnds.ts) are logged as `tab-end` events,
+ *   one each, for the log-based metric `hasu_tab_ends` and the Loads tab;
  * - `POST /read-report`: how far a reader got in a story part (src/readReport.ts), a `read-report` event for
  *   the Reading tab.
  *
@@ -20,6 +22,12 @@ const PAGES = ["story", "live"];
 const DEVICES = ["phone", "tablet", "desktop"];
 const OSES = ["ios", "android", "mac", "windows", "linux", "other"];
 const NETS = ["slow-2g", "2g", "3g", "4g"];
+const BROWSERS = ["safari", "chrome", "firefox", "edge", "samsung", "other"];
+const NAVS = ["navigate", "reload", "back_forward", "prerender"];
+/** how an earlier page in the tab ended without closing (src/tabEnds.ts) */
+const TAB_ENDS = ["killed", "killed-hidden", "discarded"];
+const MAX_ENDS = 5;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const int = (v, max = MAX_MS) => (Number.isFinite(v) && v >= 0 ? Math.min(max, Math.round(v)) : undefined);
 const oneOf = (v, list) => (list.includes(v) ? v : undefined);
@@ -44,7 +52,7 @@ export function sanitizeLoadReport(raw) {
   const mem = Number(raw.mem);
   return drop({
     page,
-    id: typeof raw.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : undefined,
+    id: typeof raw.id === "string" && ID.test(raw.id) ? raw.id : undefined,
     outcome,
     ms,
     timedOut: bool(raw.timedOut),
@@ -63,7 +71,32 @@ export function sanitizeLoadReport(raw) {
     stalls: int(raw.stalls, 10_000),
     stallMs: int(raw.stallMs),
     netStalls: int(raw.netStalls, 10_000),
+    nav: oneOf(raw.nav, NAVS),
+    // absent from clients before tab ends (the admin's per-100 rates count only visits that could report one)
+    browser: oneOf(raw.browser, BROWSERS),
+    ended: sanitizeTabEnds(raw.ended),
   });
+}
+
+/** A load report's `ended`: earlier pages in the tab that ended without closing (at most MAX_ENDS); undefined if none. */
+function sanitizeTabEnds(raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const ends = raw.slice(0, MAX_ENDS).flatMap((e) => {
+    const how = oneOf(e?.how, TAB_ENDS);
+    const page = oneOf(e?.page, PAGES);
+    if (!how || !page) return [];
+    return [drop({
+      how,
+      page,
+      id: typeof e.id === "string" && ID.test(e.id) ? e.id : undefined,
+      line: int(e.line, 100_000),
+      parts: int(e.parts, 1000),
+      ranS: int(e.ranS, 7 * 86_400),
+      gapS: int(e.gapS, 30 * 86_400),
+      heapMB: int(e.heapMB, 100_000),
+    })];
+  });
+  return ends.length ? ends : undefined;
 }
 
 /**
@@ -97,6 +130,20 @@ const REPORTS = {
   "load-report": {
     sanitize: sanitizeLoadReport,
     message: (r) => `load-report ${r.page} ${r.id ?? "?"} ${r.outcome} ${r.ms} ms`,
+    // each earlier page that ended without closing as a `tab-end` event of its own (a log-based metric counts lines),
+    // with the visitor's classes; the report keeps how many
+    split: ({ ended, ...r }) => ({
+      report: ended ? { ...r, ends: ended.length } : r,
+      extra: (ended ?? []).map((e) => ({
+        message: `tab-end ${e.how} ${e.page} ${e.id ?? "?"} after ${e.ranS ?? "?"} s`,
+        event: "tab-end",
+        ...e,
+        device: r.device,
+        os: r.os,
+        browser: r.browser ?? "other", // (a label of the tab-end metric, so never empty)
+        nav: r.nav,
+      })),
+    }),
   },
   "read-report": {
     sanitize: sanitizeReadReport,
@@ -137,7 +184,7 @@ export function createReportHandler({
   allow = createReportLimit(maxPerMin, clock),
   cors = {},
 }) {
-  const { sanitize, message } = REPORTS[event];
+  const { sanitize, message, split = (r) => ({ report: r, extra: [] }) } = REPORTS[event];
   const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   return async function handleReport(req, res) {
@@ -169,13 +216,15 @@ export function createReportHandler({
     }
     if (!report) return done(204);
     if (!allow()) return done(204);
+    const { report: main, extra } = split(report);
     log({
       severity: "INFO",
-      message: message(report),
+      message: message(main),
       event,
       site: host,
-      ...report,
+      ...main,
     });
+    for (const e of extra) log({ severity: "INFO", site: host, ...e });
     return done(204);
   };
 }

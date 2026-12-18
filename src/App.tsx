@@ -90,6 +90,7 @@ const BOOKMARKED_FILTER = "__bookmarked__";
  *  Idol Story, else Hasu-KO. */
 const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
 import { AudioMixer } from "./AudioMixerSingleton";
+import { noteTabPosition } from "./tabEnds";
 import {
   CatalogData,
   DialogueTurn,
@@ -458,7 +459,9 @@ export default function App() {
   // how far each part opened gets read (src/readReport.ts)
   useEffect(() => {
     if (scenario && currentTurn && !scenarioLoadingSlug) {
-      readLine(scenario.slug ?? slugForScriptId(scenario.scriptId), scenario.turns.length, currentTurn.index + 1);
+      const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+      readLine(slug, scenario.turns.length, currentTurn.index + 1);
+      noteTabPosition(slug, currentTurn.lineNumber); // (where a tab Safari kills was: src/tabEnds.ts)
     }
   }, [scenario, currentTurn, scenarioLoadingSlug]);
 

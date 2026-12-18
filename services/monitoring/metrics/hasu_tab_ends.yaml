@@ -1,0 +1,22 @@
+description: >-
+  Pages that ended without closing (the signer's tab-end events, src/tabEnds.ts): killed on screen (iPhone Safari
+  over its memory limit, a crash), killed in the background, or discarded by the browser; counted by the next page in
+  the same tab, by how, page, device, OS and browser
+filter: >-
+  resource.type="cloud_run_revision" AND resource.labels.service_name="hasu-asset-signer"
+  AND jsonPayload.event="tab-end"
+labelExtractors:
+  how: EXTRACT(jsonPayload.how)
+  page: EXTRACT(jsonPayload.page)
+  device: EXTRACT(jsonPayload.device)
+  os: EXTRACT(jsonPayload.os)
+  browser: EXTRACT(jsonPayload.browser)
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  labels:
+  - key: how
+  - key: page
+  - key: device
+  - key: os
+  - key: browser

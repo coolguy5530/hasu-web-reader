@@ -10,7 +10,7 @@ import {
   signSession,
   verifyGoogleIdToken,
 } from "../shared/auth.mjs";
-import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading } from "./server.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading, summarizeTabEnds } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -137,6 +137,30 @@ assert.deepEqual(story.ids, [{ id: "103-ep1-part1", n: 3, p50: 4000, p95: 9000 }
 assert.deepEqual(story.kinds.costume, { n: 2, ms: 900, end: 1800, bytes: 30e6 });
 assert.equal(story.astc, 1);
 assert.equal(story.stalled, 1);
+
+// tab ends (src/tabEnds.ts) against the visits of the same classes
+const te = (ts, over) => ({ timestamp: ts, jsonPayload: { event: "tab-end", page: "story", device: "phone", os: "ios", browser: "safari", ...over } });
+const ends = summarizeTabEnds([
+  lr("2026-12-10T01:00:00Z", { ms: 2000, os: "ios", browser: "safari" }),
+  lr("2026-12-10T02:00:00Z", { ms: 2000, os: "ios", browser: "safari" }),
+  lr("2026-12-10T02:00:00Z", { ms: 2000, device: "desktop", os: "windows", browser: "chrome" }),
+  te("2026-12-10T01:30:00Z", { how: "killed", id: "105-ep6-part6", line: 86, ranS: 1200, gapS: 2, parts: 2 }),
+  te("2026-12-10T01:40:00Z", { how: "killed", id: "105-ep6-part6", ranS: 600, gapS: 4, parts: 1 }),
+  te("2026-12-10T01:50:00Z", { how: "killed-hidden", ranS: 30, gapS: 900 }),
+  te("2026-12-10T02:10:00Z", { how: "discarded", device: "desktop", os: "windows", browser: "chrome", heapMB: 400 }),
+  te("2026-12-10T02:20:00Z", { how: "teleported" }),
+  te("2026-12-10T02:20:00Z", { how: "toString" }),
+  lr("2026-12-10T02:30:00Z", { ms: 2000 }), // a client from before tab ends: no browser, not a visit here
+]);
+assert.deepEqual(Object.keys(ends), ["story"]);
+assert.equal(ends.story.visits, 3);
+assert.deepEqual(ends.story.ends, { killed: 2, "killed-hidden": 1, discarded: 1 });
+assert.deepEqual(ends.story.groups[0], { device: "phone", os: "ios", browser: "safari", visits: 2, killed: 2, "killed-hidden": 1, discarded: 0 });
+assert.deepEqual(ends.story.groups[1], { device: "desktop", os: "windows", browser: "chrome", visits: 1, killed: 0, "killed-hidden": 0, discarded: 1 });
+assert.deepEqual(ends.story.killed, { ranS: 600, gapS: 2, heapMB: null, parts: 1 });
+assert.deepEqual(ends.story.ids, [{ id: "105-ep6-part6", n: 2 }]);
+assert.equal(ends.story.recent.length, 4);
+assert.equal(ends.story.recent[0].how, "discarded"); // newest first
 
 // read reports: a page load's last report per part counts; the curve is over readers who started at line 1
 const rr = (s, n, over) => ({ jsonPayload: { event: "read-report", s, n, part: "103-ep1-part1", lines: 100, start: 1, device: "phone", ...over } });
