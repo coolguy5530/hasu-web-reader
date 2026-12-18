@@ -40,12 +40,13 @@ interface RenderApi {
   run(opts: RunOptions): Promise<RunResult>;
   /** every typewriter state of every line, with the video frame it appears on */
   subtitleStates(fps: number): SubtitleStates;
-  /** show one state (subs mode); resolves once it's painted */
+  /** show one state (subs mode; null: none); resolves once it's painted */
   showSubtitle(turnIndex: number | null, revealed: number): Promise<void>;
 }
 
 interface SubtitleStates {
-  states: { turnIndex: number; revealed: number; frame: number }[];
+  /** turnIndex null: no subtitle (a movie is up) */
+  states: { turnIndex: number | null; revealed: number; frame: number }[];
   /** the frame after the last line ends */
   endFrame: number;
   translation: { id: string; attribution: string } | null;
@@ -218,8 +219,23 @@ const RenderPage: React.FC = () => {
             states.push({ turnIndex: t.index, revealed, frame: Math.round((startSec + k * TYPEWRITER_TICK_SEC) * fps) });
             if (revealed >= len) break;
           }
+          // a movie ([動画表示]) covers the message window: the reader hides the subtitles until it comes down
+          const show = t.intraEvents.find((e) => e.type === "video_show" && e.video);
+          if (show) {
+            const showF = Math.round((startSec + show.turnOffsetSec) * fps);
+            const hide = t.intraEvents.find((e) => e.type === "video_hide" && e.turnOffsetSec > show.turnOffsetSec);
+            const hideF = hide ? Math.round((startSec + hide.turnOffsetSec) * fps) : Infinity;
+            const lineStates = states.filter((x) => x.turnIndex === t.index);
+            const lastState = lineStates[lineStates.length - 1];
+            for (let i = states.length - 1; i >= 0; i--) {
+              if (states[i].turnIndex === t.index && states[i].frame >= showF && states[i].frame < hideF) states.splice(i, 1);
+            }
+            states.push({ turnIndex: null, revealed: 0, frame: showF });
+            if (Number.isFinite(hideF) && lastState) states.push({ ...lastState, frame: hideF });
+          }
         }
         // a state that another replaces on the same frame never shows
+        states.sort((a, b) => a.frame - b.frame); // (stable: a movie's states land in order)
         const shown = states.filter((s, i) => i === states.length - 1 || states[i + 1].frame > s.frame);
         return {
           states: shown,

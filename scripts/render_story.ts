@@ -127,7 +127,7 @@ if (subs) {
   const { states, endFrame, translation } = await page.evaluate((f) => window.__render.subtitleStates(f), fps);
   // one clip for every state: the strip from the highest overlay top (fully typed lines) down
   let top = HEIGHT;
-  for (const turnIndex of new Set(states.map((s) => s.turnIndex))) {
+  for (const turnIndex of new Set(states.flatMap((s) => (s.turnIndex === null ? [] : [s.turnIndex])))) {
     await page.evaluate((i) => window.__render.showSubtitle(i, 9999), turnIndex);
     const y = await page.evaluate(() => document.querySelector(".cleista-dialogue-overlay")!.getBoundingClientRect().top);
     top = Math.min(top, Math.floor(y));
