@@ -24,24 +24,33 @@ export type Shot = "face" | "bust" | "full" | "wide";
 export const SHOTS: Shot[] = ["face", "bust", "full", "wide"];
 
 /**
- * A shot, as the song timelines' cameras set one up round a member's base point (her hips on the floor,
- * `ignoreHeight`): how tall the frame is at her (metres at DISTANCE: the fov), the pivot's height above the floor
- * (Cam_Move y, the frame's centre) and Cam_RotX (degrees; positive puts the camera below the pivot, looking up).
- * Within what the song timelines use: over fes-20260330's and fes-20251031's 14 timelines (1,672 rig clips), 80% have
- * Cam_Move y 0.8–1.4 m (median 1.2), Cam_RotX −3.5° to 7.6° (median 0.8°) and 8–44° of fov (median 18°); their
- * ActiveCameraTrack clips track the hips alone in 926 of 1,177 and ignore height in 1,071.
+ * A shot round a member, as the song timelines' face-following cameras and the game's fan cam set one up: the base
+ * point is her Head bone, following its height. How tall the frame is at her (metres at DISTANCE: the fov), the pivot's
+ * height above her Head bone (Cam_Move y, the frame's centre) and Cam_RotX (degrees; positive puts the camera below the
+ * pivot, looking up).
+ *
+ * Why the head (2026-12-18): with the hips on the floor (`ignoreHeight`, what most song-camera clips do) a push-in
+ * lost Ceras's face in 25 of 150 frames of its tight part in fes-20250629 (the head past the frame's edge as she
+ * moved). The song timelines go face-tight only when tracking higher: over fes-20260330's and fes-20251031's 14
+ * timelines, their 15 single-member clips looking at the Head (following its height) have a median fov of 8.2°, their
+ * 418 on the hips at a fixed height 14° (only 10% under 8.6°). Face was 0.45 m (4.7°, tighter than 99.3% of the
+ * timelines' frames); now 0.77 m (8.0°). The pivot heights keep the framing the floor-based numbers gave a member
+ * whose head stands at 1.29 m (Ceras's median; Izumi's is 1.44 m, which the head now follows).
  */
 export const SHOT_FRAME: Record<Shot, { height: number; y: number; pitch: number }> = {
-  face: { height: 0.45, y: 1.42, pitch: 2 },
-  bust: { height: 1.1, y: 1.2, pitch: 3 },
-  full: { height: 2.3, y: 0.85, pitch: 0 },
-  wide: { height: 5, y: 1.0, pitch: -4 },
+  face: { height: 0.77, y: 0.13, pitch: 2 },
+  bust: { height: 1.1, y: -0.09, pitch: 3 },
+  full: { height: 2.3, y: -0.44, pitch: 0 },
+  wide: { height: 5, y: -0.29, pitch: -4 },
 };
 
-/** Cam_PosZ and smoothTimeSec of the song timelines' near cameras (fes-20260330 Cam_Near_*: 5.5–5.76 m, 0.8–1.0 s). */
+/** Cam_PosZ of the song timelines' near cameras (fes-20260330 Cam_Near_*: 5.5–5.76 m). */
 export const DISTANCE = 5.5;
-export const SMOOTH = 0.8;
-/** HumanBodyBones.Hips: the near cameras' tracking point. */
+/** smoothTimeSec of the base point: the game's fan cam's follow (IdolCamera followSpeed, 0.25 s). */
+export const SMOOTH = 0.25;
+/** HumanBodyBones.Head: the fan cam's tracked point, and the song timelines' face-tight clips'. */
+export const HEAD = 10;
+/** HumanBodyBones.Hips. */
 export const HIPS = 0;
 /** The song cameras' clip rate: keys and shots are baked into frames at this rate. */
 export const RATE = 30;
@@ -176,9 +185,9 @@ function activeClip(start: number, end: number, camera: string, member: number |
     end,
     camera,
     mode: 0, // base point tracking
-    points: member === null ? [] : [[member, HIPS, 1]],
+    points: member === null ? [] : [[member, HEAD, 1]],
     complex: member !== null,
-    ignoreHeight: member !== null,
+    ignoreHeight: false, // follows her head up and down (SHOT_FRAME)
     smooth: member === null ? 0 : SMOOTH,
     update: member !== null,
     aimRoot: "",
@@ -722,6 +731,26 @@ export function parseV1Json(data: unknown): ParseResult {
 export function parseFile(text: string, members: MemberName[] = []): ParseResult {
   return text.trimStart().startsWith("{") ? parseV1Json(JSON.parse(text)) : parseCsv(text, members);
 }
+
+// ---------------------------------------------------------------------------------------------- the seek bar
+
+/** What the seek bar spans, in video seconds. */
+export interface BarRange {
+  start: number;
+  end: number;
+}
+
+/** My camera's seek bar: zoomed to the song the playhead is in (`zoom`), else the whole live (between songs too). */
+export function barRange(songs: { start: number; end: number }[], t: number, duration: number, zoom: boolean): BarRange {
+  const song = zoom ? songs.find((s) => t >= s.start && t < s.end && s.end > s.start) : undefined;
+  return song ? { start: song.start, end: song.end } : { start: 0, end: duration };
+}
+
+/** Where time t falls on the bar, 0 to 1 (clamped: what's outside the range sits at its ends). */
+export const barFrac = (r: BarRange, t: number) => (r.end > r.start ? Math.min(1, Math.max(0, (t - r.start) / (r.end - r.start))) : 0);
+
+/** The time at a point on the bar, 0 to 1 (a tap or a drag). */
+export const barTime = (r: BarRange, frac: number) => r.start + Math.min(1, Math.max(0, frac)) * (r.end - r.start);
 
 // ---------------------------------------------------------------------------------------------- links
 

@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DISTANCE, HIPS, MAX_LINK_KEYS, SHOT_FRAME, PathRecorder, compileWork, decodeMoves, editClip, encodeMoves, insertClip, insertKeys,
+  DISTANCE, HEAD, MAX_LINK_KEYS, SHOT_FRAME, PathRecorder, barFrac, barRange, barTime, compileWork, decodeMoves, editClip, encodeMoves, insertClip, insertKeys,
   keySampler, linkLeavesOutKeys, moveGroup, parseCsv, parseFile, parseV1Json, replaceClip, shotFov, simplifyPath, toCsv,
   unityEulerAngles,
 } from "./myCamera.ts";
@@ -17,10 +17,10 @@ const close = (a, b, eps = 1e-3, what = "") => assert.ok(Math.abs(a - b) <= eps,
 const closeV = (a, b, eps = 1e-3, what = "") => a.forEach((v, i) => close(v, b[i], eps, `${what}[${i}]`));
 const sameRot = (a, b, eps = 1e-6) => close(Math.abs(a.reduce((s, v, i) => s + v * b[i], 0)), 1, eps, "rotation");
 
-const HIPS_AT = [1, 0.9, -2];
+const HEAD_AT = [1, 1.3, -2]; // her Head bone: a shot's base point, height and all
 const env = { members: [1031, 1032], fixed: { arena: { position: [0, 0.856, 6.223], euler: [2, 180, 0], fov: 41.781 } } };
-const bone = (cid, b) => (cid === 1031 && b === HIPS ? HIPS_AT : null);
-const pivot = (shot) => [HIPS_AT[0], SHOT_FRAME[shot].y, HIPS_AT[2]];
+const bone = (cid, b) => (cid === 1031 && b === HEAD ? HEAD_AT : null);
+const pivot = (shot) => [HEAD_AT[0], HEAD_AT[1] + SHOT_FRAME[shot].y, HEAD_AT[2]];
 const rad = (d) => (d * Math.PI) / 180;
 const MEMBERS = [{ characterId: 1031, name: "Kaho" }, { characterId: 1032, name: "Sayaka" }];
 
@@ -78,6 +78,11 @@ test("before the first key the camera holds it; a switch jumps and stays", () =>
 
 test("push: frames her at the shot's fov from the audience side; orbit turns clockwise seen from above", () => {
   const push = { kind: "push", start: 10, duration: 4, member: 1031, from: "full", to: "face" };
+  // the face stays in frame: her head followed, height and all, at the fan cam's 0.25 s; Face no tighter than the
+  // song timelines' head-tracking close-ups (median 8.2°). 4.7° on the hips lost Ceras's face (2026-12-18)
+  const a = compileWork([push], env).active[0];
+  assert.deepEqual([a.points, a.ignoreHeight, a.smooth], [[[1031, HEAD, 1]], false, 0.25]);
+  close(shotFov(SHOT_FRAME.face.height), 8, 0.05, "Face fov");
   const [first, mid, last, after] = play([push], [10, 12, 14, 20]);
   close(first.fov, shotFov(SHOT_FRAME.full.height), 1e-3);
   close(last.fov, shotFov(SHOT_FRAME.face.height), 1e-3);
@@ -89,8 +94,8 @@ test("push: frames her at the shot's fov from the audience side; orbit turns clo
   }
   const [start, end] = play([{ kind: "orbit", start: 0, duration: 6, member: 1031, degrees: 90, shot: "bust" }], [0, 6]);
   const flat = DISTANCE * Math.cos(rad(SHOT_FRAME.bust.pitch));
-  close(start.position[2] - HIPS_AT[2], flat, 1e-3, "starts in front");
-  close(end.position[0] - HIPS_AT[0], flat, 1e-3, "ends at +x");
+  close(start.position[2] - HEAD_AT[2], flat, 1e-3, "starts in front");
+  close(end.position[0] - HEAD_AT[0], flat, 1e-3, "ends at +x");
   const [short] = play([{ kind: "push", start: 0, duration: 0.21, member: 1031, from: "full", to: "face" }], [0.21]);
   close(short.fov, shotFov(SHOT_FRAME.face.height), 1e-6, "a short push reaches its end");
   assert.equal(compileWork([{ kind: "push", start: 0, duration: 2, member: 9999, from: "full", to: "face" }], env), null, "someone not in the live");
@@ -223,4 +228,18 @@ test("links: actions round-trip, a handful of keys go in, more stay file-only, v
     { kind: "switch", start: 1284, duration: 0, camera: "stand" },
   ], "version 1: whole degrees");
   assert.equal(decodeMoves("3_k.1.2"), null);
+});
+
+test("the seek bar zooms to the song the playhead is in; between songs it's the whole live", () => {
+  const songs = [{ start: 100, end: 300 }, { start: 400, end: 500 }];
+  assert.deepEqual(barRange(songs, 150, 1000, true), { start: 100, end: 300 });
+  assert.deepEqual(barRange(songs, 350, 1000, true), { start: 0, end: 1000 }, "an MC between songs");
+  assert.deepEqual(barRange(songs, 150, 1000, false), { start: 0, end: 1000 }, "Whole live chosen");
+  assert.deepEqual(barRange(songs, 300, 1000, true), { start: 0, end: 1000 }, "a song's end is outside it");
+  const r = barRange(songs, 450, 1000, true);
+  close(barFrac(r, 425), 0.25, 1e-12);
+  close(barTime(r, 0.25), 425, 1e-12);
+  assert.equal(barFrac(r, 50), 0, "before the song: its left end");
+  assert.equal(barTime(r, 1.4), 500, "a drag past the end stays in the song");
+  close(barTime(r, barFrac(r, 437.3)), 437.3, 1e-9);
 });
