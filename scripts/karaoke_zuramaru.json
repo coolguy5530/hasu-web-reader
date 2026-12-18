@@ -652,357 +652,428 @@
   "fes-20240429/503/723": {
    "video": "NC9xLVzKHTw",
    "offset": 723.14,
-   "corr": 0.757
+   "corr": 0.757,
+   "rival": 0.337
   },
   "fes-20240731/666/2033": {
    "video": "XyWiEe_gBwY",
    "offset": 2035.28,
-   "corr": 0.692
+   "corr": 0.692,
+   "rival": 0.266
   },
   "fes-20241028/684/709": {
    "video": "YYfIjUm8XLI",
    "offset": 710.12,
-   "corr": 0.713
+   "corr": 0.713,
+   "rival": 0.264
   },
   "fes-20250126-2/715/303": {
    "video": "zgw58YQHbRk",
-   "offset": 304.49,
-   "corr": 0.751
+   "offset": 304.47,
+   "corr": 0.751,
+   "rival": 0.418
   },
   "fes-20250126-2/697/597": {
    "video": "49is-On6yTo",
    "offset": 608.25,
-   "corr": 0.87
+   "corr": 0.87,
+   "rival": 0.309
   },
   "fes-20250430/753/1425": {
    "video": "9upFkH-Dd2Y",
    "offset": 1428.17,
-   "corr": 0.8
+   "corr": 0.8,
+   "rival": 0.321
   },
   "fes-20250430/756/1703": {
    "video": "pirrCC5OE6M",
    "offset": 1705.9,
-   "corr": 0.767
+   "corr": 0.767,
+   "rival": 0.424
   },
   "fes-20250430/502/3280": {
    "video": "2ZFzs0zUiwM",
    "offset": 3279.34,
-   "corr": 0.878
+   "corr": 0.878,
+   "rival": 0.609
   },
   "fes-20250629/781/2246": {
    "video": "1QpaFwjScgc",
    "offset": 2247.8,
-   "corr": 0.78
+   "corr": 0.78,
+   "rival": 0.334
   },
   "fes-20250829/588/2564": {
    "video": "NPoTJp7UOFs",
    "offset": 2564.61,
-   "corr": 0.612
+   "corr": 0.612,
+   "rival": 0.462
   },
   "fes-20251031/502/661": {
    "video": "2ZFzs0zUiwM",
    "offset": 660.91,
-   "corr": 0.681
+   "corr": 0.681,
+   "rival": 0.469
   },
   "fes-20251031/502/3341": {
    "video": "2ZFzs0zUiwM",
    "offset": 3341.57,
-   "corr": 0.874
+   "corr": 0.874,
+   "rival": 0.604
   },
   "fes-20251031/781/4137": {
    "video": "1QpaFwjScgc",
-   "offset": 4139.06,
-   "corr": 0.81
+   "offset": 4139.04,
+   "corr": 0.81,
+   "rival": 0.353
   },
   "fes-20251031/756/4374": {
    "video": "pirrCC5OE6M",
    "offset": 4376.35,
-   "corr": 0.825
+   "corr": 0.825,
+   "rival": 0.46
   },
   "fes-20251031/753/4841": {
    "video": "9upFkH-Dd2Y",
    "offset": 4844.29,
-   "corr": 0.802
+   "corr": 0.802,
+   "rival": 0.315
   },
   "fes-20260330/502/3958": {
    "video": "PnvKl8Z1k1k",
    "offset": 3958.71,
-   "corr": 0.81
+   "corr": 0.81,
+   "rival": 0.554
   },
   "fes-20240429/502/2979": {
    "video": "AjRDO5vYGUo",
    "offset": 2978.7,
-   "corr": 0.797
+   "corr": 0.797,
+   "rival": 0.546
   },
   "fes-20250126-2/502/1859": {
    "video": "AjRDO5vYGUo",
    "offset": 1869.84,
-   "corr": 0.847
+   "corr": 0.847,
+   "rival": 0.652
   },
   "fes-20250330/502/2218": {
    "video": "87AdiiX6yZI",
    "offset": 2218.01,
-   "corr": 0.846
+   "corr": 0.846,
+   "rival": 0.572
   },
   "fes-20240229/650/154": {
    "video": "Jw-8APpio70",
    "offset": 153.56,
-   "corr": 0.87
+   "corr": 0.87,
+   "rival": 0.432
   },
   "fes-20240229/651/420": {
    "video": "wE0Po6Q4Eu4",
    "offset": 420.88,
-   "corr": 0.847
+   "corr": 0.847,
+   "rival": 0.447
   },
   "fes-20240229/652/747": {
    "video": "kptU4674YeQ",
    "offset": 747.06,
-   "corr": 0.75
+   "corr": 0.75,
+   "rival": 0.449
   },
   "fes-20240328/662/1373": {
    "video": "b9z-CT-G-aM",
    "offset": 1372.18,
-   "corr": 0.683
+   "corr": 0.683,
+   "rival": 0.427
   },
   "fes-20240429/613/1470": {
    "video": "PlCl7nqLSB8",
    "offset": 1469.87,
-   "corr": 0.764
+   "corr": 0.764,
+   "rival": 0.398
   },
   "fes-20240429/544/1695": {
    "video": "Ed6_Q29d0Zc",
    "offset": 1699.81,
-   "corr": 0.766
+   "corr": 0.766,
+   "rival": 0.239
   },
   "fes-20240429/541/1961": {
    "video": "8LqqTBQdC_U",
    "offset": 1962.93,
-   "corr": 0.739
+   "corr": 0.739,
+   "rival": 0.303
   },
   "fes-20240731/618/624": {
    "video": "6IfyAXRBwUg",
    "offset": 623.64,
-   "corr": 0.817
+   "corr": 0.817,
+   "rival": 0.174
   },
   "fes-20240731/553/855": {
    "video": "vAWHtUrdVGY",
    "offset": 854.42,
-   "corr": 0.824
+   "corr": 0.824,
+   "rival": 0.381
   },
   "fes-20231030-2/620/635": {
    "video": "bVMsKNfHfls",
    "offset": 635.85,
-   "corr": 0.516
+   "corr": 0.516,
+   "rival": 0.23
   },
   "fes-20231228/541/902": {
    "video": "gwDqhl3e6GE",
    "offset": 902.68,
-   "corr": 0.712
+   "corr": 0.712,
+   "rival": 0.192
   },
   "fes-20240131/646/700": {
    "video": "UCcgOc9NqBM",
    "offset": 699.51,
-   "corr": 0.799
+   "corr": 0.799,
+   "rival": 0.351
   },
   "fes-20240131/647/979": {
    "video": "k1XHf_ZY1zM",
    "offset": 979.72,
-   "corr": 0.762
+   "corr": 0.762,
+   "rival": 0.499
   },
   "fes-20240131/648/1301": {
    "video": "KJR7SF77WSM",
    "offset": 1301.58,
-   "corr": 0.68
+   "corr": 0.68,
+   "rival": 0.336
   },
   "fes-20240731/665/1094": {
    "video": "RSopxotjxUY",
    "offset": 1095.58,
-   "corr": 0.648
+   "corr": 0.648,
+   "rival": 0.245
   },
   "fes-20240731/667/1791": {
    "video": "1Ao2xagu51k",
    "offset": 1791.12,
-   "corr": 0.782
+   "corr": 0.782,
+   "rival": 0.238
   },
   "fes-20240731/675/2319": {
    "video": "YX-6zhBKuNI",
    "offset": 2320.92,
-   "corr": 0.788
+   "corr": 0.788,
+   "rival": 0.369
   },
   "fes-20241028/675/185": {
    "video": "YX-6zhBKuNI",
    "offset": 186.27,
-   "corr": 0.773
+   "corr": 0.773,
+   "rival": 0.391
   },
   "fes-20240731/507/2871": {
    "video": "H7uFeB-z3f0",
    "offset": 2871.5,
-   "corr": 0.809
+   "corr": 0.809,
+   "rival": 0.51
   },
   "fes-20241028-2/632/562": {
    "video": "khWoD5ctgPU",
    "offset": 622.58,
-   "corr": 0.635
+   "corr": 0.635,
+   "rival": 0.323
   },
   "fes-20241028/677/433": {
    "video": "XsUsyg9tb3o",
    "offset": 435.59,
-   "corr": 0.751
+   "corr": 0.751,
+   "rival": 0.421
   },
   "fes-20241028/695/1306": {
    "video": "p2PQTP2MwvM",
    "offset": 1310.27,
-   "corr": 0.701
+   "corr": 0.701,
+   "rival": 0.151
   },
   "fes-20250126-2/700/916": {
    "video": "j8bKW1qTjQs",
    "offset": 930.55,
-   "corr": 0.758
+   "corr": 0.758,
+   "rival": 0.445
   },
   "fes-20250126-2/705/1218": {
    "video": "1qwGNLx8E6w",
    "offset": 1226.82,
-   "corr": 0.803
+   "corr": 0.803,
+   "rival": 0.407
   },
   "fes-20250126/719/705": {
    "video": "QyttokvzMhg",
    "offset": 710.19,
-   "corr": 0.838
+   "corr": 0.838,
+   "rival": 0.507
   },
   "fes-20250126/720/954": {
    "video": "cjW7kkyMo5I",
    "offset": 957.95,
-   "corr": 0.818
+   "corr": 0.818,
+   "rival": 0.463
   },
   "fes-20250330/735/740": {
    "video": "_LYCpasIGDs",
    "offset": 740.58,
-   "corr": 0.752
+   "corr": 0.752,
+   "rival": 0.193
   },
   "fes-20250330/743/1011": {
    "video": "zYzWlLtSh5A",
    "offset": 1014.61,
-   "corr": 0.699
+   "corr": 0.699,
+   "rival": 0.188
   },
   "fes-20250330/739/1252": {
    "video": "lLy2PIoQGTQ",
    "offset": 1251.34,
-   "corr": 0.73
+   "corr": 0.73,
+   "rival": 0.239
   },
   "fes-20250330/747/3003": {
    "video": "ebY6mGBL410",
    "offset": 3003.22,
-   "corr": 0.744
+   "corr": 0.744,
+   "rival": 0.327
   },
   "fes-20250330/670/4268": {
    "video": "3qnRkd6uXAk",
    "offset": 4269.91,
-   "corr": 0.724
+   "corr": 0.724,
+   "rival": 0.388
   },
   "fes-20250430/752/898": {
    "video": "D5NM92s8GkE",
    "offset": 899.09,
-   "corr": 0.671
+   "corr": 0.671,
+   "rival": 0.267
   },
   "fes-20250430/754/1159": {
    "video": "LvCXaClgfmA",
    "offset": 1160.45,
-   "corr": 0.685
+   "corr": 0.685,
+   "rival": 0.371
   },
   "fes-20250629/782/1181": {
    "video": "1ewY6EeNiK4",
    "offset": 1183.48,
-   "corr": 0.715
+   "corr": 0.715,
+   "rival": 0.353
   },
   "fes-20250629/777/1799": {
    "video": "uYqXiD1Dnb0",
    "offset": 1800.44,
-   "corr": 0.75
+   "corr": 0.75,
+   "rival": 0.218
   },
   "fes-20251031/777/4612": {
    "video": "uYqXiD1Dnb0",
    "offset": 4613.35,
-   "corr": 0.757
+   "corr": 0.757,
+   "rival": 0.201
   },
   "fes-20250629/778/2030": {
    "video": "_-z9fdscYio",
    "offset": 2032.1,
-   "corr": 0.842
+   "corr": 0.842,
+   "rival": 0.366
   },
   "fes-20250629/787/3093": {
    "video": "-ZyL5vNyOCY",
    "offset": 3094.6,
-   "corr": 0.693
+   "corr": 0.693,
+   "rival": 0.337
   },
   "fes-20250829/807/705": {
    "video": "oOPi8Uq74g4",
    "offset": 706.26,
-   "corr": 0.718
+   "corr": 0.718,
+   "rival": 0.367
   },
   "fes-20250829/804/979": {
    "video": "XI_aeR8oOVw",
    "offset": 979.41,
-   "corr": 0.756
+   "corr": 0.756,
+   "rival": 0.213
   },
   "fes-20250829/811/1219": {
    "video": "kRwu1kOtzW0",
    "offset": 1219.57,
-   "corr": 0.714
+   "corr": 0.714,
+   "rival": 0.456
   },
   "fes-20250829/806/1526": {
    "video": "kI6XdWBm5eA",
    "offset": 1528.32,
-   "corr": 0.732
+   "corr": 0.732,
+   "rival": 0.429
   },
   "fes-20251031/835/5748": {
    "video": "VzUXwp91jVI",
    "offset": 5748.53,
-   "corr": 0.62
+   "corr": 0.62,
+   "rival": 0.149
   },
   "fes-20251228/827/806": {
    "video": "iWYIUBHJlNA",
    "offset": 806.2,
-   "corr": 0.648
+   "corr": 0.648,
+   "rival": 0.208
   },
   "fes-20251228/830/1053": {
    "video": "6G96zRqxCKM",
    "offset": 1055.02,
-   "corr": 0.701
+   "corr": 0.701,
+   "rival": 0.239
   },
   "fes-20251228/844/1290": {
    "video": "Q3SFEae1xWs",
    "offset": 1293.41,
-   "corr": 0.796
+   "corr": 0.796,
+   "rival": 0.269
   },
   "fes-20251228/854/1526": {
    "video": "ABFS5z9ztYc",
    "offset": 1528.19,
-   "corr": 0.734
+   "corr": 0.734,
+   "rival": 0.391
   },
   "fes-20251228/859/2537": {
    "video": "ON5mDjcHioQ",
    "offset": 2544.18,
-   "corr": 0.695
+   "corr": 0.695,
+   "rival": 0.335
   },
   "fes-20260330/882/723": {
    "video": "wbT970Dwok4",
    "offset": 725.37,
-   "corr": 0.87
+   "corr": 0.87,
+   "rival": 0.343
   },
   "fes-20260330/879/1100": {
    "video": "fDqb_jd0-6M",
    "offset": 1103.01,
-   "corr": 0.839
+   "corr": 0.839,
+   "rival": 0.319
   },
   "fes-20260330/880/1658": {
    "video": "E1CcFVQryOQ",
    "offset": 1660.17,
-   "corr": 0.868
+   "corr": 0.868,
+   "rival": 0.323
   },
   "fes-20260330/883/2874": {
    "video": "shMPdYF_RKQ",
    "offset": 2876.24,
-   "corr": 0.639
+   "corr": 0.639,
+   "rival": 0.254
   }
  }
 }

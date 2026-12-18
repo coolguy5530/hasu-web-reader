@@ -29,7 +29,8 @@ Other sessions have these. Check before starting something that overlaps.
   Do! Do! Do!: rap speed or misaligned?); 39 lines whose readings still disagree with the wiki's romaji (月・火・水…).
   The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 21
   performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
-  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii.
+  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii (no video),
+  Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
 - **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
   "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways

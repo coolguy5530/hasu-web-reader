@@ -605,8 +605,9 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   run of the browser tool lasted about 70 minutes on 2026-12-18, so about 11 videos to a run). A
   name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
   1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
-  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 71 performances, the next
-  best more than 3 s away 0.15–0.66; a song can start a minute into its timeline after an MC, so the search runs from
+  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 71 performances with a video,
+  70 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
+  as `rival`; a song can start a minute into its timeline after an MC, so the search runs from
   30 s before to 150 s after its start). `karaoke_align.py` then takes a line's (or clause's) singers from the video
   unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
   video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone

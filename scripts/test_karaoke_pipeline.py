@@ -245,6 +245,7 @@ class TestZuraMaruSingers(unittest.TestCase):
             self.assertIn(perf["video"], doc["videos"], key)
             self.assertEqual(doc["videos"][perf["video"]]["songId"], int(song), key)
             self.assertGreaterEqual(perf["corr"], karaoke_zuramaru.MIN_CORR, key)
+            self.assertGreaterEqual(perf["corr"] - perf["rival"], 0.1, key)  # clear of the next best offset
 
     def test_romaji_fixes(self) -> None:
         doc = karaoke_lyrics.build_song_lyrics(503, "", "", ["浮世を駆け抜けて 咲き誇れ"], ["Ikiyo o kakenukete sakihokore"])

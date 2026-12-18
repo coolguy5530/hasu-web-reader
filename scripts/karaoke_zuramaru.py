@@ -14,7 +14,7 @@ members' `lip/` mouths. `karaoke_align.py` then takes a line's singers from the 
 2. Name spans, with the portraits' names left to right:
      uv run python -I scripts/karaoke_zuramaru.py track pirrCC5OE6M --song 756 --slots Izumi,Ceras --title "Retrofuture"
 3. The offset of each performance, and the video's singers next to lip/'s, line by line:
-     uv run python -I scripts/karaoke_zuramaru.py offset fes-20250430 756 1703.28 pirrCC5OE6M
+     uv run python -I scripts/karaoke_zuramaru.py offset fes-20250430 756 1703.28 pirrCC5OE6M   # [--search=-30,150]
      uv run python -I scripts/karaoke_zuramaru.py compare fes-20250430 756 1703.28
 """
 from __future__ import annotations
@@ -48,10 +48,16 @@ def load() -> dict:
 
 
 def save(doc: dict) -> None:
-    text = json.dumps(doc, indent=1, ensure_ascii=False)
-    # a member's spans on one line ([[a, b], ...]), not three lines a span
-    text = re.sub(r"\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]", r"[\1, \2]", text)
-    text = re.sub(r"\[\s*(\[[\d., -]+\](?:,\s*\[[\d., -]+\])*)\s*\]", lambda m: "[" + re.sub(r",\s+\[", ", [", m.group(1)) + "]", text)
+    """Indented JSON with each member's spans on one line ([[a, b], ...], not three lines a span)."""
+    spans = {}
+    out = json.loads(json.dumps(doc))
+    for vid, v in out["videos"].items():
+        for c in v["members"]:
+            spans[f"@spans/{vid}/{c}@"] = json.dumps(v["members"][c])
+            v["members"][c] = f"@spans/{vid}/{c}@"
+    text = json.dumps(out, indent=1, ensure_ascii=False)
+    for key, value in spans.items():
+        text = text.replace(json.dumps(key), value, 1)
     DATA.write_text(text + "\n", encoding="utf-8")
 
 
@@ -160,6 +166,9 @@ def name_threshold(ratio: np.ndarray) -> float:
 
 
 def track(video: str, song: int, slots: list[str], title: str, frames: Path) -> None:
+    meta, err = frames / "meta.json", frames / "error.txt"
+    if not meta.exists() or (err.exists() and err.stat().st_mtime > meta.stat().st_mtime):
+        raise SystemExit(f"{frames}: the capture didn't finish (no meta.json, or an error.txt after it); capture it again")
     ts, ratio = name_ratios(frames, len(slots))
     cuts = np.array([name_threshold(ratio[:, k]) for k in range(len(slots))])
     on = ratio > cuts
@@ -193,7 +202,7 @@ def song_span(live: str, song: int, start: float) -> tuple[float, float]:
     return float(tls[i]["start"]), end
 
 
-def offset(live: str, song: int, start: float, video: str, force: bool, search: tuple[float, float] = (-60.0, 60.0)) -> None:
+def offset(live: str, song: int, start: float, video: str, force: bool, search: tuple[float, float] = (-30.0, 150.0)) -> None:
     doc = load()
     members = doc["videos"][video]["members"]
     t0, t1 = song_span(live, song, start)
@@ -213,19 +222,24 @@ def offset(live: str, song: int, start: float, video: str, force: bool, search: 
         rs = [np.corrcoef(named[c], mouth[c])[0, 1] for c in common if named[c].std() > 0 and mouth[c].std() > 0]
         return float(np.mean(rs)) if rs else -1.0
 
+    if len(search) != 2 or search[1] - search[0] < 10:
+        raise SystemExit(f"--search needs two offsets at least 10 s apart (got {search})")
     coarse = np.arange(t0 + search[0], t0 + search[1], 0.1)
     sc = np.array([score(o) for o in coarse])
     best = coarse[int(np.argmax(sc))]
     fine = np.arange(best - 0.3, best + 0.3, 0.02)
     fs = np.array([score(o) for o in fine])
     off, corr = float(fine[int(np.argmax(fs))]), float(fs.max())
-    rival = float(sc[np.abs(coarse - best) > 3].max())
+    away = sc[np.abs(coarse - best) > 3]
+    rival = float(away.max()) if len(away) else -1.0
     print(f"{live} {song} @ {t0:.2f}: video 0 s = live {off:.2f} s, correlation {corr:.3f} (best more than 3 s away "
           f"{rival:.3f}) over {', '.join(ka.MEMBER_NAMES[c][0] for c in common)}")
     if (corr < MIN_CORR or corr - rival < 0.1) and not force:
         raise SystemExit("not a clear match; not saved (--force to save anyway)")
     key = ka.zuramaru_perf_key(live, song, t0)
-    doc["performances"][key] = {"video": video, "offset": round(off, 2), "corr": round(corr, 3)}
+    doc["performances"][key] = {
+        "video": video, "offset": round(off, 2), "corr": round(corr, 3), "rival": round(rival, 3),
+    }
     save(doc)
 
 
@@ -235,6 +249,7 @@ def offset(live: str, song: int, start: float, video: str, force: bool, search: 
 
 def compare(live: str, song: int, start: float, karaoke: Path | None) -> None:
     doc = load()
+    start, _ = song_span(live, song, start)
     perf = doc["performances"][ka.zuramaru_perf_key(live, song, start)]
     members = doc["videos"][perf["video"]]["members"]
     kj = json.loads((karaoke or ka.default_store() / live / "karaoke.json").read_text(encoding="utf-8"))
@@ -278,7 +293,9 @@ def main() -> None:
     p.add_argument("start", type=float)
     p.add_argument("video")
     p.add_argument("--force", action="store_true")
-    p.add_argument("--search", default="-60,60", help="offsets to try, relative to the song's start (s)")
+    p.add_argument("--search", default="-30,150",
+                   help="offsets to try relative to the song's start, as --search=-30,150 (a song can start a minute "
+                        "into its timeline, after an MC)")
     p = sub.add_parser("compare")
     p.add_argument("live")
     p.add_argument("song", type=int)
