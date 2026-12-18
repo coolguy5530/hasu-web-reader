@@ -1940,6 +1940,8 @@ def compile_script(
     if lexer:
         lexicon, lex_tags = jp_lexer.collect_lexicon(lexer.d, (t["tokensJp"] for t in turns))
 
+    if turns:
+        opening_motions(turns[0])
     # each line's state at its end only feeds the manifest: the reader jumps to a line from its stateBefore
     after = [t.pop("stateAfter") for t in turns]
     asset_manifest = build_asset_manifest(turns, after)
@@ -1956,6 +1958,20 @@ def compile_script(
         "lexicon": lexicon,
         "lexTags": lex_tags,
     }
+
+
+def opening_motions(first: dict[str, Any]) -> None:
+    """A part's first line: how long each character's motion has been running at its message, when the opening
+    (preEvents) started it (`motionElapsedSec` in the line's snapshot). A skip to the message doesn't play a motion
+    command (CharaMotionCommand.DoExecute with skip, 5.1.0 RVA 0x4133A4C, never calls ModelHandler.Play); the game
+    seeks each character's last motion to the message instead (OnSkipAnimationCorrector.GetMotionState, RVA 0x414B240:
+    the message's startTimeSec minus the command's, through in -> action -> loop, AdvCharaMotionBaseLayer.CurrentState
+    0x4149F94), so a jump to line 1 or a skipped opening shows the pose the opening had reached (105-ep4-part3: 2.5 s)."""
+    started = {ev["motionCmd"]: ev["timestampSec"] for ev in first["preEvents"] if ev["type"] == "char_motion"}
+    for c in first["stateBefore"]["characters"].values():
+        elapsed = round(first["timestampSec"] - started.get(c.get("motionCmd"), first["timestampSec"]), 3)
+        if elapsed > 0:
+            c["motionElapsedSec"] = elapsed
 
 
 def build_asset_manifest(turns: list[dict[str, Any]], after: list[dict[str, Any]]) -> dict[str, Any]:

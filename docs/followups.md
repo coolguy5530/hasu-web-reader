@@ -275,9 +275,9 @@ Other sessions have these. Check before starting something that overlaps.
   hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in
   the 105 Episode 12 Part 8 recording (line 55) look tinted like `CryEyeController.SetCryEyeActive` (5.1.0 RVA
   0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
-- **Motions started in a part's opening** (#126) run from line 1's text, not from their opening time (105 Episode 4 Part 3:
-  2.5 s before the text in the game), so line 1 lags the game's pose by that much. Since the opening plays (2026-12-15)
-  that's only when it's skipped or line 1 is jumped to.
+- **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
+  seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
+  line 1 does since #126), and a jump that keeps the same motion running leaves it where it was.
 - **One costume pipeline.** (#121) `export_costume.py` is the one costume exporter (2026-12-16: it took
   `meshCategory`, the glTF alpha hints, sparse morphs and `_materials.json` from `export_live_costume.py`,
   which is gone), and the choreo viewer loads `3d/costume/` like the story reader; the 475 re-exports were
@@ -289,8 +289,7 @@ Other sessions have these. Check before starting something that overlaps.
   (`mrs_smd.py`) were baked with the old midpoint rule (hips up to 3 mm off; `docs/story-reader.md`). The
   user agreed (2026-12-11) to fold this into the next motion export rather than re-export for it alone. The 488 mirrored
   motions re-exported on 2026-12-16 (`docs/story-reader.md`, "Motions") have it; the store's other 2,045 (of 2,533) don't yet.
-- **Known gaps** (#134) in `docs/story-reader.md`: Tsukasa's extra Eye submesh, motions in an episode's opening
-  fade-in, cloth for the 8 NPC costumes without a `live/cloth/` file (`export_live_cloth.py --ids`), and a
+- **Known gaps** (#134) in `docs/story-reader.md`: Tsukasa's extra Eye submesh, cloth for the 8 NPC costumes without a `live/cloth/` file (`export_live_cloth.py --ids`), and a
   fallback for Sachi's missing mini icon.
 - **Project SEKAI cast** (#135) (`docs/pjsk-cast-swap.md`): the stage light's shadow colour/threshold, the
   Eyelash pass, helper bones; hand props stay on the hidden rig's hands in the live viewer (the story reader moves them since #49); two characters cast as

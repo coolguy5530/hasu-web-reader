@@ -1923,6 +1923,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       immediate?: boolean;
       motionNormalizedTime?: number | null;
       motionBreathing?: number | null;
+      motionElapsedSec?: number;
     },
     startsNow: boolean
   ): StoryMotionStart => {
@@ -1934,6 +1935,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       blend: !immediate,
       normalizedTime: immediate ? src.motionNormalizedTime ?? undefined : undefined,
       breathing,
+      elapsedSec: src.motionElapsedSec,
     };
   };
 
@@ -2211,7 +2213,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     scripted: CharacterState,
     turnIndex: number,
     arrivedInOrder: boolean,
-    keepRunningMove = false
+    keepRunningMove = false,
+    seekMotion = false
   ) => {
     if (!sceneRef.current) return;
     lastCharStateRef.current.set(scripted.name, { state: scripted, turnIndex });
@@ -2361,6 +2364,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const startTurn = cState.motionStartTurn;
     const startsHere =
       startTurn !== undefined && (startTurn === turnIndex || (arrivedInOrder && startTurn === turnIndex - 1));
+    // `seekMotion` (a jump to line 1, or its opening cut short): the motion the opening started goes to where the game's
+    // skip seeks it (motionElapsedSec at the message), even while it's still running from the opening or a later line
+    if (seekMotion && startsHere && cState.motionElapsedSec) loaded.requestedMotion = null;
     await Promise.all([
       applyCharacterMotion(
         loaded,
@@ -2727,6 +2733,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     // 2. Camera & Fade
     const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
+    // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message
+    let seekMotions = prevTurnIndexRef.current !== turn.index;
     prevTurnIndexRef.current = turn.index;
     const initialFadeDur = arrivedInOrder ? Number(snap.fade?.duration ?? 0) : 0;
 
@@ -2882,7 +2890,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           }
         }
         const label = assetBasename(worn.glbUrl, worn.costumeId || worn.name);
-        track(label, syncCharacter(cState, turn.index, inOrder, afterOpening));
+        track(label, syncCharacter(cState, turn.index, inOrder, afterOpening, seekMotions && !afterOpening));
       }
       // Hide characters not present in snapshot
       for (const [name, loaded] of charactersRef.current.entries()) {
@@ -3287,6 +3295,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           if (task.id !== null) window.clearTimeout(task.id);
         }
         intraTimersRef.current = [];
+        seekMotions = true; // (the opening's motions seek to the message, not on from where they had got to)
         applySnapshot(() => {});
         if (leadIn) applyFade(snap.fade, 0);
         novelFrozenRef.current = Boolean(snap.novelMode);

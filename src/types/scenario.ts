@@ -132,6 +132,8 @@ export interface CharacterState {
   motionBreathing?: number | null;
   /** 即時再生: normalized time within the start state to jump to */
   motionNormalizedTime?: number | null;
+  /** A part's first line: how long the opening's motion has been running at the message (a jump or skip seeks it) */
+  motionElapsedSec?: number;
   lookAt: {
     mode: string;
     value: number | [number, number, number] | string;

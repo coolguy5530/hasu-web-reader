@@ -177,7 +177,15 @@ motion blends in from the pose on screen, frozen at the switch (what a Unity tra
 when it starts mid-animation). It follows the game's code (see "Story motions" below): the
 playType picks the start state (scripts almost always pass 2, so motions start at `@a`), the
 switch blend is 0.5 s, playType 0 plays the old `@o` first, the 4th argument is the additive
-breathing weight (default 0.2), and `即時再生` jumps to a normalized time with no blend.
+breathing weight (default 0.2), and `即時再生` jumps to a normalized time with no blend. A skip never plays a motion
+command (`CharaMotionCommand.DoExecute` / `CharaMotionImmediatelyCommand.DoExecute` with `skip`, 5.1.0 RVAs 0x4133A4C /
+0x43EE1F0, call neither `ModelHandler.Play` nor `SetMotionImmediately`): `OnSkipAnimationCorrector.GetMotionState`
+(0x414B240) seeks each character's last motion command at or before the line to the line's message, `elapsed` =
+the message's `startTimeSec` − the command's, from the start of its start state (its normalized time aside) through
+the clips that play once and then round `@l` (`AdvCharaMotionBaseLayer.CurrentState`, 0x4149F94); one less than 0.5 s
+before the message is caught mid-transition from the motion before (`CreateTransitionMotionState`). The reader
+does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snapshot's `motionElapsedSec`; see
+"Story script commands", the opening); a jump to a later line still starts a motion from an earlier line at `@l`.
 `updateStoryMotion` replaces `mixer.update` in the render loop. Two three.js traps it handles:
 the mixer only writes a property when its animated value changes (a held pose stops being written
 after one frame), so anything that edits bones after `mixer.update` must put the mixer's values
@@ -415,7 +423,15 @@ as `from`, and the line's snapshot at the sought value, so the first frame match
 openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its end) and 87 timed moves are superseded
 by a later command. The renderer used to guess an opening pan from `preEvents` instead: the last timed move over at
 most 2.5 s, from wherever the camera was (on a first load the default, outside the set), even after later cuts.
-That seek is what a jump to line 1 does (Prev from line 2, the slider). **A part started from its beginning plays its
+That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
+same way (2026-12-18, #126): the game's skip to the message doesn't play them but seeks each to the message
+("Story motions" above), so the build gives line 1's snapshot each one's `motionElapsedSec` (1,626 characters in 369
+of the 398 parts, 0.1–22.5 s, median 4 s; 105 Episode 4 Part 3: Sayaka's and Kosuzu's paired motion, 2.5 s) and a
+jump to line 1, or a tap that cuts the opening short, starts it that far in. Until then it started at line 1's
+text: 103 Episode 11 Part 1's Megumi walked in again off screen, 103 Episode 15 Part 4's Kaho hadn't run in 1.5 s
+after the text. Checked in the reader (headless Chrome, frames 0.2 s and 1.5 s after line 1's voice): skipped or
+jumped to, line 1 now matches the opening played to within capture noise on those three parts, and the played
+opening is unchanged. **A part started from its beginning plays its
 opening** (2026-12-15; `playOpening`, App + StageCanvas): its first line (a part picked, the next part, a link with no
 `line` or `line=1`) loads its snapshot under a black cover, then the stage goes back to where the part starts (the
 build's initial stage: nothing shown, the camera at (0, 0, −10), black, as the game comes in from its loading screen)
@@ -1343,8 +1359,6 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   null, two with every slot empty). Both exporters leave renderers with no bones or no materials out;
   exported, those floated by her head, the empty ones in three's default material (a black blob in 103
   Episode 8 Part 7).
-- the reader starts at the first line, so a motion played during an episode's opening fade-in
-  (e.g. line 11 of 10300102) isn't shown
 - cloth: 8 of the 356 story costumes have no `live/cloth/` file (the NPC costumes `1001900701`,
   `1002900701`, `1004900701`, `1007900701`, `1008900701`, `2007900801`, `2007901101`, `2020900701`),
   so their hair and skirts hang still. `export_live_cloth.py --ids` can export them (it needs Unity for
