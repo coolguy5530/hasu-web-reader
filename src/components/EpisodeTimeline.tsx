@@ -64,7 +64,7 @@ export const EpisodeTimeline: React.FC<{
               )}
               <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/70 to-slate-950/30" />
               <div className="relative flex items-baseline gap-3">
-                <div className="shrink-0 text-[#9db8ff] leading-tight">
+                <div className="shrink-0 text-action leading-tight">
                   <div className="text-[11px] font-semibold">{s.yearText}</div>
                   <div className="text-base font-bold">{s.monthText}</div>
                 </div>
@@ -142,9 +142,9 @@ export const PartTimeline: React.FC<{
               <div
                 className={`relative aspect-[828/238] w-full overflow-hidden rounded-xl border transition ${
                   selected
-                    ? "border-[#9db8ff] shadow-[0_0_18px_rgba(124,159,245,0.45)]"
+                    ? "border-action shadow-[0_0_18px_var(--tw-shadow-color)] shadow-action/45"
                     : ep
-                      ? "border-slate-700 group-hover:border-[#7c9ff5]/80"
+                      ? "border-slate-700 group-hover:border-action/50"
                       : "border-slate-800"
                 }`}
               >
@@ -164,7 +164,7 @@ export const PartTimeline: React.FC<{
                 )}
                 {bookmarks > 0 && (
                   <span
-                    className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#9db8ff]"
+                    className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-action"
                     title={`${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}`}
                   >
                     <Bookmark className="h-2.5 w-2.5 fill-current" />
@@ -174,7 +174,7 @@ export const PartTimeline: React.FC<{
                 {midway && (
                   <span className="absolute inset-x-0 bottom-0 h-1.5 bg-black/70">
                     <span
-                      className="block h-full bg-[#9db8ff]"
+                      className="block h-full bg-action"
                       style={{ width: `${Math.max(4, (100 * progress.lineNumber) / progress.totalTurns)}%` }}
                     />
                   </span>
@@ -183,25 +183,26 @@ export const PartTimeline: React.FC<{
               {/* node on the line; each column draws its stretch of the line (bridging the gap) */}
               <span aria-hidden="true" className="relative mt-1.5 flex w-full justify-center">
                 <span
-                  className={`absolute top-1/2 h-0.5 -translate-y-1/2 bg-[#7c9ff5]/50 ${
+                  className={`absolute top-1/2 h-0.5 -translate-y-1/2 bg-action/50 ${
                     i === 0 ? "left-0" : "-left-1.5"
                   } ${i === s.parts.length - 1 ? "right-0" : "-right-1.5"}`}
                 />
               <span
                 className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 ${
+                  // the part being read solid; a finished one a lighter fill, so the two stay apart
                   selected
-                    ? "border-[#9db8ff] bg-[#9db8ff] text-slate-950"
+                    ? "border-action bg-action text-ink"
                     : finished
-                      ? "border-[#7c9ff5] bg-[#7c9ff5] text-slate-950"
+                      ? "border-action/60 bg-action/45 text-white"
                       : ep
-                        ? "border-[#7c9ff5] bg-slate-950 group-hover:bg-[#7c9ff5]/40"
+                        ? "border-action bg-slate-950 group-hover:bg-action/40"
                         : "border-slate-600 bg-slate-950"
                 }`}
               >
                 {finished && <Check className="h-2.5 w-2.5 stroke-[3.5]" />}
               </span>
               </span>
-              <span className={`mt-1 font-bold ${ep ? "text-[#9db8ff]" : "text-slate-500"}`}>
+              <span className={`mt-1 font-bold ${ep ? "text-action" : "text-slate-500"}`}>
                 {isPartN ? (
                   <>
                     <span className="text-[10px] tracking-wider">PART</span>
@@ -215,7 +216,7 @@ export const PartTimeline: React.FC<{
                 <span className="mt-0.5 text-[11px] text-slate-400">
                   {formatDuration(ep.totalDurationSec)}
                   {midway && (
-                    <span className="text-[#9db8ff]">
+                    <span className="text-action">
                       {" "}· line {progress.lineNumber}/{progress.totalTurns}
                     </span>
                   )}
