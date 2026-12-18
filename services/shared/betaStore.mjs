@@ -1,0 +1,102 @@
+// The beta lane's data in its private bucket (docs/beta.md), used by the beta site (services/beta/: reads the
+// tester list, writes reports) and the admin site (services/admin/: edits both):
+//   site/...            the built `beta` branch (services/beta/deploy-site.sh)
+//   testers.json        { emails: [...] }: who may sign in, besides the owners
+//   reports/<id>.json   one feedback report; <id> starts with its UTC time, so names sort oldest first
+//   reports/<id>.jpg    its screenshot, if it has one
+import { randomBytes } from "node:crypto";
+
+export const SITE_PREFIX = "site/";
+const TESTERS = "testers.json";
+const REPORTS = "reports/";
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+export const REPORT_ID_RE = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+
+export const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
+export const isEmail = (email) => EMAIL_RE.test(email) && email.length <= 254;
+
+export function createBetaStore(storage, { clock = () => Date.now() } = {}) {
+  async function testers() {
+    const got = await storage.getJson(TESTERS);
+    return { emails: got?.data?.emails ?? [], generation: got?.generation ?? "0" };
+  }
+
+  return {
+    async testers() {
+      return (await testers()).emails;
+    },
+
+    /** Adds or removes one address; read-modify-write, retried if another write got in between. */
+    async editTesters({ add, remove }) {
+      for (let attempt = 0; ; attempt++) {
+        const { emails, generation } = await testers();
+        const set = new Set(emails);
+        if (add) set.add(normalizeEmail(add));
+        if (remove) set.delete(normalizeEmail(remove));
+        const next = [...set].sort();
+        try {
+          await storage.put(TESTERS, JSON.stringify({ emails: next }), "application/json", { ifGenerationMatch: generation });
+          return next;
+        } catch (e) {
+          if (e.status !== 412 || attempt >= 2) throw e;
+        }
+      }
+    },
+
+    /** Stores a report (and its JPEG); returns its id. */
+    async addReport(report, jpeg) {
+      const id = `${new Date(clock()).toISOString().replace(/[-:]|\.\d+/g, "")}-${randomBytes(4).toString("hex")}`;
+      if (jpeg) await storage.put(`${REPORTS}${id}.jpg`, jpeg, "image/jpeg", { ifGenerationMatch: 0 });
+      const full = { id, ...report, screenshot: Boolean(jpeg), blocker: false, resolved: false, issueUrl: "" };
+      await storage.put(`${REPORTS}${id}.json`, JSON.stringify(full), "application/json", { ifGenerationMatch: 0 });
+      return id;
+    },
+
+    /**
+     * The newest `max` reports, newest first, and how many there are in all (the admin says when it shows fewer).
+     * Read 16 at a time: a beta's few testers make tens to hundreds.
+     */
+    async reports({ max = 1000 } = {}) {
+      const names = (await storage.list(REPORTS, { max: 100_000 })).map((o) => o.name).filter((n) => n.endsWith(".json"));
+      const newest = names.sort().reverse().slice(0, max);
+      const out = new Array(newest.length);
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(16, newest.length) }, async () => {
+          while (next < newest.length) {
+            const i = next++;
+            out[i] = (await storage.getJson(newest[i]))?.data;
+          }
+        })
+      );
+      return { reports: out.filter(Boolean), total: names.length };
+    },
+
+    /**
+     * Sets the admin's fields on a report: blocker, resolved, issueUrl. Null if there's no such report. Read-modify-
+     * write, retried if another write got in between (two quick toggles on one report).
+     */
+    async updateReport(id, patch) {
+      if (!REPORT_ID_RE.test(id)) return null;
+      for (let attempt = 0; ; attempt++) {
+        const got = await storage.getJson(`${REPORTS}${id}.json`);
+        if (!got) return null;
+        const next = { ...got.data };
+        if (typeof patch.blocker === "boolean") next.blocker = patch.blocker;
+        if (typeof patch.resolved === "boolean") next.resolved = patch.resolved;
+        if (typeof patch.issueUrl === "string") next.issueUrl = patch.issueUrl.slice(0, 300);
+        try {
+          await storage.put(`${REPORTS}${id}.json`, JSON.stringify(next), "application/json", { ifGenerationMatch: got.generation });
+          return next;
+        } catch (e) {
+          if (e.status !== 412 || attempt >= 2) throw e;
+        }
+      }
+    },
+
+    /** The screenshot's Response (to stream), or null. */
+    screenshot(id) {
+      return REPORT_ID_RE.test(id) ? storage.get(`${REPORTS}${id}.jpg`) : null;
+    },
+  };
+}

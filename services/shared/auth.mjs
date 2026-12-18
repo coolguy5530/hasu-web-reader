@@ -1,4 +1,4 @@
-// Sign in with Google for the admin site: the page gets an ID token from Google Identity Services, the
+// Sign in with Google for the admin site (services/admin/) and the beta site (services/beta/): the page gets an ID token from Google Identity Services, the
 // server checks it (signature against Google's keys, audience, issuer, expiry, a verified email on the
 // allowlist) and sets its own signed session cookie. No Google client library: node:crypto verifies
 // RS256 against the JWKs directly.
@@ -90,7 +90,7 @@ export function readSession(value, secret, allowlist, { clock = () => Date.now()
     return null;
   }
   if (!(s.exp > clock() / 1000)) return null;
-  // taking an address off ALLOWED_EMAILS ends its sessions at the next deploy, no cookie list needed
+  // taking an address off the allowlist ends its sessions (admin: at the next deploy; beta: within a minute), no cookie list needed
   return allowlist.has(s.email) ? s.email : null;
 }
 
@@ -103,12 +103,16 @@ export function parseCookies(header) {
   return out;
 }
 
-export function sessionCookie(value, { secure = true, maxAge = SESSION_SECONDS } = {}) {
+/**
+ * The Set-Cookie value. The admin site keeps SameSite=Strict; the beta site (services/beta/) uses Lax, because a
+ * link tapped in a chat app is a cross-site navigation, and a Strict cookie isn't sent on it.
+ */
+export function sessionCookie(value, { secure = true, maxAge = SESSION_SECONDS, name = SESSION_COOKIE, sameSite = "Strict" } = {}) {
   return [
-    `${SESSION_COOKIE}=${value}`,
+    `${name}=${value}`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Strict",
+    `SameSite=${sameSite}`,
     `Max-Age=${maxAge}`,
     ...(secure ? ["Secure"] : []),
   ].join("; ");

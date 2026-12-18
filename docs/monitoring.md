@@ -3,9 +3,10 @@
 Two things watch the deployed site, both in project `hasu-archive` (since 2026-12-15; before that
 `future-name-201021`, see `docs/asset-server.md`):
 
-- **`hasu-admin`**, a private read-only site at `https://hasu-admin-396219585185.us-central1.run.app`
+- **`hasu-admin`**, a private site at `https://hasu-admin-396219585185.us-central1.run.app`
   (`services/admin/`), for looking at things: which lives people open, how long real visits take to
-  load, the signer's traffic, p95 latency and instances, bucket sizes, and service logs.
+  load, the signer's traffic, p95 latency and instances, bucket sizes, and service logs. Its one write is the
+  beta lane's tester list and feedback reports (`docs/beta.md`).
 - **Cloud Monitoring** (`services/monitoring/setup.sh`): log-based metrics, the `hasu-web-reader`
   dashboard, and alerts for being told when something breaks.
 
@@ -19,7 +20,9 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Overview | lives opened per day and the most opened lives (localhost traffic left out); opened-from host breakdown; the signer's requests by status class, p95 latency and instances; bucket sizes | signer request logs (Logging API), Cloud Run and Cloud Storage metrics (Monitoring API) |
 | Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API); PRs merged into `main`, from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP; read at most every 10 minutes, a failure included, 8 s timeout) |
 | Reading | per story part: readers (a part opened in a page load), how many started at line 1, the median furthest line as a share of the part, how many read to the end, the median time, and a bar per tenth of the part: the share of line-1 starters still reading there; overall and by device | the signer's `read-report` events (Logging API) |
-| Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site; load and read reports are left out (they're the Loads and Reading tabs') | Logging API |
+| Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site and the beta's events (`beta-login`, `beta-feedback`, `beta-error`; tester edits are `admin-beta-testers`); load and read reports are left out (they're the Loads and Reading tabs') | Logging API |
+| Feedback | the beta's in-app reports, newest first (not resolved / open blockers / everything): text, screenshot, page link, device, build, recent errors; mark one a blocker or resolved, **Make issue** opens a prefilled GitHub issue (label `beta-feedback`, no tester email: the repo is public), then paste its URL back | `reports/` in `gs://hasu-archive-beta` (`services/shared/betaStore.mjs`) |
+| Testers | who may sign in to the beta besides the owners: add or remove an email; takes effect within a minute | `testers.json` in `gs://hasu-archive-beta` |
 
 The overview, Loads and Reading are cached for 2 minutes. Lives opened counts the signer's requests for
 `live/<id>/index.json`, i.e. viewer loads, split by the page's host. Loads reads up to the newest 5,000
@@ -27,7 +30,7 @@ reports in the window (it says so when it hits that; a few `entries.list` pages,
 reads a minute per project). Past that, `hasu_load_time` on the dashboard still has every visit's time.
 
 **Sign-in.** The page uses Sign in with Google (Google Identity Services). The server checks the ID
-token itself (`auth.mjs`): RS256 against Google's published keys, audience = `GOOGLE_CLIENT_ID`,
+token itself (`services/shared/auth.mjs`, which the beta site shares): RS256 against Google's published keys, audience = `GOOGLE_CLIENT_ID`,
 issuer, expiry, a verified email on `ALLOWED_EMAILS`. It then sets its own session cookie (HMAC-signed
 with `SESSION_SECRET`, HttpOnly, Secure, SameSite=Strict, 7 days). Every `/api` route checks the
 session and that its email is still on the allowlist, so removing an address and redeploying ends its
@@ -41,7 +44,9 @@ client named "Hasu Admin" under *Google Auth Platform → Clients* in `hasu-arch
 JavaScript origins `https://hasu-admin-396219585185.us-central1.run.app`,
 `https://hasu-admin-57nolsptda-uc.a.run.app` (Cloud Run's two URLs) and `http://localhost:8090`
 (local runs), and no redirect URIs. Its ID is public and lives in `services/admin/env.yaml`
-(`GOOGLE_CLIENT_ID`).
+(`GOOGLE_CLIENT_ID`). The beta site (`docs/beta.md`) signs in with the same client, so its URLs,
+`https://hasu-beta-396219585185.us-central1.run.app`, `https://hasu-beta-57nolsptda-uc.a.run.app` and
+`http://localhost:8091`, have to be among the origins too (added by hand in the console).
 
 The project's branding is "Hasunosora Archive Admin" with audience External, in Testing (a personal
 account can't pick Internal). Only test users can sign in, and the allowlist is what keeps others out
@@ -50,15 +55,18 @@ scopes are used, so publishing wouldn't need Google's verification.
 
 **Deploying:** `services/admin/deploy.sh`. It creates the `hasu-admin` service account and the
 `hasu-admin-session-key` secret if they're missing, and grants the account only:
-`logging.viewer` and `monitoring.viewer` on the project and access to its secret (no GCS or
-Firestore access). `ALLOWED_EMAILS` isn't in the repo: it comes from `ADMIN_ALLOWED_EMAILS`, or else is
+`logging.viewer` and `monitoring.viewer` on the project, access to its secret, and `storage.objectUser` on
+`gs://hasu-archive-beta` once that bucket exists (`services/beta/deploy.sh` makes it and grants this too); no other
+GCS or Firestore access. The image is built from a staging folder with `services/shared/` beside `admin/`. `ALLOWED_EMAILS` isn't in the repo: it comes from `ADMIN_ALLOWED_EMAILS`, or else is
 carried over from the deployed service (the first deploy needs the variable). Cloud Run: 256 MiB, max 1 instance, scales to zero, public ingress (the site
 does its own sign-in so it works from a phone).
 
 **Local run:** `node services/admin/server.mjs` with `GCP_ACCESS_TOKEN=$(gcloud auth print-access-token)`,
 `SESSION_SECRET=$(openssl rand -hex 32)`, `ALLOWED_EMAILS=<you>`, `PORT=8090` and `ADMIN_DEV_LOGIN=1`
 (a "Dev sign-in" button that skips Google; it only exists when `NODE_ENV` isn't `production`, which
-the image sets, and only on localhost). Behind this Mac's sandbox proxy, add `NODE_USE_ENV_PROXY=1`.
+the image sets, and only on localhost). Behind this Mac's sandbox proxy, add `NODE_USE_ENV_PROXY=1`. For the
+Feedback and Testers tabs without the bucket, `BETA_LOCAL_DIR=<folder>` reads and writes a local folder instead
+(`docs/beta.md`, "Trying it locally").
 Tests: `node services/admin/server.test.mjs`.
 
 ## Load reports (#197)

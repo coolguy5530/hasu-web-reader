@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy hasu-admin, the private monitoring site (server.mjs), to Cloud Run (project hasu-archive).
-# Its service account is read-only: logs and metrics only, with no access to GCS buckets.
+# Its service account reads logs and metrics, and reads/writes objects in the beta bucket only (its Testers and
+# Feedback tabs, docs/beta.md); it has no access to the asset buckets.
 set -euo pipefail
 
 PROJECT="${GCP_PROJECT:-hasu-archive}"
@@ -26,6 +27,13 @@ for role in roles/logging.viewer roles/monitoring.viewer; do
   gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:${SA_EMAIL}" --role="$role" --condition=None >/dev/null
 done
 
+# the beta bucket (made by services/beta/deploy.sh): edit testers.json and reports; skipped until it exists
+BETA_BUCKET="${BETA_BUCKET:-hasu-archive-beta}"
+if gcloud storage buckets describe "gs://${BETA_BUCKET}" --project="$PROJECT" >/dev/null 2>&1; then
+  gcloud storage buckets add-iam-policy-binding "gs://${BETA_BUCKET}" --project="$PROJECT" \
+    --member="serviceAccount:${SA_EMAIL}" --role="roles/storage.objectUser" >/dev/null
+fi
+
 # who may sign in, comma-separated: ADMIN_ALLOWED_EMAILS, else what the deployed service has now (the
 # addresses aren't kept in the repo); taking an address off ends its sessions at the next deploy
 ALLOWED_EMAILS="${ADMIN_ALLOWED_EMAILS:-$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" \
@@ -35,15 +43,20 @@ if [ -z "$ALLOWED_EMAILS" ]; then
   exit 1
 fi
 ENV_FILE="$(mktemp)"
-trap 'rm -f "$ENV_FILE"' EXIT
+# the build context: this folder and ../shared (auth and GCP helpers, also used by services/beta/)
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$ENV_FILE" "$STAGE"' EXIT
 { cat "${DIR}/env.yaml"; printf 'ALLOWED_EMAILS: "%s"\n' "$ALLOWED_EMAILS"; } > "$ENV_FILE"
+cp -R "$DIR" "$STAGE/admin"
+cp -R "${DIR}/../shared" "$STAGE/shared"
+cp "${DIR}/Dockerfile" "$STAGE/Dockerfile"
 
 # --allow-unauthenticated: the site does its own sign-in (Sign in with Google + ALLOWED_EMAILS), so
 # it works from a phone; every /api route checks the session
 gcloud run deploy "$SERVICE" \
   --project="$PROJECT" \
   --region="$REGION" \
-  --source="$DIR" \
+  --source="$STAGE" \
   --service-account="$SA_EMAIL" \
   --allow-unauthenticated \
   --cpu=1 \

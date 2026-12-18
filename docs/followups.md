@@ -381,10 +381,12 @@ Other sessions have these. Check before starting something that overlaps.
   in mind that day 1 starts cold and every returning viewer re-downloads once; judge the hit ratio on days 2–7. A week after a stable
   cutover, propose (don't do): removing the GCS signing path (unversioned requests still use it), tuning the $50 budget
   and the 500 GiB/day alert. The old project's bucket copy is the separate item above.
-- **Beta for testers, then a wide release** (#206) **(ask)** (2026-12-17): the character viewer (#161, PR #172, branch
-  `agents/p2-161`, not merged) goes to a few testers first. Not decided: how they reach it (a beta deploy off the
-  branch, an unlisted page, a link flag), who tests and how feedback comes back. The issue lists what the branch's
-  last review left to fix before then.
+- **Beta for testers, then a wide release** (#206) (2026-12-17): decided and built, `docs/beta.md`: a standing `beta`
+  branch served by `hasu-beta` behind Google sign-in, testers on the admin's Testers tab, an in-app feedback button
+  into the admin's Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Waiting on
+  the user: the first `hasu-beta` deploy and the signer/admin redeploys, the OAuth client's new origins (by hand), and
+  either publishing the OAuth app or adding each tester as a test user (in Testing, Google refuses anyone else). Then
+  the character viewer (#161, PR #172, its four review leftovers fixed first) is the first feature into `beta`.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
