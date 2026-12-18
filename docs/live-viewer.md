@@ -625,7 +625,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   neighbouring letter; the sung bitmap is revealed by one clip rect per row (base text, furigana). Two rows
   alternate as on DAM/JOYSOUND (the next line dimmed in the other row when it starts within 3.5 s; one row on a
   stage under 280 px tall); each line starts with its singers' `icon_charasymbol_<id>.webp`
-  (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in the Members list). Drawn from the viewer's
+  (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in every member badge, `src/components/MemberBadge.tsx`). Drawn from the viewer's
   rAF loop, no React render per frame. Off by default; `K`, the play bar's ♪, or View → Lyrics (Kana with furigana /
   Romaji / Off) turns them on, and the choice is remembered.
 

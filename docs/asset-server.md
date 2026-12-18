@@ -168,7 +168,7 @@ live/
     karaoke.json (Fes×LIVE song lyrics timed per mora, karaoke_align.py; named by index.json karaoke):
       all 20 Fes×LIVEs since 2026-12-16 (91 songs, about 7.7 MB raw)
   ui/symbol/icon_charasymbol_<id>.webp  the 11 members' 80×80 symbol icons (export_live_charasymbols.py,
-      from the game's charasymbol bundle): the lyrics' singer marks and the Members list
+      from the game's charasymbol bundle): the lyrics' singer marks and every member badge (`MemberBadge`)
   costume/<costumeId>/     the second costume export (export_live_costume.py), unused since #121: the
                            viewer loads 3d/costume/; to be deleted (docs/followups.md)
   costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer

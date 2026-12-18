@@ -6,7 +6,7 @@ import {
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
 import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
-import { memberSymbolUrl } from "./memberSymbols";
+import { MemberBadge } from "../components/MemberBadge";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
@@ -2655,7 +2655,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
               // menu and the costume picker render inside it
               <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
-                <MemberMark characterId={m.characterId} symbol={!!karaoke} dim={away} />
+                <MemberBadge characterId={m.characterId} decorative className="mr-1" style={away ? { opacity: 0.35 } : undefined} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
                     {castLabel(m.characterId, m.name, o)}
@@ -3390,14 +3390,3 @@ function MemberButtonsHelp() {
   );
 }
 
-/** A member's mark in the Members list: her symbol icon on lives with lyrics (the lyrics mark singers with it),
- *  else, or if the icon fails to load, her colour dot. */
-function MemberMark({ characterId, symbol, dim }: { characterId: number; symbol: boolean; dim: boolean }) {
-  const [failed, setFailed] = useState(false);
-  const url = symbol && !failed ? memberSymbolUrl(characterId) : null;
-  return url ? (
-    <img src={url} alt="" className="mr-1 h-4 w-4 shrink-0" style={{ opacity: dim ? 0.35 : 1 }} onError={() => setFailed(true)} />
-  ) : (
-    <span className="mr-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[characterId], opacity: dim ? 0.35 : 1 }} />
-  );
-}

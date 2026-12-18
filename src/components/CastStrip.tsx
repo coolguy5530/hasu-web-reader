@@ -4,7 +4,8 @@ import { RotateCcw, Shirt, X } from "lucide-react";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 import { castCharacter, loadPjskCatalog, resetCast, useCastState, type CastState } from "../castSwapStore";
 import { CostumePickerDialog, MemberIcon, costumeName, thumbUrl, useCostumeCatalog } from "../live/CastEditor";
-import { CAST_NAMES_EN, MEMBER_COLORS } from "../live/memberColors";
+import { CAST_NAMES_EN } from "../live/memberColors";
+import { MemberBadge } from "./MemberBadge";
 import { characterOf, type CostumeCatalog } from "../live/wardrobe";
 import type { DialogueTurn, ScenarioData } from "../types/scenario";
 import { useStoryPreviewSource } from "../storyPreview";
@@ -154,7 +155,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
           </span>
           <span className="min-w-0 flex-1 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
             <span className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-white sm:text-sm">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[c.characterId] ?? "#94a3b8" }} />
+              <MemberBadge characterId={c.characterId} decorative />
               <span className="truncate">{look.who}</span>
             </span>
             <span className="block truncate text-[11px] text-white/70 sm:text-xs">
