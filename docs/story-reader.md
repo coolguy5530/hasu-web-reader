@@ -1171,6 +1171,68 @@ and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and time
 members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
 
+## Memory on phones, and Safari's reloads (#211)
+
+On phones the reader sometimes started over at "Loading Link! Like! Love Live! Bilingual 3D Scenario Player…" when a lot
+was loading (new members, a new set, the next part), and afterwards the BGM didn't play. That screen is App's while
+`scenario` or `currentTurn` is empty, and App never sets them back to null (the part's load only ever sets a new one; a
+failed load keeps the old part on screen), so it was a fresh page load: **Safari killing the tab's web process and
+reloading the page by itself.** `refreshAssets()` reloads only from the "Reload latest files" button, and a lost WebGL
+context doesn't reload the page.
+
+- **What Safari does** (iOS 27 simulator, 2026-12-17): `kill -9` of the tab's `com.apple.WebKit.WebContent` (what jetsam
+  does to a tab over its memory limit) reloads the page at once, in a new process. The reloaded page's navigation entry is
+  **`back_forward`**, not `reload` (a probe page beaconing `performance.getEntriesByType("navigation")[0].type`). The
+  reader's URL carries `?story=…&line=…` (replaceState on every line), so it comes back on the same line.
+- **Why it ran out:** nothing the stage loaded was ever freed. The module caches in `StageCanvas.tsx` (`gltfCache`,
+  `textureCache`) kept every costume, set, motion, background and still of every part read, members who left were only
+  hidden, and each GLB was held as its binary chunk plus GLTFParser's copy of each buffer view, besides the geometry and
+  decoded textures made from them. `scripts/story_memory.mjs` measures it: headless Chrome at an iPhone's 390×844 (DPR 3)
+  reads parts to their end in one page, and after a forced GC every 25 lines sums V8's heap and ArrayBuffer backing
+  stores, the WebGL textures, buffers and renderbuffers allocated and not deleted (by wrapping the WebGL calls; ASTC at 16
+  bytes a block), and the decoded AudioBuffers still alive. Reading 105-ep6-part5 to part8 (445 lines, 2026-12-17, dev
+  servers on the local store):
+
+  | MB (JS heap + buffers / GPU / decoded audio) | before | after |
+  | --- | --- | --- |
+  | part 5, last line | 1185 (834 / 351 / 0) | 804 (453 / 351 / 0) |
+  | part 6, last line | 2138 (1481 / 579 / 79) | 1267 (679 / 509 / 79) |
+  | part 7, line 1 | 2253 (1549 / 625 / 79) | 366 (148 / 139 / 79) |
+  | part 8, last line | **2895** (1888 / 938 / 69) | 1099 (477 / 553 / 69) |
+  | peak | 2895 (part 8's end) | **1267** (part 6's end) |
+
+  Before, it only grew; part 6 alone added ~800 MB (11 members in ASTC costumes, 322 MB of GLBs decompressed). No browser
+  tells a page its real footprint, and these are Chrome's numbers, but on an iPhone jetsam counts the web process's memory,
+  so 1.9 GB of JS memory alone, and climbing, ends with a kill. The stage looks the same as before after a part change and
+  when the same line is opened cold (105-ep6-part7 lines 1 and 4, part8 line 70 with its LessonRoom set).
+- **Fixes:** a new part frees what the last one loaded and it doesn't use (`partAssetUrls`, `evictUnusedAssets`, the
+  `part` effect before the turn effect in StageCanvas): members whose costume the new part doesn't dress them in leave the
+  stage with their hand props, set props are disposed (the new part's line places its own; one still loading for the last
+  part is dropped), members who stay let go of the motions they played, and cached models and textures that no string in
+  the new part's turns or manifest names (nor a costume its cast wears now; a member's own copy of a costume goes with
+  her) are disposed, except geometry, materials and textures the stage still draws. A model is disposed only after its
+  GPU warm-up (three's `compileAsync` throws from its timer if a material it polls is disposed). And a prepared GLB lets
+  go of its binary chunk and buffer views (`releaseGlbBinary`): motions as they load, costumes, props and tears once their
+  materials have every texture. That took part 5's JS from 834 to 453 MB with the same GPU memory. ASTC stays on: it
+  keeps the GPU textures at their game size.
+- **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
+  `"suspended"`, and `AudioMixer.autoplayBlocked` only took `"suspended"` as blocked. So the reloaded reader showed no
+  "Click to start with sound", played the line into a silent context, and `isBgmPlaying` said the loop played (it has a
+  source), so the BGM button offered "Pause". A tap there set `bgmUserPaused`, which only a new track clears: the BGM
+  paused for good. Now an interrupted context holds line 1 behind the start button like a suspended one, a loop on a
+  context that isn't running counts as paused, and every tap (`pointerup` too: iOS takes a touch's end as the gesture
+  that may start audio) starts the BGM if it should be playing, an `<audio>` fallback refused before any tap included.
+  Checked in the simulator: after a kill, the reader came back on line 20 behind the start button; one tap and the
+  context ran and the BGM played, on line 20.
+- **Diagnostics** (`?debug=1`): the panel and its report show the AudioContext's state, what the BGM is doing (and the
+  last decode failure), and how the page was opened (`back_forward` without a back button pressed: a Safari reload).
+- **Left:** within a part the peak is the part's whole cast (105-ep6-part6's 11 members: 679 MB of JS, 509 MB of GPU
+  textures). three keeps each texture's decoded data on the JS side after uploading it, about as big as the GPU texture,
+  so a lost WebGL context can be restored. Freeing it would need the stage rebuilt on `webglcontextrestored` (followups).
+  The load reports (#197) can't tell a Safari reload yet: the signer keeps only the fields it knows, and the navigation
+  type isn't one. Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
+  `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:

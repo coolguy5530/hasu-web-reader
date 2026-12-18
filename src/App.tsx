@@ -2008,6 +2008,7 @@ export default function App() {
               <div className={`cleista-stage-picture ${isFullscreen ? "is-fullscreen" : ""}`}>
               <StageCanvas
                 turn={currentTurn}
+                part={scenario}
                 cameraMode={settings.cameraMode}
                 enable3D={settings.enable3DStage}
                 resolution={settings.stageResolution}

@@ -105,6 +105,8 @@ export interface LineStart {
 
 interface StageCanvasProps {
   turn: DialogueTurn;
+  /** The part `turn` is from: a new one frees what the last one loaded and it doesn't use. */
+  part?: ScenarioData | null;
   cameraMode: "adv" | "orbit";
   enable3D: boolean;
   resolution?: StageResolution;
@@ -439,10 +441,15 @@ export function openingSeconds(turn: DialogueTurn): number {
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
  * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
  */
+/** A costume GLB's ASTC version: same directory, so the same ?v= */
+const astcGlbUrl = (glbUrl: string) => glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
+/** The plain GLB an ASTC version is of (itself for any other URL). */
+const plainGlbUrl = (url: string) => url.replace(/_astc\.glb(\?|$)/, ".glb$1");
+
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
   loader.setKTX2Loader(costumeKtx2Loader());
-  const astcUrl = glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1"); // same directory, so the same ?v=
+  const astcUrl = astcGlbUrl(glbUrl);
   return loadGltfCached(loader, astcUrl, instance).catch((e) => {
     noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
     if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
@@ -463,22 +470,100 @@ async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   }
 }
 
-/** Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures. */
-async function disposeGltf(gltf: any) {
+/**
+ * Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures.
+ * `inUse`: geometry, materials and textures something else still draws (a prop's copies share its geometry), kept.
+ */
+async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.geometry.dispose();
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m?.dispose();
+    if (!inUse.has(mesh.geometry)) mesh.geometry.dispose();
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m && !inUse.has(m)) m.dispose();
     if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((mesh as THREE.SkinnedMesh).skeleton);
   });
   for (const sk of skeletons) sk.dispose(); // its bone texture
+  // the textures it loaded (asking for the others would load them, from a binary that may be gone: releaseGlbBinary)
   const count = gltf.parser.json.textures?.length ?? 0;
   const textures = await Promise.all(
-    Array.from({ length: count }, (_, i) => gltf.parser.getDependency("texture", i).catch(() => null))
+    Array.from({ length: count }, (_, i) => (gltf.parser.cache.get(`texture:${i}`) as Promise<THREE.Texture> | undefined)?.catch(() => null))
   );
-  for (const t of textures) (t as THREE.Texture | null)?.dispose();
+  for (const t of textures) if (t && !inUse.has(t)) t.dispose();
+}
+
+/**
+ * Let go of a loaded GLB's binary chunk and the buffer views GLTFParser copied out of it, which it keeps for later
+ * loads: the geometry keeps views of its own and the textures their decoded data, so once nothing more is asked of the
+ * parser they're a second (and for textures a third) copy of the file. Call it when every texture the scene uses has
+ * been loaded (a texture asked for afterwards fails to load). #211: costumes, props and motions held twice what
+ * they draw, and Safari killed the tab.
+ */
+function releaseGlbBinary(gltf: any) {
+  const parser = gltf.parser;
+  if (typeof parser?.cache?.remove !== "function") return; // (GLTFParser's internals: a three upgrade may change them)
+  const bin = parser.extensions?.KHR_binary_glTF;
+  if (bin) bin.body = null;
+  parser.json.buffers?.forEach((_: unknown, i: number) => parser.cache.remove(`buffer:${i}`));
+  parser.json.bufferViews?.forEach((_: unknown, i: number) => parser.cache.remove(`bufferView:${i}`));
+}
+
+/**
+ * Every asset URL a part names (its turns' states and events, its manifest: every string, rewritten to the bucket or
+ * not), and the costumes its cast wears now.
+ */
+function partAssetUrls(part: ScenarioData): Set<string> {
+  const urls = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === "string") urls.add(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(part.turns);
+  walk(part.assetManifest);
+  const wardrobe = getCastState().wardrobe;
+  for (const c of part.assetManifest?.characters ?? []) {
+    const worn = wornAsset(c, wardrobe);
+    urls.add(worn.glbUrl);
+    if (worn.eyeHighlightUrl) urls.add(worn.eyeHighlightUrl);
+  }
+  return urls;
+}
+
+/**
+ * Free the cached models and textures `keep` doesn't name (a costume's ASTC copy goes by its plain GLB's URL),
+ * except what `inUse` holds (drawn by the stage) and tears and Project SEKAI stand-ins (few, and kept by their own
+ * caches). The preloader's record of what it warmed goes too.
+ * (Models go once their GPU warm-up is done: `settled`.)
+ */
+function evictUnusedAssets(
+  keep: Set<string>,
+  /** the members of the new part: a costume copy of a member's own (`url#name`, costumeInstance) goes with her */
+  cast: Set<string>,
+  /** the scene's objects, geometry, materials and textures (what's still drawn isn't disposed) */
+  inUse: Set<unknown>,
+  /** when a scene's GPU warm-up is done (three's compileAsync throws if its materials are disposed meanwhile) */
+  settled: (root: THREE.Object3D) => Promise<void>
+) {
+  const kept = (url: string) => keep.has(url) || keep.has(plainGlbUrl(url)) || /\/(3d\/tears|pjsk)\//.test(url);
+  for (const [key, p] of gltfCache) {
+    const at = key.indexOf("#");
+    if (at < 0 ? kept(key) : kept(key.slice(0, at)) && cast.has(key.slice(at + 1))) continue;
+    gltfCache.delete(key);
+    p.then(
+      (gltf) => {
+        if (!inUse.has(gltf.scene)) void settled(gltf.scene).then(() => disposeGltf(gltf, inUse));
+      },
+      () => {}
+    );
+  }
+  for (const [key, tex] of textureCache) {
+    if (kept(key.slice(0, key.lastIndexOf("::"))) || inUse.has(tex)) continue;
+    tex.dispose();
+    textureCache.delete(key);
+    texturePromiseCache.delete(key);
+  }
+  warmedAssetKeys.clear();
 }
 
 /** The preview's face: a smile (微笑み, which every member's EmotionData has), blinking as the game's EmotionHandler does. */
@@ -508,7 +593,7 @@ async function prepareCostumeScene(
     // for the textures too instead of using a half-prepared model.
     modelScene.userData.__toonReady = prepareGameCostume(modelScene, (index) =>
       gltf.parser.getDependency("texture", index)
-    );
+    ).finally(() => releaseGlbBinary(gltf)); // (its textures are all in now)
   }
   await modelScene.userData.__toonReady;
   if (!modelScene.userData.__toonProcessed) {
@@ -594,6 +679,7 @@ async function prepareCostumeScene(
         node.material = new THREE.MeshBasicMaterial({ map: mainTex });
       }
     });
+    releaseGlbBinary(gltf);
   }
   return modelScene;
 }
@@ -672,6 +758,10 @@ function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise
     gltfInflight++;
     p = new Promise((resolve, reject) => {
       loader.load(url, resolve, undefined, reject);
+    }).then((gltf: any) => {
+      // without textures (a motion) nothing is loaded from it later
+      if (!gltf.parser.json.textures?.length) releaseGlbBinary(gltf);
+      return gltf;
     });
     p.finally(() => gltfInflight--).catch(() => {});
     gltfCache.set(key, p);
@@ -733,6 +823,7 @@ function loadTearsCached(id: string): Promise<StoryTears | null> {
         scene.userData.__tears ??= (async () => {
           tagGltfOrigNames(gltf);
           await prepareGameCostume(scene, (index) => gltf.parser.getDependency("texture", index));
+          releaseGlbBinary(gltf);
           return new StoryTears(json, scene);
         })();
         return (await scene.userData.__tears) as StoryTears;
@@ -1180,6 +1271,7 @@ function assetBasename(url: string | null | undefined, fallback: string): string
 
 export const StageCanvas: React.FC<StageCanvasProps> = ({
   turn,
+  part = null,
   cameraMode,
   enable3D,
   resolution = "auto",
@@ -1263,6 +1355,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // Models whose shader programs and textures are on the GPU, per renderer (prepareGpu)
   const gpuPreparedRef = useRef(new WeakMap<THREE.Object3D, Promise<void>>());
+  /** each root's warm-up itself, which can outlast prepareGpu's wait (a part change frees the root after it) */
+  const gpuWarmingRef = useRef(new WeakMap<THREE.Object3D, Promise<void>>());
   // syncCharacter calls per character, so a load that a newer sync overtook doesn't put its costume on stage
   const charSyncGenRef = useRef(new Map<string, number>());
 
@@ -2106,6 +2200,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       })().catch((err) => console.warn("[StageCanvas] GPU warm-up failed:", err));
       p = Promise.race([warm, new Promise<void>((r) => window.setTimeout(r, GPU_WARM_TIMEOUT_MS))]);
       prepared.set(root, p);
+      gpuWarmingRef.current.set(root, warm);
     }
     return p;
   };
@@ -2182,6 +2277,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         });
         for (const n of staleItems) n.removeFromParent();
 
+        if (charSyncGenRef.current.get(cState.name) !== gen) return; // (superseded: a newer sync, or a new part)
         await prepareGpu(modelScene);
         if (!sceneRef.current || charSyncGenRef.current.get(cState.name) !== gen) return;
         const rootGroup = new THREE.Group();
@@ -2463,6 +2559,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           mesh.material = Array.isArray(mesh.material) ? out : out[0];
         })
       );
+      // its textures are loaded: a later copy of the prop takes them from the parser's cache
+      releaseGlbBinary(g);
       group.add(clone);
     }
     await Promise.all(textureLoads);
@@ -2488,8 +2586,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           sceneRef.current.remove(loadedProp.group);
           propsRef.current.delete(alias);
         }
+        const partGen = partGenRef.current;
         try {
           const group = await loadPropModel(pState, alias);
+          if (partGenRef.current !== partGen) {
+            // a new part came meanwhile: its own materials go (the cached GLB is the eviction's)
+            group.traverse((o) => objectMaterials(o).forEach((m) => m.dispose()));
+            return;
+          }
           if (!sceneRef.current) return;
           // a concurrent sync (the line's snapshot and a prop_show event) may have placed it
           // while this one loaded: keep a single copy on stage
@@ -2518,6 +2622,76 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       setUnityEuler(loadedProp.group, pState.rotation);
     }
   };
+
+  // A new part: the members, props, models and pictures the last one loaded and this one doesn't use leave the stage
+  // and memory (before its first line is applied, below). Nothing was ever freed until #211: four parts read in one page
+  // held 2.6 GB (scripts/story_memory.mjs) and iPhone Safari killed the tab and reloaded it.
+  const partRef = useRef<ScenarioData | null>(null);
+  const partGenRef = useRef(0);
+  useEffect(() => {
+    if (!part || partRef.current === part) return;
+    const previous = partRef.current;
+    partRef.current = part;
+    if (!previous) return;
+    partGenRef.current++; // (a prop of the last part still loading stays off: syncProps)
+    const scene = sceneRef.current;
+    const keep = partAssetUrls(part);
+    const wardrobe = getCastState().wardrobe;
+    const members = part.assetManifest?.characters ?? [];
+    const cast = new Set(members.map((c) => `${c.name}\n${wornAsset(c, wardrobe).costumeId}`));
+    // a warm-up can outlast prepareGpu's wait (a slow phone); freed after it (a lost context never finishes one)
+    const settled = (root: THREE.Object3D) =>
+      Promise.race([gpuWarmingRef.current.get(root), new Promise<void>((r) => window.setTimeout(r, 6 * GPU_WARM_TIMEOUT_MS))]);
+    const disposeMaterials = (root: THREE.Object3D) =>
+      void settled(root).then(() => root.traverse((o) => objectMaterials(o).forEach((m) => m.dispose())));
+    for (const [name, c] of charactersRef.current) {
+      if (cast.has(`${name}\n${c.costumeId}`)) {
+        // staying: the motions she played in the last part go (the one playing stays with the mixer)
+        const clips = [...c.motionClips.values()];
+        c.motionClips.clear();
+        for (const p of clips) {
+          p.then((cs) => cs.forEach((clip) => !c.mixer.existingAction(clip)?.isRunning() && c.mixer.uncacheClip(clip)), () => {});
+        }
+        continue;
+      }
+      c.swap?.detach();
+      dropTears(c);
+      // her hand props: copies with materials of their own (the cached scene is reused: syncCharacter strips them)
+      for (const held of c.items.values()) {
+        held.group.removeFromParent();
+        disposeMaterials(held.group);
+      }
+      c.items.clear();
+      c.mixer.stopAllAction();
+      c.mixer.uncacheRoot(c.modelScene);
+      scene?.remove(c.rootGroup);
+      c.rootGroup.remove(c.modelScene); // (the cached scene, freed below unless the new part wears it)
+      charactersRef.current.delete(name);
+    }
+    for (const name of [...lastCharStateRef.current.keys()]) {
+      if (charactersRef.current.has(name)) continue;
+      // a load of hers still going doesn't put her on stage (syncCharacter's gen)
+      charSyncGenRef.current.set(name, (charSyncGenRef.current.get(name) ?? 0) + 1);
+      loadingCharsRef.current.delete(name);
+      lastCharStateRef.current.delete(name);
+      charMovesRef.current.delete(name);
+    }
+    for (const [alias, p] of propsRef.current) {
+      scene?.remove(p.group);
+      disposeMaterials(p.group); // its own (loadPropModel); the geometry and textures are the cached GLB's
+      propsRef.current.delete(alias);
+    }
+    const inUse = new Set<unknown>();
+    scene?.traverse((o) => {
+      inUse.add(o);
+      if ((o as THREE.Mesh).isMesh) inUse.add((o as THREE.Mesh).geometry);
+      for (const m of objectMaterials(o)) {
+        inUse.add(m);
+        for (const t of materialTextures(m)) inUse.add(t);
+      }
+    });
+    evictUnusedAssets(keep, new Set(members.map((c) => c.name)), inUse, settled);
+  }, [part]);
 
   // Apply turn snapshot and schedule intra-turn choreography events
   useEffect(() => {

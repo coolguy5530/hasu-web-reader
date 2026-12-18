@@ -208,6 +208,12 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **Memory within a part, and Safari reloads in the load reports** (after #211, 2026-12-17; docs/story-reader.md "Memory
+  on phones"): a part change now frees the last part's models, but a part's own peak is its whole cast (105-ep6-part6:
+  679 MB of JS, 509 MB of GPU textures in Chrome). About as much JS as GPU memory is three's decoded texture data, kept so a
+  lost context can re-upload it; freeing it after upload needs the stage rebuilt on `webglcontextrestored`. Not checked on
+  a real iPhone. The load report could carry the navigation type (`back_forward` with no back button: a Safari reload),
+  which needs the signer's `sanitizeLoadReport` to keep it. Five BGMs 105-ep6-part5 names are missing from the bucket.
 - **Crackly audio on an iPhone while a part loads** (#193) (2026-12-17; docs/story-reader.md "Slow networks"): the
   user hears everything (music too) crackle and chop on Chrome for iOS over slow cellular until the part has loaded. Not
   reproduced: Safari in the simulator renders it clean (0 dropouts in its own recording, even with the Mac's cores busy),
