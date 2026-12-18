@@ -393,7 +393,7 @@ const RenderPage: React.FC = () => {
             stillCount++;
           }
           await yieldTask();
-          if (f % (fps * 10) === 0) await sink("log", `${t.toFixed(1)} / ${endSec.toFixed(1)} s, line ${next}/${schedule.length}`);
+          if (f % (fps * 10) === 0) await sink("log", `${t.toFixed(1)} / ${endSec.toFixed(1)} s, line ${next}/${schedule.length}, stage ${now().toFixed(2)}`);
         }
         if (encoder) {
           await encoder.flush();

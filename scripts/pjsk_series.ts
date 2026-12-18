@@ -39,7 +39,7 @@ const PRESET = CAST_PRESETS[0];
 const MAX_ATTEMPTS = 3;
 const PRIVACY = "unlisted"; // videos and the playlist (an unaudited API project may still lock uploads to private)
 // bump when the render pipeline changes: a part rendered by an older one is rendered again
-const RENDER_VERSION = "unity-retarget-3"; // 2: hand props in the stand-in's hand; 3: game Avatar twist, Unity hand frames
+const RENDER_VERSION = "unity-retarget-4"; // 2: hand props in the stand-in's hand; 3: game Avatar twist, Unity hand frames; 4: main at #236 (openings, reverb, the movie, contact hand IK, hips 1:1)
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def?: string) => {

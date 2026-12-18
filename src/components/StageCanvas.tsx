@@ -1761,7 +1761,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     }
 
     wakeLoopRef.current = () => {
-      if (!stagePausedRef.current && frameId === 0) {
+      // (offline, the caller steps the stage: no requestAnimationFrame loop may run beside it)
+      if (!stagePausedRef.current && frameId === 0 && !offlineRef.current) {
         resetDeltaOnNextFrame = true;
         clock.getDelta();
         frameId = requestAnimationFrame(animate);
@@ -1797,7 +1798,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       off.now = () => stageNowSecRef.current;
       const movieEl = movieElRef.current;
       if (movieEl) {
-        const texture = new THREE.Texture(movieEl);
+        // (a VideoTexture: three sizes a plain Texture from image.width, 0 on a <video>)
+        const texture = new THREE.VideoTexture(movieEl);
         texture.colorSpace = THREE.SRGBColorSpace;
         texture.minFilter = THREE.LinearFilter;
         texture.generateMipmaps = false;

@@ -13,8 +13,9 @@
  * transparent PNG per typewriter state, timed by subs.ffconcat). --reuse keeps an existing .h264 /
  * .wav and only redoes the subtitles and the mux. --still writes PNG stills of the stage instead.
  *
- * On macOS, Claude Code's sandbox stops Chromium's helper processes from checking in with launchd
- * (MachPortRendezvousServer: Permission denied), so the browser runs with --single-process.
+ * The browser is the installed Google Chrome (H.264 and AAC for the story movies). Under Claude Code's macOS
+ * sandbox Chromium's helper processes can't check in with launchd (MachPortRendezvousServer: Permission denied):
+ * run it outside the sandbox.
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -46,10 +47,13 @@ const audioPath = join(outDir, `${tag}.wav`);
 const haveStage = reuse && existsSync(videoPath) && existsSync(audioPath);
 if (!haveStage && !stills) for (const p of [videoPath, audioPath]) rmSync(p, { force: true });
 
+// Google Chrome, not Playwright's bundled Chromium: that has no H.264 / AAC, so a story movie ([動画表示], an MP4)
+// would neither show nor be heard. (The bundled headless shell also needed --single-process on macOS.)
 const launch = () =>
   chromium.launch({
     headless: true,
-    args: [...(process.platform === "darwin" ? ["--single-process"] : []), "--use-angle=metal", "--autoplay-policy=no-user-gesture-required"],
+    channel: "chrome",
+    args: ["--use-angle=metal", "--autoplay-policy=no-user-gesture-required"],
   });
 // with --single-process the browser holds one page at a time: a fresh one for each pass
 let browser = await launch();
