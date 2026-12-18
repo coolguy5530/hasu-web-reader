@@ -22,6 +22,7 @@
  */
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { FINITE_COLOR } from "../engine/shaders/finiteColor";
 
 /** InspixBloomVolume as the venue's GlobalVolumeProfile2504 sets it (lowResolution off: the default). */
 export const VENUE_BLOOM = { iteration: 4, threshold: 1, intensity: 1.5, tempTexRes: 0.75 };
@@ -33,22 +34,34 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
-/** The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. */
-const TAPS = /* glsl */ `
+/**
+ * The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. The prefilter's go through
+ * finiteColor (shaders/finiteColor.ts: URP's Stop NaN, as the story's depth of field has it), and so does the combine's
+ * read of the camera image: the float scene target keeps NaN and Inf, and without the guard the prefilter would carry
+ * one into the whole chain. The 8-bit targets after it can't hold them. (A view under 8 px has no chain, and its
+ * combine taps the scene unguarded.) Unlike URP's per-texel pass it tests the bilinear taps, so a bad texel blacks out
+ * the taps that touch it. The game's bloom has no guard: it runs (AfterRenderingTransparents) before URP's post, where
+ * Stop NaN would be.
+ */
+const taps = (finite: boolean) => {
+  const tap = (uv: string) => (finite ? `finiteColor(texture2D(tMain, ${uv}).rgb)` : `texture2D(tMain, ${uv}).rgb`);
+  return /* glsl */ `
 uniform sampler2D tMain;
 uniform vec2 uTexel;
 varying vec2 vUv;
+${FINITE_COLOR}
 vec3 taps(float k) {
   vec4 o = uTexel.xyxy * vec4(-k, -k, k, -k) + vUv.xyxy;
-  vec3 s = texture2D(tMain, o.xy).rgb + texture2D(tMain, o.zw).rgb;
+  vec3 s = ${tap("o.xy")} + ${tap("o.zw")};
   o = uTexel.xyxy * vec4(-k, k, k, k) + vUv.xyxy;
-  s += texture2D(tMain, o.xy).rgb + texture2D(tMain, o.zw).rgb;
+  s += ${tap("o.xy")} + ${tap("o.zw")};
   return s * 0.25;
 }`;
+};
 
 /** Pass 0: downsample with the brightness threshold. */
 const PREFILTER = /* glsl */ `
-${TAPS}
+${taps(true)}
 uniform float uThreshold;
 void main() {
   vec3 c = taps(1.0);
@@ -59,19 +72,19 @@ void main() {
 
 /** Pass 1: downsample. */
 const DOWNSAMPLE = /* glsl */ `
-${TAPS}
+${taps(false)}
 void main() {
   gl_FragColor = vec4(taps(1.0), 1.0);
 }`;
 
 /** Pass 2: the smallest target, upsampled, added to the camera image. */
 const COMBINE = /* glsl */ `
-${TAPS}
+${taps(false)}
 uniform sampler2D tSource;
 uniform float uIntensity;
 void main() {
-  vec4 src = texture2D(tSource, vUv);
-  gl_FragColor = vec4(taps(0.5) * uIntensity + src.rgb, 1.0); // the game's targets have no alpha
+  vec3 src = finiteColor(texture2D(tSource, vUv).rgb);
+  gl_FragColor = vec4(taps(0.5) * uIntensity + src, 1.0); // the game's targets have no alpha
 }`;
 
 function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {

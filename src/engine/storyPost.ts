@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import type { StoryDof } from "./storyDof";
 import { isSyntheticTwin } from "./cloth";
+import { FINITE_COLOR } from "./shaders/finiteColor";
 
 /**
  * The story camera's post-processing, as the game draws it (5.1.0, 2026-12-16): the forward renderer the story uses
@@ -131,11 +132,7 @@ varying vec2 vUv;
 // Color.hlsl SRGBToLinear / LinearToSRGB, as the Sc shaders inline them (min(c, 100) first, like their programs)
 vec3 srgbToLinear(vec3 c) { c = min(c, 100.0); return mix(c * 0.0773993805, pow((c + 0.055) * 0.947867334, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 linearToSrgb(vec3 c) { return mix(c * 12.9232101, 1.055 * pow(abs(c), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
-// a texel with a NaN or ±Inf channel turns black, negatives 0 (see storyDof.ts finiteColor: the scene target keeps them)
-vec3 finiteColor(vec3 c) {
-  return any(greaterThanEqual(floatBitsToUint(c) & 0x7FFFFFFFu, uvec3(0x7F800000u))) ? vec3(0.0) : max(c, 0.0);
-}
-`;
+${FINITE_COLOR}`;
 
 /** ScGaussSampling pass 0 (Gauss Sampling, bloom) or 1 (Gauss Blit), into a half-size target */
 const SAMPLING = /* glsl */ `
