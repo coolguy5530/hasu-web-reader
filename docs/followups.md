@@ -151,9 +151,13 @@ Other sessions have these. Check before starting something that overlaps.
   0, and the 24 washes whose `DecalRoot` the 5.1.0 scene stores inactive (`Wash_fr_1`–`12`, `Wash_55`–`60`,
   `HANAMITI_KABE_1`–`6`; no timeline or code activates it; drawn, they flood the floor). Not checked: whether the
   live's own client (2025-10) differed from the 5.1.0 dump in these cues or scenes.
-- **103期3月度's crowd, what's left** (#145) (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
-  since #75): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
-  in seven).
+- **103期3月度's crowd: Sayaka's cyan, upload after review** (#145) (2026-12-18): the broadcast's cyan is Sayaka's
+  colour in the 103rd's clips, not a seventh entry for Sachi (#70), so her blue goes (`LIVE_MEMBER_COLOURS`;
+  `docs/live-viewer.md`, "Sayaka's colour in 103期3月度"). Waiting on the user's review of the PR; once approved,
+  re-export `live/fes-20240328/audience.json` (`export_live_audience.py --live`), upload it, regenerate
+  `src/assetVersions.ts` and deploy (only `penlights`, `penlightsFrom` and `derivedPenlight`'s colours change). Not
+  changed: the live's yellow sticks (median (0.97, 1.0, 0.35)) against Kaho's orange in the viewer look like #144's
+  wide-shot yellow, below.
 - **Yellow and orange penlights in wide shots (check)** (#144) (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
   (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).

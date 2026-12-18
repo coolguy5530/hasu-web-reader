@@ -416,14 +416,16 @@ DEFAULT_LIST_MEMBERS = {
 # from member_colours_map.
 UNSHOWN_DEFAULTS = {"3d_stage_30"}
 HALL = "3d_stage_37"
-# A colour a live's crowd shows for someone outside the club's roster, by the live's folder: character, and the member
-# whose dump colour stands in for it. 103期3月度 (2024-03-28) is Sachi's graduation show (the story's
-# 103期 episode 18: she builds the hall, stage 26, for 蓮華祭), and its broadcast crowd holds a cyan no colour of the six
-# members gives (median RGB 0.13, 1.0, 0.96 in every section where the crowd is lit, about 16% of the sticks: one
-# entry among seven). The dump has no colour for Sachi (characters.tsv's #77805e is a grey olive; no penlight stamp);
-# Izumi's (0.15, 1.50, 1.23) is the one that reproduces it (mid-stick (0.12, 1.0, 0.98)). Approved by the user
-# (2026-12-15, docs/data-not-from-the-dump.md).
-LIVE_EXTRA_PENLIGHTS = {"fes-20240328": ((1011, 1051),)}
+# A member whose colour in a live's broadcast isn't their dump colour, by the live's folder: member -> the member whose
+# dump colour stands in for it. The 103rd's lists aren't in the dump, and the 103rd-era broadcasts show Sayaka's sticks
+# cyan, not the dump's blue (hall list (0, 0.38, 2.0), BGP's (0.23, 0.53, 2.0), her penlight stamp (0.19, 0.49, 0.85)):
+# DOLLCHESTRA's songs, Sayaka and Tsuzuri, light the crowd cyan and red half and half (KNOT, 2023-11-29 1040 s: 15
+# cyan sticks, median RGB (0.17, 0.89, 0.92), 27 red, 2 blue; 青とシャボン, 2024-01-31 780 s: 37 cyan (0.21, 0.92,
+# 0.95), 36 red, 9 blue or violet). 103期3月度's crowd holds the same cyan ((0.14, 1.0, 0.95), about 16% of the sticks: one
+# entry in six) and almost no blue (about 2%). Izumi's (0.15, 1.50, 1.23) is the dump colour that reproduces it
+# (mid-stick (0.12, 1.0, 0.98)). Until #145 the cyan was read as a seventh entry for Sachi (#70), which left Sayaka's
+# blue at one entry in seven.
+LIVE_MEMBER_COLOURS = {"fes-20240328": {1032: 1051}}
 # One-colour clips a live's broadcast shows inside a segment whose timeline the dump lacks, by the live's folder:
 # (timeline, video seconds the change starts, member whose colour the whole crowd takes, transitionFrameNoiseScale).
 # A clip lasts until the next one or the segment's end; its timeline must be used by one segment only. 103期3月度's
@@ -444,7 +446,7 @@ SCENE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/{}.unity"
 # A segment whose timeline the dump lacks gets one clip at its start (derived_clips): a song its singers' colours
 # (masterdata livemusic.tsv, keyed by the timeline's program id: 3d_timeline_<7-digit program><stage><variant>) when
 # they're all in the live's roster but not all of it, any other segment (and a song the whole roster sings) the live's
-# whole list (LIVE_EXTRA_PENLIGHTS included), as every song and MC of the three concerts whose timelines survive does: 40 of
+# whole list, as every song and MC of the three concerts whose timelines survive does: 40 of
 # their 48 first clips are exactly that (colours and order); the 8 others are BGP's own (its Overture lighting its
 # guest graduates, its unit MCs and opening declaration, whose programs list all 11). Their changes take the surviving
 # clips' typical transitionFrameNoiseScale: songs' median 150 frames, talk segments' 200 (24 of 28).
@@ -520,16 +522,17 @@ def member_colours_map(index: UA.BundleIndex) -> dict[int, list]:
             **dict(paired(DEFAULT_LIST_MEMBERS[HALL], hall, HALL))}
 
 
-def composed_list(index: UA.BundleIndex, own: list, stage: str, order, extras=()) -> tuple[list, list] | None:
-    """-> (black entry + the members' colours in `order`, then each extra (character, member whose colour it takes),
+def composed_list(index: UA.BundleIndex, own: list, stage: str, order, swaps=None) -> tuple[list, list] | None:
+    """-> (black entry + the members' colours in `order`, each at the colour of swaps.get(member, member),
     [(member, colour)]), None if a member has no colour or the venue's list doesn't start with its black entry."""
     colours = member_colours_map(index)
+    swaps = swaps or {}
     if own[0][:3] != [0.0, 0.0, 0.0] or any(m not in colours for m in order):
         return None
-    for who, like in extras:
+    for who, like in swaps.items():
         if like not in colours:
-            raise SystemExit(f"LIVE_EXTRA_PENLIGHTS: no colour for {like}, which {who} takes")
-    palette = [(m, colours[m]) for m in order] + [(who, colours[like]) for who, like in extras]
+            raise SystemExit(f"LIVE_MEMBER_COLOURS: no colour for {like}, whose colour {who} takes")
+    palette = [(m, colours[swaps.get(m, m)]) for m in order]
     return [own[0], *(c for _m, c in palette)], palette
 
 
@@ -554,19 +557,21 @@ def paired(members: tuple[int, ...], venue: list, stage: str) -> list:
 
 def live_penlights(index: UA.BundleIndex, live: dict, masterdata: Path, live_id: str = ""
                    ) -> tuple[list | None, bool, frozenset[int], list | None, str]:
-    """base_penlights, then the live's LIVE_EXTRA_PENLIGHTS entries after its members (whichever list it gets)."""
+    """base_penlights, with the live's LIVE_MEMBER_COLOURS swaps (whichever list it gets)."""
     penlights, other, members, palette, why = base_penlights(index, live, masterdata)
-    extras = LIVE_EXTRA_PENLIGHTS.get(live_id, ())
-    if not extras or palette is None:
-        if extras:
-            print(f"  note: {live_id}'s LIVE_EXTRA_PENLIGHTS not applied: no list for its members")
+    swaps = LIVE_MEMBER_COLOURS.get(live_id, {})
+    if not swaps or palette is None:
+        if swaps:
+            print(f"  note: {live_id}'s LIVE_MEMBER_COLOURS not applied: no list for its members")
         return penlights, other, members, palette, why
+    if any(m not in members for m in swaps):
+        raise SystemExit(f"LIVE_MEMBER_COLOURS: {live_id} swaps a colour for someone outside its roster")
     own = venue_list(index, live.get("stage"))
-    built = composed_list(index, own, live.get("stage"), [m for m, _c in palette], extras)
+    built = composed_list(index, own, live.get("stage"), [m for m, _c in palette], swaps)
     if built is None:
-        raise SystemExit(f"{live_id}: can't put LIVE_EXTRA_PENLIGHTS into its list")
+        raise SystemExit(f"{live_id}: can't apply LIVE_MEMBER_COLOURS to its list")
     names = character_names(masterdata)
-    why += " + " + ", ".join(f"{names.get(who, who)} at {names.get(like, like)}'s colour" for who, like in extras)
+    why += "; " + ", ".join(f"{names.get(who, who)} at {names.get(like, like)}'s colour" for who, like in swaps.items())
     return built[0], other, members, built[1], why
 
 
@@ -653,7 +658,7 @@ def derived_clips(live: dict, palette: list, members: frozenset[int], programs: 
         singers = programs.get(int(prog)) if song and prog.isdigit() else None
         # a program made for another roster (105期OPENING's "Overture(104期)", cast the 104th's nine) is a reuse: like
         # the MC programs, the whole list
-        # a song the whole roster sings takes the whole list (LIVE_EXTRA_PENLIGHTS included)
+        # a song the whole roster sings takes the whole list
         picked = [c for m, c in palette if m in singers] if singers and singers <= members and singers != members else []
         colours = picked or [c for _m, c in palette]
         nxt = segs[k + 1]["start"] if k + 1 < len(segs) else max(live.get("duration") or 0, t["start"] + 1)
