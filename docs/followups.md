@@ -420,8 +420,8 @@ Other sessions have these. Check before starting something that overlaps.
   Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Deployed 2026-12-17 behind
   Google sign-in; the character viewer (#161) and My camera (#187) are in it. 2026-12-18: per-tester invite links
   instead of Google sign-in (a friend's suggestion: no Google account or OAuth test user per tester, and Google
-  blocks sign-in in the embedded webviews some chat apps open links in), on branch `worktree-beta-invite-links`; the user is still deciding,
-  so it isn't merged or deployed.
+  blocks sign-in in the embedded webviews some chat apps open links in), #246, merged and deployed with the
+  user's go-ahead.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
