@@ -845,16 +845,14 @@ def compile_script(
         2026-12-18 only line 1 had them, and every other line cut to the move's end (1,900 lines in 316 parts). Other
         timed commands (fades, character moves, zooms) aren't seeked here: the line opens at their end."""
         out = []
-        for ev in running_moves.values():
-            dur = float(ev["duration"])
-            elapsed = clock_sec - ev["timestampSec"]
-            if elapsed >= dur - 1e-6 or any(ev is t for t in tail):  # (`tail` opens the line as it is)
+        for field, ev in running_moves.items():
+            sought = running_value(field)
+            if sought is None or any(ev is t for t in tail):  # (`tail` opens the line as it is)
                 continue
-            start, end = ev["_animFrom"], ev["position" if ev["type"] != "camera_rotate" else "rotation"]
             resumed = copy.deepcopy(ev)
-            resumed["elapsedSec"] = round(elapsed, 3)
-            resumed["from"] = copy.deepcopy(start)
-            resumed["_animFrom"] = tween_value(start, end, elapsed / dur, ev.get("easing"))
+            resumed["elapsedSec"] = round(clock_sec - ev["timestampSec"], 3)
+            resumed["from"] = copy.deepcopy(ev["_animFrom"])
+            resumed["_animFrom"] = sought
             out.append(resumed)
         return out
 
@@ -1283,12 +1281,13 @@ def compile_script(
         if cmd == "背景表示" and args:
             bg_id = args[0]
             _, vecs = split_mnemonic(args[1:])
+            # a move still running (on this line or from an earlier one) is killed where it is (DOKill): the show keeps
+            # that position (the reader, read in order, where its own tween has got to: `killsMove`)
+            killed = running_value("background.position")
             if len(vecs) >= 1 and len(vecs[0]) == 3:
                 pos = vecs[0]
             else:
-                # a move still running (on this line or from an earlier one) is killed where it is (DOKill), and the
-                # show keeps that position
-                pos = running_value("background.position") or copy.deepcopy(state["background"]["position"])
+                pos = killed or copy.deepcopy(state["background"]["position"])
             scale = vecs[1][:2] if len(vecs) >= 2 and len(vecs[1]) >= 2 else copy.deepcopy(state["background"]["scale"])
             if len(vecs) >= 3 and len(vecs[2]) == 3:
                 state["background"]["rotation"] = vecs[2]
@@ -1301,7 +1300,8 @@ def compile_script(
             state["background"]["size"] = size
             if comment:
                 state["background"]["comment"] = comment
-            attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment})
+            attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment,
+                          **({"killsMove": True} if killed is not None and not (vecs and len(vecs[0]) == 3) else {})})
             continue
 
         if cmd == "背景移動" and args:

@@ -428,9 +428,11 @@ cut the camera or background to the move's end, read in order or jumped to (1,90
 Part 2 lines 66–67, a 9 s pan up Ceras from 3 s before line 66, showed her face where the recording still shows her
 waist, #132). A move started while another on the same field runs starts where that one has got to, as DOMove does
 (it started from the other's target until then, and a `背景表示` only killed a background move mid-way on the line it
-started). Read in order, a line whose resumed move is the tween the stage is still playing leaves it running
-(`carriedMove` in `StageCanvas.tsx`): the reader's time on the line before isn't the build's clock, and re-seeking
-would wind a pan back after a long read or jump it ahead after a quick tap. The renderer used to guess an opening pan from `preEvents` instead:
+started). Read in order, the stage's own camera and background go on where the reader's time on the line before took
+them, which isn't the build's clock (`carriedMove` in `StageCanvas.tsx`): a move the line resumes that the stage played
+(still running or finished) carries on rather than being re-sought (which would wind a pan back after a long read or
+jump it ahead after a quick tap), a move the line opens with starts from where the stage is, and a `背景表示` that kills a
+running move (`killsMove`) keeps the background where the stage's tween has got to. The renderer used to guess an opening pan from `preEvents` instead:
 the last timed move over at most 2.5 s, from wherever the camera was (on a first load the default, outside the set),
 even after later cuts.
 That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the

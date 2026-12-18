@@ -81,17 +81,17 @@ const LEGACY_BG_SIZE: [number, number] = [19.2, 10.8];
 const LEGACY_CAMERA_FOV = 10.5;
 
 /**
+ * A camera or background move's identity across lines: the copy a later line resumes it with (build_scenarios.py
+ * resumed_moves) keeps the move's start time. (Within a part: a new part clears the stage's.)
+ */
+const moveId = (ev: { type: string; timestampSec?: number }) => `${ev.type}@${ev.timestampSec}`;
+
+/**
  * A story command's Unity rotation (localEulerAngles in degrees, applied Z, then X, then Y) for a
  * model exported with x mirrored (scripts/export_costume.py) in the reader's z-flipped world:
  * S_z·R·S_x = Ry(180 - ry)·Rx(rx)·Rz(-rz), i.e. Euler (rx, 180 - ry, -rz) in YXZ order. For a pure
  * yaw this is the familiar 180 - ry; rotation.y stays the yaw (storyLookAt reads it).
  */
-/**
- * A camera or background move's identity across lines: the copy a later line resumes it with (build_scenarios.py
- * resumed_moves) keeps the move's start time.
- */
-const moveId = (ev: { type: string; timestampSec?: number }) => `${ev.type}@${ev.timestampSec}`;
-
 function setUnityEuler(obj: THREE.Object3D, r: number[]) {
   const d = THREE.MathUtils.degToRad;
   obj.rotation.set(d(r[0]), d(180 - r[1]), d(-r[2]), "YXZ");
@@ -2650,6 +2650,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     partRef.current = part;
     if (!previous) return;
     partGenRef.current++; // (a prop of the last part still loading stays off: syncProps)
+    // (a move of the last part isn't one this part's lines carry on: moveId is per part)
+    camPosTweenRef.current.move = camRotTweenRef.current.move = bgMoveRef.current = "";
     const scene = sceneRef.current;
     const keep = partAssetUrls(part);
     const wardrobe = getCastState().wardrobe;
@@ -2745,18 +2747,22 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message
     let seekMotions = prevTurnIndexRef.current !== turn.index;
     prevTurnIndexRef.current = turn.index;
-    // A camera or background move this line resumes (build_scenarios.py resumed_moves) that the stage is still playing,
-    // the line read in order: the game's tween runs on across the message, so it goes on rather than being cut to the
-    // line's snapshot and re-sought to the build's clock (the reader's time on the line before isn't that clock: a
-    // line read for longer than the script waits would wind the pan back). A jump still seeks, as ReStart does.
-    const playingMove = (type: string, id: string) => {
-      const now = stageNowSecRef.current;
-      if (type === "bg_move") return bgMoveRef.current === id && now < bgAnimStartRef.current + bgAnimDurRef.current;
-      const t = type === "camera_move" ? camPosTweenRef.current : camRotTweenRef.current;
-      return t.move === id && now < t.start + t.dur;
+    // Read in order, the stage's own camera and background go on where the reader's time on the line before took them:
+    // that time isn't the build's clock (a line read longer than the script waits, or tapped through early), and the
+    // game's tweens run on across a message. So a move the line resumes (build_scenarios.py resumed_moves) that the stage
+    // played, still running or finished, is carried on rather than cut to the line's snapshot and re-sought (which would
+    // wind a pan back or jump it ahead); and a move the line opens with starts from where the stage is (DOMove from the
+    // current value), not from the build's value for it. A jump still seeks, as ReStart does.
+    const carriedEvent = (ev: IntraEvent) => {
+      if (!arrivedInOrder || ev.elapsedSec == null) return false;
+      const id = moveId(ev);
+      if (ev.type === "bg_move") return bgMoveRef.current === id;
+      return (ev.type === "camera_move" ? camPosTweenRef.current : camRotTweenRef.current).move === id;
     };
     const carriedMove = (type: string) =>
-      arrivedInOrder && turn.intraEvents.some((ev) => ev.type === type && ev.elapsedSec != null && playingMove(type, moveId(ev)));
+      arrivedInOrder &&
+      turn.intraEvents.some((ev) => ev.type === type && (carriedEvent(ev) ||
+        (ev.elapsedSec == null && Number(ev.turnOffsetSec || 0) === 0 && Number(ev.duration || 0) > 0)));
     const initialFadeDur = arrivedInOrder ? Number(snap.fade?.duration ?? 0) : 0;
 
     // A part started from its beginning plays its opening before line 1 (build_scenarios.py keeps it as turn 0's
@@ -2870,7 +2876,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const cam = { position: snap.camera.position, rotation: snap.camera.rotation };
       const left = openingLeft.camera && { position: openingLeft.camera.position, rotation: openingLeft.camera.rotation };
       if (!afterOpening || JSON.stringify(cam) !== JSON.stringify(left)) {
-        // (read in order, a move the line resumes that's still playing goes on: carriedMove)
+        // (read in order, a move the line carries on or opens with starts from where the stage is: carriedMove)
         const keepPos = carriedMove("camera_move"), keepRot = carriedMove("camera_rotate");
         if (!keepPos || !keepRot) {
           setCameraTarget(snap.camera.position, snap.camera.rotation, 0,
@@ -3108,7 +3114,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           break;
         case "camera_move":
         case "camera_rotate":
-          if (ev.elapsedSec != null && arrivedInOrder && playingMove(ev.type, moveId(ev))) break; // (carriedMove)
+          if (carriedEvent(ev)) break;
           if (ev.camera)
             setCameraTarget(ev.camera.position, ev.camera.rotation, Number(ev.duration || 0), {
               only: ev.type === "camera_move" ? "position" : "rotation",
@@ -3155,15 +3161,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             );
           }
           break;
+        case "bg_rotate":
+          // (the rotation only: 背景回転 doesn't touch a move running on the position)
+          if (bgMeshRef.current && Array.isArray(ev.rotation)) {
+            const r = ev.rotation as number[];
+            bgMeshRef.current.rotation.set(THREE.MathUtils.degToRad(r[0]), THREE.MathUtils.degToRad(-r[1]), THREE.MathUtils.degToRad(r[2]));
+          }
+          break;
         case "bg_show":
         case "bg_move":
-        case "bg_rotate":
-          if (ev.type === "bg_move" && ev.elapsedSec != null && arrivedInOrder && playingMove(ev.type, moveId(ev))) break;
+          if (carriedEvent(ev)) break;
           if (ev.background) {
             const bg = ev.background;
+            // a show that kills a move still running (DOKill) keeps the background where the stage's tween has got to
+            const here = bgMeshRef.current?.position;
             applyBackgroundState(
               bg.url,
-              bg.position,
+              ev.killsMove && here ? [here.x, here.y, -here.z] : bg.position,
               bg.scale,
               bg.rotation,
               Number(ev.duration || 0),

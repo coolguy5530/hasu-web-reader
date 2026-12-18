@@ -292,6 +292,10 @@ Other sessions have these. Check before starting something that overlaps.
   doesn't change it: the subtitles stay over the fade layer, as the game's message is over its fades.
 - **Checked only in emulators so far** (#120): the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
   the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
+- **Line snapshots after a manual read** (2026-12-18, after #132): a line's snapshot holds the build's (auto mode's) values
+  for the camera and background, and read in order the reader keeps only the moves it carries or the line opens with
+  (`carriedMove`). A field the line doesn't move (a background a `背景表示` killed mid-pan on the line before, read for
+  longer than the script waits) still cuts to the build's value at the next line.
 - **103 Episode 10 Part 6 line 21 vs its recording** (2026-12-16 audit): the 2023 recording shows Rurino full length in
   front of the hall set; the script's camera is a bust-up (−5.83) and no camera on that line gives the recorded framing,
   so the recording most likely used an older script. Nothing to change unless an older script turns up.
