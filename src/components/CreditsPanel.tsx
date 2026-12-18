@@ -16,7 +16,7 @@ const LinkOut: React.FC<{ href: string; children: React.ReactNode }> = ({ href, 
     href={href}
     target="_blank"
     rel="noreferrer"
-    className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 hover:underline"
+    className="inline-flex items-center gap-1 text-action hover:text-fg hover:underline"
   >
     {children}
     <ExternalLink className="h-3 w-3 shrink-0" />
@@ -64,7 +64,7 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
         </div>
 
         <section className="mt-5">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">
             Translations · {episodeTitle}
           </h3>
           {translators.length === 0 ? (
@@ -114,7 +114,7 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
 
         {APP_CREDITS.map((section) => (
           <section key={section.title} className="mt-5">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">
               {section.title}
             </h3>
             <ul className="mt-2 space-y-2.5">

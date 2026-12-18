@@ -206,7 +206,7 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
-- **Cast editor: head & hair** (#185) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
+- **Cast editor: head & hair** (#198) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
   hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
   as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.
 
@@ -295,10 +295,12 @@ Other sessions have these. Check before starting something that overlaps.
 - **The rest of the redesign** (#154) (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
   tokens in `docs/ui.md`). Same features, the new look, one PR each, each reviewed by the user before it merges: the
   archive list and the credits page are done (`docs/ui.md` "Archive list", "Credits page"). The story picker keeps its
-  look and so do the reader's header and popovers (fixes only: `docs/ui.md` "Story picker and the reader"). Still to
-  do: the players' overlays (colours, radii, focus), their YouTube-style behaviour unchanged; ask first whether they
-  keep their own colours like the reader. The user rejected restyling what is close to the game's own assets
-  twice on 2026-12-16 (the archive filter popup, the story picker's colours and fonts): ask before changing those.
+  look and so do the reader's header and popovers and the players (fixes only: `docs/ui.md` "Story picker and the
+  reader", "The players"). The accent is the game's periwinkle `action` (`#9db8ff`) across the whole site (the user,
+  2026-12-17). Still to do: the cast editor and photo studio (`CastEditor.tsx`, `PhotoStudio.tsx`) still use the old
+  amber accent; switch them to `action` once the open PRs that rework them (#189, #172) are in. The user rejected
+  restyling what is close to the game's own assets twice on 2026-12-16 (the archive filter popup, the story picker's
+  colours and fonts): ask before changing those.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
@@ -356,6 +358,15 @@ Other sessions have these. Check before starting something that overlaps.
   2026-12-23 (the last link the old signer handed out expires then): the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
   `hasu-admin` service accounts, their two secrets, `hasu_live_opens`, the signer-5xx alert, the dashboard and the
   old "Hasu Admin" OAuth client (console only). Leave the old project's budget and its non-hasu services alone.
+- **Cloud CDN cutover (ask)** (2026-12-17): the CDN is built and checked against the CDN directly
+  (`docs/asset-server.md`, "Cloud CDN"); the signer still hands out GCS links. Cutover is `SIGNING_MODE=cdn` on the
+  service, then 24 h of watching hit ratio, 403s, signer errors and the egress SKUs, then `env.yaml` to match.
+  A week after a stable cutover, propose (don't do): removing the GCS signing path, tuning the $50 budget and the
+  500 GiB/day alert. The old project's bucket copy is the separate item above.
+- **Load reports: deploy, then real byte counts (ask)** (#197, 2026-12-17): the client, the signer's `/load-report`, the
+  admin's Loads tab and `setup.sh`'s `hasu_load_time` / log exclusion are merged but need the signer and admin deployed and
+  `services/monitoring/setup.sh` run. After the CDN cutover, `Timing-Allow-Origin: *` on the backend bucket
+  (`--custom-response-header`, docs/monitoring.md "Load reports") would give exact bytes, cache hits and `<audio>` included.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

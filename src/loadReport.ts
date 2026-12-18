@@ -7,9 +7,10 @@
  * page was in the background meanwhile (its time includes that, so it's kept out of the percentiles);
  * "left", closed before the first view. A page hidden while loading waits: people switch apps and come back.
  *
- * Bytes don't come from Resource Timing: the bucket (storage.googleapis.com) sends no Timing-Allow-Origin,
- * so its entries have durations but every size reads 0. A fetch tap reads each cross-origin response's
- * Content-Length instead (cache hits included; <img> and <audio> loads, which don't use fetch, have none).
+ * Bytes: storage.googleapis.com sends no Timing-Allow-Origin, so Resource Timing gives the bucket's files
+ * durations but every size reads 0. Then a fetch tap's Content-Length of each cross-origin response stands in
+ * (cache hits included; <img> and <audio> loads, which don't use fetch, have none). Where the bucket's entries
+ * do carry sizes (the CDN sending the header), those are used and the tap isn't (`bytesFrom`).
  *
  * Nothing that identifies the visitor is sent: a coarse device class, OS family, viewport and connection
  * type, no user agent or id. Not sent from localhost (VITE_LOAD_REPORT_LOCAL=1 to test), from a page
@@ -178,18 +179,20 @@ function busyMs(spans: [number, number][]): number {
 function summarize(s: State, until: number) {
   const out: Partial<Record<Kind, { n: number; ms: number; end: number; bytes: number }>> = {};
   const spans: Partial<Record<Kind, [number, number][]>> = {};
+  // Resource Timing sizes the bucket's files only if every hop allows it (the signer and the CDN, docs/monitoring.md)
+  const sized = s.entries.some((e) => BASE && e.name.startsWith(BASE) && e.encodedBodySize > 0);
   for (const e of s.entries) {
     if (e.startTime >= until) continue;
     const k = assetKind(e.name);
     const o = (out[k] ??= { n: 0, ms: 0, end: 0, bytes: 0 });
     o.n++;
     o.end = Math.max(o.end, e.responseEnd);
-    // same-origin (the site's JS and data) downloads; a 304's headers alone (transferSize under the body's size)
-    // and cache hits count 0, as does the bucket (counted below)
-    o.bytes += e.transferSize > e.encodedBodySize ? e.transferSize : 0;
+    // downloads only: a 304's headers alone (transferSize under the body's size) and cache hits count 0.
+    // Same-origin files (the site's JS and data) always; the bucket's when sized, else the tap's below
+    if (sized || e.name.startsWith(location.origin)) o.bytes += e.transferSize > e.encodedBodySize ? e.transferSize : 0;
     (spans[k] ??= []).push([e.startTime, e.responseEnd]);
   }
-  for (const f of s.fetched) {
+  for (const f of sized ? [] : s.fetched) {
     const o = f.at < until ? out[assetKind(f.url)] : undefined;
     if (o) o.bytes += f.bytes;
   }
@@ -197,7 +200,7 @@ function summarize(s: State, until: number) {
     o.ms = Math.round(busyMs(spans[k as Kind] ?? []));
     o.end = Math.round(o.end);
   }
-  return out;
+  return { kinds: out, bytesFrom: sized ? "timing" : "length" };
 }
 
 function send() {
@@ -216,7 +219,7 @@ function send() {
     ms: Math.round(until),
     timedOut: s.timedOut,
     ttfb: nav ? Math.round(nav.responseStart) : undefined,
-    kinds: summarize(s, until),
+    ...summarize(s, until),
     astc: s.astc,
     ...deviceClass(),
     vw: innerWidth,

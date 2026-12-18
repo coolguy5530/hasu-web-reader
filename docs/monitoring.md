@@ -85,6 +85,7 @@ The signer keeps only known fields of known shapes (anything else is dropped) an
 | `page`, `id`, `outcome`, `ms` | `story` / `live`; the part slug or live id; `shown` / `hidden` / `left`; ms to the first line/frame, or until left |
 | `timedOut` | live only: the gate timed out |
 | `ttfb` | the HTML's time to first byte |
+| `bytesFrom` | `timing`: the bucket's bytes are Resource Timing's; `length`: the fetch tap's Content-Length (below) |
 | `kinds.<kind>` | `js`, `data`, `costume`, `motion`, `audio`, `video`, `stage`, `image`, `other` (by bucket path, `assetKind`): requests started before the first line/frame: `n`, `ms` (time any was downloading), `end` (when the last arrived), `bytes` |
 | `astc` | the costumes loaded as ASTC |
 | `device`, `os` | `phone` / `tablet` / `desktop` (coarse pointer and the screen's short side < 600 px); `ios` / `android` / `mac` / `windows` / `linux` / `other` |
@@ -99,7 +100,11 @@ balancer in front could), so for the signer → GCS redirect Chrome reports `tra
 wraps `fetch` and adds each cross-origin response's `Content-Length` (CORS-safelisted). That counts browser-cache
 hits too (a response can't tell), counts a download when its headers arrive (finished or not), and misses what
 doesn't use fetch: `TextureLoader` images and `<audio>` (the live's `audio.m4a`, the story's voices and BGM). The
-site's own JS and data are same-origin, so their `transferSize` is real; it counts only when it's above the body's
+With Cloud CDN (`SIGNING_MODE=cdn`, #201) the files come from the CDN's load balancer, whose backend bucket
+can add the header (`gcloud compute backend-buckets update hasu-assets-cdn --custom-response-header="Timing-Allow-Origin: *"`,
+not applied as of 2026-12-17). The signer's 302 already sends `Timing-Allow-Origin: *`, since every hop of a
+redirect must. Once both do, the bucket's entries carry real sizes, and the report uses them instead of the tap
+(`bytesFrom: "timing"`: cache hits 0, everything counted, `<audio>` included). site's own JS and data are same-origin, so their `transferSize` is real; it counts only when it's above the body's
 size (a 304 revalidation's headers and cache hits count 0), and the Loads tab's "browser cache" split uses that.
 
 **Privacy.** The event has no IP, user agent, URL or id: the coarse classes above only. Cloud Run's own request
@@ -119,12 +124,17 @@ a minute (5 instances max), which bounds what a flood of forged reports could co
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report`;
   see "Load reports").
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95
-  latency and instances, hasu bucket sizes, and the daily p50 / p95 time to the first line / frame.
-- An alert, emailed to the given address (default: the gcloud account):
+  latency and instances, hasu bucket sizes, the daily p50 / p95 time to the first line / frame, and (since
+  2026-12-17) the Cloud CDN: asset bytes sent per day from
+  the bucket vs the CDN by cache result, CDN requests by cache result (`HIT`/`MISS`; byte hit ratio = `HIT` bytes
+  over all CDN bytes), origin fill bytes and 403s.
+- Alerts, emailed to the given address (default: the gcloud account):
 
 | Alert | Fires when |
 | --- | --- |
 | hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
+| hasu CDN: 403s | the CDN load balancer (`hasu-assets-cdn`) refused more than 500 requests in 5 minutes (a real signing failure is every request, ~1,900 per 5 minutes at December's pace; scanners probing the public IP stay well under): usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
+| hasu assets: over 500 GiB sent in 24 h | the bucket's sent bytes or the CDN's response bytes pass 500 GiB over a rolling 24 hours (about $45–60). 2026-12-12 sent about 790 GiB ($85); Dec 13–15 340–500 GiB a day. Since 2026-12-17 |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
 is replaced, policies are patched. The share metric and alerts went with the share API (removed

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Share2, X } from "lucide-react";
 import { fmtSec } from "./format";
+import { TAP_MIN_44 } from "../components/tapArea";
 
 /**
  * YouTube-style link sharing for the choreo viewer: copies a link to this live, optionally
@@ -100,8 +101,8 @@ export default function ShareButton({
       <button
         type="button"
         onClick={toggle}
-        className={`flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 ${
-          open ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+        className={`relative flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 ${TAP_MIN_44} ${
+          open ? "bg-action text-ink" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
         }`}
         title="Copy a link to this live and timestamp"
         aria-expanded={open}
@@ -135,7 +136,7 @@ export default function ShareButton({
             <button
               type="button"
               onClick={() => void copy()}
-              className="flex shrink-0 items-center gap-1 rounded bg-amber-500 px-2.5 py-1.5 font-semibold text-black hover:bg-amber-400"
+              className="flex shrink-0 items-center gap-1 rounded bg-action px-2.5 py-1.5 font-semibold text-ink hover:brightness-110"
             >
               {copied ? <Check size={12} /> : <Copy size={12} />}
               {copied ? "Copied" : "Copy"}
@@ -146,9 +147,9 @@ export default function ShareButton({
               type="checkbox"
               checked={withTime}
               onChange={(e) => setWithTime(e.target.checked)}
-              className="accent-amber-500"
+              className="accent-action"
             />
-            Start at <span className="font-mono text-amber-200">{fmtSec(at)}</span>
+            Start at <span className="font-mono text-action">{fmtSec(at)}</span>
           </label>
           {copyFailed && <div className="mt-1 text-amber-300">Couldn't copy: the link is selected, press Ctrl/⌘+C.</div>}
           {canNativeShare && (

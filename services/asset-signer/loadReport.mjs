@@ -47,6 +47,7 @@ export function sanitizeLoadReport(raw) {
     timedOut: bool(raw.timedOut),
     ttfb: int(raw.ttfb),
     kinds,
+    bytesFrom: oneOf(raw.bytesFrom, ["timing", "length"]),
     astc: bool(raw.astc),
     device: oneOf(raw.device, DEVICES) ?? "desktop",
     os: oneOf(raw.os, OSES) ?? "other",
