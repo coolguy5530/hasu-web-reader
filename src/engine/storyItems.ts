@@ -4,8 +4,7 @@ import { propRoomBgMaterial } from "./roomBgMaterial";
 
 /**
  * Story props as the game places them: the bone or socket a hand prop hangs off, Unity's local transform in glTF's
- * frame, and a raw-data prop export made ready to draw. The story reader (StageCanvas) and the character viewer
- * (props a story motion holds) share them.
+ * frame, a raw-data prop export made ready to draw, and letting go of a loaded GLB's binary (StageCanvas).
  */
 
 /** Where a hand prop hangs: a HumanBodyBones name ([キャラ小物直接表示]) or a ModelSocketData path ([キャラ小物表示]). */
@@ -116,24 +115,6 @@ export async function prepareRawProp(
       mesh.material = Array.isArray(mesh.material) ? out : out[0];
     }),
   );
-}
-
-/**
- * A socket path written for one costume's rig (`SCSch011KahDeA/Model/KahDeA_Reference/…/KahDeA_RHand`), followed on
- * another costume's: the same bone under this rig's prefix (`KahLaA_RHand`). Every costume names its bones
- * `<rig>_<bone>`; the game finds nothing on another rig (Transform.Find), which only the character viewer, putting a
- * motion's props on any costume, runs into.
- */
-export function sameBoneOn(modelScene: THREE.Object3D, socketPath: string): THREE.Object3D | null {
-  const last = socketPath.split("/").pop() ?? "";
-  const bone = /^[A-Za-z0-9]+_(.+)$/.exec(last)?.[1];
-  if (!bone) return null;
-  let reference: THREE.Object3D | null = null;
-  modelScene.traverse((n) => {
-    if (!reference && n.name.endsWith("_Reference")) reference = n;
-  });
-  const ref = reference as THREE.Object3D | null;
-  return ref?.getObjectByName(`${ref.name.slice(0, -"Reference".length)}${bone}`) ?? null;
 }
 
 /**

@@ -15,9 +15,7 @@ import { BREATHING, contactShadow, loadMotion } from "../live/costumePreview";
 import { TEXTURE_CAP_PX } from "../live/textureCap";
 import { isTouch } from "../live/touch";
 import { characterOf, outfitOf } from "../live/wardrobe";
-import { assetUrl, dataUrl } from "../remoteAssets";
-import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { findItemParent, prepareRawProp, releaseGlbBinary, sameBoneOn, setUnityLocalTransform } from "../engine/storyItems";
+import { assetUrl } from "../remoteAssets";
 import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
@@ -30,8 +28,8 @@ import type { LiveSong } from "../live/setlist";
  *
  * A story motion is played the way the game plays it from a script's playType 2 (storyMotion.ts): its @a once,
  * then its @l on repeat, with the additive breathing layer. Here the clock is the viewer's: [0, @a) is the @a and
- * then one breath of the @l, so the play bar can scrub both, and "repeat" keeps going round. With it come the props
- * the story plays it with (public/data/motion_items.json). Or she dances a recorded performer's part in a live's song
+ * then one breath of the @l, so the play bar can scrub both, and "repeat" keeps going round. No props: no game
+ * file says which a motion is held with (the scripts show props on their own commands). Or she dances a recorded performer's part in a live's song
  * (performance.ts), on a clock the live's audio can drive.
  *
  * She stands on a spot of the floor (`place`: position and facing) that the arrow keys and Q/E move and turn, or,
@@ -105,8 +103,6 @@ interface Shown {
   solver: HumanoidSolver | null;
   /** The avatar nodes' rest transforms, put back when a performance gives way to a story motion. */
   rest: { q: THREE.Quaternion; p: THREE.Vector3 }[];
-  /** The props the story motion is held with, on her bones. */
-  props: THREE.Object3D[];
   /** She has been posed (not in her bind pose) since she was built. */
   posed: boolean;
   free: () => void;
@@ -141,7 +137,7 @@ export class CharacterStage {
   private models = new Map<string, Promise<Shown | null>>();
   private current: Shown | null = null;
   private source: Source | null = null;
-  /** She stands on it (place); the model, its props and its held items are inside. */
+  /** She stands on it (place); the model and a performance's held items are inside. */
   private stand = new THREE.Group();
   private placeAt: Place = { x: 0, z: 0, yaw: 0 };
   private ring = footRing();
@@ -359,7 +355,6 @@ export class CharacterStage {
     }
     if (this.current) {
       this.current.mixer.stopAllAction();
-      this.dropProps(this.current);
       this.stand.remove(this.current.model);
     }
     this.current = shown;
@@ -418,12 +413,9 @@ export class CharacterStage {
     this.leavePerformance(perf);
     this.want = { kind: "live", perf };
     const s = this.current;
-    if (s) {
-      // the story motion's actions stop at the performance's first pose (pose): stopping them restores the bones
-      // they animated to the bind pose, which she'd show while the chunks load
-      this.mixerPending = s;
-      this.dropProps(s);
-    }
+    // the story motion's actions stop at the performance's first pose (pose): stopping them restores the bones they
+    // animated to the bind pose, which she'd show while the chunks load
+    if (s) this.mixerPending = s;
     this.source = { kind: "live", perf };
     this.time = this.run = Math.min(Math.max(0, at), perf.duration - 1e-3);
     if (s) this.settle(s);
@@ -1092,7 +1084,6 @@ export class CharacterStage {
           subRest: { move: sub.move.map((n) => n?.position.clone() ?? null), rotate: sub.rotate.map((n) => n?.quaternion.clone() ?? null) },
           solver: null,
           rest: nodes.map((n) => ({ q: n?.quaternion.clone() ?? new THREE.Quaternion(), p: n?.position.clone() ?? new THREE.Vector3() })),
-          props: [],
           posed: false,
           free: () => {
             built.cloth?.dispose();
@@ -1183,7 +1174,6 @@ export class CharacterStage {
     const clock = storyMotionClock(s.mixer, clips, id, { intro, breathing: BREATHING });
     this.source = clock ? { kind: "story", id, clock } : null;
     if (!clock) this.onMotionFailed?.(); // it loaded, but has no @l to play
-    void this.attachProps(s, id);
   }
 
   /** Pose the shown model at motion time t: its motion (or performance), helper bones and face bones (not the cloth). */
@@ -1238,55 +1228,6 @@ export class CharacterStage {
     src?.clock.pose(t);
     s.subBones?.();
     s.copyFaceBones?.();
-  }
-
-  /**
-   * The props the story plays this motion with on her (motion_items.json: hers, else the ones any character held),
-   * on the bone or socket the scripts used and at their offsets, as the story reader attaches them.
-   */
-  private async attachProps(s: Shown, id: string) {
-    this.dropProps(s);
-    const token = this.propsToken;
-    const table = await loadMotionItems();
-    const entry = table[id];
-    const items = entry?.byCharacter[String(s.cid)]?.props ?? entry?.props ?? [];
-    for (const item of items) {
-      // another motion or costume meanwhile, or the props were dropped or attached again (the same motion picked twice)
-      if (token !== this.propsToken || this.motionId !== id || this.current !== s) return;
-      // a socket written for another costume's rig: the same bone on this one
-      const parent = findItemParent(s.model, item) ?? (item.socketPath ? sameBoneOn(s.model, item.socketPath) : null);
-      if (!parent) continue;
-      const group = new THREE.Group();
-      group.name = `item_${item.id}`;
-      setUnityLocalTransform(group, item.position, item.rotation, item.scale ?? [1, 1, 1]);
-      parent.add(group);
-      s.props.push(group);
-      for (const url of [item.glbUrl, ...(item.extraGlbUrls ?? [])]) {
-        loadProp(this.loader, url)
-          .then(async (g) => {
-            const clone = cloneSkinned(g.scene);
-            await prepareRawProp(clone, g.parser);
-            releaseGlbBinary(g); // its textures are in: later copies take them from the parser's cache (as the story reader)
-            if (!s.props.includes(group)) return disposeMaterials(clone); // dropped while it loaded
-            group.add(clone);
-            this.dirty = true;
-          })
-          .catch((e) => console.warn(`[viewer] prop ${item.id}:`, e));
-      }
-    }
-  }
-
-  /** Counts dropProps calls: an attachProps from before one gives up. */
-  private propsToken = 0;
-
-  /** Take the story motion's props off her; their materials were made for them (the GLB's geometry stays cached). */
-  private dropProps(s: Shown) {
-    this.propsToken++; // an attach still waiting for motion_items.json lets go
-    for (const g of s.props) {
-      g.removeFromParent();
-      disposeMaterials(g);
-    }
-    s.props = [];
   }
 
   private tick = (now: number) => {
@@ -1430,42 +1371,6 @@ function boneNode(s: Shown, human: string): THREE.Object3D | null {
   return node;
 }
 
-interface MotionItem {
-  id: string;
-  glbUrl: string;
-  extraGlbUrls?: string[];
-  bone: string | null;
-  socketPath: string | null;
-  position: [number, number, number];
-  rotation: [number, number, number];
-  scale?: [number, number, number];
-}
-type MotionItems = Record<string, { plays: number; props: MotionItem[]; byCharacter: Record<string, { plays: number; props: MotionItem[] }> }>;
-
-let motionItems: Promise<MotionItems> | null = null;
-/** Which props each story motion is played with (scripts/build_motion_items.py), loaded once. */
-function loadMotionItems(): Promise<MotionItems> {
-  motionItems ??= fetch(dataUrl("motion_items.json"))
-    .then((r) => (r.ok ? (r.json() as Promise<MotionItems>) : {}))
-    .catch(() => {
-      motionItems = null; // asked for again next time
-      return {};
-    });
-  return motionItems;
-}
-
-const props = new Map<string, Promise<import("three/examples/jsm/loaders/GLTFLoader.js").GLTF>>();
-/** A prop's GLB (story/ppadv), loaded once and cloned for each use. */
-function loadProp(loader: GLTFLoader, url: string) {
-  let p = props.get(url);
-  if (!p) {
-    p = loader.loadAsync(assetUrl(url));
-    p.catch(() => props.delete(url));
-    props.set(url, p);
-  }
-  return p;
-}
-
 /** The ring at her feet while Move is on: drag it to turn her; its notch points the way she faces. */
 function footRing(): THREE.Group {
   const group = new THREE.Group();
@@ -1498,18 +1403,4 @@ function dragPlane(eye: THREE.Vector3, at: Place): THREE.Plane {
   const fx = to.x / flat, fz = to.z / flat;
   const normal = new THREE.Vector3(-fx * Math.sin(tilt), Math.cos(tilt), -fz * Math.sin(tilt));
   return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(at.x, 0, at.z));
-}
-
-/** Dispose the materials of the meshes under `root` (prepareRawProp made them for this clone). */
-function disposeMaterials(root: THREE.Object3D) {
-  root.traverse((o) => {
-    const m = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
-    for (const x of Array.isArray(m) ? m : m ? [m] : []) {
-      // the texture copies made for this material alone (gamePropMaterial's tiled map, roomBgMaterial's uniforms);
-      // the GLB's own textures stay cached for the next copy of the prop
-      const textures = [(x as THREE.MeshBasicMaterial).map, ...Object.values((x as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u.value)];
-      for (const t of textures) if ((t as THREE.Texture | null)?.isTexture && (t as THREE.Texture).userData.ownClone) (t as THREE.Texture).dispose();
-      x.dispose();
-    }
-  });
 }

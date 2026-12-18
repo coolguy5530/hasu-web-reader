@@ -1990,15 +1990,11 @@ copy a link. Linked from the front page's footer.
   one breath (or the @l if longer), and Repeat goes round that. The first version's clock was @a plus one @l: Kaho's
   costume-picker pose (90171, started in its @l) ran 0.3 s. `storyMotionClock` (storyMotion.ts) pauses the actions and
   sets their time from the clock each frame, all inside the AnimationMixer.
-- **Props a story motion is held with**: no game file links a motion to a prop (a script attaches props with
-  [キャラ小物直接表示] / [キャラ小物表示] and plays motions separately), so `scripts/build_motion_items.py` counts, over
-  every story part, each play of a motion and the props she held meanwhile, and keeps a prop held in at least half of
-  a motion's plays (from 2 plays up): `public/data/motion_items.json`, 270 motions on 2026-12-17 (the mic in 38, Kaho's
-  phone in 17). Hers first, else the one any character held; attached as the story reader attaches them
-  (`src/engine/storyItems.ts`: the bone or socket and Unity's local transform, the raw-data prop prepared). A socket
-  written for another costume's rig (`KahDeA_…`) goes on the same bone of the shown one (`KahLaA_…`), where the game's
-  Transform.Find would find nothing: the story only ever attached them to the costume the script spawned.
-  `mot_00_30010` 花帆汎用1_買い物かごを持つポーズ is never played with a basket: the name is just the pose's.
+- **No props with a story motion**: no game file links a motion to a prop (a script attaches props with its own
+  commands, [キャラ小物直接表示] / [キャラ小物表示], and plays motions separately), so a story motion plays with
+  nothing in her hands. A version that inferred them from how often the scripts held each prop during each motion
+  (`build_motion_items.py`, `motion_items.json`) was removed on 2026-12-18 at the user's decision: only props the
+  game's data names directly are shown (a performance's `items.json`).
 - **Lives** (Motion → Lives, then Fes×LIVE or With×MEETS): any live of that kind with a recording (`live_index.json`'s
   `viewer`, newest first, hers first), then whose part and which song (or a With×MEETS chapter, `src/live/setlist.ts`,
   the choreo viewer's setlist). Each song has its own slider: on the one playing it scrubs, on another it starts that
