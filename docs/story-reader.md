@@ -204,7 +204,7 @@ only loops SEs ≥ 3 s (durations in `data_cache/se_durations.json`, which the e
 Episode 1's SEs are re-exported from the banks; that rule may no longer be needed.
 
 **Formats and rates.** Every audio file is 48 kHz (2026-12-17, the local store: 400 voices Opus mono ~55 kbps, 172 SEs
-Opus, 51 BGM Opus stereo at 192–231 kbps plus 7 older MP3s, 4 reverb FLACs), and so is the AudioContext in Chrome and
+Opus, 51 BGM Opus stereo at 96 kbps (192–231 kbps until 2026-12-17, below) plus 7 older MP3s, 4 reverb FLACs), and so is the AudioContext in Chrome and
 in iOS Safari (the iPhone 18 Pro simulator, iOS 27; `baseLatency` 2.7 ms there): nothing is resampled on the way out.
 (Headless Chrome's fake output with `--mute-audio` runs at 24 kHz; that's the test setup, not the site.)
 
@@ -254,10 +254,17 @@ and keeps only the CRI banks (`@UTF` / `AFS2` headers; the raw names are hashes,
 are in an encrypted on-device catalog). `scripts/export_bgm.py` finds each BGM's ACB by cue name,
 pairs its AWB (the ACB embeds the AWB's `AFS2` header), decodes it with vgmstream's wasm build
 under node (`scripts/vgmstream_wasm.cjs`; native binaries are blocked on this Mac), and writes
-`bgm/<id>.webm` (Opus, 48 kHz like the HCA) plus the loop in samples to
+`bgm/<id>.webm` (Opus, 48 kHz like the HCA, stereo 96 kbps since 2026-12-17) plus the loop in samples to
 `data_cache/bgm_loops.json`. The build sets `audio.bgmLoop` (seconds) and `src/engine/bgmLoop.ts`
 loops an `AudioBufferSourceNode` with `loopStart`/`loopEnd`, which is also what Cleista does
 (`audio/native-loop.js`). Tracks without a re-export still use the MP3, looped whole.
+The game's own BGM is HCA stereo at ~255 kbps (`bgm_adv_afternoon_0001`: 2.9 MB for 91 s; voices are HCA mono ~128
+kbps, one bank per part, e.g. `vo_adv_10301701` 10.1 MB for 79 lines; SEs HCA stereo ~256 kbps), downloaded to the
+phone ahead of time. The reader's BGM was Opus at 192 kbps until 2026-12-17 and is 96 kbps since (#196), encoded from
+the decoded HCA: 2.43 → 1.26 MB for that track, 7.13 → 3.59 MB for `link_to_the_future`, all 51 from 182 to 98 MB, the
+loop points unchanged. BGM is a median 5.75 MB of a part's ~70 MB and up to 2.3 MB before line 1, so this is ~4% of a
+part and ~1.1 MB before line 1 where music plays on it. A listening check of 192/128/96 kbps against the HCA's decode
+(2026-12-17) heard no difference at 96.
 
 **Bus snapshots (reverb).** `[スナップショット設定 bathroom|smallhall|largehall]` and `[スナップショット解除]` (35 and 39
 scripts; 21 bathroom, 34 smallhall, 9 largehall uses) put reverb on the voices and SEs: bathroom for the baths (103

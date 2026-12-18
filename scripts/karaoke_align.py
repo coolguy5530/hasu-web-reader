@@ -61,6 +61,7 @@ VOCAL_SILENCE_BOOST = 8.0
 #   "lines":   the wiki line indices this performance sings (the others never come).
 #   "windows": wiki line index -> (t0, t1) on the audio.m4a clock that the line is sung inside.
 #   "insert":  wiki line index -> [(ja, romaji, (t0, t1)), ...], lines the wiki leaves out, sung after that line.
+#   "spread":  windowed wiki lines the aligner can't hear, spread over the vocal stem's voice inside their window.
 # Dream Believers (502) and KEY of Like! (715) end on about 25 s of "la la la… na na na" that the wiki doesn't list; the
 # aligner stretched the last lines over it (Dream Believers' "Dream Believers I believe!" 27 s late in three lives).
 # The transcription hears that line, and KEY of Like!'s last two, right after the line before, before the "la"s start.
@@ -100,11 +101,14 @@ SONG_FIXES: dict[tuple[str, int, int], dict[str, Any]] = {
              "Mira-pa! no akusuta ga ikutsu atte mo tarina~i!", (843.9, 847.4)),
         ]},
     },
-    # "Let's enjoy summer time!" comes on its own 4 s after 私たちの夏だ, not squeezed onto its end, and the second
-    # one inside the voice at 2647.5-2648.7 s: ZuraMaru's Natsumeki Pain (104 Ver.) video NPoTJp7UOFs shows them at
-    # 17-19 s and 82.5-84.5 s, which this live sings at +2564.6 s (its parts went to other members in the 105th
-    # version, so only its timing is used); the aligner hears "...joy sum..." at 2581.7 s and 2647.8 s.
-    ("fes-20250829", 588, 2564): {"windows": {3: (2581.3, 2583.9), 19: (2646.8, 2649.4)}},
+    # "Let's enjoy summer time!" comes on its own 4 s after 私たちの夏だ, not squeezed onto its end, the second one
+    # inside the voice at 2647.5-2648.7 s and the last after 「#Love you!」: ZuraMaru's Natsumeki Pain (104 Ver.) video
+    # NPoTJp7UOFs shows them at 17-19 s, 82.5-84.5 s and 189.5-191.5 s, which this live sings at +2564.6 s (its parts
+    # went to other members in the 105th version, so only its timing is used); the vocal stem has a quiet voice at
+    # 2581.5-2583.0, 2647.3-2648.7 and 2754.0-2755.4 s, and the aligner hears "...joy sum..." in the first two.
+    ("fes-20250829", 588, 2564): {
+        "windows": {3: (2581.3, 2583.9), 19: (2646.8, 2649.4), 45: (2754.0, 2756.0)}, "spread": {3, 19, 45},
+    },
     # 欲張っていこう ends at the vocal dip at 849.7 s and the shouted 行こう！ follows (it was packed 2 s later).
     ("fes-20250126-2", 697, 597): {"windows": {61: (844.3, 849.8), 62: (849.6, 852.3)}},
 }
@@ -852,12 +856,13 @@ def align_song_lyrics(
     vocal_stem: np.ndarray | None,
     windows: dict[int, tuple[float, float]] | None = None,
     zm: dict[int, np.ndarray] | None = None,
+    spread: set[int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Align all lines/runs/morae of a song and return (karaoke_lines, qc_rows).
 
     `vocal_stem` is the 16 kHz separated vocals the emissions came from (None for the raw mix, which has no silences
     to go by); `windows` maps a line index to the (t0, t1) it's sung in; `zm` is ZuraMaru's video's names on the
-    `lip_grid` (zuramaru_track), or None.
+    `lip_grid` (zuramaru_track), or None; `spread` lists windowed lines spread over the voice in their window.
     """
     T = log_probs.shape[0]
     vocal_db = frame_vocal_db(vocal_stem, T, frame_dur) if vocal_stem is not None else np.zeros(T)
@@ -959,6 +964,35 @@ def align_song_lyrics(
         else:
             for ri, mi, st, en in packed:
                 mora_times[(li, ri, mi)] = (st, en)
+
+    # A line the aligner can't hear (SONG_FIXES "spread") is spread over the voice the vocal stem shows inside its
+    # window (its longest voiced run, between the neighbouring lines), each mora's share by its CTC tokens: Natsumeki
+    # Pain's quiet English "Let's enjoy summer time!" in fes-20250829, which the Japanese model crushed into 0.5 s of a
+    # 1.4-1.5 s voice. Without a vocal stem (--no-demucs) there's no voice to go by, so the aligner's timing stays.
+    for li in sorted(spread or ()) if vocal_stem is not None else ():
+        rs = line_ranges.get(li)
+        if not rs:
+            continue
+        f0, f1 = frame_window(windows[li])
+        voiced = np.convolve((vocal_db[f0:f1] >= VOCAL_SILENCE_DB).astype(float), np.ones(5) / 5, mode="same") >= 0.6
+        runs, start = [], None
+        for k, v in enumerate(np.append(voiced, False)):
+            if v and start is None:
+                start = k
+            elif not v and start is not None:
+                runs.append((start, k))
+                start = None
+        prev_end = max((m[3] for m in line_flat(li - 1)), default=-math.inf)
+        next_start = min((m[2] for m in line_flat(li + 1)), default=math.inf)
+        a, b = (slice_start_s + (f0 + k) * frame_dur for k in max(runs, key=lambda r: r[1] - r[0], default=(0, 0)))
+        a, b = max(a, prev_end), min(b, next_start)
+        weights = np.array([max(1, t1 - t0) for *_, t0, t1 in rs], dtype=float)
+        if b - a < MIN_MORA_DUR_S * 2 * len(rs):
+            print(f"  [spread] line {li}: only {max(0.0, b - a):.2f} s of voice in its window; left as aligned")
+            continue
+        edges = a + (b - a) * np.concatenate([[0.0], np.cumsum(weights) / weights.sum()])
+        for (_, ri, mi, _, _), st, en in zip(rs, edges[:-1], edges[1:]):
+            mora_times[(li, ri, mi)] = (float(st), float(en))
 
     # The song's last line drifting into the applause or the MC after it: placed over FINAL_DRIFT_S after the line
     # before (KEY of Like!, 上昇気流 and three Dream Believers, 51–69 s, some past the song's end, 2026-12-16) it was
@@ -1244,14 +1278,21 @@ def main() -> None:
         lyrics_doc = json.loads(lyrics_path.read_text(encoding="utf-8"))
         fix = SONG_FIXES.get((args.live, int(sid), int(round(song_start))), {})
         keep = list(fix.get("lines", range(len(lyrics_doc["lines"]))))
-        stray = (set(fix.get("windows", {})) | set(fix.get("insert", {}))) - set(keep)
+        stray = (set(fix.get("windows", {})) | set(fix.get("insert", {})) | set(fix.get("spread", ()))) - set(keep)
         if stray:
-            raise ValueError(f"SONG_FIXES for {args.live} {sid}: windows or inserts on lines it drops: {sorted(stray)}")
+            raise ValueError(f"SONG_FIXES for {args.live} {sid}: windows, inserts or spreads on lines it drops: "
+                             f"{sorted(stray)}")
+        if set(fix.get("spread", ())) - set(fix.get("windows", {})):
+            raise ValueError(f"SONG_FIXES for {args.live} {sid}: a spread line needs a window: "
+                             f"{sorted(set(fix['spread']) - set(fix.get('windows', {})))}")
         lines_in: list[dict[str, Any]] = []
         windows: dict[int, tuple[float, float]] = {}
+        spread: set[int] = set()
         for li in keep:
             if li in fix.get("windows", {}):
                 windows[len(lines_in)] = fix["windows"][li]
+            if li in fix.get("spread", ()):
+                spread.add(len(lines_in))
             lines_in.append(lyrics_doc["lines"][li])
             for ja, romaji, w in fix.get("insert", {}).get(li, []):
                 windows[len(lines_in)] = w
@@ -1261,7 +1302,7 @@ def main() -> None:
         print(f"  [zm]    {f'singers from ZuraMaru video {zm_note}' if zm else f'lip/ only: {zm_note}'}")
         lines, qc = align_song_lyrics(
             lyrics_doc, log_probs, frame_dur, slice_start, vocab, blank_id, lip_grid, openings, vowels,
-            None if args.no_demucs else waveform, windows, zm,
+            None if args.no_demucs else waveform, windows, zm, spread,
         )
 
         song_entry = {

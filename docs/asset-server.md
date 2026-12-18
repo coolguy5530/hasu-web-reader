@@ -61,7 +61,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `3d/` (costume, ppadv, motions, emotions, tears, animations, metadata) | 4,143 | 5.1 GB | yes |
 | `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes |
 | `sound/effects/` | 172 | < 0.1 GB | yes |
-| `bgm/` | 58 | 0.2 GB | yes |
+| `bgm/` | 58 | 0.1 GB (51 Opus at 96 kbps since 2026-12-17, #196; 0.2 GB before) | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |

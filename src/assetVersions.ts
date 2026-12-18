@@ -1063,7 +1063,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "3d/tears/3d_tears_1052": "84b6245f",
   "3d/tears/3d_tears_9007": "1db81c57",
   "assets/charaicon": "b946e373",
-  "bgm": "a4641565",
+  "bgm": "7f3a55e5",
   "live": "13daa1fe",
   "live/clips": "ce8e7da8",
   "live/cloth": "b139a07c",
