@@ -1372,7 +1372,7 @@ The build splits each line into words (`tokensJp`) with a Yomitan-style parser o
 the series' names and terms, which rank ahead of JMdict; each part carries the entries its words use (`lexicon`). The
 reader's furigana is the first entry's reading over the word's kanji (`splitFurigana` in
 `src/components/JapaneseLookupText.tsx`). A name missing from the list comes out split into dictionary words with
-their readings: 徒町 as 徒 むだ + 町 まち in 642 places, 広実 as 広 + 実 じつ (#184).
+their readings: 徒町 as 徒 むだ + 町 まち in 643 places, 広実 as 広 + 実 じつ (#184).
 
 - **New terms go at the end of the list**: a term's id is its position (`x0`, `x1`, …), so inserting one renumbers
   every later term in every part.
@@ -1382,10 +1382,14 @@ their readings: 徒町 as 徒 むだ + 町 まち in 642 places, 広実 as 広 +
   voiced lines), next to the romanized names in the aligned translations. The voices settled what those disagree on:
   大道広実 おおみち ひろみ (Korean: 다이도), 雪佳 せっか (one English translation: Yukika), and the festivals'
   祭 さい (竜胆祭, 撫子祭, 蓮華祭, 瑞蓮祭). The model hears g and k alike (it scores 夕霧 as ゆうきり), so
-  襟川 えりかわ rests on the Korean translation's 에리카와.
+  襟川 えりかわ rests on the Korean translation's 에리카와. 近江町's losses are close (おうみちょう 5 of 8 clips), but six of
+  the eight transcriptions say "omichou"/"omicho" and the English has Omicho on all 24 lines.
+- **Known gap**: punctuation ends a word, so a stammered name stays split: 105-ep4-part3 line 118's 「大道広、実」
+  reads 実 as じつ.
 - **Rebuilding all parts** (`npm run build-scenarios`): 103-ep1-part1's curated English (`en_curated`) comes from
-  `../hasu-dub/ep1-part1-script.txt`, so on a machine without that checkout leave 10300101 out (pass the other ids),
-  or its curated English is dropped. With that, a rebuild on 2026-12-18 reproduced the other 396 parts byte for byte.
+  `hasu-dub/ep1-part1-script.txt` next to the checkout (`HASU_DUB_DIR`, the repo root's parent: from a worktree
+  that's `hasu-web-reader.worktrees/`, where it never is), so unless it's there leave 10300101 out (pass the other
+  ids), or its curated English is dropped. With that, a rebuild on 2026-12-18 reproduced the other 396 parts byte for byte.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
