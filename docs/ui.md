@@ -126,8 +126,9 @@ as `#9db8ff` / `#7c9ff5`.
 They keep their YouTube-style controls and look (the user, 2026-12-17: fixes only), with one change of colour: the
 live viewer's accent was amber (the chosen speed, camera and member, the current song, progress, spinners,
 checkboxes and sliders, the export, screenshot and share buttons) and its Mirror sky blue; both are `action` now,
-filled buttons with `ink` text on it. The cast editor and photo studio still use amber until the open PRs that rework
-them (#189, #172) are in. On touch screens the overlays' buttons get tap areas 44 px tall without changing what's
+filled buttons with `ink` text on it, and so are the cast editor's and the story's cast strip's (the chosen card, the
+"wearing" badge, a changed costume; the Project SEKAI swatch and the sky "not her usual hairstyle" badge keep their
+colours, which mean something). The photo studio still uses amber until #172, which reworks it, is in. On touch screens the overlays' buttons get tap areas 44 px tall without changing what's
 drawn (`TAP_MIN_44` in `src/components/tapArea.ts`): taller, not wider, since the play bar's icons sit side by side
 with no gap and a wider area would hand one button's taps to the next. Where the play bar's buttons meet the seek
 bar under them, the seek bar takes the taps. The camera row's full-screen chip has none: it can wrap under the

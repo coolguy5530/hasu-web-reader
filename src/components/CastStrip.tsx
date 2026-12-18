@@ -150,7 +150,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
             ) : (
               <span className="flex h-full items-center justify-center text-white/40"><Shirt size={16} /></span>
             )}
-            {look.changed && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-1 ring-black/40" title="Re-cast" />}
+            {look.changed && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-action ring-1 ring-black/40" title="Re-cast" />}
           </span>
           <span className="min-w-0 flex-1 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
             <span className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-white sm:text-sm">
@@ -234,7 +234,7 @@ export function CastPanel({ scenario, onPickerChange }: {
               key={c.characterId}
               type="button"
               onClick={() => setPicking(c)}
-              className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-3 ring-1 transition ${look.changed ? "bg-amber-400/10 ring-amber-400/60" : "bg-[#111b2a] ring-slate-700/80 hover:ring-slate-500"}`}
+              className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-3 ring-1 transition ${look.changed ? "bg-action/10 ring-action/60" : "bg-[#111b2a] ring-slate-700/80 hover:ring-slate-500"}`}
               title={`Change who plays ${c.name}`}
             >
               {CAST_NAMES_EN[c.characterId] ? (
@@ -243,7 +243,7 @@ export function CastPanel({ scenario, onPickerChange }: {
                 <span className="m-1 h-3.5 w-3.5 rounded-full bg-slate-500" />
               )}
               <span className="text-slate-100">{c.name}</span>
-              {look.changed && <span className="text-xs text-amber-200/80">{look.who !== c.name ? `as ${look.who}` : look.detail}</span>}
+              {look.changed && <span className="text-xs text-action/80">{look.who !== c.name ? `as ${look.who}` : look.detail}</span>}
             </button>
           );
         })}
