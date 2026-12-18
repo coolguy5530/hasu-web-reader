@@ -18,7 +18,8 @@ import { characterOf, outfitOf } from "../live/wardrobe";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { findItemParent, prepareRawProp, sameBoneOn, setUnityLocalTransform } from "../engine/storyItems";
-import type { HumanoidSolver } from "../live/humanoid";
+import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
+import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, type LiveInfo } from "./performance";
 import type { LiveSong } from "../live/setlist";
 
@@ -106,6 +107,8 @@ interface Shown {
   rest: { q: THREE.Quaternion; p: THREE.Vector3 }[];
   /** The props the story motion is held with, on her bones. */
   props: THREE.Object3D[];
+  /** She has been posed (not in her bind pose) since she was built. */
+  posed: boolean;
   free: () => void;
 }
 
@@ -142,6 +145,14 @@ export class CharacterStage {
   private stand = new THREE.Group();
   private placeAt: Place = { x: 0, z: 0, yaw: 0 };
   private ring = footRing();
+  /**
+   * The fan cam: the game's idol camera (idolCamera.ts, IdolTargetingCamera) on her head, 5 m audience-side of it,
+   * trailing her with its smoothing as she dances; its own drag, two-finger drag and pinch (IdolCameraInput) turn,
+   * slide and zoom it within the game's limits.
+   */
+  private idolCam = new IdolCamera();
+  private idolInput: IdolCameraInput;
+  private fanCamOn = false;
   /** Move on: dragging her moves her, dragging the ring turns her (else drags turn the view). */
   private moveMode = false;
   private dragging: { id: number; kind: "move" | "turn"; from: Place; grab: { x: number; z: number }; angle: number; plane: THREE.Plane } | null = null;
@@ -192,8 +203,17 @@ export class CharacterStage {
   private matte: "black" | "white" | null = null;
 
   onStatus: ((status: StageStatus) => void) | null = null;
-  /** Each frame the clock moved, and when the motion changes: the time, the clock's length, and whether it's paused. */
-  onTime: ((time: number, duration: number, paused: boolean) => void) | null = null;
+  /** Called each frame the clock moved, and when the motion changes: the time, the clock's length, whether it's paused. */
+  private timeListeners = new Set<(time: number, duration: number, paused: boolean) => void>();
+  addTimeListener(fn: (time: number, duration: number, paused: boolean) => void): () => void {
+    this.timeListeners.add(fn);
+    return () => this.timeListeners.delete(fn);
+  }
+  private emitTime() {
+    for (const fn of this.timeListeners) fn(this.time, this.duration, this.paused);
+  }
+  /** The fan cam was turned on or off (by the page, or off by a shot or angle). */
+  onFanCam: ((on: boolean) => void) | null = null;
   /** The view was turned, zoomed or moved by hand (the shot and angle buttons let go). */
   onViewMoved: (() => void) | null = null;
   /** The motion asked for couldn't load (for the costume just shown, or when it was picked). */
@@ -244,6 +264,7 @@ export class CharacterStage {
     this.setTint(null);
 
     this.controls = new OrbitControls(this.camera, canvas);
+    this.idolInput = new IdolCameraInput(canvas, () => (this.fanCamOn ? this.idolCam : null), () => (this.dirty = true));
     this.controls.enableDamping = true;
     this.controls.minDistance = 0.25;
     this.controls.maxDistance = 30;
@@ -282,6 +303,7 @@ export class CharacterStage {
     window.removeEventListener("pointerup", this.up);
     window.removeEventListener("pointercancel", this.up);
     this.controls.dispose();
+    this.idolInput.dispose();
     if (this.source?.kind === "live") this.source.perf.dispose();
     for (const p of this.models.values()) void p.then((s) => s && this.free(s));
     this.models.clear();
@@ -349,7 +371,7 @@ export class CharacterStage {
     // nothing to play yet while a link's performance loads: hidden rather than in her bind pose
     if (!want && this.awaitingPerformance) shown.model.visible = false;
     this.onStatus?.(shown.model.visible ? "ready" : "loading"); // a performance whose chunk isn't in yet says ready when it is
-    this.onTime?.(this.time, this.duration, this.paused);
+    this.emitTime();
     this.evict();
   }
 
@@ -377,7 +399,7 @@ export class CharacterStage {
     this.startMotion(s, id, clips, opts.intro ?? true);
     this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
     this.settle(s);
-    this.onTime?.(this.time, this.duration, this.paused);
+    this.emitTime();
   }
 
   /**
@@ -397,7 +419,7 @@ export class CharacterStage {
     this.source = { kind: "live", perf };
     this.time = this.run = Math.min(Math.max(0, at), perf.duration - 1e-3);
     if (s) this.settle(s);
-    this.onTime?.(this.time, this.duration, this.paused);
+    this.emitTime();
   }
 
   /** A performance of `live`'s `song` by `performer`, ready for setPerformance, loading what it needs through the stage. */
@@ -462,7 +484,7 @@ export class CharacterStage {
     this.seeked = true;
     this.seekedAt = performance.now();
     this.dirty = true;
-    this.onTime?.(this.time, this.duration, this.paused);
+    this.emitTime();
     this.onSeek?.(this.time);
   }
 
@@ -471,7 +493,7 @@ export class CharacterStage {
     if (!paused && this.paused && !this.repeat && this.time >= this.duration - 0.01) this.seek(0);
     this.paused = paused;
     this.dirty = true;
-    this.onTime?.(this.time, this.duration, this.paused);
+    this.emitTime();
   }
 
   setExpression(key: string | null) {
@@ -525,12 +547,18 @@ export class CharacterStage {
     const img = tex?.image as { width?: number; height?: number } | undefined;
     if (!img?.width || !img.height) return;
     const d = BACKDROP_DISTANCE;
-    const h = 2 * d * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const w = h * this.camera.aspect;
+    const fullH = 2 * d * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const fullW = fullH * this.camera.aspect;
+    // with a view offset (the fan cam's) the canvas is a window of its own size and place onto that frame
+    const v = this.camera.view?.enabled ? this.camera.view : null;
+    const w = v ? (fullW * v.width) / v.fullWidth : fullW;
+    const h = v ? (fullH * v.height) / v.fullHeight : fullH;
+    const x = v ? ((v.offsetX + v.width / 2) / v.fullWidth - 0.5) * fullW : 0;
+    const y = v ? (0.5 - (v.offsetY + v.height / 2) / v.fullHeight) * fullH : 0;
     const ia = img.width / img.height;
     const [sw, sh] = w / h > ia ? [w, w / ia] : [h * ia, h];
     this.backdrop.scale.set(sw, sh, 1);
-    this.backdrop.position.set(0, 0, -d);
+    this.backdrop.position.set(x, y, -d);
   }
 
   /**
@@ -594,6 +622,7 @@ export class CharacterStage {
    * from where the camera looks now. Measured on the pose on screen.
    */
   frame(shot: Shot, angle: Angle | null = null) {
+    if (this.fanCamOn) this.setFanCam(false);
     this.framed = { shot, angle };
     const s = this.current;
     if (!s) return;
@@ -657,6 +686,67 @@ export class CharacterStage {
     if (insets.top === i.top && insets.bottom === i.bottom && insets.left === i.left && insets.right === i.right) return;
     this.insets = { ...insets };
     if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+  }
+
+  /**
+   * The fan cam on her (the view the game gives a Fes×LIVE's idol camera) or back to the free view, from where it
+   * leaves off, its orbit round her head.
+   */
+  setFanCam(on: boolean) {
+    if (on === this.fanCamOn) return;
+    this.fanCamOn = on;
+    this.idolCam.reset(); // SetTargetIdol: the default framing
+    this.idolInput.enabled = on;
+    this.controls.enabled = !on;
+    if (on) {
+      this.framed = null;
+      this.follow = null;
+    } else {
+      this.camera.clearViewOffset();
+      this.camera.aspect = (this.container.clientWidth || 1) / (this.container.clientHeight || 1);
+      this.camera.updateProjectionMatrix();
+      this.camera.up.set(0, 1, 0);
+      const head = this.current ? boneNode(this.current, "Head")?.getWorldPosition(new THREE.Vector3()) : null;
+      if (head) this.controls.target.copy(head);
+      this.controls.update();
+    }
+    this.dirty = true;
+    this.onFanCam?.(on);
+  }
+
+  get fanCam(): boolean {
+    return this.fanCamOn;
+  }
+
+  /** The fan cam's pose this frame, on her head and hips in Unity's space (the idol camera's). */
+  private fanCamStep(s: Shown, dt: number) {
+    const head = boneNode(s, "Head")?.getWorldPosition(new THREE.Vector3());
+    const hips = boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3());
+    const target = head && hips && s.model.visible ? { head: toGltfT([head.x, head.y, head.z]), hips: toGltfT([hips.x, hips.y, hips.z]) } : null;
+    const pose = this.idolCam.step(target, this.run, dt);
+    const pos = toGltfT(pose.position);
+    const fwd = toGltfT(qrot(pose.rotation, [0, 0, 1]));
+    const up = toGltfT(qrot(pose.rotation, [0, 1, 0]));
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.camera.up.set(up[0], up[1], up[2]);
+    this.camera.lookAt(pos[0] + fwd[0], pos[1] + fwd[1], pos[2] + fwd[2]);
+    this.camera.fov = pose.fov;
+    this.fitFanCam();
+    this.dirty = true; // a camera that trails her moves each frame
+  }
+
+  /**
+   * The fan cam's picture fills the part of the canvas the page's controls leave open (a phone's panel covers the
+   * lower half): that part is the camera's frame and the canvas a wider window onto it.
+   */
+  private fitFanCam() {
+    const w = this.container.clientWidth || 1;
+    const h = this.container.clientHeight || 1;
+    const { top, bottom, left, right } = this.insets;
+    const openW = Math.max(w * 0.3, w - left - right);
+    const openH = Math.max(h * 0.3, h - top - bottom);
+    this.camera.aspect = openW / openH;
+    this.camera.setViewOffset(openW, openH, -left, -top, w, h);
   }
 
   /** The shot and angle the view is fitted to, or null once it was moved by hand (for a link). */
@@ -737,7 +827,8 @@ export class CharacterStage {
     const h = this.container.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    if (this.fanCamOn) this.fitFanCam();
+    else this.camera.updateProjectionMatrix();
     if (this.framed) this.frame(this.framed.shot, this.framed.angle);
     this.dirty = true;
     this.draw();
@@ -774,6 +865,10 @@ export class CharacterStage {
     this.moveMode = on;
     this.ring.visible = on;
     this.dirty = true;
+  }
+
+  get moving(): boolean {
+    return this.moveMode;
   }
 
   /** A step across the floor as the camera sees it (right, forward: -1, 0 or 1), as the arrow keys move her. */
@@ -926,6 +1021,7 @@ export class CharacterStage {
           solver: null,
           rest: nodes.map((n) => ({ q: n?.quaternion.clone() ?? new THREE.Quaternion(), p: n?.position.clone() ?? new THREE.Vector3() })),
           props: [],
+          posed: false,
           free: () => {
             built.cloth?.dispose();
             this.kit.freeParts([model], built.looks);
@@ -1012,17 +1108,20 @@ export class CharacterStage {
       s.solver = src.perf.solverFor(s.av);
       const posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t);
       this.livePending = !posed; // drawn again next frame, until its chunks are in
-      // hidden (not in her bind pose) until the recording's first chunk is in
+      // hidden (not in her bind pose) until the recording's first chunk is in; posed before (another performer, a
+      // story motion), she holds that pose meanwhile
+      if (posed) s.posed = true;
       if (posed && !s.model.visible) {
         s.model.visible = true;
         this.onStatus?.("ready");
-      } else if (!posed && !src.perf.everPosed && s.model.visible) {
+      } else if (!posed && !s.posed && s.model.visible) {
         s.model.visible = false;
         this.onStatus?.("loading");
       }
       return;
     }
     s.model.visible = true;
+    s.posed = true;
     src?.clock.pose(t);
     s.subBones?.();
     s.copyFaceBones?.();
@@ -1074,7 +1173,7 @@ export class CharacterStage {
     this.raf = requestAnimationFrame(this.tick);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
-    if (this.controls.update()) this.dirty = true;
+    if (!this.fanCamOn && this.controls.update()) this.dirty = true;
     const s = this.current;
     const length = this.duration;
     let step = 0;
@@ -1090,7 +1189,7 @@ export class CharacterStage {
       }
       this.time = this.run = Math.min(Math.max(0, outside), length - 1e-3);
       this.dirty = true;
-      this.onTime?.(this.time, length, this.paused);
+      this.emitTime();
     } else if (s && src && !this.paused && length > 0 && !(src.kind === "live" && this.externalClock)) {
       step = dt * this.speed;
       this.run += step;
@@ -1108,10 +1207,11 @@ export class CharacterStage {
         this.paused = true;
       }
       this.dirty = true;
-      this.onTime?.(this.time, length, this.paused);
+      this.emitTime();
     }
     if (this.livePending && src?.kind === "live") this.dirty = true; // the last pose waited for a chunk: again
     if (src?.kind === "live" && s && this.framed) this.followHer(s, dt);
+    if (this.fanCamOn && s) this.fanCamStep(s, dt);
     if (!this.dirty) return;
     this.dirty = false;
     if (s && this.seeked && now - this.seekedAt < SCRUB_HOLD_MS) {

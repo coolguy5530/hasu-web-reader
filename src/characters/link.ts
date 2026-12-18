@@ -18,6 +18,7 @@ import { DEFAULT_BACKGROUND } from "./cast";
  *       screen that opens the link; or, once the view was moved by hand,
  *  cam  the view: target x,y,z, camera x,y,z, vertical field of view
  *  at   where she stands: x, z (m) and facing (degrees)
+ *  fan=1  the fan cam (the game's idol camera on her) instead of a shot or view
  * The address bar keeps c, m, i, live, song, by, x and bg as they change; Copy link adds the rest.
  */
 export interface LinkState {
@@ -27,6 +28,7 @@ export interface LinkState {
   /** A recorded performance instead of a story motion. */
   performance: { live: string; song: number; by: number } | null;
   place: Place | null;
+  fanCam: boolean;
   expression: string | null;
   /** The story background (`story_bg_image_015`), or null for none. */
   background: string | null;
@@ -60,6 +62,7 @@ export function parseLink(params: URLSearchParams): LinkState {
       && cidOf(params.get("by")!) !== undefined
       ? { live: params.get("live")!, song: Number(params.get("song")), by: cidOf(params.get("by")!) }
       : null,
+    fanCam: params.get("fan") === "1",
     place: at.length === 3 && at.every(Number.isFinite) ? { x: at[0], z: at[1], yaw: at[2] } : null,
     expression: params.get("x") ? `expression_${params.get("x")}` : null,
     background: parseBackground(params.get("bg")),
@@ -110,7 +113,8 @@ export function buildLink(s: LinkState, full: boolean): string {
     if (s.speed !== 1) q.push(["s", String(s.speed)]);
     if (!s.repeat) q.push(["r", "0"]);
     if (s.place && (s.place.x || s.place.z || s.place.yaw)) q.push(["at", [s.place.x, s.place.z, s.place.yaw].map((v) => round(v, 2)).join(",")]);
-    if (s.shot) {
+    if (s.fanCam) q.push(["fan", "1"]);
+    else if (s.shot) {
       q.push(["v", s.shot.shot]);
       if (s.shot.angle) q.push(["a", s.shot.angle]);
     } else if (s.view) q.push(["cam", [...s.view.target, ...s.view.position, s.view.fov].map((v) => round(v)).join(",")]);

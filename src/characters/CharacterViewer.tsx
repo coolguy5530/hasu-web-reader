@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  Aperture, Check, Copy, Download, Link2, Loader2, Pause, PersonStanding, Play, Repeat, RotateCcw, Search, Share2, Shirt,
-  Smile, Users, X,
+  Aperture, Check, Copy, Download, Focus, Link2, Loader2, Move, Pause, PersonStanding, Play, Repeat, RotateCcw, Search,
+  Share2, Shirt, Smile, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
 import { copyText } from "../components/copyText";
@@ -12,7 +12,7 @@ import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
 import { CharacterStage, DEFAULT_FOV, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
 import { loadLive, type LiveInfo, type Performance } from "./performance";
-import { liveByChapter } from "../live/setlist";
+import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState } from "./link";
@@ -183,6 +183,9 @@ export default function CharacterViewer() {
   const [perfChoice, setPerfChoice] = useState<PerfChoice | null>(initial.performance);
   const [perf, setPerf] = useState<{ info: LiveInfo; perf: Performance } | null>(null);
   const [moveMode, setMoveMode] = useState(false);
+  const [fanCam, setFanCam] = useState(initial.fanCam);
+  /** Where a picked performance starts (song seconds): a row's slider, or the playhead for another performer. */
+  const perfAt = useRef<number | null>(null);
   const [motionLabel, setMotionLabel] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
   const [expression, setExpression] = useState<string | null>(initial.expression);
@@ -233,6 +236,8 @@ export default function CharacterViewer() {
     s.onViewMoved = () => setFraming({ shot: null, angle: null });
     s.onMotionFailed = () => setToast("Couldn't load this motion");
     if (initial.place) s.setPlace(initial.place);
+    s.onFanCam = setFanCam;
+    if (initial.fanCam) s.setFanCam(true);
     if (initial.performance) s.awaitPerformance();
     // a shot is fitted once she's on, to this screen; an exact view goes in as it is
     if (initial.shot) s.frame(initial.shot.shot, initial.shot.angle);
@@ -290,7 +295,9 @@ export default function CharacterViewer() {
           return;
         }
         const p = stage.createPerformance(info, song, perfChoice.by);
-        stage.setPerformance(p, takeLinkTime());
+        const at = perfAt.current ?? takeLinkTime();
+        perfAt.current = null;
+        stage.setPerformance(p, at);
         setPerf({ info, perf: p });
       })
       .catch(() => {
@@ -363,11 +370,17 @@ export default function CharacterViewer() {
       cancelAnimationFrame(raf);
       window.removeEventListener("pointerdown", onGesture, true);
       a.removeEventListener("error", onError);
-      a.pause();
       stage.setClock(null);
       stage.onSeek = null;
     };
   }, [stage, perf]);
+
+  // the audio stops only when it's another live's or none (another performer of the same live carries on with it)
+  const audioUrl = perf?.perf.audioUrl;
+  useEffect(() => {
+    const a = audioRef.current;
+    return () => a?.pause();
+  }, [audioUrl]);
 
   // the play bar's title: the story motion's name, or the song and who's dancing it
   useEffect(() => {
@@ -428,6 +441,7 @@ export default function CharacterViewer() {
     speed: stage?.speed ?? 1,
     repeat: stage?.repeat ?? true,
     shot: stage?.shot ?? null,
+    fanCam,
     view: stage?.getView() ?? null,
   });
 
@@ -568,7 +582,7 @@ export default function CharacterViewer() {
       {/* who she is: the game's name plate, and what she's wearing */}
       <header
         ref={headerRef}
-        className={`pointer-events-none absolute left-0 top-0 flex max-w-[calc(100%-7.5rem)] flex-col items-start gap-1.5 pl-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-200 motion-reduce:transition-none ${shown}`}
+        className={`pointer-events-none absolute left-0 top-0 flex max-w-[calc(100%-10.75rem)] flex-col items-start gap-1.5 pl-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-200 motion-reduce:transition-none ${shown}`}
       >
         {member && <NamePlate member={member} />}
         {costume && (
@@ -580,6 +594,19 @@ export default function CharacterViewer() {
         {!member && <h1 className="text-lg font-semibold">Characters in 3D</h1>}
       </header>
       <div className={`absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2 transition-opacity duration-200 motion-reduce:transition-none ${shown}`}>
+        {/* moving and turning her, on the stage itself (as Cleista's viewer has her draggable): also in View */}
+        <button
+          onClick={() => {
+            if (!moveMode) setToast("Drag her to move her, the ring to turn her");
+            setMoveMode(!moveMode);
+          }}
+          className={`${roundBtn} ${moveMode ? "!bg-[var(--mc)] text-[var(--mc-on)]" : ""}`}
+          aria-pressed={moveMode}
+          aria-label="Move her"
+          title="Move her (arrow keys; Q and E turn her)"
+        >
+          <Move size={18} />
+        </button>
         <button onClick={() => void share()} className={roundBtn} aria-label="Copy link" title="Copy link">
           <Share2 size={18} />
         </button>
@@ -606,6 +633,8 @@ export default function CharacterViewer() {
           stage={stage}
           visible={chrome}
           label={motionLabel}
+          fanCam={fanCam}
+          onFanCam={(on) => stage.setFanCam(on)}
           title={perf ? `${perf.info.index.title} · ${perf.perf.song.label}` : (motion?.id ?? "")}
           centre={barCentre}
           bottom={barBottom}
@@ -643,7 +672,11 @@ export default function CharacterViewer() {
                   setPerfChoice(null);
                   setMotion({ id, intro, signature: cid !== null && id === signatureOf(cid).id });
                 }}
-                onPickPerformance={setPerfChoice}
+                stage={stage}
+                onPickPerformance={(p, at) => {
+                  perfAt.current = at ?? null;
+                  setPerfChoice(p);
+                }}
               />
             )}
             {panel === "face" && stage && (
@@ -717,7 +750,10 @@ function fileName(who: string | undefined, worn: string | null, motion: string |
 }
 
 /** The play bar, floating over the foot of the stage in one row: play, the clock, scrub, speed, repeat. */
-function PlayBar({ elRef, stage, visible, label, title, centre, bottom }: {
+function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, onFanCam }: {
+  /** The fan cam is on (the game's idol camera on her), and turning it on or off. */
+  fanCam: boolean;
+  onFanCam: (on: boolean) => void;
   /** The bar's element (React 18 doesn't pass `ref` to a function component). */
   elRef: React.Ref<HTMLDivElement>;
   stage: CharacterStage;
@@ -734,11 +770,8 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom }: {
   const [speed, setSpeed] = useState(stage.speed);
   const [repeat, setRepeat] = useState(stage.repeat);
   useEffect(() => {
-    stage.onTime = (time, duration, paused) =>
-      setClock((c) => (Math.abs(c.time - time) < 0.02 && c.duration === duration && c.paused === paused ? c : { time, duration, paused }));
-    return () => {
-      stage.onTime = null;
-    };
+    return stage.addTimeListener((time, duration, paused) =>
+      setClock((c) => (Math.abs(c.time - time) < 0.02 && c.duration === duration && c.paused === paused ? c : { time, duration, paused })));
   }, [stage]);
   const btn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--mc-deep)]";
   return (
@@ -788,6 +821,15 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom }: {
             title="Speed"
           >
             {speed}×
+          </button>
+          <button
+            className={`${btn} hover:bg-[var(--mc-soft)] ${fanCam ? "bg-[var(--mc)] text-[var(--mc-on)] hover:bg-[var(--mc)]" : SOFT_TEXT}`}
+            onClick={() => onFanCam(!fanCam)}
+            aria-pressed={fanCam}
+            aria-label="Fan cam"
+            title={fanCam ? "Fan cam: on (drag to turn it, pinch to zoom)" : "Fan cam: follow her"}
+          >
+            <Focus size={18} />
           </button>
           <button
             className={`${btn} hover:bg-[var(--mc-soft)] ${repeat ? "text-[var(--mc-deep)]" : SOFT_TEXT}`}
@@ -920,19 +962,20 @@ function OutfitPanel({ cid, catalog, worn, onPick }: { cid: number; catalog: Cos
 }
 
 /** The story's motions, or a live's songs danced from the recordings. */
-function MotionPanel({ cid, current, perf, onPick, onPickPerformance }: {
+function MotionPanel({ cid, current, perf, stage, onPick, onPickPerformance }: {
   cid: number | null;
   current: string | null;
   perf: PerfChoice | null;
+  stage: CharacterStage | null;
   onPick: (id: string, intro: boolean) => void;
-  onPickPerformance: (p: PerfChoice) => void;
+  onPickPerformance: (p: PerfChoice, at?: number) => void;
 }) {
   const [tab, setTab] = useState<"story" | "lives">(perf ? "lives" : "story");
   return (
     <div>
       <Segmented options={[{ id: "story", label: "Story" }, { id: "lives", label: "Lives" }]} value={tab} onChange={setTab} />
       <div className="mt-3">
-        {tab === "story" ? <StoryMotions cid={cid} current={current} onPick={onPick} /> : <LivesPanel cid={cid} current={perf} onPick={onPickPerformance} />}
+        {tab === "story" ? <StoryMotions cid={cid} current={current} onPick={onPick} /> : <LivesPanel cid={cid} current={perf} stage={stage} onPick={onPickPerformance} />}
       </div>
     </div>
   );
@@ -966,7 +1009,12 @@ const jstDate = (iso: string) => new Date(Date.parse(iso) + 9 * 3600e3).toISOStr
  * Pick a live (the archive's, with the recording), then whose part and which song: she dances it from the
  * recording, as the choreo viewer's cast editor puts any recording on any body.
  */
-function LivesPanel({ cid, current, onPick }: { cid: number | null; current: PerfChoice | null; onPick: (p: PerfChoice) => void }) {
+function LivesPanel({ cid, current, stage, onPick }: {
+  cid: number | null;
+  current: PerfChoice | null;
+  stage: CharacterStage | null;
+  onPick: (p: PerfChoice, at?: number) => void;
+}) {
   const [list, setList] = useState<LiveEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [hers, setHers] = useState(true);
@@ -974,15 +1022,22 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
   const [info, setInfo] = useState<LiveInfo | null>(null);
   const [by, setBy] = useState<number | null>(current?.by ?? null);
   const [shown, setShown] = useState(MOTIONS_SHOWN);
+  /** Fes×LIVE (liveType 1) or With×MEETS (2): the game's archive keeps them apart the same way (LiveBrowser's tabs). */
+  const [kind, setKind] = useState<1 | 2>(1);
   useEffect(() => {
     let live = true;
     loadLiveList()
-      .then((l) => live && setList(l))
+      .then((l) => {
+        if (!live) return;
+        setList(l);
+        const playing = current && l.find((x) => x.viewer?.id === current.live);
+        if (playing && (playing.liveType === 1 || playing.liveType === 2)) setKind(playing.liveType);
+      })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setInfo(null);
     if (!open) return;
@@ -1000,16 +1055,23 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
       live = false;
     };
   }, [open, cid]);
-  const theirs = cid !== null && list ? list.filter((l) => l.characters.includes(cid)) : [];
-  const lives = list ? (hers && theirs.length ? theirs : list) : [];
+  const ofKind = list ? list.filter((l) => l.liveType === kind) : [];
+  const theirs = cid !== null ? ofKind.filter((l) => l.characters.includes(cid)) : [];
+  const lives = hers && theirs.length ? theirs : ofKind;
   if (failed) return <p className={`text-sm ${SOFT_TEXT}`}>Couldn&apos;t load the lives.</p>;
   if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading lives…</p>;
   if (open) {
     const entry = list.find((l) => l.viewer?.id === open);
+    const playingHere = current?.live === open ? current : null;
+    // another performer of the song playing carries on from where it is, playing or paused as it was
+    const pickMember = (m: number) => {
+      setBy(m);
+      if (playingHere && m !== playingHere.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.time ?? 0);
+    };
     return (
       <div>
         <button onClick={() => setOpen(null)} className="mb-2 flex min-h-[44px] items-center gap-1 text-sm font-medium text-[var(--mc-deep)]">
-          ‹ All lives
+          ‹ All {kind === 1 ? "Fes×LIVE" : "With×MEETS"}
         </button>
         <h3 className="font-jp text-sm font-semibold">{entry?.name ?? info?.index.title ?? open}</h3>
         {!info ? (
@@ -1018,18 +1080,18 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
           <p className={`mt-2 text-sm ${SOFT_TEXT}`}>No one&apos;s motion was recorded in this stream.</p>
         ) : (
           <>
-            <h4 className={`mb-1.5 mt-3 text-xs font-semibold`}>Whose part</h4>
+            <h4 className="mb-1.5 mt-3 text-xs font-semibold">Whose part</h4>
             <div className="flex flex-wrap gap-1.5">
               {info.index.members.map((m) => {
                 const who = castMember(m.characterId);
                 return (
                   <button
                     key={m.characterId}
-                    onClick={() => setBy(m.characterId)}
+                    onClick={() => pickMember(m.characterId)}
                     aria-pressed={by === m.characterId}
                     className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-sm ${by === m.characterId ? "bg-[var(--mc)] font-semibold text-[var(--mc-on)]" : "bg-[#f0f2f5] hover:bg-[var(--mc-soft)]"}`}
                   >
-                    <span className="h-3 w-3 rounded-full" style={{ background: MEMBER_COLORS[m.characterId] }} aria-hidden />
+                    <span className="h-3 w-3 rounded-full ring-1 ring-white/70" style={{ background: MEMBER_COLORS[m.characterId] }} aria-hidden />
                     <span className="font-jp">{who?.ja.split(" ").pop() ?? m.name}</span>
                   </button>
                 );
@@ -1037,26 +1099,16 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
             </div>
             <h4 className="mb-1 mt-3 text-xs font-semibold">{liveByChapter(info.index) ? "Chapters" : "Songs"}</h4>
             <ul className={`divide-y ${RULE}`}>
-              {info.songs.map((song, i) => {
-                const on = current?.live === open && current.song === i && current.by === by;
-                return (
-                  <li key={i}>
-                    <button
-                      onClick={() => by !== null && onPick({ live: open, song: i, by })}
-                      disabled={by === null}
-                      aria-pressed={on}
-                      className={`relative flex min-h-[48px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${on ? "bg-[var(--mc-soft)]" : "hover:bg-[#f5f6f8]"}`}
-                    >
-                      {on && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
-                      <span className="min-w-0 flex-1 pl-1">
-                        <span className="block truncate text-sm">{song.label}</span>
-                        {song.sub && <span className={`block truncate font-jp text-[11px] ${SOFT_TEXT}`}>{song.sub}</span>}
-                      </span>
-                      <span className={`shrink-0 text-xs tabular-nums ${SOFT_TEXT}`}>{fmtTime(song.end - song.start).replace(/\.\d$/, "")}</span>
-                    </button>
-                  </li>
-                );
-              })}
+              {info.songs.map((song, i) => (
+                <SongRow
+                  key={i}
+                  song={song}
+                  on={!!playingHere && playingHere.song === i && playingHere.by === by}
+                  stage={stage}
+                  disabled={by === null}
+                  onPlay={(at) => by !== null && onPick({ live: open, song: i, by }, at)}
+                />
+              ))}
             </ul>
           </>
         )}
@@ -1065,10 +1117,13 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
   }
   return (
     <div>
+      <Segmented options={[{ id: 1 as const, label: "Fes×LIVE" }, { id: 2 as const, label: "With×MEETS" }]} value={kind} onChange={(k) => { setKind(k); setShown(MOTIONS_SHOWN); }} />
       {theirs.length > 0 && (
-        <Segmented options={[{ id: "hers", label: "Hers" }, { id: "all", label: "All" }]} value={hers ? "hers" : "all"} onChange={(v) => setHers(v === "hers")} />
+        <div className="mt-2">
+          <Segmented options={[{ id: "hers", label: "Hers" }, { id: "all", label: "All" }]} value={hers ? "hers" : "all"} onChange={(v) => setHers(v === "hers")} />
+        </div>
       )}
-      <p className={`mt-2 text-xs ${SOFT_TEXT}`}>Fes×LIVE and With×MEETS, danced from the recordings: {lives.length} of {list.length}.</p>
+      <p className={`mt-2 text-xs ${SOFT_TEXT}`}>Danced from the recordings: {lives.length} of {ofKind.length}.</p>
       <ul className={`mt-1 divide-y ${RULE}`}>
         {lives.slice(0, shown).map((l) => (
           <li key={l.viewer!.id}>
@@ -1095,6 +1150,61 @@ function LivesPanel({ cid, current, onPick }: { cid: number | null; current: Per
   );
 }
 
+/**
+ * A song or chapter: tap to dance it from the start, or drag its slider to start (or, playing, move) anywhere in it.
+ * The playing one's slider follows the clock.
+ */
+function SongRow({ song, on, stage, disabled, onPlay }: {
+  song: LiveSong;
+  on: boolean;
+  stage: CharacterStage | null;
+  disabled: boolean;
+  onPlay: (at: number) => void;
+}) {
+  const length = Math.max(0.01, song.end - song.start);
+  const [t, setT] = useState(0);
+  /** A drag on a song that isn't playing: where it will start, once the drag lets go. */
+  const [aim, setAim] = useState<number | null>(null);
+  const commit = () => {
+    if (aim === null) return;
+    onPlay(aim);
+    setAim(null);
+  };
+  useEffect(() => {
+    if (!on || !stage) return;
+    setT(stage.time);
+    return stage.addTimeListener((time) => setT((x) => (Math.abs(x - time) < 0.25 ? x : time)));
+  }, [on, stage]);
+  return (
+    <li className={`relative rounded-md px-2 pb-1 pt-1.5 ${on ? "bg-[var(--mc-soft)]" : ""}`}>
+      {on && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />}
+      <button onClick={() => onPlay(0)} disabled={disabled} aria-pressed={on} className="flex min-h-[40px] w-full items-center gap-2 pl-1 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">{song.label}</span>
+          {song.sub && <span className={`block truncate font-jp text-[11px] ${SOFT_TEXT}`}>{song.sub}</span>}
+        </span>
+        <span className={`shrink-0 text-xs tabular-nums ${SOFT_TEXT}`}>{on ? `${fmtTime(t).replace(/\.\d$/, "")} / ` : ""}{fmtTime(length).replace(/\.\d$/, "")}</span>
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={length}
+        step={0.1}
+        value={on ? Math.min(t, length) : (aim ?? 0)}
+        disabled={disabled}
+        onChange={(e) => {
+          const at = Number(e.target.value);
+          if (on && stage) stage.seek(at);
+          else setAim(at);
+        }}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        aria-label={`${song.label}: where to start`}
+        className="h-6 w-full accent-[var(--mc-deep)]"
+      />
+    </li>
+  );
+}
 
 function StoryMotions({ cid, current, onPick }: { cid: number | null; current: string | null; onPick: (id: string, intro: boolean) => void }) {
   const [list, setList] = useState<MotionInfo[] | null>(null);

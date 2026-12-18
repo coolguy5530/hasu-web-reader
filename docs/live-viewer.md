@@ -1999,9 +1999,12 @@ copy a link. Linked from the front page's footer.
   written for another costume's rig (`KahDeA_…`) goes on the same bone of the shown one (`KahLaA_…`), where the game's
   Transform.Find would find nothing: the story only ever attached them to the costume the script spawned.
   `mot_00_30010` 花帆汎用1_買い物かごを持つポーズ is never played with a basket: the name is just the pose's.
-- **Lives** (Motion → Lives): any Fes×LIVE or With×MEETS with a recording (`live_index.json`'s `viewer`, newest first,
-  hers first), then whose part and which song (or a With×MEETS chapter, `src/live/setlist.ts`, the choreo viewer's
-  setlist). `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
+- **Lives** (Motion → Lives, then Fes×LIVE or With×MEETS): any live of that kind with a recording (`live_index.json`'s
+  `viewer`, newest first, hers first), then whose part and which song (or a With×MEETS chapter, `src/live/setlist.ts`,
+  the choreo viewer's setlist). Each song has its own slider: on the one playing it scrubs, on another it starts that
+  song from where it's let go. Picking another member while a song plays carries on from the same moment without a
+  pause: the live's motion, lip and helper-bone chunks are shared by every performer of it (one `LiveData` per live in
+  `performance.ts`), so only her avatar and face are new. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
   viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
   (`expressionRemap` onto another character's face), the game's auto blink and the hand props the stream spawned
   (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the
@@ -2012,9 +2015,12 @@ copy a link. Linked from the front page's footer.
   within about 1 cm of the game's own per-character solve (`retargetMotionClips`). The live's `audio.m4a` is the clock
   (the stage follows `currentTime`; the play bar moves, pauses, loops and speeds it); a browser that won't play sound
   before a tap counts frames silently and plays from the next tap. While a preset shot is on, the view slides across
-  the floor after her hips; the Face section's expressions wait (her face is the recording's). Links: `live`, `song`
-  (its place in the setlist from 0) and `by` (the performer's `cast` letter).
-- **Where she stands** (View → Move her, as Cleista's viewer has it, read from its `cast-keys.js` / `cast-pointer.js`
+  the floor after her hips; the Face section's expressions wait (her face is the recording's). The play bar's fan cam
+  is the game's own player idol camera on her (`src/live/idolCamera.ts`, `IdolTargetingCamera`, dragged, pinched or
+  wheeled round her as in the choreo viewer), its picture fitted into the part of the stage the panels leave open (a view offset, so a
+  phone's open panel doesn't hide her). Links: `live`, `song` (its place in the setlist from 0), `by` (the
+  performer's `cast` letter) and `fan=1`.
+- **Where she stands** (View → Move her or the move button on the stage, as Cleista's viewer has it, read from its `cast-keys.js` / `cast-pointer.js`
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
   her (5°, Shift 15°); with Move on, dragging her moves her and dragging the ring at her feet turns her (other drags
   still turn the view). A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.

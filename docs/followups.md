@@ -261,7 +261,8 @@ Other sessions have these. Check before starting something that overlaps.
   (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
 - **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions with their props, Fes×LIVE / With×MEETS
-  performances on any body with hand IK, moving and turning her). Not done: a performance's camera (the stream's own
+  performances on any body with hand IK, moving and turning her; Fes×LIVE / With×MEETS tabs, a slider per song, a
+  seamless switch of performer and the fan cam on 2026-12-17). Not done: a performance's camera (the stream's own
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background;
   props the story held only once in a motion (MIN_PLAYS 2 in `build_motion_items.py`) are left off.
 

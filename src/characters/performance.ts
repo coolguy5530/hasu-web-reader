@@ -36,6 +36,39 @@ export interface LiveInfo {
   id: string;
   index: LiveIndex;
   songs: LiveSong[];
+  /**
+   * The live's recording, shared by every performance of it (liveData): every member's track is in the same chunks,
+   * so switching whose part (or song) carries on with what's loaded.
+   */
+  data?: LiveData;
+}
+
+/** A live's chunk stores, expression tracks and the hand props it spawned. */
+interface LiveData {
+  store: ChunkStore;
+  /** The songs' first chunks, for where each performer stood when her song began (its own playhead: Performance.origin). */
+  starts: ChunkStore;
+  lips: LipStore;
+  subs: SubBoneStore;
+  expressions: Promise<Record<string, ExpressionTrack>>;
+  items: Promise<ItemsJson["members"] | null>;
+}
+
+function liveData(live: LiveInfo): LiveData {
+  if (!live.data) {
+    const base = assetUrl(`/assets/live/${live.id}`);
+    const json = <T,>(name: string, fallback: T): Promise<T> =>
+      fetch(`${base}/${name}`).then((r) => (r.ok ? (r.json() as Promise<T>) : fallback)).catch(() => fallback);
+    live.data = {
+      store: new ChunkStore(base, live.index),
+      starts: new ChunkStore(base, live.index),
+      lips: new LipStore(base, live.index.chunkSeconds),
+      subs: new SubBoneStore(base, live.index.chunkSeconds),
+      expressions: json<Record<string, ExpressionTrack>>("expressions.json", {}),
+      items: json<ItemsJson | null>("items.json", null).then((j) => j?.members ?? null),
+    };
+  }
+  return live.data;
 }
 
 const lives = new Map<string, Promise<LiveInfo>>();
@@ -115,10 +148,10 @@ export class Performance {
   /** Where she stood when the song began (the recording's raw body position), once its chunk is in. */
   private origin: Vec3 | null = null;
   /**
-   * The song's first chunk, for the origin: a store of its own, as a ChunkCache follows one playhead (asking it for
-   * the song's start and a mid-song playhead in turn, each cancels the other). Dropped once the origin is known.
+   * The song's first chunk, for the origin: the live's store of song starts, as a ChunkCache follows one playhead
+   * (asking one store for the song's start and a mid-song playhead in turn, each cancels the other).
    */
-  private originStore: ChunkStore | null;
+  private starts: ChunkStore;
   /** Hand props: one holder per prop id, its model added once loaded. */
   private holders = new Map<number, THREE.Object3D>();
   private disposed = false;
@@ -139,25 +172,19 @@ export class Performance {
       changed: () => void;
     },
   ) {
-    const base = assetUrl(`/assets/live/${live.id}`);
-    this.store = new ChunkStore(base, live.index);
-    this.originStore = new ChunkStore(base, live.index);
-    this.lips = new LipStore(base, live.index.chunkSeconds);
-    this.subs = new SubBoneStore(base, live.index.chunkSeconds);
-    fetch(`${base}/expressions.json`)
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((e) => {
-        this.expressions = e;
-        loads.changed();
-      })
-      .catch(() => undefined);
-    fetch(`${base}/items.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<ItemsJson>) : null))
-      .then((j) => {
-        this.items = j?.members ?? null;
-        loads.changed();
-      })
-      .catch(() => undefined);
+    const data = liveData(live);
+    this.store = data.store;
+    this.lips = data.lips;
+    this.subs = data.subs;
+    this.starts = data.starts;
+    void data.expressions.then((e) => {
+      this.expressions = e;
+      loads.changed();
+    });
+    void data.items.then((i) => {
+      this.items = i;
+      loads.changed();
+    });
     void loadItemTable().then((t) => {
       this.table = t;
       loads.changed();
@@ -256,12 +283,9 @@ export class Performance {
     // where she stood when the song began, before anything (a mid-song start fetches the song's first chunk too)
     if (!this.origin) {
       const o: Vec3 = [0, 0, 0];
-      const from = this.originStore;
-      if (from?.samplePosition(this.performer, this.song.start, o)) {
-        this.origin = o;
-        this.originStore = null;
-      } else {
-        from?.prefetch(this.song.start);
+      if (this.starts.samplePosition(this.performer, this.song.start, o)) this.origin = o;
+      else {
+        this.starts.prefetch(this.song.start);
         return false;
       }
     }
