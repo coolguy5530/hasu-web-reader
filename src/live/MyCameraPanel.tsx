@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Circle, Diamond, Download, Ellipsis, Pencil, Plus, RotateCcw, RotateCw, Square, Trash2, Upload, Video, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TAP_MIN_44 } from "../components/tapArea";
+import { parseTimeInput } from "./format";
 import { MemberBadge } from "../components/MemberBadge";
 import {
   INTERPS, SHOTS, clipEnd, editClip, insertClip, isPoint, moveGroup,
@@ -27,12 +28,10 @@ export function clockTime(t: number): string {
   return `${h}:${String(m).padStart(2, "0")}:${s.toFixed(1).padStart(4, "0")}`;
 }
 
-/** Seconds from "1249.5", "20:49.5" or "0:20:49.5"; null if it's none of them. */
+/** Seconds from "1249.5", "20:49.5" or "0:20:49.5" (format.ts parseTimeInput); null if it's none of them. */
 function parseTime(text: string): number | null {
-  const parts = text.trim().split(":");
-  if (parts.length > 3 || parts.some((p) => p === "" || !Number.isFinite(Number(p)))) return null;
-  const t = parts.reduce((acc, p) => acc * 60 + Number(p), 0);
-  return t >= 0 ? Math.round(t * 1000) / 1000 : null;
+  const t = parseTimeInput(text);
+  return Number.isFinite(t) ? Math.round(t * 1000) / 1000 : null;
 }
 
 const btn = `relative flex shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium ${TAP_MIN_44}`;
@@ -260,7 +259,7 @@ export function MyCameraPanel(props: {
             const editingThis = editing && "group" in editing && editing.group === r.group;
             const here = time >= first.start && time <= last.start;
             return (
-              <li key={`g-${r.group}`} className={`border-t border-slate-800 ${here ? "bg-action/10" : ""}`}>
+              <li key={`g-${r.group}-${r.indexes[0]}`} className={`border-t border-slate-800 ${here ? "bg-action/10" : ""}`}>
                 <div className="flex items-center">
                   <button onClick={() => setOpen((s) => { const n = new Set(s); if (n.has(r.group)) n.delete(r.group); else n.add(r.group); return n; })}
                     className="flex h-11 w-7 shrink-0 items-center justify-center text-slate-400" aria-label={isOpen ? "Hide its keys" : "Show its keys"} aria-expanded={isOpen}>

@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DISTANCE, HIPS, MAX_LINK_KEYS, SHOT_FRAME, PathRecorder, compileWork, decodeMoves, editClip, encodeMoves, insertClip,
+  DISTANCE, HIPS, MAX_LINK_KEYS, SHOT_FRAME, PathRecorder, compileWork, decodeMoves, editClip, encodeMoves, insertClip, insertKeys,
   keySampler, linkLeavesOutKeys, moveGroup, parseCsv, parseFile, parseV1Json, replaceClip, shotFov, simplifyPath, toCsv,
   unityEulerAngles,
 } from "./myCamera.ts";
@@ -142,6 +142,26 @@ test("edits: the new action wins; groups move together", () => {
   assert.deepEqual(moveGroup(g, "r1", 30).map((c) => [c.kind, c.start]), [["key", 30], ["key", 31]], "the group lands at 30 and clears its span");
 });
 
+test("a key added inside a recording: the recording splits into two groups, and it all loads back as it was", () => {
+  const rec = Array.from({ length: 11 }, (_, i) => key(100 + i, [i, 0, 0, 0, 0, 0, 30], "linear", { group: "r1" }));
+  let w = insertKeys([], rec);
+  w = insertClip(w, key(105.5, [9, 9, 9, 0, 0, 0, 30]));
+  w = insertClip(w, { kind: "push", start: 107.5, duration: 1, member: 1031, from: "full", to: "face" });
+  const groups = [...new Set(w.filter((c) => c.group).map((c) => c.group))];
+  assert.equal(groups.length, 3, `split into ${groups}`);
+  assert.equal(w.filter((c) => c.group === "r1").length, 6, "the part before keeps its name");
+  assert.deepEqual(parseCsv(toCsv("x", w, MEMBERS), MEMBERS).clips, w, "loads back as it was");
+  assert.deepEqual(moveGroup(w, "r1", 50).filter((c) => c.start < 100).length, 6, "moving one part moves only it");
+});
+
+test("a recording keeps a key at least every 90° of turn (keys go the shortest way)", () => {
+  const s = Array.from({ length: 31 }, (_, i) => [i / 30, 0, 1, 0, 0, i * 12, 0, 30]); // 360° at a steady rate
+  const kept = simplifyPath(s);
+  assert.ok(kept.every((k, i) => i === 0 || k[5] - kept[i - 1][5] <= 90), JSON.stringify(kept.map((k) => k[5])));
+  const run = kept.map((k) => ({ t: k[0], pose: k.slice(1), interp: "linear" }));
+  close(keySampler(run)(0.5)[4], 180, 1e-6, "halfway round");
+});
+
 test("CSV: round trip with names, errors by line, newer version refused", () => {
   const clips = [
     key(1249, [0.12, 1.4, 9.8, 4.2, 180.5, 0, 30]),
@@ -188,7 +208,7 @@ test("links: actions round-trip, a handful of keys go in, more stay file-only, v
     key(1242, [0.5, 1.4, 9.1, 4.2, 190, 0, 25.5], "ease"),
     key(1244, [0.5, 1.4, 9.1, -3.1, 190, 0, 25.5], "hold"),
     { kind: "push", start: 1250, duration: 4, member: 1031, from: "full", to: "face" },
-    { kind: "orbit", start: 1260, duration: 6.5, member: 1052, degrees: -90, shot: "bust" },
+    { kind: "orbit", start: 1260, duration: 6.5, member: 1052, degrees: -45.5, shot: "bust" },
     { kind: "switch", start: 1270, duration: 0, camera: "f12" },
   ];
   const s = encodeMoves(clips);
@@ -197,9 +217,10 @@ test("links: actions round-trip, a handful of keys go in, more stay file-only, v
   const many = Array.from({ length: MAX_LINK_KEYS + 1 }, (_, i) => key(i, [0, 0, 0, 0, 0, 0, 30]));
   assert.ok(linkLeavesOutKeys(many));
   assert.equal(encodeMoves([...many, clips[5]]), "2_s.2pzs.f12", "a long recording stays file-only");
-  assert.deepEqual(decodeMoves("1_z.2og8.b4.sn.20_c.2r2o.b4.s"), [
+  assert.deepEqual(decodeMoves("1_z.2og8.b4.sn.20_o.2q5c.dw.sn.-2i.1_c.2r2o.b4.s"), [
     { kind: "push", start: 1250, duration: 4, member: 1031, from: "full", to: "face" },
+    { kind: "orbit", start: 1272, duration: 5, member: 1031, degrees: -90, shot: "bust" },
     { kind: "switch", start: 1284, duration: 0, camera: "stand" },
-  ]);
+  ], "version 1: whole degrees");
   assert.equal(decodeMoves("3_k.1.2"), null);
 });

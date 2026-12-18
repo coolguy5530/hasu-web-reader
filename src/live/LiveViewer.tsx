@@ -1210,6 +1210,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (clock && stage && !browserOpenRef.current) {
         clock.sync();
         if (loopOn && loopA !== null && loopB !== null && loopB > loopA && clock.time >= loopB) {
+          if (stage.recorder) finishRecording(); // the loop's wrap ends a recording, as a seek does
           clock.time = loopA;
         }
         const t = clock.time;
@@ -1455,6 +1456,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     (t: number) => {
       const clock = clockRef.current;
       if (!clock || gateRef.current.open) return; // the first load's gate: nothing moves until the live is shown
+      if (stageRef.current?.recorder) finishRecording(); // a seek ends a recording (it keeps what it took)
       clock.time = Math.min(Math.max(0, t), duration || t);
       setTime(clock.time);
       crashGuardRef.current?.note(`seek ${fmt(clock.time)}`);
@@ -1956,6 +1958,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
 
 
+  // what the Share box and the export dialog want of the work (not worked out on every render: a recording is long)
+  const myShare = useMemo(
+    () => ({
+      params: { mycam: myCam ? encodeMoves(myClips) : "" },
+      note: myCam && linkLeavesOutKeys(myClips) ? "Too many keys for a link. Save a file to share them." : null,
+    }),
+    [myCam, myClips],
+  );
+  const mySpan = useMemo(() => {
+    if (!myCam || !myClips.length) return null;
+    const end = Math.max(...myClips.map((c) => c.start + c.duration)) + (myClips[myClips.length - 1].duration ? 0 : 2);
+    return { start: myClips[0].start, end: Math.min(duration || Infinity, end) };
+  }, [myCam, myClips, duration]);
+
   /** My camera's panel (MyCameraPanel.tsx): the sidebar's first section, or over the picture in full screen. */
   const myPanel = (onClose?: () => void) => (
     <MyCameraPanel
@@ -2211,8 +2227,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             liveId={liveId}
             title={index?.title}
             getTime={() => clockRef.current?.time ?? time}
-            extraParams={{ mycam: myCam ? encodeMoves(myClips) : "" }}
-            note={myCam && linkLeavesOutKeys(myClips) ? "Too many keys for a link. Save a file to share them." : null}
+            extraParams={myShare.params}
+            note={myShare.note}
           />
         </div>
         <span className="hidden shrink-0 text-xs text-slate-500 wide:inline">
@@ -3214,7 +3230,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         karaokeMode={karaokeMode}
         fileName={(a, b) => captureFileName(a, b)}
         ready={exportReady}
-        myCamera={myCam && myClips.length ? { start: myClips[0].start, end: Math.min(duration || Infinity, Math.max(...myClips.map((c) => c.start + c.duration)) + (myClips[myClips.length - 1].duration ? 0 : 2)) } : null}
+        myCamera={mySpan}
         onBeginExport={() => {
           if (stageRef.current?.recorder) finishRecording();
           clockRef.current?.pause();

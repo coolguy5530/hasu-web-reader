@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Film, X } from "lucide-react";
 import type { LiveStage } from "./LiveStage";
-import { fmtSec } from "./format";
+import { fmtSec , parseTimeInput } from "./format";
 import { downloadBlob } from "./screenshot";
 import { lastSubMode, type SubMode, type Subtitles } from "./subtitles";
 import { lastKaraokeMode, type KaraokeFile, type KaraokeMode } from "./karaoke";
@@ -25,15 +25,6 @@ const LANDSCAPE_SIZES: [number, number, string][] = [
 
 const STREAM_ABOVE_BYTES = 400e6;
 const IN_MEMORY_LIMIT_BYTES = 1.5e9;
-
-function parseTimeInput(text: string): number {
-  const parts = text.trim().split(":").map(Number);
-  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
-  if (parts.length === 1) return parts[0];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return NaN;
-}
 
 function formatTimeInput(sec: number): string {
   const s = Math.max(0, Math.round(sec * 10) / 10);

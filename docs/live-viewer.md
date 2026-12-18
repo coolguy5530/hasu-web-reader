@@ -721,13 +721,14 @@ Sequencer shot lists): one camera with values (position, angles, fov) and action
 
 | action | what it does | how it compiles |
 | --- | --- | --- |
-| `KEY` | sets the camera's values at a time; between two keys they interpolate as the earlier key says: **linear** (the default, a plain lerp), **ease** (3k² − 2k³, Timeline's default mix curve) or **hold** (stay, then jump at the next key: a cut). Angles go the shortest way (each key's euler unwrapped to the nearest turn of the one before). | keys in a row make a run, one clip of an animated rig (`Cam_Move/Cam`'s position, euler and `field of view`, baked at 30 fps, the song cameras' clip rate), `trackingMode` 0 with `useComplexBasePoint` false (root at the world origin). A hold ends its run at that key: the game holds a clip past its end, so the camera stays, and the next run comes on at its first key. The work's first run is on air from 0 s, so its first key holds before it. |
+| `KEY` | sets the camera's values at a time; between two keys they interpolate as the earlier key says: **linear** (the default, a plain lerp), **ease** (3k² − 2k³, Timeline's default mix curve) or **hold** (stay, then jump at the next key: a cut). Angles go the shortest way (each key's euler unwrapped to the nearest turn of the one before). | keys in a row make a run: an animated rig (`Cam_Move/Cam`'s position, euler and `field of view`) with one clip per segment, a linear segment its two ends (the player interpolates between frames as the key does), an eased one baked at 30 fps (the song cameras' clip rate; at most 600 frames), under one ActiveCameraTrack clip, `trackingMode` 0 with `useComplexBasePoint` false (root at the world origin). A hold ends its run at that key: the game holds a clip past its end, so the camera stays, and the next run comes on at its first key. The work's first run is on air from 0 s, so its first key holds before it. |
 | `SWITCH` | puts the camera on one of the venue's fixed cameras (it jumps there and stays) | a run of one key with the camera's pose and fov |
 | `PUSH` | push in / pull back on a member from one shot size to another over a duration | the song cameras' `Cam_X` chain round her base point: `trackingPoints` [(member, Hips, 1)], `useComplexBasePoint` and `ignoreHeight` true, `smoothTimeSec` 0.8, `shouldUpdateTracePoint` true; `Cam_Move` y, `Cam_RotX` and `Cam` fov eased from one shot's to the other's; `Cam_PosZ` 5.5 m, `Cam_Offset` 180° |
 | `ORBIT` | N° round a member over a duration | as `PUSH`; `Cam_RotY` eased from 0° (the audience side) to N° (positive: clockwise seen from above); the shot's `Cam_Move` y, `Cam_RotX` and fov |
 
 A recording is `KEY` actions: the samples simplified into linear keys that share a group (`r1`, `r2`, …), shown as one
-row ("Recorded, 82 keys, 0:21:17.0–0:21:25.4") that opens to its keys and is moved, re-timed or deleted as one. The new
+row ("Recorded, 82 keys, 0:21:17.0–0:21:25.4") that opens to its keys and is moved, re-timed or deleted as one. A
+key or shot added inside a recording splits it: the part after goes on as a group of its own. The new
 action wins where they meet: a key or switch replaces another at the same moment and cuts a push or orbit it lands in
 short there; a push, orbit or recording removes the keys and switches inside its span and trims the shots it overlaps
 (the part before stays, else the part after). Between and after clips the last one holds, as in the game; before the
@@ -765,9 +766,11 @@ spans at least 3 px wide, lined up with the live's time; marks closer than 9 px 
 count. The MP4 export dialog offers the work's span as a range.
 
 **Recording.** Record starts playback and hands the view to the free camera (drag, pinch, wheel); every drawn frame at
-least 1/30 s after the last is a sample (position, euler unwrapped to stay continuous, fov). Stop, a seek or a jump in
-time ends it (the clock settling a few milliseconds back as the audio starts doesn't). The samples are simplified
-(Ramer–Douglas–Peucker against linear interpolation: 5 mm, 0.1°, 0.1° of fov) and become the group's keys.
+least 1/30 s after the last is a sample (position, euler unwrapped to stay continuous, fov). Stop, a seek, the loop's
+wrap or a gap over 5 s ends it (a stall on a slow phone, or the clock settling a few milliseconds back as the audio
+starts, doesn't). The samples are simplified
+(Ramer–Douglas–Peucker against linear interpolation: 5 mm, 0.1°, 0.1° of fov, and a key kept at least every 90° of
+turn, since keys go the shortest way) and become the group's keys.
 
 **File** (Save file / Load file): a CSV of the actions, one per line, human-readable and editable in a text editor or a
 spreadsheet. Version 2 (2026-12-18):
@@ -793,7 +796,8 @@ time,action,a,b,c,d,e,f,g,h,i
 Positions are metres in Unity world space, angles Unity euler degrees (ZXY), fov vertical degrees; shots `face`,
 `bust`, `full`, `wide`. A member is her English given name in any case (as written: `ceras`) or her character id.
 Commas, tabs or semicolons separate; the header, blank lines and `#` comments are skipped. A line that can't be read is
-left out and reported with its number and why ("1 line left out (line 4: unknown action "FLY")"); the rest loads. A
+left out and reported with its number and why ("1 line left out (line 4: unknown action "FLY")"); the rest loads,
+in time order, as if added one by one (a file saved from the panel loads back as it was). A
 `#` line naming a newer version is refused. Load also takes the version 1 JSON files of the first version (zoom → PUSH,
 cut → SWITCH, a recorded path → its keys, linear and grouped). The current work is kept per live on the device
 (`localStorage` `live-viewer:<live>:mycam`, the same CSV with member ids; the version 1 JSON a first-version build kept
@@ -801,8 +805,8 @@ still loads).
 
 **Links.** The Share button's link carries the actions (`mycam=`) and `view=mycam`; the keys go in only when there are
 at most 8 (a recording stays file-only, and the Share box says so). `mycam` is `2` then one `_`-separated item per
-action, fields `.`-separated, numbers in base 36, times in centiseconds, positions in centimetres, angles and fov in
-tenths of a degree, shots as 0–3 (Face, Bust, Full, Wide): `k.<time>.<x>.<y>.<z>.<ax>.<ay>.<az>.<fov>[.e|.h]` (ease,
+action, fields `.`-separated, numbers in base 36, times in centiseconds, positions in centimetres, angles, an orbit's
+degrees and fov in tenths of a degree, shots as 0–3 (Face, Bust, Full, Wide): `k.<time>.<x>.<y>.<z>.<ax>.<ay>.<az>.<fov>[.e|.h]` (ease,
 hold), `p.<start>.<duration>.<member>.<from><to>`, `o.<start>.<duration>.<member>.<degrees>.<shot>`,
 `s.<time>.<a | s | f<index>>`; four keys and a push came to 134 characters. Version 1 links (`z.` zoom, `c.` cut) still
 open. Opening one selects My camera with those actions and takes `mycam` out of the address bar; they become the

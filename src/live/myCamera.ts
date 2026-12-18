@@ -14,6 +14,7 @@
  * throughout. Pure (no DOM, no stage): the CSV file and link formats, the edits, the recorder and the compiler.
  * Unit tests in myCamera.test.mjs.
  */
+import * as THREE from "three";
 import type { Quat, Vec3 } from "./humanoid.ts";
 import { unityEuler, type CameraPose } from "./broadcastCamera.ts";
 import { easeInOut, type ActiveClip, type CameraClip, type Pose7, type TimelineCam, type TimelineCameraJson } from "./timelineCamera.ts";
@@ -46,8 +47,11 @@ export const HIPS = 0;
 export const RATE = 30;
 /** Shorter shots are dropped (an edit that leaves a sliver). */
 export const MIN_CLIP = 0.2;
-/** A gap this long between two drawn frames while recording is a jump (a seek): the recording ends there. */
-const MAX_GAP = 0.5;
+/**
+ * A gap this long between two drawn frames while recording ends it (the viewer ends it on a seek or a loop's wrap
+ * itself; a stall on a slow phone, a costume loading, runs shorter and is recorded across).
+ */
+const MAX_GAP = 5;
 
 /** How a key's values go to the next key's. */
 export type Interp = "linear" | "ease" | "hold";
@@ -228,10 +232,11 @@ export function keySampler(run: Knot[]): (t: number) => KeyPose {
     ps.push([k.pose[0], k.pose[1], k.pose[2], e[0], e[1], e[2], k.pose[6]]);
   }
   const n = run.length;
+  let i = 0; // where the last sample was (they mostly come in order)
   return (t) => {
     if (n === 1 || t <= run[0].t) return ps[0].slice() as KeyPose;
     if (t >= run[n - 1].t) return ps[n - 1].slice() as KeyPose;
-    let i = 0;
+    if (run[i].t > t) i = 0;
     while (i < n - 2 && run[i + 1].t <= t) i++;
     const u = (t - run[i].t) / Math.max(1e-9, run[i + 1].t - run[i].t);
     const k = run[i].interp === "hold" ? 0 : run[i].interp === "ease" ? easeInOut(u) : u;
@@ -239,31 +244,42 @@ export function keySampler(run: Knot[]): (t: number) => KeyPose {
   };
 }
 
+/** An eased segment is baked at RATE, but at most this many frames (a long ease needs no more). */
+const MAX_EASE_FRAMES = 600;
+
 /**
- * A run of keys as one clip of an animated rig (base point at the origin; the Camera's own position, euler and fov
- * animated), baked at RATE. `fromZero`: the work's first item, whose first key also holds before it (on air from 0 s).
+ * A run of keys as an animated rig (base point at the origin; the Camera's own position, euler and fov animated) with
+ * one clip per segment between two keys: a linear one is its two ends (the player interpolates between frames, as
+ * the key does), an eased one baked at RATE. The ActiveCameraTrack clip spans the run. `fromZero`: the work's first
+ * item, whose first key also holds before it (on air from 0 s).
  */
 function compileRun(run: Knot[], key: string, fromZero: boolean): Compiled {
   const start = run[0].t;
-  const duration = run[run.length - 1].t - start;
+  const end = run[run.length - 1].t;
   const at = keySampler(run);
-  const frames = duration > 1e-6 ? frameCount(duration) : 1;
-  const p: number[] = [];
-  const e: number[] = [];
-  const fov: number[] = [];
-  for (let i = 0; i < frames; i++) {
-    const k = at(start + (frames > 1 ? (duration * i) / (frames - 1) : 0));
-    p.push(k[0], k[1], k[2]);
-    e.push(k[3], k[4], k[5]);
-    fov.push(k[6]);
-  }
-  const rig: TimelineCam = {
-    parent: I7,
-    rest: { "": I7, [MOVE]: I7, [PLAIN_CAM]: I7 },
-    fov: fov[0],
-    clips: [cameraClip(start, duration, frames, { [`${PLAIN_CAM}/p`]: p, [`${PLAIN_CAM}/e`]: e, [`${PLAIN_CAM}/fov`]: fov })],
+  const channels = (ts: number[]) => {
+    const p: number[] = [];
+    const e: number[] = [];
+    const fov: number[] = [];
+    for (const t of ts) {
+      const k = at(t);
+      p.push(k[0], k[1], k[2]);
+      e.push(k[3], k[4], k[5]);
+      fov.push(k[6]);
+    }
+    return { [`${PLAIN_CAM}/p`]: p, [`${PLAIN_CAM}/e`]: e, [`${PLAIN_CAM}/fov`]: fov };
   };
-  return { rig, active: activeClip(fromZero ? 0 : start, start + duration, key, null) };
+  const clips: CameraClip[] = [];
+  for (let i = 0; i < run.length - 1; i++) {
+    const a = run[i].t;
+    const d = run[i + 1].t - a;
+    if (d <= 1e-6) continue;
+    const frames = run[i].interp === "ease" ? Math.min(MAX_EASE_FRAMES, frameCount(d)) : 2;
+    clips.push(cameraClip(a, d, frames, channels(Array.from({ length: frames }, (_, f) => a + (d * f) / (frames - 1)))));
+  }
+  if (!clips.length) clips.push(cameraClip(start, 0, 1, channels([start])));
+  const rig: TimelineCam = { parent: I7, rest: { "": I7, [MOVE]: I7, [PLAIN_CAM]: I7 }, fov: run[0].pose[6], clips };
+  return { rig, active: activeClip(fromZero ? 0 : start, end, key, null) };
 }
 
 /**
@@ -306,28 +322,17 @@ export function compileWork(clips: MyClip[], env: CompileEnv): TimelineCameraJso
 
 // ---------------------------------------------------------------------------------------------- recording
 
-/** Unity's quaternion.eulerAngles (degrees, ZXY: q = qy · qx · qz), the inverse of unityEuler. */
+const _euler = new THREE.Euler();
+const _quat = new THREE.Quaternion();
+
+/**
+ * Unity's quaternion.eulerAngles in degrees, the inverse of unityEuler: Unity's ZXY order (q = qy · qx · qz) is
+ * three's "YXZ", componentwise.
+ */
 export function unityEulerAngles(q: Quat): Vec3 {
-  const [x, y, z, w] = q;
-  const m13 = 2 * (x * z + w * y);
-  const m21 = 2 * (x * y + w * z);
-  const m22 = 1 - 2 * (x * x + z * z);
-  const m23 = 2 * (y * z - w * x);
-  const m31 = 2 * (x * z - w * y);
-  const m11 = 1 - 2 * (y * y + z * z);
-  const m33 = 1 - 2 * (x * x + y * y);
-  const ex = Math.asin(Math.max(-1, Math.min(1, -m23)));
-  let ey: number;
-  let ez: number;
-  if (Math.abs(m23) < 0.9999999) {
-    ey = Math.atan2(m13, m33);
-    ez = Math.atan2(m21, m22);
-  } else {
-    ey = Math.atan2(-m31, m11);
-    ez = 0;
-  }
+  _euler.setFromQuaternion(_quat.set(q[0], q[1], q[2], q[3]), "YXZ");
   const d = 180 / Math.PI;
-  return [ex * d, ey * d, ez * d];
+  return [_euler.x * d, _euler.y * d, _euler.z * d];
 }
 
 const round = (v: number, places: number) => {
@@ -369,7 +374,9 @@ export function simplifyPath(samples: Sample[], tol = SIMPLIFY_TOLERANCE): Sampl
       const dp = Math.hypot(k[1] - lerp(ka[1], kb[1], u), k[2] - lerp(ka[2], kb[2], u), k[3] - lerp(ka[3], kb[3], u)) / tol.position;
       const de = Math.max(Math.abs(k[4] - lerp(ka[4], kb[4], u)), Math.abs(k[5] - lerp(ka[5], kb[5], u)), Math.abs(k[6] - lerp(ka[6], kb[6], u))) / tol.angle;
       const df = Math.abs(k[7] - lerp(ka[7], kb[7], u)) / tol.fov;
-      const err = Math.max(dp, de, df);
+      // keys go the shortest way between angles: a kept pair must stay under 90° apart on every axis
+      const turn = Math.max(Math.abs(kb[4] - ka[4]), Math.abs(kb[5] - ka[5]), Math.abs(kb[6] - ka[6])) > 90 ? Infinity : 0;
+      const err = Math.max(dp, de, df, turn);
       if (err > worst) {
         worst = err;
         at = i;
@@ -464,6 +471,35 @@ function clear(clips: MyClip[], s: number, e: number, inclusive: boolean): MyCli
 }
 
 /**
+ * A group split by another action between its keys (a key or shot added inside a recording) goes on as a new group
+ * after it, so each group is one unbroken run of keys: one row, moved and deleted as one.
+ */
+function splitGroups(clips: MyClip[]): MyClip[] {
+  const sorted = sortClips(clips);
+  const used = new Set(sorted.flatMap((c) => (c.kind === "key" && c.group ? [c.group] : [])));
+  const rename = new Map<string, string>(); // a group's name from here on
+  const broken = new Set<string>(); // groups something else came after since their last key
+  let fresh = 1;
+  const out = sorted.map((c) => {
+    if (c.kind !== "key" || !c.group) {
+      for (const g of used) broken.add(g);
+      return c;
+    }
+    const g = c.group;
+    if (broken.has(g) && rename.has(g)) {
+      while (used.has(`r${fresh}`)) fresh++;
+      used.add(`r${fresh}`);
+      rename.set(g, `r${fresh}`);
+    }
+    broken.delete(g);
+    if (!rename.has(g)) rename.set(g, g);
+    const name = rename.get(g)!;
+    return name === g ? c : { ...c, group: name };
+  });
+  return out;
+}
+
+/**
  * Add an action, trimming what it lands on (the new one wins): a key or switch replaces another at the same moment
  * and cuts a shot it lands in short there; a shot removes the keys and switches inside it and trims shots it
  * overlaps (the part before stays, else the part after).
@@ -471,7 +507,7 @@ function clear(clips: MyClip[], s: number, e: number, inclusive: boolean): MyCli
 export function insertClip(clips: MyClip[], clip: MyClip): MyClip[] {
   const out = isPoint(clip) ? clear(clips, clip.start, clip.start, true) : clear(clips, clip.start, clipEnd(clip), false);
   out.push(clip);
-  return sortClips(out);
+  return splitGroups(out);
 }
 
 /** Add a group of keys (a recording, or a group moved): what's inside their span goes, as for a shot. */
@@ -479,7 +515,7 @@ export function insertKeys(clips: MyClip[], keys: KeyClip[]): MyClip[] {
   if (!keys.length) return clips;
   const s = Math.min(...keys.map((k) => k.start));
   const e = Math.max(...keys.map((k) => k.start));
-  return sortClips([...clear(clips, s, e, true), ...keys]);
+  return splitGroups([...clear(clips, s, e, true), ...keys]);
 }
 
 /** The room action i of a sorted list has: from the end of the one before to the start of the one after. */
@@ -632,7 +668,7 @@ export function parseCsv(text: string, members: MemberName[] = []): ParseResult 
   let live = "";
   let clips: MyClip[] = [];
   const errors: ParseResult["errors"] = [];
-  const grouped: KeyClip[] = [];
+  const read: MyClip[] = [];
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
@@ -646,11 +682,11 @@ export function parseCsv(text: string, members: MemberName[] = []): ParseResult 
     if (f[0].toLowerCase() === "time") return; // the header
     const c = readAction(f, members);
     if (typeof c === "string") errors.push({ line: i + 1, why: c });
-    else if (c.kind === "key" && c.group) grouped.push(c);
-    else clips = insertClip(clips, c);
+    else read.push(c);
   });
-  // a group's keys (a recording) go in together, clearing what lies inside their span
-  for (const g of new Set(grouped.map((k) => k.group))) clips = insertKeys(clips, grouped.filter((k) => k.group === g));
+  // in time order, one by one: a list saved from the panel (already free of clashes) loads back as it was, and a
+  // hand-edited one is settled as if added in that order
+  for (const c of sortClips(read)) clips = insertClip(clips, c);
   return { live, clips, errors };
 }
 
@@ -719,7 +755,7 @@ export function encodeMoves(clips: MyClip[]): string {
     if (c.kind === "switch") return [`s.${cs(c.start)}.${c.camera === "arena" ? "a" : c.camera === "stand" ? "s" : c.camera}`];
     const head = `${cs(c.start)}.${cs(c.duration)}`;
     if (c.kind === "push") return [`p.${head}.${b36(c.member)}.${SHOTS.indexOf(c.from)}${SHOTS.indexOf(c.to)}`];
-    return [`o.${head}.${b36(c.member)}.${b36(c.degrees)}.${SHOTS.indexOf(c.shot)}`];
+    return [`o.${head}.${b36(c.member)}.${b36(c.degrees * 10)}.${SHOTS.indexOf(c.shot)}`];
   });
   return items.length ? ["2", ...items].join("_") : "";
 }
@@ -742,7 +778,7 @@ export function decodeMoves(s: string | null): MyClip[] | null {
       const v = f.slice(1, 9).map(int36);
       if (v.some((x) => x === null)) continue;
       const [t, x, y, z, ex, ey, ez, fov] = v as number[];
-      if (t < 0 || !(fov > 0)) continue;
+      if (t < 0 || !(fov > 0 && fov < 1800)) continue;
       c = { kind: "key", start: t / 100, duration: 0, pose: [x / 100, y / 100, z / 100, ex / 10, ey / 10, ez / 10, fov / 10], interp: f[9] === "e" ? "ease" : f[9] === "h" ? "hold" : "linear" };
     } else if (f[0] === "s" && f.length === 3) {
       const t = int36(f[1]);
@@ -758,7 +794,8 @@ export function decodeMoves(s: string | null): MyClip[] | null {
         if (member !== null) c = { kind: "push", ...base, member, from: SHOTS[+f[4][0]], to: SHOTS[+f[4][1]] };
       } else if (f[0] === "o" && f.length === 6 && /^[0-3]$/.test(f[5])) {
         const member = int36(f[3]);
-        const degrees = int36(f[4]);
+        const raw = int36(f[4]);
+        const degrees = raw === null ? null : version === "1" ? raw : raw / 10; // tenths of a degree from version 2
         if (member !== null && degrees !== null && Math.abs(degrees) <= 3600) c = { kind: "orbit", ...base, member, degrees, shot: SHOTS[+f[5]] };
       } else if (f[0] === "c" && f.length === 4 && isCameraId(cameraOf(f[3]))) {
         c = { kind: "switch", start: base.start, duration: 0, camera: cameraOf(f[3]) };
