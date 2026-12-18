@@ -81,6 +81,12 @@ const LEGACY_BG_SIZE: [number, number] = [19.2, 10.8];
 const LEGACY_CAMERA_FOV = 10.5;
 
 /**
+ * A camera or background move's identity across lines: the copy a later line resumes it with (build_scenarios.py
+ * resumed_moves) keeps the move's start time. (Within a part: a new part clears the stage's.)
+ */
+const moveId = (ev: { type: string; timestampSec?: number }) => `${ev.type}@${ev.timestampSec}`;
+
+/**
  * A story command's Unity rotation (localEulerAngles in degrees, applied Z, then X, then Y) for a
  * model exported with x mirrored (scripts/export_costume.py) in the reader's z-flipped world:
  * S_z·R·S_x = Ry(180 - ry)·Rx(rx)·Rz(-rz), i.e. Euler (rx, 180 - ry, -rz) in YXZ order. For a pure
@@ -1382,8 +1388,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const camFromQuatRef = useRef(new THREE.Quaternion());
   const camToQuatRef = useRef(new THREE.Quaternion());
   // position and rotation are separate tweens, as the game's カメラ移動 and カメラ回転 (DOMove / DORotate)
-  const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
-  const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0 });
+  // (`move`: the moveId of the カメラ移動 / カメラ回転 the tween plays, "" for a cut or a snapshot)
+  const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
+  const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
   const storyDofRef = useRef<StoryDof | null>(null);
   const storyPostRef = useRef<StoryPost | null>(null);
   const cameraEffectRef = useRef<StoryCameraEffect | null>(null);
@@ -1399,6 +1406,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const bgAnimStartRef = useRef(0);
   const bgAnimDurRef = useRef(0);
   const bgEaseRef = useRef(0);
+  const bgMoveRef = useRef(""); // the moveId of the 背景移動 the background's tween plays
 
   const activeSpeakerJpRef = useRef<string>("");
   const cameraModeRef = useRef<"adv" | "orbit">(cameraMode);
@@ -1991,18 +1999,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   /**
    * Tween the story camera to `pos` / `rot` (both: a cut or a snapshot; `only` one of them: カメラ移動 / カメラ回転, each
-   * its own tween). A part's first line resumes its opening's running moves: `elapsedSec` into the tween, from where
-   * the game's started (`from`), as CameraMoveCommand.ReStart seeks (build_scenarios.py resumed_openers).
+   * its own tween). A line resumes the moves still running at its message: `elapsedSec` into the tween, from where
+   * the game's started (`from`), as CameraMoveCommand.ReStart seeks (build_scenarios.py resumed_moves).
    */
   const setCameraTarget = (
     pos: [number, number, number],
     rot: [number, number, number],
     durationSec: number,
-    opts: { only?: "position" | "rotation"; elapsedSec?: number; easing?: number; from?: [number, number, number] } = {}
+    opts: { only?: "position" | "rotation"; elapsedSec?: number; easing?: number; from?: [number, number, number]; move?: string } = {}
   ) => {
     const camera = cameraRef.current;
     if (!camera) return;
-    const tween = { start: stageNowSecRef.current - (opts.elapsedSec ?? 0), dur: durationSec, ease: opts.easing ?? 0 };
+    const tween = { start: stageNowSecRef.current - (opts.elapsedSec ?? 0), dur: durationSec, ease: opts.easing ?? 0, move: opts.move ?? "" };
     if (opts.only !== "rotation") {
       if (opts.from && opts.only === "position") unityCamPos(opts.from, camFromPosRef.current);
       else camFromPosRef.current.copy(camera.position);
@@ -2090,6 +2098,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     bgToPosRef.current.set(pos[0], pos[1], -pos[2]);
     bgAnimStartRef.current = now - elapsedSec;
     bgAnimDurRef.current = durationSec;
+    bgMoveRef.current = ""; // (the 背景移動 event names its move after this)
     bgEaseRef.current = easing;
     if (durationSec <= 0.001) {
       bgMeshRef.current.position.copy(bgToPosRef.current);
@@ -2641,6 +2650,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     partRef.current = part;
     if (!previous) return;
     partGenRef.current++; // (a prop of the last part still loading stays off: syncProps)
+    // (a move of the last part isn't one this part's lines carry on: moveId is per part)
+    camPosTweenRef.current.move = camRotTweenRef.current.move = bgMoveRef.current = "";
     const scene = sceneRef.current;
     const keep = partAssetUrls(part);
     const wardrobe = getCastState().wardrobe;
@@ -2736,6 +2747,22 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message
     let seekMotions = prevTurnIndexRef.current !== turn.index;
     prevTurnIndexRef.current = turn.index;
+    // Read in order, the stage's own camera and background go on where the reader's time on the line before took them:
+    // that time isn't the build's clock (a line read longer than the script waits, or tapped through early), and the
+    // game's tweens run on across a message. So a move the line resumes (build_scenarios.py resumed_moves) that the stage
+    // played, still running or finished, is carried on rather than cut to the line's snapshot and re-sought (which would
+    // wind a pan back or jump it ahead); and a move the line opens with starts from where the stage is (DOMove from the
+    // current value), not from the build's value for it. A jump still seeks, as ReStart does.
+    const carriedEvent = (ev: IntraEvent) => {
+      if (!arrivedInOrder || ev.elapsedSec == null) return false;
+      const id = moveId(ev);
+      if (ev.type === "bg_move") return bgMoveRef.current === id;
+      return (ev.type === "camera_move" ? camPosTweenRef.current : camRotTweenRef.current).move === id;
+    };
+    const carriedMove = (type: string) =>
+      arrivedInOrder &&
+      turn.intraEvents.some((ev) => ev.type === type && (carriedEvent(ev) ||
+        (ev.elapsedSec == null && Number(ev.turnOffsetSec || 0) === 0 && Number(ev.duration || 0) > 0)));
     const initialFadeDur = arrivedInOrder ? Number(snap.fade?.duration ?? 0) : 0;
 
     // A part started from its beginning plays its opening before line 1 (build_scenarios.py keeps it as turn 0's
@@ -2815,7 +2842,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const inOrder = arrivedInOrder || afterOpening;
       // After the opening, only what line 1's own moment changed from where the opening's commands left the camera,
       // background and depth of field: a zoom, DOF change or pan the opening left running goes on (a camera or
-      // background move still running at the message is re-sought by the line's events, resumed_openers)
+      // background move still running at the message is re-sought by the line's events, resumed_moves)
       const changed = (key: "camera" | "background" | "lighting", value: unknown) =>
         !afterOpening || JSON.stringify(value) !== JSON.stringify(openingLeft[key]);
       // 1. Background & Lighting
@@ -2829,7 +2856,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           cameraEffectRef.current?.set(snap.lighting, 0, stageNowSecRef.current);
         }
       }
-      if (changed("background", snap.background)) {
+      if (changed("background", snap.background) && !(carriedMove("bg_move") && snap.background.url === currentBgUrlRef.current)) {
         applyBackgroundState(
           snap.background.url,
           snap.background.position,
@@ -2844,12 +2871,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
 
       // The line's camera at once (its timed moves are among its events, armed once the stage gate settles, so loading
-      // never eats into them); a part's first line opens with the camera where its opening's still-running moves
-      // started, and those continue `elapsedSec` in (build_scenarios.py resumed_openers). A timed fade waits for the gate.
+      // never eats into them); a line opens with the camera where the moves still running at its message have got to,
+      // and those continue `elapsedSec` in (build_scenarios.py resumed_moves). A timed fade waits for the gate.
       const cam = { position: snap.camera.position, rotation: snap.camera.rotation };
       const left = openingLeft.camera && { position: openingLeft.camera.position, rotation: openingLeft.camera.rotation };
       if (!afterOpening || JSON.stringify(cam) !== JSON.stringify(left)) {
-        setCameraTarget(snap.camera.position, snap.camera.rotation, 0);
+        // (read in order, a move the line carries on or opens with starts from where the stage is: carriedMove)
+        const keepPos = carriedMove("camera_move"), keepRot = carriedMove("camera_rotate");
+        if (!keepPos || !keepRot) {
+          setCameraTarget(snap.camera.position, snap.camera.rotation, 0,
+            keepPos ? { only: "rotation" } : keepRot ? { only: "position" } : {});
+        }
       }
       // (a lead-in's own fades bring the cover to the line's; an opening's end leaves its fade running)
       if (initialFadeDur <= 0.001 && !leadIn && !afterOpening) {
@@ -3082,12 +3114,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           break;
         case "camera_move":
         case "camera_rotate":
+          if (carriedEvent(ev)) break;
           if (ev.camera)
             setCameraTarget(ev.camera.position, ev.camera.rotation, Number(ev.duration || 0), {
               only: ev.type === "camera_move" ? "position" : "rotation",
               elapsedSec: Number(ev.elapsedSec || 0),
               easing: Number(ev.easing || 0),
               from: ev.from,
+              move: Number(ev.duration || 0) > 0 ? moveId(ev) : "",
             });
           break;
         case "still_show":
@@ -3127,14 +3161,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             );
           }
           break;
+        case "bg_rotate":
+          // (the rotation only: 背景回転 doesn't touch a move running on the position)
+          if (bgMeshRef.current && Array.isArray(ev.rotation)) {
+            const r = ev.rotation as number[];
+            bgMeshRef.current.rotation.set(THREE.MathUtils.degToRad(r[0]), THREE.MathUtils.degToRad(-r[1]), THREE.MathUtils.degToRad(r[2]));
+          }
+          break;
         case "bg_show":
         case "bg_move":
-        case "bg_rotate":
+          if (carriedEvent(ev)) break;
           if (ev.background) {
             const bg = ev.background;
+            // a show that kills a move still running (DOKill) keeps the background where the stage's tween has got to
+            const here = bgMeshRef.current?.position;
             applyBackgroundState(
               bg.url,
-              bg.position,
+              ev.killsMove && here ? [here.x, here.y, -here.z] : bg.position,
               bg.scale,
               bg.rotation,
               Number(ev.duration || 0),
@@ -3143,6 +3186,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               Number(ev.easing || 0),
               ev.type === "bg_move" ? ev.from : undefined
             );
+            if (ev.type === "bg_move" && Number(ev.duration || 0) > 0) bgMoveRef.current = moveId(ev);
           }
           break;
         case "prop_show":
