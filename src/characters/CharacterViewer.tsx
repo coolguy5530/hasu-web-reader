@@ -291,6 +291,8 @@ export default function CharacterViewer() {
    */
   const [members, setMembers] = useState<{ id: string; worn: string | null }[]>([{ id: "m1", worn: initial.worn }]);
   const [selId, setSelId] = useState("m1");
+  const selRef = useRef(selId);
+  selRef.current = selId;
   const records = useRef(new Map<string, MemberRecord>());
   /** Picking a member in the Member window adds her to the stage instead of changing the selected one. */
   const [adding, setAdding] = useState(false);
@@ -390,6 +392,10 @@ export default function CharacterViewer() {
     // a shot is fitted once she's on, to this screen; an exact view goes in as it is
     if (initial.shot) s.frame(initial.shot.shot, initial.shot.angle);
     else if (initial.view) s.setView(initial.view);
+    // a new stage has one member, under its own id: the page's list starts over with her (a hot reload remakes the stage)
+    records.current.clear();
+    setMembers((ms) => [{ id: s.selected, worn: ms.find((m) => m.id === selRef.current)?.worn ?? initial.worn }]);
+    setSelId(s.selected);
     setStage(s);
     return () => s.dispose();
   }, [initial]);

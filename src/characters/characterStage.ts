@@ -148,6 +148,10 @@ const DRAG_MIN_ANGLE = 30;
  * she's placed on, her contact shadow, her expression and blink. The stage's clock, camera, background and controls
  * are shared; the ring, lift handle and floor grid go with the selected member.
  */
+/** Member ids, never reused, not even by a stage made again (a page's hot reload keeps its own list of them). */
+let actorCount = 0;
+const nextActorId = () => `m${++actorCount}`;
+
 class Actor {
   models = new Map<string, Promise<Shown | null>>();
   current: Shown | null = null;
@@ -192,9 +196,8 @@ export class CharacterStage {
   private ktx2 = new KTX2Loader();
   private kit: CostumeKit;
   /** The members on the stage, and the one selected: the panels, the keys and the handles act on her. */
-  private actors: Actor[] = [new Actor("m1")];
+  private actors: Actor[] = [new Actor(nextActorId())];
   private sel: Actor = this.actors[0];
-  private nextActor = 2;
   // the selected member's state, for everything that acts on her alone
   private get current() {
     return this.sel.current;
@@ -1322,7 +1325,7 @@ export class CharacterStage {
    * same way as the front; the page then shows her costume and motion (show, setMotion act on her). Her id.
    */
   addMember(): string {
-    const a = new Actor(`m${this.nextActor++}`);
+    const a = new Actor(nextActorId());
     const right = this.actors.reduce((r, b) => (b.place.x > r.place.x ? b : r), this.actors[0]);
     this.actors.push(a);
     this.scene.add(a.stand, a.shadow);
