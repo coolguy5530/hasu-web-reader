@@ -8,8 +8,13 @@
  * Only fetch() goes through it: GLBs (costumes, motions, props, tears), their JSON, BGM and reverbs. <audio> (voices,
  * SEs) and TextureLoader images (backgrounds, stills) don't use fetch and stay with the HTTP cache.
  *
- * Past a budget (1.5 GB of the origin's storage, or half its quota if that's less; `navigator.storage.estimate`), the
- * least recently used copies go. When each was last used is kept in localStorage (merged across tabs), with the time
+ * Copies take about what they cost to download: GLBs and JSON are stored gzip-compressed again (CompressionStream; the
+ * browser hands fetch() the decoded body, and an ASTC costume decoded is 4-5x its download: 103-ep17-part1 then
+ * 105-ep6-part5 stored 230 MB for 65 MB downloaded, 2026-12-17) and decompressed as they're read; BGM (Opus) and
+ * reverbs (FLAC) are compressed already and stored as they are. Without CompressionStream nothing is kept.
+ *
+ * Past a budget (200 MB of the origin's storage, about ten parts, or half its quota if that's less;
+ * `navigator.storage.estimate`), the least recently used copies go. When each was last used is kept in localStorage (merged across tabs), with the time
  * it was stored, in a header, to fall back on; tidying reads headers, never bodies. Nothing is deleted for being
  * another version: a tab still on an older deploy would otherwise delete the new deploy's copies.
  */
@@ -19,11 +24,15 @@ const CACHE_NAME = "hasu-assets-v1";
 const INDEX_KEY = "hasu-assets-v1.lastUsed";
 /** What's kept: the files a part loads again and again, not the live viewer's per-stream chunks. */
 const CACHED = /^(3d\/(costume|motions|emotions|ppadv|tears)\/|live\/cloth\/|story\/reverb\/|bgm\/)/;
-const MAX_BYTES = 1.5e9;
+/** Files stored as they are (compressed audio); the rest are gzipped. */
+const AS_IS = /^(bgm|story\/reverb)\//;
+const MAX_BYTES = 200e6;
 /** Tidying runs this long after the first kept file and after a copy is stored (at most once per interval). */
 const PRUNE_DELAY_MS = 30_000;
 /** A copy's header: when it was stored (ms), for tidying when localStorage has no last use for it. */
 const STORED_AT = "x-hasu-stored-at";
+/** A copy's header: its body is gzipped (decompressed when it's read). */
+const GZIPPED = "x-hasu-gzip";
 
 type Fetch = typeof window.fetch;
 /** `<path>?v=…` (the URL past the base) -> when its copy was last used (ms) */
@@ -45,7 +54,7 @@ const aborted = () => new DOMException("The operation was aborted.", "AbortError
  * they aren't. Any Cache API failure (private browsing, storage full) falls back to the network.
  */
 export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
-  if (typeof caches === "undefined" || !base) return next;
+  if (typeof caches === "undefined" || typeof CompressionStream === "undefined" || !base) return next;
   const key = (url: string) => url.slice(base.length + 1);
   // opened with the first kept file (a page that never asks for one, such as the front page, never touches it)
   let opened: Promise<Cache | null> | null = null;
@@ -95,7 +104,14 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
     if (signal?.aborted) throw aborted(); // (aborted while the cache answered)
     if (hit) {
       touch(url);
-      return hit;
+      if (!hit.headers.has(GZIPPED) || !hit.body) return hit;
+      const headers = new Headers(hit.headers);
+      headers.delete(GZIPPED);
+      return new Response(hit.body.pipeThrough(new DecompressionStream("gzip")), {
+        status: hit.status,
+        statusText: hit.statusText,
+        headers,
+      });
     }
     const res = await next(input, init);
     if (res.status === 200 && res.body) {
@@ -105,9 +121,14 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
       // the body is stored decoded: the transfer's encoding and length no longer describe it
       headers.delete("content-encoding");
       headers.delete("content-length");
-      // streamed into the cache, no second copy of the body in memory (iPhone Safari takes it too: iOS 27, 2026-12-18)
+      // streamed into the cache, no second copy of the body in memory (iPhone Safari takes it too: iOS 27, 2026-12-17)
+      let body: ReadableStream<Uint8Array> = copy.body!;
+      if (!AS_IS.test(key(url))) {
+        body = body.pipeThrough(new CompressionStream("gzip"));
+        headers.set(GZIPPED, "1");
+      }
       void cache
-        .put(url, new Response(copy.body, { status: 200, statusText: copy.statusText, headers }))
+        .put(url, new Response(body, { status: 200, statusText: copy.statusText, headers }))
         .then(() => touch(url))
         .catch(() => {})
         .finally(schedulePrune); // (a full store makes room for the next one)
