@@ -128,6 +128,24 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 const cdp = await context.newCDPSession(page);
 await cdp.send("Network.enable");
+// (before the warm-up too, so the site's own cache stores the override, not the bucket's file)
+if (overrides.length) {
+  await cdp.send("Fetch.enable", { patterns: overrides.map((o) => ({ urlPattern: `*${o.substr}*`, requestStage: "Request" })) });
+  cdp.on("Fetch.requestPaused", async (e) => {
+    const o = overrides.find((x) => e.request.url.includes(x.substr));
+    if (!o || e.request.url.startsWith(overrideBase)) return cdp.send("Fetch.continueRequest", { requestId: e.requestId });
+    // (each redirect its own URL, so its download is credited to the request it stands in for)
+    overridden.push(e.request.url);
+    await cdp.send("Fetch.fulfillRequest", {
+      requestId: e.requestId,
+      responseCode: 302,
+      responseHeaders: [
+        { name: "Location", value: `${overrideBase}${o.path}?n=${overridden.length - 1}` },
+        { name: "Access-Control-Allow-Origin", value: "*" },
+      ],
+    });
+  });
+}
 if (args.warm) {
   await page.goto(args.warm, { waitUntil: "commit" });
   await page.waitForSelector('button[aria-label="Next line"][aria-busy="false"]', { timeout: 180000 }).catch(() => {
@@ -146,23 +164,6 @@ if (net) {
   });
 }
 if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
-if (overrides.length) {
-  await cdp.send("Fetch.enable", { patterns: overrides.map((o) => ({ urlPattern: `*${o.substr}*`, requestStage: "Request" })) });
-  cdp.on("Fetch.requestPaused", async (e) => {
-    const o = overrides.find((x) => e.request.url.includes(x.substr));
-    if (!o || e.request.url.startsWith(overrideBase)) return cdp.send("Fetch.continueRequest", { requestId: e.requestId });
-    // (each redirect its own URL, so its download is credited to the request it stands in for)
-    overridden.push(e.request.url);
-    await cdp.send("Fetch.fulfillRequest", {
-      requestId: e.requestId,
-      responseCode: 302,
-      responseHeaders: [
-        { name: "Location", value: `${overrideBase}${o.path}?n=${overridden.length - 1}` },
-        { name: "Access-Control-Allow-Origin", value: "*" },
-      ],
-    });
-  });
-}
 
 // requestId -> its latest hop (a redirect chain shares one requestId; each hop is logged as its own entry). Times are
 // seconds from the navigation request, which is the page clock's zero within a few ms.

@@ -15,3 +15,13 @@ export function dirVersion(file: string): string | undefined {
 export function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
 }
+
+/** A fetch's URL as given (a string, a URL or a Request). */
+export function requestUrl(input: RequestInfo | URL): string {
+  return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+}
+
+/** A fetch's abort signal, from its init or its Request. */
+export function requestSignal(input: RequestInfo | URL, init?: RequestInit): AbortSignal | undefined {
+  return init?.signal ?? (input instanceof Request ? input.signal : undefined);
+}

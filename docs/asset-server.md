@@ -453,11 +453,12 @@ How long browsers keep a file:
   survive the 6-day window's new links and the browser's own eviction (iPhone Safari keeps little; Safari does
   still delete a site's storage after 7 days without a visit). **A copy is used for as long as its directory's `v`
   stays the same**, so a file overwritten without new versions stays stale in these copies indefinitely, not 7 days;
-  regenerating `src/assetVersions.ts` after every upload is what moves them on. Copies are evicted once they pass
-  1.5 GB (or half the origin's quota if that's less), checked 30 s after a page load and after new copies: those of
-  versions the page doesn't use first, then least recently used (when each was last used and its size are in
-  localStorage, `hasu-assets-v1.index`). A copy isn't deleted just for being another version: a tab still on the
-  previous deploy would delete the new deploy's copies and the two would trade downloads. `<audio>` (voices, SEs, and
+  regenerating `src/assetVersions.ts` after every upload is what moves them on. Once the origin's storage passes
+  1.5 GB (or half its quota if that's less; `navigator.storage.estimate`, checked 30 s after the first kept file and
+  after new copies), the least recently used copies go until it's a fifth under. When each was last used is in
+  localStorage (`hasu-assets-v1.lastUsed`, merged across tabs), with the time it was stored in a header to fall back
+  on. A copy isn't deleted just for being another version: a tab still on the previous deploy would delete the new
+  deploy's copies and the two would trade downloads. `<audio>` (voices, SEs, and
   the BGM where there's no Web Audio, which then downloads twice), `TextureLoader` images and the live viewer's
   chunks aren't kept. Reload latest files empties the cache.
 

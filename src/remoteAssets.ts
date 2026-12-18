@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { cachingFetch } from "./assetCache";
-import { dirVersion, requestMethod } from "./assetPaths";
+import { dirVersion, requestMethod, requestSignal, requestUrl } from "./assetPaths";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -163,7 +163,7 @@ function installRefreshFetch() {
   const fresh = new Set<string>();
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const raw = requestUrl(input);
     let key: string;
     try {
       key = new URL(raw, window.location.href).href;
@@ -195,7 +195,7 @@ function installFetchRetry() {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = requestMethod(input, init);
-    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal = requestSignal(input, init);
     for (let attempt = 0; ; attempt++) {
       try {
         return await nativeFetch(input, init);

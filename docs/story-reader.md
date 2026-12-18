@@ -1101,7 +1101,8 @@ For parts like that, only smaller costume files help ("Smaller, faster assets" i
 **Kept between visits** (#165, 2026-12-18): the game read a part from files already on the phone (its asset bundles,
 downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
 the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,
-"Asset versions and caching"). Measured with `story_load.mjs --warm <a part> [--drop-http-cache 1]` on the throttled
+"Asset versions and caching"; iPhone Safari stores and reads back a streamed copy, checked in the iOS 27 simulator).
+Measured with `story_load.mjs --warm <a part> [--drop-http-cache 1]` on the throttled
 phone, 103-ep17-part1 (MB before line 1's stage, and when it was in):
 
 | | main | with the cache |
