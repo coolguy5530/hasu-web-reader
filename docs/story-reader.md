@@ -414,15 +414,25 @@ story camera is the `StoryCamera` prefab: vertical FOV 10°, clip planes 0.3 / 1
 Camera position and rotation are separate tweens (as `DOMove` / `DORotate`), and camera and background tweens ease as the game's (`CameraMoveCommand` / `CameraRotateCommand` /
 `BackgroundMoveCommand.TweenEase`, 5.1.0 RVAs 0x413004C / 0x4130740 / 0x412D618): the command's easing argument 1 is
 Linear, 0 (and anything else: DOTween's default) OutQuad; the reader used smoothstep for all of them until 2026-12-15.
-A part's first line starts after its opening commands (fades, cuts, waits: 11 s in 105 Episode 4 Part 3). The game
-seeks into a move still running at the message (`CameraMoveCommand.ReStart`, RVA 0x41300F4: the tween from where the
-commands before left the camera, then `Goto(elapsed)`), so the build (`resumed_openers`) opens line 1 with each camera move, camera rotation or
-background move still running there that no later command on the same field supersedes (`CameraRotateCommand` and
-`BackgroundMoveCommand.ReStart`, RVAs 0x41307E8 / 0x412D6D8, seek the same way): `elapsedSec` into it, its start value
-as `from`, and the line's snapshot at the sought value, so the first frame matches the game's; in 105 Episode 4 Part 3 a cut to x −0.65, then 6 s to 0.24 from 3 s before the text. Across the 398 parts, 77
-openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its end) and 87 timed moves are superseded
-by a later command. The renderer used to guess an opening pan from `preEvents` instead: the last timed move over at
-most 2.5 s, from wherever the camera was (on a first load the default, outside the set), even after later cuts.
+A part's first line starts after its opening commands (fades, cuts, waits: 11 s in 105 Episode 4 Part 3). A message
+doesn't stop the camera's or background's tweens, and the game seeks into a move still running at the message
+(`CameraMoveCommand.ReStart`, RVA 0x41300F4: the tween from where the commands before left the camera, then
+`Goto(elapsed)`), so the build (`resumed_moves`) opens **every line** with each camera move, camera rotation or
+background move started before its message and still running there that no later command on the same field supersedes
+(`CameraRotateCommand` and `BackgroundMoveCommand.ReStart`, RVAs 0x41307E8 / 0x412D6D8, seek the same way):
+`elapsedSec` into it, its start value as `from`, and the line's snapshot at the sought value, so the first frame
+matches the game's; in 105 Episode 4 Part 3 a cut to x −0.65, then 6 s to 0.24 from 3 s before the text. Across the
+398 parts, 77 openers have one running (67 camera moves, 9 rotations, 10 background moves; 1 fade, which opens at its
+end) and 87 timed moves are superseded by a later command. Until 2026-12-18 only line 1 had them: every other line
+cut the camera or background to the move's end, read in order or jumped to (1,900 lines in 316 parts; 105 Episode 5
+Part 2 lines 66–67, a 9 s pan up Ceras from 3 s before line 66, showed her face where the recording still shows her
+waist, #132). A move started while another on the same field runs starts where that one has got to, as DOMove does
+(it started from the other's target until then, and a `背景表示` only killed a background move mid-way on the line it
+started). Read in order, a line whose resumed move is the tween the stage is still playing leaves it running
+(`carriedMove` in `StageCanvas.tsx`): the reader's time on the line before isn't the build's clock, and re-seeking
+would wind a pan back after a long read or jump it ahead after a quick tap. The renderer used to guess an opening pan from `preEvents` instead:
+the last timed move over at most 2.5 s, from wherever the camera was (on a first load the default, outside the set),
+even after later cuts.
 That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
 same way (2026-12-18, #126): the game's skip to the message doesn't play them but seeks each to the message
 ("Story motions" above), so the build gives line 1's snapshot each one's `motionElapsedSec` (1,626 characters in 369
@@ -986,6 +996,16 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   non-identity root (`ppadv252_rurinoroom` stores (0.35, 0.88, −1.31) and its children undo it), so
   the reader resets the root before placing a raw-data prop; composing them put Rurino's floor
   0.88 m above the cast.
+- **The alias keeps the first prop loaded under it.** `ItemShowCommand.LoadedResource` (5.1.0 RVA 0x413A528, for each
+  command as the script loads) instantiates the prefab under `StoryModelSpace` (or an object `GameObject.Find` names from its
+  third string, when it has one) only if `itemList` doesn't hold the alias yet (`ContainsKey`), and nothing takes it out (`ItemHide`
+  only deactivates). A later `3Dオブジェクト表示` naming another prefab under the same alias shows the first one at its own
+  transform. 28 shows in 17 scripts do it (2026-12-18); `build_scenarios.py` keeps the first id per alias. Until then
+  105 Episode 5 Part 2's sea (`ppadv112_beach beach`, a sand, sea and sky dome mapped with `story_bg_image_125`) drew
+  where the game shows the forest beach `ppadv145_beach`, loaded under `beach` for line 1 (its deep blue sea, horizon
+  at 59% of the frame where ppadv112's was at 79%, and the trees behind Izumi and Ceras at lines 104–105; #132), 104
+  Episode 10 Part 1's train window had green trees where the recording has snow (`ppadv681_shinkansenwindow_snow`), and
+  105 Episode 2 Part 3's PC was `ppadv601_himehouse_pc` where the recording has `ppadv758_schoolpc_fps`.
 - **Culling as the shader does** (`PROP_SHADER_CULL` in `gamePropMaterial.ts`, from `scripts/shader_cull.py`,
   2026-12-15). A shader's passes store their culling (`m_State.culling`) as a material property or a constant, and
   materials keep properties of shaders they no longer use, so `_Cull` counts only where the shader reads it: URP
@@ -1168,9 +1188,10 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   against the video's (19, 58, 89), was (7, 46, 31); line 33's yellow scarf (235, 211, 66) against (237, 213, 64), was
   (232, 214, 113)), 105-ep6-part2 12/24 (evening), 105-ep5-part4 34/67 (night, the lavender cast), 105-ep5-part6 18/35,
   105-ep6-part7 40/76, and without a preset 104-ep2-part6 10/30, 105-ep4-part3 45/90.
-- 105-ep5-part2 lines 67 and 101 (the sea, `ppadv112_beach`, URP Unlit over `story_bg_image_125`) still show a paler,
-  cloudier sky than the game's deep blue sea and sky: the reader's shot is tighter and higher (fov 10, the line's camera
-  pan) and frames another part of the sky dome. Camera framing, not colour.
+- 105-ep5-part2 lines 67 and 101 (the sea) showed a paler, cloudier sky than the game's deep blue sea and sky until
+  2026-12-18: the reader drew the wrong set (`ppadv112_beach`; the game keeps `ppadv145_beach`, loaded under the same
+  alias first: "Props and hand props") and cut line 67's pan to its end ("Story scripts", `resumed_moves`). Both match
+  the recording since (#132).
 
 ## Cast editor (`src/components/CastStrip.tsx`, `src/storyWardrobe.ts`, #185)
 
