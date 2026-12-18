@@ -19,7 +19,24 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
   const todo = ids ?? catalog.costumes.filter((c) => c.exported).map((c) => c.id);
   for (const m of stage.members.values()) stage.setVisible(m.cid, m.cid === slot);
   stage.setStage(false); // the venue and its lighting: a plain backdrop, as the first 467 were rendered
+  // her foot shadow (index.json footShadow, in fes-20251031's since 2026-12-17) without the floor would be a dark
+  // blob on the backdrop: out of the scene, as the venue is (update() turns it back on every frame)
+  for (const m of stage.members.values()) m.shadow?.object.removeFromParent();
+  // the Game quality step, whatever the page's automatic quality or data saver picked: the pictures depend only on
+  // LiveStage then (scripts/check_costume_thumbs.mjs hashes it, not LiveViewer.tsx)
+  Object.assign(stage, { plain: false, faces: "all", subBones: true, cloth: true, cullMembers: false });
+  stage.setResolution(1);
   stage.scene.background.set("#1c2230");
+  // update(t) over and over steps the cloth by 0 s, which leaves it in its reset shape (long sleeves sticking out
+  // behind her): play the LEAD seconds before t, as a viewer playing into t does. Their chunks first.
+  const LEAD = 2;
+  const from = t - LEAD;
+  const chunk = Math.floor(from / stage.index.chunkSeconds);
+  for (const start = performance.now(); ; await new Promise((r) => setTimeout(r, 250))) {
+    stage.update(from);
+    if (stage.store.isReady(from) && stage.lips.chunks.get(chunk) && (!stage.subBones || stage.subs.chunks.get(chunk))) break;
+    if (performance.now() - start > 60000) throw new Error(`the motion before t (${from} s) didn't load`);
+  }
   const crop = document.createElement("canvas");
   [crop.width, crop.height] = size;
   const done = [];
@@ -45,6 +62,7 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
       stage.update(t); // a few frames: textures upload, the camera's damping settles
       await new Promise((r) => requestAnimationFrame(r));
     }
+    for (let k = 0; k <= LEAD * 60; k++) stage.update(from + k / 60); // the cloth, at 60 fps, ending at t
     const target = m.hips.clone().setY(0.84);
     const a = stage.audience.clone().setY(0).normalize();
     stage.controls.target.copy(target);
