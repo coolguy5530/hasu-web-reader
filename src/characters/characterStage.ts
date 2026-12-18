@@ -140,6 +140,47 @@ const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30, topPx: 90, bottomPx: 
 /** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
 const DRAG_MIN_ANGLE = 30;
 
+/**
+ * One member on the stage: her costume models (the last few worn, built for her alone: a model is in one place at a
+ * time), what drives her (a story motion or a performance) and the hand-over state between performances, the stand
+ * she's placed on, her contact shadow, her expression and blink. The stage's clock, camera, background and controls
+ * are shared; the ring, lift handle and floor grid go with the selected member.
+ */
+class Actor {
+  models = new Map<string, Promise<Shown | null>>();
+  current: Shown | null = null;
+  source: Source | null = null;
+  /** The motion asked for last (played on every costume she's shown in). */
+  want: Want | null = null;
+  /** She stands on it (place); the model and a performance's held items are inside. */
+  stand = new THREE.Group();
+  place: Place = { x: 0, z: 0, yaw: 0, y: 0 };
+  shadow = contactShadow();
+  /** Her expression (a face JSON key, or null for her normal face) and auto blink. */
+  expression: string | null = null;
+  blink = true;
+  /** Her loading state, which the page hears while she's selected. */
+  status: StageStatus = "loading";
+  token = 0;
+  motionToken = 0;
+  /** A link's performance is loading: a costume shown meanwhile waits hidden (setPerformance shows her). */
+  awaitingPerformance = false;
+  /** The last performance pose waited for a chunk (tick tries again each frame). */
+  livePending = false;
+  /** The performer has no frame at the clock (off stage, or not in this song): she isn't drawn. */
+  absent = false;
+  absentShown = false;
+  absentReported = false;
+  /** The model whose bones go back to rest when the next story motion starts on it (leavePerformance). */
+  restPending: Shown | null = null;
+  /** The model whose story motion actions stop at the performance's first pose (setPerformance). */
+  mixerPending: Shown | null = null;
+  /** The performance whose last frame she holds while the next one's first pose loads (leavePerformance). */
+  outgoing: Performance | null = null;
+
+  constructor(readonly id: string) {}
+}
+
 export class CharacterStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 100);
@@ -148,12 +189,53 @@ export class CharacterStage {
   private loader = new GLTFLoader();
   private ktx2 = new KTX2Loader();
   private kit: CostumeKit;
-  private models = new Map<string, Promise<Shown | null>>();
-  private current: Shown | null = null;
-  private source: Source | null = null;
-  /** She stands on it (place); the model and a performance's held items are inside. */
-  private stand = new THREE.Group();
-  private placeAt: Place = { x: 0, z: 0, yaw: 0, y: 0 };
+  /** The members on the stage, and the one selected: the panels, the keys and the handles act on her. */
+  private actors: Actor[] = [new Actor("m1")];
+  private sel: Actor = this.actors[0];
+  private nextActor = 2;
+  // the selected member's state, for everything that acts on her alone
+  private get current() {
+    return this.sel.current;
+  }
+  private get source() {
+    return this.sel.source;
+  }
+  private set source(v: Source | null) {
+    this.sel.source = v;
+  }
+  private get want() {
+    return this.sel.want;
+  }
+  private set want(v: Want | null) {
+    this.sel.want = v;
+  }
+  private get stand() {
+    return this.sel.stand;
+  }
+  private get placeAt() {
+    return this.sel.place;
+  }
+  private get outgoing() {
+    return this.sel.outgoing;
+  }
+  private set outgoing(v: Performance | null) {
+    this.sel.outgoing = v;
+  }
+  private get restPending() {
+    return this.sel.restPending;
+  }
+  private set restPending(v: Shown | null) {
+    this.sel.restPending = v;
+  }
+  private set mixerPending(v: Shown | null) {
+    this.sel.mixerPending = v;
+  }
+  private set awaitingPerformance(v: boolean) {
+    this.sel.awaitingPerformance = v;
+  }
+  private get absent() {
+    return this.sel.absent;
+  }
   private ring = footRing();
   private lifter = liftHandle();
   private floor = floorGrid();
@@ -172,8 +254,6 @@ export class CharacterStage {
   private dragging: { id: number; kind: "move" | "turn" | "lift"; from: Place; grab: { x: number; y: number; z: number }; angle: number; plane: THREE.Plane } | null = null;
   /** The live's audio as the clock while a performance plays (song seconds, null while it isn't playing). */
   private externalClock: (() => number | null) | null = null;
-  private token = 0;
-  private motionToken = 0;
   private raf = 0;
   private last = performance.now();
   private disposed = false;
@@ -186,7 +266,6 @@ export class CharacterStage {
   private backgroundToken = 0;
   private plainColor = new THREE.Color(INK);
   private faceColor = new THREE.Color("#ffffff");
-  private shadow = contactShadow();
   private resizeObserver: ResizeObserver;
 
   /** The motion clock (s) as the play bar shows it, and its settings. */
@@ -199,9 +278,13 @@ export class CharacterStage {
   paused = false;
   speed = 1;
   repeat = true;
-  /** The expression shown (a face JSON key), or null for her normal face; the auto blink. */
-  expression: string | null = null;
-  blink = true;
+  /** The selected member's expression (a face JSON key, or null for her normal face) and auto blink. */
+  get expression(): string | null {
+    return this.sel.expression;
+  }
+  get blink(): boolean {
+    return this.sel.blink;
+  }
   /** The shot and angle last asked for, refitted when the canvas changes size until the view is moved by hand. */
   private framed: { shot: Shot; angle: Angle | null } | null = { shot: "full", angle: "front" };
   /** The framed view's target less her hips (across the floor), which a performance's shot keeps as she dances. */
@@ -265,10 +348,10 @@ export class CharacterStage {
     const sun = new THREE.DirectionalLight("#ffffff", 1.6);
     sun.position.set(3, 8, 6);
     this.scene.add(sun);
-    this.scene.add(this.stand);
-    this.scene.add(this.shadow); // placed under her hips in world space each frame
+    this.scene.add(this.sel.stand);
+    this.scene.add(this.sel.shadow); // placed under her hips in world space each frame
     this.ring.visible = false;
-    this.stand.add(this.ring);
+    this.sel.stand.add(this.ring);
     this.lifter.visible = false; // shown with the ring, placed beside her each frame (draw)
     this.scene.add(this.lifter);
     this.floor.visible = false; // with the ring too, under her (placeLifter)
@@ -322,13 +405,7 @@ export class CharacterStage {
     window.removeEventListener("pointercancel", this.up);
     this.controls.dispose();
     this.idolInput.dispose();
-    for (const p of [this.outgoing, this.performance]) {
-      p?.dispose();
-      if (p) releaseLive(p.live);
-    }
-    this.outgoing = null;
-    for (const p of this.models.values()) void p.then((s) => s && this.free(s));
-    this.models.clear();
+    for (const a of this.actors) this.dropActor(a);
     this.showBackdrop(null);
     this.backdrop.geometry.dispose();
     (this.backdrop.material as THREE.Material).dispose();
@@ -338,15 +415,39 @@ export class CharacterStage {
     this.renderer.domElement.remove();
   }
 
+  /** A member leaves: her performance (and its live's chunks), her models, her stand and shadow. */
+  private dropActor(a: Actor) {
+    for (const p of [a.outgoing, a.source?.kind === "live" ? a.source.perf : a.want?.kind === "live" ? a.want.perf : null]) {
+      p?.dispose();
+      if (p) releaseLive(p.live);
+    }
+    a.outgoing = null;
+    a.source = null;
+    a.want = null;
+    a.current = null;
+    for (const p of a.models.values()) void p.then((s) => s && this.free(s));
+    a.models.clear();
+    this.scene.remove(a.stand, a.shadow);
+    a.shadow.geometry.dispose();
+    (a.shadow.material as THREE.MeshBasicMaterial).map?.dispose();
+    (a.shadow.material as THREE.Material).dispose();
+  }
+
   /** The shown costume's character, its face's expressions and whether it's ready. */
   get shown(): { key: string; cid: number; expressions: FaceJson["expressions"] } | null {
     const s = this.current;
     return s ? { key: s.key, cid: s.cid, expressions: s.faceJson?.expressions.filter((e) => e.enable && s.faceJson!.face[e.key]) ?? [] } : null;
   }
 
+  /** The clock's length: the performance's on the stage if there is one, else the selected member's motion's. */
   get duration(): number {
-    const src = this.source;
+    const src = this.clockActor.source;
     return !src ? 0 : src.kind === "story" ? src.clock.intro + src.clock.cycle : src.perf.duration;
+  }
+
+  /** The member whose motion the clock runs on: whoever dances a performance (its song is the clock), else the selected one. */
+  private get clockActor(): Actor {
+    return this.actors.find((a) => a.source?.kind === "live") ?? this.sel;
   }
 
   /** The story motion playing, or null for none or a performance. */
@@ -356,71 +457,77 @@ export class CharacterStage {
 
   /** Show a worn key (an outfit, or "outfit+head"); the last call wins while models load. The motion carries on. */
   async show(key: string) {
-    const token = ++this.token;
-    if (this.current?.key === key) {
-      this.onStatus?.("ready");
+    const a = this.sel; // the member selected now, whoever is by the time it's built
+    const token = ++a.token;
+    if (a.current?.key === key) {
+      this.status(a, "ready");
       return;
     }
-    this.onStatus?.("loading");
-    const shown = await this.model(key);
+    this.status(a, "loading");
+    const shown = await this.model(a, key);
     // the motion wanted when its clips are in (another may be picked while they load)
-    let want = this.want;
-    let clips = shown && want?.kind === "story" ? await this.motionClips(shown, want.id) : null;
-    while (shown && this.want !== want && token === this.token && !this.disposed) {
-      want = this.want;
-      clips = want?.kind === "story" ? await this.motionClips(shown, want.id) : null;
+    let want = a.want;
+    let clips = shown && want?.kind === "story" ? await this.motionClips(a, shown, want.id) : null;
+    while (shown && a.want !== want && token === a.token && !this.disposed) {
+      want = a.want;
+      clips = want?.kind === "story" ? await this.motionClips(a, shown, want.id) : null;
     }
-    if (token !== this.token || this.disposed) return;
+    if (token !== a.token || this.disposed || !this.actors.includes(a)) return;
     if (!shown) {
-      this.onStatus?.("failed");
+      this.status(a, "failed");
       return;
     }
-    if (this.current) {
-      this.current.mixer.stopAllAction();
-      this.stand.remove(this.current.model);
+    if (a.current) {
+      a.current.mixer.stopAllAction();
+      a.stand.remove(a.current.model);
     }
-    this.current = shown;
-    this.stand.add(shown.model);
-    if (want?.kind === "live") this.source = { kind: "live", perf: want.perf };
+    a.current = shown;
+    a.stand.add(shown.model);
+    if (want?.kind === "live") a.source = { kind: "live", perf: want.perf };
     else {
-      if (this.source?.kind === "story") this.source = null;
-      if (want && clips) this.startMotion(shown, want.id, clips, want.intro);
-      else if (want) this.onMotionFailed?.();
+      if (a.source?.kind === "story") a.source = null;
+      if (want && clips) this.startMotion(a, shown, want.id, clips, want.intro);
+      else if (want && a === this.sel) this.onMotionFailed?.();
     }
-    this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
-    this.settle(shown);
+    if (a === this.sel) this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
+    this.settle(a);
     // nothing to play yet while a link's performance loads: hidden rather than in her bind pose
-    if (!want && this.awaitingPerformance) shown.model.visible = false;
-    this.onStatus?.(shown.model.visible ? "ready" : "loading"); // a performance whose chunk isn't in yet says ready when it is
+    if (!want && a.awaitingPerformance) shown.model.visible = false;
+    this.status(a, shown.model.visible ? "ready" : "loading"); // a performance whose chunk isn't in yet says ready when it is
     this.emitTime();
-    this.evict();
+    this.evict(a);
   }
 
-  /** The motion asked for last (played on every costume shown). */
-  private want: Want | null = null;
+  /** A member's loading state, passed on to the page while she's the one selected. */
+  private status(a: Actor, st: StageStatus) {
+    a.status = st;
+    if (a === this.sel) this.onStatus?.(st);
+  }
+
 
   /**
    * Play story motion `id` (its name: `mot_00_30030`). `intro` false starts in its @l (a pose whose @a is a whole scene); `at` puts the
    * clock there (else at the start). onMotionFailed if it can't load.
    */
   async setMotion(id: string, opts: { intro?: boolean; at?: number } = {}) {
-    const token = ++this.motionToken;
-    this.awaitingPerformance = false;
+    const a = this.sel;
+    const token = ++a.motionToken;
+    a.awaitingPerformance = false;
     this.leavePerformance();
-    this.want = { kind: "story", id, intro: opts.intro ?? true };
+    a.want = { kind: "story", id, intro: opts.intro ?? true };
     this.time = this.run = Math.max(0, opts.at ?? 0);
-    const s = this.current;
+    const s = a.current;
     if (!s) return; // show() starts it
-    const clips = await this.motionClips(s, id);
+    const clips = await this.motionClips(a, s, id);
     // another motion was picked meanwhile, or another costume came on (show() started the motion on it)
-    if (token !== this.motionToken || s !== this.current || this.disposed) return;
+    if (token !== a.motionToken || s !== a.current || this.disposed || !this.actors.includes(a)) return;
     if (!clips) {
-      this.onMotionFailed?.();
+      if (a === this.sel) this.onMotionFailed?.();
       return;
     }
-    this.startMotion(s, id, clips, opts.intro ?? true);
-    this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
-    this.settle(s);
+    this.startMotion(a, s, id, clips, opts.intro ?? true);
+    if (a === this.sel) this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
+    this.settle(a);
     this.emitTime();
   }
 
@@ -429,7 +536,7 @@ export class CharacterStage {
    * no motion. The page drives its clock from the live's audio (setClock).
    */
   setPerformance(perf: Performance, at = 0) {
-    ++this.motionToken;
+    ++this.sel.motionToken;
     this.awaitingPerformance = false;
     this.restPending = null; // the performance poses every bone
     this.leavePerformance(perf);
@@ -440,7 +547,7 @@ export class CharacterStage {
     if (s) this.mixerPending = s;
     this.source = { kind: "live", perf };
     this.time = this.run = Math.min(Math.max(0, at), perf.duration - 1e-3);
-    if (s) this.settle(s);
+    if (s) this.settle(this.sel);
     this.emitTime();
   }
 
@@ -459,13 +566,6 @@ export class CharacterStage {
   awaitPerformance(on = true) {
     this.awaitingPerformance = on;
   }
-  private awaitingPerformance = false;
-  /** The last performance pose waited for a chunk (tick tries again each frame). */
-  private livePending = false;
-  /** The performer has no frame at the clock (off stage, or not in this song): she isn't drawn. */
-  private absent = false;
-  private absentShown = false;
-  private absentReported = false;
   /** The performer went off stage at the clock, or came back (absent false). */
   onAbsent: ((absent: boolean) => void) | null = null;
 
@@ -480,36 +580,29 @@ export class CharacterStage {
    */
   private leavePerformance(keep?: Performance) {
     const old = this.source?.kind === "live" ? this.source.perf : this.want?.kind === "live" ? this.want.perf : null;
-    if (!keep) this.dropOutgoing(null);
+    if (!keep) this.dropOutgoing(this.sel, null);
     if (!old || old === keep) return;
     if (this.source?.kind === "live") this.source = null;
     const s = this.current;
     if (keep && s?.posed) {
       // a third pick before the second came on: the frame held stays the one she was last posed in
-      if (this.outgoing && !old.everPosed) this.retire(old, keep);
+      if (this.outgoing && !old.everPosed) this.retire(this.sel, old, keep);
       else {
-        if (this.outgoing) this.retire(this.outgoing, keep, old);
+        if (this.outgoing) this.retire(this.sel, this.outgoing, keep, old);
         this.outgoing = old;
       }
-    } else this.retire(old, keep ?? null);
+    } else this.retire(this.sel, old, keep ?? null);
     // her bones go back to rest when the story motion starts (startMotion): until its clips are in (or if they can't
     // load) she holds the performance's last pose rather than her bind pose
     if (s && !keep) this.restPending = s;
   }
 
-  /** The model whose bones go back to rest when the next story motion starts on it (leavePerformance). */
-  private restPending: Shown | null = null;
-  /** The model whose story motion actions stop at the performance's first pose (setPerformance). */
-  private mixerPending: Shown | null = null;
-
-  /** The performance whose last frame she holds while the next one's first pose loads (leavePerformance). */
-  private outgoing: Performance | null = null;
 
   /** The held frame gives way: its performance goes (and its live's chunks, unless `next` is of the same live). */
-  private dropOutgoing(next: Performance | null) {
-    const p = this.outgoing;
-    this.outgoing = null;
-    if (p) this.retire(p, next);
+  private dropOutgoing(a: Actor, next: Performance | null) {
+    const p = a.outgoing;
+    a.outgoing = null;
+    if (p) this.retire(a, p, next);
   }
 
   /**
@@ -517,9 +610,9 @@ export class CharacterStage {
    * performance still on the stage (`next`, `also`, the held one) is of the same live: the seamless switch of
    * performer within a live keeps them.
    */
-  private retire(p: Performance, next: Performance | null, also: Performance | null = null) {
+  private retire(a: Actor, p: Performance, next: Performance | null, also: Performance | null = null) {
     p.dispose();
-    const inUse = [next, also, this.outgoing].some((q) => q && q !== p && q.live === p.live);
+    const inUse = [next, also, a.outgoing].some((q) => q && q !== p && q.live === p.live);
     if (!inUse) releaseLive(p.live);
   }
 
@@ -532,10 +625,12 @@ export class CharacterStage {
   }
 
   /** Pose her at the clock with the cloth run up to it, and frame her again unless the view was moved by hand. */
-  private settle(s: Shown) {
-    this.runClothUpTo(s, this.run);
-    this.seeked = false;
-    if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+  private settle(a: Actor) {
+    if (a.current) this.runClothUpTo(a, a.current, this.run);
+    if (a === this.sel) {
+      this.seeked = false;
+      if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+    }
     this.dirty = true;
   }
 
@@ -557,12 +652,12 @@ export class CharacterStage {
   }
 
   setExpression(key: string | null) {
-    this.expression = key;
+    this.sel.expression = key;
     this.dirty = true;
   }
 
   setBlink(on: boolean) {
-    this.blink = on;
+    this.sel.blink = on;
     this.dirty = true;
   }
 
@@ -940,9 +1035,13 @@ export class CharacterStage {
   }
 
   setPlace(p: Place) {
-    this.placeAt = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, 0, MAX_LIFT) };
-    this.stand.position.set(this.placeAt.x, this.placeAt.y, this.placeAt.z);
-    this.stand.rotation.y = THREE.MathUtils.degToRad(this.placeAt.yaw);
+    this.placeActor(this.sel, p);
+  }
+
+  private placeActor(a: Actor, p: Place) {
+    a.place = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, 0, MAX_LIFT) };
+    a.stand.position.set(a.place.x, a.place.y, a.place.z);
+    a.stand.rotation.y = THREE.MathUtils.degToRad(a.place.yaw);
     this.dirty = true;
   }
 
@@ -1177,8 +1276,8 @@ export class CharacterStage {
   /** Models that finished building (CostumeKit.freeParts keeps what they use). */
   private loaded = new Set<Shown>();
 
-  private model(key: string): Promise<Shown | null> {
-    let p = this.models.get(key);
+  private model(a: Actor, key: string): Promise<Shown | null> {
+    let p = a.models.get(key);
     if (!p) {
       const settled: Promise<Shown | null> = (async () => {
         const outfit = outfitOf(key);
@@ -1220,11 +1319,11 @@ export class CharacterStage {
         return shown;
       })().catch((e: unknown) => {
         console.warn(`[viewer] ${key}:`, e);
-        if (this.models.get(key) === settled) this.models.delete(key); // asked for again next time
+        if (a.models.get(key) === settled) a.models.delete(key); // asked for again next time
         return null;
       });
       p = settled;
-      this.models.set(key, p);
+      a.models.set(key, p);
     }
     return p;
   }
@@ -1236,20 +1335,20 @@ export class CharacterStage {
     s.free();
   }
 
-  /** Free the least recently shown models beyond KEEP_MODELS (never the one on screen). */
-  private evict() {
-    const current = this.current?.key;
+  /** Free a member's least recently shown models beyond KEEP_MODELS (never the one she wears). */
+  private evict(a: Actor) {
+    const current = a.current?.key;
     if (current) {
-      const p = this.models.get(current)!;
-      this.models.delete(current);
-      this.models.set(current, p);
+      const p = a.models.get(current)!;
+      a.models.delete(current);
+      a.models.set(current, p);
     }
-    const keys = [...this.models.keys()];
+    const keys = [...a.models.keys()];
     const keep = this.lowMemory ? 1 : KEEP_MODELS;
     for (const key of keys.slice(0, Math.max(0, keys.length - keep))) {
       if (key === current) continue;
-      const p = this.models.get(key);
-      this.models.delete(key);
+      const p = a.models.get(key);
+      a.models.delete(key);
       void p?.then((s) => s && this.free(s));
     }
   }
@@ -1258,7 +1357,7 @@ export class CharacterStage {
    * A story motion's clips on this model, loaded and retargeted once; the MOTIONS_KEPT last used are kept, the
    * older ones' clips and actions dropped from the mixer (the list offers 2522).
    */
-  private motionClips(s: Shown, id: string): Promise<THREE.AnimationClip[] | null> {
+  private motionClips(a: Actor, s: Shown, id: string): Promise<THREE.AnimationClip[] | null> {
     let p = s.motions.get(id);
     if (p) s.motions.delete(id); // to the end: the most recently used
     else {
@@ -1272,7 +1371,7 @@ export class CharacterStage {
     }
     s.motions.set(id, p);
     for (const old of [...s.motions.keys()].slice(0, Math.max(0, s.motions.size - MOTIONS_KEPT))) {
-      if (old === this.motionId && s === this.current) continue;
+      if (a.source?.kind === "story" && old === a.source.id && s === a.current) continue;
       const q = s.motions.get(old);
       s.motions.delete(old);
       void q?.then((clips) => {
@@ -1283,11 +1382,11 @@ export class CharacterStage {
     return p;
   }
 
-  private startMotion(s: Shown, id: string, clips: THREE.AnimationClip[], intro = true) {
-    this.mixerPending = null; // (storyMotionClock stops the old actions)
-    if (this.restPending) {
+  private startMotion(a: Actor, s: Shown, id: string, clips: THREE.AnimationClip[], intro = true) {
+    a.mixerPending = null; // (storyMotionClock stops the old actions)
+    if (a.restPending) {
       // a performance's pose gives way: bones the motion doesn't animate go back to rest
-      if (this.restPending === s) {
+      if (a.restPending === s) {
         s.nodes.forEach((n, i) => {
           if (n && s.rest[i]) {
             n.quaternion.copy(s.rest[i].q);
@@ -1295,16 +1394,16 @@ export class CharacterStage {
           }
         });
       }
-      this.restPending = null;
+      a.restPending = null;
     }
     const clock = storyMotionClock(s.mixer, clips, id, { intro, breathing: BREATHING });
-    this.source = clock ? { kind: "story", id, clock } : null;
-    if (!clock) this.onMotionFailed?.(); // it loaded, but has no @l to play
+    a.source = clock ? { kind: "story", id, clock } : null;
+    if (!clock && a === this.sel) this.onMotionFailed?.(); // it loaded, but has no @l to play
   }
 
   /** Pose the shown model at motion time t: its motion (or performance), helper bones and face bones (not the cloth). */
-  private pose(s: Shown, t: number) {
-    const src = this.source;
+  private pose(a: Actor, s: Shown, t: number) {
+    const src = a.source;
     if (src?.kind === "live") {
       s.solver = src.perf.solverFor(s.av);
       const first = !src.perf.everPosed;
@@ -1312,19 +1411,19 @@ export class CharacterStage {
       // earlier chunk would abort the look-ahead download)
       const prefetch = !this.clothRunning || t >= this.clothTarget;
       let posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t, prefetch);
-      if (posed && this.mixerPending === s) {
+      if (posed && a.mixerPending === s) {
         // the story motion's actions stop now (their bones go to the bind pose), and the pose goes on again
-        this.mixerPending = null;
+        a.mixerPending = null;
         s.mixer.stopAllAction();
         posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t, prefetch);
       }
       const absent = !posed && !src.perf.waiting;
-      this.livePending = !posed && !absent; // drawn again next frame, until its chunks are in
-      this.absent = absent;
-      if ((posed || absent) && this.outgoing) this.dropOutgoing(src.perf); // the held frame (and its props) goes
+      a.livePending = !posed && !absent; // drawn again next frame, until its chunks are in
+      a.absent = absent;
+      if ((posed || absent) && a.outgoing) this.dropOutgoing(a, src.perf); // the held frame (and its props) goes
       if (posed && first && s.cloth && !this.clothRunning) {
         // the frames she held didn't move the cloth with her: run it up to her first pose
-        this.runClothUpTo(s, t);
+        this.runClothUpTo(a, s, t);
         return;
       }
       // hidden (not in her bind pose) until the recording's first chunk is in; posed before (another performer, a
@@ -1333,22 +1432,22 @@ export class CharacterStage {
       if (posed) s.posed = true;
       if (posed && !s.model.visible) {
         s.model.visible = true;
-        this.onStatus?.("ready");
-      } else if (absent && (s.model.visible || !this.absentShown)) {
+        this.status(a, "ready");
+      } else if (absent && (s.model.visible || !a.absentShown)) {
         s.model.visible = false;
-        this.onStatus?.("ready");
+        this.status(a, "ready");
       } else if (!posed && !absent && !s.posed && s.model.visible) {
         s.model.visible = false;
-        this.onStatus?.("loading");
+        this.status(a, "loading");
       }
-      this.absentShown = absent;
+      a.absentShown = absent;
       return;
     }
-    this.absent = false;
+    a.absent = false;
     if (!src) return; // a story motion's clips are loading: she holds her last pose (or stays hidden, without one)
     if (!s.model.visible) {
       s.model.visible = true;
-      this.onStatus?.("ready");
+      this.status(a, "ready");
     }
     s.posed = true;
     src?.clock.pose(t);
@@ -1365,9 +1464,10 @@ export class CharacterStage {
     const s = this.current;
     const length = this.duration;
     let step = 0;
-    const src = this.source;
+    // the clock runs on the performance on the stage, else on the selected member's motion
+    const src = this.clockActor.source;
     const outside = src?.kind === "live" && !this.paused ? this.externalClock?.() ?? null : null;
-    if (s && src && !this.paused && length > 0 && outside !== null) {
+    if (src && !this.paused && length > 0 && outside !== null) {
       // the live's audio is the clock: follow it (a jump, its loop or a seek, runs the cloth up again). A step the
       // frame's own length explains is playback, however slow the frames (a phone at 2×): the cloth takes it in
       // steps no longer than the frame-counting clock's, rather than being run up again every frame
@@ -1380,7 +1480,7 @@ export class CharacterStage {
       this.time = this.run = Math.min(Math.max(0, outside), length - 1e-3);
       this.dirty = true;
       this.emitTime();
-    } else if (s && src && !this.paused && length > 0 && !(src.kind === "live" && this.externalClock)) {
+    } else if (src && !this.paused && length > 0 && !(src.kind === "live" && this.externalClock)) {
       step = dt * this.speed;
       this.run += step;
       if (this.run < length) this.time = this.run;
@@ -1399,29 +1499,34 @@ export class CharacterStage {
       this.dirty = true;
       this.emitTime();
     }
-    if (this.livePending && src?.kind === "live") this.dirty = true; // the last pose waited for a chunk: again
-    if (src?.kind === "live" && s && this.framed) this.followHer(s, dt);
+    if (this.actors.some((a) => a.livePending && a.source?.kind === "live")) this.dirty = true; // a pose waited for a chunk: again
+    if (this.source?.kind === "live" && s && this.framed) this.followHer(s, dt);
     if (this.fanCamOn && s && !this.paused) this.dirty = true; // a camera that trails her moves each frame
     if (!this.dirty) return;
     this.dirty = false;
-    if (s && this.seeked && now - this.seekedAt < SCRUB_HOLD_MS) {
-      // the play bar is being dragged: the cloth starts over at each frame, and is run up once it's still
-      this.pose(s, this.run);
-      s.cloth?.reset();
-      s.cloth?.update(0);
-      this.dirty = true;
-    } else if (s && this.seeked) {
-      this.seeked = false;
-      this.runClothUpTo(s, this.run);
-    } else if (s) {
-      this.pose(s, this.run);
-      s.cloth?.update(step);
+    const scrubbing = this.seeked && now - this.seekedAt < SCRUB_HOLD_MS;
+    for (const a of this.actors) {
+      const m = a.current;
+      if (!m) continue;
+      if (scrubbing) {
+        // the play bar is being dragged: the cloth starts over at each frame, and is run up once it's still
+        this.pose(a, m, this.run);
+        m.cloth?.reset();
+        m.cloth?.update(0);
+      } else if (this.seeked) this.runClothUpTo(a, m, this.run);
+      else {
+        this.pose(a, m, this.run);
+        m.cloth?.update(step);
+      }
     }
+    if (scrubbing) this.dirty = true;
+    else this.seeked = false;
     if (this.fanCamOn && s) this.fanCamStep(s, dt); // on this frame's pose
     this.draw();
-    if (this.absent !== this.absentReported) {
-      this.absentReported = this.absent;
-      this.onAbsent?.(this.absent);
+    const a = this.sel;
+    if (a.absent !== a.absentReported) {
+      a.absentReported = a.absent;
+      this.onAbsent?.(a.absent);
     }
   };
 
@@ -1429,9 +1534,9 @@ export class CharacterStage {
    * After a jump: run the cloth through the motion's last CLOTH_LEAD_S up to t at CLOTH_STEP_S, so it hangs as if it
    * had been playing. Before the clock's start she stands still in its first pose, which the cloth settles to.
    */
-  private runClothUpTo(s: Shown, t: number) {
+  private runClothUpTo(a: Actor, s: Shown, t: number) {
     if (!s.cloth) {
-      this.pose(s, t);
+      this.pose(a, s, t);
       return;
     }
     const steps = Math.max(1, Math.round(CLOTH_LEAD_S / CLOTH_STEP_S));
@@ -1439,11 +1544,11 @@ export class CharacterStage {
     this.clothRunning = true;
     this.clothTarget = t;
     try {
-      this.pose(s, at(0));
+      this.pose(a, s, at(0));
       s.cloth.reset();
       s.cloth.update(0);
       for (let i = 1; i <= steps; i++) {
-        this.pose(s, at(i));
+        this.pose(a, s, at(i));
         s.cloth.update(CLOTH_STEP_S);
       }
     } finally {
@@ -1459,20 +1564,23 @@ export class CharacterStage {
   private draw() {
     const s = this.current;
     setToonTime(this.run); // the eye highlights' shimmer, on the motion's clock
-    if (s?.face && this.source?.kind !== "live") {
-      const e = s.faceJson?.expressions.find((x) => x.key === (this.expression ?? "expression_normal") && x.enable);
-      const index = e?.index ?? 0;
-      s.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, this.blink ? blinkAt(s.cid, this.run) : 0);
-    }
-    if (s) {
+    for (const a of this.actors) {
+      const m = a.current;
+      a.shadow.visible = !!m?.model.visible;
+      if (!m) continue;
+      if (m.face && a.source?.kind !== "live") {
+        const e = m.faceJson?.expressions.find((x) => x.key === (a.expression ?? "expression_normal") && x.enable);
+        const index = e?.index ?? 0;
+        m.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, a.blink ? blinkAt(m.cid, this.run) : 0);
+      }
       // the contact shadow under her hips
-      const hips = boneNode(s, "Hips");
+      const hips = boneNode(m, "Hips");
       if (hips) {
         const p = hips.getWorldPosition(new THREE.Vector3());
-        this.shadow.position.set(p.x, 0.002, p.z);
+        a.shadow.position.set(p.x, 0.002, p.z);
       }
       // it stays on the floor when she's lifted, fainter the higher she is
-      (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - this.placeAt.y / 2);
+      (a.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - a.place.y / 2);
     }
     // the lift handle goes with the ring (pictures hide both)
     this.lifter.visible = this.ring.visible && !!s;
