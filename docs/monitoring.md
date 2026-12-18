@@ -72,7 +72,7 @@ Tests: `node services/admin/server.test.mjs`.
 | Alert | Fires when |
 | --- | --- |
 | hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
-| hasu CDN: 403s | the CDN load balancer (`hasu-assets-cdn`) refused more than 100 requests in 5 minutes: usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
+| hasu CDN: 403s | the CDN load balancer (`hasu-assets-cdn`) refused more than 500 requests in 5 minutes (a real signing failure is every request, ~1,900 per 5 minutes at December's pace; scanners probing the public IP stay well under): usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
 | hasu assets: over 500 GiB sent in 24 h | the bucket's sent bytes or the CDN's response bytes pass 500 GiB over a rolling 24 hours (about $45–60). 2026-12-12 sent about 790 GiB ($85); Dec 13–15 340–500 GiB a day. Since 2026-12-17 |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard

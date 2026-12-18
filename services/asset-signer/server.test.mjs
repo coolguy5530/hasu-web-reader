@@ -300,6 +300,14 @@ assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyNam
 assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyName: "k", key: "short" }), /CDN_SIGNING_KEY/);
 assert.throws(() => createUrlSigner({ SIGNING_MODE: "cdn" }), /CDN_BASE_URL/);
 assert.throws(() => createUrlSigner({ SIGNING_MODE: "gcs-v2" }), /SIGNING_MODE/);
-assert.equal(typeof createUrlSigner({ SERVICE_ACCOUNT_EMAIL: "x@y" }), "function");
+const fakeGcs = async ({ objectKey }) => `https://storage.googleapis.com/hasu-archive-assets/${objectKey}?X-Goog-Signature=x`;
+assert.equal(createUrlSigner({}, { gcs: fakeGcs }), fakeGcs);
+// cdn mode: versioned requests go to the CDN, unversioned ones keep GCS links (nothing would bust 7 days of CDN cache)
+const mixed = createUrlSigner(
+  { SIGNING_MODE: "cdn", CDN_BASE_URL: "https://cdn.example.com", CDN_KEY_NAME: "test-key", CDN_SIGNING_KEY: exampleKey },
+  { gcs: fakeGcs }
+);
+assert.match(await mixed({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }), /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/);
+assert.match(await mixed({ objectKey: "3d/a.glb", method: "GET" }), /^https:\/\/storage\.googleapis\.com\//);
 
 console.log("All asset-signer tests passed.");

@@ -536,7 +536,9 @@ forwarding rule hasu-assets-cdn-https (:443, IP hasu-assets-cdn-ip = 8.233.242.2
 backend bucket hasu-assets-cdn (Cloud CDN) ── fills from gs://hasu-archive-assets as the cloud-cdn-fill account
 ```
 
-`hasu-assets-cdn-http` (:80) only redirects to HTTPS (URL map `hasu-assets-cdn-redirect`).
+`hasu-assets-cdn-http` (:80) only redirects to HTTPS (URL map `hasu-assets-cdn-redirect`). All of it is
+`services/cdn/setup.sh` (safe to re-run: creates what's missing, re-applies the cache settings and the fill
+account's IAM; it generates the signing key only if the backend bucket has none, straight into Secret Manager).
 
 **The hostname is Google's.** `249.242.233.8.bc.googleusercontent.com` is the reverse-DNS name Google gives the
 reserved IP; it resolves back to it, and `googleusercontent.com`'s CAA allows `pki.goog`, so the Google-managed
@@ -562,6 +564,15 @@ block unsigned requests itself: it forwards them to the bucket without credentia
 only requests with a valid signature are filled with the cloud-cdn-fill account's access, and signed and unsigned
 responses are cached apart. The fill account can read the whole bucket (`dump/` and `archive/` too), just like
 the signer's own account; the signing key is the gate, and the signer only signs `ALLOWED_PREFIXES`.
+
+**Only versioned requests use it.** With `SIGNING_MODE=cdn` a request with a valid `?v=` gets a CDN link; one
+without keeps its 1-hour GCS link, since nothing would bust 7 days of edge cache for an unversioned path.
+
+**A file re-uploaded without regenerating `src/assetVersions.ts`** now stays stale for everyone, not only for
+browsers that had it: the CDN keeps serving its copy for that `v` for up to 7 days. Regenerate the versions (the
+upload scripts do), or purge it:
+`gcloud compute url-maps invalidate-cdn-cache hasu-assets-cdn --project=hasu-archive --path="/live/fes-20251031/*"`
+(asynchronous, takes minutes; the path ignores the query, so every `v` of it goes).
 
 **Signing** (`createCdnSigner` in `server.mjs`): HMAC-SHA1 with the raw 16-byte key over the whole URL ending
 `?v=…&Expires=<unix s>&KeyName=hasu-cdn-key-1`, base64url (padding kept) appended as `&Signature=`. Tests check it
@@ -594,7 +605,9 @@ gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-
 curl -sI -H "Origin: http://localhost:5173" "https://hasu-asset-signer-396219585185.us-central1.run.app/3d/metadata/motions.json?v=x" | grep -i location
 ```
 
-Then make `env.yaml` match, or the next `deploy.sh` switches it back.
+Then make `env.yaml` match, or the next `deploy.sh` switches it back. Switching changes every asset URL, so
+returning viewers download everything once more (their browser cache is keyed on the full link) through a CDN
+that starts cold: the first day's bytes and hit ratio aren't representative. A rollback does the same again.
 
 **Cost** (Google's prices on 2026-12-17): cache egress $0.09/GiB Asia-Pacific, $0.08 North America/Europe, $0.11
 Oceania, $0.20 China (first 10 TiB a month); cache fill $0.01/GiB within North America, $0.04 between regions; $0.0075 per

@@ -377,14 +377,20 @@ export function createCdnSigner({ baseUrl, keyName, key }) {
   };
 }
 
-/** The signer SIGNING_MODE asks for (`gcs` when unset). */
-export function createUrlSigner(env = process.env) {
+/**
+ * The signer SIGNING_MODE asks for (`gcs` when unset). In `cdn` mode only versioned requests (`v` in
+ * extraQuery) get CDN links: the CDN caches path + v for 7 days, and nothing would bust that for an
+ * unversioned file, so those keep their short GCS links.
+ */
+export function createUrlSigner(
+  env = process.env,
+  { gcs = createIamBlobSigner({ auth: createMetadataAuth({ serviceAccountEmail: env.SERVICE_ACCOUNT_EMAIL || "" }) }) } = {}
+) {
   const mode = env.SIGNING_MODE || "gcs";
-  if (mode === "cdn") {
-    return createCdnSigner({ baseUrl: env.CDN_BASE_URL, keyName: env.CDN_KEY_NAME, key: env.CDN_SIGNING_KEY });
-  }
-  if (mode !== "gcs") throw new Error(`SIGNING_MODE must be gcs or cdn, not ${mode}`);
-  return createIamBlobSigner({ auth: createMetadataAuth() });
+  if (mode !== "gcs" && mode !== "cdn") throw new Error(`SIGNING_MODE must be gcs or cdn, not ${mode}`);
+  if (mode === "gcs") return gcs;
+  const cdn = createCdnSigner({ baseUrl: env.CDN_BASE_URL, keyName: env.CDN_KEY_NAME, key: env.CDN_SIGNING_KEY });
+  return (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
 }
 
 /** The epoch-aligned window a versioned link belongs to (its signing date is `start`). */
