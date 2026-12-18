@@ -272,14 +272,10 @@ Other sessions have these. Check before starting something that overlaps.
   hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
   as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.
 
-- **105-ep5-part7's school-gate scene: colour still a little off** (#131) (2026-12-16, after #105 and #110): lines 134–146
-  (`屋外夕方`, `story_bg_image_282` 都内の学校_校門_冬_夕_雨) against the recording
-  (`compare_story_youtube.py 105-ep5-part7 --lines 134,140,145`). The game's Ceras is warmer: her hair a golden blonde
-  and her skin peachy, where the reader's hair is paler, greyish pink. Behind her the game shows a brick wall in warm
-  dusk light, and the reader a cooler, bluer blur of buildings. Her pose matches since #110. Check `屋外夕方`'s colour
-  filter and paraffin on the characters (`storyPost.ts`), the background's position at `背景移動 1.4,-0.6,27`, and the
-  framing (the game's Ceras looks a little larger). Lines 147–148 (`屋内夜`, 植物園) are close.
-  ![lines 134 and 140, recording left](https://storage.googleapis.com/hasu-archive-docs/docs/media/abyss-school-gate-colour-vs-youtube.jpg)
+- **105-ep5-part7's school gate, a shade off** (2026-12-18, after #131): with the paraffin on Ceras since #131 (the novel
+  capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
+  (95, 86, 83) under the novel overlay) and her white collar a little brighter ((88, 91, 84) against (70, 78, 65)).
+  105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
 - **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
   (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
   the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to

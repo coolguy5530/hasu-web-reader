@@ -333,8 +333,8 @@ export class StoryPost {
   private readonly finalPass: FullScreenQuad;
   /** the same program as COMPOSITE_ONLY (sharing its uniforms), into the DOF's input */
   private readonly compositePass: FullScreenQuad;
-  /** character meshes whose mask program is compiled (their layer set); a compile in flight holds the mask back */
-  private readonly maskWarm = new WeakSet<THREE.Object3D>();
+  /** character meshes whose mask program is compiled (their layer set); one render-time compile runs at a time */
+  private maskWarm = new WeakSet<THREE.Object3D>();
   private maskCompiling: Promise<unknown> | null = null;
   /** Guru2/SRP/Mask/CharacterMask: _Attribute Default (0.4; SchoolCharacterBearer.IsHairRenderers is false), and the
    * shader's default culling (back faces), as the game draws it */
@@ -464,38 +464,82 @@ export class StoryPost {
     this.gaussPass.render(this.renderer);
   }
 
-  /**
-   * ScCharacterMaskPass: the characters' meshes (`characters`, their roots), 0.4 over a clear of 1, own depth. False
-   * while the mask programs of meshes not drawn before are compiling (compileAsync, so the line doesn't hitch; the
-   * frame draws without the mask, i.e. the colour filter everywhere, meanwhile). Call it right after the scene's render
-   * (below).
-   */
-  private renderMask(scene: THREE.Scene, camera: THREE.PerspectiveCamera, characters: Iterable<THREE.Object3D>): boolean {
-    const renderer = this.renderer;
+  /** The meshes under `roots` not drawn into the mask yet (the outline and depth twins never are). */
+  private freshMaskMeshes(roots: Iterable<THREE.Object3D>): THREE.Mesh[] {
     const fresh: THREE.Mesh[] = [];
-    for (const root of characters) {
+    for (const root of roots) {
       root.traverse((o) => {
         if ((o as THREE.Mesh).isMesh && !isSyntheticTwin(o) && !this.maskWarm.has(o)) fresh.push(o as THREE.Mesh);
       });
     }
-    if (fresh.length) {
-      if (this.maskCompiling) return false;
-      // the bearer's mask material on each (its own skinning and morph variant), compiled for the mask target
-      const own = fresh.map((m) => m.material);
-      for (const m of fresh) m.material = this.maskMaterial;
-      const prev = renderer.getRenderTarget();
-      renderer.setRenderTarget(this.mask);
-      const done = renderer.compileAsync(scene, camera);
-      renderer.setRenderTarget(prev);
-      fresh.forEach((m, i) => (m.material = own[i]));
-      this.maskCompiling = done.catch(() => {}).then(() => {
-        for (const m of fresh) {
-          m.layers.enable(CHARACTER_MASK_LAYER);
-          this.maskWarm.add(m);
-        }
-        this.maskCompiling = null;
+    return fresh;
+  }
+
+  /**
+   * Compile the mask programs of `roots` for the mask target: every mesh under them on the bearer's mask material for
+   * the compile (its own skinning and morph variant each; only mask variants are built). At once with `sync`, else
+   * compileAsync's promise.
+   */
+  private compileMask(roots: THREE.Object3D[], scene: THREE.Scene, camera: THREE.Camera, sync: boolean): Promise<unknown> {
+    const renderer = this.renderer;
+    const meshes: THREE.Mesh[] = [];
+    for (const root of roots) root.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
+    const own = meshes.map((m) => m.material);
+    for (const m of meshes) m.material = this.maskMaterial;
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.mask);
+    let done: Promise<unknown> = Promise.resolve();
+    if (sync) roots.forEach((root) => renderer.compile(root, camera, scene));
+    else done = Promise.all(roots.map((root) => renderer.compileAsync(root, camera, scene)));
+    renderer.setRenderTarget(prev);
+    meshes.forEach((m, i) => (m.material = own[i]));
+    return done.catch(() => {});
+  }
+
+  /** Meshes whose mask programs are ready: drawn into the mask from now on */
+  private warmMask(fresh: THREE.Mesh[]): void {
+    for (const m of fresh) {
+      m.layers.enable(CHARACTER_MASK_LAYER);
+      this.maskWarm.add(m);
+    }
+  }
+
+  /**
+   * A character model's mask programs, before a line shows her (StageCanvas.prepareGpu, in the line's gate), so the
+   * first frame under a preset with paraffin has her in the mask: the novel view's frozen picture can be that frame
+   * (105-ep5-part7's school gate, #131).
+   */
+  prepareMask(root: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+    const fresh = this.supported ? this.freshMaskMeshes([root]) : [];
+    if (!fresh.length) return Promise.resolve();
+    return this.compileMask([root], scene, camera, false).then(() => this.warmMask(fresh));
+  }
+
+  /** The GL context was restored: every mask program is gone */
+  forgetMask(): void {
+    this.maskWarm = new WeakSet();
+  }
+
+  /**
+   * ScCharacterMaskPass: the characters' meshes (`characters`, their roots), 0.4 over a clear of 1, own depth. Their
+   * mask programs come from the line's gate (prepareMask); a mesh new since (a hand prop, a stand-in) compiles here,
+   * asynchronously so the line doesn't hitch (it joins the mask once ready; the rest of the cast is drawn meanwhile), or
+   * at once with `sync` (a frame that stays on screen). Call it right after the scene's render (below).
+   */
+  private renderMask(scene: THREE.Scene, camera: THREE.PerspectiveCamera, characters: Iterable<THREE.Object3D>, sync: boolean): void {
+    const renderer = this.renderer;
+    const roots = [...characters];
+    const fresh = this.freshMaskMeshes(roots);
+    if (fresh.length && sync) {
+      void this.compileMask(roots, scene, camera, true);
+      this.warmMask(fresh);
+      this.maskCompiling = null;
+    } else if (fresh.length && !this.maskCompiling) {
+      const p: Promise<void> = this.compileMask(roots, scene, camera, false).then(() => {
+        this.warmMask(fresh);
+        if (this.maskCompiling === p) this.maskCompiling = null;
       });
-      return false;
+      this.maskCompiling = p;
     }
     const layers = camera.layers.mask;
     const background = scene.background;
@@ -522,16 +566,16 @@ export class StoryPost {
     scene.background = background;
     scene.overrideMaterial = override;
     renderer.setClearColor(this.clearColor, clearAlpha);
-    return true;
   }
 
   /**
    * Draw the frame: the scene, soft focus and bloom, the depth of field when `dof` is on, colour grading and the
-   * colour filter (and on `characters`, the roots of the cast's models, the paraffin). False when half-float targets
-   * aren't available (draw the scene directly then).
+   * colour filter (and on `characters`, the roots of the cast's models, the paraffin). `still`: the frame stays on screen
+   * (novel mode's frozen picture), so it can't go without the paraffin's mask (renderMask). False when half-float
+   * targets aren't available (draw the scene directly then).
    */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number, dof: StoryDof | null,
-         characters: Iterable<THREE.Object3D>): boolean {
+         characters: Iterable<THREE.Object3D>, still = false): boolean {
     if (!this.supported) return false;
     if (!this.compiled) this.compile();
     renderer.getDrawingBufferSize(this.size);
@@ -548,7 +592,8 @@ export class StoryPost {
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera); // autoClear clears it
     // after the scene, to reuse its skinning (renderMask)
-    const paraffin = (this.preset?.paraffin?.intensity ?? 0) > 0 && this.renderMask(scene, camera, characters);
+    const paraffin = (this.preset?.paraffin?.intensity ?? 0) > 0;
+    if (paraffin) this.renderMask(scene, camera, characters, still);
     const maskTex = paraffin ? this.mask.texture : WHITE;
     renderer.autoClear = false; // every pass below covers its whole target
 

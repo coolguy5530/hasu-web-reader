@@ -1457,6 +1457,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // a restored context has none of the programs and textures: warm models up again
     const onContextRestored = () => {
       gpuPreparedRef.current = new WeakMap();
+      storyPostRef.current?.forgetMask();
     };
     renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
     container.innerHTML = "";
@@ -1623,7 +1624,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         const effect = cameraEffectRef.current?.begin(now) ? cameraEffectRef.current : null;
         camera.updateMatrixWorld();
         for (const char of charactersRef.current.values()) char.tears?.draw(camera);
-        if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots())) renderer.render(scene, camera);
+        // (a frozen novel picture is this one frame: its paraffin mask can't wait for an async compile)
+        if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots(), frozen)) renderer.render(scene, camera);
         effect?.finish();
         storyStillRef.current?.render(renderer, camera.aspect, now);
       }
@@ -2173,7 +2175,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         source: loaded.modelScene,
         entry,
         loadGltf: (url) => loadGltfCached(gltfLoaderRef.current, url),
-        prepare: prepareGpu,
+        prepare: (root) => prepareGpu(root, true), // (a stand-in is in the paraffin's mask too)
       });
       // superseded while loading (cast changed again, or the character was reloaded)
       if (loaded.swapWanted !== want || charactersRef.current.get(loaded.name) !== loaded) swap?.detach();
@@ -2189,7 +2191,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // (103-ep1-part1 loads the cast on line 1) and revealed by a cut on line 4 froze the page there,
   // with the previous line still on screen and no loading pill. compileAsync waits on
   // KHR_parallel_shader_compile without blocking, and the textures upload one per task.
-  const prepareGpu = (root: THREE.Object3D): Promise<void> => {
+  const prepareGpu = (root: THREE.Object3D, cast = false): Promise<void> => {
     const renderer = rendererRef.current;
     const scene = sceneRef.current;
     const camera = cameraRef.current;
@@ -2198,7 +2200,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let p = prepared.get(root);
     if (!p) {
       const warm = (async () => {
-        await renderer.compileAsync(root, camera, scene);
+        // and a member's paraffin mask (storyPost.ts prepareMask: her first frame under a preset with paraffin has it),
+        // side by side
+        await Promise.all([renderer.compileAsync(root, camera, scene), cast ? storyPostRef.current?.prepareMask(root, scene, camera) : null]);
         // uploads in slices of ~8 ms (one already on the GPU only binds)
         let slice = performance.now();
         for (const tex of texturesOf(root)) {
@@ -2291,7 +2295,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const n of staleItems) n.removeFromParent();
 
         if (charSyncGenRef.current.get(cState.name) !== gen) return; // (superseded: a newer sync, or a new part)
-        await prepareGpu(modelScene);
+        await prepareGpu(modelScene, true);
         if (!sceneRef.current || charSyncGenRef.current.get(cState.name) !== gen) return;
         const rootGroup = new THREE.Group();
         rootGroup.name = `char_${cState.name}`;
