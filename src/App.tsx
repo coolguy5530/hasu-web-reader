@@ -51,7 +51,7 @@ import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
 import { HomeLink } from "./components/HomeLink";
-import { FOCUS, TAP_44 } from "./components/readerFocus";
+import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
@@ -182,6 +182,10 @@ export default function App() {
   const [perChannelOpen, setPerChannelOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // the stage's settings popover (its cog), over the picture in and out of full screen as Cleista's; settingsOpen is the
+  // panel under the progress bar (the sliders button)
+  const [stageSettingsOpen, setStageSettingsOpen] = useState(false);
+  const stageSettingsRef = useRef<HTMLDivElement>(null);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const overlayOpenRef = useRef(false);
@@ -1016,7 +1020,8 @@ export default function App() {
         tag === "TEXTAREA" ||
         Boolean(activeEl?.isContentEditable) ||
         (tag === "INPUT" && inputType !== "range" && inputType !== "checkbox");
-      if (isTextEntry) return;
+      // (and the stage's settings popover: Space on its buttons and checkboxes is theirs, not the next line)
+      if (isTextEntry || stageSettingsRef.current?.contains(activeEl)) return;
 
       if (e.key === "c" || e.key === "C") {
         e.preventDefault();
@@ -1117,6 +1122,47 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
     };
   }, [fakeFullscreen]);
+
+  // Closing the stage's settings popover with the focus in it hands the focus back to its cog, as Cleista's (it would
+  // fall to the page's top when the popover unmounts)
+  const closeStageSettings = useCallback(() => {
+    if (stageSettingsRef.current?.contains(document.activeElement)) document.getElementById("settingsToggleBtn")?.focus();
+    setStageSettingsOpen(false);
+  }, []);
+
+  // The stage's settings popover closes on a tap outside it or Esc, as Cleista's; a tap on the stage only closes it (it
+  // doesn't advance the line or press the button under it), as YouTube's settings sheet, and a drag (the free camera)
+  // leaves it open. Esc is taken first (capture), so in the CSS full screen it doesn't leave full screen as well.
+  useEffect(() => {
+    if (!stageSettingsOpen) return;
+    let down: [number, number] | null = null;
+    const onDown = (e: PointerEvent) => {
+      down = [e.clientX, e.clientY];
+    };
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (stageSettingsRef.current?.contains(t) || document.getElementById("settingsToggleBtn")?.contains(t)) return;
+      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+      closeStageSettings();
+      if (stageContainerRef.current?.contains(t)) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      closeStageSettings();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [stageSettingsOpen, closeStageSettings]);
 
   const exitFullscreenIfActive = useCallback(() => {
     if (document.fullscreenElement) {
@@ -2025,8 +2071,11 @@ export default function App() {
               )}
 
               {/* Floating White Pill Controls on Stage Canvas (exact pjsk.cleista.cc layout) */}
-              {/* above the subtitles (z-30), so a long line can't cover them or take their taps */}
-              <div className="absolute top-3.5 inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
+              {/* above the subtitles (z-30), so a long line can't cover them or take their taps. A phone's row is six
+                  (back, cast, bookmark, play, settings, full screen: Cleista's back, play, settings and full screen and
+                  ours; seven didn't fit at 390 px, #195), 12 px in so it fits at 320; sound is the header's and the
+                  settings' */}
+              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Top-Left White Back Pill */}
                 <button
                   type="button"
@@ -2039,7 +2088,7 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className={`relative pointer-events-auto h-9 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_MIN_44}`}
+                  className={`pointer-events-auto h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
@@ -2054,16 +2103,16 @@ export default function App() {
                     e.stopPropagation();
                     setCastStripOpen((o) => !o);
                   }}
-                  className={`pointer-events-auto mr-auto h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                  className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                     castStripOpen ? "bg-action text-ink" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
-                  title="Who's in this scene: change their costume or who plays them (X)"
+                  title="Cast (X)"
                 >
                   <Users className="w-4 h-4" />
                 </button>
 
-                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen */}
-                <div className="pointer-events-auto flex items-center gap-2">
+                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute) */}
+                <div className="pointer-events-auto flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2073,14 +2122,14 @@ export default function App() {
                         cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
                       }));
                     }}
-                    // phones: in the settings (the row over a phone's stage was seven buttons)
+                    // phones: in the settings (the row above)
                     // on: the same periwinkle as the bookmark beside it
-                    className={`relative h-9 px-3 rounded-full text-xs font-semibold shadow-lg ${TAP_MIN_44} hidden sm:flex items-center gap-1.5 transition ${
+                    className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
                       settings.cameraMode === "orbit"
                         ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
-                    title="Switch between Scripted ADV Camera and Free 3D Orbit Camera"
+                    title="Camera"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">
@@ -2096,7 +2145,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleBookmark(currentTurn);
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       lineBookmarked
                         ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2120,14 +2169,14 @@ export default function App() {
                     }}
                     // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
                     // (which here means a toggle is on)
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} hidden sm:flex items-center justify-center transition ${
+                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
                       settings.showSubtitles
                         ? "bg-white/95 hover:bg-white text-slate-900"
                         : "bg-amber-400 text-slate-950"
                     }`}
                     title={
                       settings.showSubtitles
-                        ? "Hide subtitles for clean screenshots (C)"
+                        ? "Hide subtitles (C)"
                         : "Show subtitles (C)"
                     }
                   >
@@ -2146,7 +2195,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleAutoPlay();
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       autoPlay
                         ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2168,7 +2217,8 @@ export default function App() {
                       e.stopPropagation();
                       setMuted((m) => !m);
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
+                    // phones: the header's sound button and the settings
+                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
                       muted
                         ? "bg-rose-400 text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2182,13 +2232,15 @@ export default function App() {
                     id="settingsToggleBtn"
                     type="button"
                     aria-label="Reader settings"
-                    aria-expanded={settingsOpen}
+                    aria-haspopup="dialog"
+                    aria-expanded={stageSettingsOpen}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSettingsOpen((v) => !v);
+                      setStageSettingsOpen((v) => !v);
+                      setSettingsOpen(false); // one copy of the settings at a time
                     }}
-                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
-                      settingsOpen
+                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                      stageSettingsOpen
                         ? "bg-action text-ink"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
@@ -2205,8 +2257,8 @@ export default function App() {
                       e.stopPropagation();
                       toggleFullscreen();
                     }}
-                    className={`relative h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_MIN_44}`}
-                    title="Toggle fullscreen"
+                    className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                    title={isFullscreen ? "Exit full screen" : "Full screen"}
                   >
                     {isFullscreen ? (
                       <Minimize2 className="w-4 h-4" />
@@ -2253,15 +2305,43 @@ export default function App() {
                 </>
               )}
 
-              {/* Cleista On-Stage Floating Settings Popover in Fullscreen (#stageSettingsPanel) */}
-              {isFullscreen && settingsOpen && (
+              {/* Cleista's on-stage settings popover (#stageSettingsPanel), from the stage's cog in and out of full screen:
+                  under the buttons at the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc */}
+              {stageSettingsOpen && (
                 <div
+                  ref={stageSettingsRef}
                   id="stageSettingsPanel"
                   role="dialog"
                   aria-label="Reader settings"
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute top-14 right-4 z-30 max-w-[min(540px,calc(100%-2rem))] max-h-[calc(100%-4.5rem)] overflow-y-auto rounded-2xl border border-white/20 bg-black/75 backdrop-blur-xl p-4 text-xs text-slate-200 shadow-2xl space-y-3.5"
+                  className="absolute top-[3.375rem] right-3 sm:top-14 sm:right-4 z-30 flex flex-col max-w-[min(540px,calc(100%-1.5rem))] max-h-[calc(100%-3.875rem)] sm:max-h-[calc(100%-4.5rem)] overflow-hidden rounded-2xl border border-white/20 bg-black/75 backdrop-blur-xl text-xs text-slate-200 shadow-2xl"
                 >
+                  <div className="flex shrink-0 items-center justify-between border-b border-white/15 py-1 pl-4 pr-1">
+                    <span className="text-[13px] font-semibold text-white">Settings</span>
+                    <button
+                      type="button"
+                      aria-label="Close"
+                      onClick={closeStageSettings}
+                      className={`h-9 w-9 rounded-full flex items-center justify-center text-white/75 hover:bg-white/10 hover:text-white transition ${TAP_44_BARE}`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {/* a gap, not space-y, which spaced the rows from the phone row hidden on desktop */}
+                  <div className="min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-3.5">
+                  {/* phones: the row's sound button (the header's opens a popover first, and full screen hides it) */}
+                  <button
+                    type="button"
+                    aria-pressed={muted}
+                    onClick={() => setMuted((m) => !m)}
+                    className={`sm:hidden self-start h-9 shrink-0 rounded-full border px-4 inline-flex items-center gap-2 text-[13px] font-semibold transition ${TAP_44} ${
+                      muted ? "border-rose-400/60 bg-rose-400/15 text-rose-200" : "border-white/20 bg-white/10 text-slate-100"
+                    }`}
+                  >
+                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    Mute
+                  </button>
+
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Text speed:</span>
@@ -2283,6 +2363,10 @@ export default function App() {
                       <span className="font-semibold text-white w-6">{settings.textSpeed}x</span>
                     </div>
 
+                    {/* full screen only, as Cleista's stage-settings-fs-only rows: outside it they're in the panel under the
+                        progress bar */}
+                    {isFullscreen && (
+                    <>
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Second language:</span>
                       <select
@@ -2316,6 +2400,8 @@ export default function App() {
                         ))}
                       </select>
                     </div>
+                    </>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
@@ -2380,7 +2466,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        setSettingsOpen(false); // the panel opens where this popover is
+                        closeStageSettings(); // the panel opens where this popover is
                         setDiagnosticsOpen(true);
                       }}
                       className="inline-flex items-center gap-2 text-slate-300 hover:text-white"
@@ -2389,6 +2475,7 @@ export default function App() {
                       <Gauge className="h-4 w-4" />
                       Performance &amp; diagnostics
                     </button>
+                  </div>
                   </div>
                 </div>
               )}
@@ -2599,7 +2686,10 @@ export default function App() {
                   type="button"
                   aria-label="Reading settings"
                   aria-expanded={settingsOpen}
-                  onClick={() => setSettingsOpen((v) => !v)}
+                  onClick={() => {
+                    setSettingsOpen((v) => !v);
+                    setStageSettingsOpen(false); // one copy of the settings at a time
+                  }}
                   className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition ${
                     settingsOpen
                       ? "border-action bg-[#162338] text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/40"
