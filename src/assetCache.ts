@@ -7,36 +7,48 @@
  *
  * Only fetch() goes through it: GLBs (costumes, motions, props, tears), their JSON, BGM and reverbs. <audio> (voices,
  * SEs) and TextureLoader images (backgrounds, stills) don't use fetch and stay with the HTTP cache.
+ *
+ * Copies are evicted least recently used first, those of versions this page doesn't use before the rest, once they
+ * pass a budget (1.5 GB, or half the origin's quota if that's less); when each was last used and how big it is are kept
+ * in localStorage, so tidying never reads a body. Nothing is deleted just for being another version: a tab still on an
+ * older deploy would otherwise delete the new deploy's copies and the two would download them over and over.
  */
-import { ASSET_VERSIONS } from "./assetVersions";
+import { dirVersion, requestMethod } from "./assetPaths";
 
 const CACHE_NAME = "hasu-assets-v1";
+const INDEX_KEY = "hasu-assets-v1.index";
 /** What's kept: the files a part loads again and again, not the live viewer's per-stream chunks. */
 const CACHED = /^(3d\/(costume|motions|emotions|ppadv|tears)\/|live\/cloth\/|story\/reverb\/|bgm\/)/;
-/** Past this much of the origin's storage, the oldest copies go (browsers allow far more; a phone's disk isn't ours). */
 const MAX_BYTES = 1.5e9;
-/** When a copy was stored (ms), for clearing the oldest first. */
-const STORED_AT = "x-hasu-stored-at";
+/** Tidying runs this long after the page loads and after a copy is stored (at most once per interval). */
+const PRUNE_DELAY_MS = 30_000;
 
 type Fetch = typeof window.fetch;
+/** url -> [last used (ms), body size (bytes)] */
+type Index = Record<string, [number, number]>;
 
-/** The bucket path of a versioned GET we keep (null: pass it through). */
-function cachedPath(base: string, url: string, init?: RequestInit, input?: RequestInfo | URL): string | null {
-  if (!url.startsWith(`${base}/`) || !/[?&]v=/.test(url)) return null;
-  const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-  if (method !== "GET") return null;
-  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-  if (headers.has("range")) return null;
-  const path = url.slice(base.length + 1);
-  return CACHED.test(path) ? path : null;
+function loadIndex(): Index {
+  try {
+    return JSON.parse(localStorage.getItem(INDEX_KEY) ?? "{}") as Index;
+  } catch {
+    return {};
+  }
 }
 
-/** Whether a stored copy's `v` is still its directory's (a re-export since leaves the old copy unused). */
+/** Whether a fetch is a versioned GET of a file we keep that may be answered from a copy. */
+function kept(base: string, url: string, input: RequestInfo | URL, init?: RequestInit): boolean {
+  if (!url.startsWith(`${base}/`) || !/[?&]v=/.test(url) || requestMethod(input, init) !== "GET") return false;
+  const mode = init?.cache ?? (input instanceof Request ? input.cache : "default");
+  if (mode === "reload" || mode === "no-store" || mode === "no-cache") return false;
+  if (new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).has("range")) return false;
+  return CACHED.test(url.slice(base.length + 1));
+}
+
+/** Whether a stored copy's `v` is the one this page asks for. */
 function current(base: string, url: string): boolean {
   try {
     const u = new URL(url);
-    const path = decodeURIComponent(u.href.slice(base.length + 1).split("?")[0]);
-    return u.searchParams.get("v") === ASSET_VERSIONS[path.slice(0, path.lastIndexOf("/"))];
+    return u.searchParams.get("v") === dirVersion(url.slice(base.length + 1).split("?")[0]);
   } catch {
     return false;
   }
@@ -51,54 +63,92 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
   const opened: Promise<Cache | null> = (fresh ? caches.delete(CACHE_NAME).catch(() => false) : Promise.resolve(false))
     .then(() => caches.open(CACHE_NAME))
     .catch(() => null);
-  // tidy up once the page has settled: copies of old versions, then the oldest past the budget
-  setTimeout(() => void opened.then((c) => c && prune(base, c)), 30_000);
+  const index: Index = fresh ? {} : loadIndex();
+  let saveTimer = 0;
+  const save = () => {
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(INDEX_KEY, JSON.stringify(index));
+      } catch {
+        // storage full or blocked: the copies still work, tidying knows less
+      }
+    }, 2000);
+  };
+  const touch = (url: string, size?: number) => {
+    index[url] = [Date.now(), size ?? index[url]?.[1] ?? 0];
+    save();
+  };
+  let pruneTimer = 0;
+  const schedulePrune = () => {
+    if (pruneTimer) return;
+    pruneTimer = window.setTimeout(() => {
+      pruneTimer = 0;
+      void opened.then((c) => c && prune(base, c, index, save));
+    }, PRUNE_DELAY_MS);
+  };
+  schedulePrune();
 
   return async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!cachedPath(base, url, init, input)) return next(input, init);
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    if (signal?.aborted || !kept(base, url, input, init)) return next(input, init);
     const cache = await opened;
     if (!cache) return next(input, init);
     const hit = await cache.match(url, { ignoreVary: true }).catch(() => undefined);
-    if (hit) return hit;
+    if (hit) {
+      touch(url);
+      return hit;
+    }
     const res = await next(input, init);
-    if (res.ok && res.status === 200) {
+    if (res.status === 200 && res.body) {
       const copy = res.clone();
       const headers = new Headers(copy.headers);
-      headers.set(STORED_AT, String(Date.now()));
       // the body is stored decoded: the transfer's encoding and length no longer describe it
       headers.delete("content-encoding");
       headers.delete("content-length");
-      // (stored as it arrives, without holding up the caller)
-      void copy
-        .blob()
-        .then((body) => cache.put(url, new Response(body, { status: 200, statusText: copy.statusText, headers })))
-        .catch(() => {});
+      // streamed into the cache (no second copy of the body in memory), counting its size on the way
+      let size = 0;
+      const counted = copy.body!.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, ctl) {
+            size += chunk.byteLength;
+            ctl.enqueue(chunk);
+          },
+        })
+      );
+      void cache
+        .put(url, new Response(counted, { status: 200, statusText: copy.statusText, headers }))
+        .then(() => touch(url, size))
+        .catch(() => {})
+        .finally(schedulePrune); // (a full store makes room for the next one)
     }
     return res;
   };
 }
 
-async function prune(base: string, cache: Cache): Promise<void> {
+/** Evict past the budget: copies of versions this page doesn't use first, then least recently used. */
+async function prune(base: string, cache: Cache, index: Index, save: () => void): Promise<void> {
   try {
-    const keys = await cache.keys();
-    for (const req of keys) if (!current(base, req.url)) await cache.delete(req);
     const est = await navigator.storage?.estimate?.();
-    if (!est?.usage || est.usage <= MAX_BYTES) return;
-    // oldest first, until under the budget (sizes from the stored bodies)
-    const entries: { req: Request; at: number; size: number }[] = [];
-    for (const req of await cache.keys()) {
-      const res = await cache.match(req);
-      if (!res) continue;
-      entries.push({ req, at: Number(res.headers.get(STORED_AT) ?? 0), size: (await res.blob()).size });
-    }
-    entries.sort((a, b) => a.at - b.at);
-    let usage = est.usage;
-    for (const e of entries) {
-      if (usage <= MAX_BYTES * 0.8) break;
+    const budget = Math.min(MAX_BYTES, (est?.quota ?? Infinity) * 0.5);
+    const keys = await cache.keys();
+    const stored = new Set(keys.map((r) => r.url));
+    // forget index entries whose copy is gone (evicted by the browser, or the cache emptied)
+    for (const url of Object.keys(index)) if (!stored.has(url)) delete index[url];
+    save();
+    let usage = keys.reduce((s, r) => s + (index[r.url]?.[1] ?? 0), 0);
+    if (usage <= budget) return;
+    const order = keys
+      .map((r) => ({ req: r, stale: !current(base, r.url), at: index[r.url]?.[0] ?? 0 }))
+      .sort((a, b) => Number(b.stale) - Number(a.stale) || a.at - b.at);
+    for (const e of order) {
+      if (usage <= budget * 0.8) break;
       await cache.delete(e.req);
-      usage -= e.size;
+      usage -= index[e.req.url]?.[1] ?? 0;
+      delete index[e.req.url];
     }
+    save();
   } catch {
     // tidying is best effort
   }

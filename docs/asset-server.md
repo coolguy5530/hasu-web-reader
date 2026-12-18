@@ -451,12 +451,15 @@ How long browsers keep a file:
   `story/reverb/`, `bgm/`) are kept in the Cache API (`hasu-assets-v1`), keyed by the URL the page asks for
   (`<signer>/<path>?v=…`, before the redirect), and served from there next time. Unlike the HTTP cache they
   survive the 6-day window's new links and the browser's own eviction (iPhone Safari keeps little; Safari does
-  still delete a site's storage after 7 days without a visit). **A copy is kept until its directory's `v`
-  changes**: about 30 s after each page load the copies whose `v` is no longer current are deleted, and the oldest
-  go once the origin's storage passes 1.5 GB. So a file overwritten without new versions stays stale in these
-  copies indefinitely, not 7 days; regenerating `src/assetVersions.ts` after every upload is what moves them on.
-  `<audio>` (voices, SEs), `TextureLoader` images and the live viewer's chunks aren't kept. Reload latest files
-  empties the cache.
+  still delete a site's storage after 7 days without a visit). **A copy is used for as long as its directory's `v`
+  stays the same**, so a file overwritten without new versions stays stale in these copies indefinitely, not 7 days;
+  regenerating `src/assetVersions.ts` after every upload is what moves them on. Copies are evicted once they pass
+  1.5 GB (or half the origin's quota if that's less), checked 30 s after a page load and after new copies: those of
+  versions the page doesn't use first, then least recently used (when each was last used and its size are in
+  localStorage, `hasu-assets-v1.index`). A copy isn't deleted just for being another version: a tab still on the
+  previous deploy would delete the new deploy's copies and the two would trade downloads. `<audio>` (voices, SEs, and
+  the BGM where there's no Web Audio, which then downloads twice), `TextureLoader` images and the live viewer's
+  chunks aren't kept. Reload latest files empties the cache.
 
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
 the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies, and

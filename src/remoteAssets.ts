@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { cachingFetch } from "./assetCache";
-import { ASSET_VERSIONS } from "./assetVersions";
+import { dirVersion, requestMethod } from "./assetPaths";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -70,13 +70,7 @@ function versioned(path: string): string {
   // gets joined with file names, and those URLs are versioned when they come through here
   const slash = file.lastIndexOf("/");
   if (slash < 0 || !file.slice(slash + 1).includes(".") || /[?&]v=/.test(path)) return path;
-  let dir = file.slice(0, slash);
-  try {
-    dir = decodeURIComponent(dir);
-  } catch {
-    // keep it encoded
-  }
-  const v = ASSET_VERSIONS[dir];
+  const v = dirVersion(file);
   return v ? `${path}${q < 0 ? "?" : "&"}v=${v}` : path;
 }
 
@@ -200,7 +194,7 @@ const RETRY_DELAYS_MS = [1000, 3000];
 function installFetchRetry() {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const method = requestMethod(input, init);
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
     for (let attempt = 0; ; attempt++) {
       try {
