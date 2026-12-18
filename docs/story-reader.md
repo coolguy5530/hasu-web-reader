@@ -419,7 +419,7 @@ by a later command. The renderer used to guess an opening pan from `preEvents` i
 most 2.5 s, from wherever the camera was (on a first load the default, outside the set), even after later cuts.
 That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
 same way (2026-12-18, #126): the game's skip to the message doesn't play them but seeks each to the message
-("Story motions" above), so the build gives line 1's snapshot each one's `motionElapsedSec` (1,625 characters in 368
+("Story motions" above), so the build gives line 1's snapshot each one's `motionElapsedSec` (1,626 characters in 369
 of the 398 parts, 0.1–22.5 s, median 4 s; 105 Episode 4 Part 3: Sayaka's and Kosuzu's paired motion, 2.5 s) and a
 jump to line 1, or a tap that cuts the opening short, starts it that far in. Until then it started at line 1's
 text: 103 Episode 11 Part 1's Megumi walked in again off screen, 103 Episode 15 Part 4's Kaho hadn't run in 1.5 s
