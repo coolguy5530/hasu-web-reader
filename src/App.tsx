@@ -52,6 +52,7 @@ import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
 import { HomeLink } from "./components/HomeLink";
 import { FOCUS, TAP_44 } from "./components/readerFocus";
+import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { ReloadLatestFilesButton } from "./components/ReloadLatestFilesButton";
@@ -1393,7 +1394,7 @@ export default function App() {
                 {bgmPlaying && !muted && (
                   <span
                     aria-hidden="true"
-                    className="absolute -inset-0.5 rounded-full border border-cyan-400/50 animate-pulse pointer-events-none"
+                    className="absolute -inset-0.5 rounded-full border border-action/50 animate-pulse pointer-events-none"
                   />
                 )}
                 {muted ? (
@@ -1826,7 +1827,7 @@ export default function App() {
               href="https://introtohasu.carrd.co/#watchorder"
               target="_blank"
               rel="noreferrer"
-              className={`-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-sky-400 hover:underline ${FOCUS}`}
+              className={`-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-action hover:underline ${FOCUS}`}
             >
               IntroToHasu Watch Order <ExternalLink className="w-3 h-3" />
             </a>
@@ -1847,7 +1848,7 @@ export default function App() {
               type="button"
               aria-expanded={sidebarOpen}
               onClick={toggleSidebar}
-              className="font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition"
+              className={`relative font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition ${TAP_MIN_44}`}
             >
               ← Back
             </button>
@@ -2026,7 +2027,7 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className="pointer-events-auto h-9 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
+                  className={`relative pointer-events-auto h-9 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_MIN_44}`}
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
@@ -2061,9 +2062,10 @@ export default function App() {
                       }));
                     }}
                     // phones: in the settings (the row over a phone's stage was seven buttons)
-                    className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${
+                    // on: the same periwinkle as the bookmark beside it
+                    className={`relative h-9 px-3 rounded-full text-xs font-semibold shadow-lg ${TAP_MIN_44} hidden sm:flex items-center gap-1.5 transition ${
                       settings.cameraMode === "orbit"
-                        ? "bg-amber-400 text-slate-950"
+                        ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Switch between Scripted ADV Camera and Free 3D Orbit Camera"
@@ -2082,7 +2084,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleBookmark(currentTurn);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       lineBookmarked
                         ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2104,8 +2106,9 @@ export default function App() {
                       e.stopPropagation();
                       toggleSubtitles();
                     }}
-                    // phones: in the settings
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${
+                    // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
+                    // (which here means a toggle is on)
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} hidden sm:flex items-center justify-center transition ${
                       settings.showSubtitles
                         ? "bg-white/95 hover:bg-white text-slate-900"
                         : "bg-amber-400 text-slate-950"
@@ -2131,7 +2134,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleAutoPlay();
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       autoPlay
                         ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2153,7 +2156,7 @@ export default function App() {
                       e.stopPropagation();
                       setMuted((m) => !m);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       muted
                         ? "bg-rose-400 text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2172,7 +2175,7 @@ export default function App() {
                       e.stopPropagation();
                       setSettingsOpen((v) => !v);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
+                    className={`relative h-9 w-9 rounded-full shadow-lg ${TAP_MIN_44} flex items-center justify-center transition ${
                       settingsOpen
                         ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2190,7 +2193,7 @@ export default function App() {
                       e.stopPropagation();
                       toggleFullscreen();
                     }}
-                    className="h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
+                    className={`relative h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_MIN_44}`}
                     title="Toggle fullscreen"
                   >
                     {isFullscreen ? (
@@ -2382,13 +2385,13 @@ export default function App() {
               {settings.showDebugInfo && (
                 <div className="absolute top-14 left-4 z-20 rounded-xl bg-slate-950/85 border border-slate-700/80 px-3 py-2 text-[11px] font-mono text-slate-200 backdrop-blur-md pointer-events-none space-y-0.5 max-w-md">
                   <div>
-                    Script: <span className="text-amber-300">{scenario.scriptId}</span> · Line{" "}
+                    Script: <span className="text-action">{scenario.scriptId}</span> · Line{" "}
                     {currentTurn.lineNumber}/{scenario.totalTurns} (script L
                     {currentTurn.scriptLineNum})
                   </div>
                   <div>
                     BG:{" "}
-                    <span className="text-sky-300">
+                    <span className="text-slate-300">
                       {currentTurn.stateBefore.background.bgId || "none"}
                     </span>{" "}
                     ({currentTurn.stateBefore.background.comment || "—"})
@@ -2461,7 +2464,7 @@ export default function App() {
                   onClick={handlePrev}
                   disabled={currentTurnIndex === 0}
                   title="Previous line"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition"
+                  className={`relative inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span className="hidden sm:inline">Prev</span>
@@ -2475,7 +2478,7 @@ export default function App() {
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#7c9ff5] hover:bg-[#91b0fa] px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-[0_0_22px_rgba(124,159,245,0.45)] disabled:opacity-40 transition"
+                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-[#7c9ff5] hover:bg-[#91b0fa] px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-[0_0_22px_rgba(124,159,245,0.45)] disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
                   <span className="hidden sm:inline">Next</span>
@@ -2485,7 +2488,7 @@ export default function App() {
                   type="button"
                   onClick={toggleAutoPlay}
                   aria-pressed={autoPlay}
-                  className={`inline-flex items-center gap-2 rounded-full border px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${
+                  className={`relative inline-flex items-center gap-2 rounded-full border px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${TAP_MIN_44} ${
                     autoPlay
                       ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#b8ccff] shadow-[0_0_16px_rgba(124,159,245,0.3)]"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
@@ -2507,7 +2510,7 @@ export default function App() {
                       AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
                   }}
                   disabled={!currentTurn.voiceUrl && !lineScriptVoice}
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition"
+                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                   title="Replay current character voice line"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Voice
@@ -2542,7 +2545,7 @@ export default function App() {
                   className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
                     settings.showSubtitles
                       ? "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
-                      : "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                      : "border-amber-400/60 bg-amber-400/15 text-amber-200" // subtitles off: a warning, as above
                   }`}
                   title={
                     settings.showSubtitles
@@ -2735,7 +2738,7 @@ export default function App() {
                         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums ${
                           preloadProgress.tier === "done"
                             ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                            : "border-sky-500/30 bg-sky-500/10 text-sky-300"
+                            : "border-action/30 bg-action/10 text-action"
                         }`}
                         title="Background preloader status from episode assetManifest"
                       >

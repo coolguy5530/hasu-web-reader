@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Copy, Crop, Download, Sparkles, X } from "lucide-react";
 import type { LiveStage } from "./LiveStage";
+import { TAP_MIN_44 } from "../components/tapArea";
 import { canCopyPng, captureStagePng, planShot, prefersShareSheet, type ShotRegion } from "./screenshot";
 
 const SCALE_KEY = "hasu.shot.scale";
@@ -111,8 +112,8 @@ export default function ScreenshotPopover({
           type="button"
           onClick={() => setOpen((v) => !v)}
           disabled={!stage || busy}
-          className={`flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 disabled:opacity-40 ${
-            open ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+          className={`relative flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 disabled:opacity-40 ${TAP_MIN_44} ${
+            open ? "bg-action text-ink" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
           }`}
           title="Save PNG screenshot or open Photo Studio"
           aria-expanded={open}
@@ -141,7 +142,7 @@ export default function ScreenshotPopover({
                 setOpen(false);
                 onOpenPhotoStudio(scale, ss);
               }}
-              className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded bg-amber-500/15 px-2.5 py-2 font-medium text-amber-200 ring-1 ring-amber-400/40 hover:bg-amber-500/25 sm:py-1.5"
+              className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded bg-action/15 px-2.5 py-2 font-medium text-action ring-1 ring-action/40 hover:bg-action/25 sm:py-1.5"
             >
               <Sparkles size={13} /> Photo Studio
             </button>
@@ -182,7 +183,7 @@ export default function ScreenshotPopover({
                 <button
                   type="button"
                   onClick={() => void runCapture(null, false)}
-                  className="flex items-center justify-center gap-1 rounded bg-amber-500 px-2 py-2 font-semibold text-black hover:bg-amber-400 sm:py-1.5"
+                  className="flex items-center justify-center gap-1 rounded bg-action px-2 py-2 font-semibold text-ink hover:brightness-110 sm:py-1.5"
                 >
                   <Download size={12} /> Whole view
                 </button>
@@ -258,11 +259,11 @@ export default function ScreenshotPopover({
           )}
           {drag?.area && (
             <div
-              className="pointer-events-none absolute border-2 border-amber-400 bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+              className="pointer-events-none absolute border-2 border-action bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
               style={{ left: drag.area.x, top: drag.area.y, width: drag.area.w, height: drag.area.h }}
             >
               {dragPlan && (
-                <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-slate-950/90 px-1.5 py-0.5 font-mono text-[11px] text-amber-300">
+                <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-slate-950/90 px-1.5 py-0.5 font-mono text-[11px] text-action">
                   {dragPlan.width} × {dragPlan.height}
                 </span>
               )}

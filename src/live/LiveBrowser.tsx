@@ -521,9 +521,9 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
 }
 
 /**
- * The game's accent: every GradientColor in the archive list and its popups runs left #65defc to
- * right #938aff. Only the filter popup keeps it whole (header, OK button, the radio buttons' dot); the
- * list itself uses its first stop, `action`.
+ * Every GradientColor in the game's archive list and its popups runs left #65defc to right #938aff.
+ * Only the filter popup keeps it (header, OK button, the radio buttons' dot: the user kept the popup's
+ * game look); the list around it uses the site's periwinkle `action`.
  */
 const GAME_GRADIENT = "bg-gradient-to-r from-[#65defc] to-[#938aff]";
 

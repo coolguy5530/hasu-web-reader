@@ -267,7 +267,7 @@ export default function VideoExportDialog({
     >
       <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
         <div className="mb-3 flex items-center gap-2">
-          <Film size={15} className="text-amber-400" />
+          <Film size={15} className="text-action" />
           <h3 className="mr-auto text-sm font-semibold text-white">Export video (MP4)</h3>
           <button
             type="button"
@@ -386,7 +386,7 @@ export default function VideoExportDialog({
                     setStartText(formatTimeInput(currentSong.start));
                     setEndText(formatTimeInput(currentSong.end));
                   }}
-                  className="rounded bg-amber-500/15 px-2 py-1 text-[11px] text-amber-200 ring-1 ring-amber-400/40 hover:bg-amber-500/25"
+                  className="rounded bg-action/15 px-2 py-1 text-[11px] text-action ring-1 ring-action/40 hover:bg-action/25"
                 >
                   Current song · {currentSong.label}
                 </button>
@@ -411,7 +411,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={includeAudio}
                     onChange={(e) => setIncludeAudio(e.target.checked)}
-                    className="accent-amber-500"
+                    className="accent-action"
                   />
                   Include audio
                 </label>
@@ -422,7 +422,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={burnSubs}
                     onChange={(e) => setBurnSubs(e.target.checked)}
-                    className="accent-amber-500"
+                    className="accent-action"
                   />
                   Burn subtitles
                 </label>
@@ -433,7 +433,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={burnKaraoke}
                     onChange={(e) => setBurnKaraoke(e.target.checked)}
-                    className="accent-amber-500"
+                    className="accent-action"
                   />
                   Burn lyrics
                 </label>
@@ -475,7 +475,7 @@ export default function VideoExportDialog({
             />
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
               <div
-                className="h-full rounded-full bg-amber-400 transition-[width] duration-150"
+                className="h-full rounded-full bg-action transition-[width] duration-150"
                 style={{ width: `${Math.round(progressRatio * 100)}%` }}
               />
             </div>
@@ -500,7 +500,7 @@ export default function VideoExportDialog({
               type="button"
               onClick={() => void startExport()}
               disabled={!canStart}
-              className="flex items-center gap-1.5 rounded bg-amber-500 px-3.5 py-2 font-semibold text-black hover:bg-amber-400 disabled:opacity-40 sm:py-1.5"
+              className="flex items-center gap-1.5 rounded bg-action px-3.5 py-2 font-semibold text-ink hover:brightness-110 disabled:opacity-40 sm:py-1.5"
             >
               <Download size={13} /> Export MP4
             </button>
