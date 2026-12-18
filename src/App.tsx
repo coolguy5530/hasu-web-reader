@@ -623,7 +623,8 @@ export default function App() {
   // the page cleared, fades, a new picture), from the stage on screen.
   const [openingPlaying, setOpeningPlaying] = useState(false);
   // A movie ([動画表示]) is up: no text shows over it (in the game no message can start while it plays, and the line
-  // before's has been emptied by its voice's end; the movie itself is under the message window, docs/story-reader.md)
+  // before's was emptied by its voice's end, which the reader doesn't copy otherwise: this hides it; the movie itself is
+  // under the message window, docs/story-reader.md)
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
@@ -2572,10 +2573,7 @@ export default function App() {
                       onClick={handleStageOrKeyAdvance}
                       style={{
                         visibility:
-                          !firstTurnReady ||
-                          openingPlaying ||
-                          movieShown ||
-                          (!stageReady && lastTurnNavKindRef.current === "seek")
+                          !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
                             ? "hidden"
                             : "visible",
                         ["--sub-scale" as string]: subScale,

@@ -898,8 +898,8 @@ From the 5.1.0 code and the APK's `resources.assets` (2026-12-17):
   them when the line's voice reached the end of its recording, as the game does; the user dropped that the same day
   (subtitles blinking out and back on every line looked bad, and they carry the translation someone may still be
   reading). Don't bring it back without asking. The fade layer stays under the subtitles, as the game's `Transition`
-  canvas is under `UI`. Not ported: a `[ボイス再生]` that cuts a line's voice ends the line when it ends (the reader's
-  `playScriptVoice` hands the line's `onEnded` over), where the game's callback still fires at the message clip's length.
+  canvas is under `UI`; so a text whose voice ends as a fade to black starts stays over the black, where the game's is
+  gone (103 Episode 1 Part 5 line 178, #124's report).
 
 ## Novel mode (`ノベル開始` ... `ノベル終了`, `School.Story.NovelView`)
 
