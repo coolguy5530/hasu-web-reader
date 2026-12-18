@@ -446,9 +446,21 @@ How long browsers keep a file:
   changes a link mid-window (one extra download).
 - **Unversioned requests** (pages from before versioning): 1-hour links re-signed every 45
   minutes and a 15-minute 302, so at most about an hour.
+- **The site's own copies** (`src/assetCache.ts`, #165, 2026-12-18): versioned fetches of costumes, motions, emotions,
+  props, tears, cloth JSON, reverbs and BGM (`3d/{costume,motions,emotions,ppadv,tears}/`, `live/cloth/`,
+  `story/reverb/`, `bgm/`) are kept in the Cache API (`hasu-assets-v1`), keyed by the URL the page asks for
+  (`<signer>/<path>?v=…`, before the redirect), and served from there next time. Unlike the HTTP cache they
+  survive the 6-day window's new links and the browser's own eviction (iPhone Safari keeps little; Safari does
+  still delete a site's storage after 7 days without a visit). **A copy is kept until its directory's `v`
+  changes**: about 30 s after each page load the copies whose `v` is no longer current are deleted, and the oldest
+  go once the origin's storage passes 1.5 GB. So a file overwritten without new versions stays stale in these
+  copies indefinitely, not 7 days; regenerating `src/assetVersions.ts` after every upload is what moves them on.
+  `<audio>` (voices, SEs), `TextureLoader` images and the live viewer's chunks aren't kept. Reload latest files
+  empties the cache.
 
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
-the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies.
+the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies, and
+empties the site's own Cache API copies.
 Since the CDN (2026-12-18) that only skips the browser's cache: a versioned file still comes from the CDN's copy,
 so a re-upload with the same `v` needs new versions or a purge.
 Three.js `TextureLoader` images and `<audio>` elements don't go through `fetch`, so it doesn't

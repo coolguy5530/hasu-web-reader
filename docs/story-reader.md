@@ -1098,6 +1098,23 @@ and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and time
 members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
 
+**Kept between visits** (#165, 2026-12-18): the game read a part from files already on the phone (its asset bundles,
+downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
+the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,
+"Asset versions and caching"). Measured with `story_load.mjs --warm <a part> [--drop-http-cache 1]` on the throttled
+phone, 103-ep17-part1 (MB before line 1's stage, and when it was in):
+
+| | main | with the cache |
+| --- | --- | --- |
+| first visit | 12.5 MB, 13.4 s | 12.5 MB, 14.0 s |
+| again, the browser's HTTP cache emptied (what iPhone Safari's eviction or a new 6-day link window does) | 12.5 MB, 12.8 s | **2.3 MB, 4.5 s** |
+| again, HTTP cache kept (desktop Chrome) | 0 MB, 2.3 s | 0 MB, 2.8 s |
+| the next part (103-ep17-part2), HTTP cache emptied | 15.0 MB, 16.4 s; 31.2 MB by line 1's voice | 14.6 MB, 14.8 s; 21.3 MB by its voice |
+
+What a revisit still downloads (2.3 MB) is what the cache doesn't keep: fonts (1.1 MB), JS (0.5 MB), backgrounds and
+stills (TextureLoader images), icons, the scenario and catalog. The next part's line 1 shows members part 1 didn't, so
+its gain comes after line 1 (the shared costumes and motions).
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:

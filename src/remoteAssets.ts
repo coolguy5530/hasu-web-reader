@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cachingFetch } from "./assetCache";
 import { ASSET_VERSIONS } from "./assetVersions";
 
 /**
@@ -121,9 +122,9 @@ export function rewriteAssetUrls<T>(data: T): T {
  * and the files are cached under them, and some loads ask for force-cache). JS can't
  * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
  * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
- * also replaces its cached copy for later visits. Three.js TextureLoader images and <audio> elements
- * don't go through fetch and aren't covered. It skips only the browser's cache: a versioned file still comes
- * from the Cloud CDN's copy for that v (docs/asset-server.md, "Cloud CDN").
+ * also replaces its cached copy for later visits; the site's own copies (assetCache.ts) are emptied. Three.js
+ * TextureLoader images and <audio> elements don't go through fetch and aren't covered. It skips only the browser's
+ * cache: a versioned file still comes from the Cloud CDN's copy for that v (docs/asset-server.md, "Cloud CDN").
  */
 const REFRESH_FLAG = "hasu-reader.refreshAssets";
 const REFRESH_PARAM = "refreshAssets"; // the flag when sessionStorage isn't available
@@ -227,7 +228,8 @@ export function installRemoteAssets() {
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
-  const nativeFetch = window.fetch.bind(window);
+  // the site's own copies of the files it keeps (assetCache.ts), under the rewrite: they're keyed by final URLs
+  const nativeFetch = cachingFetch(BASE, window.fetch.bind(window), refreshing);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
     nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
   if (BASE) {

@@ -3,6 +3,7 @@
 // downloads before its first line"):
 //   node scripts/story_load.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep6-part5" \
 //     [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=localfile" ...]
+//     [--warm <url> [--warm-wait 30] [--drop-http-cache 1]]
 //   node scripts/story_load.mjs --table run1.json run2.json ...     (a Markdown table of runs, by kind)
 // Headless Chrome through Playwright (--no-sandbox, ANGLE/Metal, the session's HTTPS_PROXY; as story_capture.mjs) in a
 // fresh context (empty cache), held at an iPhone's 390×844 CSS pixels (DPR 3, touch, iPhone UA), with Chrome DevTools'
@@ -11,7 +12,10 @@
 // voice to play (after the opening). Every request is logged with its bytes over the wire (CDP encodedDataLength:
 // headers and the gzip body as sent) and its start and end, and the requests started by then are waited for. Add
 // `&astc=0` to the URL for the plain GLBs. `--override` serves a local file for requests whose URL contains `substr` (a
-// re-encoded costume tried before any bucket write).
+// re-encoded costume tried before any bucket write). `--warm` first opens another link in the same browser, unthrottled,
+// for `--warm-wait` seconds after its stage is in (a visit before: the next part, or the same one again), and
+// `--drop-http-cache 1` then empties the browser's HTTP cache, not the site's own Cache API copies (a phone browser that
+// dropped them, or the signer's 6-day link window rolled over), before the measured, throttled load.
 //
 // The table's cells are MB (requests) before the stage is ready → before the voice plays. "Before ready" counts what
 // arrived by then and what started more than 0.15 s before and was still coming (a gate that timed out), not the
@@ -38,6 +42,7 @@ for (let i = 0; i < argv.length; i += 2) {
 if (!args.url) {
   console.error(
     'usage: story_load.mjs --url <reader ?story=…> [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=file"]\n' +
+      "       [--warm <url> [--warm-wait 30] [--drop-http-cache 1]]\n" +
       "       story_load.mjs --table run.json ..."
   );
   process.exit(1);
@@ -123,6 +128,15 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 const cdp = await context.newCDPSession(page);
 await cdp.send("Network.enable");
+if (args.warm) {
+  await page.goto(args.warm, { waitUntil: "commit" });
+  await page.waitForSelector('button[aria-label="Next line"][aria-busy="false"]', { timeout: 180000 }).catch(() => {
+    console.warn("the warm-up link's stage wasn't in after 180 s");
+  });
+  await page.waitForTimeout(Number(args["warm-wait"] ?? 30) * 1000);
+  await page.goto("about:blank");
+  if (args["drop-http-cache"] === "1") await cdp.send("Network.clearBrowserCache");
+}
 if (net) {
   await cdp.send("Network.emulateNetworkConditions", {
     offline: false,
