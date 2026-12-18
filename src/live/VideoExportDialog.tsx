@@ -65,6 +65,7 @@ export default function VideoExportDialog({
   onBeginExport,
   onEndExport,
   onStatus,
+  myCamera = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -77,6 +78,8 @@ export default function VideoExportDialog({
   loopB: number | null;
   currentSong: { start: number; end: number; label: string } | null;
   audioUrl: string | null;
+  /** My camera is the view: the span of its clips (the render films through them). */
+  myCamera?: { start: number; end: number } | null;
   subs: Subtitles | null;
   subMode: SubMode;
   karaoke?: KaraokeFile | null;
@@ -389,6 +392,18 @@ export default function VideoExportDialog({
                   className="rounded bg-action/15 px-2 py-1 text-[11px] text-action ring-1 ring-action/40 hover:bg-action/25"
                 >
                   Current song · {currentSong.label}
+                </button>
+              )}
+              {myCamera && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartText(formatTimeInput(myCamera.start));
+                    setEndText(formatTimeInput(myCamera.end));
+                  }}
+                  className="rounded bg-action/15 px-2 py-1 text-[11px] text-action ring-1 ring-action/40 hover:bg-action/25"
+                >
+                  My camera · {fmtSec(myCamera.end - myCamera.start)}
                 </button>
               )}
               <button

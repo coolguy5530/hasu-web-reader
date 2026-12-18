@@ -49,9 +49,10 @@ import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type 
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, venueHasProp, type PropEntry, type PropsJson } from "./props";
 import { CROSS_SHADOW_TEXTURE, CrossShadow, CrossShadowKit, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
 import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
-import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
+import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, focusable, type FocusTarget } from "./idolCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
-import { TimelineCameraPlayer } from "./timelineCamera";
+import { TimelineCameraPlayer, type TimelineCameraJson } from "./timelineCamera";
+import { PathRecorder, basisRotation, type PathClip } from "./myCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
@@ -625,6 +626,15 @@ export class LiveStage {
   private cameraTrack: CameraJson | null = null;
   /** The song timelines' cameras (index.json timelineCameras), shown on air while the switcher is on Timeline. */
   private timelineCams: TimelineCameraPlayer | null = null;
+  /**
+   * My camera (myCamera.ts): the viewer plays the user's camera work, compiled into a song camera timeline and played
+   * by its own TimelineCameraPlayer on video time. While recording, the free camera has the view and is sampled.
+   */
+  private myCam = false;
+  private readonly myCamPlayer = new TimelineCameraPlayer("", () => this.invalidate());
+  private myCamRecorder: PathRecorder | null = null;
+  /** A My camera clip set the view at the last update (so its fov goes back to the viewer's when none does). */
+  private myCamShown = false;
   /** Members' bone positions (Unity world) for this frame, worked out on demand for the aimed lights and timeline camera. */
   private boneCache = new Map<number, Vec3[] | null>();
   /** What the aimed lights read from the stage (DmxEngine.aim), and boneWorldAt's muscle buffer. */
@@ -889,6 +899,7 @@ export class LiveStage {
   /** Recall a camera snapshot (hands control back to free orbit if onAir/fixed/fanCam/following were active). */
   setCameraSnapshot(snap: { position: [number, number, number]; target: [number, number, number]; fov: number }) {
     if (this.onAir) this.setOnAir(false);
+    this.leaveMyCamera();
     if (this.fixedView) this.setFixedView(null);
     if (this.fanCamActive) this.fanCam(null);
     this.follow = null; // or following her would drag the shot back to her
@@ -1153,6 +1164,7 @@ export class LiveStage {
    */
   fanCam(cid: number | null) {
     if (cid !== null && this.fixedView) this.fixedView = null;
+    if (cid !== null) this.leaveMyCamera();
     this.follow = cid;
     this.fanCamActive = cid !== null;
     this.idolCam.reset(); // SetTargetIdol / Enable: the default framing
@@ -1174,6 +1186,19 @@ export class LiveStage {
     return m?.present && head ? { head, hips: [-m.hips.x, m.hips.y, m.hips.z] } : null;
   }
 
+  /**
+   * Members the game's cameras can focus on now (IsFocusableChecker: on stage, hips inside the focus area), nearest the
+   * stage's centre line first: who My camera's moves offer first (the others wait in the wings in some lives).
+   */
+  focusableMembers(): number[] {
+    const out: { cid: number; x: number }[] = [];
+    for (const m of this.members.values()) {
+      const f = this.focusTarget(m.cid);
+      if (focusable(f)) out.push({ cid: m.cid, x: Math.abs(f.hips[0]) });
+    }
+    return out.sort((a, b) => a.x - b.x).map((o) => o.cid);
+  }
+
   /** The venue's fixed views the camera menu can offer: Arena and Stand, when its settings were exported. */
   get fixedViews(): FixedView[] {
     return this.fixedCams ? ["arena", "stand"] : [];
@@ -1188,6 +1213,7 @@ export class LiveStage {
     if (view && !this.fixedCams) return;
     if (view) {
       if (this.onAir) this.setOnAir(false);
+      this.leaveMyCamera();
       if (this.fanCamActive) {
         this.fanCamActive = false;
         this.follow = null;
@@ -1233,6 +1259,7 @@ export class LiveStage {
       this.camera.updateProjectionMatrix();
     }
     if (this.onAir) this.setOnAir(false); // a preset takes the view back from the stream's camera
+    this.leaveMyCamera(); // and from My camera
     this.lastPreset = preset;
     this.cameraTouched = false;
     const target = new THREE.Vector3(0, 1.0, 0);
@@ -3487,6 +3514,7 @@ export class LiveStage {
       if (this.idolCam.settling) this.dirty = true;
     } else if (this.fixedView && this.fixedCams) this.applyCameraPose(this.fixedCams[this.fixedView].pose());
     else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
+    else if (this.myCam) this.applyMyCamera(t);
     else this.controls.update();
     this.applyPhotoGazeOverride();
     if (this.crowdModel) {
@@ -3511,6 +3539,7 @@ export class LiveStage {
       this.fixedView = null;
       this.idolInput.enabled = this.fanCamActive;
     }
+    if (on) this.leaveMyCamera();
     this.onAir = on;
     this.controls.enabled = !on;
     if (!on) {
@@ -3587,6 +3616,109 @@ export class LiveStage {
     } else pose = broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
     if (!pose) return; // a camera type camera.json doesn't have: hold the last view
     this.applyCameraPose(pose);
+  }
+
+  /** Whether My camera is the view (setMyCamera). */
+  get myCamera(): boolean {
+    return this.myCam;
+  }
+
+  /**
+   * My camera (myCamera.ts): the user's camera work plays, compiled into a song camera timeline (setMyCameraWork).
+   * Before its first clip, and while recording, the free camera has the view. Off hands the view back to the preset.
+   */
+  setMyCamera(on: boolean) {
+    if (on === this.myCam) return;
+    if (on) {
+      if (this.onAir) this.setOnAir(false);
+      if (this.fixedView || this.fanCamActive) {
+        this.fixedView = null;
+        this.fanCamActive = false;
+        this.idolInput.enabled = false;
+      }
+      this.follow = null;
+    }
+    this.myCam = on;
+    this.myCamShown = false;
+    this.controls.enabled = true;
+    if (!on) {
+      this.myCamRecorder = null;
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      this.setCamera(this.lastPreset);
+    }
+    this.invalidate();
+  }
+
+  /** Another view takes over from My camera: its state goes, without handing the view back (the caller sets it). */
+  private leaveMyCamera() {
+    if (!this.myCam) return;
+    this.myCam = false;
+    this.myCamShown = false;
+    this.myCamRecorder = null;
+  }
+
+  /** The user's camera work, compiled (myCamera.ts compileWork); null: none. */
+  setMyCameraWork(json: TimelineCameraJson | null) {
+    this.myCamPlayer.set("my", json);
+    this.invalidate();
+  }
+
+  /** Record the free camera (My camera's Record): from now on every drawn frame is sampled until stopRecording. */
+  startRecording() {
+    if (!this.myCam) this.setMyCamera(true);
+    this.myCamRecorder = new PathRecorder();
+    this.myCamShown = false; // keep the fov the camera has now: the recording starts from the view on screen
+    this.controls.enabled = true;
+    this.invalidate();
+  }
+
+  /** The recorder while recording: what's recorded so far, and whether a jump in time ended it. */
+  get recorder(): PathRecorder | null {
+    return this.myCamRecorder;
+  }
+
+  /** End the recording and hand back what it took (null: nothing, or too short). */
+  stopRecording(): PathClip | null {
+    const rec = this.myCamRecorder;
+    this.myCamRecorder = null;
+    this.invalidate();
+    return rec?.finish() ?? null;
+  }
+
+  private applyMyCamera(t: number) {
+    if (this.myCamRecorder) {
+      this.controls.enabled = true;
+      this.controls.update();
+      this.myCamRecorder.add(t, this.cameraPose());
+      return;
+    }
+    const pose = this.myCamPlayer.pose("my", t, 0, this.lookAtEnv.bone);
+    this.controls.enabled = !pose;
+    if (pose) {
+      this.applyCameraPose(pose);
+      this.myCamShown = true;
+      return;
+    }
+    if (this.myCamShown) {
+      // before the first clip (a seek back): the free camera again, with the viewer's fov
+      this.myCamShown = false;
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+    }
+    this.controls.update();
+  }
+
+  /** The main camera as a Unity camera pose (the inverse of applyCameraPose), for recording it. */
+  cameraPose(): CameraPose {
+    this.camera.updateMatrixWorld();
+    const e = this.camera.matrixWorld.elements;
+    // three's camera looks down -z with +y up, Unity's down +z: forward = -(column 2), up = column 1
+    const fwd = toGltfT([-e[8], -e[9], -e[10]]);
+    const up = toGltfT([e[4], e[5], e[6]]);
+    return { position: toGltfT(this.camera.position.toArray() as Vec3), rotation: basisRotation(fwd, up), fov: this.camera.fov };
   }
 
   /** Point the main camera like a Unity camera pose (position, rotation looking down +z, vertical fov). */

@@ -703,6 +703,90 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   device, `live-viewer:glide`), so the view stops where you let go, for lining up a screenshot (#43,
   2026-12-15). The fan cam's own easing (above) is the game's and stays either way.
 
+## My camera: your own camera work (`src/live/myCamera.ts`, `MyCameraStrip.tsx`; #187, beta)
+
+The View menu's **My camera** plays camera work someone made for a live: recorded free-camera moves and ready-made
+moves placed on the live's timeline (the user's decisions, 2026-12-18; in the beta lane first, `docs/beta.md`). It is
+not a second camera system: the work is compiled into the song cameras' own shape (`TimelineCameraJson`, above:
+rigs animated by clips, and ActiveCameraTrack clips that put a rig on air) and played by the same
+`TimelineCameraPlayer` the On air view uses, with video time as its timeline time. So playback, the file and the MP4
+render (`videoExport.ts` films whatever `LiveStage.update` shows) each handle one kind of thing.
+
+**Data model.** A list of clips on one track, sorted, never overlapping (a new clip trims what it lands on; a moved
+or edited one stops at its neighbours). Each has a `start` and `duration` in video seconds and a kind:
+
+| kind | what it is | its ActiveCameraClip fields | its rig (the game's `Cam_X` chain) |
+| --- | --- | --- | --- |
+| `path` | a recorded free-camera move | `trackingMode` 0, `useComplexBasePoint` false (root at the world origin) | `Cam_Move/Cam`'s local position, euler and `field of view`, resampled at 30 fps (the song cameras' clip rate) from the file's keys |
+| `zoom` (Push in / Pull back) | from one shot size to another on a member | `trackingMode` 0, `trackingPoints` [(member, Hips, 1)], `useComplexBasePoint` true, `ignoreHeight` true, `smoothTimeSec` 0.8, `shouldUpdateTracePoint` true | `Cam_Move` y, `Cam_RotX` and `Cam` fov eased from one shot's to the other's; `Cam_PosZ` 5.5 m, `Cam_Offset` 180° |
+| `orbit` | N° round a member over N s | as `zoom` | `Cam_RotY` eased from 0° (the audience side) to N° (positive: clockwise seen from above); the shot's `Cam_Move` y, `Cam_RotX` and fov |
+| `cut` | one of the venue's fixed cameras | `trackingMode` 0, `useComplexBasePoint` false | the camera's pose and fov, not animated |
+
+The song timelines set the numbers. Their near cameras (fes-20260330 `EdelNote_2603Camera/Cam_Near_*`) track one
+member's hips with `ignoreHeight` (the base point on the floor under her), `smoothTimeSec` 0.8–1.0, `Cam_PosZ`
+5.5–5.76 m; over fes-20260330's and fes-20251031's 14 timelines (1,672 rig clips, counted 2026-12-18), 80% have
+`Cam_Move` y 0.8–1.4 m (median 1.2), `Cam_RotX` −3.5° to 7.6° (median 0.8°; positive puts the camera below the
+pivot, looking up) and 8–44° of fov, and 926 of the 1,177 ActiveCameraTrack clips track the hips alone (1,071 ignore
+height). A shot is the frame's height at 5.5 m (fov = 2·atan(h / 2 / 5.5)), the pivot's height (`Cam_Move` y, the
+frame's centre) and `Cam_RotX`: Face 0.45 m, 1.42 m, 2°; Bust 1.1 m, 1.2 m, 3°; Full 2.3 m, 0.85 m, 0°; Wide 5 m,
+1.0 m, −4°. Those four are picked inside the game's ranges, not copied from one clip. A first try tracked her Head
+with `Cam_RotX` 7° (the near cameras' value) and a Full shot put the camera at the crowd's height on fes-20250629's
+hall stage, behind their penlights. Moves ease in and out with Timeline's default mix curve (3k² − 2k³), baked into
+the clip's frames as the game's curves are. The fixed cameras are the venue's Arena and Stand views at their default
+framing (`stageCameras.json`) and the stream's own created fixed cameras (`index.json` `cameras`), where the live has
+them. A new move picks the member nearest the stage's centre line among those the game's cameras could focus
+(`IsFocusableChecker`, `LiveStage.focusableMembers`); in fes-20250629 the members not singing wait in the wings at
+x ±6.7 m, still drawn.
+
+As in the game: a clip's base point snaps at its start and is damped after it; between and after clips the last clip
+holds; before the first clip there is no camera work, so the free camera stays where it is (the game would show its
+reference camera). What the game's clips have that My camera doesn't use: look-at tracking (`trackingMode` 1),
+several tracking points, overlapping clips (blends, and the cross-dissolve the viewer already cuts at halfway). A
+recorded path is the free camera, which the game doesn't have: no base point, just the animated rig.
+
+**Controls.** The View menu's fifth cell (after Focus, at 30°; a lucide clapperboard, as the game has no sprite for
+it) or the 9 key. Its strip sits over the seek bar (under the picture on an upright phone's page, where over it
+it would cover half the 16:9 picture; its sheet then docks at the screen's bottom): Record, + Move, the clips in a
+window round the playhead (60 s, 30 s on phones: a whole live is hours, so a few seconds' clip would be a sliver on
+the seek bar), and a menu with Save file, Load file and Clear all. Tap a clip to select it, again to edit it; drag a
+selected clip to move it, drag elsewhere to scrub; Delete removes the selected one. While recording, a REC pill at
+the top left stops it. The MP4 export dialog offers the work's span as a range.
+
+**Recording.** Record starts playback and hands the view to the free camera (drag, pinch, wheel); every drawn frame
+at least 1/30 s after the last is a sample (position, euler unwrapped to stay continuous, fov). Stop, a seek or a
+jump in time ends it (the clock settling a few milliseconds back as the audio starts doesn't). The samples are simplified (Ramer–Douglas–Peucker against linear interpolation: 5 mm, 0.1°,
+0.1° of fov) and become a `path` clip.
+
+**File** (Save file / Load file, `.json`):
+
+```json
+{ "format": "hasu-my-camera", "version": 1, "live": "fes-20250629",
+  "clips": [
+    { "kind": "zoom", "start": 1234.5, "duration": 4, "member": 1031, "from": "full", "to": "face" },
+    { "kind": "orbit", "start": 1240, "duration": 6, "member": 1031, "degrees": 90, "shot": "bust" },
+    { "kind": "cut", "start": 1250, "duration": 4, "camera": "arena" },
+    { "kind": "path", "start": 1260, "duration": 12.3, "keys": [[0, 0.1, 1.4, 9.8, 4.2, 180.5, 0, 30]] } ] }
+```
+
+Keys are `[t from the clip's start, x, y, z, euler x, y, z, fov]` in Unity world space (metres, degrees, vertical
+fov). `camera` is `arena`, `stand` or `f<index>` (a stream fixed camera's `index`). A newer `version` is refused;
+clips naming a member or camera the live doesn't have are skipped when it plays. The current work is kept per live
+on the device (`localStorage` `live-viewer:<live>:mycam`, the same JSON).
+
+**Links.** The Share button's link carries the ready-made moves (`mycam=`) and `view=mycam`; a recorded path is
+file-only, and the Share box says so. `mycam` is `1` then one `_`-separated item per move, fields `.`-separated,
+numbers in base 36, times in centiseconds, shots as 0–3 (Face, Bust, Full, Wide):
+`z.<start>.<duration>.<member>.<from><to>`, `o.<start>.<duration>.<member>.<degrees>.<shot>`,
+`c.<start>.<duration>.<a | s | f<index>>`; four moves came to 56 characters. Opening one selects My camera with
+those moves and takes `mycam` out of the address bar; they become the visitor's work for that live, unless they
+already have some, which the link's moves replace only once they edit them.
+
+**Checked** (2026-12-18, headless Chrome on Metal against the local store, fes-20250629 at 1250–1307 s): each move
+in the viewer and through `__liveExport` (the MP4 render), a recorded mouse drag played back against the poses taken
+while recording (within 2.3 cm and 0.45°, mostly under 5 mm and 0.1°: the 30 fps resample and the simplification),
+a touch drag recorded at 390×844, save, reload, clear, load, and a share link opened in a fresh profile. Not
+compared with any archive video: no broadcast has these shots.
+
 ## Eyes on the camera (Photo Studio gaze, `src/live/eyeLookAt.ts`)
 
 Photo Studio's Gaze "Look at camera" is the game's `Inspix.CharacterAttention.CharacterEyeController` aimed at

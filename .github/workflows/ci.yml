@@ -45,6 +45,9 @@ jobs:
       - name: Costume thumbnails
         run: node scripts/check_costume_thumbs.mjs
 
+      - name: My camera tests
+        run: node --experimental-transform-types --test src/live/myCamera.test.mjs
+
       - name: Typecheck and build
         env:
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
