@@ -1065,32 +1065,47 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, 
       setClock((c) => (Math.abs(c.time - time) < 0.02 && c.duration === duration && c.paused === paused ? c : { time, duration, paused })));
   }, [stage]);
   const btn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent";
+  // its width on a wide screen: half the room the window and rail leave, within limits (a phone's runs edge to edge)
+  const width = centre !== null ? Math.min(736, Math.max(280, centre * 2 - 32)) : null;
+  // room for the name and the time in the row: else they're a line above it, so the slider keeps its width (a wide
+  // screen with a window open leaves the bar about 300 px; the name in the row had left the slider none)
+  const roomy = width !== null && width >= 560;
+  const time = (
+    <span className="shrink-0 text-xs tabular-nums">
+      {fmtTime(clock.time)}<span className={SOFT_TEXT}> / {fmtTime(clock.duration)}</span>
+    </span>
+  );
   return (
     <div
       ref={elRef}
       className={`absolute z-10 px-2 transition-opacity duration-200 motion-reduce:transition-none md:px-0 ${visible ? "opacity-100" : "pointer-events-none opacity-0"}`}
       style={centre !== null
-        ? { left: centre, transform: "translateX(-50%)", bottom: 16, width: `min(46rem, ${Math.max(280, centre * 2 - 32)}px)` }
+        ? { left: centre, transform: "translateX(-50%)", bottom: 16, width: width ?? undefined }
         : { left: 0, right: 0, bottom: bottom ?? "calc(56px + env(safe-area-inset-bottom) + 8px)" }}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
     >
-      {/* the motion's name: in the row after play on a wide screen (as Cleista's motion bar has it), on its own line
-          above the row on a phone, where the row has no room for it */}
+      {/* the motion's name: in the row after play where the bar is wide (as Cleista's motion bar has it), else on a
+          line above the row with the time */}
       <div className={`rounded-xl px-2 py-1 ${WINDOW}`} role="group" aria-label="Motion">
-        <div className="truncate px-1.5 pb-0.5 pt-1 font-jp text-sm font-semibold md:hidden" title={title || undefined}>
-          {label}
-        </div>
+        {!roomy && (
+          <div className="flex items-baseline gap-2 px-1.5 pb-0.5 pt-1">
+            <span className="min-w-0 flex-1 truncate font-jp text-sm font-semibold" title={title || undefined}>{label}</span>
+            {time}
+          </div>
+        )}
         <div className="flex items-center gap-1">
           <button className={`${btn} bg-game-grad text-white shadow-[0_2px_6px_rgba(101,150,252,0.4)]`} onClick={() => stage.setPaused(!clock.paused)} aria-label={clock.paused ? "Play" : "Pause"}>
             {clock.paused ? <Play size={18} fill="currentColor" /> : <Pause size={18} fill="currentColor" />}
           </button>
-          <span className="hidden min-w-0 max-w-[40%] truncate px-1.5 font-jp text-sm font-semibold md:block" title={title || undefined}>
-            {label}
-          </span>
-          <span className="ml-1 shrink-0 text-xs tabular-nums">
-            {fmtTime(clock.time)}<span className={`${SOFT_TEXT} max-[359px]:hidden`}> / {fmtTime(clock.duration)}</span>
-          </span>
+          {roomy && (
+            <>
+              <span className="min-w-0 max-w-[40%] truncate px-1.5 font-jp text-sm font-semibold" title={title || undefined}>
+                {label}
+              </span>
+              <span className="ml-1 shrink-0">{time}</span>
+            </>
+          )}
           <input
             type="range"
             min={0}
