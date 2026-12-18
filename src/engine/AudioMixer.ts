@@ -109,6 +109,8 @@ export class AudioMixer {
   private bgmFallbackUrl: string | null = null;
   /** decoded tracks, least recently used first */
   private bgmBuffers = new Map<string, Promise<AudioBuffer | null>>();
+  /** without an AudioContext: tracks fetched into the HTTP cache */
+  private bgmFetches = new Map<string, Promise<void>>();
   private ctxFailed = false;
   /** bumped on every track change so a late decode never starts an old track */
   private bgmToken = 0;
@@ -316,47 +318,11 @@ export class AudioMixer {
     const held = this.voiceHeld;
     this.voiceHeld = false;
     const at = this.voiceAudio.currentTime;
-    if (
-      sameUrl &&
-      startSec > 0 &&
-      (held
-        ? at > startSec - 0.45 && (endSec === null || at < endSec - 0.05) && !this.voiceAudio.ended
-        : !this.voiceAudio.paused && Math.abs(at - startSec) < 0.45)
-    ) {
-      if (this.voiceAudio.paused) {
-        this.voiceAudio
-          .play()
-          .then(() => {
-            if (token !== this.voiceToken) return;
-            this.startSegmentMonitor(token);
-            started();
-          })
-          .catch((err: unknown) => {
-            if ((err as { name?: string })?.name !== "AbortError" && token === this.voiceToken) opts.onError?.();
-          });
-        return;
-      }
-      this.startSegmentMonitor(token);
-      started();
-      return;
-    }
-
-    this.clearSegmentMonitor();
-    if (!sameUrl) {
-      this.currentVoiceUrl = url;
-      this.voiceAudio.src = url;
-    }
-
     const fail = () => {
       if (token === this.voiceToken) opts.onError?.();
     };
-    const seekAndPlay = () => {
-      if (token !== this.voiceToken) return;
-      try {
-        this.voiceAudio.currentTime = startSec;
-      } catch {
-        // not seekable yet; plays from 0
-      }
+    // play from where the element is, then watch for the line's end
+    const playHere = () => {
       this.voiceAudio
         .play()
         .then(() => {
@@ -368,6 +334,37 @@ export class AudioMixer {
           // AbortError = superseded by a newer play/pause (user moved on); not a failure
           if ((err as { name?: string })?.name !== "AbortError") fail();
         });
+    };
+    if (
+      sameUrl &&
+      startSec > 0 &&
+      (held
+        ? at > startSec - 0.45 && (endSec === null || at < endSec - 0.05)
+        : !this.voiceAudio.paused && Math.abs(at - startSec) < 0.45)
+    ) {
+      if (this.voiceAudio.paused) {
+        playHere();
+      } else {
+        this.startSegmentMonitor(token);
+        started();
+      }
+      return;
+    }
+
+    this.clearSegmentMonitor();
+    if (!sameUrl) {
+      this.currentVoiceUrl = url;
+      this.voiceAudio.src = url;
+    }
+
+    const seekAndPlay = () => {
+      if (token !== this.voiceToken) return;
+      try {
+        this.voiceAudio.currentTime = startSec;
+      } catch {
+        // not seekable yet; plays from 0
+      }
+      playHere();
     };
 
     if (this.voiceAudio.readyState >= 1) {
@@ -400,8 +397,10 @@ export class AudioMixer {
       !this.voiceAudio.paused &&
       this.voiceAudio.currentTime > this.currentEndSec
     ) {
-      // past the split by the time it takes to get here (0.1–0.5 s on a slowed phone): the next part goes on from here
+      // past the split by the time it takes to get here (0.1–0.5 s on a slowed phone): the next part goes on from here;
+      // the line's part has played, so it's finished if the segment timer hadn't said so yet
       this.holdVoice();
+      this.fireVoiceEnded();
     }
   }
 
@@ -647,10 +646,18 @@ export class AudioMixer {
    * AudioContext (no Web Audio) only the HTTP cache is warmed. */
   public prefetchBgm(url: string): Promise<void> {
     if (this.ctx) return this.decodeBgm(this.ctx, url).then(() => {});
-    return fetch(url, { cache: "force-cache" })
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then(() => {})
-      .catch(() => {});
+    // once per track (each line's stage gate asks for its BGM)
+    let p = this.bgmFetches.get(url);
+    if (!p) {
+      p = fetch(url, { cache: "force-cache" })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then(() => {})
+        .catch(() => {
+          this.bgmFetches.delete(url);
+        });
+      this.bgmFetches.set(url, p);
+    }
+    return p;
   }
 
   /** Decode the current track and start its loop (on a suspended context it starts sounding when

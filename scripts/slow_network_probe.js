@@ -15,6 +15,8 @@
     hooked.add(el);
     for (const ev of ["loadedmetadata", "canplay", "canplaythrough", "playing", "waiting", "stalled", "pause", "ended", "error", "seeking", "seeked"])
       el.addEventListener(ev, () => {
+        // (story_audio_slow.mjs --manual presses Next on these; the voice element is detached, so nothing bubbles)
+        if ((ev === "pause" || ev === "ended") && short(el.currentSrc || el.src).startsWith("vo_")) window.__voiceStops = (window.__voiceStops || 0) + 1;
         const b = el.buffered;
         push({ ev, src: short(el.currentSrc || el.src), ct: +el.currentTime.toFixed(3), rs: el.readyState, buf: b.length ? +b.end(b.length - 1).toFixed(2) : 0 });
       });

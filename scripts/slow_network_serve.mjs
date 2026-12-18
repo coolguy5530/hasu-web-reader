@@ -15,7 +15,7 @@ import http2 from "node:http2";
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync, existsSync, appendFileSync, writeFileSync, mkdirSync, openSync, writeSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, extname, normalize, dirname } from "node:path";
+import { join, extname, normalize, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
@@ -154,6 +154,9 @@ server.on("request", (req, res) => {
   }
   const isAsset = u.pathname.startsWith("/s/");
   let file = isAsset ? join(assets, normalize(decodeURIComponent(u.pathname.slice(3)))) : join(dist, normalize(decodeURIComponent(u.pathname)));
+  // only files under the two roots (it answers any page with CORS *)
+  const root = resolve(isAsset ? assets : dist);
+  if (resolve(file) !== root && !resolve(file).startsWith(root + sep)) return send(res, 404, cors, Buffer.alloc(0), meta);
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
   const gzip = isAsset ? /\.(glb|json)$/.test(file) : /\.(json|js|css|html)$/.test(file);

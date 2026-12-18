@@ -50,15 +50,10 @@ try {
   await sleep(1000);
   const end = Date.now() + secs * 1000;
   if (args.manual) {
-    // the probe's events, counted in the page: Next after each voice pauses at its split or ends
-    await page.evaluate(() => {
-      window.__voiceStops = 0;
-      for (const ev of ["pause", "ended"])
-        document.addEventListener(ev, (e) => (e.target.currentSrc || "").includes("/vo_") && window.__voiceStops++, true);
-    });
+    // the probe counts the voice's pauses and ends (window.__voiceStops): Next after each
     let seen = 0;
     while (Date.now() < end) {
-      const n = await page.evaluate(() => window.__voiceStops);
+      const n = await page.evaluate(() => window.__voiceStops ?? 0);
       if (n > seen) {
         seen = n;
         await sleep(800);
