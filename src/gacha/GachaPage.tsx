@@ -15,6 +15,7 @@ import { drawPurchase } from "./rng";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
+import { ExchangeList } from "./GameExchange";
 import { PhoneTop } from "./PhoneTop";
 import { gachaSound, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
@@ -65,6 +66,7 @@ type Dialog =
   | { kind: "rates" }
   | { kind: "history" }
   | { kind: "exchange" }
+  | { kind: "exchanged"; card: PulledCard }
   | { kind: "collection" }
   | { kind: "menu" };
 
@@ -256,7 +258,7 @@ export default function GachaPage() {
   useEffect(() => {
     const k = dialog?.kind;
     if (k === "anim") return;
-    if (k === "result") bgmRef.current = "bgm_gacha_result_0001";
+    if (k === "result" || k === "exchanged") bgmRef.current = "bgm_gacha_result_0001";
     else if (!k) bgmRef.current = "bgm_gacha_home_0001";
     gachaSound.playBgm(bgmRef.current);
   }, [dialog?.kind]);
@@ -486,18 +488,27 @@ export default function GachaPage() {
       {dialog?.kind === "rates" && detail && index && <RatesDialog detail={detail} index={index} t={t} onClose={() => setDialog(null)} />}
       {dialog?.kind === "history" && index && <HistoryDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
       {dialog?.kind === "exchange" && banner && detail && index && (
-        <ExchangeDialog
+        <ExchangeList
           banner={banner}
           detail={detail}
           index={index}
           save={save}
           t={t}
           onClose={() => setDialog(null)}
+          onDetail={setViewCard}
           onExchange={(entry) => {
+            // GachaSceneController.ExchangeDirection: the popups close, the card's reveal plays (PlayCardAnimation; not
+            // here yet: the result follows straight away) and the result comes up with OK alone
             const r = applyExchange(save, index, banner, entry);
-            if (r) setSave(r.save);
+            if (r) {
+              setSave(r.save);
+              setDialog({ kind: "exchanged", card: r.card });
+            }
           }}
         />
+      )}
+      {dialog?.kind === "exchanged" && index && (
+        <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onExchange={() => {}} onCard={setViewCard} />
       )}
       {dialog?.kind === "collection" && index && <CollectionDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
       <CardHoverLayer lang={lang} />
@@ -934,52 +945,6 @@ function HistoryDialog({ save, index, t, onClose }: { save: GachaSave; index: Ga
           ))}
         </>
       )}
-    </GameDialog>
-  );
-}
-
-/** TPopupGachaExchangeList: the exchange point's cards (exchangepointrate) at their prices, LimitedCount times each. */
-function ExchangeDialog({ banner, detail, index, save, t, onClose, onExchange }: {
-  banner: GachaBanner;
-  detail: GachaDetail;
-  index: GachaIndex;
-  save: GachaSave;
-  t: Strings;
-  onClose: () => void;
-  onExchange: (entry: { card: number; price: number }) => void;
-}) {
-  const points = pointsOf(save, banner);
-  const id = banner.exchange?.[0];
-  return (
-    <GameDialog title={t.exchangeTitle} onClose={onClose} t={t} wide footer={<GameButton onClick={onClose}>{t.close}</GameButton>}>
-      <p className="py-1 text-right font-jp text-xs tabular-nums">{t.points(points)}</p>
-      {detail.exchange.map((e) => {
-        const used = save.exchanged[`${id}:${e.card}`] ?? 0;
-        const left = e.limit ? e.limit - used : null;
-        const can = points >= e.price && (left === null || left > 0);
-        return (
-          <CardLine
-            key={e.card}
-            series={e.card}
-            index={index}
-            t={t}
-            extra={
-              <span className="flex shrink-0 items-center gap-1.5">
-                {String(e.card) in save.owned && <span className="text-[10px] text-white/50">{t.owned}</span>}
-                {left !== null && <span className="text-[10px] text-white/50">{t.remaining(left)}</span>}
-                <button
-                  type="button"
-                  disabled={!can}
-                  onClick={() => onExchange(e)}
-                  className={`rounded-full px-2.5 py-1 font-jp text-[11px] font-bold text-white disabled:opacity-40 ${GAME_GRADIENT} ${FOCUS}`}
-                >
-                  {e.price}pt
-                </button>
-              </span>
-            }
-          />
-        );
-      })}
     </GameDialog>
   );
 }
