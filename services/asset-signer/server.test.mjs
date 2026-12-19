@@ -159,6 +159,17 @@ const pjskValidKey = await invoke(keyedHandler, {
 assert.equal(pjskValidKey.status, 302);
 assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.com\/hasu-archive-assets\/pjsk\/models\.json\?method=GET&call=\d+$/);
 
+// gacha/og/ (the card pages' link previews) is served to a crawler that sends no Origin or Referer, or a foreign one;
+// the rest of gacha/ still needs an allowed origin, and a traversal can't reach it through og/
+for (const headers of [{}, { referer: "https://www.facebook.com/" }]) {
+  const og = await invoke(handler, { url: "/gacha/og/1032501.jpg", headers });
+  assert.equal(og.status, 302);
+  assert.match(og.headers["location"], /\/hasu-archive-assets\/gacha\/og\/1032501\.jpg\?method=GET/);
+}
+assert.equal((await invoke(handler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(handler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(handler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
+
 // Disallowed prefix still blocked even with valid dev key
 const dumpWithKey = await invoke(handler, {
   url: "/_k/super-secret-dev-key/dump/llll-assets-raw.7z",
