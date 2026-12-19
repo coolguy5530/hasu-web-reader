@@ -17,10 +17,14 @@ export type MixLayer = "mix" | "call";
 export interface MixRow {
   ja: string;
   romaji: string;
-  /** Beats per token, a pair for a token said in two parts (its first half, then its second: ジャー|ジャー held). A chant
-   *  whose rows (and lead-in) all have them is counted back from the next sung line in a song with a `bpm`: it ends as
-   *  that line starts, its lead-in just before it. */
-  beats?: (number | [number, number])[];
+  /** Beats per token, or a list for a token said in parts: each positive part fills an equal share of the token's width
+   *  over its beats (ジャー|ジャー held: [1, 2]; こん|ごう|さん: [1, 1, 1]), a negative one is a rest with the token said
+   *  ([1, -1]: a beat, then a beat's rest). A chant whose rows (and lead-in) all have them is counted in beats in a song
+   *  with a `bpm`: in a gap it ends on the next sung line, its lead-in just before it; over sung lines it ends at its
+   *  window's end. */
+  beats?: (number | number[])[];
+  /** Beats of rest before the row's first token (counted rows): the MIX's words fall on beats 2 and 4. */
+  rest?: number;
 }
 
 /** A chant fans use in many songs (MIXDEX's codex is the model: paired kana/romaji rows). */
@@ -30,8 +34,6 @@ export interface MixDef {
   /** Shouted in the moments before the chant proper (うりゃおい×4 👏 しゃー行くぞ). */
   leadIn?: MixRow;
   rows: MixRow[];
-  /** Beats of rest at the start of a counted chant, before its first token (the MIX's words fall on beats 2 and 4). */
-  rest?: number;
 }
 
 /** A moment in a song: the `nth` sung line containing `line` (1-based), or a word in it. */
@@ -277,54 +279,61 @@ function anchorWindows(song: Bounds, lines: Sung[], a: MixAnchor): [number, numb
 function placementRows(
   data: MixData,
   p: MixPlacement,
-): { rows: MixRow[]; leadIn?: MixRow; rest: number; nameJa: string; nameEn: string } | null {
+): { rows: MixRow[]; leadIn?: MixRow; nameJa: string; nameEn: string } | null {
   const def = p.mix ? data.defs[p.mix] : undefined;
   if (p.mix && !def) return null;
   const rows = p.rows ?? def?.rows ?? [];
   if (!rows.length) return null;
   const leadIn = p.leadIn === null ? undefined : (p.leadIn ?? def?.leadIn);
-  return { rows, leadIn, rest: p.rows ? 0 : (def?.rest ?? 0), nameJa: p.nameJa ?? def?.nameJa ?? "", nameEn: p.nameEn ?? def?.nameEn ?? "" };
+  return { rows, leadIn, nameJa: p.nameJa ?? def?.nameJa ?? "", nameEn: p.nameEn ?? def?.nameEn ?? "" };
 }
 
-/** A row's tokens as parts (one, or two halves of the token's width), each part's weight: its beats, else one a token. */
+/** A row's tokens as parts (see MixRow.beats): its beats, else one a token. */
 function tokenParts(row: MixRow): number[][] {
   const n = tokenCount(row);
   return row.beats?.length === n ? row.beats.map((b) => (typeof b === "number" ? [b] : b)) : Array.from({ length: n }, () => [1]);
 }
 
-function tokenWeights(row: MixRow): number[] {
-  return tokenParts(row).map((ps) => ps.reduce((a, b) => a + b, 0));
+/** A row's length in weight units (beats when counted): its rest and every part, rests included. */
+function rowWeight(row: MixRow): number {
+  return (row.beats ? (row.rest ?? 0) : 0) + tokenParts(row).reduce((n, ps) => n + ps.reduce((a, w) => a + Math.abs(w), 0), 0);
 }
 
-/** The wipe path of a row whose parts take `per` seconds a weight unit, from `t`. */
+/** The wipe path of a row whose parts take `per` seconds a weight unit, from `t` (after its rest). */
 function rowPath(row: MixRow, t: number, per: number): WipePath {
+  if (row.beats) t += (row.rest ?? 0) * per;
   const path: WipePath = [[t, 0]];
   tokenParts(row).forEach((ps, i) => {
-    ps.forEach((w, k) => path.push([(t += w * per), i + (k + 1) / ps.length]));
+    const said = ps.filter((w) => w > 0).length;
+    let k = 0;
+    for (const w of ps) {
+      if (w > 0) k++;
+      path.push([(t += Math.abs(w) * per), i + k / said]);
+    }
   });
   return path;
 }
 
 const isBeatTimed = (rows: MixRow[]) => rows.every((r) => r.beats?.length === tokenCount(r));
 
-/** Rows across [start, end], each token's share by its weight (beats, or one each). */
+/** Rows across [start, end], each one's share by its weight (beats, or one a token); a row shows through its rest. */
 function timeRows(rows: MixRow[], start: number, end: number): TimedRow[] {
-  const total = rows.reduce((n, r) => n + tokenWeights(r).reduce((a, b) => a + b, 0), 0);
+  const total = rows.reduce((n, r) => n + rowWeight(r), 0);
   const per = (end - start) / total;
   const out: TimedRow[] = [];
   let t = start;
   for (const row of rows) {
     const path = rowPath(row, t, per);
-    t = path[path.length - 1][0];
-    out.push({ row, start: path[0][0], end: t, path });
+    const e = t + rowWeight(row) * per;
+    out.push({ row, start: t, end: e, path });
+    t = e;
   }
   return out;
 }
 
 /** A beat-counted row ending at `end` (a lead-in): tokens `beats` long, any before `from` cut to start there. */
 function timeRowBack(row: MixRow, end: number, beat: number, from: number): TimedRow {
-  const total = tokenWeights(row).reduce((a, b) => a + b, 0);
-  const path = rowPath(row, end - total * beat, beat).map(([t, x]): [number, number] => [Math.max(t, from), x]);
+  const path = rowPath(row, end - rowWeight(row) * beat, beat).map(([t, x]): [number, number] => [Math.max(t, from), x]);
   return { row, start: path[0][0], end, path };
 }
 
@@ -386,7 +395,9 @@ export function resolveSongMix(
   // forward instead: lead-in from the first beat after the line, then the chant
   const beat = sm.bpm ? 60 / sm.bpm : 0;
   const onBeat = (t: number, round: (x: number) => number) => bounds.start + round((t - bounds.start) / beat) * beat;
-  const leadBeats = (r: Item["r"]) => (r.leadIn ? tokenWeights(r.leadIn).reduce((a, b) => a + b, 0) : 0);
+  const leadBeats = (r: Item["r"]) => (r.leadIn ? rowWeight(r.leadIn) : 0);
+  const mainBeats = (r: Item["r"]) => r.rows.reduce((n, row) => n + rowWeight(row), 0);
+  const counts = (it: Item) => !!beat && isBeatTimed(it.r.rows) && (!it.r.leadIn || isBeatTimed([it.r.leadIn]));
   const groups = new Map<string, Item[]>();
   for (const it of items) {
     if (!it.gap) continue;
@@ -396,16 +407,15 @@ export function resolveSongMix(
   for (const g of groups.values()) {
     const s0 = g[0].start + GAP_MARGIN_S;
     let e0 = g[0].end - GAP_MARGIN_S;
-    const counted = beat ? g.filter((it) => isBeatTimed(it.r.rows) && (!it.r.leadIn || isBeatTimed([it.r.leadIn]))) : [];
+    const counted = g.filter(counts);
     const last = counted[counted.length - 1];
     if (last) {
-      const mainBeats = last.r.rest + last.r.rows.reduce((n, r) => n + tokenWeights(r).reduce((a, b) => a + b, 0), 0);
       if ("outro" in last.p.anchor) {
         last.start = onBeat(g[0].start, Math.ceil) + leadBeats(last.r) * beat;
-        last.end = last.start + mainBeats * beat;
+        last.end = last.start + mainBeats(last.r) * beat;
       } else {
         last.end = onBeat(g[0].end, Math.round);
-        last.start = last.end - mainBeats * beat;
+        last.start = last.end - mainBeats(last.r) * beat;
         e0 = Math.min(e0, last.start - leadBeats(last.r) * beat);
       }
       last.beat = true;
@@ -436,6 +446,14 @@ export function resolveSongMix(
       it.inline = i > 0;
       t += d;
     });
+  }
+
+  // a counted chant over sung lines (混沌MIX over the 落ちサビ) ends on the beat nearest its window's end
+  for (const it of items) {
+    if (it.gap || it.p.dur || !counts(it)) continue;
+    it.end = onBeat(it.end, Math.round);
+    it.start = it.end - mainBeats(it.r) * beat;
+    it.beat = true;
   }
 
   for (const it of items) {
@@ -473,9 +491,7 @@ export function resolveSongMix(
       else inline = it.end - it.start >= MIN_INLINE_LEAD_IN_WINDOW_S;
     }
     const rows = inline && it.r.leadIn ? [it.r.leadIn, ...it.r.rows] : it.r.rows;
-    // a counted chant's rest: its first row shows from the window's start, its first token waits
-    const rowsFrom = it.beat ? it.start + it.r.rest * beat : it.start;
-    out.push({ placement: it.p, nameJa: it.r.nameJa, nameEn: it.r.nameEn, start: it.start, end: it.end, rows: timeRows(rows, rowsFrom, it.end), leadIn });
+    out.push({ placement: it.p, nameJa: it.r.nameJa, nameEn: it.r.nameEn, start: it.start, end: it.end, rows: timeRows(rows, it.start, it.end), leadIn });
     prevEnd = Math.max(prevEnd, it.end);
   }
   return out;

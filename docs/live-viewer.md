@@ -726,13 +726,17 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   gap, about 8 bars at 168 BPM). Placements sharing a gap play in order (a fixed `dur` first, the rest by token count,
   later ones saying their lead-in inside the gap, never past its end). A short call (stretched to 0.9 s or given a `dur`)
   stops where the next placement starts. **Counted in beats** (the user, 2026-12-19): スタンダード, 日本語 and アイヌ語
-  ゼンキョウ carry beats per token, and so do their lead-ins: うりゃおい×4 two bars, four claps a bar, しゃー行くぞ a
+  ゼンキョウ carry beats per token, and so do their lead-ins: うりゃおい×4 two bars, five claps a bar, しゃー行くぞ a
   bar, then the MIX's 16 beats (20 with ファイボ ワイパー), ending on the beat nearest the next sung line's start. In those
-  16 the words fall on beats 2 and 4 (`rest: 1`, then two beats a word) and the last word starts on the last bar's 2nd
-  beat with its second half held to the verse (ジャー|ジャー, 化|繊: a `[1, 2]` pair, drawn as a wipe path); its
+  16 the words fall on beats 2 and 4 (the row's `rest: 1`, then two beats a word) and the last word starts on the last
+  bar's 2nd beat with its second half held to the verse (ジャー|ジャー, 化|繊: parts `[1, 2]`, drawn as a wipe path); its
   lead-in takes the 16 beats before, over the end of the line before if need be (never over another placement), and
   the gap's other placements fit before that. After the last line it's counted forward (lead-in from the first beat
-  after the line). The tempo is the song's `bpm`, from the game's rhythm-game charts (`rhythmgame_chart_<musicId>_<n>`:
+  after the line). 混沌MIX is counted too, back from the end of its window over the 落ちサビ: わ！×6 two beats each on
+  the downbeats (three bars) and ワールドカオス the 4th; 諸行 木暮 時雨 神楽 a beat each on beats 2 and 4 (parts
+  `[1, -1]`: a negative part is a rest); 金剛山 翔襲叉 from the next bar's 2nd beat, a beat a syllable, しゃ two; then
+  黒雲 無常 世界混沌 over the last two bars, 世界混沌's せ a half-beat pickup into the last (かい, こん a beat, とん
+  two). The short version (ド！ド！ド！, アイデンティティ) stops after 翔襲叉: 8 bars against 10. The tempo is the song's `bpm`, from the game's rhythm-game charts (`rhythmgame_chart_<musicId>_<n>`:
   after the usual decryption a raw-deflate JSON with `Bpms` / `Beats` / `Offset` / `Notes`, `ChartResolver.ToBuildData`
   0x4AF1984); songs with no chart in the final catalog, from their heart score (`musicscore_<musicId>.csv`: in every
   charted song checked, one heart every 4 beats from beat 8). As of 2026-12-19: Dream Believers 162 (chart 105101),

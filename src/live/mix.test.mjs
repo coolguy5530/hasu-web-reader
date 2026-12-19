@@ -236,8 +236,7 @@ test("with the song's bpm, a counted MIX ends on the verse: a beat's rest, words
         nameJa: "スタンダードMIX",
         nameEn: "Standard MIX",
         leadIn: rb("うりゃおい×4 👏👏👏👏 しゃー行くぞ", "uryaoi×4 👏👏👏👏 shaa-ikuzo", [8, 4, 4]),
-        rows: [rb("タ イ ガ ー", "ta i ga a", [2, 2, 2, 2]), rb("ダ バ ジャジャ", "da ba jaja", [2, 2, [1, 2]])],
-        rest: 1,
+        rows: [{ ...rb("タ イ ガ ー", "ta i ga a", [2, 2, 2, 2]), rest: 1 }, rb("ダ バ ジャジャ", "da ba jaja", [2, 2, [1, 2]])],
       },
     },
     songs: { 1: { titleJa: "テスト", state: "placements", bpm: 120, placements: [{ section: "2in", anchor: { gapAfter: "あいう", nth: 2 }, mix: "std", layer: "mix", tier: "established", sources: ["x"] }] } },
@@ -274,4 +273,26 @@ test("after the last line a counted chant goes forward: lead-in from the next be
   assert.ok(Math.abs(m.leadIn.start - 138) < 1e-9);
   assert.ok(Math.abs(m.start - 146) < 1e-9);
   assert.ok(Math.abs(m.end - 154) < 1e-9);
+});
+
+test("a counted chant over sung lines ends at its window's end; in-word rests and multi-part words follow their beats", () => {
+  const rb = (ja, romaji, beats, rest) => ({ ja, romaji, beats, ...(rest ? { rest } : {}) });
+  const data = {
+    defs: {
+      chaos: {
+        nameJa: "混沌MIX",
+        nameEn: "World Chaos MIX",
+        rows: [rb("諸 木 時 神", "a b c d", [[1, -1], [1, -1], [1, -1], 1], 1), rb("金剛山 翔襲叉", "k s", [[1, 1, 1], [1, 1, 2]], 1)],
+      },
+    },
+    songs: { 1: { titleJa: "テスト", state: "placements", bpm: 120, placements: [{ section: "落ちサビ", anchor: { from: { line: "さしかき" }, to: { line: "たちつて" } }, mix: "chaos", layer: "mix", tier: "established", sources: ["x"] }] } },
+  };
+  const [m] = resolveSongMix(data, SONG, { mix: true });
+  // window [130, 134], so 16 beats back from 134 (on the grid): [126, 134]
+  assert.ok(Math.abs(m.start - 126) < 1e-9 && Math.abs(m.end - 134) < 1e-9);
+  const round = (path) => path.map(([t, p]) => [+t.toFixed(3), +p.toFixed(3)]);
+  // 諸 on beat 2 (126.5) for a beat, a beat's rest, 木 on beat 4 ...
+  assert.deepEqual(round(m.rows[0].path), [[126.5, 0], [127, 1], [127.5, 1], [128, 2], [128.5, 2], [129, 3], [129.5, 3], [130, 4]]);
+  // 金剛山 from the next bar's 2nd beat, a beat a syllable (thirds of the word), 翔襲叉 しゃ held two beats
+  assert.deepEqual(round(m.rows[1].path), [[130.5, 0], [131, 0.333], [131.5, 0.667], [132, 1], [132.5, 1.333], [133, 1.667], [134, 2]]);
 });
