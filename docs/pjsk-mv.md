@@ -133,10 +133,11 @@ its names are known only as hashes:
   heel) sits than the one the MV was authored for.
 - **Character height** (`ModelUtility.CreateCharacterModel` → `CharacterModel.Setup`, 0x5622710): `Height` is
   `MasterGameCharacter.height × 0.01` (cm to m, e.g. Ichika 1.61), times the call's `heightRate`. `Setup` scales the
-  whole model by it, so the model is one unit tall. The formation (`Position`, inside the scaled model) scales with the
-  dancer too: a taller one stands proportionally further from the centre. The player does the same with each Hasu
-  member's height. The muscles and bodyPosition are per humanScale, so `HumanoidSolver` puts her hips at her own
-  scale.
+  whole model by it, so the model is one unit tall. **The formation does not scale with it**, though: `Position` is
+  in metres. The official ROKI video shows it (2026-12-18, "Checked against the official video" below): scaled by
+  height, the outer dancers fell outside the wide shots and the close-ups missed their faces; unscaled, both match.
+  Where in the hierarchy `Setup`'s scale lands, below `Position`, wasn't traced. The muscles and bodyPosition are per
+  humanScale, so `HumanoidSolver` puts her hips at her own scale.
 
 ## Audio (MV 0002)
 
@@ -210,11 +211,9 @@ position.
   clock runs on wall time, so the MV plays silently rather than not at all.
 - `MvStage.ts`: each position plays its Character track's dance, the female variant (Hasu members), with the layers
   (`still`) left out, through the member's own Avatar (`HumanoidSolver`, `live/humanoidPose.ts`'s `applyHumanoidPose`,
-  shared with `LiveStage`). Her hips go where the game's model would put them: the model is one unit tall, scaled by
-  the dancer's height H, which also scales the formation inside it. In Unity space, hips = H·P + R_P·(H·O + R_O·
-  (bodyPosition·s)), rotation R_P·R_O·bodyRotation. s is her humanScale, H = s / 0.574 (her hip height against the
-  PJSK body's), P/R_P is `Position`, O/R_O is `PositionOffset`. MV 0002 at 30 s spreads the five members over
-  x −4.3…4.7 m.
+  shared with `LiveStage`). Her hips go where the formation puts them, in metres, not scaled by her height. In
+  Unity space, hips = P + R_P·(O + R_O·(bodyPosition·s)), rotation R_P·R_O·bodyRotation, where s is her humanScale,
+  P/R_P is `Position` and O/R_O is `PositionOffset`.
 - `mvCamera.ts`: the camera as in "The camera". Frames that jump (0.5 m, 20°, 5° of FOV) hold the earlier frame instead
   of being blended across the cut. On a 390 × 844 phone in portrait, the vertical FOV widens to 98.8° (from the
   clip's, at 16:9), so the stage's width stays what the game shows.
@@ -227,7 +226,28 @@ position.
   the export doesn't sample yet); cut-ins inside their parent MV; heel offsets.
 - Checked on 2026-12-18: all five of MV 0002's positions dance, with faces and cloth, under the MV camera and in free
   view; the costume picker's preview and Wear; a phone at 390 × 844 (headless Chrome, as the VS Code browser drops the
-  size override). Not yet against the official MV video: YouTube asks the session to sign in (2026-12-18).
+  size override); and the official video (below).
+
+## Checked against the official video (MV 0002, 2026-12-18)
+
+- **The video:** ROKI's official 3D MV, `PD8PHqWuSUI` (プロジェクトセカイ channel, uploaded about 2021; 1920 × 1080,
+  60 fps, 114.5 s). YouTube walls yt-dlp and the VS Code browser from the session ("Sign in to confirm you're not a
+  bot"), so the user downloaded it into the main checkout's `.inspect-tmp/pjsk-mv/official/`.
+- **Offset:** video time = timeline time − 3.12 s. The video's audio against `0002_02.m4a` (the sekai version), as 100 Hz
+  loudness envelopes, peaks at −3.10 s (r = 0.82); the waveform at 20–40 s puts it at −3.121 s.
+- **The grid:** 8 times from 15 to 106 s, official, ours with the formation scaled by height, and ours unscaled
+  (`.inspect-tmp/pjsk-mv/compare-0002-unscaled/grid3.png`; ours from headless Chrome,
+  `.inspect-tmp/pjsk-mv/tools/mv_frames.mjs`).
+  - **Formation:** unscaled matches. The wide shots (15, 64 s) have all five in the official layout: the front
+    corners, the drummer (position 2, `prefabType` 1, sitting) back left, the keyboard back centre, position 0 front
+    centre. Scaled by height (about 1.5×), the front corners fell out of the frame.
+  - **Camera:** the close-ups (25, 38, 52, 106 s) frame position 0's face as the official ones frame Ichika's
+    (position 0 in `musicDanceMembers`). Scaled, they landed on a jaw or the hair. The framing and timing of the cuts
+    match.
+  - **Not compared yet:** the stage, instruments, lighting and post effects (phase 4), and the official cast versus
+    ours.
+- The upload predates later MV updates in the game. The camera and dance agree with today's bundles here; other MVs'
+  uploads may not.
 
 ## Ingesting new MVs (a requirement, user 2026-12-16)
 

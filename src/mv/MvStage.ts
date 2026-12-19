@@ -4,9 +4,9 @@
  *
  * Each position plays its Character<n> track's dance, baked by Unity into humanoid muscles (MvBake.cs), through the
  * member's own Avatar (HumanoidSolver, as the live viewer poses the stream), so nothing here retargets by hand. Her
- * place on stage follows the game: the model is one unit tall scaled by the dancer's height, so the formation
- * (`Position`, inside the model) and her body scale together. A Hasu member's equivalent height is her hip height
- * against the PJSK body's (humanScale / 0.574), which keeps her hips over the spot the formation puts them on.
+ * place on stage is the formation (`Position` / `PositionOffset`) in metres as the clip has it, not scaled by her
+ * height: against the official ROKI video (2026-12-18, docs/pjsk-mv.md) the height-scaled formation put the outer
+ * dancers out of frame and the close-ups off their faces; unscaled, both match.
  *
  * After pjsk-hasu's MvStage.ts, without the MV's stage, effects, post effects and props (phase 4).
  */
@@ -25,8 +25,6 @@ import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
 import type { MvSource } from "./source";
 
-/** The PJSK body's humanScale (MvBake on 01/0001/ladies_m; every figure's is the same) */
-const PJSK_HUMAN_SCALE = 0.574181;
 /** the game's main camera near and far (pjsk-hasu: camera-render.json's `main` rig) */
 const MV_NEAR = 0.1, MV_FAR = 500;
 
@@ -211,11 +209,10 @@ export class MvStage implements PreviewSource {
     const bodyPos = lerp3(0), bodyRot = nlerp4(3);
     const formP = lerp3(7), formR = nlerp4(10), offP = lerp3(14), offR = nlerp4(17);
     const s_h = rig.solver.av.scale;
-    const height = s_h / PJSK_HUMAN_SCALE;
-    // hips = H·P + R_P·(H·O + R_O·(bodyPosition · s)), rotation R_P·R_O·bodyRotation (Unity space)
+    // hips = P + R_P·(O + R_O·(bodyPosition · s)), rotation R_P·R_O·bodyRotation (Unity space); s her humanScale
     const inner = qrot(offR, [bodyPos[0] * s_h, bodyPos[1] * s_h, bodyPos[2] * s_h]);
-    const mid = qrot(formR, [offP[0] * height + inner[0], offP[1] * height + inner[1], offP[2] * height + inner[2]]);
-    const rootT: Vec3 = [formP[0] * height + mid[0], formP[1] * height + mid[1], formP[2] * height + mid[2]];
+    const mid = qrot(formR, [offP[0] + inner[0], offP[1] + inner[1], offP[2] + inner[2]]);
+    const rootT: Vec3 = [formP[0] + mid[0], formP[1] + mid[1], formP[2] + mid[2]];
     const rootQ = qmul(qmul(formR, offR), bodyRot);
     const pose = rig.solver.solve(_m, rootT, rootQ);
     applyHumanoidPose(rig, pose);
