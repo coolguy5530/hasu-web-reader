@@ -76,7 +76,7 @@ const ORBIT_ROTATE = 0;
 const ORBIT_TOUCH_ROTATE = 3;
 /**
  * Show "Loading audio" only once the clock has waited this long. The hold after a seek or Play lasts until the
- * sound really starts: 110–190 ms in Chrome on a Mac's speakers, 500–710 ms with a high-latency output (an
+ * sound really starts: 120–210 ms in Chrome on a Mac's speakers, 520–660 ms with a high-latency output (an
  * 8192-frame buffer; 2026-12-18).
  */
 const AUDIO_WAIT_GRACE_MS = 800;

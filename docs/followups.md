@@ -25,8 +25,8 @@ Other sessions have these. Check before starting something that overlaps.
   from the HTTP cache for these ranges). Not tried yet.
 - **Safari's audio clock after a seek or Play isn't measured** (2026-12-18). The fix for the "jumps twice" stutter
   ends the hold after a seek from Chrome's measured pattern (`docs/live-viewer.md`, "After a seek or Play"). Safari,
-  every iOS browser and Firefox release once `currentTime` has moved 20 ms, and their picture still never steps
-  back. Playwright's WebKit is killed at launch on this Mac. To measure it, log `audio.currentTime` per frame on an
+  every iOS browser and Firefox release once `currentTime` has moved 20 ms at a steady pace. A picture ahead of
+  the audio waits for it there too, but none of this was measured in those engines. Playwright's WebKit is killed at launch on this Mac. To measure it, log `audio.currentTime` per frame on an
   iPhone or in the simulator's Safari after a skip and a Play, and see whether it also runs on, holds, then runs.
 
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
