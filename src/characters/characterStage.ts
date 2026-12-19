@@ -132,6 +132,24 @@ export const MAX_LIFT = 3;
 /** The bones her body's box for grabbing her is drawn round (bodyBox; the motion thumbnails pass their own). */
 const BODY_BONES = ["Hips", "Spine", "Chest", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"];
 /**
+ * The members drawn without the toon shader's shadow steps: lit all over at any light angle (both steps below what
+ * the lighting reaches, as the live timelines' ShadowFather_Face track does to faces). The user's pick on 2026-12-18
+ * over the game's shading: with it, a dance that tips her head under raised arms drew a hard painted shadow across
+ * her face (Trick & Cute, fes-20231030, whose lighting isn't in the dump; the live viewer shows it too), and over
+ * switching off the face's alone. The character viewer only; the live viewer and the story reader keep the shading.
+ */
+function unshaded(material: THREE.Material | THREE.Material[]) {
+  for (const m of Array.isArray(material) ? material : [material]) {
+    const u = (m as THREE.ShaderMaterial).uniforms;
+    if (!u?._1stShadowStep) continue;
+    u._1stShadowStep.value = -1;
+    if (u._1stShadowFather) u._1stShadowFather.value = 0;
+    if (u._2ndShadowStep) u._2ndShadowStep.value = -1;
+    if (u._2ndShadowFather) u._2ndShadowFather.value = 0;
+  }
+}
+
+/**
  * The mouse's cursor over the ring, which turns her: a flat loop with an arrowhead, as turntables are drawn turning
  * (the user's pick: the level loop of Lucide's rotate-3d icon, the set the page's buttons use; CSS has no turning
  * cursor), dark on a white edge to read on any background, its middle the hotspot; a grab hand where a browser won't
@@ -1616,7 +1634,9 @@ export class CharacterStage {
         this.kit.applyLook(built.looks, false);
         const model = built.model;
         model.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; // skinned bounds don't follow the motion
+          if (!(o as THREE.Mesh).isMesh) return;
+          o.frustumCulled = false; // skinned bounds don't follow the motion
+          unshaded((o as THREE.Mesh).material);
         });
         // the avatar's nodes and helper bones by name (as LiveStage.loadRig), at rest
         const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;

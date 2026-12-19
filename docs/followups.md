@@ -272,6 +272,12 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
+- **Face shadow in the live viewer's lives without lighting** (found 2026-12-18 on #161): in the 14 concerts whose
+  lighting isn't in the dump (fes-20231030 among them), members' faces keep their material's shadow step (−0.8), and a
+  head tipped back under raised arms gets a hard painted shadow across the mouth (Kozue, Trick & Cute, at 905–907 s).
+  Every timeline the dump has lighting for sets the faces' `_1stShadowStep` −1 and `_1stShadowFather` 0
+  (`ShadowFather_Face`), so applying that where a live has no lighting would be an inference to approve; screenshots and
+  scripts in the p2-161 worktree's `.inspect-tmp/face-band/`. Not done. (The character viewer draws members unshaded.)
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): 31 (八重咲ステージ_with用)
   and the concert stages need the live viewer's lightbake materials and stage lighting (`LiveStage`, stageLighting.ts),
   not the room loader; room tiles are names only (no thumbnails). Not built.

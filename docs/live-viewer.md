@@ -1985,6 +1985,16 @@ copy a link. Linked from the front page's footer.
   first (`src/characters/backgrounds.ts`); its tiles are 256 x 144 thumbnails (`story/backgrounds/thumbs/`, about 5 KB
   each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). She opens in front of
   `story_bg_image_015` (the club room's door, 7188 lines).
+- **Unshaded members** (2026-12-18, the user's pick): the character viewer draws members without the toon shader's
+  shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built: `unshaded`
+  in characterStage.ts), so they're lit all over at any light angle. Why: in Trick & Cute (fes-20231030, song 1) Kozue
+  holds the mic over her head and her face's own shadow step (−0.8) drew a hard painted shadow across her mouth and
+  under her bangs; the live viewer shows it too. Checked that day: face shapes, the face material, the face skeleton
+  and `_SphericalNormalCorrect` (0 on faces) were all as in a story pose; the band followed the key light's angle to
+  her head; the broadcast has the curtain closed there. Every timeline in the 6 lives with lighting in the dump
+  (23 songs, 42 talks) has a `ShadowFather_Face` track setting the faces' `_1stShadowStep` −1 and `_1stShadowFather`
+  0 for the whole segment, which removes it; fes-20231030 is among the 14 without lighting. Offered the face's step
+  alone or no shading at all, the user chose none. The live viewer and the story reader keep the game's shading.
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
   (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
