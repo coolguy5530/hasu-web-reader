@@ -282,7 +282,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
 
 `og/banner/` (each banner's link-preview picture, `<id>.jpg`, 1200 × 630, 215, 30 MB; `scripts/export_gacha_og.py`,
-docs/gacha.md "Shared links") was exported 2026-12-19 and is **not uploaded yet**: it waits for the user's OK. It sits
+docs/gacha.md "Shared links") was uploaded 2026-12-19 (`upload_assets_gcs.sh gacha/og/banner`, the user's OK). It sits
 under the card pages' `og/`, which the signer serves to any origin (`PUBLIC_PREFIXES`).
 
 ### Source material (not served)

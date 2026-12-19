@@ -120,7 +120,7 @@ signer serves `gacha/og/` to any origin (`PUBLIC_PREFIXES`, from the card pages,
 revision 00013, and in this branch's `services/asset-signer` too, so a redeploy from it keeps it), as crawlers send no
 Origin. The build names the picture only once `gacha/og/banner` has a version in `src/assetVersions.ts` (so after the
 upload and `update_asset_versions.py`) and at an absolute address; before that the pages keep `gacha.html`'s icon and
-the build warns. **Not uploaded yet** (exported 2026-12-19, waiting for the user's OK).
+the build warns. Uploaded 2026-12-19 (the user's OK).
 
 On the beta (signed in only), a crawler gets the signed-out page with the page's own preview tags copied in
 (docs/beta.md, "Link previews").
