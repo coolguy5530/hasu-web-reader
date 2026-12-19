@@ -228,6 +228,27 @@ position.
   view; the costume picker's preview and Wear; a phone at 390 × 844 (headless Chrome, as the VS Code browser drops the
   size override); and the official video (below).
 
+## Rendering an MV (`scripts/render_mv.mjs`)
+
+An MP4 of any packaged MV, as the player draws it:
+
+```
+node scripts/render_mv.mjs --mv 474 [--vocal sekai|<assetbundle>] [--cast <token>] [--from 30 --to 40] \
+    [--size 1280x720] [--fps 30] [--crf 18] [--no-audio] [--site <url>] [--out <file.mp4>]
+```
+
+- **How:** headless system Chrome (Playwright, `CHROME` overrides the path) loads `live.html?mv=` and makes the stage
+  itself exactly `--size` (it adds the header's and play bar's height to the window). It then steps
+  `window.__mvStage` frame by frame at exact times and pipes JPEGs to ffmpeg, which muxes the vocal. ffmpeg is bounded
+  by `-t` and `-fs`. Frames don't depend on the machine's speed: KILLER, 111 s at 1280 × 720 / 30 fps, took 42 s on
+  this Mac (2026-12-18).
+- **Server:** without `--site` it starts its own dev server (Vite, local assets) from the checkout and stops it after.
+  So the MV must be packaged in `public/assets/pjsk/mv/<id>/`; in a worktree, symlink the main checkout's
+  `public/assets` first. Run it with the sandbox off.
+- **Defaults:** the player's vocal (the unit's) and cast, the whole timeline. The output is
+  `.inspect-tmp/pjsk-mv/renders/<id>-<vocal>[-<from>-<to>].mp4`.
+- **Same as the player:** no stage, props or lighting before phase 4.
+
 ## Checked against the official video (MV 0002, 2026-12-18)
 
 - **The video:** ROKI's official 3D MV, `PD8PHqWuSUI` (プロジェクトセカイ channel, uploaded about 2021; 1920 × 1080,
