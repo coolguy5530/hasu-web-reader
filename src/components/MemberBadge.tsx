@@ -2,10 +2,14 @@ import { useState, type CSSProperties } from "react";
 import { CAST_NAMES_EN, MEMBER_COLORS } from "../live/memberColors";
 import { memberSymbolUrl } from "../live/memberSymbols";
 
+/** members outside the cast editor's list */
+const OTHER_NAMES: Record<number, string> = { 1011: "Sachi" };
+
 /**
  * A member as the karaoke marks its singers: a circle in her colour with her symbol inside (the game's
  * `icon_charasymbol_<id>.webp`, which is itself the symbol on a circle of her colour, so it covers the plain circle
  * exactly once it loads). Maika and Aoi (9012, 9013) have no symbol in the game's data: their circle stays plain.
+ * Sachi (1011) has none either: her member-profile portrait's face stands in (memberSymbols.ts FACE_CHARACTER_IDS).
  * Anyone without a colour (a story NPC) gets a grey circle.
  *
  * `decorative` hides it from screen readers where her name is written beside it; otherwise its accessible name is
@@ -24,7 +28,7 @@ export function MemberBadge({ characterId, size = 16, decorative = false, classN
   const [failed, setFailed] = useState<string | null>(null);
   const symbol = src ?? memberSymbolUrl(characterId);
   const url = symbol && symbol !== failed ? symbol : null;
-  const a11y = decorative ? { "aria-hidden": true } : { role: "img", "aria-label": CAST_NAMES_EN[characterId] ?? `#${characterId}` };
+  const a11y = decorative ? { "aria-hidden": true } : { role: "img", "aria-label": CAST_NAMES_EN[characterId] ?? OTHER_NAMES[characterId] ?? `#${characterId}` };
   return (
     <span
       {...a11y}

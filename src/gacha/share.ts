@@ -3,7 +3,7 @@ import type { GachaBanner, GachaIndex } from "./catalog";
 
 /**
  * Each banner's own address and link preview (#156, docs/gacha.md "Shared links"). The build writes gacha/<id>.html
- * per banner (vite.config.ts, gachaPages): gacha.html with these as its title, description and og:image, since chat
+ * per banner (vite.config.ts, sharePages): gacha.html with these as its title, description and og:image, since chat
  * apps' crawlers read the tags without running the page. The page reads the banner from that path as well as `?g=`.
  */
 

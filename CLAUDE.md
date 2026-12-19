@@ -25,7 +25,8 @@ choreo viewer, `live.html`), the way the game showed them.
   to Sachi, then all pink, read as sakura), timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which
   the game never showed: words from Love
   Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
-  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). And the card pages' English card
+  names and skill text, from kachagain's card list (credited) where it matches the game's numbers (`docs/card-viewer.md`). Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
@@ -138,6 +139,8 @@ choreo viewer, `live.html`), the way the game showed them.
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
   animation played from the game's timelines, its sound and loading.
+- `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
+  skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.

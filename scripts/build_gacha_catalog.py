@@ -15,7 +15,8 @@ Writes public/data/gacha_index.json (the banner list and the card table), public
 banner's slots, gift bonus odds, notice and exchange list) and public/data/cards.json (every card series, for the
 card viewer, cards.html: name, members, rarity, frame, its art (the first and last card ids that have
 image_card_full: before and after it's trained; most series have three, the last two all but the same), whether it
-has a UR get movie, and the banners it was featured on or in the pool of).
+has a UR get movie, and the banners it was featured on or in the pool of, plus the fields the list filters and sorts on)
+and public/data/cards/<series>.json (one card's page: scripts/card_details.py).
 
 Usage:
   uv run scripts/build_gacha_catalog.py
@@ -33,6 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from build_live_index import DATA
+from card_details import CardDetails
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
@@ -235,6 +237,10 @@ def main() -> None:
     movie_rows = tsv("cardgetmoviesettings.tsv")
     effect_bg = {int(r[0]): int(r[3]) for r in movie_rows}
     info_ms = {int(r[0]): int(r[2]) for r in movie_rows}
+    chara_color = {int(r[0]): r[9] for r in tsv("characters.tsv") if re.fullmatch(r"#[0-9a-fA-F]{6}", r[9])}
+    carddata_row = {int(r[0]): r for r in tsv("carddatas.tsv")}
+    skill_icon = {int(r[0]): int(r[2]) for r in tsv("cardskillseries.tsv")}
+    skill_cost = {int(r[1]): int(r[3]) for r in tsv("cardskills.tsv") if r[2] == "1"}
     unit_of: dict[int, int] = {}
     for r in tsv("unitcharacters.tsv"):
         if r[1] != "100":
@@ -249,6 +255,18 @@ def main() -> None:
             name, desc, cid, rarity = series_info[s]
             cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
+            # CardView's top-left corner (GachaCardResultCell.Initialize -> CardView.Initialize): the skill's icon
+            # (CardSkillSeriesRecord.SkillIcon: icon_skill_<id:D8>), its AP cost at skill level 1 (CardSkillsRecord.SkillCost,
+            # as OnGachaExecute fills GachaCardResultData.SkillCost) in the card's mood's digits
+            # (spriteasset_card_view_num_card_ap_<Mood>); carddatas: Mood column 9, SkillSeriesId column 21
+            row = carddata_row[first_card[s]]
+            ssid = int(row[21])
+            cards[s]["sk"] = skill_icon[ssid]
+            cards[s]["md"] = int(row[9])
+            cards[s]["ap"] = skill_cost[ssid]
+            # the card info's name colour (GachaCardInfo.SetInfo: the character's CharactersRecord colour)
+            if cid in chara_color:
+                cards[s]["col"] = chara_color[cid]
             if first_card[s] in effect_bg:
                 cards[s]["ebg"] = effect_bg[first_card[s]]
                 cards[s]["info"] = info_ms[first_card[s]]
@@ -366,6 +384,10 @@ def main() -> None:
             **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),
             **({"pool": pool_of[sid]} if pool_of.get(sid) else {}),
         }
+    # each card's own page data (public/data/cards/<series>.json) and what the list filters and sorts on
+    details = CardDetails({b["id"]: b["start"] for b in banners if b["start"]})
+    for sid, entry in all_cards.items():
+        entry.update(details.write(int(sid), entry))
     OUT_CARDS.write_text(json.dumps({"members": {str(m): member_ja[m] for m in sorted({m for c in all_cards.values() for m in c["m"]}) if m in member_ja}, "cards": all_cards}, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"{len(all_cards)} card series -> {OUT_CARDS.relative_to(ROOT)} ({OUT_CARDS.stat().st_size // 1024} KB)")
 

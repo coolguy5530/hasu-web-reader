@@ -560,8 +560,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         {phase.kind === "card" && phase.info > 0 && info && (
           <div className="absolute" style={{ left: 72 * u, bottom: `calc(env(safe-area-inset-bottom) + ${110 * u}px)`, opacity: phase.info }}>
             <img src={assetUrl(animArt(cardInfoName(info.ch, info.f)))} alt="" style={{ width: 544 * u, height: 128 * u }} onError={(e) => (e.currentTarget.style.display = "none")} />
-            <div className="font-jp font-bold text-white drop-shadow" style={{ fontSize: 40 * u, marginTop: 8 * u }}>
-              {info.name}
+            {/* CardName: "[name]" in the character's colour (GachaCardInfo.SetInfo), FOT-RodinPro B 42 (Noto Sans JP here)
+                with its GachaInfoText material's white outline (_OutlineColor white, _OutlineWidth 0.4, _FaceDilate 0.3) */}
+            <div
+              className="whitespace-nowrap font-jp font-bold"
+              style={{ fontSize: 42 * u, marginTop: 8 * u, color: info.col ?? "#000", letterSpacing: `${-0.045}em`, WebkitTextStroke: `${9 * u}px #fff`, paintOrder: "stroke fill" }}
+            >
+              [{info.name}]
             </div>
           </div>
         )}

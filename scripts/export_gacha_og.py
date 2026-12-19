@@ -11,7 +11,7 @@
   centre, over a dark gradient so it reads on any art.
 
 JPEG q82, about 100–150 KB each. They're served the way the card pages' previews are (gacha/og/, the signer's
-PUBLIC_PREFIXES, docs/asset-server.md), for the build's gacha/<id>.html (vite.config.ts, gachaPages).
+PUBLIC_PREFIXES, docs/asset-server.md), for the build's gacha/<id>.html (vite.config.ts, sharePages).
 
 Usage:
   uv run python -I scripts/export_gacha_og.py [--store DIR] [--only ID,ID] [--force]
