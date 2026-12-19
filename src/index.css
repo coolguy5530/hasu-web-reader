@@ -449,3 +449,9 @@ ruby > rt {
     }
   }
 }
+
+/* the gacha result's cards coming in (src/gacha/GameResult.tsx; the game's Result_In clip isn't exported yet) */
+@keyframes gachaCellIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}

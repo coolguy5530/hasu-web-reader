@@ -400,14 +400,14 @@ Other sessions have these. Check before starting something that overlaps.
   MEGA folder's other files, the 5.1.0 code (no remap) and the recordings (the id only). Leads: the Android catalog
   and bundle dump (`data-inspect/android-dl/`, never indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early
   2024 catalog or masterdata from the community (never the `llll-card` bucket), and the story's club-room sets.
-- **Gacha simulator** (#156) (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
-  The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
-  banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.
-  `rates` is a list of pull-slot tiers (`min`/`max`; e.g. 1050323 has pulls 1–9 at BR 3% / SR 18% / R 79%, and the
-  10th pull at BR 3% / SR 97%). Each tier has the cards with `rarity`, `name`, `description` (the member), `pickup`,
-  `limited` and `odds`, in units of 1/10,000,000 (each tier's cards add up to 10,000,000). Check with the user that this is
-  the dump they mean. Card art and the pull animation have to come from the game's bundles. It would sit in the
-  game-style menu below, where the game's own Gacha banner was.
+- **Gacha simulator** (#156) (asked for 2026-12-16; built 2026-12-18 on branch `agents/156-gacha`, worktree
+  `.claude/worktrees/156-gacha`, for the beta lane; docs/gacha.md). Banners from jayjayli's `gacha_details.zip` and the
+  masterdata, the game's top screen (a strip on desktop, the game's own carousel on a phone), the full pull animation
+  with sound, the result, extras (SIsCa tally, exchange points, history, collection) and the card viewer. Its 2.2 GB of
+  files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19). Left: the game's
+  white confirm popup (TPopupGachaJewelConfirm), gift bonus icons, the card face cropped from the full art
+  (CardFullFocusView3d's per-card coordinates), a recorded LR pull, the 6 banners' own start BGMs (not in the dump),
+  pull-count prizes (`gachaprizes`), select tickets.
 - **The game's home screen and menu, on hold** (#155) (draft PR #95, branch `home-game-menu`, worktree
   `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
   screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and

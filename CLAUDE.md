@@ -135,6 +135,8 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting
   and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
   helper bones and constraints, the PJSK shaders, spring bones.
+- `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
+  animation played from the game's timelines, its sound and loading.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.

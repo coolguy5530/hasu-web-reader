@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Export the gacha simulator's art (#156, docs/gacha.md) from the game's iOS bundles as WebP, into gacha/.
+
+Sets (`--set`, all by default), each one sprite per bundle written at its own rect (Sprite.image):
+  banner   image_gacha_banner_<gacha id>  -> gacha/banner/<id>.webp   the banner as the game's carousel shows it
+  top      image_gacha_top_<gacha id>     -> gacha/top/<id>.webp      the top screen's still, for the banners whose
+                                                                      BgType is 1 (the rest play a movie:
+                                                                      export_gacha_movies.py)
+  pack     image_gacha_pack_{full,01,turn_00..18}_<id> -> gacha/pack/<id>/   the pack the pull opens, and the 19 strips
+           it tears into; their sizes and pivots go to gacha/pack/<id>/pack.json ({name: [w, h, pivotX, pivotY, ppu]})
+  anim     image_gacha_card_back, image_gacha_effect_bg_<id>, image_gacha_unit_logo_<unit>, image_gacha_cardinfo_<chara>_<r>
+           -> gacha/anim-art/   what the pull animation's code sets at run time; their sizes, pivots and pixels per
+           unit in gacha/anim-art/anim-art.json
+  pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
+  frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
+  full     image_card_full_<card id> -> gacha/card-full/<card id>.webp (1280 wide)   every card series' first and last
+           art (public/data/cards.json), for the card viewer and the hover preview
+  card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card series (549), the
+                                                                      series' first card (the catalog's `c`): the art the
+                                                                      game's top, pickup and exchange lists show
+                                                                      (CardDatasRecord.GetCardImageMiddleVerticalAddress)
+
+The banners are the ones in public/data/gacha_index.json (scripts/build_gacha_catalog.py).
+
+Usage:
+  uv run scripts/export_gacha_art.py [--set banner ...] [--only <id> ...] [--out <assets dir>/gacha]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import unity_assets as UA  # noqa: E402
+from PIL import Image  # noqa: E402
+from build_live_index import DATA  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
+# the shared local store (CLAUDE.md, "Workflow"): the main checkout's public/assets/, the bucket's layout
+DEFAULT_OUT = DATA / "public" / "assets" / "gacha"
+CATALOG = ROOT / "public" / "data" / "gacha_index.json"
+CARDS = ROOT / "public" / "data" / "cards.json"
+# the full card art is 1728 × 1120: the card viewer's big picture and the hover preview at this width
+FULL_WIDTH = 1280
+
+
+class _TextureAsSprite:
+    """A Texture2D standing in for a Sprite over its whole rect."""
+
+    def __init__(self, tex):
+        self.image = tex.image
+        w, h = self.image.size
+        self.m_Rect = type("R", (), {"width": w, "height": h})()
+        self.m_Pivot = type("P", (), {"x": 0.5, "y": 0.5})()
+        self.m_PixelsToUnits = 100.0
+
+
+def anim_art(index_path: Path) -> set[str]:
+    """Every image_gacha_card_back / effect_bg / unit_logo / cardinfo sprite in the bundle index."""
+    pat = re.compile(r"image_gacha_(card_back|effect_bg_\d+|unit_logo_\d+|cardinfo_\d+_\d+)")
+    out = set()
+    with index_path.open() as fh:
+        for line in fh:
+            out.update(c for c in json.loads(line)["containers"] if pat.fullmatch(c))
+    return out
+
+
+ANIM_ART: set[str] = set()
+
+
+def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
+    """Each set's (bundle container, output path under gacha/)."""
+    ids = [b["id"] for b in catalog["banners"]]
+    return {
+        "banner": [(f"image_gacha_banner_{g}", f"banner/{g}.webp") for g in ids],
+        "top": [(f"image_gacha_top_{b['id']}", f"top/{b['id']}.webp") for b in catalog["banners"] if b["bg"] == 1],
+        # the pack the pull opens (PackAnimationPlayer.SetPackSprites): the whole pack, its front, and the 19 strips it
+        # tears into (_packSplitSpriteRenderers[i] = image_gacha_pack_turn_<i:D2>; GachaTurnSpriteFrameSize 19)
+        "pack": [(f"image_gacha_pack_{k}_{g}", f"pack/{g}/{k}.webp") for g in ids for k in ["full", "01", *[f"turn_{i:02d}" for i in range(19)]]],
+        # what the pull animation's code sets at run time (CardAnimationPlayer): the card's back, the UR cut-in's
+        # background (CardGetMovieSettingsRecord.UrCardEffectBackgroundId → image_gacha_effect_bg_<id:D5>) and unit
+        # logo (image_gacha_unit_logo_<unit:D3>), and GachaCardInfo's plate (image_gacha_cardinfo_<chara:D4>_<rarity:D2>)
+        "anim": [(n, f"anim-art/{n}.webp") for n in sorted(ANIM_ART)],
+        # the select buttons' pops (image_gacha_pop_<id:D3>) and the paid-only gachas' button pictures
+        "pop": [(f"image_gacha_pop_{n}", f"pop/{n}.webp") for n in (101, 201, 301)]
+        + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
+        # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
+        "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
+        "card": [(f"image_card_middle_vertical_{c['art'][0]}", f"card/{s}.webp") for s, c in cards["cards"].items()],
+        # every card series' first and last art (before and after training), for the card viewer and the hover preview
+        "full": [(f"image_card_full_{a}", f"card-full/{a}.webp") for c in cards["cards"].values() for a in c["art"]],
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--index", default=str(DEFAULT_INDEX))
+    ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap.add_argument("--set", nargs="*", dest="sets", help="just these sets")
+    ap.add_argument("--only", nargs="*", help="just the outputs whose path contains one of these (e.g. a gacha id)")
+    ap.add_argument("--quality", type=int, default=90, help="WebP quality (lossy)")
+    args = ap.parse_args()
+
+    catalog = json.loads(CATALOG.read_text())
+    ANIM_ART.update(anim_art(Path(args.index)))
+    index = UA.BundleIndex(args.index)
+    out = Path(args.out)
+    failed, total = [], 0
+    geometry: dict[str, dict[str, list]] = {}
+    # the run-time sprites' sizes, pivots and pixels per unit (anim-art/anim-art.json: {name: [w, h, px, py, ppu]})
+    anim_geo: dict[str, list] = {}
+    cards = json.loads(CARDS.read_text())
+    for name, items in sets(catalog, cards).items():
+        if args.sets and name not in args.sets:
+            continue
+        for container, rel in items:
+            if args.only and not any(o in rel for o in args.only):
+                continue
+            try:
+                env = index.load_env(container)
+                sprite = next((o.read() for o in env.objects if o.type.name == "Sprite"), None)
+                if sprite is None:
+                    # a bundle with only its Texture2D (image_gacha_pack_turn_00_1050401, the one in 215 × 19): the
+                    # texture whole, at a centred pivot and 100 px per unit like its siblings
+                    tex = next(o.read() for o in env.objects if o.type.name == "Texture2D")
+                    sprite = _TextureAsSprite(tex)
+                img = sprite.image.convert("RGBA")
+                # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left), so the
+                # pivot (normalized over the rect) places it as Unity does
+                w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
+                if img.size != (w, h):
+                    off = sprite.m_RD.textureRectOffset
+                    full = Image.new("RGBA", (w, h))
+                    full.paste(img, (round(off.x), h - img.height - round(off.y)))
+                    img = full
+                if name == "full" and img.width > FULL_WIDTH:
+                    img = img.resize((FULL_WIDTH, round(img.height * FULL_WIDTH / img.width)), Image.LANCZOS)
+                if name == "anim":
+                    anim_geo[container] = [w, h, round(sprite.m_Pivot.x, 4), round(sprite.m_Pivot.y, 4), sprite.m_PixelsToUnits]
+                if name == "pack":
+                    g, k = rel.split("/")[1], rel.split("/")[2][:-5]
+                    geometry.setdefault(g, {})[k] = [w, h, round(sprite.m_Pivot.x, 4), round(sprite.m_Pivot.y, 4), sprite.m_PixelsToUnits]
+                dest = out / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                img.save(dest, "WEBP", quality=args.quality, method=6)
+                total += dest.stat().st_size
+                print(f"{container}: {img.size[0]}x{img.size[1]} -> {rel} ({dest.stat().st_size // 1024} KB)")
+            except Exception as e:  # noqa: BLE001 - report and carry on with the rest
+                failed.append(container)
+                print(f"[FAIL] {container}: {e!r}")
+    if anim_geo:
+        path = out / "anim-art" / "anim-art.json"
+        old = json.loads(path.read_text()) if path.exists() else {}
+        old.update(anim_geo)
+        path.write_text(json.dumps(dict(sorted(old.items())), separators=(",", ":")) + "\n")
+    # each banner's pack geometry beside its sprites (one file each, so several exports can run at once)
+    for g, geo in geometry.items():
+        (out / "pack" / g / "pack.json").write_text(json.dumps(geo, separators=(",", ":")) + "\n")
+    print(f"{total / 1e6:.1f} MB written to {out}")
+    if failed:
+        print(f"[WARN] {len(failed)} failed: {' '.join(failed[:20])}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
