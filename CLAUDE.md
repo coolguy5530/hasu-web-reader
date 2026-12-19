@@ -29,6 +29,8 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   row (beta, 2026-12-19): what fan call guides for real lives place in each song, credited and labelled as such
   (`src/live/mixData.ts`). And the card pages' English card
   names and skill text, from kachagain's card list (credited) where it matches the game's numbers (`docs/card-viewer.md`).
+  And members' faces in the concerts whose lighting no dump has: without their shadow step, as every
+  `ShadowFather_Face` track the dump has sets them (`concertFaceShadow`; `docs/live-viewer.md`, "Concert faces").
   Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
