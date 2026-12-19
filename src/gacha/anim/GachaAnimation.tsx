@@ -150,7 +150,8 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         setPhase({ kind: "pack", t: 0, broke: false });
         if (!multi) setSkipShown(false);
         const frame = (now: number) => {
-          const dt = Math.min(0.05, (now - last) / 1000);
+          // a frame's step, capped as Unity caps it (Time.maximumDeltaTime, 1/3 s by default)
+          const dt = Math.min(1 / 3, (now - last) / 1000);
           last = now;
           const p = phaseRef.current;
           const tap = tapRef.current;

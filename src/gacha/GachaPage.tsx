@@ -32,6 +32,9 @@ import { HeaderPill, PointsRow, SelectButton, SwipeButton, TimePill, TopButton, 
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
+/** dev builds only: ?force=<series> makes a pull's last card that one (to check an animation); read before the page
+ * rewrites its address */
+const FORCE = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get("force")) || 0 : 0;
 const ROUND = `flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition hover:bg-black/65 touch:h-11 touch:w-11 ${FOCUS}`;
 const STRIP_KEY = "gacha:strip";
 /** the strip's width: about a third of a phone, wider on big screens */
@@ -214,7 +217,8 @@ export default function GachaPage() {
     (button: PullButton) => {
       if (!index || !banner || !detail) return;
       const before = pointsOf(save, banner);
-      const drawn = drawPurchase(detail, button.count, banner.price.gift);
+      let drawn = drawPurchase(detail, button.count, banner.price.gift);
+      if (FORCE && index.cards[FORCE]) drawn = drawn.map((d, i) => (i === drawn.length - 1 ? { ...d, series: FORCE } : d));
       const r = applyPull(save, index, banner, detail, drawn, button.cost);
       setSave(r.save);
       // GachaResultNewUI.CheckExchangePointMax: the "reached" popup when the points cross the next multiple of
