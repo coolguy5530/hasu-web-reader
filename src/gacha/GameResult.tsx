@@ -175,7 +175,8 @@ export interface ResultProps {
   retryLabel?: string;
   onRetry?: () => void;
   onTop: () => void;
-  onExchange: () => void;
+  /** the reached popup's カード引き換えへ */
+  onExchange?: () => void;
   /** open a card in the viewer */
   onCard: (series: number) => void;
 }
@@ -197,17 +198,19 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   const [phase, setPhase] = useState<"cards" | "gifts">("cards");
   const [reachAt, setReachAt] = useState<"cards" | "gifts" | null>(reached !== null ? (gifts.length ? "gifts" : "cards") : null);
   const [showReach, setShowReach] = useState(false);
-  useEffect(() => {
-    if (reachAt !== phase) return;
-    const id = setTimeout(() => setShowReach(true), 930);
-    return () => clearTimeout(id);
-  }, [reachAt, phase]);
   const single = cards.length === 1;
   const done = phase === "gifts" || gifts.length === 0;
   // the cards' art arriving (loading.tsx)
   const [arts, setArts] = useState(0);
   const art = () => setArts((n) => n + 1);
   useLoadingTask("result", phase === "cards" && arts < cards.length, arts / cards.length, NOW_LOADING);
+  // the reached popup's 930 ms count from when the cards' art is in (the game has it loaded before the result comes up)
+  const cardsIn = phase === "gifts" || arts >= cards.length;
+  useEffect(() => {
+    if (reachAt !== phase || !cardsIn) return;
+    const id = setTimeout(() => setShowReach(true), 930);
+    return () => clearTimeout(id);
+  }, [reachAt, phase, cardsIn]);
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label={t.resultTitle}>
@@ -264,18 +267,20 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
             )}
           </div>
         </div>
-        {showReach && points && (
-          <ExchangeReach
-            points={points[1]}
-            t={t}
-            onCancel={() => {
-              setShowReach(false);
-              setReachAt(null);
-            }}
-            onExchange={onExchange}
-          />
-        )}
       </div>
+      {/* over the whole screen, not just the canvas column */}
+      {showReach && points && (
+        <ExchangeReach
+          points={points[1]}
+          t={t}
+          onCancel={() => {
+            setShowReach(false);
+            setReachAt(null);
+          }}
+          onExchange={() => onExchange?.()}
+        />
+      )}
     </div>
   );
 }
+

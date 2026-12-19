@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
+import { hideCardHover } from "./CardViewer";
 
 /**
  * The game's white TPopup and its parts (docs/gacha.md, "The exchange"), for the exchange popups (GameExchange.tsx) and
@@ -61,6 +62,19 @@ export function Label({ style, align = "center", children }: { style: CSSPropert
  * the confirm has none): alpha 0 → 1 in 0.1 s and scale 0.2 → 1 in 0.2 s, DOTween Ease 12 (OutQuart; 0x45128E8, its
  * fields from the ctor's constants at 0x1AFFE60).
  */
+/** The popups open now, the top one last: Escape (the game's Back, `backable`) closes only the top one. */
+const open: { back: { current: () => void }; el: { current: HTMLDivElement | null } }[] = [];
+function onEscape(e: KeyboardEvent) {
+  const top = open[open.length - 1];
+  if (e.key !== "Escape" || !top) return;
+  // not while another dialog is over it (the card viewer from 詳細 closes itself)
+  const dialogs = document.querySelectorAll('[role="dialog"]');
+  if (dialogs[dialogs.length - 1] !== top.el.current) return;
+  // before the page's own Escape (which would close the whole dialog under it)
+  e.stopPropagation();
+  top.back.current();
+}
+
 export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack, children }: {
   u: number;
   w: number;
@@ -75,6 +89,19 @@ export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack,
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const back = useRef(onBack);
+  back.current = onBack;
+  useEffect(() => {
+    const entry = { back, el: ref };
+    open.push(entry);
+    if (open.length === 1) addEventListener("keydown", onEscape, true);
+    return () => {
+      open.splice(open.indexOf(entry), 1);
+      if (!open.length) removeEventListener("keydown", onEscape, true);
+      // a card's hover preview whose pointerleave won't come now
+      hideCardHover();
+    };
+  }, []);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -106,12 +133,22 @@ export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack,
 }
 
 /** ui_common_btn_negative (sliced 56) or ui_common_btn_390x120_positive (simple, 428 × 158), 428 × 158 by default. */
-export function BigButton({ u, x, y, w = 428, positive, onClick, children }: { u: number; x: number; y: number; w?: number; positive?: boolean; onClick: () => void; children: ReactNode }) {
+export function BigButton({ u, x, y, w = 428, positive, disabled, onClick, children }: {
+  u: number;
+  x: number;
+  y: number;
+  w?: number;
+  positive?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`transition active:scale-95 ${FOCUS}`}
+      disabled={disabled}
+      className={`transition enabled:active:scale-95 disabled:opacity-50 ${FOCUS}`}
       style={{
         ...rect(u, x, y, w, 158),
         ...(positive

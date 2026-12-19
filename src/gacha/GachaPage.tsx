@@ -253,7 +253,8 @@ export default function GachaPage() {
     const k = dialog?.kind;
     if (k === "anim") return;
     if (k === "result" || k === "exchanged") bgmRef.current = "bgm_gacha_result_0001";
-    else if (!k) bgmRef.current = "bgm_gacha_home_0001";
+    // the exchange list is the top screen's, even from the result's reached popup (OnGoTopToExchange: SetPhase(Top))
+    else if (!k || k === "exchange") bgmRef.current = "bgm_gacha_home_0001";
     gachaSound.playBgm(bgmRef.current);
   }, [dialog?.kind]);
 
@@ -441,6 +442,7 @@ export default function GachaPage() {
           cost={dialog.button.cost}
           count={dialog.button.count}
           points={banner.exchange ? pointsOf(save, banner) : null}
+          ready={!!detail}
           t={t}
           onCancel={() => setDialog(null)}
           onPull={() => detail && pull(dialog.button)}
@@ -495,7 +497,7 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "exchanged" && index && (
-        <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onExchange={() => {}} onCard={setViewCard} />
+        <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
       )}
       {dialog?.kind === "collection" && index && <CollectionDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
       <CardHoverLayer lang={lang} />

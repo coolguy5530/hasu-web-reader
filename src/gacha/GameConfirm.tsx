@@ -10,11 +10,13 @@ import { BigButton, JP, Label, rect, sliced, TPopup, ui, useCanvasUnit } from ".
  * 968 high. Left out: 特定商取引法に基づく表示 (a link to the shop's legal page, Body −274) and the not-enough-SIsCa
  * warning and charge button (the simulator has no wallet).
  */
-export function PullConfirm({ cost, count, points, t, onCancel, onPull }: {
+export function PullConfirm({ cost, count, points, ready, t, onCancel, onPull }: {
   cost: HistoryEntry["cost"];
   count: number;
   /** the exchange points now, when the banner has an exchange */
   points: number | null;
+  /** the banner's rates have loaded */
+  ready: boolean;
   t: Strings;
   onCancel: () => void;
   onPull: () => void;
@@ -49,7 +51,7 @@ export function PullConfirm({ cost, count, points, t, onCancel, onPull }: {
       )}
       {/* Footer: HorizontalLayoutGroup, padding 32 / 64, the two buttons each centred in half the row */}
       <BigButton u={u} x={32 + 249.5 - 214} y={720} onClick={onCancel}>{t.cancel}</BigButton>
-      <BigButton u={u} x={32 + 499 + 249.5 - 214} y={720} positive onClick={onPull}>{t.pull}</BigButton>
+      <BigButton u={u} x={32 + 499 + 249.5 - 214} y={720} positive disabled={!ready} onClick={onPull}>{t.pull}</BigButton>
     </TPopup>
   );
 }

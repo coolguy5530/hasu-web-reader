@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, type GachaBanner, type GachaCard, type GachaDetail, type GachaIndex } from "./catalog";
 import { cardHover } from "./CardViewer";
-import type { GachaSave } from "./state";
+import { pointsOf, type GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
 
@@ -142,25 +142,13 @@ export function ExchangeList({ banner, detail, index, save, t, onClose, onDetail
   const u = useCanvasUnit();
   const [confirm, setConfirm] = useState<Item | null>(null);
   const id = banner.exchange?.[0];
-  const have = id ? (save.points[id] ?? 0) : 0;
+  const have = pointsOf(save, banner);
   const items: { series: number; item: Item }[] = detail.exchange.flatMap((entry) => {
     const card = index.cards[entry.card];
     if (!card) return [];
     const used = save.exchanged[`${id}:${entry.card}`] ?? 0;
     return [{ series: entry.card, item: { entry, card, have, left: entry.limit ? Math.max(0, entry.limit - used) : null, owned: String(entry.card) in save.owned } }];
   });
-
-  // Escape (the game's Back) closes the confirm first, then the list
-  useEffect(() => {
-    if (!confirm) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      setConfirm(null);
-    };
-    addEventListener("keydown", onKey, true);
-    return () => removeEventListener("keydown", onKey, true);
-  }, [confirm]);
 
   return (
     <>
