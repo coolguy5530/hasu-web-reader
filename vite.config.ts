@@ -18,10 +18,12 @@ const PAGES_BASE = "/hasu-web-reader/";
 /**
  * Each gacha banner at its own address, gacha/<id>.html (docs/gacha.md, "Shared links"): the built gacha.html with the
  * banner's title, period and featured cards as its title and description and its gacha/og/banner/ picture as the link
- * preview (chat apps read these without running the page), so a shared link shows the banner. The page is the same
+ * preview (chat apps read these without running the page), so a shared link shows the banner. The picture is named only
+ * once its folder has a version in assetVersions.ts (it's uploaded) and at an absolute address; until then the pages
+ * keep gacha.html's own. The page is the same
  * app: GachaPage reads the banner from the path. The dev server answers gacha/<id>.html with gacha.html.
  */
-function gachaPages(basePath: string, assetBaseUrl: string) {
+function gachaPages(basePath: string, assetBaseUrl: string, siteOriginEnv: string | undefined) {
   let outDir = resolve(ROOT, "dist");
   return {
     name: "gacha-pages",
@@ -35,34 +37,40 @@ function gachaPages(basePath: string, assetBaseUrl: string) {
         next();
       });
     },
-    closeBundle() {
+    closeBundle(this: { warn: (msg: string) => void }) {
       const template = resolve(outDir, "gacha.html");
       if (!existsSync(template)) return;
       const html = readFileSync(template, "utf8");
       const index = JSON.parse(readFileSync(resolve(ROOT, "public", "data", "gacha_index.json"), "utf8")) as GachaIndex;
       const version = /"gacha\/og\/banner": "([0-9a-f]+)"/.exec(readFileSync(resolve(ROOT, "src", "assetVersions.ts"), "utf8"))?.[1];
-      const siteOrigin = (process.env.VITE_SITE_ORIGIN ?? (basePath === PAGES_BASE ? PAGES_ORIGIN : "")).replace(/\/+$/, "");
+      const siteOrigin = (siteOriginEnv ?? (basePath === PAGES_BASE ? PAGES_ORIGIN : "")).replace(/\/+$/, "");
       const imageBase = assetBaseUrl.trim() ? assetBaseUrl.replace(/\/+$/, "") : `${siteOrigin}${basePath.replace(/\/$/, "")}/assets`;
+      const withImage = Boolean(version) && /^https?:\/\//.test(imageBase);
+      if (!withImage) this.warn("gacha/og/banner isn't in assetVersions.ts (not uploaded?) or has no absolute address: the banner pages keep gacha.html's picture");
       mkdirSync(resolve(outDir, "gacha"), { recursive: true });
       for (const banner of index.banners) {
         const text = bannerShareText(banner, index);
         const title = escapeAttr(text.title);
         const desc = escapeAttr(text.description);
-        const image = `${imageBase}/gacha/og/banner/${banner.id}.jpg${version ? `?v=${version}` : ""}`;
+        const image = `${imageBase}/gacha/og/banner/${banner.id}.jpg?v=${version}`;
         const url = siteOrigin && `${siteOrigin}${basePath}gacha/${banner.id}.html`;
         const link = url ? `\n    <meta property="og:url" content="${url}" />\n    <link rel="canonical" href="${url}" />` : "";
         // replacer functions: a title's "$&" or "$'" would be a replacement pattern in a string
-        const page = html
+        let page = html
           .replace(/<title>[^<]*<\/title>/, () => `<title>${title} — Hasunosora Archive</title>`)
           .replace(/(<meta name="description" content=")[^"]*/, (_m, a: string) => a + desc)
           .replace(/(<meta property="og:title" content=")[^"]*/, (_m, a: string) => a + title)
           .replace(/(<meta property="og:description" content=")[^"]*/, (_m, a: string) => a + desc)
-          .replace(
-            /(<meta property="og:image" content=")[^"]*"\s*\/>/,
-            (_m, a: string) =>
-              `${a}${image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:image:alt" content="${title}" />${link}`
-          )
-          .replace(/(<meta name="twitter:card" content=")[^"]*/, (_m, a: string) => `${a}summary_large_image`);
+          .replace(/(<meta property="og:image" content="[^"]*"\s*\/>)/, (_m, a: string) => a + link);
+        if (withImage) {
+          page = page
+            .replace(
+              /(<meta property="og:image" content=")[^"]*"\s*\/>/,
+              (_m, a: string) =>
+                `${a}${image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:image:alt" content="${title}" />`
+            )
+            .replace(/(<meta name="twitter:card" content=")[^"]*/, (_m, a: string) => `${a}summary_large_image`);
+        }
         writeFileSync(resolve(outDir, "gacha", `${banner.id}.html`), page);
       }
     },
@@ -95,7 +103,7 @@ export default defineConfig(({ command, mode }) => {
     publicDir: remoteAllAssets ? false : "public",
     plugins: [
       react(),
-      gachaPages(basePath, assetBaseUrl),
+      gachaPages(basePath, assetBaseUrl, process.env.VITE_SITE_ORIGIN ?? fileEnv.VITE_SITE_ORIGIN),
       {
         // The local store keeps the bucket's encoded objects as stored where gcloud didn't decompress them (gzip:
         // the stage GLBs, 2026-12-16; Brotli: any GLB downloaded since GLBs are stored that way, #196): serve those

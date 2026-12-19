@@ -66,7 +66,7 @@ def compose(banner: dict, cards: dict, store: Path) -> Image.Image:
         else:
             out = cover(Image.open(gacha / "banner" / f"{banner['id']}.webp").convert("RGB"), W, H).filter(ImageFilter.GaussianBlur(18))
 
-    # a gradient from clear (60 % down) to 70 % black at the bottom, under the banner
+    # a gradient from clear (45 % down) to 70 % black at the bottom, under the banner
     shade = Image.new("L", (1, H))
     for y in range(H):
         t = max(0.0, (y - H * 0.45) / (H * 0.55))
@@ -95,16 +95,24 @@ def main() -> None:
     out_dir = args.store / "gacha" / "og" / "banner"
     out_dir.mkdir(parents=True, exist_ok=True)
     total = written = count = 0
+    missing = []
     for banner in index["banners"]:
         if only and banner["id"] not in only:
             continue
         dest = out_dir / f"{banner['id']}.jpg"
         if not dest.exists() or args.force:
-            compose(banner, index["cards"], args.store).save(dest, "JPEG", quality=82, optimize=True, progressive=True)
+            try:
+                img = compose(banner, index["cards"], args.store)
+            except FileNotFoundError as e:
+                missing.append(f"{banner['id']}: {e.filename}")
+                continue
+            img.save(dest, "JPEG", quality=82, optimize=True, progressive=True)
             written += 1
         total += dest.stat().st_size
         count += 1
     print(f"{written} written, {count} previews, {total / 1e6:.1f} MB in {out_dir}")
+    if missing:
+        raise SystemExit("art missing, not written:\n  " + "\n  ".join(missing))
 
 
 if __name__ == "__main__":

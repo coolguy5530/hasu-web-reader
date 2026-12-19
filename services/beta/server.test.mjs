@@ -168,6 +168,16 @@ for (const path of ["/gacha/1050402.html", "/gacha.html?g=1050402&sort=asc"]) {
   assert.match(html, /Open the invite link you were sent/);
   assert.doesNotMatch(html, /<script|not in the head|Hasunosora Archive · Beta/);
 }
+// kept a while: the same page again doesn't read the bucket
+{
+  const reads = [];
+  const real = storage.get;
+  storage.get = (name) => (reads.push(name), real.call(storage, name));
+  await (await get("/gacha/1050402.html")).text();
+  await (await get("/gacha.html?g=1050402")).text();
+  storage.get = real;
+  assert.deepEqual(reads.filter((n) => n.endsWith(".html")), []);
+}
 assert.match(await (await get("/gacha.html?g=999")).text(), /<title>Hasunosora Archive · Beta<\/title>\n<meta property="og:title" content="Gacha" \/>/);
 assert.match(await (await get("/characters.html")).text(), /<title>Hasunosora Archive · Beta<\/title>\n<link/); // no tags
 assert.match(await (await get("/robots.txt")).text(), /Allow: \/gacha\/\n[\s\S]*Disallow: \/\n$/);

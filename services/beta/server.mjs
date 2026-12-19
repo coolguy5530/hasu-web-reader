@@ -20,6 +20,9 @@ export const BETA_COOKIE = "hasu_beta";
 /** How long an invite lets a browser in: a beta's length, so a tester taps their link once per browser. */
 export const BETA_SESSION_SECONDS = 90 * 24 * 3600;
 const TESTERS_TTL_MS = 60_000;
+/** How long a page's preview tags are kept (a deploy-site.sh shows within it), and how many pages' at most. */
+const PREVIEW_TTL_MS = 5 * 60_000;
+const PREVIEW_MAX = 1000;
 const FEEDBACK_MAX_BODY = 4_000_000; // JSON with a base64 JPEG (the page sends at most 1600 px, about 300 KB)
 const SCREENSHOT_MAX_BYTES = 2_500_000;
 const PER_TESTER_PER_DAY = 30;
@@ -198,15 +201,27 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
     res.end();
   }
 
+  // each page's tags (null: no such page), kept a while: signed-out requests are anyone's, so they don't each read the
+  // bucket
+  const previews = new Map();
+  async function pageTags(object) {
+    const hit = previews.get(object);
+    if (hit && clock() < hit.until) return hit.tags;
+    const got = await storage.get(object).catch(() => undefined);
+    // a bucket error: no tags this time, and not kept
+    if (got === undefined) return null;
+    const tags = got ? ((await got.text()).split("</head>")[0].match(PREVIEW_TAG) ?? []).join("\n") : null;
+    if (previews.size >= PREVIEW_MAX) previews.clear();
+    previews.set(object, { tags, until: clock() + PREVIEW_TTL_MS });
+    return tags;
+  }
+
   /** The link-preview tags of the page a signed-out request names (its item's own page if it has one), or "". */
   async function previewTags(path, params) {
     for (const p of new Set([previewPath(path, params), path])) {
       const object = siteObject(p);
-      if (!object?.endsWith(".html")) continue;
-      const got = await storage.get(object).catch(() => null);
-      if (!got) continue;
-      const html = await got.text();
-      return (html.split("</head>")[0].match(PREVIEW_TAG) ?? []).join("\n");
+      const tags = object?.endsWith(".html") ? await pageTags(object) : null;
+      if (tags !== null) return tags;
     }
     return "";
   }
@@ -280,7 +295,8 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
       // signed out: pages say to open the invite link, with their link preview; files get a 401
       const isPage = path.endsWith("/") || path.endsWith(".html") || !/\.[a-z0-9]+$/i.test(path);
       if (!isPage) return send(res, 401, "Open your invite link first", COMMON);
-      return await invitePage(req, res, MESSAGES.signedOut, 200, await previewTags(path, url.searchParams));
+      const tags = req.method === "GET" ? await previewTags(path, url.searchParams) : "";
+      return await invitePage(req, res, MESSAGES.signedOut, 200, tags);
     } catch (e) {
       if (!e.status) log("ERROR", `beta request failed: ${e.message}`, { event: "beta-error", path, error: e.message, stack: e.stack });
       if (!res.headersSent) send(res, e.status || 502, { error: e.status ? e.message : "upstream failed" });
