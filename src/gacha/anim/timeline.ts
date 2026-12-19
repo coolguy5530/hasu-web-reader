@@ -244,7 +244,12 @@ export function evaluate(scene: SceneJson, tl: Timeline, t: number, pose: Pose, 
       }
       continue;
     }
-    for (const c of applying(track.clips, t)) {
+    const now = applying(track.clips, t);
+    // what the clips playing now animate; a property only an earlier clip on the track animated keeps the value that
+    // clip left it at (the game's pack: pack_entry fades pack_01_sprite_full in from a stored alpha 0 and
+    // pack_entry_loop doesn't animate the alpha, yet the footage shows the pack through the tap wait)
+    const animated = new Set<string>();
+    for (const c of now) {
       const clip = scene.clips[c.asset];
       if (!clip) continue;
       const local = clipTime(c, t, clip.length);
@@ -253,9 +258,23 @@ export function evaluate(scene: SceneJson, tl: Timeline, t: number, pose: Pose, 
       for (const curve of clip.curves) {
         const node = curve.node ?? track.binding;
         if (node === null) continue;
+        animated.add(`${node}|${curve.prop}`);
         const v = evalCurve(curve.keys, local, curve.type !== "float");
         if (curve.prop === "m_IsActive") pose.active.set(node, v >= 0.5);
         else setProp(pose, node, curve.prop, v, w);
+      }
+    }
+    const earlier = track.clips.filter((c) => !now.includes(c) && c.start + c.duration <= t).sort((a, b) => b.start - a.start);
+    for (const c of earlier) {
+      const clip = scene.clips[c.asset];
+      if (!clip) continue;
+      const local = clipTime(c, c.start + c.duration - 1e-6, clip.length);
+      if (local === null) continue;
+      for (const curve of clip.curves) {
+        const node = curve.node ?? track.binding;
+        if (node === null || curve.prop === "m_IsActive" || animated.has(`${node}|${curve.prop}`)) continue;
+        animated.add(`${node}|${curve.prop}`);
+        setProp(pose, node, curve.prop, evalCurve(curve.keys, local, curve.type !== "float"), 1);
       }
     }
   }

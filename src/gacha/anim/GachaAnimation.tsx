@@ -281,11 +281,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           if (!run) {
             // PackAnimationPlayer
             const from = packT;
-            if (tap && stateAt(packStates, packT).state === 2) packBroke = true;
+            const was = stateAt(packStates, packT);
+            if (tap && was.state === 2) packBroke = true;
             let t = packT + dt;
+            // EntryLoop: the AwaitTapClip loops until a tap breaks it (the state it was in: past its end, the time's
+            // own state is already Open)
+            if (was.state === 2 && !packBroke && t >= was.end - 1e-6) t = was.start + ((t - was.start) % (was.end - was.start));
             const st = stateAt(packStates, t);
-            // EntryLoop: the AwaitTapClip loops until a tap breaks it
-            if (st.state === 2 && !packBroke && t >= st.end - 1e-6) t = st.start + ((t - st.start) % (st.end - st.start));
             // Upgrade: jumped over to OpenIn (PackSequenceTrack.OnStateChange, no upgrade card)
             if (st.state === 5) t = packStates.find((x) => x.state === 6)?.start ?? t;
             for (const { marker } of received(pack, PACK_ROOT, from, t, packMuted)) {

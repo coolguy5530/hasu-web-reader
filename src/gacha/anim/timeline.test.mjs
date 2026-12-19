@@ -1,7 +1,7 @@
 // The pull animation's timeline rules (#156): node --experimental-strip-types --test src/gacha/anim/timeline.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applying, clipTime, clipWeight, evalCurve } from "./timeline.ts";
+import { applying, clipTime, clipWeight, emptyPose, evalCurve, evaluate } from "./timeline.ts";
 
 test("Hermite keys: ends held, a linear ramp's slopes give a straight line, infinite slopes step", () => {
   const ramp = [[0, 0, 1, 1], [2, 2, 1, 1]];
@@ -36,4 +36,22 @@ test("extrapolation only fills gaps: before the first clip, and after a clip unt
   assert.deepEqual(applying([a, b], 5.5).map((c) => c.asset), ["b"]);
   assert.deepEqual(applying([a, b], 9).map((c) => c.asset), ["b"]);
   assert.deepEqual(applying([{ ...a, postExtrapolation: 0 }, b], 3), []);
+});
+
+test("a property the playing clip doesn't animate keeps what the track's earlier clip left it at", () => {
+  // the pack's entry fades its sprite in (alpha 0 → 1); the tap-wait loop moves it but has no alpha curve
+  const scene = {
+    clips: {
+      entry: { length: 1, loop: false, curves: [{ path: "p", node: 7, prop: "m_Color.a", type: "float", keys: [[0, 0, 1, 1], [1, 1, 1, 1]] }] },
+      loop: { length: 2, loop: true, curves: [{ path: "p", node: 7, prop: "localPosition.y", type: "float", keys: [[0, 0, 0, 0], [2, 1, 0, 0]] }] },
+    },
+  };
+  const tl = { duration: 3, tracks: [{ name: "a", type: "AnimationTrack", group: null, muted: false, binding: 7, markers: [],
+    clips: [{ start: 0, duration: 1, clipIn: 0, timeScale: 1, asset: "entry" }, { start: 1, duration: 2, clipIn: 0, timeScale: 1, asset: "loop" }] }] };
+  const pose = emptyPose();
+  evaluate(scene, tl, 2, pose, () => false);
+  assert.ok(Math.abs(pose.props.get(7).get("m_Color.a") - 1) < 1e-6);
+  const before = emptyPose();
+  evaluate(scene, tl, 0.5, before, () => false);
+  assert.equal(before.props.get(7).has("localPosition.y"), false);
 });

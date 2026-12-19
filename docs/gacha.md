@@ -154,7 +154,7 @@ card renderer's 7.2 × 9.9 units), the UR cut-in backgrounds (`image_gacha_effec
 
 `src/gacha/anim/`: `timeline.ts` evaluates a timeline (Unity's Hermite keys with stepped keys; clip windows, time scale
 and clip-in; extrapolation only filling the gaps between a track's clips, as Timeline does; activation, control and
-oneshot activation tracks, the effect sub-timelines those start; markers), tested in `timeline.test.mjs`. `scene.ts`
+oneshot activation tracks, the effect sub-timelines those start; markers; a property the playing clip doesn't animate keeps the value an earlier clip on the same track left it at, as the footage shows for the pack's tap wait, where `pack_entry_loop` has no alpha curve and the sprite's stored alpha is 0), tested in `timeline.test.mjs`. `scene.ts`
 builds the scene in three.js (z and the x / y rotations flipped for the handedness, Unity's ZXY euler order, sprites
 as quads in sorting-layer / order, additive or normal blending). `GachaAnimation.tsx` plays a pull with the 5.1.0
 code's state machines: the pack (group Single or Multi; the tap wait on EntryLoop; Upgrade always jumped over to OpenIn;
