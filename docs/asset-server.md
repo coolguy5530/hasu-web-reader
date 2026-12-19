@@ -261,7 +261,7 @@ new versions, re-downloads), then run `update_asset_versions.py`.
 ### Gacha simulator (`gacha/`)
 
 The gacha simulator's files (#156, docs/gacha.md), uploaded 2026-12-18 with `upload_assets_gcs.sh gacha` and served
-since `gacha/` joined `ALLOWED_PREFIXES` the same day. Exported from the game's data by `scripts/export_gacha_art.py`,
+since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-00012-bqn`, deployed 2026-12-19). Exported from the game's data by `scripts/export_gacha_art.py`,
 `export_gacha_ui.py`, `export_gacha_anim.py`, `export_gacha_movies.py` and `export_gacha_sound.py`:
 
 | Folder | What | Size |
