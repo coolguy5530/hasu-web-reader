@@ -46,8 +46,8 @@ const CENTRED_PX = 8;
  *
  * Like the montage above it (home/clips.tsx), the row moves on by itself: the next chapter every AUTO_MS, back to the
  * first after the last. Not with reduced motion (it starts paused, and stops if the setting comes on), and it waits
- * while it's off screen or the tab is hidden, while a mouse is over the cards, a finger on the panel or keyboard focus in
- * it, and while More is open; a swipe or a tap starts the count over. The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG
+ * while it's off screen or the tab is hidden, while a mouse is over the panel (the year band and the cards), a finger on
+ * it or keyboard focus in it, and while More is open; a swipe or a tap starts the count over. The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG
  * 2.2.2 asks for the button). The pause button sits under the cards by More, and the arrows over the row's edges (the
  * user wanted them in the carousel, not the header, 2026-12-19).
  */
@@ -149,16 +149,14 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   const [hover, setHover] = useState(false);
   const [touching, setTouching] = useState(false);
   const seen = useOnScreenAndVisible(panel);
-  const pause = useRef<HTMLButtonElement>(null);
   const moving = auto && !hover && !touching && !view.more && seen && series.length > 1;
   // the next chapter after AUTO_MS, counted again whenever the chapter changes or the row is moved. Keyboard focus in
-  // the row is looked at when it's due (tracking it would miss a focused link removed with More): then it waits again.
-  // Not focus on the pause button, or pressing play from the keyboard would hold the row on its own
+  // the row is looked at when it's due (tracking it would miss a focused link removed with More): then it waits again
   useEffect(() => {
     if (!moving || !shown) return;
     const t = window.setTimeout(() => {
       const active = document.activeElement;
-      if (active && active !== pause.current && panel.current?.contains(active) && isFocusVisible(active)) return setKick((k) => k + 1);
+      if (active && panel.current?.contains(active) && isFocusVisible(active)) return setKick((k) => k + 1);
       goTo(series[(shownIndex + 1) % series.length]);
     }, AUTO_MS);
     return () => window.clearTimeout(t);
@@ -213,8 +211,11 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
           the montage */}
       <div
         ref={panel}
-        // a finger on the panel holds the row (touch events, not pointer ones: a pointer is cancelled as soon as the
-        // finger starts scrolling the row); a mouse only over the cards, below
+        // what holds the row (the pause button is in the footer below it, so pressing play isn't held by its own pointer):
+        // a mouse over the panel, a finger on it (touch events, not pointer ones: a pointer is cancelled as soon as the
+        // finger starts scrolling the row)
+        onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
+        onPointerLeave={() => setHover(false)}
         onTouchStart={() => {
           target.current = null;
           setTouching(true);
@@ -265,9 +266,24 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
           </div>
         )}
 
-        {/* a mouse over the cards holds the row (not over the pause button below, so pressing play isn't held by its own
-            pointer) */}
-        <div className="relative" onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)} onPointerLeave={() => setHover(false)}>
+        <div className="relative">
+          {/* a mouse can't swipe: arrows where the pointer is fine, a card at a time as the game's scroller, over the
+              neighbours' cards at the row's edges (19.6cqw of padding, so never over the centred card) */}
+          {[
+            { label: "Earlier chapter", to: series[shownIndex - 1], side: "left-1", Icon: ChevronLeft },
+            { label: "Later chapter", to: series[shownIndex + 1], side: "right-1", Icon: ChevronRight },
+          ].map(({ label, to, side, Icon }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => goTo(to)}
+              disabled={!to}
+              aria-label={label}
+              className={`absolute top-1/2 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-ink/70 text-fg backdrop-blur-sm hover:bg-ink/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action disabled:invisible [@media(pointer:fine)]:flex ${side}`}
+            >
+              <Icon size={22} />
+            </button>
+          ))}
           {/* the cards, centred: a card is 657 of 1080 units (60.8cqw), one every 750 (8.6cqw apart) */}
           <ol
             ref={row}
@@ -346,86 +362,70 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
               );
             })}
           </ol>
-          {/* a mouse can't swipe: arrows where the pointer is fine, a card at a time as the game's scroller, over the
-              neighbours' cards at the row's edges (19.6cqw of padding, so never over the centred card) */}
-          {[
-            { label: "Earlier chapter", to: series[shownIndex - 1], side: "left-1", Icon: ChevronLeft },
-            { label: "Later chapter", to: series[shownIndex + 1], side: "right-1", Icon: ChevronRight },
-          ].map(({ label, to, side, Icon }) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => goTo(to)}
-              disabled={!to}
-              aria-label={label}
-              className={`absolute top-1/2 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-ink/70 text-fg backdrop-blur-sm hover:bg-ink/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action disabled:invisible [@media(pointer:fine)]:flex ${side}`}
-            >
-              <Icon size={22} />
-            </button>
-          ))}
         </div>
+      </div>
 
-        {shown && (
-          <div className="px-5 pb-1 md:px-0">
-            <div className="flex items-center gap-2">
+      {shown && (
+        <div className="pb-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
+              aria-expanded={view.more}
+              className="-ml-2 mr-auto inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+            >
+              {view.more ? "Less" : "More"}
+            </button>
+            {series.length > 1 && (
               <button
                 type="button"
-                onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
-                aria-expanded={view.more}
-                className="-ml-2 mr-auto inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                onClick={() => setAuto((a) => !a)}
+                aria-label={auto ? "Stop moving through the chapters" : "Move through the chapters"}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
               >
-                {view.more ? "Less" : "More"}
+                {auto ? <Pause size={18} /> : <Play size={18} />}
               </button>
-              {series.length > 1 && (
-                <button
-                  ref={pause}
-                  type="button"
-                  onClick={() => setAuto((a) => !a)}
-                  aria-label={auto ? "Stop moving through the chapters" : "Move through the chapters"}
-                  className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
-                >
-                  {auto ? <Pause size={18} /> : <Play size={18} />}
-                </button>
-              )}
-              {/* the game's NOW button: to the latest chapter */}
-              {latest && latest.id !== shown.id && (
-                <button
-                  type="button"
-                  onClick={() => goTo(latest)}
-                  aria-label="Go to the latest chapter"
-                  className="flex h-11 items-center rounded-full px-5 font-poppins text-sm font-medium text-action ring-1 ring-line hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
-                >
-                  → NOW
-                </button>
-              )}
-            </div>
-            {view.more && (
-              <div className="pb-1">
-                <p lang="ja" className="font-jp text-sm leading-relaxed">
-                  {shown.description}
-                </p>
-                {shown.descriptionEn && <p className="mt-1 text-sm leading-relaxed text-muted">{shown.descriptionEn}</p>}
-                <ol className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
-                  {shown.parts.map((p) => (
-                    <li key={p.scriptId}>
-                      <a
-                        href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
-                        className="group block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                      >
-                        <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
-                        <span className="mt-1 flex items-center gap-1 text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">
-                          <span className="truncate">{p.label}</span>
-                          {library.progress[p.scriptId]?.finished && <span aria-label="read" className="text-action">✓</span>}
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-              </div>
+            )}
+            {/* the game's NOW button: to the latest chapter. Its place is kept while it's hidden, so the pause button
+                beside it doesn't jump under a pointer heading for it */}
+            {latest && (
+              <button
+                type="button"
+                onClick={() => goTo(latest)}
+                disabled={latest.id === shown.id}
+                aria-label="Go to the latest chapter"
+                className="flex h-11 items-center rounded-full px-5 font-poppins text-sm font-medium text-action ring-1 ring-line hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-action disabled:invisible"
+              >
+                → NOW
+              </button>
             )}
           </div>
-        )}
-      </div>
+          {view.more && (
+            <div className="pb-1">
+              <p lang="ja" className="font-jp text-sm leading-relaxed">
+                {shown.description}
+              </p>
+              {shown.descriptionEn && <p className="mt-1 text-sm leading-relaxed text-muted">{shown.descriptionEn}</p>}
+              <ol className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+                {shown.parts.map((p) => (
+                  <li key={p.scriptId}>
+                    <a
+                      href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
+                      className="group block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                    >
+                      <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
+                      <span className="mt-1 flex items-center gap-1 text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">
+                        <span className="truncate">{p.label}</span>
+                        {library.progress[p.scriptId]?.finished && <span aria-label="read" className="text-action">✓</span>}
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

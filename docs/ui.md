@@ -124,7 +124,7 @@ the row (a drag never opens a card). Tried and dropped on the way:
 plain underlined tabs ("boring"), the newcomers' face icons on each term (a term's cast is more than its newcomers), "Chapter"
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
 after the last chapter, with a pause button by More and the arrows over the row's edges (in the carousel, not the header: the
-user, 2026-12-19); it waits off screen, in a hidden tab, with a mouse over the cards, a finger or keyboard focus
+user, 2026-12-19); it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
 and with More open, and starts paused under reduced motion; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
 with its archive thumbnail, or its clip and line when it's one of the hand-picked four), This week (lives and streams within 3 days of today's date in earlier years, each opening
 past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
