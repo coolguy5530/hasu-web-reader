@@ -62,11 +62,18 @@ def labels(set_name: str) -> list[tuple[str, str]]:
         rows = (MASTER / "cardgetmoviesettings.tsv").read_text(encoding="utf-8").split("\n")[1:]
         series = sorted({int(r.split("\t")[0]) // 10 for r in rows if r})
         return [(f"picture_ur_get_{s:07d}_{part}.usm", f"ur-get/{s}_{part}") for s in series for part in ("in", "loop")]
+    if set_name == "urtraining":
+        # picture_ur_training_<series>_in / _loop.usm: the movie the training screen plays when a UR is trained, for
+        # the card page (docs/card-viewer.md); every one in the catalog (354 cards)
+        con = sqlite3.connect(f"file:{CATALOG}?mode=ro", uri=True)
+        labels = sorted(r[0] for r in con.execute("select label from record where label like 'picture_ur_training_%.usm'"))
+        return [(label, f"ur-training/{label[20:-4]}") for label in labels]
     raise SystemExit(f"unknown set {set_name}")
 
 
-def extract(wanted: list[str]) -> dict[str, Path]:
-    """The raw files for these labels, extracted from the 7z in one pass where they aren't already."""
+def extract(wanted: list[str], raw_dir: Path = RAW_DIR) -> dict[str, Path]:
+    """The raw files for these labels, extracted from the 7z in one pass where they aren't already (into raw_dir; a
+    file already in RAW_DIR is read from there)."""
     con = sqlite3.connect(f"file:{CATALOG}?mode=ro", uri=True)
     paths, missing = {}, []
     for label in wanted:
@@ -76,7 +83,7 @@ def extract(wanted: list[str]) -> dict[str, Path]:
             continue
         name = raw_name(label, row[0], row[1])
         member = f"raw/{name[:2]}/{name}"
-        paths[label] = RAW_DIR / member
+        paths[label] = RAW_DIR / member if (RAW_DIR / member).exists() else raw_dir / member
         if not paths[label].exists() or paths[label].stat().st_size != row[1]:
             missing.append(member)
     if missing:
@@ -84,7 +91,7 @@ def extract(wanted: list[str]) -> dict[str, Path]:
 
         print(f"extracting {len(missing)} files from {RAW_7Z.name} (one pass)")
         with py7zr.SevenZipFile(RAW_7Z, "r") as z:
-            z.extract(path=RAW_DIR, targets=missing)
+            z.extract(path=raw_dir, targets=missing)
     return paths
 
 
@@ -94,16 +101,17 @@ def ffmpeg(cmd: list[str]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", nargs="+", dest="sets", choices=["top", "urget", "urhome"], required=True)
+    ap.add_argument("--set", nargs="+", dest="sets", choices=["top", "urget", "urhome", "urtraining"], required=True)
     ap.add_argument("--only", nargs="*", help="just the outputs whose path contains one of these")
     ap.add_argument("--width", type=int, default=720)
     ap.add_argument("--crf", type=int, default=30)
     ap.add_argument("--maxrate", default="1.2M")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="where to extract raw files that RAW_DIR doesn't have")
     args = ap.parse_args()
 
     jobs = [(label, rel) for s in args.sets for label, rel in labels(s) if not args.only or any(o in rel for o in args.only)]
-    paths = extract([label for label, _ in jobs])
+    paths = extract([label for label, _ in jobs], args.raw_dir)
     total_in = total_out = 0
     for label, rel in jobs:
         src = paths.get(label)
