@@ -8,7 +8,8 @@ Reads bundles fetched by pjsk_fetch.py (`get --no-deps`): live_pv/mv_data/<id>, 
 music/long/<vocal>, and the body and face bundles below. Writes <out>/<id>/:
   mv.json                  settings, schedule, clip lists, camera paths, vocals, source bundle hashes, outputs
   motion/<clip>.bin|.json  MvBake: frames x 116 float32 (muscles, body pose, formation), 30 fps
-  camera/<clip>.json       MvSample: the camera rigs' nodes (mainCam or subCam, the parameter node), 60 fps
+  camera/<clip>.json       MvSample: the camera rigs' nodes (mainCam or subCam, the parameter node), 60 fps; and, from
+                           the clip itself, the Camera's field of view and whether the camera is on (camera_fields)
   face/<clip>.json         MvSample: blendshape weights on the game's face, 60 fps
   vocal/<ab>.m4a           AAC, from the .acb through vgmstream (built-in key) and ffmpeg
 An MV whose mv.json lists the same source hashes and export version is skipped (--force redoes it), which is what the
@@ -26,17 +27,20 @@ import os
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
+import numpy as np
 import UnityPy
 
 UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.52f1"  # PJSK strips the version from bundle headers
 
 sys.path.insert(0, str(Path(__file__).parent))
 from pjsk_forge_names import forge  # noqa: E402
+import unity_assets as UA  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-EXPORT_VERSION = 2  # 2: per-clip status (dance or layer) in mv.json
+EXPORT_VERSION = 3  # 2: per-clip status (dance or layer) in mv.json; 3: sub camera clips, their Camera fields
 # one T-pose body for every bake: the clips set every bone's position and all figures share one skeleton (docs)
 BODY = "live_pv/model/characterv2/body/01/0001/ladies_m"
 FACE = "live_pv/model/characterv2/face/01/0001"
@@ -199,6 +203,46 @@ def bake_and_sample(work: list[dict], bundles: Path, unity: Path, project: Path,
         run_unity(unity, project, "MvSample.Run", "MS_JOB", {"jobs": jobs}, logs / f"sample-{tag}.log")
 
 
+CAMERA, GAMEOBJECT = 20, 1  # generic binding typeIDs
+FIELD_OF_VIEW, M_ENABLED, M_ISACTIVE = (zlib.crc32(s) for s in (b"field of view", b"m_Enabled", b"m_IsActive"))
+
+
+def camera_fields(w: dict) -> None:
+    """For each camera clip that animates its Camera component (KILLER's sub camera: `subCam/Camera`'s pose and the
+    Camera's own field of view, no parameter node), add to camera/<clip>.json the field of view per frame ("fov") and
+    whether the camera draws ("on": the Camera enabled and its GameObjects active), on MvSample's 60 fps frames."""
+    env = UnityPy.load(str(w["src"]["camera"]))
+    names = set(w["meta"]["clips"]["camera"]) | set(w["meta"]["clips"].get("subCamera", []))
+    for o in env.objects:
+        if o.type.name != "AnimationClip":
+            continue
+        ct = o.read_typetree()
+        if ct["m_Name"] not in names:
+            continue
+        binds = ct["m_ClipBindingConstant"]["genericBindings"]
+        if not any(b["typeID"] == CAMERA for b in binds):
+            continue
+        _, vals, _ = UA.decode_clip(ct, 60)
+        rows, i = {}, 0
+        for b in binds:
+            n = {1: 3, 2: 4, 3: 3, 4: 3}.get(b["attribute"], 1) if b["typeID"] == 4 else 1
+            rows[(b["path"], b["typeID"], b["attribute"])] = i
+            i += n
+        fov = [vals[r] for (_p, ty, at), r in rows.items() if ty == CAMERA and at == FIELD_OF_VIEW]
+        on = np.ones(vals.shape[1], bool)
+        for (_p, ty, at), r in rows.items():
+            if (ty == CAMERA and at == M_ENABLED) or (ty == GAMEOBJECT and at == M_ISACTIVE):
+                on &= vals[r] > 0.5
+        path = w["dest"] / "camera" / f"{ct['m_Name']}.json"
+        d = json.loads(path.read_text())
+        if vals.shape[1] != d["frames"]:
+            raise ValueError(f"{ct['m_Name']}: {vals.shape[1]} decoded frames, {d['frames']} sampled")
+        if fov:
+            d["fov"] = [round(float(x), 4) for x in fov[0]]
+        d["on"] = [int(x) for x in on]
+        path.write_text(json.dumps(d))
+
+
 def record_motions(w: dict) -> None:
     """Each baked clip's status in mv.json: a dance, or a layer ("still": no joint moves 5 cm, e.g. a bone-scale clip on
     a second Character track), and which Character tracks use it (a few clips are on none)."""
@@ -298,6 +342,7 @@ def main() -> None:
         for w in done:
             record_motions(w)
             try:
+                camera_fields(w)
                 decode_vocals(w, a.vgmstream)
             except Exception as e:
                 print(f"[{w['mv']}] vocals failed: {e}")

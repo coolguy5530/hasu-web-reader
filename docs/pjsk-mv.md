@@ -286,13 +286,29 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   = timeline time − 7.00 s by the sekai vocal's loudness, r = 0.983): the pink "準備中…" intro card (0–10.8 s, where
   `Cinema21_07`'s track turns the backdrop off) and the "ご視聴ありがとうございました！" end card from 102.9 s match. The camera
   matches shot for shot at 63.5–66.5 s and 79–81 s; at 80 s it frames lower (no CameraAdjustment yet).
+- **Monitors** (2026-12-19): stage.json `monitors` lists each `LiveMonitor` component (8 in KILLER) with its node, its
+  settings as serialized (`imageType` 0 the main camera's picture, 1 the sub camera's, 2 its own texture as a sheet;
+  brightness, fade, colours, intensity), the renderer's material slots on a Monitor shader, and the indices of the
+  tracks that animate its fields (KILLER's `main_monitor_01`: `brightness`).
+- **The sub camera's picture** (`MvStage.renderSubFeed`): where a monitor shows it, the sub camera renders into a
+  1280 × 768 target (`cameraInfo.subCameraCustomWidth` × `Height`) at its clip's own FOV, before the main pass, and holds
+  its last frame while it's off. Its clear colour is the rig prefab's (`SubCamera.defaultBackgroundColor`), which isn't
+  in the CDN bundles: the player uses pjsk-hasu's (0.73, 0.87, 1), unverified. The monitors on the main camera get the
+  previous finished frame (`copyMainFeed`).
+  - Two sub camera layouts: 0212 and 0325 move `subCam` and a parameter node (FOV = z × 100), KILLER moves
+    `subCam/Camera` and animates the Camera's own `field of view` (30°), `m_Enabled` and `m_IsActive`.
+    `pjsk_mv_export.py` (export version 3) reads those fields from the clip itself (`camera_fields`, `UA.decode_clip`
+    at MvSample's 60 fps frames), and the package writes the FOV and the runs of frames the camera is off (`off`).
+    `subCam`'s own rest pose is in the rig prefab, taken as the identity: KILLER's sub camera sits at x = 50 m
+    (glTF), looking along −z, through the whole song.
+  - MVs exported before version 3 have no sub camera samples (KILLER was redone 2026-12-19); `--all` redoes the rest.
 - **Checked** against the official ROKI video (2026-12-18, `.inspect-tmp/pjsk-mv/stage4b/0002/grid.jpg`, 6 times):
   the room, its light and the animated floating ロックンロール text match at every time.
 - **Not yet:**
   - SkinnedMeshRenderers and their tracks (4 in KILLER's decoration, 15 in ROKI's).
-  - The monitors (`LiveMonitor` components): KILLER's `main_monitor_01` is `imageType` 1, the sub camera's picture,
-    and draws white at 50 s and 95 s. The sub camera films the equaliser, hearts and chat bubbles the effect timeline
-    builds about 50 m off stage (pjsk-hasu's notes), so it needs the effects exported too.
+  - The effects (the effect timeline's `LiveEffectTrack`s and their prefabs): KILLER's sub camera films the equaliser,
+    hearts and chat bubbles they build about 50 m off stage (pjsk-hasu's notes), so its monitor shows the sub camera's
+    clear colour until they're exported.
   - The light controllers, particle effects, height fog, lens flares, post effects and props, and the effect and
     penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track

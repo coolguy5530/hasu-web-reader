@@ -31,6 +31,14 @@ import type { MvSource } from "./source";
 
 /** the game's main camera near and far (pjsk-hasu: camera-render.json's `main` rig) */
 const MV_NEAR = 0.1, MV_FAR = 500;
+/** the sub camera's target: MusicVideoData.cameraInfo.subCameraCustomWidth × Height (1280 × 768 in KILLER) */
+const SUB_FEED_SIZE = [1280, 768] as const;
+/**
+ * The sub camera's clear colour, where it films nothing. The game takes it from the rig prefab's Camera
+ * (SubCamera.defaultBackgroundColor), which isn't in the CDN bundles; this is pjsk-hasu's value (Cleista's
+ * SUB_BACKGROUND), unverified.
+ */
+const SUB_BACKGROUND = new THREE.Color().setRGB(0.729411780834198, 0.8666666746139526, 1, THREE.LinearSRGBColorSpace);
 
 export type CameraMode = "mv" | "free";
 
@@ -63,6 +71,10 @@ export class MvStage implements PreviewSource {
   private disposed = false;
   /** the MV's stage, when it has one exported */
   private env: MvEnvironment | null = null;
+  /** the sub camera and its target, when a monitor shows it (LiveMonitor imageType 1) */
+  private sub: { camera: THREE.PerspectiveCamera; target: THREE.WebGLRenderTarget } | null = null;
+  /** the last finished frame, for the monitors showing the main camera (imageType 0) */
+  private mainFeed: THREE.FramebufferTexture | null = null;
   /** the plain floor and grid, hidden while the MV's stage shows */
   private plainFloor: THREE.Object3D[] = [];
   /** show the MV's stage (and its character light on the dancers) when it has one */
@@ -155,6 +167,12 @@ export class MvStage implements PreviewSource {
       env.update(this.time);
       this.env = env;
       this.scene.add(env.root);
+      if (env.hasSubMonitors && this.meta?.camera.subTrack?.length) {
+        const camera = new THREE.PerspectiveCamera(30, SUB_FEED_SIZE[0] / SUB_FEED_SIZE[1], MV_NEAR, MV_FAR);
+        const target = new THREE.WebGLRenderTarget(SUB_FEED_SIZE[0], SUB_FEED_SIZE[1], { depthBuffer: true, colorSpace: THREE.NoColorSpace });
+        this.sub = { camera, target };
+        env.setSubFeed(target.texture);
+      }
       this.applyStageVisibility();
     } catch (e) {
       console.warn("[mv] stage:", e);
@@ -225,8 +243,50 @@ export class MvStage implements PreviewSource {
     }
     // each dancer under her Character<n> light (neutral without the stage)
     for (const s of this.slots) s.performer?.setLight(env ? env.characterLight(s.position, t) : null);
+    if (env && this.sub) {
+      env.cameraPass(true);
+      this.renderSubFeed(t);
+    }
     env?.cameraPass(false);
     this.renderer.render(this.scene, this.camera);
+    env?.cameraPass(null);
+    if (env?.wantsMainFeed) this.copyMainFeed(env);
+  }
+
+  /** The sub camera's frame for the monitors that show it; held while the camera is off (its clip's `off` runs). */
+  private renderSubFeed(t: number) {
+    const { camera, target } = this.sub!;
+    const track = this.meta!.camera.subTrack!;
+    const entry = activeClip(track, t);
+    const info = entry && this.meta!.camera.clips[entry.clip];
+    if (!entry || !info) return;
+    const f = Math.round(clipTimeOf(entry, (info.frames - 1) / info.fps, t) * info.fps);
+    if (info.off?.some(([a, b]) => f >= a && f <= b)) return;
+    if (applyMvCamera(camera, track, this.cameras, t, false) === null) return;
+    const background = this.scene.background;
+    const clear = this.renderer.getClearColor(new THREE.Color());
+    const alpha = this.renderer.getClearAlpha();
+    this.scene.background = null;
+    this.renderer.setRenderTarget(target);
+    this.renderer.setClearColor(SUB_BACKGROUND, 1);
+    this.renderer.clear(true, true, true);
+    this.renderer.render(this.scene, camera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.setClearColor(clear, alpha);
+    this.scene.background = background;
+  }
+
+  /** The finished frame, copied for the monitors showing the main camera: they show it next frame (pjsk-hasu's). */
+  private copyMainFeed(env: MvEnvironment) {
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (!this.mainFeed || this.mainFeed.image.width !== size.x || this.mainFeed.image.height !== size.y) {
+      this.mainFeed?.dispose();
+      this.mainFeed = new THREE.FramebufferTexture(size.x, size.y);
+      this.mainFeed.colorSpace = THREE.NoColorSpace;
+      this.mainFeed.minFilter = this.mainFeed.magFilter = THREE.LinearFilter;
+    }
+    this.renderer.copyFramebufferToTexture(this.mainFeed);
+    env.setMainFeed(this.mainFeed);
   }
 
   /**
@@ -332,6 +392,8 @@ export class MvStage implements PreviewSource {
     this.controls.dispose();
     for (const s of this.slots) s.performer?.dispose();
     this.env?.dispose();
+    this.sub?.target.dispose();
+    this.mainFeed?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

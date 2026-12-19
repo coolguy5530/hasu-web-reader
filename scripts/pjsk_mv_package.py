@@ -9,9 +9,11 @@ layout under pjsk/mv/<id>/, written to the main checkout's public/assets/ (the s
                       pos xyz + rot xyzw, PositionOffset pos xyz + rot xyzw), all frames, then 95 int16 muscles × 1/8192
                       (HumanTrait order) for all frames. Unity axes.
   face/<clip>.bin     60 fps; per frame one uint8 per listed shape (the clip's shapes that ever move), weight × 2.55
-  camera/<clip>.bin   60 fps; per frame 9 float32: mainCam's (or for sub_camera_ clips subCam's) position xyz, rotation xyzw, vertical FOV in degrees at 16:9
-                      (the parameter node's z × 100) and focus distance (its scale.x), NaN for a clip without the
-                      parameter node (a fixed camera). Unity axes.
+  camera/<clip>.bin   60 fps; per frame 9 float32: mainCam's (or for sub_camera_ clips subCam's, or subCam/Camera's where
+                      that's what moves) position xyz, rotation xyzw, vertical FOV in degrees (the parameter node's
+                      z × 100 at 16:9, or the Camera's own field of view) and focus distance (the parameter node's
+                      scale.x), NaN where the clip doesn't say. Unity axes. mv.json's clip entry lists the frame runs
+                      the camera is off (`off`).
   vocal/<ab>.m4a      as exported
 
   uv run --with numpy python -I scripts/pjsk_mv_package.py --export <dir> --out <public/assets/pjsk/mv> (<id>... | --all)
@@ -31,6 +33,7 @@ FORMAT = "pjsk-mv/1"
 MUSCLE_SCALE = 8192  # muscles reach −3.5..+1.8 (docs), inside ±4
 MAIN_CAM = zlib.crc32(b"mainCam")
 SUB_CAM = zlib.crc32(b"subCam")
+SUB_CAM_CAMERA = zlib.crc32(b"subCam/Camera")
 CHAR_TRACK = re.compile(r"^Character(\d+)(?:_(Female|Male))?$")
 
 
@@ -64,6 +67,8 @@ def package(src: Path, dest: Path) -> dict:
     for name, anchor in clips:
         d = json.loads((src / "camera" / f"{name}.json").read_text())
         a = np.array(d["data"], dtype=np.float32).reshape(d["frames"], len(d["paths"]), 10)
+        if anchor == SUB_CAM and anchor not in d["paths"] and SUB_CAM_CAMERA in d["paths"]:
+            anchor = SUB_CAM_CAMERA  # KILLER's layout: subCam/Camera posed, the Camera's own field of view
         cam = d["paths"].index(anchor)
         # the parameter node: the other one (PostEffectV2.parameterTransform for the main camera, SubCamera.cameraParameter
         # for the sub camera), position.z × 100 = FOV, scale.x = focus
@@ -73,12 +78,27 @@ def package(src: Path, dest: Path) -> dict:
         if others:
             prm = others[0]
             out = np.concatenate([a[:, cam, 0:7], a[:, prm, 2:3] * 100, a[:, prm, 7:8]], axis=1)
+        elif "fov" in d:
+            # the Camera's field of view (vertical, Unity's Camera.fieldOfView); no focus distance
+            fov = np.array(d["fov"], np.float32)[:, None]
+            out = np.concatenate([a[:, cam, 0:7], fov, np.full((len(a), 1), np.nan, np.float32)], axis=1)
         else:
             # a fixed camera (MVs 0212, 0325: mainCam's constant pose only): the parameter node keeps the rig prefab's
             # values, which aren't in the CDN bundles; NaN, and the player falls back (mvCamera.ts)
             out = np.concatenate([a[:, cam, 0:7], np.full((len(a), 2), np.nan, np.float32)], axis=1)
         out.astype("<f4").tofile(dest / "camera" / f"{name}.bin")
         cameras[name] = {"frames": d["frames"], "fps": d["fps"]}
+        on = d.get("on")
+        if on and not all(on):
+            # [first, last] frame of each run the camera is off (its Camera disabled or a GameObject inactive)
+            off, start = [], None
+            for f, v in enumerate(on + [1]):
+                if not v and start is None:
+                    start = f
+                elif v and start is not None:
+                    off.append([start, f - 1])
+                    start = None
+            cameras[name]["off"] = off
 
     for v in m["vocals"]:
         shutil.copyfile(src / "vocal" / f"{v['assetbundleName']}.m4a", dest / "vocal" / f"{v['assetbundleName']}.m4a")

@@ -44,10 +44,11 @@ function frame(clip: CameraClip, f: number, pos: THREE.Vector3, rot: THREE.Quate
 
 /**
  * Put `camera` where the MV camera is at song time t. Returns the focus distance (for a depth of field later), or null
- * when there's no camera clip at t.
+ * when there's no camera clip at t. fitAspect: widen the FOV on a screen narrower than 16:9 (the main camera's
+ * SekaiCameraAspect); the sub camera renders into its own 1280 × 768 target at its clip's FOV.
  */
 export function applyMvCamera(
-  camera: THREE.PerspectiveCamera, track: TimelineClip[], clips: Map<string, CameraClip>, t: number,
+  camera: THREE.PerspectiveCamera, track: TimelineClip[], clips: Map<string, CameraClip>, t: number, fitAspect = true,
 ): number | null {
   const entry = activeClip(track, t);
   const clip = entry ? clips.get(entry.clip) : undefined;
@@ -67,7 +68,7 @@ export function applyMvCamera(
   }
   camera.quaternion.multiply(FLIP);
   const fov16x9 = Number.isNaN(fa) ? FALLBACK_FOV : cut || w <= 0 ? fa : fa + (fb - fa) * w;
-  const fov = verticalFov(fov16x9, camera.aspect);
+  const fov = fitAspect ? verticalFov(fov16x9, camera.aspect) : fov16x9;
   if (Math.abs(camera.fov - fov) > 1e-4) {
     camera.fov = fov;
     camera.updateProjectionMatrix();

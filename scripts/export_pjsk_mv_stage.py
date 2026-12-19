@@ -269,6 +269,7 @@ class MvStageExporter(StageExporter):
         self.roots: dict[str, dict[str, str]] = {}
         self.node_materials: dict[str, list] = {}  # stageId -> its renderer's Material readers
         self.node_behaviours: dict[str, list] = {}  # stageId -> its MonoBehaviour readers
+        self.mat_name: dict = {}  # Material reader key -> its stage.json name
         self.out.g.asset.generator = "hasu-web-reader export_pjsk_mv_stage.py (UnityPy)"
 
     def texture_file(self, tex_reader) -> str | None:
@@ -342,6 +343,7 @@ class MvStageExporter(StageExporter):
             d["alphaTest"] = float(floats.get("_Cutoff", 0.5))
         d["renderQueue"] = queue
         self.mat_defs[name] = d
+        self.mat_name[ref_key(mat_reader)] = name
         gm = G.Material(name=name, doubleSided=d.get("side") == "double",
                         pbrMetallicRoughness=G.PbrMetallicRoughness(metallicFactor=0.0, roughnessFactor=1.0),
                         alphaMode="BLEND" if d.get("transparent") else "MASK" if "alphaTest" in d else "OPAQUE",
@@ -450,6 +452,33 @@ class MvStageExporter(StageExporter):
         return f"{track}: typeID {ty}"
 
 
+    def monitors(self, tracks: list[dict]) -> list[dict]:
+        """stage.json `monitors`: each LiveMonitor component (Sekai.LiveMonitor) with its node, its settings (imageType 0
+        the main camera's picture, 1 the sub camera's, 2 its own texture as a tileX × tileY sheet; brightness, fade,
+        colours, intensity), the renderer's material slots on a Monitor shader, and the indices of the tracks that
+        animate its fields."""
+        out = []
+        for sid, mbs in self.node_behaviours.items():
+            for mb in mbs:
+                if mb.read().m_Script.read().m_ClassName != "LiveMonitor":
+                    continue
+                tt = mb.read_typetree()
+                controls = {k: v for k, v in tt.items() if not k.startswith("m_")}
+                fields = set(typetree_field_names(tt).values()) | {"behaviourEnabled"}
+                mats = self.node_materials.get(sid, [])
+                slots = [{"slot": i, "material": self.mat_name.get(ref_key(m))} for i, m in enumerate(mats)
+                         if "Monitor" in (self.shader_of(m) or "")]
+                out.append({"node": sid, "enabled": bool(tt.get("m_Enabled", 1)), "imageType": controls.get("imageType", 0),
+                            "materialSlots": [x for x in slots if x["material"]], "controls": controls,
+                            "controlTracks": [i for i, t in enumerate(tracks) if t["target"] == sid and t["property"] in fields]})
+        return out
+
+    @staticmethod
+    def shader_of(mat_reader) -> str | None:
+        sh = try_deref(mat_reader.read().m_Shader)
+        return sh.read_typetree()["m_ParsedForm"]["m_Name"] if sh is not None else None
+
+
 def resolve_light(track: str, b: dict, cls: str):
     """(target, property) of a light timeline binding: the target is the track's name (AmbientLight, DirectionalLight,
     Character<n>AmbientLight, Character<n>RimLight, …), the property its own Transform's or its component's field."""
@@ -554,7 +583,10 @@ def main() -> None:
               "cameraDecoration": bool(camera_deco), "nodes": len(nodes), "materials": len(ex.mat_defs),
               "textures": len(ex.tex_files), "tracks": len(tracks), "lightTracks": len(light_tracks),
               "overrideTextures": sorted(overrides), "stats": dict(ex.stats), "notes": ex.notes}
+    monitors = ex.monitors(tracks)
+    report["monitors"] = len(monitors)
     stage = {"format": FORMAT, "materials": ex.mat_defs, "nodes": node_defs, "roots": ex.roots, "tracks": tracks,
+             "monitors": monitors,
              "lightTracks": light_tracks, "stageInfo": info, "report": report}
     (a.out / "stage.json").write_text(json.dumps(stage, ensure_ascii=False, separators=(",", ":")))
     print(json.dumps(report, ensure_ascii=False, indent=1))

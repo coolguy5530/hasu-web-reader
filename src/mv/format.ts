@@ -41,6 +41,14 @@ export interface MvVocal {
   characters: number[];
 }
 
+/** A camera clip's length; `off`: [first, last] frame of each run where the camera doesn't draw (KILLER's sub camera's
+ * Camera disabled or its GameObject inactive) */
+export interface CameraClipInfo {
+  frames: number;
+  fps: number;
+  off?: [number, number][];
+}
+
 export interface MvJson {
   format: "pjsk-mv/1";
   id: number;
@@ -54,7 +62,7 @@ export interface MvJson {
    * track: the MainCamera's clips; subTrack: the SubCamera's (what the stage's monitors show; the picture itself in MVs
    * whose main camera is one parked frame, 0212 and 0325). Both clips' files have the same layout.
    */
-  camera: { track: TimelineClip[]; subTrack?: TimelineClip[]; clips: Record<string, { frames: number; fps: number }> };
+  camera: { track: TimelineClip[]; subTrack?: TimelineClip[]; clips: Record<string, CameraClipInfo> };
   /** still: a layer (no joint moves 5 cm, e.g. a bone-scale clip on a second Character track), not a dance */
   motions: Record<string, { frames: number; fps: number; still: boolean }>;
   faces: Record<string, { frames: number; fps: number; shapes: string[] }>;
@@ -78,7 +86,10 @@ export interface FaceClip {
   data: Uint8Array;
 }
 
-/** Per frame: mainCam position xyz, rotation xyzw, vertical FOV (degrees at 16:9), focus distance. */
+/**
+ * Per frame: the camera's position xyz, rotation xyzw, vertical FOV in degrees (at 16:9 from a parameter node, or a
+ * Camera's own field of view), focus distance (NaN where the clip has none).
+ */
 export interface CameraClip {
   frames: number;
   fps: number;
