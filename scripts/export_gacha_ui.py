@@ -65,6 +65,10 @@ SPRITES = {
     "ui_gacha_card_image_ur": "UR card frame",
     # the pull animation
     "ui_gacha_btn_skip": "Skip",
+    # the banner carousel (GachaBannerCarouselView, CommonCarouselIndicator)
+    "ui_common_carousel_base": "the carousel's strip (sliced)",
+    "ui_common_carousel_off": "indicator dot",
+    "ui_common_carousel_on": "indicator dot, the banner on screen",
     # shared
     "ui_common_btn_negative": "OK / cancel buttons (sliced)",
     "ui_common_btn_390x120_positive": "もう1回引く / confirm",

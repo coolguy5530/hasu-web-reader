@@ -156,12 +156,13 @@ export function TopButton({ u, w = 214, onClick, disabled, children }: { u: numb
 }
 
 /** GachaTimeBase: 495 × 56, the end time and 「まで」 (TextGachaTime, TextGachaTimeUnit). */
-export function TimePill({ u, banner, t }: { u: number; banner: GachaBanner; t: Strings }) {
+export function TimePill({ u, banner, t, width = 495 }: { u: number; banner: GachaBanner; t: Strings; width?: number }) {
   const text = !banner.start ? t.noDates : banner.end ? jstEnd(banner.end) : t.open;
   return (
-    <div className="relative shrink-0 opacity-90" style={{ ...sliced("ui_gacha_main_change_base", u), width: 495 * u, height: 56 * u }}>
+    <div className="relative shrink-0 opacity-90" style={{ ...sliced("ui_gacha_main_change_base", u), width: width * u, height: 56 * u }}>
       <div className="absolute inset-y-0 flex items-center" style={{ left: -30 * u, right: -30 * u }}>
-        <span style={{ ...NUM, fontSize: 24 * u, lineHeight: 1, width: 430 * u, textAlign: "center" }}>{text}</span>
+        {/* TextGachaTime auto-sizes 10–24 */}
+        <span style={{ ...NUM, fontSize: Math.min(24, Math.max(10, (width - 65) / 9.5)) * u, lineHeight: 1, flex: 1, textAlign: "center", whiteSpace: "nowrap" }}>{text}</span>
         {banner.end && <span style={{ ...JP, fontSize: 22 * u, lineHeight: 1 }}>{t.until}</span>}
       </div>
     </div>

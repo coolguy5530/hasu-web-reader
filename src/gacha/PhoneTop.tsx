@@ -1,0 +1,253 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { List, Menu, House } from "lucide-react";
+import { assetUrl } from "../remoteAssets";
+import { bannerArt, topMedia, type GachaBanner, type GachaDetail } from "./catalog";
+import { HeaderPill, PointsRow, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { pointsOf, type GachaSave, type HistoryEntry } from "./state";
+import type { Strings } from "./strings";
+
+/**
+ * The gacha top screen on a phone, as the game draws it (GachaTopUI in the client's level4; rects from its prefab tree,
+ * .inspect-tmp/gacha156/phase0/prefab_trees/GachaTopUI_layout_full.md): the canvas is 1080 × 1920 matched by height, so
+ * `u` = screen height / 1920 and the canvas is as wide as the phone. From the top:
+ *  - GachaHeader (100): ui_common_title_bg with 「ガチャ」, and the header pill (here what you've spent)
+ *  - Body/Top: the time pill (30, −39) and ガチャ詳細 / ガチャ履歴 (top right)
+ *  - the background: the banner's movie or still, 1440 × 2020, centred 70 lower (GachaTopBackground)
+ *  - Body/Bottom (from 320 up): the select buttons (880 × 320 at 127) and the points row (centred at 55)
+ *  - Footer (280 at 16): GachaBannerCarouselView over ui_common_carousel_base, the banners 576 × 202 a
+ *    cellInterval of 0.37 apart (scrollOffset 0.5), each animated by its position p across the view
+ *    (the GachaBannerCell clip: scale 0.8 → 1 → 0.8 and alpha 0.5 → 1 → 0.5, its anchor riding left to right with the
+ *    pivot right to left), snapping in 0.3 s; prev / next (ui_gacha_main_swipe_left / right, 42 × 84 at ±30); the
+ *    CommonCarouselIndicator's dots (16 × 16, 12 apart) at 20
+ * Ours on top of the game's: home, the list (the site's banner list, search and filters) and the menu, in the header.
+ */
+
+const ui = (name: string) => assetUrl(`/assets/gacha/ui/${name}.webp`);
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+const CELL_INTERVAL = 0.37;
+const SCROLL_OFFSET = 0.5;
+/** the indicator shows a window of dots round the banner on screen (the game's carousel had a handful of banners) */
+const DOTS = 9;
+
+export interface PhoneTopProps {
+  banners: GachaBanner[];
+  banner: GachaBanner;
+  detail: GachaDetail | null;
+  save: GachaSave;
+  t: Strings;
+  u: number;
+  buttons: { props: SelectButtonProps; cost: HistoryEntry["cost"] }[];
+  onSelect: (id: number) => void;
+  onButton: (i: number) => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "menu") => void;
+  onList: () => void;
+}
+
+export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelect, onButton, onOpen, onList }: PhoneTopProps) {
+  // the canvas's width in its units (matched by height: a phone narrower than 9:16 has less than the game's 1080)
+  const canvasW = (typeof innerWidth === "number" ? innerWidth : 1080 * u) / u;
+  const media = topMedia(banner);
+  const src = assetUrl(media.url);
+  const [ready, setReady] = useState<string | null>(null);
+  const bg = `absolute transition-opacity duration-500 ${ready === src ? "opacity-100" : "opacity-0"}`;
+  const bgBox: CSSProperties = { left: "50%", top: `calc(50% + ${70 * u}px)`, width: 1440 * u, height: 2020 * u, transform: "translate(-50%, -50%)", objectFit: "cover" };
+  return (
+    // its own stacking context: the carousel's cells order themselves with z-index, under the list drawer
+    <div className="absolute inset-0 isolate overflow-hidden bg-black">
+      {/* GachaTopBackground: the movie (the featured cards' art in turn) or the still */}
+      <img src={assetUrl(bannerArt(banner.id))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl" />
+      {media.kind === "movie" ? (
+        <video key={src} src={src} muted autoPlay loop playsInline onCanPlay={() => setReady(src)} className={bg} style={bgBox} />
+      ) : (
+        <img key={src} src={src} alt="" onLoad={() => setReady(src)} className={bg} style={bgBox} />
+      )}
+
+      <div className="absolute inset-x-0 top-0" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        {/* GachaHeader: the title bar (ui_common_title_bg, its right 200 sliced) */}
+        <div
+          className="relative flex items-center"
+          style={{ height: 100 * u, borderStyle: "solid", borderWidth: `0 ${200 * u}px 0 0`, borderImage: `url("${ui("ui_common_title_bg")}") 0 200 0 0 fill / 0 ${200 * u}px 0 0 stretch` }}
+        >
+          <a href={import.meta.env.BASE_URL} aria-label="Home" title="Home" className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
+            <House size={Math.max(16, 40 * u)} />
+          </a>
+          <span className="font-jp text-white" style={{ fontSize: 42 * u, fontWeight: 500 }}>
+            {t.title}
+          </span>
+        </div>
+        {/* the header pill (the game's at −30 from the right), then ours: the banner list and the menu */}
+        <div className="absolute flex items-center" style={{ right: 4, top: "env(safe-area-inset-top)", height: 100 * u, gap: 4 }}>
+          <HeaderPill u={Math.max(u, 0.34)} label={t.spentShort} value={save.sisca} onClick={() => onOpen("menu")} />
+          <button type="button" onClick={onList} aria-label={t.showList} title={t.showList} className={`flex h-full items-center justify-center text-white ${FOCUS}`} style={{ width: Math.max(36, 70 * u) }}>
+            <List size={Math.max(18, 40 * u)} />
+          </button>
+          <button type="button" onClick={() => onOpen("menu")} aria-label={t.menu} title={t.menu} className={`flex h-full items-center justify-center text-white ${FOCUS}`} style={{ width: Math.max(36, 70 * u) }}>
+            <Menu size={Math.max(18, 40 * u)} />
+          </button>
+        </div>
+
+        {/* Body/Top: the time pill, ガチャ詳細 / ガチャ履歴 */}
+        <div className="absolute" style={{ left: 30 * u, top: `calc(env(safe-area-inset-top) + ${139 * u}px)` }}>
+          {/* 495 wide in the game's 1080-unit canvas; a phone narrower than 9:16 has less room before the buttons */}
+          <TimePill u={u} banner={banner} t={t} width={Math.min(495, canvasW - 30 - 464 - 20)} />
+        </div>
+        <div className="absolute flex" style={{ right: 30 * u, top: `calc(env(safe-area-inset-top) + ${130 * u}px)`, gap: 4 * u }}>
+          <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
+          <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+        </div>
+      </div>
+
+      <div className="absolute inset-x-0 bottom-0" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <div className="relative" style={{ height: 1000 * u }}>
+          {/* GroupNormalGachaButtons: 880 × 320, bottom at 447 */}
+          <div className="absolute inset-x-0 flex justify-center" style={{ bottom: 447 * u }}>
+            {buttons.map((b, i) => (
+              <SelectButton key={b.props.kind} u={u} b={b.props} t={t} disabled={!detail} onClick={() => onButton(i)} />
+            ))}
+          </div>
+          {/* PointsRoot: centred at 375 (320 + 55) with 150 of padding on the right, so the 600-wide row's centre is at
+              (width − 150) / 2 and its button (371) is centred 150 past its right end. A canvas narrower than the game's
+              1080 scales the pair down to fit */}
+          {banner.exchange && (() => {
+            // the row and its button as PointsRow draws them: 600 + 371, the button overlapping by 2%
+            const total = 600 + 371 - 19;
+            const k = Math.min(1, (canvasW - 20) / total);
+            const left = Math.min(Math.max(10, (canvasW - 150) / 2 - 300 * k), canvasW - 10 - total * k);
+            return (
+              <div className="absolute" style={{ bottom: (375 - 46 * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
+                <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />
+              </div>
+            );
+          })()}
+          {/* Footer: the carousel and its indicator */}
+          <Carousel banners={banners} banner={banner} u={u} onSelect={onSelect} t={t} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** GachaBannerCell's clip at position p (0 left .. 1 right): [scale, alpha]. */
+function cellLook(p: number): [number, number] {
+  const bump = (1 - Math.cos(2 * Math.PI * Math.max(0, Math.min(1, p)))) / 2;
+  return [0.8 + 0.2 * bump, 0.5 + 0.5 * bump];
+}
+
+/** GachaBannerCarouselView: the filtered banners, dragged or stepped, snapping to one in 0.3 s. */
+function Carousel({ banners, banner, u, onSelect, t }: { banners: GachaBanner[]; banner: GachaBanner; u: number; onSelect: (id: number) => void; t: Strings }) {
+  const index = Math.max(0, banners.findIndex((b) => b.id === banner.id));
+  const [pos, setPos] = useState(index);
+  const posRef = useRef(pos);
+  posRef.current = pos;
+  const viewRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; start: number } | null>(null);
+  // the click that ends a drag lands on the pressed cell; it mustn't snap back to it
+  const dragged = useRef(false);
+  const anim = useRef(0);
+
+  // follow the banner on screen when it changes from elsewhere (the list, a filter)
+  useEffect(() => {
+    if (!drag.current && Math.round(posRef.current) !== index) snapTo(index);
+  }, [index]);
+
+  function snapTo(target: number) {
+    cancelAnimationFrame(anim.current);
+    const from = posRef.current;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 300);
+      const e = 1 - (1 - k) ** 3; // ease out over the prefab's 0.3 s snap
+      setPos(from + (target - from) * e);
+      if (k < 1) anim.current = requestAnimationFrame(step);
+    };
+    anim.current = requestAnimationFrame(step);
+    const b = banners[Math.max(0, Math.min(banners.length - 1, target))];
+    if (b && b.id !== banner.id) onSelect(b.id);
+  }
+  const go = (d: number) => snapTo(Math.max(0, Math.min(banners.length - 1, Math.round(posRef.current) + d)));
+
+  const width = () => viewRef.current?.clientWidth ?? 1;
+  const onDown = (e: ReactPointerEvent) => {
+    cancelAnimationFrame(anim.current);
+    drag.current = { x: e.clientX, start: posRef.current };
+    dragged.current = false;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+  };
+  const onMove = (e: ReactPointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    if (Math.abs(dx) > 4) dragged.current = true;
+    setPos(Math.max(-0.4, Math.min(banners.length - 0.6, d.start - dx / (width() * CELL_INTERVAL))));
+  };
+  const onUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d) snapTo(Math.max(0, Math.min(banners.length - 1, Math.round(posRef.current))));
+  };
+
+  const near = banners.map((b, i) => ({ b, i })).filter(({ i }) => Math.abs(i - pos) < 2.2);
+  const first = Math.max(0, Math.min(banners.length - DOTS, index - Math.floor(DOTS / 2)));
+  const dots = banners.slice(first, first + DOTS);
+  return (
+    <div className="absolute inset-x-0" style={{ bottom: 16 * u, height: 280 * u }}>
+      {/* ui_common_carousel_base (sliced 8 / 20) */}
+      <div
+        className="absolute inset-0"
+        style={{ borderStyle: "solid", borderWidth: `${20 * u}px ${8 * u}px`, borderImage: `url("${ui("ui_common_carousel_base")}") 20 8 fill / ${20 * u}px ${8 * u}px stretch` }}
+      />
+      {/* Viewport / Content (inset 40, 15 up) */}
+      <div
+        ref={viewRef}
+        className="absolute inset-x-0 isolate touch-pan-y select-none overflow-hidden"
+        style={{ top: 5 * u, bottom: 35 * u }}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+      >
+        {near.map(({ b, i }) => {
+          const p = (i - pos) * CELL_INTERVAL + SCROLL_OFFSET;
+          const [scale, alpha] = cellLook(p);
+          return (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => !dragged.current && i !== Math.round(pos) && snapTo(i)}
+              aria-label={b.title}
+              aria-current={i === index ? "true" : undefined}
+              title={b.title}
+              className={`absolute ${FOCUS}`}
+              style={{
+                // anchor at p across the view, pivot (1 − p): it rides from off the left edge to off the right
+                left: `${p * 100}%`,
+                bottom: "50%",
+                width: 576 * u,
+                height: 202 * u,
+                transform: `translate(${-(1 - p) * 100}%, 50%) scale(${scale})`,
+                transformOrigin: `${(1 - p) * 100}% 50%`,
+                opacity: alpha,
+                zIndex: Math.round(100 - Math.abs(i - pos) * 10),
+              }}
+            >
+              <img src={assetUrl(bannerArt(b.id))} alt="" draggable={false} className="h-full w-full" />
+            </button>
+          );
+        })}
+      </div>
+      {/* ButtonPrevBanner / ButtonNextBanner */}
+      <button type="button" onClick={() => go(-1)} aria-label={t.prev} title={t.prev} disabled={index === 0} className={`absolute top-1/2 z-10 -translate-y-1/2 disabled:opacity-30 ${FOCUS}`} style={{ left: 30 * u, width: 42 * u, height: 84 * u }}>
+        <img src={ui("ui_gacha_main_swipe_left")} alt="" className="h-full w-full" />
+      </button>
+      <button type="button" onClick={() => go(1)} aria-label={t.next} title={t.next} disabled={index >= banners.length - 1} className={`absolute top-1/2 z-10 -translate-y-1/2 disabled:opacity-30 ${FOCUS}`} style={{ right: 30 * u, width: 42 * u, height: 84 * u }}>
+        <img src={ui("ui_gacha_main_swipe_right")} alt="" className="h-full w-full" />
+      </button>
+      {/* CommonCarouselIndicator */}
+      <div className="absolute inset-x-0 flex justify-center" style={{ bottom: 20 * u, height: 40 * u, gap: 12 * u, alignItems: "center" }} aria-hidden>
+        {dots.map((b) => (
+          <img key={b.id} src={ui(b.id === banner.id ? "ui_common_carousel_on" : "ui_common_carousel_off")} alt="" style={{ width: 16 * u, height: 16 * u }} />
+        ))}
+      </div>
+    </div>
+  );
+}

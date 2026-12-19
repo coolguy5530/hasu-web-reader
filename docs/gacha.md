@@ -53,8 +53,8 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   the whole picture. Sort, filters, search and the banner on screen are in the address
   (`?g=<id>&q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc`; `src/gacha/listState.ts`).
 - **The banner** is the game's top screen (`GachaTopUI`): behind, its movie (`picture_gacha_top_<id>`, the featured
-  cards' art in turn, each with the member's name plate; looped and muted) or still. On a phone it fills the screen
-  behind the strip; on a wider screen (aspect 4:5 and up) it's the game's portrait frame (1440 × 2020, the screen's
+  cards' art in turn, each with the member's name plate; looped and muted) or still. On a wider screen (aspect 4:5
+  and up) it's the game's portrait frame (1440 × 2020, the screen's
   height) right of the strip, over its own picture blurred, and where there's room (300 px beside the frame) an info
   panel follows it: the banner, the featured cards in their `image_card_middle_vertical` art (what the game's top and
   pickup screens show of them), the name, period and buttons. (The first wide layout left the sides black: "looks
@@ -68,13 +68,24 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   280 × 280 sphere or money-card base, the pack picture, the 「1回引く!」 title sprite, the price pill) with their pops
   (`PopId` in the price tables: 101 「毎日4時にリセット」, 201 「SR以上1枚確定」, 301 「UR1枚確定」), the paid-only
   banners' own button picture (`LimitedPaidButtonDesignType`: `image_limited_paid_gacha_button_00n`), ガチャ詳細 /
-  ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. On a phone the
-  select buttons run the screen's width (1000 units across: the points row and its button are the widest part) and
-  the strip stops above them. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
+  ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
   middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
   picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
   次へ to the gift bonus (the item names: the gift icons aren't exported), and OK / もう1回引く. The cards fade in
   (the `Result_In` clip isn't exported yet).
+- **On a phone** (narrower than 4:5; `src/gacha/PhoneTop.tsx`) it's the game's own top screen, as asked on
+  2026-12-18 after the strip over the full-screen banner "looks terrible" there. In canvas units, scaled by height:
+  the header (`title_bg` sliced, home, 「ガチャ」, the SIsCa pill, then the list and menu buttons), the time pill
+  (shrunk to fit beside ガチャ詳細 / ガチャ履歴 at top 130, right 30 on a narrow screen), the 1440 × 2020 background
+  centred 70 lower, the select buttons at bottom 447, the points row (scaled down to fit a 320 px screen), and the
+  banner carousel (`GachaBannerCarouselView`) in its 280-high footer at bottom 16. The carousel follows the prefab:
+  `cellInterval` 0.37, `scrollOffset` 0.5, a 0.3 s snap, and each cell (576 × 202) on `GachaBannerCell`'s clip at its
+  place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
+  pivot x = 1 − p, so it rides in from off the left edge to off the right. Dragged, tapped, or stepped with the
+  arrows (`ui_gacha_main_swipe_left/right`). It shows the filtered banners in the list's order, not just those on at
+  the time; the dots (`ui_common_carousel_on/off`) show a window of 9 around the banner on screen, as 215 dots wouldn't
+  fit. The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
+  closes it. A phone on its side gets the wide layout, the header scaled down with the frame.
 - **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result, and the "reached" note when the points cross the next
   multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
   exchange list (`TPopupGachaExchangeList`). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
