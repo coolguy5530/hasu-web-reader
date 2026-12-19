@@ -364,6 +364,10 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
 - **KILLER:** 37 entries (5 muted), 17 prefabs, 272 particle systems; effects.json 5 MB, 90 KB gzipped.
   `eff_0474_moni` builds the equaliser, hearts and chat bubbles at the sub camera (x = 50 m), so `main_monitor_01` shows
   them at 50 s and 95 s as the official video does (`.inspect-tmp/pjsk-mv/align0474/v5/grid.jpg`).
+- **Modules not played** (survey of all 228 MVs, 22,661 particle systems, 2026-12-19): Noise on 4,047 (1,087 with
+  strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078, Collision 565, Force over Lifetime 256,
+  Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with
+  damping at frequency 0.5 (a centimetre or two of drift over a 1 s life), Inherit Velocity only in local space.
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 
