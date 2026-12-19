@@ -6,7 +6,9 @@ story/backgrounds/thumbs/story_bg_image_NNN.webp: 256 x 144, the middle of the p
 tiles show it (about 6 KB each, where a background is about 260 KB). 000 is the game's "no background" and is skipped.
 
 Then src/characters/backgrounds.ts: every background, the ones the story scripts show most first (lines with that
-bgId over public/data/scenarios), then the rest by number.
+bgId over public/data/scenarios), then the rest by number. And public/data/story_backgrounds.json: each story part's
+backgrounds (by its slug, as story_index.json lists the parts), in the order the part first shows them, for the
+picker's chapter filter.
 
 Usage:
   uv run scripts/make_background_thumbs.py [--store ~/github/hasu-web-reader/public/assets]
@@ -50,8 +52,15 @@ def main() -> None:
     print(f"{len(ids)} thumbnails in {out}, {total // 1024} KB")
 
     uses: Counter[str] = Counter()
-    for f in (ROOT / "public" / "data" / "scenarios").glob("*.json"):
-        uses.update(re.findall(r'"bgId":"(story_bg_image_\d+)"', f.read_text()))
+    by_part: dict[str, list[str]] = {}
+    have = set(ids)
+    for f in sorted((ROOT / "public" / "data" / "scenarios").glob("*.json")):
+        found = re.findall(r'"bgId":"(story_bg_image_\d+)"', f.read_text())
+        uses.update(found)
+        # the part's own, first shown first, without the "no background" (000) or any not exported
+        by_part[f.stem] = [b.removeprefix("story_bg_image_") for b in dict.fromkeys(found) if b in have]
+    (ROOT / "public" / "data" / "story_backgrounds.json").write_text(json.dumps(by_part, separators=(",", ":")) + "\n")
+    print(f"public/data/story_backgrounds.json: {len(by_part)} parts, {sum(map(len, by_part.values()))} entries")
     order = sorted(ids, key=lambda b: (-uses[b], b))
     nums = [b.removeprefix("story_bg_image_") for b in order]
     rows = [", ".join(json.dumps(n) for n in nums[i : i + 16]) + "," for i in range(0, len(nums), 16)]

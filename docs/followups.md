@@ -298,9 +298,6 @@ Other sessions have these. Check before starting something that overlaps.
   `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line
   in Klee One 52 px and the name 38 px, a dark outline of 16 shadow directions at radii 3 to 0.5 px). Which font and
   layout the game's own message window uses should come from the game's UI data, not from llll-view. Not built.
-- **Backgrounds by story episode** (#161, asked 2026-12-18; idea from llll-view's `story-background.service.ts`, which
-  lists an episode's `[背景表示]` backgrounds): a filter in View → Background to the backgrounds one story episode shows
-  (our scenarios' `bgId`, public/data/scenarios). Not built.
 - **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Not done: a card that opens her in a

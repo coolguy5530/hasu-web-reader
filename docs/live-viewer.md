@@ -2126,7 +2126,11 @@ copy a link. Linked from the front page's footer.
   put while the view turns, filling the frame at any lens (as the story draws its 3D characters over a still). The
   picker shows the 24 the scripts show most and, on "All 470", every one (all 470 are in the scripts), most shown
   first (`src/characters/backgrounds.ts`); its tiles are 256 x 144 thumbnails (`story/backgrounds/thumbs/`, about 5 KB
-  each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). She opens in front of
+  each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). A chapter list above them (2026-12-19,
+  the user's ask) narrows them to one story chapter's, part by part in the order each part first shows them: the
+  chapters and parts from `public/data/story_index.json`, each part's backgrounds from
+  `public/data/story_backgrounds.json` (the same script, over the scenarios' `bgId`; 398 parts, 17 KB, loaded with the
+  View window). She opens in front of
   `story_bg_image_015` (the club room's door, 7188 lines).
 - **Unshaded members** (2026-12-18, the user's pick): the character viewer draws members without the toon shader's
   shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built: `unshaded`
