@@ -264,6 +264,16 @@ export interface VideoExportResult {
 }
 
 export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions): Promise<VideoExportResult> {
+  // the player character runs on wall-clock time, not stage time: it would race or crawl in a render
+  stage.offline = true;
+  try {
+    return await render(stage, opts);
+  } finally {
+    stage.offline = false;
+  }
+}
+
+async function render(stage: LiveStage, opts: VideoExportOptions): Promise<VideoExportResult> {
   const support = videoExportSupport();
   if (!support.ok) throw new Error(`This browser lacks ${support.missing.join(", ")}`);
 

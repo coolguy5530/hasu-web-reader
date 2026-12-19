@@ -45,6 +45,9 @@ import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown,
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 import { GameRange } from "../components/GameRange";
 import { loadShown } from "../loadReport";
+import PlayerHud from "./player/PlayerHud";
+import type { LivePlayer } from "./player/player";
+import type { PlayerCamera } from "./player/state";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -82,6 +85,8 @@ const ORBIT_TOUCH_ROTATE = 3;
 const AUDIO_WAIT_GRACE_MS = 800;
 /** tailwind.config's `wide`: the side-by-side layout. */
 const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
+/** tailwind.config.js's `short` screen: too short for the stacked layout to pin the stage. */
+const SHORT_QUERY = "(max-height: 519px)";
 const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
 const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
@@ -354,6 +359,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // the game's Arena / Stand views (fixedCamera.ts) for the venue, on concert stages (a With×MEETS room's
   // walls stand where the Stand camera would be, and the game offered only its own camera there)
   const fixedViews: FixedView[] = useMemo(() => (choreo && stageCameras(index?.stage) ? ["arena", "stand"] : []), [choreo, index]);
+  /** The player character at the front row, with its otaku actions (player/; Fes×LIVE only: the rooms have no audience). */
+  const [playerWanted, setPlayerWanted] = useState(false);
+  const playerOn = choreo && playerWanted;
+  const [player, setPlayer] = useState<LivePlayer | null>(null);
+  /** The player view that has the camera (PlayerHud), or null for the viewer's own cameras. */
+  const [playerCam, setPlayerCam] = useState<PlayerCamera | null>(null);
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       // only the keys still in use: older builds saved many more
@@ -612,6 +623,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * phones on the page too (play and the skips in the middle, the time, settings and full screen along the bottom).
    */
   const overlay = fs !== null || phone;
+  /** A short screen (a landscape phone): the player's controls over the stage take their compact layout. */
+  const [shortScreen, setShortScreen] = useState(() => matchMedia(SHORT_QUERY).matches);
+  useEffect(() => {
+    const mq = matchMedia(SHORT_QUERY);
+    const on = () => setShortScreen(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [chromeShown, setChromeShown] = useState(true);
   /** The keyboard shortcuts dialog (? or the keyboard button) is open. */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -1324,6 +1343,27 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stageRef.current?.setStage(showStage);
   }, [showStage, index]);
 
+  useEffect(() => {
+    setPlayer(stageRef.current?.setPlayer(playerOn) ?? null);
+  }, [playerOn, index]);
+  useEffect(() => {
+    if (!player) {
+      setPlayerCam(null);
+      return;
+    }
+    return player.subscribe((h) => setPlayerCam(h.cameraMode));
+  }, [player]);
+  useEffect(() => {
+    // a player view took the camera (LiveStage gave way): the stream's camera, fan cam and fixed views are off
+    if (!playerCam) return;
+    setOnAirState(false);
+    if (fanCam) setFollow(null); // the stage stopped following her with the fan cam
+    setFanCam(false);
+    setFixedViewState(null);
+    // only when a player view takes over
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playerCam]);
+
   // off: the view stops where the pointer lets go (each move is applied whole), for lining up a screenshot
   useEffect(() => {
     if (stageRef.current) stageRef.current.cameraGlide = glide;
@@ -1694,6 +1734,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [exportReady, seek]);
 
+  /** The player's controls go in the page, under the stage, on a phone (not in full screen). */
+  const playerInline = phone && !fs;
+  const playerMembers = useMemo(
+    () => (index?.members ?? []).map((m) => ({ name: m.name, color: MEMBER_COLORS[m.characterId] ?? "#ffffff" })),
+    [index],
+  );
+  const playerKeysBlocked = () => browserOpenRef.current || !!document.querySelector('[aria-modal="true"]');
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (browserOpenRef.current) return; // the Fes×LIVE browser has the keyboard
@@ -1709,7 +1757,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       }
       if (shortcutsOpen) return; // the dialog is in front (it closes on Escape)
       let handled = true;
-      if (k === " ") togglePlay();
+      // while the player is on, its keys (PlayerHud: C H A B P U T K V, J Q E X) come first
+      if (k === "o" && choreo && !e.repeat) setPlayerWanted((v) => !v);
+      else if (k === " ") togglePlay();
       else if (k === ",") step(-1);
       else if (k === ".") step(1);
       // ±5 s like a video player (and the skip buttons); Shift for 1 s
@@ -1835,6 +1885,25 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         { what: "Hide UI / show it again", keys: [["H"]] },
       ],
     },
+    ...(choreo
+      ? [{
+          title: playerOn ? "Player (on: these keys are the player's)" : "Player",
+          rows: [
+            { what: "Player (otaku mode) on / off", keys: [["O"]] },
+            ...(playerOn
+              ? [
+                  { what: "Jump (hold to go higher)", keys: [["J"]] },
+                  { what: "Clap (hold to keep clapping), high clap, ai-ai, hands up", keys: [["C"], ["H"], ["A"], ["B"]] },
+                  { what: "Penlight, UO (then spin), 光害 fan", keys: [["P"], ["U"], ["K"]] },
+                  { what: "Roll, 跳びポ", keys: [["X"], ["T"]] },
+                  { what: "Left / right arm (Shift: straight up)", keys: [["Q"], ["E"]] },
+                  { what: "Player views: 1st, 3rd, wide, side, stage", keys: [["V"]] },
+                  { what: "Look up / down (in a player view; drag to turn)", keys: [["↑"], ["↓"]] },
+                ]
+              : []),
+          ],
+        }]
+      : []),
     {
       title: "General",
       rows: [
@@ -2151,7 +2220,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam && !playerCam ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -2212,6 +2281,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam} />
             </div>
+          )}
+          {player && index && (!camMenuOpen || playerInline) && (
+            <PlayerHud
+              player={player}
+              part={playerInline ? "stage" : "all"}
+              compact={shortScreen}
+              members={playerMembers}
+              bottomClass={fs ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+6.5rem)]" : "bottom-2"}
+              keysBlocked={playerKeysBlocked}
+            />
           )}
           {index && camMenuOpen && stageBox.w > 0 && (
             <div ref={camMenuRef}>
@@ -2622,6 +2701,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
         </footer>
       </div>
+      {player && index && playerInline && (
+        // a phone: the controls would cover its whole stage (and the transport drawn over its bottom), so they
+        // sit under it, outside the stage's box
+        <PlayerHud player={player} part="controls" members={playerMembers} keysBlocked={playerKeysBlocked} />
+      )}
 
       <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
         {/* the sidebar under the picture (phones, portrait tablets): its first row, as the camera presets fill the picture's top */}
@@ -2758,6 +2842,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {index?.stage && !audioOnly && showStage && unlit && (
             <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
+          )}
+          {choreo && (
+            <LabeledCheckbox
+              label="Player (otaku mode)"
+              shortcut="O"
+              title="Stand in the front row yourself: penlight, claps, jumps, UO and more"
+              checked={playerOn}
+              onChange={setPlayerWanted}
+            />
           )}
           {!audioOnly && (
             <LabeledCheckbox
