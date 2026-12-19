@@ -154,4 +154,22 @@ already had below UR. The card face is the card's middle-vertical art (the game 
 card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
-node, so the node's animated transform carries it (exact for Local simulation space). Not played yet: the sound.
+node, so the node's animated transform carries it (exact for Local simulation space; the live viewer's particle
+shaders skip the model matrix, so the gacha scene adds it). Play On Awake is shared by a whole effect, as Unity's
+inspector marks it ("Play On Awake*"): the topmost system decides. The code also plays some itself: each card's
+background (CardAnimationPlayer turns on and plays `effect_bg_particle_r` / `sr` / `ur` / `lr` for the card's
+rarity: the pale blue R, the warm striped SR backgrounds) and the pack's background through a `GameParticleSystemTrack`.
+
+Checked against footage of the game on 2026-12-18 (`youtube.com/watch?v=m4WQe1tgtyw`, 【リンクラ】乙宗梢18歳BRガチャ, a
+40-pull; frames read in headless Chrome through the session proxy, `.inspect-tmp/gacha156/yt/`): the pack on white
+with bubbles, R cards on pale blue, SR on warm orange, the card back turning in 3D, the result's staggered rows on the
+sky, the gift bonus as item icons, and the BR: the card back on a pink star burst, a black screen with the unit logo
+(Cerise Bouquet) and sparkles for about 7 s, the get movie's intro (a close-up), a white flash, then its loop with the
+info plate. The cut-in ends when the card's start voice does (the PlayVoiceMarker at 2.833 s has IsStateSkipVoiceAfter:
+SkipVoiceAfter moves on once the voice stops), not at the clip's 20 s: that needs the voices (not played yet).
+
+LR cards play the same timeline as UR (the same states, sounds and voice marker, a 20 s `card_open_LR` on the same
+nodes, the get movie), with their own background (`effect_bg_particle_lr`: 168 systems, against UR's 45, R's 35 and
+SR's 18; LR streamers, pattern and backdrop textures), their own card-open bursts (`effect_card_open_in_lr` /
+`out_lr`), card back in the pack's ring (`card_set_back_sprite_lr`) and frames (`image_card_frame_small_07_*`), and get
+movies for all 9. Not played yet: the sound.

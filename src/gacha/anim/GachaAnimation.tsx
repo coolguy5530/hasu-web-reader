@@ -53,6 +53,9 @@ const UR_CUT_IN = 8;
 const UR_LOGO = 9;
 
 const URISH = new Set(["UR", "BR", "mUR", "mBR", "LR"]);
+/** CardAnimationPlayer._assets' EffectBackground systems (effect_bg_particle_r / sr / ur / lr): PlayInternalAsync turns
+ * on the one for the card's rarity and off the others; the timeline doesn't */
+const EFFECT_BG: Record<string, number> = { R: 109, SR: 119, UR: 137, LR: 156 };
 
 type Phase =
   | { kind: "loading" }
@@ -99,9 +102,16 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         if (cancelled) return;
         scene = new GachaScene(canvas, data, [PACK, CARD]);
         void loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj));
+        // dev builds: the scene for inspection from the console
+        if (import.meta.env.DEV) (window as unknown as { __gachaScene?: GachaScene }).__gachaScene = scene;
         scene.resize(1080 * u, 1920 * u);
         const pack = data.timelines.PackTimelineOneGradeUp as Timeline;
         const cardTl = data.timelines.CardTimeline as Timeline;
+        // systems the code plays, and those a GameParticleSystemTrack plays (the pack's background)
+        scene.playedByCode([
+          ...Object.values(EFFECT_BG),
+          ...[pack, cardTl].flatMap((tl) => tl.tracks.filter((tr) => tr.type === "GameParticleSystemTrack" && tr.binding !== null).map((tr) => tr.binding!)),
+        ]);
         const multi = cards.length > 1;
         const packGroup = multi ? "Multi" : "Single";
         const packMuted = (g: string | null) => g !== null && g !== packGroup;
@@ -151,11 +161,12 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
 
         const pose = emptyPose();
         let frameDt = 0;
-        const draw = (tl: Timeline, t: number, muted: (g: string | null) => boolean, root: "pack" | "card") => {
+        const draw = (tl: Timeline, t: number, muted: (g: string | null) => boolean, root: "pack" | "card", group?: string) => {
           pose.props.clear();
           pose.active.clear();
           evaluate(data, tl, t, pose, muted);
           evaluateOneshots(data, tl, t, pose, muted);
+          if (group) for (const [g, id] of Object.entries(EFFECT_BG)) pose.active.set(id, g === group);
           scene!.apply(pose);
           const packRoot = scene!.objects.get(403);
           const cardRoot = scene!.objects.get(4);
@@ -241,7 +252,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             } else {
               phaseRef.current = { kind: "card", i: p.i, t, broke, movie, info };
               if (movie !== p.movie || info !== p.info) setPhase(phaseRef.current);
-              draw(cardTl, t, muted, "card");
+              draw(cardTl, t, muted, "card", group === "DR" ? "R" : group);
             }
           }
           raf = requestAnimationFrame(frame);

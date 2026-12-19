@@ -219,6 +219,38 @@ export class GachaScene {
     this.particles = p;
   }
 
+  /** Nodes whose systems the code plays (ParticleSystem.Play: e.g. CardAnimationPlayer's EffectBackground), so they
+   * run while on even without playOnAwake. */
+  private codePlayed = new Set<number>();
+  playedByCode(nodes: number[]) {
+    for (const n of nodes) this.codePlayed.add(n);
+  }
+
+  private systemByNode: Map<number, { playOnAwake?: boolean }> | null = null;
+  private awakeOf(node: number): boolean {
+    if (!this.particles) return false;
+    this.systemByNode ??= new Map(Object.values(this.particles.systems).map((sy) => [sy.node, sy]));
+    const nodes = new Map(this.data.nodes.map((n) => [n.id, n]));
+    let top: { playOnAwake?: boolean } | undefined;
+    for (let n = nodes.get(node); n; n = nodes.get(n.parent)) {
+      const sy = this.systemByNode.get(n.id);
+      if (sy) top = sy;
+    }
+    return top?.playOnAwake !== false;
+  }
+
+  private underCodePlayed(o: THREE.Object3D): boolean {
+    for (const [id, obj] of this.objects) {
+      if (!this.codePlayed.has(id)) continue;
+      let x: THREE.Object3D | null = o;
+      while (x) {
+        if (x === obj) return true;
+        x = x.parent;
+      }
+    }
+    return false;
+  }
+
   /**
    * Play the particle systems: each starts when its GameObject is on in the hierarchy (playOnAwake) and stops when it
    * goes off, stepped at particles.ts's fixed step. A system simulates in its own space and draws under its node, so
@@ -232,7 +264,9 @@ export class GachaScene {
     const seen = new Set<string>();
     for (const [key, sys] of Object.entries(p.systems)) {
       const o = this.objects.get(sys.node);
-      if (!o || sys.rendererEnabled === false || sys.playOnAwake === false || !shown(o, this.scene)) continue;
+      if (!o || sys.rendererEnabled === false || !shown(o, this.scene)) continue;
+      // Play On Awake is shared by a whole effect: the topmost system above (or this one) decides it
+      if (!this.playing.has(key) && !this.awakeOf(sys.node) && !this.underCodePlayed(o)) continue;
       seen.add(key);
       let pl = this.playing.get(key);
       if (!pl) {
@@ -241,6 +275,10 @@ export class GachaScene {
         const draw = new SystemDraw(local, p.meshes, (name) => cachedTexture(this.particleTextures, this.particleLoader, assetUrl(`/assets/gacha/anim/textures/${name}.webp`), name, () => {}), 0);
         const mat = draw.mesh.material as THREE.ShaderMaterial;
         mat.depthTest = false;
+        // the live viewer's particle shaders place particles in world space (its positions are written that way); here
+        // they're in their node's frame, so its transform has to apply too
+        mat.vertexShader = mat.vertexShader.replace("projectionMatrix * viewMatrix * vec4(p, 1.0)", "projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0)");
+        mat.needsUpdate = true;
         draw.mesh.renderOrder = (sys.sorting?.layerValue ?? 0) * 100000 + (sys.sorting?.order ?? 0) * 10 + 5;
         // SystemDraw writes Unity space with x mirrored; this frame is the node's, with z mirrored
         const holder = new THREE.Group();
@@ -263,6 +301,11 @@ export class GachaScene {
       pl.draw.dispose();
       this.playing.delete(key);
     }
+  }
+
+  /** For inspection: the playing systems, their particle counts and whether they draw. */
+  debugParticles() {
+    return [...this.playing].map(([k, pl]) => ({ key: k, node: this.particles?.systems[k]?.node, n: pl.sim.particles.length, visible: pl.draw.mesh.visible, tex: pl.draw.textures.map((t) => !!t.image) }));
   }
 
   /** The camera's position and axes in a node's frame, in Unity's handedness (z flipped back). */

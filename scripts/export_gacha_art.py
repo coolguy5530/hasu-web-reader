@@ -9,7 +9,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   pack     image_gacha_pack_{full,01,turn_00..18}_<id> -> gacha/pack/<id>/   the pack the pull opens, and the 19 strips
            it tears into; their sizes and pivots go to gacha/pack/<id>/pack.json ({name: [w, h, pivotX, pivotY, ppu]})
   anim     image_gacha_card_back, image_gacha_effect_bg_<id>, image_gacha_unit_logo_<unit>, image_gacha_cardinfo_<chara>_<r>
-           -> gacha/anim-art/   what the pull animation's code sets at run time
+           -> gacha/anim-art/   what the pull animation's code sets at run time; their sizes, pivots and pixels per
+           unit in gacha/anim-art/anim-art.json
   pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
   frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
   full     image_card_full_<card id> -> gacha/card-full/<card id>.webp (1280 wide)   every card series' first and last
@@ -111,6 +112,8 @@ def main() -> None:
     out = Path(args.out)
     failed, total = [], 0
     geometry: dict[str, dict[str, list]] = {}
+    # the run-time sprites' sizes, pivots and pixels per unit (anim-art/anim-art.json: {name: [w, h, px, py, ppu]})
+    anim_geo: dict[str, list] = {}
     cards = json.loads(CARDS.read_text())
     for name, items in sets(catalog, cards).items():
         if args.sets and name not in args.sets:
@@ -137,6 +140,8 @@ def main() -> None:
                     img = full
                 if name == "full" and img.width > FULL_WIDTH:
                     img = img.resize((FULL_WIDTH, round(img.height * FULL_WIDTH / img.width)), Image.LANCZOS)
+                if name == "anim":
+                    anim_geo[container] = [w, h, round(sprite.m_Pivot.x, 4), round(sprite.m_Pivot.y, 4), sprite.m_PixelsToUnits]
                 if name == "pack":
                     g, k = rel.split("/")[1], rel.split("/")[2][:-5]
                     geometry.setdefault(g, {})[k] = [w, h, round(sprite.m_Pivot.x, 4), round(sprite.m_Pivot.y, 4), sprite.m_PixelsToUnits]
@@ -148,6 +153,11 @@ def main() -> None:
             except Exception as e:  # noqa: BLE001 - report and carry on with the rest
                 failed.append(container)
                 print(f"[FAIL] {container}: {e!r}")
+    if anim_geo:
+        path = out / "anim-art" / "anim-art.json"
+        old = json.loads(path.read_text()) if path.exists() else {}
+        old.update(anim_geo)
+        path.write_text(json.dumps(dict(sorted(old.items())), separators=(",", ":")) + "\n")
     # each banner's pack geometry beside its sprites (one file each, so several exports can run at once)
     for g, geo in geometry.items():
         (out / "pack" / g / "pack.json").write_text(json.dumps(geo, separators=(",", ":")) + "\n")
