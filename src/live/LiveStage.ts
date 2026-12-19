@@ -26,7 +26,7 @@ import {
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
-  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, prepareLiveCostume, useLiveLighting,
+  AvatarTrackWriter, bindAvatarTrack, concertFaceShadow, hasUnityMaterials, prepareLiveCostume, useLiveLighting,
   type AvatarBinding,
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
@@ -1697,6 +1697,8 @@ export class LiveStage {
           rig.astc = built.astc;
           rig.looks = built.looks;
           rig.slots = built.slots;
+          // a concert's faces as its timelines' ShadowFather_Face sets them (memberToon.ts)
+          if (this.index.timelines?.length) concertFaceShadow(rig.slots);
           rig.faceCostume = built.faceCostume;
           rig.copyFaceBones = built.copyFaceBones;
           rig.facePairs = built.facePairs;

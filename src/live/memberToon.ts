@@ -74,6 +74,27 @@ export interface MemberMaterialSlot {
   materials: THREE.ShaderMaterial[];
 }
 
+/**
+ * A concert's faces as its timelines set them: every ShadowFather_Face (and _Face_unit) track in the dump, 82 over the
+ * 6 lives with renderers.json (read 2026-12-19), puts _1stShadowFather 0, _2ndShadowFather 0 and _1stShadowStep −1 on
+ * the Face slots (CharacterMeshCategory 0) for its whole segment: the face's own shadow step never shows. Set on a
+ * concert's members when their rig is built, so the 14 concerts whose timelines no dump has (and segments a partial
+ * one lacks) look as the rest do; where a track exists it writes the same values. Without it a head tipped back under
+ * raised arms drew a hard painted shadow across the mouth (Kozue, Trick & Cute, fes-20231030, 905–907 s). Not for
+ * With×MEETS rooms (no timelines, no such track to go by). docs/live-viewer.md, "Concert faces".
+ */
+export function concertFaceShadow(slots: MemberMaterialSlot[]) {
+  for (const slot of slots) {
+    if (slot.category !== 0) continue;
+    for (const m of slot.materials) {
+      const u = m.uniforms;
+      if (u._1stShadowStep) u._1stShadowStep.value = -1;
+      if (u._1stShadowFather) u._1stShadowFather.value = 0;
+      if (u._2ndShadowFather) u._2ndShadowFather.value = 0;
+    }
+  }
+}
+
 /** A drawn mesh with the game's material. */
 export interface GameMesh {
   mesh: THREE.Mesh;
