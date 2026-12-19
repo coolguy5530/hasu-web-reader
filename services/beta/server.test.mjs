@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { signSession } from "../shared/auth.mjs";
 import { createBetaStore } from "../shared/betaStore.mjs";
-import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, siteObject } from "./server.mjs";
+import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, previewPath, siteObject } from "./server.mjs";
 
 let now = Date.UTC(2026, 11, 17, 12);
 const clock = () => now;
@@ -45,6 +45,11 @@ assert.equal(siteObject("/static/index-abc.js"), "site/static/index-abc.js");
 assert.equal(siteObject("/%2e%2e/testers.json"), null);
 assert.equal(siteObject("/a//b"), null);
 assert.equal(siteObject("/%E0%A4%A"), null);
+const q = (s) => new URLSearchParams(s);
+assert.equal(previewPath("/gacha.html", q("g=1050402&q=x")), "/gacha/1050402.html");
+assert.equal(previewPath("/cards.html", q("c=1032501")), "/card/1032501.html");
+assert.equal(previewPath("/gacha.html", q("g=../testers")), "/gacha.html");
+assert.equal(previewPath("/live.html", q("g=1050402")), "/live.html");
 assert.equal(cacheControl("site/index.html"), "no-cache");
 assert.match(cacheControl("site/static/index-abc.js"), /immutable/);
 assert.equal(cacheControl("site/data/catalog.json"), "private, max-age=300");
@@ -127,6 +132,16 @@ await storage.put("site/index.html", "<p>home</p>", "text/html");
 await storage.put("site/characters.html", "<p>chara</p>", "text/html");
 await storage.put("site/manifest.webmanifest", '{"name":"x"}', "application/manifest+json");
 await storage.put("site/static/index-abc.js", "console.log(1)", "text/javascript");
+const SHARE_HEAD = `<html><head>
+    <title>2025 AUTUMN LIMITED COLLECTION MEMORY — Hasunosora Archive</title>
+    <meta name="description" content="2025.12.10 – 2026.01.01 (JST)&#10;UR 百生吟子「乙女詞華集」" />
+    <meta property="og:title" content="2025 AUTUMN $& MEMORY" />
+    <meta property="og:image" content="https://signer.example/gacha/og/banner/1050402.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="module" src="/static/gacha-abc.js"></script>
+  </head><body><meta property="og:title" content="not in the head" /></body></html>`;
+await storage.put("site/gacha.html", '<head><meta property="og:title" content="Gacha" /></head>', "text/html");
+await storage.put("site/gacha/1050402.html", SHARE_HEAD, "text/html");
 let [friend, other] = await store.editTesters({ add: "Hana" }).then(() => store.editTesters({ add: "Ruri" }));
 const handler = createBetaHandler({ sessionSecret: SECRET, storage, store, clock });
 const server = http.createServer(handler);
@@ -140,6 +155,22 @@ let r = await get("/characters.html?chara=1041&live=fes-1");
 assert.equal(r.status, 200);
 assert.match(await r.text(), /Open the invite link you were sent/);
 assert.match(r.headers.get("content-security-policy"), /default-src 'none'/);
+// ...with the page's link preview (chat apps' crawlers have no session): a banner's own page's tags, also for its
+// first version's address, and gacha.html's own for an unknown banner; nothing else of the page, and no script
+for (const path of ["/gacha/1050402.html", "/gacha.html?g=1050402&sort=asc"]) {
+  r = await get(path, { "user-agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)" });
+  const html = await r.text();
+  assert.equal(r.status, 200);
+  assert.match(html, /<title>2025 AUTUMN LIMITED COLLECTION MEMORY — Hasunosora Archive<\/title>/);
+  assert.match(html, /<meta property="og:title" content="2025 AUTUMN \$& MEMORY" \/>/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/signer\.example\/gacha\/og\/banner\/1050402\.jpg" \/>/);
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
+  assert.match(html, /Open the invite link you were sent/);
+  assert.doesNotMatch(html, /<script|not in the head|Hasunosora Archive · Beta/);
+}
+assert.match(await (await get("/gacha.html?g=999")).text(), /<title>Hasunosora Archive · Beta<\/title>\n<meta property="og:title" content="Gacha" \/>/);
+assert.match(await (await get("/characters.html")).text(), /<title>Hasunosora Archive · Beta<\/title>\n<link/); // no tags
+assert.match(await (await get("/robots.txt")).text(), /Allow: \/gacha\/\n[\s\S]*Disallow: \/\n$/);
 assert.equal((await get("/static/index-abc.js")).status, 401);
 assert.equal((await get("/api/me")).status, 401);
 assert.equal((await get("/robots.txt")).status, 200);

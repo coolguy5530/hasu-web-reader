@@ -1,13 +1,73 @@
-import { closeSync, cpSync, existsSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import type { GachaIndex } from "./src/gacha/catalog";
+import { bannerShareText, escapeAttr } from "./src/gacha/share";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 /** public/'s folders that ship when the assets are remote: the scenario data, and pjsk/'s redirect page for old links */
 const PUBLIC_DIRS = ["data", "pjsk"];
+/** the GitHub Pages site (base /hasu-web-reader/), for the share pages' og:url and canonical link; another build (the
+ * beta lane's, base /) sets VITE_SITE_ORIGIN or goes without them */
+const PAGES_ORIGIN = "https://coolguy5530.github.io";
+const PAGES_BASE = "/hasu-web-reader/";
+
+/**
+ * Each gacha banner at its own address, gacha/<id>.html (docs/gacha.md, "Shared links"): the built gacha.html with the
+ * banner's title, period and featured cards as its title and description and its gacha/og/banner/ picture as the link
+ * preview (chat apps read these without running the page), so a shared link shows the banner. The page is the same
+ * app: GachaPage reads the banner from the path. The dev server answers gacha/<id>.html with gacha.html.
+ */
+function gachaPages(basePath: string, assetBaseUrl: string) {
+  let outDir = resolve(ROOT, "dist");
+  return {
+    name: "gacha-pages",
+    configResolved(cfg: { root: string; build: { outDir: string } }) {
+      outDir = resolve(cfg.root, cfg.build.outDir);
+    },
+    configureServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: unknown, next: () => void) => void) => void } }) {
+      server.middlewares.use((req, _res, next) => {
+        const m = /^(.*\/)gacha\/\d+\.html(\?.*)?$/.exec(req.url ?? "");
+        if (m) req.url = `${m[1]}gacha.html${m[2] ?? ""}`;
+        next();
+      });
+    },
+    closeBundle() {
+      const template = resolve(outDir, "gacha.html");
+      if (!existsSync(template)) return;
+      const html = readFileSync(template, "utf8");
+      const index = JSON.parse(readFileSync(resolve(ROOT, "public", "data", "gacha_index.json"), "utf8")) as GachaIndex;
+      const version = /"gacha\/og\/banner": "([0-9a-f]+)"/.exec(readFileSync(resolve(ROOT, "src", "assetVersions.ts"), "utf8"))?.[1];
+      const siteOrigin = (process.env.VITE_SITE_ORIGIN ?? (basePath === PAGES_BASE ? PAGES_ORIGIN : "")).replace(/\/+$/, "");
+      const imageBase = assetBaseUrl.trim() ? assetBaseUrl.replace(/\/+$/, "") : `${siteOrigin}${basePath.replace(/\/$/, "")}/assets`;
+      mkdirSync(resolve(outDir, "gacha"), { recursive: true });
+      for (const banner of index.banners) {
+        const text = bannerShareText(banner, index);
+        const title = escapeAttr(text.title);
+        const desc = escapeAttr(text.description);
+        const image = `${imageBase}/gacha/og/banner/${banner.id}.jpg${version ? `?v=${version}` : ""}`;
+        const url = siteOrigin && `${siteOrigin}${basePath}gacha/${banner.id}.html`;
+        const link = url ? `\n    <meta property="og:url" content="${url}" />\n    <link rel="canonical" href="${url}" />` : "";
+        // replacer functions: a title's "$&" or "$'" would be a replacement pattern in a string
+        const page = html
+          .replace(/<title>[^<]*<\/title>/, () => `<title>${title} — Hasunosora Archive</title>`)
+          .replace(/(<meta name="description" content=")[^"]*/, (_m, a: string) => a + desc)
+          .replace(/(<meta property="og:title" content=")[^"]*/, (_m, a: string) => a + title)
+          .replace(/(<meta property="og:description" content=")[^"]*/, (_m, a: string) => a + desc)
+          .replace(
+            /(<meta property="og:image" content=")[^"]*"\s*\/>/,
+            (_m, a: string) =>
+              `${a}${image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:image:alt" content="${title}" />${link}`
+          )
+          .replace(/(<meta name="twitter:card" content=")[^"]*/, (_m, a: string) => `${a}summary_large_image`);
+        writeFileSync(resolve(outDir, "gacha", `${banner.id}.html`), page);
+      }
+    },
+  };
+}
 
 export default defineConfig(({ command, mode }) => {
   const fileEnv = loadEnv(mode, ROOT, "");
@@ -35,6 +95,7 @@ export default defineConfig(({ command, mode }) => {
     publicDir: remoteAllAssets ? false : "public",
     plugins: [
       react(),
+      gachaPages(basePath, assetBaseUrl),
       {
         // The local store keeps the bucket's encoded objects as stored where gcloud didn't decompress them (gzip:
         // the stage GLBs, 2026-12-16; Brotli: any GLB downloaded since GLBs are stored that way, #196): serve those
