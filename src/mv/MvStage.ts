@@ -31,14 +31,17 @@ import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
 import type { MvSource } from "./source";
 
-/** the game's main camera near and far (pjsk-hasu: camera-render.json's `main` rig) */
+/**
+ * The game's MV camera rigs (prefabs MainCamera_MV and SubCamera in the APK's own data, docs/pjsk-mv.md, "The game's
+ * camera rigs"): the main camera's near and far, and the sub camera's
+ */
 const MV_NEAR = 0.1, MV_FAR = 500;
+const SUB_NEAR = 0.01, SUB_FAR = 1000;
 /** the sub camera's target: MusicVideoData.cameraInfo.subCameraCustomWidth × Height (1280 × 768 in KILLER) */
 const SUB_FEED_SIZE = [1280, 768] as const;
 /**
- * The sub camera's clear colour, where it films nothing. The game takes it from the rig prefab's Camera
- * (SubCamera.defaultBackgroundColor), which isn't in the CDN bundles; this is pjsk-hasu's value (Cleista's
- * SUB_BACKGROUND), unverified.
+ * The sub camera's clear colour, where it films nothing: the SubCamera rig prefab's Camera background (clear flags 3,
+ * solid colour), which SubCamera.Setup keeps as defaultBackgroundColor; the same as pjsk-hasu had.
  */
 const SUB_BACKGROUND = new THREE.Color().setRGB(0.729411780834198, 0.8666666746139526, 1, THREE.LinearSRGBColorSpace);
 
@@ -187,7 +190,7 @@ export class MvStage implements PreviewSource {
       this.env = env;
       this.scene.add(env.root);
       if (env.hasSubMonitors && this.meta?.camera.subTrack?.length) {
-        const camera = new THREE.PerspectiveCamera(30, SUB_FEED_SIZE[0] / SUB_FEED_SIZE[1], MV_NEAR, MV_FAR);
+        const camera = new THREE.PerspectiveCamera(30, SUB_FEED_SIZE[0] / SUB_FEED_SIZE[1], SUB_NEAR, SUB_FAR);
         const target = new THREE.WebGLRenderTarget(SUB_FEED_SIZE[0], SUB_FEED_SIZE[1], { depthBuffer: true, colorSpace: THREE.NoColorSpace });
         this.sub = { camera, target };
         env.setSubFeed(target.texture);

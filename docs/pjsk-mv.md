@@ -231,9 +231,8 @@ position.
   SubCamera track as `camera.subTrack`, and the player follows it wherever the main camera's clip is a single frame.
   Renders at 40–45 s (2026-12-18) frame the dancers by the clip's own rotation, so `activeTarget`'s `LookAt` (at a
   `target` set in the prefab, which isn't in the bundles) isn't applied. For a main camera clip without a parameter
-  node, the packager writes NaN for the FOV and focus, and the player falls back to 27.0°, the 50 mm lens, the
-  commonest of the MVs' few lenses (37.8° 35 mm, 27.0° 50 mm, 22.6° 60 mm, 17.1° 80 mm, 11.4° 120 mm on a 24 mm-high
-  sensor). MVs exported before 2026-12-18 have no sub camera samples; it matters only where the main camera is parked
+  node, the packager writes NaN for the FOV and focus, and the player falls back to the rig prefab's own parameter
+  node (`CamParam` at z 0.5: 50°; "The game's camera rigs"). MVs exported before 2026-12-18 have no sub camera samples; it matters only where the main camera is parked
   (these two).
 - Not yet: props (the guitar positions hold nothing, the sitting one sits on air), most of the stage's effects and
   post effects (phase 4, "The stage"); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
@@ -292,14 +291,13 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   tracks that animate its fields (KILLER's `main_monitor_01`: `brightness`).
 - **The sub camera's picture** (`MvStage.renderSubFeed`): where a monitor shows it, the sub camera renders into a
   1280 × 768 target (`cameraInfo.subCameraCustomWidth` × `Height`) at its clip's own FOV, before the main pass, and holds
-  its last frame while it's off. Its clear colour is the rig prefab's (`SubCamera.defaultBackgroundColor`), which isn't
-  in the CDN bundles: the player uses pjsk-hasu's (0.73, 0.87, 1), unverified. The monitors on the main camera get the
-  previous finished frame (`copyMainFeed`).
+  its last frame while it's off, with the rig prefab's clear colour and near / far planes ("The game's camera rigs").
+  The monitors on the main camera get the previous finished frame (`copyMainFeed`).
   - Two sub camera layouts: 0212 and 0325 move `subCam` and a parameter node (FOV = z × 100), KILLER moves
     `subCam/Camera` and animates the Camera's own `field of view` (30°), `m_Enabled` and `m_IsActive`.
     `pjsk_mv_export.py` (export version 3) reads those fields from the clip itself (`camera_fields`, `UA.decode_clip`
     at MvSample's 60 fps frames), and the package writes the FOV and the runs of frames the camera is off (`off`).
-    `subCam`'s own rest pose is in the rig prefab, taken as the identity: KILLER's sub camera sits at x = 50 m
+    `subCam`'s own rest pose (the rig prefab's) is the identity: KILLER's sub camera sits at x = 50 m
     (glTF), looking along −z, through the whole song.
   - MVs exported before version 3 have no sub camera samples (KILLER was redone 2026-12-19); `--all` redoes the rest.
 - **Checked** against the official ROKI video (2026-12-18, `.inspect-tmp/pjsk-mv/stage4b/0002/grid.jpg`, 6 times):
@@ -315,6 +313,20 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
     penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
+
+## The game's camera rigs (2026-12-19)
+
+The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `UnityDataAssetPack.apk`
+(`assets/bin/Data/<guid>`, 7,117 serialized files; range-read from apkpure's mirror with sekai-re's `remotezip.py`, into
+`~/.cache/sekai-re/scratch/apkdata/`). `4cab2a8e…` is `MainCamera_MV`, `e2f2c987…` is `SubCamera`:
+- `MainCamera_MV/mainCam/Camera`: FOV 50, near 0.1, far 500, cleared to black; `mainCam/CamParam` at z 0.5 (so 50° where
+  a clip has no parameter node).
+- `SubCamera/subCam/Camera`: FOV 30, near 0.01, far 1000, cleared to (0.7294, 0.8667, 1, 1) (clear flags 3, solid
+  colour; `SubCamera.Setup` keeps it as `defaultBackgroundColor`); `subCam` and `Camera` at the identity, `CamParam` at
+  z 0.35, `target` at the origin. pjsk-hasu's clear colour was this one.
+- The same pack holds the MV post shaders (`Hidden/Sekai/V2/UberPost`, `Hidden/SekaiRP/PostEffect/BloomLegacy`,
+  `Sekai/Live/MeshFlarePara`, `Hidden/CP/PostEffect/DepthOfField`, `Hidden/Sekai/PostEffect/DownSample-Prefilter`);
+  the base APK's `globalgamemanagers.assets` has URP's stock UberPost and `Hidden/AfterPostProcess/FadeOutBlend`.
 
 ## The effects (`scripts/export_pjsk_mv_effects.py`, 2026-12-19)
 
@@ -348,6 +360,11 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
 SaturationBlur, Saturation, Lut, FadeOut, SekaiDof, DirectionalBlur, Vignette, Solarization …).
 - **Run:** `uv run --group pjsk python -I scripts/export_pjsk_mv_post.py --bundles <bundles> --mv 474 --out
   <public/assets/pjsk/mv/0474/stage>` (needs `live_pv/model/mesh_flare_para/textures/<mv>` for the flares).
+- **One parameter per track:** a post track drives only the parameter its `PostEffectTrackBase.m_ParamType` names (the
+  class's `<X>ParamType` enum, in the clip's field order; DirectionalBlur's two types are the `directionalBlur*` and
+  `radialBlur*` fields, Vignette's one type and MeshFlarePara's none drive all). Writing every field from every track
+  let a Scatter track's unused intensity override the Intensity track's (KILLER at 80 s: 0.05 for 0.07) and a focal
+  length of 0 override 60 mm.
 - **Values:** each clip parameter is a `Sekai.Timeline.Common` type. A `BlendBase<T>` is `CalcBlend` (RVA 0xA034CDC,
   7.2.0 dump): `blendType` 0 (Const) gives `beginValue`; 1 (Blend) maps the song time to 0–1 over the clip
   (`RuntimeBeginTimeStamp` to `RuntimeEndTimeStamp`, the clip's start and end), through `blendCurve`
@@ -360,8 +377,10 @@ SaturationBlur, Saturation, Lut, FadeOut, SekaiDof, DirectionalBlur, Vignette, S
   three).
 - **The shaders:** MvPost's formulas are pjsk-hasu's (pjsk.cleista.cc's recovered programs), not yet checked against
   the game's post shaders.
-- **KILLER:** 77 tracks, 3 LUTs; post.json 5.3 MB, 52 KB gzipped. The 50 s and 95 s frames take on the official
-  video's pastel haze (`.inspect-tmp/pjsk-mv/align0474/v6/grid.jpg`); the bloom at 80 s is weaker than the official.
+- **KILLER:** 41 tracks, 3 LUTs. The frames take on the official video's pastel haze and soft background
+  (`.inspect-tmp/pjsk-mv/align0474/v8/grid.jpg`). The official's glow on the dancers is missing: the game's character
+  shader writes its bloom source (SV_Target2) as the lit colour × the costume's `_ValueTex.g` plus the rim light ×
+  `_SekaiRimLightFactor.y`; our members draw black there (Hasu costumes have no such mask).
 
 ## Rendering an MV (`scripts/render_mv.mjs`)
 

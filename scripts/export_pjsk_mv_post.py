@@ -12,7 +12,7 @@ and Marker tracks. A clip's parameters are the game's Sekai.Timeline.Common type
 blendCurve, beginValue, endValue) is BlendBase.CalcBlend (RVA 0xA034CDC, 7.2.0 dump): Const (0) gives beginValue; Blend
 (1) maps the song time to 0–1 over the clip, through blendCurve (Unity's AnimationCurve.Evaluate; an empty curve
 evaluates to 0) and lerps begin to end. A ParamBase<T> ({param}) is its value. Colours are [r, g, b, a], vectors
-[x, y(, z)].
+[x, y(, z)]. Each track drives only the parameter its m_ParamType names (main()).
 
   uv run --group pjsk python -I scripts/export_pjsk_mv_post.py --bundles <bundles> --mv 474 \\
       --out <public/assets/pjsk/mv/0474/stage>
@@ -201,6 +201,18 @@ def main() -> None:
             tracks.append({"class": kind, "property": "template", "muted": muted, "values": values})
             continue
         props = [k for k, v in clips[0][1].items() if is_blend(v) or is_param(v)]
+        # a post track drives one parameter of its clips: PostEffectTrackBase.m_ParamType, the class's <X>ParamType
+        # enum, whose values follow the clip's fields in order (LegacyBloom: NewBloomBlend, Intensity, Scatter; SekaiDof,
+        # LightOverlay, FadeOut, SaturationBlur alike). DirectionalBlur's two types cover the directionalBlur* and
+        # radialBlur* fields; a class with one type (Vignette's Default) or none (MeshFlarePara) drives them all.
+        param_type = tt.get("m_ParamType")
+        if kind == "DirectionalBlurTrack" and param_type is not None:
+            props = [k for k in props if k.startswith(("directionalBlur", "radialBlur")[param_type])]
+        elif param_type is not None and kind != "VignetteTrack" and len(props) > 1:
+            if param_type >= len(props):
+                notes.append(f"{kind}: m_ParamType {param_type} past its {len(props)} fields, left out")
+                continue
+            props = [props[param_type]]
         for prop in props:
             values, weights = [], []
             for t in times:
@@ -217,6 +229,8 @@ def main() -> None:
                   "values": values, "weights": weights}
             if kind == "MeshFlareParaTrack":
                 tr["meshFlareOrder"] = tt.get("_meshFlareParaOrder", 0)
+            if kind == "DirectionalBlurTrack" and param_type is not None:
+                tr["paramType"] = param_type
             tracks.append(tr)
 
     # the mesh flare textures: MeshFlareParaTexData's three, by order
