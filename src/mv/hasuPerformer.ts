@@ -29,7 +29,7 @@ import { bindObjectSpace, objectSpaceOf, toonGlobals } from "../engine/gameToonM
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { EYE_VERT, UBER_EYE_VERT } from "../engine/shaders/uberToonGame";
 
-import type { CharacterLight } from "./stage/MvEnvironment";
+import { stageLight, type CharacterLight } from "./stage/MvEnvironment";
 
 const loader = new GLTFLoader().setKTX2Loader(costumeKtx2Loader());
 
@@ -108,6 +108,7 @@ uniform float sekaiCharIntensity;
 uniform float sekaiRimOn, sekaiRimRange, sekaiRimInfluence, sekaiRimUseShadow, sekaiRimEdge, sekaiRimSharpness, sekaiOutlineOn, sekaiOutlineBlending;
 uniform vec4 sekaiRimColor, sekaiShadowRimColor, sekaiOutlineColor;
 uniform vec3 sekaiRimDir;
+uniform float sekaiBright, sekaiRimEmission;
 #ifdef SEKAI_RIM
 varying vec3 vSekaiPos, vSekaiNormal;
 float sekaiSmooth01(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
@@ -133,6 +134,16 @@ vec3 sekaiRim() {
 #endif
 void main() {
   hasuMain();
+  if (sekaiBright > 0.5) {
+    // the bloom's source (MvPost's bright pass): PJSK's toon program writes the lit colour × its costume's _ValueTex.g
+    // (a glow mask Hasu costumes don't have) plus the rim × emission; we have the rim's part
+    vec3 b = vec3(0.0);
+#ifdef SEKAI_RIM
+    if (sekaiRimOn > 0.5) b = sekaiRim() * sekaiRimEmission;
+#endif
+    gl_FragColor.rgb = b;
+    return;
+  }
   vec3 c = gl_FragColor.rgb;
 #ifdef SEKAI_RIM
   if (sekaiRimOn > 0.5) c += sekaiRim();
@@ -203,7 +214,9 @@ function finishPerformer(
     sekaiRimOn: { value: 0 }, sekaiRimColor: { value: new THREE.Vector4() }, sekaiShadowRimColor: { value: new THREE.Vector4() },
     sekaiRimUseShadow: { value: 1 }, sekaiRimDir: { value: new THREE.Vector3(0, 0, 1) }, sekaiRimRange: { value: 9 },
     sekaiRimInfluence: { value: 1 }, sekaiRimEdge: { value: 0.001 }, sekaiRimSharpness: { value: 0.5 }, sekaiOutlineOn: { value: 0 }, sekaiOutlineColor: { value: new THREE.Vector4(0, 0, 0, 1) },
-    sekaiOutlineBlending: { value: 1 },
+    sekaiOutlineBlending: { value: 1 }, sekaiRimEmission: { value: 1 },
+    // the stage's bright-pass switch (MvPost), shared with its materials
+    sekaiBright: stageLight.sekaiBright,
   };
   model.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
@@ -272,6 +285,7 @@ function finishPerformer(
         light.sekaiRimInfluence.value = rim.lightInfluence;
         light.sekaiRimEdge.value = rim.edgeSmoothness;
         light.sekaiRimSharpness.value = rim.shadowSharpness;
+        light.sekaiRimEmission.value = rim.emission;
       }
       light.sekaiOutlineOn.value = outline ? 1 : 0;
       if (outline) {

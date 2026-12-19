@@ -455,6 +455,11 @@ export interface CharacterRim {
   lightInfluence: number;
   edgeSmoothness: number;
   shadowSharpness: number;
+  /**
+   * how much of the rim goes into the bloom's source: SekaiCharacterRimLight.emission, which Update (RVA 0x5616A60)
+   * packs as _SekaiRimLightFactor.y, the toon program's SV_Target2 = lit colour × _ValueTex.g + rim × that
+   */
+  emission: number;
 }
 export interface CharacterLight {
   ambient: [number, number, number];
@@ -1207,6 +1212,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
           useShadowColor: value("isUseShadowColor", 1) >= 0.5, dir, range: value("range", 9),
           lightInfluence: value("lightInfluence", 1), edgeSmoothness: value("edgeSmoothness", 0.001),
           shadowSharpness: value("shadowSharpness", 0.5),
+          emission: value("emission", 1),
         };
       }
       return { ambient: [v[0], v[1], v[2]], intensity: v[3] * stageLight.sekaiAll.value, outline, rim };

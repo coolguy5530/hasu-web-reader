@@ -16,7 +16,10 @@
  * - the finish: DirectionalBlurTrack (directional or radial), FadeOutTrack's fadeOutBeforeProp, VignetteTrack
  * - after the camera decoration: FadeOutTrack's fadeOut (added) and fadeOutLerp (towards white or black); .5 is neutral
  * The formulas are the game's as pjsk.cleista.cc recovered them (mv-post-shaders.js, mv-post-extra-shaders.js,
- * mv-post-math.js, mesh-flare-math.js); everything is gamma space, like the rest of the stage.
+ * mv-post-math.js, mesh-flare-math.js); everything is gamma space, like the rest of the stage. The grade was checked
+ * against the game's own Hidden/Sekai/V2/UberPost (Final and SaturationBlur passes, GLES3, from the app's asset pack,
+ * 2026-12-19; docs/pjsk-mv.md): the same bloom blend, overlay, incident light, saturation matrix, solarization, LUT
+ * lookup and weights, fade and vignette.
  */
 import * as THREE from "three";
 import { stageLight } from "./MvEnvironment";
@@ -159,7 +162,7 @@ void main() {
     texture2D(source, uv - blueOffset + radial * channelScale.b).b);
   if (bloomOn > .5) {
     vec3 b = texture2D(bloomTex, uv).rgb;
-    c = clamp(c + b - c * b * bloomScreen, 0., 1.);
+    c = c + b - c * b * bloomScreen; // unclamped until after the saturation blur, as Hidden/Sekai/V2/UberPost
   }
   vec2 p = (2. * vUv - 1.) * vec2(aspect, 1.);
   vec2 axis = brightPosition - darkPosition;

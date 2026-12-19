@@ -375,12 +375,24 @@ SaturationBlur, Saturation, Lut, FadeOut, SekaiDof, DirectionalBlur, Vignette, S
 - **Mesh flares:** `MeshFlareParaTrack._meshFlareParaOrder` (0–2) picks the slot; the textures are
   `MeshFlareParaTexData._texture2Ds` from `live_pv/model/mesh_flare_para/textures/<mv>` (KILLER: `common_texture` in all
   three).
-- **The shaders:** MvPost's formulas are pjsk-hasu's (pjsk.cleista.cc's recovered programs), not yet checked against
-  the game's post shaders.
+- **The shaders, checked against the game's** (2026-12-19, GLES3 from the app's asset pack, "The game's camera rigs";
+  dumps in `.inspect-tmp/pjsk-mv/shaders/`): `Hidden/Sekai/V2/UberPost`'s Final pass has MvPost's grade formula for
+  formula: bloom `src + b − mode·src·b`, the overlay (2co / 1 − 2(1 − c)(1 − o)) along the bright–dark axis in
+  aspect-scaled screen space, the incident light, the saturation blur's mix then a clamp, the saturation matrix
+  (.701 / .299 / .587 / .413 / .114 / .886), solarization, the LUT lookup (c · 15/16 + .5/16, front then back, both from
+  the pre-LUT colour), the fade before the props, the vignette. The one difference, a clamp right after the bloom that
+  the game doesn't have, is gone. `SaturationBlur` applies the same saturation matrix (MvPost's luma mix is it to
+  within .001). `Hidden/SekaiRP/PostEffect/BloomLegacy`'s blur is postBlur's 7 taps (0.65 / .204, 2.43 / .198,
+  4.37 / .098) and its ConbineURP pass doubles, the gains' 2×.
+- **The dancers in the bloom:** the game's toon program writes its bloom source (SV_Target2) as the lit colour × the
+  costume's `_ValueTex.g` plus the rim × `_SekaiRimLightFactor.y`, which `SekaiCharacterRimLight.Update` (RVA
+  0x5616A60) fills with the rim light's `emission` (the vector is range, emission, edgeSmoothness,
+  GammaToLinear(lightInfluence)). Our dancers write the rim × emission (hasuPerformer.ts, `sekaiBright`); Hasu costumes
+  have no `_ValueTex` mask, so the lit-colour part is left out. KILLER's emission rises to 2.0 at 79–81 s, where the
+  official video glows.
 - **KILLER:** 41 tracks, 3 LUTs. The frames take on the official video's pastel haze and soft background
-  (`.inspect-tmp/pjsk-mv/align0474/v8/grid.jpg`). The official's glow on the dancers is missing: the game's character
-  shader writes its bloom source (SV_Target2) as the lit colour × the costume's `_ValueTex.g` plus the rim light ×
-  `_SekaiRimLightFactor.y`; our members draw black there (Hasu costumes have no such mask).
+  (`.inspect-tmp/pjsk-mv/align0474/v9/grid.jpg`), with the dancers' rim glowing at 79–80 s; the official's softer
+  glow over the whole outfit is the costume mask's part.
 
 ## Rendering an MV (`scripts/render_mv.mjs`)
 

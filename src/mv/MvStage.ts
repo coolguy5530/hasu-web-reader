@@ -313,8 +313,9 @@ export class MvStage implements PreviewSource {
     }
     env?.cameraPass(false);
     if (env && this.post) {
-      this.post.render(this.renderer, this.scene, this.camera, t, this.effects ? [env.root, this.effects.root] : [env.root],
-        env.decoration, env.heightFog, env.lensFlares);
+      // the bloom's sources: the stage, the effects, and the dancers (their rim × emission, hasuPerformer.ts)
+      const glowing = [env.root, ...(this.effects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model] : []))];
+      this.post.render(this.renderer, this.scene, this.camera, t, glowing, env.decoration, env.heightFog, env.lensFlares);
     } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);
     if (env?.wantsMainFeed) this.copyMainFeed(env);
