@@ -77,35 +77,48 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   const [kick, setKick] = useState(0);
   // when a pointer last went down on the row: a click without one is the keyboard's Enter, which opens the card
   const pointerAt = useRef(-Infinity);
-  // a mouse dragging the row (it can't swipe): where it started, and whether it has moved enough to be a drag; snapping
-  // is off while it drags. `draggedAt`: when a drag ended, so the click it ends with doesn't open the card
+  // a mouse dragging the row (it can't swipe): where it started, and whether it has moved enough to be a drag. `free`:
+  // snapping off, from the drag's start until the row has settled after it (turning it back on mid-glide re-snaps).
+  // `dragClick`: the click a drag ends with, which the row swallows
   const drag = useRef<{ x: number; left: number; id: number; moved: boolean } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const draggedAt = useRef(-Infinity);
+  const [free, setFree] = useState(false);
+  const dragClick = useRef(false);
+  // a jump's chapter (an arrow, a year, NOW, a tap, the next one by itself): the row's frames don't pick the cards it
+  // passes until it settles, so the band doesn't slide back and a second click counts from the target
+  const target = useRef<number | null>(null);
   // the scroll handler's next frame (the centred card is worked out once a frame while the row moves)
   const frame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
-  /** The card nearest the row's centre, as the game's scroller selects. */
+  /**
+   * The card nearest the row's centre, as the game's scroller selects. The cards are all as wide and as far apart, and
+   * the first is centred at scrollLeft 0 (the row's padding), so it's the scroll over the cards' pitch: two reads a frame.
+   */
   const nearest = (): StoryIndexSeries | undefined => {
     const el = row.current;
-    if (!el) return undefined;
-    const mid = el.scrollLeft + el.clientWidth / 2;
-    let best: HTMLElement | null = null;
-    for (const li of el.querySelectorAll<HTMLElement>("[data-series]"))
-      if (!best || Math.abs(li.offsetLeft + li.offsetWidth / 2 - mid) < Math.abs(best.offsetLeft + best.offsetWidth / 2 - mid)) best = li;
-    return best ? series.find((s) => s.id === Number(best!.dataset.series)) : undefined;
+    const [a, b] = el ? [el.children[0] as HTMLElement | undefined, el.children[1] as HTMLElement | undefined] : [];
+    if (!el || !a) return series[0];
+    const pitch = b ? b.offsetLeft - a.offsetLeft : 1;
+    return series[Math.min(series.length - 1, Math.max(0, Math.round(el.scrollLeft / pitch)))];
   };
-  // while the row moves, the centred card (and with it the year, the count, the faded neighbours) follows every frame;
-  // once it settles, the count to the next move by itself starts over
+  // while the row moves by hand, the centred card (and with it the year, the count, the faded neighbours) follows every
+  // frame; once it settles, a jump's lock and the drag's free scrolling end, and the count to the next move starts over
   const onScroll = () => {
-    cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => {
+    if (target.current == null) {
+      cancelAnimationFrame(frame.current);
+      frame.current = requestAnimationFrame(() => {
+        const s = nearest();
+        if (s) pick(s.id);
+      });
+    }
+    window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => {
+      target.current = null;
+      setFree(false);
       const s = nearest();
       if (s) pick(s.id);
-    });
-    window.clearTimeout(settle.current);
-    settle.current = window.setTimeout(() => setKick((k) => k + 1), SETTLE_MS);
+      setKick((k) => k + 1);
+    }, SETTLE_MS);
   };
   // start with the chapter being read centred, before the first paint (the cards' sizes are fixed, so the layout is known)
   useLayoutEffect(() => {
@@ -118,6 +131,9 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
     const el = row.current;
     const card = s && cardOf(s.id);
     if (!el || !card || !s) return;
+    // locked only when the row has to move (no scroll, no settle to unlock it)
+    const off = card.getBoundingClientRect().left + card.offsetWidth / 2 - (el.getBoundingClientRect().left + el.clientWidth / 2);
+    target.current = Math.abs(off) > 1 ? s.id : null;
     scrollCarouselTo(el, card, "center", true);
     pick(s.id);
   };
@@ -146,20 +162,24 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   }, [moving, shown?.id, series, kick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const arrow = "h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
-  // a mouse dragging the row
+  // a mouse dragging the row; a hand on the row (this or a finger) takes over from a jump in progress
   const dragStart = (e: React.PointerEvent<HTMLOListElement>) => {
+    target.current = null;
     if (e.pointerType !== "mouse" || e.button !== 0 || !row.current) return;
+    e.preventDefault(); // no text selection over the months and synopses
     drag.current = { x: e.clientX, left: row.current.scrollLeft, id: e.pointerId, moved: false };
   };
   const dragMove = (e: React.PointerEvent<HTMLOListElement>) => {
     const d = drag.current;
     const el = row.current;
-    if (!d || !el) return;
+    if (!d || !el || e.pointerId !== d.id) return;
+    // the button let go where the row didn't hear it (outside it before the drag began, a context menu)
+    if (!(e.buttons & 1)) return dragEnd();
     const dx = e.clientX - d.x;
     if (!d.moved && Math.abs(dx) > 4) {
       d.moved = true;
       el.setPointerCapture(d.id);
-      setDragging(true);
+      setFree(true);
     }
     if (d.moved) el.scrollLeft = d.left - dx;
   };
@@ -167,8 +187,9 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
     const d = drag.current;
     drag.current = null;
     if (!d?.moved) return;
-    draggedAt.current = performance.now();
-    setDragging(false);
+    // the click that follows this pointerup, if any, is the drag's
+    dragClick.current = true;
+    window.setTimeout(() => (dragClick.current = false), 0);
     goTo(nearest());
   };
   const shownTerm = shown ? termKey(shown) : null;
@@ -202,7 +223,8 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
         </div>
       </div>
 
-      {/* the game's screen, dark like the site: full width on a phone like the montage */}
+      {/* the game's screen in the front page's colours, on the page like the sections around it; full width on a phone like
+          the montage */}
       <div
         ref={panel}
         // what holds the row (the header's pause button is outside, so pressing play isn't held by its own pointer):
@@ -210,7 +232,10 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
         // finger starts scrolling the row)
         onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
         onPointerLeave={() => setHover(false)}
-        onTouchStart={() => setTouching(true)}
+        onTouchStart={() => {
+          target.current = null;
+          setTouching(true);
+        }}
         onTouchEnd={() => setTouching(false)}
         onTouchCancel={() => setTouching(false)}
         className="-mx-5 mt-3 overflow-hidden [container-type:inline-size] md:mx-0">
@@ -265,9 +290,15 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
           onPointerMove={dragMove}
           onPointerUp={dragEnd}
           onPointerCancel={dragEnd}
+          onClickCapture={(e) => {
+            if (!dragClick.current) return;
+            dragClick.current = false;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
           // relative: the cards' offsetLeft (nearest) is measured from the row; no snapping while a mouse drags it
           className={`relative flex gap-[8.6cqw] overflow-x-auto px-[19.6cqw] pb-[5cqw] pt-[3cqw] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-            dragging ? "cursor-grabbing select-none" : "snap-x snap-mandatory [@media(pointer:fine)]:cursor-grab"
+            free ? "cursor-grabbing select-none" : "snap-x snap-mandatory [@media(pointer:fine)]:cursor-grab"
           }`}
         >
           {series.map((s, i) => {
@@ -299,8 +330,6 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                   onPointerDown={() => (pointerAt.current = performance.now())}
                   draggable={false}
                   onClick={(e) => {
-                    // the click a mouse drag ends with
-                    if (performance.now() - draggedAt.current < 300) return e.preventDefault();
                     const el = row.current;
                     const box = e.currentTarget.getBoundingClientRect();
                     const mid = el ? el.getBoundingClientRect().left + el.clientWidth / 2 : 0;
