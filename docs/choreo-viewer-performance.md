@@ -171,14 +171,16 @@ texture above).
 
 **Track-driven renderers: measured, left out (2026-12-18).** The cheap version of the data texture needs no shader
 change: renderers copied from one material that the same renderer tracks write (same timelines, same tracks, in order)
-always get the same uniform values, so they can share a batch drawn with the first one's material
-(`StageLighting.drivenMaterials` handing each material its list of tracks, added to `batchVenue`'s key). BGP's 110 such
-renderers go into 39 draws, 竜胆祭's 76 into 36. Measured with those batches switched back to their renderers in the same
-page, in turn (`live_perf.mjs --variants`): BGP 47:32 phone class (Light), 183 vs 226 draws, frame 40.4 vs 40.2 ms;
-竜胆祭 69:45 Game, orbit cpu 5.5 ms batched vs 5.1 unbatched on the desktop and 27.4 vs 26.2 at phone class. A draw costs
-about 0.006 ms of CPU at 4× (un-batching all of #64's batches as well, 387 draws, was +1.3 ms), less than the extra
-batches' per-frame matrix sync and per-instance culling. Not merged. The full data texture would merge only ~20 more draws
-(one batch per source material) for shader changes on every driven property, so it isn't worth building either.
+get the same writes in the same order, so they can share a batch drawn with the first one's material (tried as a
+~20-line change: `StageLighting.drivenMaterials` returning each material's list of tracks, added to `batchVenue`'s key;
+not kept). The visible opaque driven renderers (110 in BGP, 76 in 竜胆祭; #64's "~80" was an estimate) go into 39 and 36
+batches. A frame saves fewer draws than that, as renderers outside the view weren't drawn anyway. Measured with those
+batches switched back to their renderers in the same page, in turn (`live_perf.mjs --variants`): BGP 47:32 phone class
+(Light), 183 vs 226 draws, frame 40.4 vs 40.2 ms; 竜胆祭 69:45 Game, orbit cpu 5.5 ms batched vs 5.1 unbatched on the
+desktop and 27.4 vs 26.2 at phone class. A draw costs about 0.006 ms of CPU at 4× (un-batching all of #64's batches as
+well, 204 draws more than batched, was +1.3 ms), less than the extra batches' per-frame matrix sync and per-instance
+culling. Not merged. The full data texture would merge only ~20 more draws (one batch per source material) for shader
+changes on every driven property, so it isn't worth building either.
 
 ### D. Instance the moving lights
 
@@ -274,20 +276,24 @@ states) back each frame, double-buffered, so input and rendering never wait on t
 
 **Measured, not worth it (2026-12-18).** BGP 47:32, Game, headless Chrome on the M5 Max, desktop / 4× CPU:
 - the DMX engine (`DmxEngine.update`): 0.2 / 0.7 ms per playback frame. Its renderer half (uniforms, meshes), 0.3 / 1.3 ms,
-  has to stay with the scene. Light, what phones run by default, has the moving lights off: neither runs.
+  has to stay with the scene. Light, what phones run by default, has the moving lights off: neither runs (only
+  `DmxRenderer.setTime`, for the mirror ball's dots).
 - a seek's catch-up (600 s back, 300 s on, 30 s back): 1.7–2.8 / 7–11 ms in one frame, already capped at `budgetMs`
   (12 ms) a frame.
 - parsing a 60 s chunk once it's downloaded: motion 0.1 / ≤ 0.6 ms (typed-array views onto the download), lip ~0,
   sub-bones 0.3 / 1.4 ms. The gzip is undone by the browser's network stack, off the main thread already.
 - the humanoid solve: E's 0.23 ms.
 
-A worker would take at most ~0.7 ms off a phone-class Game frame and nothing off Light, for a second copy of the
-engine's state posted across every frame. What H didn't list is the main thread's largest cost on phones today: the
-members' cloth (`src/engine/cloth.ts`, 12 ms of a 38 ms phone-class frame at BGP 47:32 on 2026-12-18, 2.2 ms of 11 on the
-desktop). It is per member and deterministic, so workers could step members in parallel, but its inputs are the posed
-bones and its outputs go back into them before the draw. The frame would have to wait for the workers between posing
-and drawing, and pages on GitHub Pages can't share memory with workers (no cross-origin isolation headers), so every
-frame's bones would be copied both ways. Not attempted; it needs the user's go-ahead (a worker architecture).
+A worker would take at most ~0.7 ms off a phone-class Game frame in playback, and the one ≤ 12 ms frame after a seek
+in Game, and nothing off Light, for a second copy of the engine's state posted across every frame. What H didn't list is
+the main thread's largest cost on phones today: the members' cloth (`src/engine/cloth.ts`; BGP 47:32 on 2026-12-18,
+phone class: 12 ms of a frame's 37 ms of CPU, frame 40 ms; desktop: 2.2 ms of 11 in the 2026-12-16 table). It is per
+member and deterministic, so workers could step members in parallel, but its inputs are the posed bones and its outputs
+go back into them before the draw: the frame would have to wait for the workers between posing and drawing, splitting
+`update(t)` in two around an asynchronous hand-off. The bones can go across as transferred buffers (no copy); sharing
+memory instead needs cross-origin isolation, which GitHub Pages can't send as headers (a service worker such as
+coi-serviceworker can add them, and every cross-origin asset would then need CORP). Not attempted; it needs the user's
+go-ahead (a worker architecture).
 
 ### I. Smaller, faster assets
 
@@ -335,8 +341,8 @@ frame's bones would be copied both ways. Not attempted; it needs the user's go-a
   frame (median of three alternating runs), pixel-identical. A small win; most of the rest is the
   per-frame clip mixing and the save/restore of every written uniform.
 - Share programs: give equal material configurations the same `customProgramCacheKey` so three
-  doesn't compile duplicates (55 programs live at 47:32). **Measured (2026-12-18): nothing to share.** BGP 47:32, Game:
-  87 programs live, from 87 distinct GLSL sources. The toon programs differ by real features (skinning, each face mesh's
+  doesn't compile duplicates (55 programs live at 47:32, 2026-12-07). **Measured (2026-12-18): nothing to share.** BGP
+  47:32, Game: 87 programs live (the crowd, effects, flares and VLBs came since), from 87 distinct GLSL sources. The toon programs differ by real features (skinning, each face mesh's
   morph target count, double-sided), and three already reuses one program for equal configurations.
 - Split view renders the scene twice. In Light/Minimal, render the back view at half resolution. Split view went with
   #118 (see Quality above), so there's no back view left to shrink.
