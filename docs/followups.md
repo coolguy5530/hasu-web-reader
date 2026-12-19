@@ -272,6 +272,9 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
+- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): 31 (八重咲ステージ_with用)
+  and the concert stages need the live viewer's lightbake materials and stage lighting (`LiveStage`, stageLighting.ts),
+  not the room loader; room tiles are names only (no thumbnails). Not built.
 - **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
   story line and the speaker's name over the saved picture, in outlined text as llll-view's
   `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line

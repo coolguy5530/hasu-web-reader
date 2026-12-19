@@ -20,6 +20,7 @@ import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
 import { SelectionOutline } from "./selectionOutline";
+import { disposeRoom, loadRoom } from "./room";
 import type { LiveSong } from "../live/setlist";
 
 /**
@@ -340,6 +341,9 @@ export class CharacterStage {
    * and drags' sums are done in it (toGround).
    */
   private ground = new THREE.Group();
+  /** A With×MEETS room around the members (setRoom), on the ground with them; the page drops the picture meanwhile. */
+  private room: { id: string; scene: THREE.Object3D } | null = null;
+  private roomToken = 0;
   private floorSet: Floor = { ...LEVEL_FLOOR };
   /** The grid shows for a moment after the floor is moved, to set it by (ms, performance.now()). */
   private floorShownUntil = 0;
@@ -457,6 +461,7 @@ export class CharacterStage {
     this.backdrop.geometry.dispose();
     (this.backdrop.material as THREE.Material).dispose();
     this.outline?.dispose();
+    if (this.room) disposeRoom(this.room.scene);
     this.kit.dispose();
     this.ktx2.dispose();
     this.renderer.dispose();
@@ -1102,6 +1107,35 @@ export class CharacterStage {
   /** The floor's height (m) and tilt (degrees, forward and to the side), to sit on a background picture's floor. */
   get floorSetting(): Floor {
     return { ...this.floorSet };
+  }
+
+  /**
+   * A With×MEETS room around the members (room.ts: its id, "03" for 部室), or null for none; the last call wins while
+   * one loads. Resolves false where it couldn't load (or another was asked for meanwhile).
+   */
+  async setRoom(id: string | null): Promise<boolean> {
+    const token = ++this.roomToken;
+    if (this.room && this.room.id !== id) {
+      this.ground.remove(this.room.scene);
+      disposeRoom(this.room.scene);
+      this.room = null;
+      this.dirty = true;
+    }
+    if (!id || this.room) return true;
+    try {
+      const scene = await loadRoom(this.loader, id);
+      if (token !== this.roomToken || this.disposed) {
+        disposeRoom(scene);
+        return false;
+      }
+      this.room = { id, scene };
+      this.ground.add(scene);
+      this.dirty = true;
+      return true;
+    } catch (e) {
+      console.warn(`[viewer] room ${id}:`, e);
+      return false;
+    }
   }
 
   /** `show`: the grid shows for a moment, to set it by (not when a link or a scene puts it there). */
@@ -1881,14 +1915,17 @@ export class CharacterStage {
     if (this.lifter.visible) this.placeLifter();
     const backdrop = this.backdrop.visible;
     if (this.matte) {
+      // a see-through picture is of the members alone: no picture, no room
       this.scene.background = this.matte === "black" ? MATTE_BLACK : MATTE_WHITE;
       this.backdrop.visible = false;
+      if (this.room) this.room.scene.visible = false;
     } else if (backdrop) this.placeBackdrop();
     try {
       this.renderer.render(this.scene, this.camera);
     } finally {
       this.scene.background = this.plainColor;
       this.backdrop.visible = backdrop;
+      if (this.room) this.room.scene.visible = true;
     }
     if (!this.picture && this.actors.length > 1 && s?.model.visible) this.drawOutline();
   }
@@ -1896,7 +1933,7 @@ export class CharacterStage {
   /** Outline the selected member: everything else on the stage hidden while her silhouette is drawn (SelectionOutline). */
   private drawOutline() {
     this.outline ??= new SelectionOutline();
-    const hidden: THREE.Object3D[] = [this.backdrop, this.lifter, this.floor, this.ring];
+    const hidden: THREE.Object3D[] = [this.backdrop, this.lifter, this.floor, this.ring, ...(this.room ? [this.room.scene] : [])];
     for (const a of this.actors) {
       hidden.push(a.shadow);
       if (a !== this.sel) hidden.push(a.stand);

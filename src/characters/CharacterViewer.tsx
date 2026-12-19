@@ -20,6 +20,7 @@ import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, TOP_BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
+import { ROOMS } from "./room";
 import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
 
 /**
@@ -273,6 +274,9 @@ export default function CharacterViewer() {
   const [background, setBackground] = useState<string | null>(initial.background);
   /** The floor's height and tilt, to sit the members on the background picture's floor. */
   const [floor, setFloor] = useState<Floor>(initial.floor);
+  /** A With×MEETS room around the members (the picture comes back when it's left), and the one still loading. */
+  const [room, setRoom] = useState<string | null>(initial.room);
+  const [roomLoading, setRoomLoading] = useState<string | null>(null);
   const [blink, setBlink] = useState(initial.blink);
   const [status, setStatus] = useState<StageStatus>("loading");
   const [expressions, setExpressions] = useState<{ key: string; label: string }[]>([]);
@@ -627,7 +631,23 @@ export default function CharacterViewer() {
     if (stage && worn) void stage.show(worn);
   }, [stage, worn]);
 
-  useEffect(() => stage?.setBackground(background), [stage, background]);
+  useEffect(() => stage?.setBackground(room ? null : background), [stage, background, room]);
+  useEffect(() => {
+    if (!stage) return;
+    let live = true;
+    setRoomLoading(room);
+    void stage.setRoom(room).then((ok) => {
+      if (!live) return;
+      setRoomLoading(null);
+      if (!ok && room) {
+        setToast("Couldn't load this room");
+        setRoom(null);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [stage, room]);
   // (the grid shows for a moment when it's moved, not when a link or a scene puts it there)
   const floorSetOnce = useRef(false);
   useEffect(() => {
@@ -663,6 +683,7 @@ export default function CharacterViewer() {
     place: stage?.place ?? null,
     expression,
     background,
+    room,
     floor,
     blink,
     time: stage?.time ?? null,
@@ -727,7 +748,7 @@ export default function CharacterViewer() {
     // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
     if (url === buildLink(initial, false)) return;
     if (url !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  }, [stage, worn, motion, expression, background, floor, perfChoice, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, worn, motion, expression, background, room, floor, perfChoice, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!toast) return;
@@ -1019,7 +1040,12 @@ export default function CharacterViewer() {
             {panel === "view" && (
               <ViewPanel
                 framing={framing} fov={fov} background={background} floorGrid={floorGrid} floor={floor}
-                onFrame={frame} onFov={applyFov} onBackground={setBackground} onReset={resetView} onFloor={setFloor}
+                room={room} roomLoading={roomLoading} onRoom={setRoom}
+                onFrame={frame} onFov={applyFov} onReset={resetView} onFloor={setFloor}
+                onBackground={(id) => {
+                  setRoom(null);
+                  setBackground(id);
+                }}
                 onFloorGrid={setFloorGrid}
                 onResetPlace={() => stage?.setPlace({ x: 0, z: 0, yaw: 0, y: 0 })}
               />
@@ -1864,10 +1890,13 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, floorGrid, floor, onFrame, onFov, onBackground, onReset, onFloorGrid, onResetPlace, onFloor }: {
+function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onReset, onFloorGrid, onResetPlace, onFloor, onRoom }: {
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   background: string | null;
+  room: string | null;
+  roomLoading: string | null;
+  onRoom: (id: string | null) => void;
   floorGrid: boolean;
   floor: Floor;
   onFloor: (f: Floor) => void;
@@ -1925,12 +1954,29 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, onFrame, onFov,
         <p className={`mt-1.5 hidden text-xs md:block ${SOFT_TEXT}`}>Arrow keys move her, Q and E turn her, Page Up and Down lift her (Shift: bigger steps).</p>
       </div>
       <div>
+        <h3 className="mb-1.5 text-xs font-semibold">Room</h3>
+        <p className={`mb-1.5 text-xs ${SOFT_TEXT}`}>The With×MEETS rooms, in 3D around her.</p>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+          {ROOMS.map((r) => (
+            <button
+              key={r.id}
+              onClick={() => onRoom(room === r.id ? null : r.id)}
+              aria-pressed={room === r.id}
+              className={`flex min-h-[44px] items-center justify-center gap-1 rounded-md bg-[#f0f2f5] px-2 text-center font-jp text-xs hover:bg-game-pale ${pickedRing(room === r.id)}`}
+            >
+              {roomLoading === r.id && <Loader2 size={12} className="shrink-0 animate-spin motion-reduce:animate-none" />}
+              {r.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
         <h3 className="mb-1.5 text-xs font-semibold">Background</h3>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
           <button
             onClick={() => onBackground(null)}
-            aria-pressed={background === null}
-            className={`flex aspect-video items-center justify-center rounded-md bg-[#1b2230] text-xs text-white ${pickedRing(background === null)}`}
+            aria-pressed={background === null && !room}
+            className={`flex aspect-video items-center justify-center rounded-md bg-[#1b2230] text-xs text-white ${pickedRing(background === null && !room)}`}
           >
             None
           </button>
@@ -1938,10 +1984,10 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, onFrame, onFov,
             <button
               key={id}
               onClick={() => onBackground(id)}
-              aria-pressed={background === id}
+              aria-pressed={background === id && !room}
               aria-label={`Background ${id.replace("story_bg_image_", "")}`}
               title={id}
-              className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id)}`}
+              className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id && !room)}`}
             >
               <img src={bgThumbUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
             </button>
@@ -1953,7 +1999,8 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, onFrame, onFov,
           </button>
         )}
       </div>
-      <FloorControls floor={floor} onFloor={onFloor} />
+      {/* a room has its own floor */}
+      {!room && <FloorControls floor={floor} onFloor={onFloor} />}
       <button onClick={onReset} className={`flex min-h-[44px] items-center gap-2 text-sm ${SOFT_TEXT} hover:text-[#1b2230]`}>
         <RotateCcw size={15} /> Reset view
       </button>

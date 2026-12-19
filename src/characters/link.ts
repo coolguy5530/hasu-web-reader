@@ -14,6 +14,7 @@ import { DEFAULT_BACKGROUND } from "./cast";
  *       and the performer's letter (as `cast` writes her: a Kozue … m Aoi)
  *  x    the expression (its key without `expression_`); b=0 turns the blink off
  *  bg   the story background behind her (its number, 119 for story_bg_image_119), or none; without it the default
+ *  room a With×MEETS room around the members instead of a picture (its scene's number, 03 for 部室; room.ts)
  *  fl   the floor's height (m), tilt forward and tilt to the side (degrees), to sit on the background's floor; level
  *       without it
  *  t    the motion clock (s); p=1 paused there
@@ -27,7 +28,7 @@ import { DEFAULT_BACKGROUND } from "./cast";
  *       costume, story motion, expression and place as above (empty where she has none), flags "i" for i=0 and "b"
  *       for b=0; the parameters above are the chosen member's
  *  si   where the chosen member comes in that order (0 first; without it, first)
- * The address bar keeps c, m, i, live, song, by, x, bg, fl, w and si as they change; Copy link adds the rest. The whole
+ * The address bar keeps c, m, i, live, song, by, x, bg, room, fl, w and si as they change; Copy link adds the rest. The whole
  * link is also what the page keeps in the browser to come back to, and what a saved scene is (scenes.ts).
  */
 /** Another member on the stage (`w`): what the page keeps of her while she isn't the one chosen. */
@@ -52,6 +53,8 @@ export interface LinkState {
   expression: string | null;
   /** The story background (`story_bg_image_015`), or null for none. */
   background: string | null;
+  /** A With×MEETS room (`03`), which stands in for the background while it's on. */
+  room: string | null;
   floor: Floor;
   blink: boolean;
   time: number | null;
@@ -89,6 +92,7 @@ export function parseLink(params: URLSearchParams): LinkState {
     place: parsePlace(params.get("at")),
     expression: params.get("x") ? `expression_${params.get("x")}` : null,
     background: parseBackground(params.get("bg")),
+    room: /^\d\d$/.test(params.get("room") ?? "") ? params.get("room") : null,
     floor: parseFloor(params.get("fl")),
     blink: params.get("b") !== "0",
     time: num("t"),
@@ -179,6 +183,7 @@ export function buildLink(s: LinkState, full: boolean): string {
   }
   if (s.expression) q.push(["x", s.expression.replace(/^expression_/, "")]);
   if (s.background !== DEFAULT_BACKGROUND) q.push(["bg", s.background ? s.background.replace("story_bg_image_", "") : "none"]);
+  if (s.room) q.push(["room", s.room]);
   if (s.floor.height || s.floor.pitch || s.floor.roll) q.push(["fl", [s.floor.height, s.floor.pitch, s.floor.roll].map((v) => round(v, 2)).join(",")]);
   for (const o of s.others) {
     const flags = (o.motion && !o.motion.intro ? "i" : "") + (o.blink ? "" : "b");

@@ -1985,6 +1985,15 @@ copy a link. Linked from the front page's footer.
   first (`src/characters/backgrounds.ts`); its tiles are 256 x 144 thumbnails (`story/backgrounds/thumbs/`, about 5 KB
   each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). She opens in front of
   `story_bg_image_015` (the club room's door, 7188 lines).
+- **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
+  picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
+  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
+  converts their materials as `LiveStage.prepareVenue` does for a room (the room background shader, URP Unlit and
+  Unity's built-in Unlit/Texture; additive lights and the moving lights' bodies, `Fixture`, left out) and they sit on
+  the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members in
+  them (ChLight white ×1 at (45, 180, 0)). 31 (八重咲ステージ_with用) is left out: the concert stage's lightbake shader
+  needs the live viewer's stage lighting. A picture or None leaves the room (the picture comes back), the Floor
+  controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
 - **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a
   picture shot from above): Height (±2 m), Tilt forward and Tilt sideways (±30°) move the floor and all that stands on
   it, members, shadows, ring, handle and grid, as one group (`CharacterStage.setFloor`, its `ground`); the picture and
