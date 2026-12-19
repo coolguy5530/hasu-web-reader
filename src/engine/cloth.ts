@@ -3510,12 +3510,15 @@ export function createCostumeCloth(
   }
 
   if (boneSims.length === 0 && meshSims.length === 0 && !constraints) return null;
-  // Each cloth at its own world scale (MagicaCloth's team scale is its component's): a bone chain's root's, a mesh
-  // cloth's host's. The same as the model's unless parts are scaled: the choreo viewer's Head & hair scales the outfit
-  // body at the hips and the grafted head and hair back (LiveStage.buildModel). Kept as a ratio to the model's scale,
-  // which is what changes after the build.
+  // A cloth at the scale the choreo viewer's Head & hair gave its part of the body: the outfit body scaled at the hips,
+  // the grafted head and hair scaled back (LiveStage.buildModel tags each node it scales with userData.bodyScale). A
+  // chain takes the product of the tags above its root, a mesh cloth those above its host; 1 for any other costume.
   const buildScale = _vE.setFromMatrixScale(model.matrixWorld).x || 1;
-  const ratio = (o: THREE.Object3D | null | undefined) => ((o ? _vF.setFromMatrixScale(o.matrixWorld).x : 0) || buildScale) / buildScale;
+  const ratio = (o: THREE.Object3D | null | undefined) => {
+    let r = 1;
+    for (let n = o ?? null; n && n !== model; n = n.parent) r *= n.userData.bodyScale ?? 1;
+    return r;
+  };
   const boneRatio = boneSims.map((b) => ratio(b.entries[0]?.node));
   const meshRatio = meshSims.map((m) => ratio(m.sys.hostNode));
   // The pose the costume was built in is the cloth's initial pose, at its scale then

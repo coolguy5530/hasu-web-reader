@@ -1818,8 +1818,12 @@ export class LiveStage {
       const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
       const hipsNode = byName(av.nodes[av.hips].name);
       const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
-      if (hipsNode) hipsNode.scale.setScalar(s);
-      if (headNode) headNode.scale.setScalar(1 / s);
+      const scaleBy = (n: THREE.Object3D, k: number) => {
+        n.scale.multiplyScalar(k);
+        n.userData.bodyScale = (n.userData.bodyScale ?? 1) * k; // the cloth's scale follows (cloth.ts)
+      };
+      if (hipsNode) scaleBy(hipsNode, s);
+      if (headNode) scaleBy(headNode, 1 / s);
       for (const k of ["neck", "head"] as const) {
         const face = built.facePairs?.[k] && model.getObjectByName(built.facePairs[k][0]);
         if (face) face.position.multiplyScalar(s);
@@ -1832,8 +1836,9 @@ export class LiveStage {
           if (n.name.startsWith(prefix) && n.parent && !n.parent.name.startsWith(prefix) && !inSubtree(n, [graft!.faceRoot])) tops.push(n);
         });
         for (const n of tops) {
-          const ws = _scale.setFromMatrixScale(n.parent!.matrixWorld).x;
-          if (Math.abs(ws - 1) > 1e-3) n.scale.setScalar(1 / ws);
+          let ws = 1; // the scale this block gave the bone it hangs from
+          for (let p: THREE.Object3D | null = n.parent; p && p !== model; p = p.parent) ws *= p.userData.bodyScale ?? 1;
+          if (Math.abs(ws - 1) > 1e-3) scaleBy(n, 1 / ws);
         }
         model.updateMatrixWorld(true);
       }
