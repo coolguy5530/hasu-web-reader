@@ -19,8 +19,8 @@ const BASE = import.meta.env.BASE_URL;
  * Each unit's logo over its group, at the sprites' own sizes (so the row doesn't shift as they load): the game's unit
  * logos, and for DOLLCHESTRA, whose unit logo is black and lost on the dark page, the game's white one from its gacha
  * banners (image_gacha_unit_logo_102, scripts/export_character_ui.py). The wide ones are 28 px tall; Edel Note's
- * square emblem 44 px, which it needs to read. Every heading is as tall as the tallest, logos at its foot, so the
- * cards' tops line up across the groups.
+ * square emblem 44 px, which it needs to read. Every heading is as tall as the tallest, logos centred at its foot, so
+ * the cards' tops line up across the groups.
  */
 const LOGOS: Record<string, { url: string; w: number; h: number; tall?: boolean }> = {
   "101": { url: unitLogoUrl("101"), w: 636, h: 193 },
@@ -76,7 +76,7 @@ export function MembersRow({ className, style }: { className?: string; style?: C
       >
         {UNITS.map((u) => (
           <div key={u.en} style={unitBox(u.members.map((m) => m.cid))} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10">
-            <div className="mb-2 flex h-11 items-end">
+            <div className="mb-2 flex h-11 items-end justify-center">
               {u.logo && LOGOS[u.logo] ? (
                 <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className={`${LOGOS[u.logo].tall ? "h-11" : "h-7"} w-auto`} />
               ) : (
