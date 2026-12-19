@@ -179,9 +179,21 @@ export class MvStage implements PreviewSource {
     if (this.disposed || this.lent) return;
     const t = this.time;
     for (const s of this.slots) this.pose(s, t);
-    if (this.cameraMode === "mv" && this.meta) applyMvCamera(this.camera, this.meta.camera.track, this.cameras, t);
+    if (this.cameraMode === "mv" && this.meta) applyMvCamera(this.camera, this.cameraTrack(t), this.cameras, t);
     else this.controls.update();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * The camera to follow: the main camera's track, or the sub camera's where the main camera is one parked frame (MVs
+   * 0212, 0325 park it on a screen in the stage, which shows the sub camera; with no stage, the sub camera is the
+   * picture).
+   */
+  private cameraTrack(t: number) {
+    const { track, subTrack } = this.meta!.camera;
+    const main = activeClip(track, t);
+    const parked = main && (this.meta!.camera.clips[main.clip]?.frames ?? 2) <= 1;
+    return parked && subTrack?.length ? subTrack : track;
   }
 
   private pose(s: Slot, t: number) {

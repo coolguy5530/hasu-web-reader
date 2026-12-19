@@ -9,7 +9,7 @@ layout under pjsk/mv/<id>/, written to the main checkout's public/assets/ (the s
                       pos xyz + rot xyzw, PositionOffset pos xyz + rot xyzw), all frames, then 95 int16 muscles × 1/8192
                       (HumanTrait order) for all frames. Unity axes.
   face/<clip>.bin     60 fps; per frame one uint8 per listed shape (the clip's shapes that ever move), weight × 2.55
-  camera/<clip>.bin   60 fps; per frame 9 float32: mainCam position xyz, rotation xyzw, vertical FOV in degrees at 16:9
+  camera/<clip>.bin   60 fps; per frame 9 float32: mainCam's (or for sub_camera_ clips subCam's) position xyz, rotation xyzw, vertical FOV in degrees at 16:9
                       (the parameter node's z × 100) and focus distance (its scale.x), NaN for a clip without the
                       parameter node (a fixed camera). Unity axes.
   vocal/<ab>.m4a      as exported
@@ -30,6 +30,7 @@ import numpy as np
 FORMAT = "pjsk-mv/1"
 MUSCLE_SCALE = 8192  # muscles reach −3.5..+1.8 (docs), inside ±4
 MAIN_CAM = zlib.crc32(b"mainCam")
+SUB_CAM = zlib.crc32(b"subCam")
 CHAR_TRACK = re.compile(r"^Character(\d+)(?:_(Female|Male))?$")
 
 
@@ -59,15 +60,16 @@ def package(src: Path, dest: Path) -> dict:
         faces[name] = {"frames": d["frames"], "fps": d["fps"], "shapes": [d["shapes"][i] for i in keep]}
 
     cameras = {}
-    paths = [p["hash"] for p in m["cameraPaths"]]
-    for name in m["clips"]["camera"]:
+    clips = [(n, MAIN_CAM) for n in m["clips"]["camera"]] + [(n, SUB_CAM) for n in m["clips"].get("subCamera", [])]
+    for name, anchor in clips:
         d = json.loads((src / "camera" / f"{name}.json").read_text())
         a = np.array(d["data"], dtype=np.float32).reshape(d["frames"], len(d["paths"]), 10)
-        cam = d["paths"].index(MAIN_CAM)
-        # the parameter node: the other one (PostEffectV2.parameterTransform), position.z × 100 = FOV, scale.x = focus
+        cam = d["paths"].index(anchor)
+        # the parameter node: the other one (PostEffectV2.parameterTransform for the main camera, SubCamera.cameraParameter
+        # for the sub camera), position.z × 100 = FOV, scale.x = focus
         others = [i for i in range(len(d["paths"])) if i != cam]
         if len(others) > 1:
-            raise ValueError(f"{name}: expected mainCam and one parameter node, got {d['paths']}")
+            raise ValueError(f"{name}: expected the camera and one parameter node, got {d['paths']}")
         if others:
             prm = others[0]
             out = np.concatenate([a[:, cam, 0:7], a[:, prm, 2:3] * 100, a[:, prm, 7:8]], axis=1)
@@ -93,9 +95,12 @@ def package(src: Path, dest: Path) -> dict:
             "kind": "motion" if kinds == {"motion"} else "face" if kinds == {"face"} else "mixed",
             "clips": [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")} for c in clips],
         })
-    cam_track = [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")}
-                 for t in m["tracks"]["camera"] if t["name"] == "MainCamera" and not t["muted"]
-                 for c in t["clips"] if c["clip"] in cameras]
+    def track_of(rig: str, prefix: str) -> list[dict]:
+        return [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")}
+                for t in m["tracks"]["camera"] if t["name"] == rig and not t["muted"]
+                for c in t["clips"] if c["clip"] in cameras and c["clip"].startswith(prefix)]
+    cam_track = track_of("MainCamera", "main_camera_")
+    sub_track = track_of("SubCamera", "sub_camera_")
     data = m["musicVideoData"]
     ends = [c["start"] + c["duration"] for t in tracks for c in t["clips"]] + [c["start"] + c["duration"] for c in cam_track]
     cut = data.get("cutinInfo") or {}
@@ -110,7 +115,7 @@ def package(src: Path, dest: Path) -> dict:
                       | {"motionType": ci["motionInfo"]["motionType"], "uniqueCharacterIds": ci["motionInfo"]["uniqueCharacterIds"]}
                       for ci in data["characterInfos"]],
         "tracks": tracks,
-        "camera": {"track": cam_track, "clips": cameras},
+        "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras},
         "motions": motions,
         "faces": faces,
         "vocals": m["vocals"],

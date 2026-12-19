@@ -8,7 +8,7 @@ Reads bundles fetched by pjsk_fetch.py (`get --no-deps`): live_pv/mv_data/<id>, 
 music/long/<vocal>, and the body and face bundles below. Writes <out>/<id>/:
   mv.json                  settings, schedule, clip lists, camera paths, vocals, source bundle hashes, outputs
   motion/<clip>.bin|.json  MvBake: frames x 116 float32 (muscles, body pose, formation), 30 fps
-  camera/<clip>.json       MvSample: the camera rig's nodes (mainCam, the parameter node), 60 fps
+  camera/<clip>.json       MvSample: the camera rigs' nodes (mainCam or subCam, the parameter node), 60 fps
   face/<clip>.json         MvSample: blendshape weights on the game's face, 60 fps
   vocal/<ab>.m4a           AAC, from the .acb through vgmstream (built-in key) and ffmpeg
 An MV whose mv.json lists the same source hashes and export version is skipped (--force redoes it), which is what the
@@ -134,6 +134,10 @@ def prepare(mv: str, bundles: Path, out: Path, vocals: list[dict], musics: dict,
     motions = sorted(n for n in char_bind if n.startswith("motion_"))
     faces = sorted(n for n in char_bind if n.startswith("face_"))
     cameras = sorted(n for n in cam_bind if n.startswith("main_camera_"))
+    # the sub camera: what the stage's monitors show, and the whole picture in the MVs whose main camera is parked on a
+    # screen (0212, 0325: main_camera is one constant frame)
+    subs = sorted(n for n in cam_bind if n.startswith("sub_camera_"))
+    sub_paths = sorted({b["path"] for n in subs for b in cam_bind[n] if b["typeID"] == 4})
     # the camera rig's nodes, only known by their path hashes (the rig is a prefab in the APK)
     cam_paths = sorted({b["path"] for n in cameras for b in cam_bind[n] if b["typeID"] == 4})
     music = musics.get(int(mv), {})
@@ -146,8 +150,9 @@ def prepare(mv: str, bundles: Path, out: Path, vocals: list[dict], musics: dict,
         "fillerSec": music.get("fillerSec"),
         "musicVideoData": data,
         "tracks": {"character": char_tracks, "camera": cam_tracks},
-        "clips": {"motion": motions, "face": faces, "camera": cameras},
+        "clips": {"motion": motions, "face": faces, "camera": cameras, "subCamera": subs},
         "cameraPaths": [{"hash": h, "name": forge(h)} for h in cam_paths],
+        "subCameraPaths": [{"hash": h, "name": forge(h)} for h in sub_paths],
         "vocals": [{"id": v["id"], "type": v["musicVocalType"], "assetbundleName": v["assetbundleName"],
                     "characters": [c["characterId"] for c in v["characters"]]} for v in vocals],
         "sources": hashes,
@@ -178,6 +183,9 @@ def bake_and_sample(work: list[dict], bundles: Path, unity: Path, project: Path,
     jobs = []
     for w in work:
         m = w["meta"]
+        if m["clips"].get("subCamera"):
+            jobs.append({"fps": 60, "out": str(w["dest"] / "camera"), "clipBundle": str(w["src"]["camera"]),
+                         "clips": m["clips"]["subCamera"], "paths": m["subCameraPaths"]})
         if m["clips"]["camera"]:
             jobs.append({"fps": 60, "out": str(w["dest"] / "camera"), "clipBundle": str(w["src"]["camera"]),
                          "clips": m["clips"]["camera"], "paths": m["cameraPaths"]})
