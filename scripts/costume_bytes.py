@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import struct
 import subprocess
@@ -33,6 +32,8 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import brotli
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def gzip_len(b: bytes) -> int:
@@ -103,10 +104,32 @@ def mesh_views(j: dict, meshes: set[int]) -> set[int]:
     return s
 
 
+def hidden_meshes(j: dict) -> set[int]:
+    """Meshes on nodes that are inactive or disabled, or under an inactive node (Unity's activeInHierarchy: the
+    viewers set visible = false on the node, which hides its subtree)."""
+    nodes = j.get("nodes", [])
+    out: set[int] = set()
+
+    def walk(i: int, parent_off: bool) -> None:
+        ex = nodes[i].get("extras") or {}
+        off = parent_off or ex.get("active") is False
+        if "mesh" in nodes[i] and (off or ex.get("rendererEnabled") is False):
+            out.add(nodes[i]["mesh"])
+        for c in nodes[i].get("children", []):
+            walk(c, off)
+
+    children = {c for n in nodes for c in n.get("children", [])}
+    for i in range(len(nodes)):
+        if i not in children:
+            walk(i, False)
+    return out
+
+
 def breakdown(path: Path, levers: bool) -> None:
     d, j, b = load(path)
     head = d[: len(d) - len(b)]
-    print(f"{path.name}: raw {len(d) / 1e6:.2f} MB, gzip {gzip_len(d) / 1e6:.3f}, br {br_len(d) / 1e6:.3f}")
+    whole_g, whole_b = gzip_len(d), br_len(d)
+    print(f"{path.name}: raw {len(d) / 1e6:.2f} MB, gzip {whole_g / 1e6:.3f}, br {whole_b / 1e6:.3f}")
     kinds = view_kinds(j)
     chunks: dict[str, bytearray] = defaultdict(bytearray)
     for vi in range(len(j["bufferViews"])):
@@ -125,28 +148,31 @@ def breakdown(path: Path, levers: bool) -> None:
                 out += (cut or {}).get(vi) or view_bytes(j, b, vi)
         return bytes(out)
 
-    hidden = {
-        n["mesh"]
-        for n in j["nodes"]
-        if "mesh" in n and ((n.get("extras") or {}).get("active") is False or (n.get("extras") or {}).get("rendererEnabled") is False)
-    }
+    hidden = hidden_meshes(j)
     shown = {n["mesh"] for n in j["nodes"] if "mesh" in n} - hidden
     inactive = mesh_views(j, hidden) - mesh_views(j, shown)
-    uv1 = {
-        v
-        for m in j["meshes"]
-        for p in m["primitives"]
-        if "TEXCOORD_1" in p["attributes"]
-        for v in accessor_views(j["accessors"][p["attributes"]["TEXCOORD_1"]])
-    }
+    # TEXCOORD_1's views, unless something else reads them too (a shared accessor, interleaved vertices)
+    uv1: set[int] = set()
+    other: set[int] = set()
+    for m in j["meshes"]:
+        for p in m["primitives"]:
+            for a, i in p["attributes"].items():
+                (uv1 if a == "TEXCOORD_1" else other).update(accessor_views(j["accessors"][i]))
+            for i in [*([p["indices"]] if "indices" in p else []), *(i for t in p.get("targets", []) for i in t.values())]:
+                other |= accessor_views(j["accessors"][i])
+    uv1 -= other
     mip0: dict[int, bytes] = {}
     for im in j.get("images", []):
+        if "bufferView" not in im:
+            continue
         seg = view_bytes(j, b, im["bufferView"])
         if seg[:12] == b"\xabKTX 20\xbb\r\n\x1a\n" and struct.unpack_from("<I", seg, 40)[0] > 1:
             lo, ln, _ = struct.unpack_from("<QQQ", seg, 80)  # level index entry 0
             mip0[im["bufferView"]] = seg[:lo] + seg[lo + ln :]
-    base_g, base_b = gzip_len(d), br_len(d)
-    names = sorted(j["meshes"][m]["name"] for m in hidden)
+    # the baseline goes through without() too, so padding between views isn't counted as a saving
+    base = without()
+    base_g, base_b = gzip_len(base), br_len(base)
+    names = sorted(j["meshes"][m].get("name", f"#{m}") for m in hidden)
     trials = [
         (f"inactive meshes {names}", dict(skip=inactive)),
         ("TEXCOORD_1", dict(skip=uv1)),
@@ -165,13 +191,31 @@ def sizes(p: str) -> tuple[str, int, int, int]:
     return p, len(d), gzip_len(d), br_len(d)
 
 
+def main_checkout() -> Path:
+    """The main checkout (a worktree has no public/assets/ of its own); as fetch_archive_video.py."""
+    try:
+        common = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        return Path(common).parent
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT
+
+
 def sample(n: int, seed: int) -> None:
-    main = subprocess.run(["git", "worktree", "list", "--porcelain"], capture_output=True, text=True, check=True)
-    store = Path(main.stdout.splitlines()[0].removeprefix("worktree ")) / "public/assets/3d/costume"
-    ids = sorted(x.name for x in store.iterdir() if x.name.startswith("3d_costume_"))
+    store = main_checkout() / "public/assets/3d/costume"
+    # only costumes with both files, so the two averages are over the same costumes
+    ids = sorted(
+        x.name for x in store.iterdir()
+        if (x / f"{x.name}.glb").exists() and (x / f"{x.name}_astc.glb").exists()
+    )
+    if not ids:
+        sys.exit(f"no costume with both <id>.glb and <id>_astc.glb in {store}")
+    if n > len(ids):
+        print(f"--sample {n}: only {len(ids)} costumes with both files, taking all", file=sys.stderr)
+        n = len(ids)
     random.seed(seed)
     files = [str(store / i / f"{i}{suf}") for i in random.sample(ids, n) for suf in (".glb", "_astc.glb")]
-    files = [f for f in files if os.path.exists(f)]
+    print(f"{n} costumes from {store}")
     with ProcessPoolExecutor(10) as ex:
         res = list(ex.map(sizes, files))
     for label, astc in (("<id>_astc.glb", True), ("<id>.glb", False)):
