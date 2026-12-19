@@ -66,6 +66,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
+| `gacha/` (since 2026-12-18) | 9,443 | 2.2 GB | yes |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -261,6 +262,23 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
+### Gacha simulator (`gacha/`)
+
+The gacha simulator's files (#156, docs/gacha.md), uploaded 2026-12-18 with `upload_assets_gcs.sh gacha` and served
+since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-00012-bqn`, deployed 2026-12-19). Exported from the game's data by `scripts/export_gacha_art.py`,
+`export_gacha_ui.py`, `export_gacha_anim.py`, `export_gacha_movies.py` and `export_gacha_sound.py`:
+
+| Folder | What | Size |
+| --- | --- | ---: |
+| `banner/`, `top/`, `pack/<id>/`, `pop/` | each banner's carousel image, still top screen, pack sprites (with `pack.json`) and pops | 133 MB |
+| `top-movie/` | the 151 banners' top movies (H.264, CRF 30, 720 wide) | 910 MB |
+| `card/`, `card-full/`, `frame/` | cards' middle-vertical and full art, and the rarity frames | 184 MB |
+| `ur-get/`, `ur-home/` | UR / LR / BR get movies (`<series>_in` / `_loop`) and home movies | 904 MB |
+| `anim/`, `anim-art/` | the pull animation's scene, particles and textures, and its run-time sprites | 36 MB |
+| `launcher/` | the home menu's gacha button pictures (`launcher_<id>`, 942 × 278), uploaded 2026-12-19 | 8 MB |
+| `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders) | 1 MB |
+| `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
+
 ### Source material (not served)
 
 ```
@@ -442,7 +460,7 @@ Paths in the bucket aren't versioned, so the URLs are:
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
   covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
-  reader), not the private dumps.
+  reader; `gacha/` since 2026-12-18), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
   (10 minutes).

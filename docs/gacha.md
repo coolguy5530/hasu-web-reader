@@ -1,0 +1,251 @@
+# The gacha simulator (#156)
+
+`gacha.html`: pull on any banner the game ran, at its own odds, with its own screens. It's in the beta lane
+(`docs/beta.md`) until the user says it goes to everyone. Decided with the user on 2026-12-18: the full pull
+animation in the first beta version, the banner top videos and UR card-get movies transcoded and uploaded, and a SIsCa
+tally, exchange points, pull history and a collection kept per device.
+
+## The data
+
+| What | Where it comes from |
+| --- | --- |
+| Rates | `data-inspect/mega-metadata/gacha_details.zip` (MEGA `Metadata/gacha_details.zip`, jayjayli's dump): 215 JSONs, the game's `/v1/webview/gacha/get_detail` answer (`GetGachaDetailResponse`, 5.1.0 dump.cs 122636). `rates` is the card slots of one purchase: `{min 1, max 9}` and `{min 10, max 10}` on every banner. Each slot has `rarities`, `cards` (`rarity`, `name`, `description` = the member, `pickup`, `limited`, `odds`) and `items` (the gift bonus). Odds are in 1/10,000,000; every slot's cards add up to exactly that (the build checks). |
+| Dates, order, featured cards | masterdata `gachaseries.tsv` (`GachaSeriesRecord`, dump.cs 414442), same 215 ids. `StartTime`/`EndTime` are UTC (the Izumi birthday banner 1050323 opens 2025-11-30 15:00 = 00:00 JST). 1040401 and 1040402 have 2035-12-30 placeholders (the list sorts them after the banner before them by id and says their dates are unknown); 19 never closed (end 2035). `PickUpCardSeriesId_1..6` are the featured cards, in the game's order; the rates' `pickup` flag marks every rate-up card, SRs included. |
+| Prices | `giftbonusgachas.tsv` (174 banners; `GiftBonusGachasRecord` 414979) and `giftlessgachas.tsv` (33; 415204): `SingleGachaPrice` 200, `ConsectiveGachaPrice` 2000 for `ConsectiveGachaTimes` 10, the paid-SIsCa-only button (`PaidSIsCaOnlyGachaPrice` 50 for 1 card, `LimitedPaidGachaCount` 1, `LimitedPaidGachaResetType` 1: once a day; the notices say it resets at 04:00). The Welcome and PREMIUM banners have only a paid 10-pull (1000 / 3000), `LimitedPaidGachaResetType` 0: once ever. `ticketonlygachas.tsv` (8; 433115): `GachaTicketId`, `TicketNum`, `ConsectiveGachaTimes`. Whether a button is enabled also came from the server (`GachaSeries.IsSingleEnable`, `IsConsectiveEnable`, 119674), which no dump has: the simulator shows a button wherever the price table has a price. |
+| Cards | `carddatas.tsv` (`CardDatasRecord` 405672), `cardseries.tsv` (`LimitedType`: `CardSeriesMaster.eLimitedType` 397379), `cardrarities.tsv` (3 R, 4 SR, 5 UR, 7 LR, 8 DR, 9 BR, 93–99 mR/mSR/mUR/mBR). The rates name cards, not ids: matched on (card name, member, rarity) with all whitespace removed, since the masterdata writes 「夕霧\xa0綴理」 or 「乙宗梢」 where the rates write 「夕霧 綴理」. All 432 match exactly one card series. A duo or trio card (characters 1020, 1030, 1044, 1053) names its members 「A＆B」. |
+| Exchange | `exchangepointrate.tsv` (`ExchangePointRateRecord` 413658): per `ExchangePointId` (= `gachaseries.GachaExchangePointId`; banners can share one) the cards (`ExchangeItemType` 2, a carddatas id) at 300 or 600 points. 1 point per card drawn, duplicates included (the notices' `guaranteeMessages`). `ExchangePointNoticeNum` is the total that brings up the "reached" popup. In the game leftover points turned into petal coins at the end; the simulator has no clock, so they stay. |
+| Duplicates | `petalcoinexchangerate.tsv` (R 1, SR 3, UR/BR/LR 20, mR 1, mSR 3, mUR/mBR 20 petal coins) and `limitbreakmaterialrate.tsv` (解放Pt. per card series: R 5, SR 10, UR 60, PARTY! and collab URs 100, BR 50), capped at the notices' 9,999 解放Pt. per card and 999,999,999 coins. A new card gives neither. Only 1050317 (2.5th ANNIVERSARY PRIME SELECTION) adds 解放Pt.×300 to its guaranteed 10th card, new or not; only its notice says so (`bonusLimitBreak`, parsed from it). |
+
+`scripts/build_gacha_catalog.py` writes `public/data/gacha_index.json` (the banners and the card table, 143 KB) and
+`public/data/gacha/<id>.json` (a banner's slots as `[card series, odds, pickup]`, gift bonus odds, notice and
+exchange list). Banner kinds for the list's filter come from the data that names them: the featured cards'
+`LimitedType`, the price table, whether the 10th slot is a single rarity at 10,000,000, and "STANDARD" in the title.
+(`GachaType` takes the values 1, 2, 6, 8, 92 and 93, which the dump doesn't name; `FilterType` is 1 on all 215.)
+
+## Drawing
+
+`src/gacha/rng.ts`: a single pull is slot 1; a 10-pull draws slots 1–10, each from the tier whose `min`–`max` holds
+it. A card is an integer in [0, 10⁷) from `crypto.getRandomValues` (rejection sampling, no modulo bias) walked through
+the slot's cumulative odds; on a gift bonus gacha each card also draws one gift from `items`. The 5.1.0 pull animation
+shows every card at its own rarity: `GetCardAnimationSceneController.GetRandomAnimRarity` (RVA 0x4BE1F14, a "show a UR as
+an SR, then rank it up" roll) has no caller, and the pack timeline jumps over its Upgrade section. `src/gacha/rng.test.mjs`
+(CI) checks the draws against the odds (chi-square over 10⁶ draws per slot of seven banners), the slot tiers, the
+rarity groups the animation plays and the duplicate rules.
+
+## Saved on the device
+
+`src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
+(the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
+and the last 1,000 pulls (the game's history was on its server).
+
+## The screen
+
+Asked for on 2026-12-18 after a first, list-page version (rejected as "vibe coded and boring"): laid out like
+Project SEKAI's gacha screen (`ScreenLayerGachaSelect` in its 7.2.0 client, `~/.cache/sekai-re`: a
+`UIPartsLeftTabListController` of banner logos down the left over the selected gacha's `GachaAppealContentPlayer`,
+which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gacha/GachaPage.tsx`:
+
+- **The strip** (the site's: the game only showed the banners on at the time, in its top screen's carousel): every
+  banner's `image_gacha_banner_<id>`, translucent down the left, a divider at each school year (期, April to March,
+  Japan time), newest or oldest first; search (titles, featured card names, member names in Japanese and English), the
+  member row (featured on the banner) and the archive list's filter popup (`src/components/GamePopup.tsx`: kind,
+  limited type, top rarity, a guaranteed 10th card, per member featured / anywhere in the pool). It folds away to show
+  the whole picture. Sort, filters, search and the banner on screen are in the address
+  (`?g=<id>&q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc`; `src/gacha/listState.ts`).
+- **The banner** is the game's top screen (`GachaTopUI`): behind, its movie (`picture_gacha_top_<id>`, the featured
+  cards' art in turn, each with the member's name plate; looped and muted) or still. On a wider screen (aspect 4:5
+  and up) it's the game's portrait frame (1440 × 2020, the screen's
+  height) right of the strip, over its own picture blurred, and where there's room (300 px beside the frame) an info
+  panel follows it: the banner, the featured cards in their `image_card_middle_vertical` art (what the game's top and
+  pickup screens show of them), the name, period and buttons. (The first wide layout left the sides black: "looks
+  pretty bad on desktop due to all the empty space", 2026-12-18.) Previous / next (`_buttonPrevBanner` / `_buttonNextBanner`, here over the strip's
+  order; arrow keys too), rates, history, exchange with the points, and the select buttons at the banner's prices.
+- **The game's parts** (`src/gacha/GameTop.tsx`, `GameResult.tsx`), drawn with its own sprites
+  (`scripts/export_gacha_ui.py`: the gacha scene's sprites from the APK's `data.unity3d`, lossless WebP, their 9-slice
+  borders in `gacha/ui/ui.json`) at the rects of the prefab trees (`GachaTopUI`, `GachaResultNewUI`,
+  `GachaCardResultCell`, dumped 2026-12-18 into `.inspect-tmp/gacha156/phase0/prefab_trees/`), in the game's canvas
+  units (1080 × 1920; the gacha canvas scales by height). The select buttons (`GachaSelectButton` 290 × 320: the
+  280 × 280 sphere or money-card base, the pack picture, the 「1回引く!」 title sprite, the price pill) with their pops
+  (`PopId` in the price tables: 101 「毎日4時にリセット」, 201 「SR以上1枚確定」, 301 「UR1枚確定」), the paid-only
+  banners' own button picture (`LimitedPaidButtonDesignType`: `image_limited_paid_gacha_button_00n`), ガチャ詳細 /
+  ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
+  middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
+  picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
+  次へ to the gift bonus (the item names: the gift icons aren't exported), and OK / もう1回引く. The cards fade in
+  (the `Result_In` clip isn't exported yet).
+- **On a phone** (narrower than 4:5; `src/gacha/PhoneTop.tsx`) it's the game's own top screen, as asked on
+  2026-12-18 after the strip over the full-screen banner "looks terrible" there. In canvas units, scaled by height:
+  the header (`title_bg` sliced, home, 「ガチャ」, the SIsCa pill, then the list and menu buttons), the time pill
+  (shrunk to fit beside ガチャ詳細 / ガチャ履歴 at top 130, right 30 on a narrow screen), the 1440 × 2020 background
+  centred 70 lower, the select buttons at bottom 447, the points row (scaled down to fit a 320 px screen), and the
+  banner carousel (`GachaBannerCarouselView`) in its 280-high footer at bottom 16. The carousel follows the prefab:
+  `cellInterval` 0.37, `scrollOffset` 0.5, a 0.3 s snap, and each cell (576 × 202) on `GachaBannerCell`'s clip at its
+  place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
+  pivot x = 1 − p, so it rides in from off the left edge to off the right. Dragged, tapped, or stepped with the
+  arrows (`ui_gacha_main_swipe_left/right`). It shows the filtered banners in the list's order, not just those on at
+  the time; the dots (`ui_common_carousel_on/off`) show a window of 9 around the banner on screen, as 215 dots wouldn't
+  fit. The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
+  closes it. A phone on its side gets the wide layout, the header scaled down with the frame.
+- **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result, and the "reached" note when the points cross the next
+  multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
+  exchange list (`TPopupGachaExchangeList`). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
+  which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
+
+## Art
+
+`scripts/export_gacha_art.py` → `gacha/` in the bucket's layout: `banner/<id>.webp` (`image_gacha_banner_<id>`,
+480 × 168, its frame drawn in; 1.9 MB for 215), `top/<id>.webp` (`image_gacha_top_<id>`, 1440 × 2020, the 64
+banners with `BgType` 1; 17.6 MB) and `card/<series>.webp` (`image_card_middle_vertical_<card id>`, 512 × 704, all 432
+cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`): most series start at evolution 0
+(series × 10), but 34 (BR, LR and a few URs, e.g. 1021901 → 10219011) start at 1 and have no art at 0.
+
+## Movies
+
+`scripts/export_gacha_movies.py` (from `llll-assets-raw.7z`, demuxed with `export_story_movies.py`'s reader):
+`top-movie/<id>.mp4` (`picture_gacha_top_<id>.usm`, the 151 banners with `BgType` 0; 1440 × 1900 or 2020) and
+`ur-get/<series>_in.mp4` / `_loop.mp4` (`picture_ur_get_<series:D7>_in/_loop.usm`, the 328 cards in
+`cardgetmoviesettings.tsv`; 1080 × 1920). All 30 fps H.264; their ADX audio is silence (−91 dB peak, checked on two of
+them 2026-12-18), so it's dropped, and their first frames are black, so there's no poster. Re-encoded at 720 px wide,
+CRF 30 capped at 1.2 Mb/s, the user's pick on 2026-12-18 after five samples at CRF 26 and 30: in stills the two look
+the same, and CRF 30 is about a third smaller (a 66 s top movie 6.7 MB, a get movie 1.4 MB + 0.3 MB loop; about
+1.6 GB for all of them, from 6.6 GB raw).
+
+## Cards: the hover preview and the card viewer
+
+Asked for on 2026-12-18. `public/data/cards.json` (the catalog build) has every card series in carddatas (549; the
+two 「？？？」 placeholders, 1010400 and 1010500, have no art): name, members, rarity, frame, limited type, its art,
+whether it has a UR get movie, its home movies, and the banners that featured it or had it in their pool.
+
+- **Art:** `card-full/<card id>.webp` (`image_card_full`, 1728 × 1120, written 1280 wide), the series' first and
+  last card ids: before and after training, the game's own words (card names in masterdata read 「（特訓前）」 /
+  「（特訓後）」; a mission hint 「1回目の特訓：特訓後イラストの解放」). Most series have three images (evolution 0,
+  1, 2), the last two all but the same; BR, LR and a few URs start at 1.
+- **Animation:** `ur-home/<card id>.mp4` (`picture_ur_home_<card id>.usm`: the card's art animated as the game's home
+  screen loops it, 4 s, 1080 × 1920), for evolution 0 (294) and 1 (354); encoded like the other movies (CRF 30,
+  720 wide, silent, about 0.24 MB each). And the UR get movie (intro, then its loop, as the pull plays it).
+- **Hover** (`src/gacha/CardViewer.tsx`, `cardHover()` + `CardHoverLayer`): a fine pointer over a card (the results,
+  the featured cards, the rates, history, exchange and collection lists, the card page) shows the art beside its home
+  movie. A click (a tap on a phone) opens the card viewer: as a popup in the gacha page, so a result stays behind it.
+- **The card page** (`cards.html`, `src/gacha/CardsPage.tsx`): every card by member (rarest first), with search
+  (names in Japanese and English), member, rarity and limited-type filters and "pulled in the gacha"; `?c=<series>`
+  opens one, and the filters are in the address too. The viewer: the art before / after training, the home movies,
+  the get movie, whether you've pulled it, and the banners as links into the gacha.
+
+## The pull animation
+
+`scripts/export_gacha_anim.py` exports the client's `GetCardAnimation` scene (`level51`, with clips from
+`sharedassets51/45`) to `gacha/anim/`: `scene.json` (760 nodes with transforms, sprite renderers, components and
+serialized fields; 12 sprites; 34 clips, 776 curves as Unity keyframes, checked against the stored curves to
+1.4e-4; 15 timelines with groups, tracks, clips and markers), `particles.json` (583 systems in `particles.ts`'s format)
+and their textures, 4.4 MB. The camera is perspective (vertical fov 60° at z −15), not orthographic. Its README lists
+what's unresolved: two `set_to_open_card_*` curves on an object that isn't in the scene (Unity skips them), 64 particle
+renderers without a material (they draw nothing), and `FadeOutEffect`, whose renderer has no sprite (so `FadeScreen`
+draws nothing).
+
+`export_gacha_art.py` adds what the code sets at run time: each banner's pack (`pack/<id>/`: `full`, `01` and the 19
+turn frames `turn_00..18`, 870 × 1058 when padded to their rects; `PackAnimationPlayer.SetPackSprites`; pivots in
+`pack/<id>/pack.json`; about 0.5 MB a banner, 114 MB for all 215; `image_gacha_pack_turn_00_1050401` is the one bundle
+with only its Texture2D and no Sprite: written whole, 1024 × 1024 at a centred pivot, so that frame may draw at a
+slightly different size from its siblings' 870 × 1058) and `anim-art/`: the card back (`image_gacha_card_back`, 720 × 990 = the
+card renderer's 7.2 × 9.9 units), the UR cut-in backgrounds (`image_gacha_effect_bg_<id:D5>`, 144, from
+`cardgetmoviesettings.UrCardEffectBackgroundId`), the unit logos (`image_gacha_unit_logo_<unit>`: the card member's
+`unitcharacters` unit other than 100, the whole club, which has no logo) and the card-info plates
+(`image_gacha_cardinfo_<chara:D4>_<rarity:D2>`).
+
+`src/gacha/anim/`: `timeline.ts` evaluates a timeline (Unity's Hermite keys with stepped keys; clip windows, time scale
+and clip-in; extrapolation only filling the gaps between a track's clips, as Timeline does; activation, control and
+oneshot activation tracks, the effect sub-timelines those start; markers), tested in `timeline.test.mjs`. `scene.ts`
+builds the scene in three.js (z and the x / y rotations flipped for the handedness, Unity's ZXY euler order, sprites
+as quads in sorting-layer / order, additive or normal blending). `GachaAnimation.tsx` plays a pull with the 5.1.0
+code's state machines: the pack (group Single or Multi; the tap wait on EntryLoop; Upgrade always jumped over to OpenIn;
+the skip button at Open for a 1-pull, at the first card for a 10-pull), then each card in its rarity's group (R / SR:
+a tap in In turns it, a tap in Loop ends it; UR / LR: the cut-in, which a card you already had can be tapped
+through after 1.5 s, then the get movie's intro and its loop while the timeline runs on through Start, a tap going
+straight to the loop), Skip dropping cards you already had below UR. A tap counts only while the player's IsSelfSkip
+is on, which the timeline's SelfSkipActiveMaker markers switch (R / SR: on at 0.1 s, off during Out, on at Loop; UR /
+LR: off for the cut-in of a card you didn't have, on for one you did, on again at Start). Only the markers on tracks
+bound to the player reach it (`GetCardMarkerTrack`): the 1-pull pack's `se_gacha_start_0002` sits on an activation
+track bound to `FadeOutEffect`, which has no receiver, so it never plays. A jump forward (a tap's GoTo) still fires
+the markers it crosses, all `_emitOnce`. **On screen** (asked for 2026-12-18): the scene and its overlays sit in a portrait column at the
+game's 1080 × 1920, the whole screen on a phone (scaled by width, as the animation canvas is; the camera keeps its 60°
+vertical fov, so a phone taller than 9:16 sees a little less at the sides) and the screen's height on a wider one. The
+backgrounds are portrait particle effects that end at the column's edges, so on a wide screen a blurred copy of each
+frame (36 × 64, drawn after the render) fills the sides. Skip sits top right and the card info bottom left of the
+column, inside the safe area; the UR movie (720 × 1280) takes the column's width, centred, with the card's cut-in
+background (`image_gacha_effect_bg`, black where it has none) filling the rest. The result's sky fills the screen,
+the cards centred in a 1080-unit column (fitted by width on a phone, by height on a wider screen) and the ten-pull's
+buttons at the bottom of the screen. The card face is the card's middle-vertical art (the game crops its full art through a
+card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
+(`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
+comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
+node, so the node's animated transform carries it (exact for Local simulation space; the live viewer's particle
+shaders skip the model matrix, so the gacha scene adds it). Play On Awake is shared by a whole effect, as Unity's
+inspector marks it ("Play On Awake*"): the topmost system decides. The code also plays some itself: each card's
+background (CardAnimationPlayer turns on and plays `effect_bg_particle_r` / `sr` / `ur` / `lr` for the card's
+rarity: the pale blue R, the warm striped SR backgrounds) and the pack's background through a `GameParticleSystemTrack`.
+
+Checked against footage of the game on 2026-12-18 (`youtube.com/watch?v=m4WQe1tgtyw`, 【リンクラ】乙宗梢18歳BRガチャ, a
+40-pull; frames read in headless Chrome through the session proxy, `.inspect-tmp/gacha156/yt/`): the pack on white
+with bubbles, R cards on pale blue, SR on warm orange, the card back turning in 3D, the result's staggered rows on the
+sky, the gift bonus as item icons, and the BR: the card back on a pink star burst, a black screen with the unit logo
+(Cerise Bouquet) and sparkles for about 7 s, the get movie's intro (a close-up), a white flash, then its loop with the
+info plate. The cut-in ends when the card's start voice does (the PlayVoiceMarker at 2.833 s has IsStateSkipVoiceAfter:
+SkipVoiceAfter moves on to Start once the voice stops, and a UR intro movie if one is playing), not at the clip's 20 s:
+Kozue's 18th Birthday start voice is 6.31 s, so its cut-in ends at 9.1 s, as in the footage.
+
+LR cards play the same timeline as UR (the same states, sounds and voice marker, a 20 s `card_open_LR` on the same
+nodes, the get movie), with their own background (`effect_bg_particle_lr`: 168 systems, against UR's 45, R's 35 and
+SR's 18; LR streamers, pattern and backdrop textures), their own card-open bursts (`effect_card_open_in_lr` /
+`out_lr`), card back in the pack's ring (`card_set_back_sprite_lr`) and frames (`image_card_frame_small_07_*`), and get
+movies for all 9.
+
+**The home menu's gacha button** (researched 2026-12-19; the front page's "Gacha" section, `src/home/gacha.tsx`, beta
+only for now). The game's gacha entry wasn't on the home screen itself (level16's `HomeTopPanel` has an inactive
+`Banners` carousel no code points at) but in the menu that opens from the footer (`HeadFootCanvas > SafeArea > Footer
+(CommonFooter) > HomeMenu`, at 95 %): `HomeMenuPanel` (964 × 1590, a 9-sliced `ui_homemenu_contentwindow_kado60`)
+stacks スクールアイドルコネクト (y 1330), 活動記録 (1052), the **GachaButton** (777, 882 × 218), the stage / show widget (496)
+and the icons. Its `GachaBanner` image shows one picture per period, `launcher_<ImageId:D4>` (942 × 278: the button
+and a 30 px glow each side; the running gacha's title plate and a large crop of a featured card), chosen by
+`HomeMenu.InitAfterMasterLoad` (0x4B179A4) and `LauncherBannerImage.SetRecordOnTime` (0x3F14DE4): of the
+`launcherbanners.tsv` rows (`LauncherBannersRecord`: Id, DisplayPosition, ImageId, StartTime, EndTime; UTC) with
+DisplayPosition 3 running at the server time, the highest Id; none running shows `launcher_3_0` (CLOSED; `_3_1` when
+the menu item isn't released). 113 rows, from 2024-01-20 (3001–3055, 3101–3158; ImageId = Id); the table names no
+gacha, so `build_gacha_catalog.py` matches each by its start time (identical to a gachaseries StartTime on every row)
+and `LAUNCHER_GACHA` where several gachas start together (checked by eye against the pictures, which carry the
+titles). The last rows' placeholder 2035 ends are cut at the service's end, 2026-06-30 12:00 JST (03:00 UTC, as
+announced). Under that rule 3101 and 3131 (the half-year STANDARD pictures) never showed. The front page runs the
+rule on today's date and Japan time of day in each year the game was open, newest first, each picture opening its
+gacha (`public/data/gacha_launcher.json`, 13 KB, so the page doesn't load the catalog); 1–19 January has no 2024
+picture. Unused in 5.1.0 (no call sites): `launcher_gacha_size2_*` and `launcher_gacha_filter_*`, probably the menu
+before 2024-01-20. The NEW / PARTY badges on the button come from server flags no dump has, so they're left out.
+
+**Loading** (`src/gacha/anim/assets.ts`), after Project SEKAI's client (7.2.0, `~/.cache/sekai-re`; notes in
+`.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the
+result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
+particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
+banner's pack sprites when its confirm opens; every pulled card's art and info plate, and a UR / LR card's cut-in
+background, unit logo and get-movie intro (a detached `<video preload="auto">`), right after the roll, while the pack's
+entry and tap wait play. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
+doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
+silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
+files 35 ms after it, a UR intro 53 ms after it.
+
+**Sound** (`scripts/export_gacha_sound.py` → `gacha/sound/`, `gacha/voice/`, `gacha/sound.json`; `src/gacha/sound.ts`),
+exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:
+- The BGMs, looped at their waves' loop points: `bgm_gacha_home_0001` on the top screen, `bgm_gacha_start_0001` for the
+  animation, `bgm_gacha_result_0001` on the result (`BgmPlayManager.PlayGacha*`, always with 1). A banner's own
+  `bgm_gacha_start_<GachaStartBgm:D7>` (6 banners set one) isn't among the dump's banks, so those play the default.
+- The 10 `se_gacha_*` effects, played by the timelines' PlaySeMaker markers and the card info's first tick.
+- Each card's two gacha voices (`vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
+  music cards (mUR) have no voice bank in the dump, so their cut-in moves on at once, as the game's would on a voice
+  that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
+  Start), StartToEnd (R at 2.083 s, SR at 2.9 s) the start voice, then the get voice 1.5 s after it ends.
+- The card info (`ShowCardInfo`): a timer due `CardInfoDisplayStartTimeSeconds` after its marker (milliseconds despite
+  the name; 1 s without a movie setting; 17–43.5 s for the UR movies, so it comes up in the loop), then alpha + 0.2
+  every 50 ms, its first tick playing the marker's SE once per card (`_cardInfoSEActed`, shared with the tap to the
+  loop, which shows it at once). R / SR: a tap that turns the card drops the timer, and Loop shows the info.
+- Voices and SEs stop when a tap ends a card (`SoundManager.Stop` Voice 3 and SE 1; the BGM, 2, plays on); the voice
+  stops at each new card. The volume is the settings' default, 0.7 (`SoundManager.DEFAULT_SETTING_VOLUME`).
+- The timings use `sound.json`'s durations, so the cut-in ends at the same time with the sound off. A speaker button
+  in the header turns it off (saved on the device); browsers start sound only from a tap, so the top screen's BGM
+  starts with the first one.

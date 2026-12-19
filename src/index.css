@@ -329,6 +329,12 @@ ruby > rt {
 }
 
 
+/* the gacha result's cards coming in (src/gacha/GameResult.tsx; the game's Result_In clip isn't exported yet) */
+@keyframes gachaCellIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
 /* The game's checkbox and slider (docs/ui.md, Tokens): the game draws its checkmarks and slider fills in its
    #65defc→#938aff GradientColor, which `accent-color` (one colour) can't. In the components layer, so a control's
    own size utilities (h-4 w-4, touch:h-6) still win. */
