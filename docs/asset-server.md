@@ -66,7 +66,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
-| `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,579 | 3.3 GB | yes |
+| `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -135,6 +135,8 @@ live/
   fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
   wm-<yyyymmdd>/           145 With×MEETS streams: 84 ALST (2025-05-29 on) and 61 MRS (2023-11 to 2025-05-19)
                            (withmeets_batch.py; -2 would be a second stream that day)
+  sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
+                           uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
     audio.m4a                the stream's audio, the viewer's clock
     motion/chunk_NNNN.bin    body motion        ┐
@@ -275,6 +277,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `card/`, `card-full/`, `frame/` | cards' middle-vertical and full art, and the rarity frames | 184 MB |
 | `ur-get/`, `ur-home/` | UR / LR / BR get movies (`<series>_in` / `_loop`) and home movies | 904 MB |
 | `anim/`, `anim-art/` | the pull animation's scene, particles and textures, and its run-time sprites | 36 MB |
+| `launcher/` | the home menu's gacha button pictures (`launcher_<id>`, 942 × 278), uploaded 2026-12-19 | 8 MB |
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders) | 1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
 

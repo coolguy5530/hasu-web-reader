@@ -105,6 +105,12 @@ them.
 
 **Nothing in beta** is fine: `beta` then equals `main`, and testers see the current site.
 
+**What's in it** (2026-12-19): the character viewer (#161, `agents/p2-161`, PR #172), My camera (#187, only in `beta`:
+its PR was closed), the gacha button on the front page (#156), and two side quests the user put in on 2026-12-19, which
+stay off `main` (CLAUDE.md, "Workflow"): **SIFAS dances** (`sifas-motion`, draft PR #4; `live.html?live=sifas-so1060`,
+in the bucket for the testers since that day: paste that page into the Testers tab's box for an invite link that opens
+it) and **otaku mode** (`otaku-mode`, draft PR #267; the Player (otaku mode) checkbox in any Fes×LIVE).
+
 ## Deploying the service
 
 `services/beta/deploy.sh` (needs the user's OK: it changes GCP). It creates, if missing, the `hasu-beta` service

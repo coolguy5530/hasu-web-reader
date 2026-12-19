@@ -15,6 +15,11 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
   full     image_card_full_<card id> -> gacha/card-full/<card id>.webp (1280 wide)   every card series' first and last
            art (public/data/cards.json), for the card viewer and the hover preview
+  launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
+           the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
+  gift     the gift bonus's pictures, by sprite name from their atlases: icon_item_<id:D7> (the newer `item` atlas,
+           GIFT_ITEM_ATLAS: the bundle index keeps the older copy), icon_itemframe_item_<rarity:D2> and
+           ui_gacha_icon_giftbonus_<rank> (1等–6等) -> gacha/item/<id>.webp, frame_<rarity>.webp, grade_<rank>.webp
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card series (549), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
@@ -36,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unity_assets as UA  # noqa: E402
+import UnityPy  # noqa: E402
 from PIL import Image  # noqa: E402
 from build_live_index import DATA  # noqa: E402
 
@@ -91,10 +97,60 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
         # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
         "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
+        # the home menu's gacha button (HomeMenu GachaButton > GachaBanner: LauncherBannersRecord.GetLauncherBannerImageAddress)
+        "launcher": [(f"launcher_{img:04d}", f"launcher/{img}.webp") for img in sorted({row[1] for row in catalog["launcher"]})],
         "card": [(f"image_card_middle_vertical_{c['art'][0]}", f"card/{s}.webp") for s, c in cards["cards"].items()],
         # every card series' first and last art (before and after training), for the card viewer and the hover preview
         "full": [(f"image_card_full_{a}", f"card-full/{a}.webp") for c in cards["cards"].values() for a in c["art"]],
     }
+
+
+# the item icon atlas: two copies in the iOS dump; this one (Jun 21) has 963 sprites, a superset of the older one's 936
+GIFT_ITEM_ATLAS = DATA / "data-inspect" / "ios-full" / "ios" / "6s" / "6sp6lrcjax5rbh3q4ipxpvp75e"
+
+
+def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: int) -> int:
+    """The gift bonus items' icons, frames and rank badges (GachaGiftBonusIcon: GameDefine.GetGachaGradeImageAddress,
+    ItemsRecord.GetItemIconAddress / GetFrameItemAddress), picked by name from their atlases."""
+    items: dict[int, int] = {}
+    for f in sorted((catalog_dir / "gacha").glob("*.json")):
+        for t in json.loads(f.read_text())["tiers"]:
+            for it in t["items"]:
+                items[it[4]] = it[5]
+    wanted = {f"icon_item_{i:07d}": f"item/{i}.webp" for i in items}
+    wanted |= {f"icon_itemframe_item_{r:02d}": f"item/frame_{r}.webp" for r in sorted(set(items.values()))}
+    wanted |= {f"ui_gacha_icon_giftbonus_{g}": f"item/grade_{g}.webp" for g in range(1, 7)}
+    bundles = {GIFT_ITEM_ATLAS}
+    for name in wanted:
+        if not name.startswith("icon_item_"):
+            bundles.add(index.bundle_path(name))
+    found, total = 0, 0
+    for path in bundles:
+        env = UnityPy.Environment()
+        env.load_file(index.read_bundle(path), name=path.name)
+        for o in env.objects:
+            if o.type.name != "Sprite":
+                continue
+            sp = o.read()
+            rel = wanted.get(sp.m_Name)
+            if not rel:
+                continue
+            img = sp.image.convert("RGBA")
+            w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
+            if img.size != (w, h):  # a tightly packed sprite back to its rect, as the main loop does
+                off = sp.m_RD.textureRectOffset
+                full = Image.new("RGBA", (w, h))
+                full.paste(img, (round(off.x), h - img.height - round(off.y)))
+                img = full
+            dest = out / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            img.save(dest, "WEBP", quality=quality, method=6)
+            total += dest.stat().st_size
+            found += 1
+            print(f"{sp.m_Name}: {img.size[0]}x{img.size[1]} -> {rel}")
+    if found != len(wanted):
+        print(f"[WARN] gift: {found} of {len(wanted)} found")
+    return total
 
 
 def main() -> None:
@@ -115,6 +171,8 @@ def main() -> None:
     # the run-time sprites' sizes, pivots and pixels per unit (anim-art/anim-art.json: {name: [w, h, px, py, ppu]})
     anim_geo: dict[str, list] = {}
     cards = json.loads(CARDS.read_text())
+    if not args.sets or "gift" in args.sets:
+        total += export_gift(index, CATALOG.parent, out, args.quality)
     for name, items in sets(catalog, cards).items():
         if args.sets and name not in args.sets:
             continue

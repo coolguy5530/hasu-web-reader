@@ -1,9 +1,11 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, type GachaIndex } from "./catalog";
+import type { GiftItem } from "./rng";
 import type { PulledCard } from "./state";
 import type { Strings } from "./strings";
 import { cardHover } from "./CardViewer";
+import { NOW_LOADING, useLoadingTask } from "./loading";
 
 /**
  * GachaResultNewUI (the client's level4; layout from its prefab tree, docs/gacha.md): on ui_gacha_result_bg_image,
@@ -28,8 +30,51 @@ function box(u: number, x: number, y: number, w: number, h: number): CSSProperti
   return { position: "absolute", left: `calc(50% + ${(x - w / 2) * u}px)`, top: `calc(50% - ${(y + h / 2) * u}px)`, width: w * u, height: h * u };
 }
 
+/** GroupGachaBonusItemMultiple: 10 cells of 180 in two rows of five (x below, y +300 and −100 in Body) */
+const GIFT_X = [-390, -195, 0, 195, 390];
+const item = (name: string) => assetUrl(`/assets/gacha/item/${name}.webp`);
+
+/**
+ * GachaGiftBonusIcon: the item's icon (icon_item_<id>, inset 6.25 %) in its rarity's frame (icon_itemframe_item_<r>),
+ * the rank's badge (ui_gacha_icon_giftbonus_<rank>, 1等–6等, 140 × 104 over the top edge) and its count in the
+ * CommonItemIcon pill (sliced ui_itemlist_base_blue, 40 high, bottom right). A save from before the icons has only the
+ * name and count: those show as the name.
+ */
+function GiftCell({ u, item: [name, count, rank, id, rarity], x, y, size }: { u: number; item: GiftItem; x: number; y: number; size: number }) {
+  const s = 180; // the icon inside a single pull's 188 cell is 180 too
+  return (
+    <div style={box(u, x, y, size, size)} title={name} className="motion-safe:animate-[gachaCellIn_320ms_ease-out_both]">
+      <div className="absolute" style={{ left: ((size - s) / 2) * u, top: ((size - s) / 2) * u, width: s * u, height: s * u }}>
+        {id ? (
+          <>
+            {rarity && <img src={item(`frame_${rarity}`)} alt="" className="absolute inset-0 h-full w-full" />}
+            <img src={item(String(id))} alt={name} className="absolute" style={{ inset: `${6.25}%`, width: `${87.5}%`, height: `${87.5}%` }} />
+          </>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center rounded-full bg-white/90 text-center" style={{ ...JP, fontSize: 24 * u, padding: 16 * u }}>{name}</div>
+        )}
+        {rank && rank <= 6 && <img src={item(`grade_${rank}`)} alt={`${rank}等`} className="absolute" style={{ left: `calc(50% - ${70 * u}px)`, top: `calc(50% - ${(142 + 52) * u}px)`, width: 140 * u, height: 104 * u }} />}
+        <div
+          className="absolute flex items-center"
+          style={{
+            right: 10 * u,
+            bottom: 10 * u,
+            height: 40 * u,
+            borderStyle: "solid",
+            borderWidth: `0 ${26 * u}px`,
+            borderImage: `url("${ui("ui_itemlist_base_blue")}") 0 26 fill / 0 ${26 * u}px stretch`,
+          }}
+        >
+          {/* padding 15 left, 10 right inside the pill: the 26-unit slices less those */}
+          <span style={{ ...NUM, color: INK, fontSize: 30 * u, lineHeight: 1, margin: `0 ${-16 * u}px 0 ${-11 * u}px` }}>×{count}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** GachaCardResultCell, 290 × 444: shadow, CardView (art + frame), ImageNew, GachaPrizeResult0/1. */
-function Cell({ u, c, index, t, x, y, delay, onCard }: { u: number; c: PulledCard; index: GachaIndex; t: Strings; x: number; y: number; delay: number; onCard: (s: number) => void }) {
+function Cell({ u, c, index, t, x, y, delay, onCard, onArt }: { u: number; c: PulledCard; index: GachaIndex; t: Strings; x: number; y: number; delay: number; onCard: (s: number) => void; onArt: () => void }) {
   const card = index.cards[c.series];
   return (
     <div style={{ ...box(u, x, y, 290, 444), animationDelay: `${delay}ms` }} className="motion-safe:animate-[gachaCellIn_320ms_ease-out_both]">
@@ -53,7 +98,7 @@ function Cell({ u, c, index, t, x, y, delay, onCard }: { u: number; c: PulledCar
         className="overflow-hidden transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         title={`${card.r} ${card.name}`}
       >
-        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={onArt} className="absolute inset-0 h-full w-full object-cover" />
         <img src={assetUrl(cardFrame(card))} alt="" className="absolute inset-0 h-full w-full" />
       </button>
       {c.isNew && <img src={ui("ui_common_new_batch")} alt={t.isNew} style={{ position: "absolute", left: 0, top: 396 * u, width: 96 * u, height: 48 * u }} />}
@@ -143,14 +188,17 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   // height on a wider screen. Body is the column under the 100-unit header: the cards centred in it, the ten-card
   // buttons at its bottom (so on a tall phone they sit at the bottom of the screen, as the game anchors them)
   const u = Math.min(size.h / 1920, size.w / 1080);
-  const gifts = new Map<string, number>();
-  for (const c of cards) if (c.item) gifts.set(c.item[0], (gifts.get(c.item[0]) ?? 0) + c.item[1]);
+  const gifts = cards.filter((c) => c.item);
   // GachaResultNewUI.SetPhase: the cards, then (with a gift bonus) 次へ → the gift bonus; the reached popup comes up
   // over the cards (CheckExchangePointMax, at Init without a gift bonus, at 次へ with one)
   const [phase, setPhase] = useState<"cards" | "gifts">("cards");
-  const [showReach, setShowReach] = useState(reached !== null && gifts.size === 0);
+  const [showReach, setShowReach] = useState(reached !== null && gifts.length === 0);
   const single = cards.length === 1;
-  const done = phase === "gifts" || gifts.size === 0;
+  const done = phase === "gifts" || gifts.length === 0;
+  // the cards' art arriving (loading.tsx)
+  const [arts, setArts] = useState(0);
+  const art = () => setArts((n) => n + 1);
+  useLoadingTask("result", phase === "cards" && arts < cards.length, arts / cards.length, NOW_LOADING);
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label={t.resultTitle}>
@@ -160,33 +208,15 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
         <div className="absolute inset-x-0" style={{ top: `calc(env(safe-area-inset-top) + ${100 * u}px)`, bottom: "env(safe-area-inset-bottom)" }}>
           {phase === "cards" &&
             (single ? (
-              <Cell u={u} c={cards[0]} index={index} t={t} x={0} y={155} delay={0} onCard={onCard} />
+              <Cell u={u} c={cards[0]} index={index} t={t} x={0} y={155} delay={0} onCard={onCard} onArt={art} />
             ) : (
-              cards.map((c, i) => <Cell key={i} u={u} c={c} index={index} t={t} x={MULTI[i][0]} y={MULTI[i][1]} delay={i * 60} onCard={onCard} />)
+              cards.map((c, i) => <Cell key={i} u={u} c={c} index={index} t={t} x={MULTI[i][0]} y={MULTI[i][1]} delay={i * 60} onCard={onCard} onArt={art} />)
             ))}
-          {phase === "gifts" && (
-            <div className="absolute inset-x-0 flex flex-wrap content-center justify-center" style={{ top: 300 * u, bottom: 600 * u, gap: 24 * u, padding: `0 ${80 * u}px` }}>
-              <div className="w-full text-center" style={{ ...JP, color: "#fff", fontSize: 40 * u }}>{t.gifts}</div>
-              {[...gifts].map(([name, q]) => (
-                <div
-                  key={name}
-                  className="flex items-center"
-                  style={{
-                    ...JP,
-                    fontSize: 30 * u,
-                    height: 72 * u,
-                    padding: `0 ${30 * u}px`,
-                    borderRadius: 36 * u,
-                    background: "rgba(255,255,255,0.92)",
-                    gap: 12 * u,
-                  }}
-                >
-                  {name}
-                  <span style={{ ...NUM, color: INK }}>×{q}</span>
-                </div>
-              ))}
-            </div>
-          )}
+          {/* GroupGachaBonusItemMultiple / …Single: each card's gift where its card was, left to right, top row first */}
+          {phase === "gifts" &&
+            (single
+              ? cards[0].item && <GiftCell u={u} item={cards[0].item} x={0} y={0} size={188} />
+              : cards.map((c, i) => c.item && <GiftCell key={i} u={u} item={c.item} x={GIFT_X[i % 5]} y={i < 5 ? 300 : -100} size={180} />))}
           {/* ImageExchangePointBack: 800 × 48, before → after */}
           {points && phase === "cards" && (
             <div

@@ -407,8 +407,8 @@ Other sessions have these. Check before starting something that overlaps.
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it
   a bug; holding the stage clock until the gate opens (above) may also fix it.
 - **Old-history branches** in the main checkout (never push one: the local pre-push hook refuses them;
-  port by cherry-picking onto `origin/main`): `live-player` (otaku mode; drop the `devControl` dev hook
-  before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
+  port by cherry-picking onto `origin/main`): `live-player` (otaku mode, ported as `otaku-mode` on 2026-12-19;
+  kept for reference), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
 - **Retire the old project's hasu stack** (#158): the site moved to project `hasu-archive` on 2026-12-15 and every
@@ -435,9 +435,11 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **VR on Quest 3** (`vr-spike`, native Unity): a first APK runs a dancing member. Waiting on the user:
   Meta XR Core refuses Gamma colour space, so either emulate Gamma in the shaders or drop Meta's SDK.
-- **SIFAS dances**, draft PR #4, never merged: next candidates are eye/gaze tracks, Smile/Laugh and a venue.
-- **Otaku mode** (`live-player`): port when the user asks. Its own follow-up: per-song BPM (the crowd is on
-  `main` since #7).
+- **SIFAS dances** (`sifas-motion`, draft PR #4): in the beta lane since 2026-12-19, never `main`;
+  `live/sifas-so1060` re-exported and uploaded that day. Next candidates: eye/gaze tracks, Smile/Laugh and a venue.
+- **Otaku mode** (`otaku-mode`, draft PR #267, ported from `live-player` on 2026-12-19): in the beta lane, never
+  `main`. Its own follow-ups: per-song BPM (the crowd is on `main` since #7); its HUD still has the pre-redesign
+  look (slate buttons, a teal selected view), not the site's #253 controls.
 - **Project SEKAI story videos**: the user wants every story part rendered with the PJSK cast and
   uploaded unlisted, in batches they start by hand. The pipeline exists only on `pjsk-cast-swap-port`
   (worktree `pjsk-port`, last commit 2026-12-10): `scripts/pjsk_series.ts`, `render_story.ts`,

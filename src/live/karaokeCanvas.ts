@@ -33,7 +33,10 @@ import {
 } from "./karaoke";
 
 const DEFAULT_JP_FONT = '"Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif';
-const DEFAULT_LATIN_FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+// Romaji in Inter, not the site's Poppins: Poppins' heavy weights close up a/e/o/n under the thick outline (the user,
+// 2026-12-19; docs/ui.md). live.html loads Inter at this weight only. Noto Sans JP after it for the lyrics' ー ♡ ♪.
+const KARAOKE_LATIN_FONT = 'Inter, "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif';
+const KARAOKE_WEIGHT = 600;
 const DARK_OUTLINE = "#0b0f18";
 /** Rich warm amber-gold for unit & full-group unison wipes (high contrast inside the `#ffffff` stroke). */
 const UNISON_WIPE_FILL = "#f59e0b";
@@ -115,21 +118,42 @@ function makeOffscreen(w: number, h: number): HTMLCanvasElement | OffscreenCanva
   return new OffscreenCanvas(w, h);
 }
 
-let bodyFontCache: string | null = null;
+const fontsRequested = new Set<KaraokeMode>();
+const fontListeners = new Set<() => void>();
 
-// The lines draw at weight 900, a face nothing in the page's DOM uses (Poppins 900 is its own file): the first lines can
-// draw before it arrives, in a fallback. Ask for it with the first draw, and drop the cached bitmaps whenever a web font
-// finishes loading, so those lines are drawn again in the real face.
+// The lines draw in faces nothing in the page's DOM uses (Inter 600, Noto Sans JP 600), so the browser only fetches
+// them when asked: the first lines can draw before they arrive, in a fallback. Ask for a mode's face with its first
+// draw, and whenever a web font finishes loading drop the cached bitmaps and tell the listeners (LiveKaraoke repaints,
+// even paused), so those lines are drawn again in the real face.
 if (typeof document !== "undefined" && document.fonts) {
-  document.fonts.addEventListener("loadingdone", () => bitmapCache.clear());
+  document.fonts.addEventListener("loadingdone", () => {
+    bitmapCache.clear();
+    for (const l of fontListeners) l();
+  });
+}
+
+/** Calls `listener` after a web font finishes loading and the cached lines are dropped. -> unsubscribe */
+export function onKaraokeFontsLoaded(listener: () => void): () => void {
+  fontListeners.add(listener);
+  return () => fontListeners.delete(listener);
+}
+
+/** Fetches the face `mode` draws in (and the glyphs of `text`, for Noto Sans JP's per-script slices). */
+export function loadKaraokeFonts(mode: Exclude<KaraokeMode, "off">, text?: string): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return Promise.resolve();
+  const face = mode === "kana" ? '"Noto Sans JP"' : "Inter";
+  return document.fonts.load(`${KARAOKE_WEIGHT} 1em ${face}`, text).then(
+    () => {},
+    () => {},
+  );
 }
 
 function resolveFonts(mode: Exclude<KaraokeMode, "off">): { baseFont: string; furiFont: string } {
-  // the page font is set once by the stylesheet: read it on the first draw, not every frame
-  if (bodyFontCache === null && typeof document !== "undefined") document.fonts?.load("900 1em Poppins").catch(() => {});
-  bodyFontCache ??= typeof document !== "undefined" ? getComputedStyle(document.body).fontFamily : "";
-  const bodyFont = bodyFontCache;
-  const baseFont = mode === "kana" ? DEFAULT_JP_FONT : (bodyFont || DEFAULT_LATIN_FONT);
+  if (!fontsRequested.has(mode)) {
+    fontsRequested.add(mode);
+    void loadKaraokeFonts(mode);
+  }
+  const baseFont = mode === "kana" ? DEFAULT_JP_FONT : KARAOKE_LATIN_FONT;
   return { baseFont, furiFont: DEFAULT_JP_FONT };
 }
 
@@ -164,8 +188,8 @@ function measureLine(
   fonts: { baseFont: string; furiFont: string },
 ): MeasuredLine {
   const furiSize = Math.max(9, Math.round(baseSize * 0.38));
-  const baseFontSpec = `900 ${baseSize}px ${fonts.baseFont}`;
-  const furiFontSpec = `900 ${furiSize}px ${fonts.furiFont}`;
+  const baseFontSpec = `${KARAOKE_WEIGHT} ${baseSize}px ${fonts.baseFont}`;
+  const furiFontSpec = `${KARAOKE_WEIGHT} ${furiSize}px ${fonts.furiFont}`;
 
   const badges = singerBadges(line);
   const symSize = baseSize * 0.88;
@@ -302,8 +326,8 @@ function renderLineLayer(
   ctx.textBaseline = "alphabetic";
   ctx.lineJoin = "round";
 
-  const baseFontSpec = `900 ${layout.baseSize}px ${fonts.baseFont}`;
-  const furiFontSpec = `900 ${layout.furiSize}px ${fonts.furiFont}`;
+  const baseFontSpec = `${KARAOKE_WEIGHT} ${layout.baseSize}px ${fonts.baseFont}`;
+  const furiFontSpec = `${KARAOKE_WEIGHT} ${layout.furiSize}px ${fonts.furiFont}`;
   const furiY = ascent - layout.baseSize * 1.06;
 
   // K-STAGE exact stroke ratios: 0.26× base, 0.48× furigana (+2 px on white active stroke so zero dark fringe leaks)

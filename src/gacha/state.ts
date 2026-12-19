@@ -1,3 +1,4 @@
+import type { GiftItem } from "./rng";
 import type { GachaBanner, GachaDetail, GachaIndex } from "./catalog";
 import type { Drawn } from "./rng";
 
@@ -95,7 +96,7 @@ export interface PulledCard {
   isNew: boolean;
   petal: number;
   limitBreak: number;
-  item: [string, number] | null;
+  item: GiftItem | null;
 }
 
 /**
@@ -144,7 +145,7 @@ export function applyPull(
   if (kind === "sisca" || kind === "paid") next.sisca += amount;
   if (kind === "paid") next.paid += amount;
   if (kind === "ticket" && ticketId !== undefined) next.tickets[ticketId] = (next.tickets[ticketId] ?? 0) + amount;
-  const items = cards.flatMap((c) => (c.item ? [c.item] : []));
+  const items = cards.flatMap((c): [string, number][] => (c.item ? [[c.item[0], c.item[1]]] : []));
   const entry: HistoryEntry = { at: now, g: banner.id, cost, cards: cards.map((c) => (c.isNew ? [c.series, 1] : [c.series])) };
   if (items.length) entry.items = items;
   next.history = [entry, ...save.history].slice(0, HISTORY_MAX);

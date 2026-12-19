@@ -42,6 +42,7 @@ DETAILS = DATA / "data-inspect" / "mega-metadata" / "gacha_details.zip"
 OUT_INDEX = ROOT / "public" / "data" / "gacha_index.json"
 OUT_DIR = ROOT / "public" / "data" / "gacha"
 OUT_CARDS = ROOT / "public" / "data" / "cards.json"
+OUT_LAUNCHER = ROOT / "public" / "data" / "gacha_launcher.json"
 BUNDLE_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
 # the resource catalog (docs/game-data.md): which card ids have a home movie (picture_ur_home_<card id>.usm)
 RES_CATALOG = DATA / "data-inspect" / "mega-metadata" / "ios" / "R2606002" / "manifest.sqlite"
@@ -76,6 +77,60 @@ def utc(s: str) -> datetime:
 
 def iso(d: datetime) -> str:
     return d.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# The game's service ended 2026-06-30 12:00 JST (03:00 UTC); the launcher rows still running then carry placeholder ends
+SERVICE_END = datetime(2026, 6, 30, 3, 0, tzinfo=timezone.utc)
+# Launcher banners that start together with more than one gacha: the gacha the image shows (its title is in the art;
+# checked by eye 2026-12-19). 3154 / 3155 show two (a GRADUATION gacha beside 102ND LEGENDARY): the first is named.
+LAUNCHER_GACHA = {
+    3006: 1030137, 3009: 1040101, 3016: 1040201, 3023: 1040209, 3027: 1040301, 3039: 1040404, 3052: 1040421,
+    3053: 1040422, 3054: 1040423, 3101: 1050101, 3102: 1050102, 3106: 1050108, 3107: 1050111, 3110: 1050201,
+    3114: 1050208, 3118: 1050217, 3120: 1050219, 3121: 1050301, 3123: 1050305, 3127: 1050310, 3131: 1050316,
+    3133: 1050320, 3137: 1050401, 3142: 1050414, 3148: 1050501, 3149: 1050502,
+}
+
+
+_ITEMS: dict[str, tuple[int, int]] | None = None
+
+
+def item_of(name: str) -> tuple[int, int]:
+    """A gift bonus item's id and rarity by its name (items.tsv, ItemsRecord: Id, Name, NameFurigana, ItemType,
+    ItemCategory, Rarity, …; the gift items are 2003011–2003115, ItemType 1, ItemCategory 2): the rates carry only the
+    name, and each of their 47 names is one row. Its icon is icon_item_<id:D7>, its frame icon_itemframe_item_<rarity:D2>."""
+    global _ITEMS
+    if _ITEMS is None:
+        _ITEMS = {}
+        for r in tsv("items.tsv"):
+            if r[3] == "1" and r[4] == "2":
+                _ITEMS.setdefault(r[1], (int(r[0]), int(r[5])))
+    if name not in _ITEMS:
+        sys.exit(f"gift item {name!r}: not in items.tsv")
+    return _ITEMS[name]
+
+
+def launchers(banners: list[dict]) -> list[list]:
+    """The home menu's gacha button (HomeMenu's GachaButton: LauncherBannerImage, eDisplayPosition 3): which
+    launcher_<ImageId:D4> it showed when (launcherbanners.tsv, LauncherBannersRecord: Id, DisplayPosition, ImageId,
+    StartTime, EndTime; UTC), each with the gacha it advertised. The table names no gacha: the one starting at the same
+    time, or LAUNCHER_GACHA where several do. [id, image, start, end, gacha]. The game shows the active row with the
+    highest Id (SetRecordOnTime), so the page applies that rule to these spans."""
+    by_start: dict[str, list[int]] = {}
+    for b in banners:
+        if b["start"]:
+            by_start.setdefault(b["start"], []).append(b["id"])
+    out = []
+    for r in tsv("launcherbanners.tsv"):
+        rid, pos, image = int(r[0]), int(r[1]), int(r[2])
+        if pos != 3:
+            continue
+        start, end = utc(r[3]), min(utc(r[4]), SERVICE_END)
+        same = by_start.get(iso(start), [])
+        gacha = LAUNCHER_GACHA.get(rid) or (same[0] if len(same) == 1 else None)
+        if gacha is None:
+            sys.exit(f"launcher {rid}: no gacha for it ({same}); add it to LAUNCHER_GACHA")
+        out.append([rid, image, iso(start), iso(end), gacha])
+    return out
 
 
 def term(d: datetime) -> int:
@@ -218,7 +273,8 @@ def main() -> None:
                 "min": t["min"], "max": t["max"],
                 "rarities": [[x["name"], x["odds"]] for x in t["rarities"]],
                 "cards": [[card_id(c), c["odds"]] + ([1] if c["pickup"] else []) for c in t["cards"]],
-                "items": [[x["name"], x["quantity"], x["odds"]] for x in t.get("items", [])],
+                # [name, quantity, odds, rank (the result's 1等–6等 badge), item id, item rarity (its icon's frame)]
+                "items": [[x["name"], x["quantity"], x["odds"], x.get("rank", 0), *item_of(x["name"])] for x in t.get("items", [])],
             })
         notice = json.loads(d["notice"]) if d["notice"] else {}
         pool = sorted({s for t in tiers for s, *_ in t["cards"]})
@@ -325,8 +381,14 @@ def main() -> None:
         "petal": petal,
         "cards": {str(s): c for s, c in sorted(cards.items())},
         "banners": banners,
+        "launcher": launchers(banners),
     }
     OUT_INDEX.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n")
+    # the front page's "on this date" gacha button (src/home/gacha.tsx): the launcher rows and their gachas' titles,
+    # small enough not to load the catalog there
+    title = {b["id"]: b["title"] for b in banners}
+    OUT_LAUNCHER.write_text(json.dumps({"rows": index["launcher"], "titles": {str(r[4]): title[r[4]] for r in index["launcher"]}},
+                                       ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"{len(banners)} banners, {len(cards)} cards, {len(used)} members -> {OUT_INDEX.relative_to(ROOT)}, "
           f"{OUT_DIR.relative_to(ROOT)}/ ({OUT_INDEX.stat().st_size // 1024} KB index)")
 

@@ -105,7 +105,8 @@ choreo viewer, `live.html`), the way the game showed them.
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
 - **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode
   live player, Project Sekai videos. (The Project Sekai cast swap was merged into the reader on
-  2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.)
+  2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.) SIFAS motion and otaku mode are in the beta
+  lane since 2026-12-19 (user's call; `docs/beta.md`): their branches merge into `beta`, never `main`.
 - **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
   into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
   the user says go and the admin's Feedback tab has no open blocker.
@@ -151,6 +152,7 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/data-not-from-the-dump.md`: every place the site shows something the dump doesn't give directly (stand-ins,
   archive-picked versions, composed lists), with whether it's approved; add a row whenever you add one.
 - `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no
-  dump has), `docs/unity-crash-course.md` (Unity concepts for newcomers).
+  dump has), `docs/unity-crash-course.md` (Unity concepts for newcomers), `docs/alst-live-stream.md` (how the
+  game streams its lives: the ALST packets, prefabs and every networked component).
 
 Code comments that cite "CLAUDE.md, <section>" mean the section of that name in these docs.
