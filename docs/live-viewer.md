@@ -697,6 +697,12 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   fan's list, updated 2026-05-12); 音質派's post (2025-02-15, pre-105期, the most hardcore); lovelivecall (track and
   cast calls only, no MIX: the "mainstream" tier); ハスソラコネクト (コールなし / 裏打ちのみ lists). MIXDEX
   (hamproductions) is credited for the codex shape (paired kana/romaji rows); none of its data is copied (no licence).
+  English names and romaji follow the **Wota Database** (Midnight Aerie, Ashes, Dracil; tinyurl.com/WotaDatabase; the
+  user's pick, 2026-12-19) where it has the chant: Standard MIX "Taigā! Faiyā! … Jyā-Jyā!", Japanese MIX "Tora! Hi!
+  Jinzō! Seni! …", Variable MIX (Myōhontusuke Plaza), World Chaos MIX "Wā! … Shoushuusha!", Triple Variable MIX,
+  Gachikoi / Bismarck Koujou, Hogwarts MIX, Japanese Derivative MIX, Spanish MIX's words. Chants it doesn't have are
+  written in its style (macrons, "!" after each word); a space inside a word becomes a hyphen, since a row's kana and
+  romaji must have the same number of tokens.
 - **Tiers.** mainstream: what call guides that skip MIX keep (ズッキュン/バッキュン, Dream Believers' la-la and
   interlude claps); established: the standard MIX and 口上 forms a guide places (スタンダード, 日本語, 混沌, ビスマルク,
   ガチ恋…); hardcore, kept in the data but in neither view since 2026-12-19 (`MixFilter.hardcore`): joke MIX (総武快速 and 半蔵門線, 富士急, パン; ド！ド！ド！'s

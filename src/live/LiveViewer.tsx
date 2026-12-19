@@ -32,7 +32,7 @@ import {
   type KaraokeFile, type KaraokeMode,
 } from "./karaoke";
 import { MIX_MODES, MIX_MODE_STORAGE_KEY, parseMixMode, type MixMode } from "./mix";
-import { MIXDEX, MIX_SOURCES } from "./mixData";
+import { MIXDEX, MIX_SOURCES, WOTA_DATABASE } from "./mixData";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
@@ -3111,7 +3111,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <details className="pl-[6.5rem] text-[11px] text-slate-500 touch:text-xs">
                   <summary className="cursor-pointer select-none hover:text-slate-300">From fan guides for real lives</summary>
                   <ul className="mt-1 space-y-0.5">
-                    {[...Object.values(MIX_SOURCES), MIXDEX].map((s) => (
+                    {[...Object.values(MIX_SOURCES), WOTA_DATABASE, MIXDEX].map((s) => (
                       <li key={s.url}>
                         <a href={s.url} target="_blank" rel="noreferrer" className="underline hover:text-slate-300">{s.name}</a>
                       </li>
