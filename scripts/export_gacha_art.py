@@ -15,6 +15,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
   full     image_card_full_<card id> -> gacha/card-full/<card id>.webp (1280 wide)   every card series' first and last
            art (public/data/cards.json), for the card viewer and the hover preview
+  launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
+           the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card series (549), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
@@ -91,6 +93,8 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
         # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
         "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
+        # the home menu's gacha button (HomeMenu GachaButton > GachaBanner: LauncherBannersRecord.GetLauncherBannerImageAddress)
+        "launcher": [(f"launcher_{img:04d}", f"launcher/{img}.webp") for img in sorted({row[1] for row in catalog["launcher"]})],
         "card": [(f"image_card_middle_vertical_{c['art'][0]}", f"card/{s}.webp") for s, c in cards["cards"].items()],
         # every card series' first and last art (before and after training), for the card viewer and the hover preview
         "full": [(f"image_card_full_{a}", f"card-full/{a}.webp") for c in cards["cards"].values() for a in c["art"]],

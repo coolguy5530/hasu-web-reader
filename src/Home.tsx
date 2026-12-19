@@ -7,6 +7,7 @@ import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/cli
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
+import { GachaOnThisDay } from "./home/gacha";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
@@ -339,11 +340,7 @@ export default function Home() {
               {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
             </a>
             {/* the gacha simulator (#156) is on the beta only until it goes to everyone (docs/beta.md) */}
-            {__BETA__ && (
-              <a href={`${BASE}gacha.html`} className={`block py-2 text-sm ${TEXT_LINK}`}>
-                Gacha simulator
-              </a>
-            )}
+            {__BETA__ && <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} className="mt-8" />}
           </section>
         </div>
 
