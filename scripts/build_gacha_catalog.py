@@ -235,6 +235,7 @@ def main() -> None:
     movie_rows = tsv("cardgetmoviesettings.tsv")
     effect_bg = {int(r[0]): int(r[3]) for r in movie_rows}
     info_ms = {int(r[0]): int(r[2]) for r in movie_rows}
+    chara_color = {int(r[0]): r[9] for r in tsv("characters.tsv") if re.fullmatch(r"#[0-9a-fA-F]{6}", r[9])}
     unit_of: dict[int, int] = {}
     for r in tsv("unitcharacters.tsv"):
         if r[1] != "100":
@@ -249,6 +250,9 @@ def main() -> None:
             name, desc, cid, rarity = series_info[s]
             cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
+            # the card info's name colour (GachaCardInfo.SetInfo: the character's CharactersRecord colour)
+            if cid in chara_color:
+                cards[s]["col"] = chara_color[cid]
             if first_card[s] in effect_bg:
                 cards[s]["ebg"] = effect_bg[first_card[s]]
                 cards[s]["info"] = info_ms[first_card[s]]

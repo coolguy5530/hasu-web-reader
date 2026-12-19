@@ -75,17 +75,20 @@ export function CardHoverLayer({ lang }: { lang: Lang }) {
   }, [h, cards]);
   const card = h && cards?.cards[h.series];
   if (!h || !card) return null;
+  // the animated version where the card has one (its home movie, portrait), else the art (portrait for a vertical card)
   const movie = homeFor(card, false);
-  const W = movie ? 520 : 420;
-  const H = 300;
+  const vertical = isVertical(card);
+  const W = movie ? 240 : vertical ? 260 : 420;
+  const H = (movie ? W * 16 / 9 : vertical ? W * 1280 / 830 : W * 830 / 1280) + 52;
   const left = Math.min(h.x + 18, innerWidth - W - 8);
   const top = h.y + 18 + H > innerHeight ? Math.max(8, h.y - H - 18) : h.y + 18;
   return (
     <div className="pointer-events-none fixed z-50 overflow-hidden rounded-lg bg-[#0b0e14]/95 shadow-2xl ring-1 ring-white/15" style={{ left, top, width: W }} lang={lang}>
-      <div className="flex">
-        <img src={assetUrl(fullArt(card.art[0]))} alt="" className="block min-w-0 flex-1 object-cover" style={{ aspectRatio: "1280 / 830" }} />
-        {movie && <video key={movie} src={assetUrl(homeMovie(movie))} muted autoPlay loop playsInline className="block w-[118px] shrink-0 object-cover" />}
-      </div>
+      {movie ? (
+        <video key={movie} src={assetUrl(homeMovie(movie))} muted autoPlay loop playsInline className="block w-full object-cover" style={{ aspectRatio: "9 / 16" }} />
+      ) : (
+        <CardArt id={card.art[0]} vertical={vertical} />
+      )}
       <Caption card={card} cards={cards} lang={lang} />
       <div className="px-2.5 pb-2 font-jp text-[10px] text-white/50">{VIEWER[lang].view}</div>
     </div>
@@ -93,6 +96,29 @@ export function CardHoverLayer({ lang }: { lang: Lang }) {
 }
 
 const homeMovie = (id: number) => `/assets/gacha/ur-home/${id}.mp4`;
+
+/**
+ * A BR (or mBR) card's full art is a vertical picture stored a quarter turn anticlockwise (image_card_full is 1280 × 830
+ * for every card; its portrait crop, image_card_middle_vertical, stands upright): it's drawn turned back, in portrait.
+ * No flag in the card data says so; the art does, on every BR checked (2026-12-19).
+ */
+export const isVertical = (card: CardEntry) => card.r === "BR" || card.r === "mBR";
+
+/** A card's full art filling its box's width: landscape, or a vertical card turned upright in a portrait box. */
+function CardArt({ id, vertical, alt = "", className = "" }: { id: number; vertical: boolean; alt?: string; className?: string }) {
+  if (!vertical) return <img src={assetUrl(fullArt(id))} alt={alt} className={`block w-full object-cover ${className}`} style={{ aspectRatio: "1280 / 830" }} />;
+  // the landscape image sized to the box turned on its side (its width the box's height), rotated about its centre
+  return (
+    <div className={`relative w-full overflow-hidden ${className}`} style={{ aspectRatio: "830 / 1280" }}>
+      <img
+        src={assetUrl(fullArt(id))}
+        alt={alt}
+        className="absolute max-w-none"
+        style={{ width: `${(1280 / 830) * 100}%`, height: `${(830 / 1280) * 100}%`, left: `${((1 - 1280 / 830) / 2) * 100}%`, top: `${((1 - 830 / 1280) / 2) * 100}%`, transform: "rotate(90deg)" }}
+      />
+    </div>
+  );
+}
 
 function Caption({ card, cards, lang }: { card: CardEntry; cards: CardsFile; lang: Lang }) {
   return (
@@ -182,7 +208,14 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
         {/* the picture: art (landscape) or a movie (portrait), over the art blurred */}
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{ minHeight: "min(56vw, 60vh)" }}>
           <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-          {view.kind === "art" && <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt={card.name} className="relative max-h-[70vh] w-full object-contain" />}
+          {view.kind === "art" &&
+            (isVertical(card) ? (
+              <div className="relative h-full max-h-[70vh]" style={{ aspectRatio: "830 / 1280" }}>
+                <CardArt id={after ? card.art[card.art.length - 1] : card.art[0]} vertical alt={card.name} />
+              </div>
+            ) : (
+              <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt={card.name} className="relative max-h-[70vh] w-full object-contain" />
+            ))}
           {view.kind === "home" && home && (
             <video key={home} src={assetUrl(homeMovie(home))} muted autoPlay loop playsInline className="relative max-h-[70vh] h-full object-contain" />
           )}
