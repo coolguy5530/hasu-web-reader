@@ -334,8 +334,29 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   `eff_0474_moni` builds the equaliser, hearts and chat bubbles at the sub camera (x = 50 m), so `main_monitor_01` shows
   them at 50 s and 95 s as the official video does (`.inspect-tmp/pjsk-mv/align0474/v5/grid.jpg`).
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
-  track as well as in its LiveEffectClip), the modules above, and the post effects (bloom, light overlay, depth of field:
-  the official frames' pink haze and soft background).
+  track as well as in its LiveEffectClip) and the modules above.
+
+## The post effects (`scripts/export_pjsk_mv_post.py`, 2026-12-19)
+
+`pjsk/mv/<id>/stage/post.json` (`pjsk-mv-post/1`) for pjsk-hasu's post player (`src/mv/stage/MvPost.ts`,
+`postBlur.ts`, ported as they are), from the camera timeline's post tracks (MeshFlarePara, LegacyBloom, LightOverlay,
+SaturationBlur, Saturation, Lut, FadeOut, SekaiDof, DirectionalBlur, Vignette, Solarization …).
+- **Run:** `uv run --group pjsk python -I scripts/export_pjsk_mv_post.py --bundles <bundles> --mv 474 --out
+  <public/assets/pjsk/mv/0474/stage>` (needs `live_pv/model/mesh_flare_para/textures/<mv>` for the flares).
+- **Values:** each clip parameter is a `Sekai.Timeline.Common` type. A `BlendBase<T>` is `CalcBlend` (RVA 0xA034CDC,
+  7.2.0 dump): `blendType` 0 (Const) gives `beginValue`; 1 (Blend) maps the song time to 0–1 over the clip
+  (`RuntimeBeginTimeStamp` to `RuntimeEndTimeStamp`, the clip's start and end), through `blendCurve`
+  (`AnimationCurve.Evaluate`, 0 for a curve without keys) and lerps to `endValue`. A `ParamBase<T>` is its `param`.
+  Written per frame at 30 fps, null where no clip plays, with the clips' weights; the player keeps its defaults between
+  clips (pjsk-hasu's, e.g. bloom intensity .5).
+- **LUTs:** the `LutClip`s' `Texture3D`s (16³ RGBA8) as raw files, front and back by the playing clips.
+- **Mesh flares:** `MeshFlareParaTrack._meshFlareParaOrder` (0–2) picks the slot; the textures are
+  `MeshFlareParaTexData._texture2Ds` from `live_pv/model/mesh_flare_para/textures/<mv>` (KILLER: `common_texture` in all
+  three).
+- **The shaders:** MvPost's formulas are pjsk-hasu's (pjsk.cleista.cc's recovered programs), not yet checked against
+  the game's post shaders.
+- **KILLER:** 77 tracks, 3 LUTs; post.json 5.3 MB, 52 KB gzipped. The 50 s and 95 s frames take on the official
+  video's pastel haze (`.inspect-tmp/pjsk-mv/align0474/v6/grid.jpg`); the bloom at 80 s is weaker than the official.
 
 ## Rendering an MV (`scripts/render_mv.mjs`)
 

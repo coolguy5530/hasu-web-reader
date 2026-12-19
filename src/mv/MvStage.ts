@@ -25,6 +25,7 @@ import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./stage/MvEnvironment";
 import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
+import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { assetUrl } from "../remoteAssets";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
@@ -72,6 +73,8 @@ export class MvStage implements PreviewSource {
   private disposed = false;
   /** the MV's stage, when it has one exported */
   private env: MvEnvironment | null = null;
+  /** the MV's post effects (stage/post.json), drawn while the stage shows */
+  private post: MvPost | null = null;
   /** the MV's effects (effects/), when exported */
   private effects: MvEffects | null = null;
   /** an effect binding's stage node, looked up once */
@@ -167,8 +170,19 @@ export class MvStage implements PreviewSource {
   /** The MV's stage (stage/stage.json + stage.glb), or none: an MV whose stage isn't exported keeps the plain floor. */
   private async loadStage() {
     try {
-      const env = await loadMvEnvironment(assetUrl(`${this.source.base}/stage`));
-      if (!env || this.disposed) return env?.dispose();
+      const base = assetUrl(`${this.source.base}/stage`);
+      const [env, post] = await Promise.all([
+        loadMvEnvironment(base),
+        loadMvPost(base).catch((e) => {
+          console.warn("[mv] post effects:", e);
+          return null;
+        }),
+      ]);
+      if (!env || this.disposed) {
+        post?.dispose();
+        return env?.dispose();
+      }
+      this.post = post;
       env.update(this.time);
       this.env = env;
       this.scene.add(env.root);
@@ -270,8 +284,15 @@ export class MvStage implements PreviewSource {
     if (this.disposed || this.lent) return;
     const t = this.time;
     for (const s of this.slots) this.pose(s, t);
-    if (this.cameraMode === "mv" && this.meta) applyMvCamera(this.camera, this.cameraTrack(t), this.cameras, t);
-    else this.controls.update();
+    if (this.cameraMode === "mv" && this.meta) {
+      // the focus distance, for the depth of field (none where the clip has none)
+      const focus = applyMvCamera(this.camera, this.cameraTrack(t), this.cameras, t);
+      if (focus !== null && Number.isFinite(focus)) this.camera.userData.focusM = focus;
+      else delete this.camera.userData.focusM;
+    } else {
+      this.controls.update();
+      delete this.camera.userData.focusM; // no depth of field off the MV camera
+    }
     const env = this.env && this.showStage ? this.env : null;
     if (env) {
       const toLight = env.update(t, this.camera, this.cameraMode === "mv");
@@ -288,7 +309,10 @@ export class MvStage implements PreviewSource {
       this.renderSubFeed(t);
     }
     env?.cameraPass(false);
-    this.renderer.render(this.scene, this.camera);
+    if (env && this.post) {
+      this.post.render(this.renderer, this.scene, this.camera, t, this.effects ? [env.root, this.effects.root] : [env.root],
+        env.decoration, env.heightFog, env.lensFlares);
+    } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);
     if (env?.wantsMainFeed) this.copyMainFeed(env);
   }
@@ -433,6 +457,7 @@ export class MvStage implements PreviewSource {
     for (const s of this.slots) s.performer?.dispose();
     this.env?.dispose();
     this.effects?.dispose();
+    this.post?.dispose();
     this.sub?.target.dispose();
     this.mainFeed?.dispose();
     this.renderer.dispose();
