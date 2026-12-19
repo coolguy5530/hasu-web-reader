@@ -475,7 +475,7 @@ export default function VideoExportDialog({
             />
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
               <div
-                className="h-full rounded-full bg-action transition-[width] duration-150"
+                className="h-full rounded-full bg-action-gradient transition-[width] duration-150"
                 style={{ width: `${Math.round(progressRatio * 100)}%` }}
               />
             </div>
@@ -500,7 +500,7 @@ export default function VideoExportDialog({
               type="button"
               onClick={() => void startExport()}
               disabled={!canStart}
-              className="flex items-center gap-1.5 rounded bg-action px-3.5 py-2 font-semibold text-ink hover:brightness-110 disabled:opacity-40 sm:py-1.5"
+              className="flex items-center gap-1.5 rounded bg-action-gradient px-3.5 py-2 font-semibold text-white hover:brightness-110 disabled:opacity-40 sm:py-1.5"
             >
               <Download size={13} /> Export MP4
             </button>

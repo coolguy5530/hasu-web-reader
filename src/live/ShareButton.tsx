@@ -102,7 +102,7 @@ export default function ShareButton({
         type="button"
         onClick={toggle}
         className={`relative flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 ${TAP_MIN_44} ${
-          open ? "bg-action text-ink" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+          open ? "bg-action-gradient text-white" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
         }`}
         title="Copy a link to this live and timestamp"
         aria-expanded={open}
@@ -136,7 +136,7 @@ export default function ShareButton({
             <button
               type="button"
               onClick={() => void copy()}
-              className="flex shrink-0 items-center gap-1 rounded bg-action px-2.5 py-1.5 font-semibold text-ink hover:brightness-110"
+              className="flex shrink-0 items-center gap-1 rounded bg-action-gradient px-2.5 py-1.5 font-semibold text-white hover:brightness-110"
             >
               {copied ? <Check size={12} /> : <Copy size={12} />}
               {copied ? "Copied" : "Copy"}

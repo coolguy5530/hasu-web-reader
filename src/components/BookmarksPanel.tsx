@@ -169,7 +169,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
                   <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
                     <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-800">
                       <span
-                        className="block h-full rounded-full bg-action"
+                        className="block h-full rounded-full bg-action-gradient"
                         style={{ width: `${(100 * resume.lineNumber) / Math.max(1, resume.totalTurns)}%` }}
                       />
                     </span>

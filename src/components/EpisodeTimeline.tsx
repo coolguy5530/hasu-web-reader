@@ -174,7 +174,7 @@ export const PartTimeline: React.FC<{
                 {midway && (
                   <span className="absolute inset-x-0 bottom-0 h-1.5 bg-black/70">
                     <span
-                      className="block h-full bg-action"
+                      className="block h-full bg-action-gradient"
                       style={{ width: `${Math.max(4, (100 * progress.lineNumber) / progress.totalTurns)}%` }}
                     />
                   </span>
@@ -191,7 +191,7 @@ export const PartTimeline: React.FC<{
                 className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 ${
                   // the part being read solid; a finished one a lighter fill, so the two stay apart
                   selected
-                    ? "border-action bg-action text-ink"
+                    ? "border-transparent bg-action-gradient text-white"
                     : finished
                       ? "border-action/60 bg-action/45 text-white"
                       : ep

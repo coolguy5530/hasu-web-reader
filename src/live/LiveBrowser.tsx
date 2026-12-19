@@ -526,7 +526,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
  * Only the filter popup keeps it (header, OK button, the radio buttons' dot: the user kept the popup's
  * game look); the list around it uses the site's periwinkle `action`.
  */
-const GAME_GRADIENT = "bg-gradient-to-r from-[#65defc] to-[#938aff]";
+const GAME_GRADIENT = "bg-action-gradient";
 
 /** The popup's section labels (スクコネ, 出演者): a #73a1ff pill with white text. */
 function SectionLabel({ children }: { children: ReactNode }) {
