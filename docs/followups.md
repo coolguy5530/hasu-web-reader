@@ -346,14 +346,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
-- **The rest of the redesign** (#154) (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
-  tokens in `docs/ui.md`). Same features, the new look, one PR each, each reviewed by the user before it merges: the
-  archive list and the credits page are done (`docs/ui.md` "Archive list", "Credits page"). The story picker keeps its
-  look and so do the reader's header and popovers and the players (fixes only: `docs/ui.md` "Story picker and the
-  reader", "The players"). The accent is the game's periwinkle `action` (`#9db8ff`) across the whole site (the user,
-  2026-12-17). Still to do: the photo studio (`PhotoStudio.tsx`) still uses the old amber accent; switch it to
-  `action` once #172, which reworks it, is in. The user rejected restyling what is close to the game's own assets
-  twice on 2026-12-16 (the archive filter popup, the story picker's colours and fonts): ask before changing those.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and

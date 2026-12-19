@@ -322,7 +322,7 @@ export default function PhotoStudio({
       {/* Framing crop overlay & composition guides */}
       {cropRect.w > 0 && cropRect.h > 0 && (
         <div
-          className="pointer-events-none fixed z-30 border border-amber-300/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
+          className="pointer-events-none fixed z-30 border border-action/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
           style={{
             left: canvasOffset.left + cropRect.x,
             top: canvasOffset.top + cropRect.y,
@@ -353,13 +353,13 @@ export default function PhotoStudio({
         className="fixed right-3 top-3 z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-slate-700 bg-slate-950/90 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur-md"
       >
         <div className="flex items-center gap-1.5">
-          <strong className="mr-auto text-sm text-amber-300">Photo Studio</strong>
+          <strong className="mr-auto text-sm text-action">Photo Studio</strong>
           {!tiles && (
             <button
               type="button"
               onClick={toggleCompare}
               aria-pressed={comparing}
-              className={`rounded px-2.5 py-1.5 text-[11px] sm:px-2 sm:py-1 ${comparing ? "bg-amber-500 text-black font-semibold" : "bg-slate-800 hover:bg-slate-700"}`}
+              className={`rounded px-2.5 py-1.5 text-[11px] sm:px-2 sm:py-1 ${comparing ? "bg-action text-ink font-semibold" : "bg-slate-800 hover:bg-slate-700"}`}
             >
               {comparing ? "Back to edit" : "Before"}
             </button>
@@ -434,7 +434,7 @@ export default function PhotoStudio({
                 value={mmToLensStep(lensMm)}
                 aria-valuetext={`${formatMm(lensMm)} mm`}
                 onChange={(e) => applyFov(mmToFov(lensStepToMm(Number(e.target.value))))}
-                className="w-40 accent-amber-500"
+                className="w-40 accent-action"
               />
             </label>
 
@@ -524,7 +524,7 @@ export default function PhotoStudio({
                 type="button"
                 onClick={() => void saveFramedPng()}
                 disabled={busy}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-amber-500 py-2 font-semibold text-black hover:bg-amber-400 disabled:opacity-50 sm:py-1.5"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-action py-2 font-semibold text-ink enabled:hover:brightness-110 disabled:opacity-50 sm:py-1.5"
               >
                 <Download size={12} /> {busy ? "Rendering…" : "Save PNG"}
               </button>
@@ -546,7 +546,7 @@ export default function PhotoStudio({
         >
           <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl border border-slate-700 bg-slate-950/95 p-4 text-xs text-slate-200 shadow-2xl">
             <div className="mb-2 flex items-center gap-2">
-              <strong className="mr-auto text-sm text-amber-300">
+              <strong className="mr-auto text-sm text-action">
                 {targetMember ? `${targetMember.name} · 6 expressions` : "6 expressions"}
               </strong>
               <button
@@ -565,10 +565,10 @@ export default function PhotoStudio({
                   key={tile.key}
                   type="button"
                   onClick={() => void saveCanvas(tile.canvas, tile.key)}
-                  className="group overflow-hidden rounded-lg border border-slate-700 bg-slate-900 text-center hover:border-amber-400"
+                  className="group overflow-hidden rounded-lg border border-slate-700 bg-slate-900 text-center hover:border-action"
                 >
                   <img src={tile.dataUrl} alt={tile.label} className="aspect-[4/3] w-full object-cover" />
-                  <span className="block truncate px-2 py-1.5 text-xs font-medium text-slate-200 group-hover:text-amber-300">
+                  <span className="block truncate px-2 py-1.5 text-xs font-medium text-slate-200 group-hover:text-action">
                     {tile.label}
                   </span>
                 </button>
@@ -585,7 +585,7 @@ export default function PhotoStudio({
               <button
                 type="button"
                 onClick={() => void saveCanvas(buildContactSheet(tiles), "expressions")}
-                className="flex items-center justify-center gap-1.5 rounded bg-amber-500 px-3.5 py-2 font-semibold text-black hover:bg-amber-400 sm:py-1.5"
+                className="flex items-center justify-center gap-1.5 rounded bg-action px-3.5 py-2 font-semibold text-ink hover:brightness-110 sm:py-1.5"
               >
                 <Download size={13} /> Save sheet
               </button>

@@ -147,8 +147,10 @@ checkboxes and sliders, the export, screenshot and share buttons) and its Mirror
 filled buttons with `ink` text on it, and so are the cast editor's and the story's cast strip's (the chosen card, the
 "wearing" badge, a changed costume). The Project SEKAI chip and swatch keep their sky gradient (the game's identity,
 as the member chips keep their member colours), and the "not her usual hairstyle" badge is neutral dark so it isn't
-taken for the periwinkle "wearing" badge beside it. The photo studio still uses amber until #172, which reworks it,
-is in.
+taken for the periwinkle "wearing" badge beside it. The photo studio's accent (its title, the pressed Before button,
+the lens slider, the crop frame, Save PNG and Save sheet, a hovered expression) was amber too and is `action` since
+2026-12-18, done on `main` rather than waiting for #172 (the character viewer, which reworks the studio and is parked
+on the beta lane); it has no warnings, so no amber is left in it.
 
 On touch screens the overlays' buttons get tap areas 44 px tall without changing what's drawn (`TAP_MIN_44` in
 `src/components/tapArea.ts`): taller, not wider, since the play bar's icons sit side by side with no gap and a wider
