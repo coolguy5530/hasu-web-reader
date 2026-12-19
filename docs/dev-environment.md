@@ -74,6 +74,13 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
 - One iOS simulator: a `PreToolUse` hook (`.claude/hooks/one-simulator.sh`) refuses `simctl boot` and `open -a Simulator`
   while another device is booted. Reuse it, and `xcrun simctl shutdown <udid>` when done.
 - Close a VS Code browser tab running a viewer once the check is done, rather than leaving it open behind other tabs.
+  Left paused, the viewers already draw nothing (headless Chrome on Metal, 20 s, 2026-12-19: story reader before Start
+  and a paused live both 0 WebGL draw calls a second and ~7% CPU, a blank page 1%; the live still runs its animation
+  loop at 60 a second), so a tab costs most while it plays.
+- Every live Claude session, archived chats' too, keeps its MCP servers, and each `www_mcp_server` reconnects through
+  the session proxy (`x2pagentd`, 127.0.0.1:10054) every few seconds: with ~21 sessions up (2026-12-19) that was ~22 new
+  connections a second, the proxy held one core at ~95%, and github.io and api.github.com timed out from the sessions
+  for minutes at a time. Close sessions that are done.
 - What's left anyway, a launchd agent clears every 15 min (`scripts/reap_idle.sh`, log in
   `~/.cache/hasu-web-reader/reaper.log`): a headless Chrome whose script is gone (parent launchd, over 20 min old, no
   DevTools client connected), a simulator booted over 2 h, and the `idb_companion` of a simulator that's down. A
