@@ -24,3 +24,6 @@ export const MEMBER_NAMES_EN: Record<number, string> = {
  * characters with 3D costumes: Sachi (9007, six) and Hiromi (9011, one).
  */
 export const CAST_NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 9012: "Maika", 9013: "Aoi", 9007: "Sachi", 9011: "Hiromi" };
+
+/** The cast editor's order (CAST_NAMES_EN's keys would sort numerically, putting Sachi and Hiromi before the 106th term). */
+export const CAST_ORDER: number[] = [...Object.keys(MEMBER_NAMES_EN).map(Number), 9012, 9013, 9007, 9011];

@@ -13,7 +13,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { hasDeferredMip0, loAstcGlbUrl, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
+import { HumanoidSolver, qmul, qrot, scaleBody, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
@@ -642,8 +642,6 @@ export class LiveStage {
   private clothJsons = new Map<string, Promise<CostumeClothJson | null>>();
   /** Avatar humanScale per costume, once its avatar JSON has loaded (see stageRoot). */
   private humanScales = new Map<string, number>();
-  /** A grafted head's humanScale per worn key (`outfit+head`), once buildModel has scaled the outfit body to it. */
-  private graftScales = new Map<string, number>();
   /** Face JSONs that have loaded (null: the costume has none), for remapping expressions. */
   private faceReady = new Map<string, FaceJson | null>();
   /** Scratch for a reassigned slot's own position. */
@@ -1301,8 +1299,8 @@ export class LiveStage {
    * loaded.
    */
   private stageRoot(m: Member, c: Member["costumes"][number], t: number, pos: Vec3, out: Vec3): Vec3 | null {
-    // a grafted head's outfit body is scaled to the head's height (buildModel), so are her hips
-    const height = this.graftScales.get(c.costume) ?? this.humanScales.get(outfitOf(c.costume)) ?? 1;
+    // a head key's body is scaled to the head's height (bodyScale), so are her hips: loadRig keeps it under the key
+    const height = this.humanScales.get(c.costume) ?? this.humanScales.get(outfitOf(c.costume)) ?? 1;
     const recorded = this.entryAt(m.costumes, t)?.costume;
     let ground = this.humanScales.get(outfitOf(c.costume)) ?? 1;
     if (recorded && recorded !== outfitOf(c.costume)) {
@@ -1659,9 +1657,13 @@ export class LiveStage {
       const outfit = outfitOf(costume);
       const p = (async () => {
         const av = await this.avatar(outfit);
+        // a grafted head's body is posed at the head's height (bodyScale, buildModel)
+        const s = await this.bodyScale(costume, av);
+        const posed = s !== 1 ? scaleBody(av, s) : av;
         // the 2023 SyncMotionData lives recorded rotations whose twist is already placed (twistDistribution false)
-        const solver = new HumanoidSolver(av, this.index.twistDistribution !== false);
+        const solver = new HumanoidSolver(posed, this.index.twistDistribution !== false);
         this.humanScales.set(outfit, av.scale);
+        if (s !== 1) this.humanScales.set(costume, posed.scale);
         // Publish a skeleton-capable rig as soon as the tiny avatar JSON arrives so on-stage
         // performers appear immediately as skeletons while their multi-MB GLB streams in.
         const rig: Rig = {
@@ -1690,7 +1692,7 @@ export class LiveStage {
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff");
+        const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff", s);
         if (this.disposed) {
           rig.loading = false;
           return rig;
@@ -1746,11 +1748,24 @@ export class LiveStage {
   }
 
   /**
+   * How much a worn key's outfit body is scaled to stand at its head's height: the head's humanScale over the
+   * outfit's (Ceras's head 0.870 on Tsuzuri's outfit 0.978: 0.89), 1 without a head or its avatar.
+   */
+  private async bodyScale(key: string, av: AvatarJson): Promise<number> {
+    const head = faceOf(key);
+    if (head === outfitOf(key)) return 1;
+    const headAv = await this.avatar(head).catch(() => null);
+    const s = headAv ? headAv.scale / av.scale : 1;
+    return Math.abs(s - 1) > 1e-3 ? s : 1;
+  }
+
+  /**
    * A worn key's model, ready to draw but not in the scene: the outfit's game looks in the colour of whoever's
    * face it shows, with the head's face rig and hair grafted on (graftHead) when the key has one. A head that
-   * fails to load or graft leaves the outfit with its own. null if the outfit can't load (or the stage is gone).
+   * fails to load or graft leaves the outfit with its own; either way the body stands at the head's height (`s`,
+   * bodyScale). null if the outfit can't load (or the stage is gone).
    */
-  private async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string): Promise<BuiltModel | null> {
+  private async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string, s = 1): Promise<BuiltModel | null> {
     const outfit = outfitOf(key);
     const head = faceOf(key) !== outfit ? faceOf(key) : null;
     const donorPromise = head
@@ -1791,25 +1806,36 @@ export class LiveStage {
         built.copyFaceBones = grafted.copyFaceBones;
         built.facePairs = grafted.copyFaceBones ? grafted.pairs : null;
         graft = grafted.graft;
-        // The outfit body at the head's height (humanScale), so she stands as tall as her own body would. The hips
-        // bone scales the body (the recorded positions stay put: applyPose places the hips in the root's space and
-        // leaves their scale), the body's Head bone undoes it for the grafted hair (her own size), and the face rig
-        // (put at UpperChest at its own scale by the copier) takes the scaled neck and head lengths. The cloth is
-        // built after, at each chain's world scale (cloth.ts).
-        const s = donorAv.scale / av.scale;
-        const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
-        const hipsNode = byName(av.nodes[av.hips].name);
-        const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
-        if (hipsNode && headNode && Math.abs(s - 1) > 1e-3) {
-          hipsNode.scale.setScalar(s);
-          headNode.scale.setScalar(1 / s);
-          for (const k of ["neck", "head"] as const) {
-            const face = grafted.pairs[k] && model.getObjectByName(grafted.pairs[k][0]);
-            if (face) face.position.multiplyScalar(s);
-          }
-          model.updateMatrixWorld(true);
-          this.graftScales.set(key, donorAv.scale);
+      }
+    }
+    // A head key's body stands at the head's height (bodyScale): the hips bone scales the outfit body (the recorded
+    // positions stay put: applyPose places the hips in the root's space and leaves their scale), the body's Head bone
+    // undoes it (the head and the hair hung from it at their own size), and so does each grafted hair bone hung from
+    // another scaled bone. The face rig (put at UpperChest at its own scale by the copier) takes the scaled neck and
+    // head lengths. The solver poses the same scaled body (scaleBody), and the cloth is built after, at each chain's
+    // world scale (cloth.ts).
+    if (s !== 1) {
+      const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
+      const hipsNode = byName(av.nodes[av.hips].name);
+      const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
+      if (hipsNode) hipsNode.scale.setScalar(s);
+      if (headNode) headNode.scale.setScalar(1 / s);
+      for (const k of ["neck", "head"] as const) {
+        const face = built.facePairs?.[k] && model.getObjectByName(built.facePairs[k][0]);
+        if (face) face.position.multiplyScalar(s);
+      }
+      model.updateMatrixWorld(true);
+      if (graft && donorAv) {
+        const prefix = THREE.PropertyBinding.sanitizeNodeName(donorAv.nodes[donorAv.hips].name).replace(/Hips$/, "");
+        const tops: THREE.Object3D[] = [];
+        model.traverse((n) => {
+          if (n.name.startsWith(prefix) && n.parent && !n.parent.name.startsWith(prefix) && !inSubtree(n, [graft!.faceRoot])) tops.push(n);
+        });
+        for (const n of tops) {
+          const ws = _scale.setFromMatrixScale(n.parent!.matrixWorld).x;
+          if (Math.abs(ws - 1) > 1e-3) n.scale.setScalar(1 / ws);
         }
+        model.updateMatrixWorld(true);
       }
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
@@ -1828,7 +1854,7 @@ export class LiveStage {
       if (rig?.model && !rig.loading) return this.cloneRig(rig);
     }
     const av = await this.avatar(outfitOf(key));
-    const built = await this.buildModel(key, av, "preview", "#ffffff");
+    const built = await this.buildModel(key, av, "preview", "#ffffff", await this.bodyScale(key, av));
     if (!built) return null;
     this.applyLook(built.looks, false);
     return {

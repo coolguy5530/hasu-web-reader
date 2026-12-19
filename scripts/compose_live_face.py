@@ -14,7 +14,7 @@ wardrobe.expressionRemap finds it:
 Listed in docs/data-not-from-the-dump.md (the poses are the game's, their live keys are ours).
 
 Usage:
-  python3 -I scripts/compose_live_face.py <emotion json> <character> <out dir> 3d_costume_1001900701 ...
+  uv run python -I scripts/compose_live_face.py <emotion json> <character> <out dir> 3d_costume_1001900701 ...
 writes <out dir>/<costume>_face.json for each costume (the face is the character's, the same for all of hers).
 """
 from __future__ import annotations
