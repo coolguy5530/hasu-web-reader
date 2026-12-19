@@ -38,7 +38,7 @@ export function parseStableWindowSec(raw) {
 const STABLE_WINDOW_SEC = parseStableWindowSec(process.env.STABLE_WINDOW_SEC);
 const VERSIONS_PER_OBJECT = 2; // e.g. the current page and an older tab during a rollout
 
-const DEFAULT_PREFIXES = ["3d/", "assets/", "bgm/", "live/", "pjsk/", "sound/", "story/"];
+const DEFAULT_PREFIXES = ["3d/", "assets/", "bgm/", "gacha/", "live/", "pjsk/", "sound/", "story/"];
 // prefixes that need DEV_ACCESS_KEY (`/_k/<key>/…`): none since pjsk/ went public on 2026-12-13
 const DEFAULT_PROTECTED_PREFIXES = [];
 const DEFAULT_HOSTS = ["coolguy5530.github.io", "localhost", "127.0.0.1"];
