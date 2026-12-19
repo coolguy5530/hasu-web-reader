@@ -46,9 +46,10 @@ const CENTRED_PX = 8;
  *
  * Like the montage above it (home/clips.tsx), the row moves on by itself: the next chapter every AUTO_MS, back to the
  * first after the last. Not with reduced motion (it starts paused, and stops if the setting comes on), and it waits
- * while it's off screen or the tab is hidden, while a mouse is over the panel, a finger on it or keyboard focus in it,
- * and while More is open; a swipe or a tap starts the count over. The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG
- * 2.2.2 asks for the button).
+ * while it's off screen or the tab is hidden, while a mouse is over the panel (the year band and the cards), a finger on
+ * it or keyboard focus in it, and while More is open; a swipe or a tap starts the count over. The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG
+ * 2.2.2 asks for the button). The pause button sits under the cards by More, and the arrows over the row's edges (the
+ * user wanted them in the carousel, not the header, 2026-12-19).
  */
 export function StoryCarousel({ series, reading, summary, className, style }: {
   /** the chapters with a card, in order */
@@ -161,7 +162,6 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
     return () => window.clearTimeout(t);
   }, [moving, shown?.id, series, kick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const arrow = "h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
   // a mouse dragging the row; a hand on the row (this or a finger) takes over from a jump in progress
   const dragStart = (e: React.PointerEvent<HTMLOListElement>) => {
     target.current = null;
@@ -199,35 +199,19 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   const latest = series.reduce<StoryIndexSeries | undefined>((last, s) => (s.segment === 0 ? s : last), undefined);
   return (
     <section className={className} style={style}>
-      <div className="flex items-end gap-2">
-        <a href={`${BASE}?menu=1`} className="group min-w-0 flex-1">
-          <h2 className="flex items-baseline gap-2">
-            <span className="text-lg font-medium group-hover:underline group-hover:underline-offset-4">Story</span>
-            <span className="font-jp text-sm text-muted">活動記録</span>
-          </h2>
-          <span className="mt-0.5 block text-sm text-muted">{summary}</span>
-        </a>
-        <div className="-mr-2 flex shrink-0 text-muted">
-          {series.length > 1 && (
-            <button type="button" onClick={() => setAuto((a) => !a)} aria-label={auto ? "Stop moving through the chapters" : "Move through the chapters"} className={`flex ${arrow}`}>
-              {auto ? <Pause size={18} /> : <Play size={18} />}
-            </button>
-          )}
-          {/* a mouse can't swipe: arrows where the pointer is fine, a card at a time as the game's scroller */}
-          <button type="button" onClick={() => goTo(series[shownIndex - 1])} disabled={shownIndex <= 0} aria-label="Earlier chapter" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
-            <ChevronLeft size={20} />
-          </button>
-          <button type="button" onClick={() => goTo(series[shownIndex + 1])} disabled={shownIndex >= series.length - 1} aria-label="Later chapter" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
-            <ChevronRight size={20} />
-          </button>
-        </div>
-      </div>
+      <a href={`${BASE}?menu=1`} className="group block">
+        <h2 className="flex items-baseline gap-2">
+          <span className="text-lg font-medium group-hover:underline group-hover:underline-offset-4">Story</span>
+          <span className="font-jp text-sm text-muted">活動記録</span>
+        </h2>
+        <span className="mt-0.5 block text-sm text-muted">{summary}</span>
+      </a>
 
       {/* the game's screen in the front page's colours, on the page like the sections around it; full width on a phone like
           the montage */}
       <div
         ref={panel}
-        // what holds the row (the header's pause button is outside, so pressing play isn't held by its own pointer):
+        // what holds the row (the pause button is in the footer below it, so pressing play isn't held by its own pointer):
         // a mouse over the panel, a finger on it (touch events, not pointer ones: a pointer is cancelled as soon as the
         // finger starts scrolling the row)
         onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
@@ -282,135 +266,166 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
           </div>
         )}
 
-        {/* the cards, centred: a card is 657 of 1080 units (60.8cqw), one every 750 (8.6cqw apart) */}
-        <ol
-          ref={row}
-          onScroll={onScroll}
-          onPointerDown={dragStart}
-          onPointerMove={dragMove}
-          onPointerUp={dragEnd}
-          onPointerCancel={dragEnd}
-          onClickCapture={(e) => {
-            if (!dragClick.current) return;
-            dragClick.current = false;
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-          // relative: the cards' offsetLeft (nearest) is measured from the row; no snapping while a mouse drags it
-          className={`relative flex gap-[8.6cqw] overflow-x-auto px-[19.6cqw] pb-[5cqw] pt-[3cqw] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-            free ? "cursor-grabbing select-none" : "snap-x snap-mandatory [@media(pointer:fine)]:cursor-grab"
-          }`}
-        >
-          {series.map((s, i) => {
-            const first = s.parts.find((p) => p.available);
-            const here = s.id === reading;
-            const wide = s.cardShape === "wide";
-            const on = i === shownIndex;
-            const read = readOf(s);
-            const synopsis = s.descriptionEn || s.description;
-            const href = here ? `${BASE}?resume=1` : first ? `${BASE}?story=${first.slug}` : `${BASE}?menu=1`;
-            return (
-              <li key={s.id} data-series={s.id} className="w-[60.8cqw] shrink-0 snap-center">
-                {/* the heading: the month over the line (which runs on into the neighbours'), the state mark on it,
-                    the parts read under it on the centred card */}
-                <div className="relative flex flex-col items-center">
-                  <span className="max-w-full truncate font-poppins text-[max(13px,4.26cqw)] leading-tight text-action">{s.monthText || s.yearText}</span>
-                  <span className="relative mt-[0.8cqw] flex h-[max(14px,3.7cqw)] w-full items-center justify-center">
-                    <span aria-hidden className={`absolute inset-y-1/2 h-[max(1.5px,0.56cqw)] -translate-y-1/2 bg-line ${i === 0 ? "left-1/2" : "-left-[4.3cqw]"} ${i === series.length - 1 ? "right-1/2" : "-right-[4.3cqw]"}`} />
-                    <StateMark done={read === s.parts.length && read > 0} />
-                  </span>
-                  <span className={`mt-[0.4cqw] font-poppins text-[max(11px,2.4cqw)] tabular-nums leading-tight text-muted transition-opacity duration-300 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden={!on}>
-                    {read} / {s.parts.length}
-                  </span>
-                </div>
-                <a
-                  href={href}
-                  // a tap on a card at the side centres it, as the game's cells do; the centred one opens. Centred by where it
-                  // is now (a tap right after a swipe comes before the row settles); the keyboard's Enter opens
-                  onPointerDown={() => (pointerAt.current = performance.now())}
-                  draggable={false}
-                  onClick={(e) => {
-                    const el = row.current;
-                    const box = e.currentTarget.getBoundingClientRect();
-                    const mid = el ? el.getBoundingClientRect().left + el.clientWidth / 2 : 0;
-                    const byPointer = performance.now() - pointerAt.current < 1500;
-                    if (!byPointer || !el || Math.abs(box.left + box.width / 2 - mid) <= CENTRED_PX) return;
-                    e.preventDefault();
-                    goTo(s);
-                  }}
-                  aria-label={`${here ? "Continue reading " : ""}${s.yearText} ${s.monthText}: ${s.titleEn ?? s.title}`}
-                  className={`relative mt-[1.6cqw] block overflow-hidden rounded-[3.05cqw] bg-surface shadow-[0_2.9cqw_0_rgba(0,0,0,0.35)] transition-opacity duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${on ? "opacity-100" : "opacity-60"}`}
-                >
-                  <img src={assetUrl(s.card!)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
-                  {here && (
-                    <span className="absolute left-[2.4cqw] top-[2.4cqw] rounded-full bg-action px-2 py-0.5 font-poppins text-[max(10px,2.2cqw)] font-medium leading-tight text-ink">Reading</span>
-                  )}
-                  {/* the lower 400 of 1115 units: black from 0 to 45%, starting 12% in; the title and the synopsis on it */}
-                  <span className={`absolute inset-x-0 bottom-0 flex flex-col justify-end bg-[linear-gradient(to_bottom,rgba(0,0,0,0)_12%,rgba(0,0,0,0.45))] px-[3.9cqw] text-white ${wide ? "top-0 pb-[1.6cqw]" : "h-[36%] pb-[3.2cqw]"}`}>
-                    <span lang="ja" className="line-clamp-2 text-center font-jp text-[max(12px,2.7cqw)] font-medium leading-snug">{s.title}</span>
-                    {s.titleEn && <span className="mt-0.5 line-clamp-1 text-center text-[max(10px,2.2cqw)] leading-snug text-white/80">{s.titleEn}</span>}
-                    {!wide && (
-                      <span lang={s.descriptionEn ? "en" : "ja"} className={`mt-[1.2cqw] line-clamp-4 text-left text-[max(10.5px,2.4cqw)] font-medium leading-snug ${s.descriptionEn ? "" : "font-jp"}`}>
-                        {synopsis}
-                      </span>
+        <div className="relative">
+          {/* a mouse can't swipe: arrows where the pointer is fine, a card at a time as the game's scroller, over the
+              neighbours' cards at the row's edges (19.6cqw of padding, so never over the centred card) */}
+          {[
+            { label: "Earlier chapter", to: series[shownIndex - 1], side: "left-1", Icon: ChevronLeft },
+            { label: "Later chapter", to: series[shownIndex + 1], side: "right-1", Icon: ChevronRight },
+          ].map(({ label, to, side, Icon }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => goTo(to)}
+              disabled={!to}
+              aria-label={label}
+              className={`absolute top-1/2 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-ink/70 text-fg backdrop-blur-sm hover:bg-ink/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action disabled:invisible [@media(pointer:fine)]:flex ${side}`}
+            >
+              <Icon size={22} />
+            </button>
+          ))}
+          {/* the cards, centred: a card is 657 of 1080 units (60.8cqw), one every 750 (8.6cqw apart) */}
+          <ol
+            ref={row}
+            onScroll={onScroll}
+            onPointerDown={dragStart}
+            onPointerMove={dragMove}
+            onPointerUp={dragEnd}
+            onPointerCancel={dragEnd}
+            onClickCapture={(e) => {
+              if (!dragClick.current) return;
+              dragClick.current = false;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            // relative: the cards' offsetLeft (nearest) is measured from the row; no snapping while a mouse drags it
+            className={`relative flex gap-[8.6cqw] overflow-x-auto px-[19.6cqw] pb-[5cqw] pt-[3cqw] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+              free ? "cursor-grabbing select-none" : "snap-x snap-mandatory [@media(pointer:fine)]:cursor-grab"
+            }`}
+          >
+            {series.map((s, i) => {
+              const first = s.parts.find((p) => p.available);
+              const here = s.id === reading;
+              const wide = s.cardShape === "wide";
+              const on = i === shownIndex;
+              const read = readOf(s);
+              const synopsis = s.descriptionEn || s.description;
+              const href = here ? `${BASE}?resume=1` : first ? `${BASE}?story=${first.slug}` : `${BASE}?menu=1`;
+              return (
+                <li key={s.id} data-series={s.id} className="w-[60.8cqw] shrink-0 snap-center">
+                  {/* the heading: the month over the line (which runs on into the neighbours'), the state mark on it,
+                      the parts read under it on the centred card */}
+                  <div className="relative flex flex-col items-center">
+                    <span className="max-w-full truncate font-poppins text-[max(13px,4.26cqw)] leading-tight text-action">{s.monthText || s.yearText}</span>
+                    <span className="relative mt-[0.8cqw] flex h-[max(14px,3.7cqw)] w-full items-center justify-center">
+                      <span aria-hidden className={`absolute inset-y-1/2 h-[max(1.5px,0.56cqw)] -translate-y-1/2 bg-line ${i === 0 ? "left-1/2" : "-left-[4.3cqw]"} ${i === series.length - 1 ? "right-1/2" : "-right-[4.3cqw]"}`} />
+                      <StateMark done={read === s.parts.length && read > 0} />
+                    </span>
+                    <span className={`mt-[0.4cqw] font-poppins text-[max(11px,2.4cqw)] tabular-nums leading-tight text-muted transition-opacity duration-300 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden={!on}>
+                      {read} / {s.parts.length}
+                    </span>
+                  </div>
+                  <a
+                    href={href}
+                    // a tap on a card at the side centres it, as the game's cells do; the centred one opens. Centred by where it
+                    // is now (a tap right after a swipe comes before the row settles); the keyboard's Enter opens
+                    onPointerDown={() => (pointerAt.current = performance.now())}
+                    draggable={false}
+                    onClick={(e) => {
+                      const el = row.current;
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const mid = el ? el.getBoundingClientRect().left + el.clientWidth / 2 : 0;
+                      const byPointer = performance.now() - pointerAt.current < 1500;
+                      if (!byPointer || !el || Math.abs(box.left + box.width / 2 - mid) <= CENTRED_PX) return;
+                      e.preventDefault();
+                      goTo(s);
+                    }}
+                    aria-label={`${here ? "Continue reading " : ""}${s.yearText} ${s.monthText}: ${s.titleEn ?? s.title}`}
+                    className={`relative mt-[1.6cqw] block overflow-hidden rounded-[3.05cqw] bg-surface shadow-[0_2.9cqw_0_rgba(0,0,0,0.35)] transition-opacity duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${on ? "opacity-100" : "opacity-60"}`}
+                  >
+                    <img src={assetUrl(s.card!)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+                    {here && (
+                      <span className="absolute left-[2.4cqw] top-[2.4cqw] rounded-full bg-action px-2 py-0.5 font-poppins text-[max(10px,2.2cqw)] font-medium leading-tight text-ink">Reading</span>
                     )}
-                  </span>
-                </a>
-              </li>
-            );
-          })}
-        </ol>
+                    {/* the lower 400 of 1115 units: black from 0 to 45%, starting 12% in; the title and the synopsis on it */}
+                    <span className={`absolute inset-x-0 bottom-0 flex flex-col justify-end bg-[linear-gradient(to_bottom,rgba(0,0,0,0)_12%,rgba(0,0,0,0.45))] px-[3.9cqw] text-white ${wide ? "top-0 pb-[1.6cqw]" : "h-[36%] pb-[3.2cqw]"}`}>
+                      <span lang="ja" className="line-clamp-2 text-center font-jp text-[max(12px,2.7cqw)] font-medium leading-snug">{s.title}</span>
+                      {s.titleEn && <span className="mt-0.5 line-clamp-1 text-center text-[max(10px,2.2cqw)] leading-snug text-white/80">{s.titleEn}</span>}
+                      {!wide && (
+                        <span lang={s.descriptionEn ? "en" : "ja"} className={`mt-[1.2cqw] line-clamp-4 text-left text-[max(10.5px,2.4cqw)] font-medium leading-snug ${s.descriptionEn ? "" : "font-jp"}`}>
+                          {synopsis}
+                        </span>
+                      )}
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </div>
 
-        {shown && (
-          <div className="px-5 pb-1 md:px-0">
-            <div className="flex items-center justify-between gap-2">
+      {shown && (
+        <div className="pb-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
+              aria-expanded={view.more}
+              className="-ml-2 mr-auto inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+            >
+              {view.more ? "Less" : "More"}
+            </button>
+            {series.length > 1 && (
               <button
                 type="button"
-                onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
-                aria-expanded={view.more}
-                className="-ml-2 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                onClick={() => setAuto((a) => !a)}
+                aria-label={auto ? "Stop moving through the chapters" : "Move through the chapters"}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
               >
-                {view.more ? "Less" : "More"}
+                {auto ? <Pause size={18} /> : <Play size={18} />}
               </button>
-              {/* the game's NOW button: to the latest chapter */}
-              {latest && latest.id !== shown.id && (
-                <button
-                  type="button"
-                  onClick={() => goTo(latest)}
-                  aria-label="Go to the latest chapter"
-                  className="flex h-11 items-center rounded-full px-5 font-poppins text-sm font-medium text-action ring-1 ring-line hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
-                >
-                  → NOW
-                </button>
-              )}
-            </div>
-            {view.more && (
-              <div className="pb-1">
-                <p lang="ja" className="font-jp text-sm leading-relaxed">
-                  {shown.description}
-                </p>
-                {shown.descriptionEn && <p className="mt-1 text-sm leading-relaxed text-muted">{shown.descriptionEn}</p>}
-                <ol className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
-                  {shown.parts.map((p) => (
-                    <li key={p.scriptId}>
-                      <a
-                        href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
-                        className="group block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                      >
-                        <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
-                        <span className="mt-1 flex items-center gap-1 text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">
-                          <span className="truncate">{p.label}</span>
-                          {library.progress[p.scriptId]?.finished && <span aria-label="read" className="text-action">✓</span>}
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-              </div>
+            )}
+            {/* the game's NOW button: to the latest chapter. Its place is kept while it's hidden, so the pause button
+                beside it doesn't jump under a pointer heading for it */}
+            {latest && (
+              <button
+                type="button"
+                onClick={() => goTo(latest)}
+                disabled={latest.id === shown.id}
+                aria-label="Go to the latest chapter"
+                className="flex h-11 items-center rounded-full px-5 font-poppins text-sm font-medium text-action ring-1 ring-line hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-action disabled:invisible"
+              >
+                → NOW
+              </button>
             )}
           </div>
-        )}
-      </div>
+          {view.more && (
+            <div className="pb-1">
+              <p lang="ja" className="font-jp text-sm leading-relaxed">
+                {shown.description}
+              </p>
+              {shown.descriptionEn && <p className="mt-1 text-sm leading-relaxed text-muted">{shown.descriptionEn}</p>}
+              <ol className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+                {shown.parts.map((p) => (
+                  <li key={p.scriptId}>
+                    <a
+                      href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
+                      className="group block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                    >
+                      <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
+                      <span className="mt-1 flex items-center gap-1 text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">
+                        <span className="truncate">{p.label}</span>
+                        {library.progress[p.scriptId]?.finished && <span aria-label="read" className="text-action">✓</span>}
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
