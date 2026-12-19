@@ -221,29 +221,30 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
               </button>
             )}
           </Stage>
-          <div className="flex gap-2 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] lg:px-0">
-            <Thumb on={media.kind === "art"} label={p.art} onClick={() => setMedia({ kind: "art" })}>
-              <img src={assetUrl(fullArt(artId))} alt="" className="h-full w-full object-cover" />
-            </Thumb>
-            {card.home?.map((id, i) => (
-              <Thumb key={id} on={media.kind === "home" && media.id === id} label={card.home!.length > 1 && i ? p.homeAfter : p.home} onClick={() => setMedia({ kind: "home", id })}>
-                <img src={assetUrl(fullArt(card.art[i === 0 ? 0 : card.art.length - 1]))} alt="" className="h-full w-full object-cover" />
-                <Sparkles size={14} className="absolute bottom-1 left-1/2 -translate-x-1/2 text-white drop-shadow" aria-hidden />
-              </Thumb>
-            ))}
-            {card.movie && (
-              <Thumb on={media.kind === "get"} label={p.get} onClick={() => setMedia({ kind: "get" })}>
-                <img src={assetUrl(thumb(series))} alt="" className="h-full w-full object-cover opacity-60" />
-                <Play size={16} className="absolute bottom-1 left-1/2 -translate-x-1/2 fill-white text-white drop-shadow" aria-hidden />
-              </Thumb>
-            )}
-            {detail?.training && (
-              <Thumb on={media.kind === "training"} label={p.training} onClick={() => setMedia({ kind: "training" })}>
-                <img src={assetUrl(fullArt(card.art[card.art.length - 1]))} alt="" className="h-full w-full object-cover opacity-60" />
-                <Play size={16} className="absolute bottom-1 left-1/2 -translate-x-1/2 fill-white text-white drop-shadow" aria-hidden />
-              </Thumb>
-            )}
-          </div>
+          {/* what the picture shows: only where there's more than the art (its 特訓前 / 特訓後 switch is on it) */}
+          {!!(card.home?.length || card.movie || detail?.training) && (
+            <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] lg:px-0" role="group">
+              <MediaChip on={media.kind === "art"} onClick={() => setMedia({ kind: "art" })}>{p.art}</MediaChip>
+              {card.home?.map((id, i) => (
+                <MediaChip key={id} on={media.kind === "home" && media.id === id} onClick={() => setMedia({ kind: "home", id })}>
+                  <Sparkles size={13} aria-hidden />
+                  {card.home!.length > 1 && i ? p.homeAfter : p.home}
+                </MediaChip>
+              ))}
+              {card.movie && (
+                <MediaChip on={media.kind === "get"} onClick={() => setMedia({ kind: "get" })}>
+                  <Play size={12} className="fill-current" aria-hidden />
+                  {p.get}
+                </MediaChip>
+              )}
+              {detail?.training && (
+                <MediaChip on={media.kind === "training"} onClick={() => setMedia({ kind: "training" })}>
+                  <Play size={12} className="fill-current" aria-hidden />
+                  {p.training}
+                </MediaChip>
+              )}
+            </div>
+          )}
         </div>
 
         {/* what it is */}
@@ -459,11 +460,15 @@ function Stage({ card, series, media, artId, prev, next, onOpen, children }: {
   );
 }
 
-function Thumb({ on, label, onClick, children }: { on: boolean; label: string; onClick: () => void; children: ReactNode }) {
+function MediaChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={on} className={`flex w-[68px] shrink-0 flex-col items-stretch justify-start text-center font-jp text-[11px] leading-tight ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS}`}>
-      <span className={`relative mb-1 block h-[88px] overflow-hidden rounded-lg bg-surface ring-2 ${on ? "ring-action" : "ring-transparent"}`}>{children}</span>
-      {label}
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={`flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-jp text-xs ${FOCUS} ${on ? "bg-action-gradient text-white" : "border border-line text-muted hover:text-fg"}`}
+    >
+      {children}
     </button>
   );
 }
