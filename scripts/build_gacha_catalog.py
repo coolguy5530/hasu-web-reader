@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Build the gacha simulator's data (#156, docs/gacha.md) from the game's own data.
+
+- The rates: data-inspect/mega-metadata/gacha_details.zip (MEGA `Metadata/gacha_details.zip`), one JSON per banner,
+  the game's `/v1/webview/gacha/get_detail` answer (`GetGachaDetailResponse`, 5.1.0 dump.cs 122636): title, notice,
+  and `rates`, the card slots of one purchase (`min`/`max`: cards 1–9 and the 10th of a 10-pull) with each card's odds
+  in 1/10,000,000.
+- Everything else from the decoded masterdata (.inspect-tmp/gam0454/dl/masterdata-decoded, docs/game-data.md); the
+  columns are the record classes' fields in dump.cs order:
+  gachaseries (GachaSeriesRecord: dates, order, pickups, BgType, exchange point id), giftbonusgachas / giftlessgachas /
+  ticketonlygachas (prices), carddatas / cardseries / cardrarities (the cards), exchangepointrate (the exchange list),
+  petalcoinexchangerate and limitbreakmaterialrate (what a card you already have turns into).
+
+Writes public/data/gacha_index.json (the banner list and the card table) and public/data/gacha/<id>.json (one
+banner's slots, gift bonus odds, notice and exchange list).
+
+Usage:
+  uv run scripts/build_gacha_catalog.py
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import zipfile
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from build_live_index import DATA
+
+ROOT = Path(__file__).resolve().parent.parent
+MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
+DETAILS = DATA / "data-inspect" / "mega-metadata" / "gacha_details.zip"
+OUT_INDEX = ROOT / "public" / "data" / "gacha_index.json"
+OUT_DIR = ROOT / "public" / "data" / "gacha"
+
+JST = timezone(timedelta(hours=9))
+# CardSeriesMaster.eLimitedType (dump.cs 397379); 0 is a card that was never limited
+LIMITED = {1: "spring", 2: "summer", 3: "autumn", 4: "winter", 5: "graduation", 9: "birthday", 11: "party",
+           101: "gp", 201: "collab", 202: "collab", 203: "collab", 204: "collab"}
+# rarest first, for a banner's "top rarity"
+RARITY_RANK = ["LR", "BR", "mBR", "UR", "mUR", "DR", "SR", "mSR", "R", "mR"]
+# GachaSeriesRecord.EndTime on the banners that never closed (Welcome, STANDARD, LEGENDARY, …) and the
+# StartTime of the two whose real dates the final masterdata lost (1040401, 1040402)
+FAR_FUTURE = 2035
+
+
+def tsv(name: str) -> list[list[str]]:
+    """A decoded masterdata table's rows. Split on tabs: the notices hold quotes that the csv module would read as
+    quoting (docs/gacha.md)."""
+    lines = (MASTER / name).read_text(encoding="utf-8").split("\n")[1:]  # the header row is column hashes
+    return [l.split("\t") for l in lines if l]
+
+
+def norm(s: str) -> str:
+    """For matching the rates' card and member names to carddatas: the masterdata writes 「夕霧\xa0綴理」 or
+    「乙宗梢」 where the rates write 「夕霧 綴理」."""
+    return re.sub(r"\s", "", s)
+
+
+def utc(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+
+
+def iso(d: datetime) -> str:
+    return d.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def term(d: datetime) -> int:
+    """The school year (期) a time falls in: 103期 is April 2023 – March 2024, Japan time."""
+    j = d.astimezone(JST)
+    return j.year - 1920 - (1 if j.month < 4 else 0)
+
+
+def main() -> None:
+    rarity_name = {int(r[0]): r[1] for r in tsv("cardrarities.tsv")}
+    petal = {rarity_name[int(r[1])]: int(r[2]) for r in tsv("petalcoinexchangerate.tsv")}
+    limit_break = {int(r[1]): int(r[3]) for r in tsv("limitbreakmaterialrate.tsv")}
+    series_limited = {int(r[0]): int(r[11]) for r in tsv("cardseries.tsv") if r[11].isdigit()}
+
+    # carddatas: Id, CardSeriesId, Name, Description (the member), CharactersId, Rarity, EvolveTimes, …
+    carddatas = tsv("carddatas.tsv")
+    by_key: dict[tuple[str, str, str], set[int]] = defaultdict(set)
+    series_info: dict[int, tuple[str, str, int, str]] = {}
+    member_names: dict[int, Counter] = defaultdict(Counter)
+    for r in carddatas:
+        cid, series, rarity = int(r[4]), int(r[1]), rarity_name.get(int(r[5]), r[5])
+        by_key[(norm(r[2]), norm(r[3]), rarity)].add(series)
+        series_info.setdefault(series, (r[2], r[3], cid, rarity))
+        if "＆" not in r[3]:
+            member_names[cid][r[3].replace("\xa0", " ")] += 1
+    member_ja = {cid: names.most_common(1)[0][0] for cid, names in member_names.items()}
+    cid_of_name = {norm(n): cid for cid, n in member_ja.items()}
+
+    def members_of(cid: int, desc: str) -> list[int]:
+        """A card's members: a duo or trio card (characters 1020, 1030, 1044, 1053) names each one, 「A＆B」."""
+        if "＆" not in desc:
+            return [cid]
+        return [cid_of_name[norm(p)] for p in desc.split("＆")]
+
+    # GachaSeriesRecord: Id, GachaSeriesName, Description, GachaType, LimitedGachaCount, LimitedGachaResetType,
+    # GachaExchangePointId, ExchangePointNoticeNum, ExchangePointLockFlag, OrderId, FilterType,
+    # PickUpCardSeriesId_1, PickUpCardBonusItemQuantity_1, … _6, BgType, StartTime, EndTime, NoticeText,
+    # GachaTimeLimitType, AvailableTime, GachaStartBgm, IsGachaPrize
+    series_rows = {int(r[0]): r for r in tsv("gachaseries.tsv")}
+
+    # Gift bonus / giftless gachas: Id, SingleGachaPrice, SingleGachaPopId, ConsectiveGachaPrice, ConsectiveGachaTimes,
+    # ConsectiveGachaPopId, PaidSIsCaOnlyGachaFlag, PaidSIsCaOnlyGachaPrice, PaidSIsCaOnlyGachaTimes, …,
+    # LimitedPaidGachaCount, LimitedPaidGachaResetType, …
+    prices: dict[int, dict] = {}
+    for table, gift in (("giftbonusgachas.tsv", True), ("giftlessgachas.tsv", False)):
+        for r in tsv(table):
+            p: dict = {"gift": gift}
+            if int(r[1]):
+                p["single"] = int(r[1])
+            if int(r[3]):
+                p["multi"] = [int(r[3]), int(r[4])]
+            if int(r[6]):
+                p["paid"] = [int(r[7]), int(r[8])]
+                if int(r[11]):
+                    # how many times, and LimitedPaidGachaResetType: 1 a day (the notice: resets at 04:00), 0 ever
+                    p["paidLimit"] = [int(r[11]), int(r[12])]
+            prices[int(r[0])] = p
+    # Ticket-only gachas: Id, GachaTicketId, TicketNum, ConsectiveGachaTimes, …
+    for r in tsv("ticketonlygachas.tsv"):
+        prices[int(r[0])] = {"gift": False, "ticket": [int(r[1]), int(r[2]), int(r[3])]}
+
+    # ExchangePointRateRecord: Id, ExchangePointId, ExchangeItemType (2: a card), ExchangeItemId (a carddatas id),
+    # ExchangeItemQuantity, ExchangePrice, LimitedCount, StartTime, EndTime, GachaSeriesId, BonusItemQuantity
+    exchange: dict[int, list[dict]] = defaultdict(list)
+    for r in tsv("exchangepointrate.tsv"):
+        if r[2] != "2":
+            sys.exit(f"exchangepointrate {r[0]}: item type {r[2]}, not a card")
+        e = {"card": int(r[3]) // 10, "price": int(r[5])}
+        if int(r[6]):
+            e["limit"] = int(r[6])
+        exchange[int(r[1])].append(e)
+
+    details: dict[int, dict] = {}
+    with zipfile.ZipFile(DETAILS) as z:
+        for name in z.namelist():
+            if m := re.fullmatch(r"gacha_details/(\d+)\.json", name):
+                details[int(m[1])] = json.loads(z.read(name))
+    if details.keys() != series_rows.keys():
+        sys.exit(f"gacha_details and gachaseries differ: {sorted(details.keys() ^ series_rows.keys())}")
+
+    cards: dict[int, dict] = {}
+
+    def card_id(c: dict) -> int:
+        found = by_key.get((norm(c["name"]), norm(c["description"]), c["rarity"]), set())
+        if len(found) != 1:
+            sys.exit(f"card {c['rarity']} {c['name']} / {c['description']}: {len(found)} carddatas series")
+        s = next(iter(found))
+        if s not in cards:
+            name, desc, cid, rarity = series_info[s]
+            cards[s] = {"name": name, "m": members_of(cid, desc), "r": rarity,
+                        "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0)}
+        return s
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    banners = []
+    last_start: datetime | None = None
+    for gid in sorted(series_rows):
+        r, d = series_rows[gid], details[gid]
+        start, end = utc(r[24]), utc(r[25])
+        tiers = []
+        for t in d["rates"]:
+            total = sum(c["odds"] for c in t["cards"])
+            if total != 10_000_000:
+                sys.exit(f"{gid} slots {t['min']}–{t['max']}: card odds add up to {total}")
+            tiers.append({
+                "min": t["min"], "max": t["max"],
+                "rarities": [[x["name"], x["odds"]] for x in t["rarities"]],
+                "cards": [[card_id(c), c["odds"]] + ([1] if c["pickup"] else []) for c in t["cards"]],
+                "items": [[x["name"], x["quantity"], x["odds"]] for x in t.get("items", [])],
+            })
+        notice = json.loads(d["notice"]) if d["notice"] else {}
+        pool = sorted({s for t in tiers for s, *_ in t["cards"]})
+        # the rates' pickup flag marks every rate-up card (SRs too); PickUpCardSeriesId_1..6 are the ones the banner
+        # features, in the game's order
+        pickups = sorted({s for t in tiers for s, _, *p in t["cards"] if p})
+        featured = [int(r[i]) for i in range(11, 23, 2) if int(r[i])] or pickups
+        if missing := [s for s in featured if s not in cards]:
+            sys.exit(f"{gid}: featured cards {missing} aren't in its rates")
+        last = tiers[-1]
+        guaranteed = [n for n, o in last["rarities"] if o == 10_000_000]
+        # 「10枚目がUR確定となり、カードに対応した解放Pt.×300を獲得できます」: only the notice says it
+        bonus_lb = None
+        for msg in notice.get("noteMessages", []) + notice.get("mainMessages", []):
+            if m := re.search(r"10枚目が\w+確定となり、カードに対応した解放Pt\.×(\d+)", msg):
+                bonus_lb = int(m[1])
+        exchange_id = int(r[6])
+        dates_known = start.year < FAR_FUTURE
+        sort_start = start if dates_known else last_start
+        if dates_known:
+            last_start = start
+        # every rarity a purchase can give, rarest first (1050317's UR is only in its 10th slot)
+        tops = sorted({n for t in tiers for n, _ in t["rarities"]}, key=RARITY_RANK.index)
+        price = prices.get(gid)
+        kinds = []
+        if price is None:
+            sys.exit(f"{gid}: in no price table")
+        if "ticket" in price:
+            kinds.append("ticket")
+        elif "single" not in price and "multi" not in price:
+            kinds.append("paid")
+        if guaranteed:
+            kinds.append("guaranteed")
+        if "STANDARD" in r[1]:
+            kinds.append("standard")
+        limited = sorted({cards[s]["lt"] for s in featured if cards[s]["lt"]})
+        b = {
+            "id": gid, "title": d["title"], "short": r[2],
+            "start": iso(start) if dates_known else None, "end": iso(end) if end.year < FAR_FUTURE else None,
+            "sort": iso(sort_start), "term": term(sort_start), "order": int(r[9]), "bg": int(r[23]),
+            "top": tops[0], "rarities": tops, "price": price, "kinds": kinds, "limited": limited,
+            "featured": featured, "fm": sorted({m for s in featured for m in cards[s]["m"]}),
+            "members": sorted({m for s in pool for m in cards[s]["m"]}),
+        }
+        if exchange_id:
+            b["exchange"] = [exchange_id, int(r[7])]
+        if guaranteed:
+            b["guaranteed"] = guaranteed[0]
+        banners.append(b)
+        out = {"id": gid, "title": d["title"], "tiers": tiers, "notice": notice,
+               "exchange": exchange.get(exchange_id, []) if exchange_id else []}
+        if bonus_lb:
+            out["bonusLimitBreak"] = bonus_lb
+        (OUT_DIR / f"{gid}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    used = sorted({m for c in cards.values() for m in c["m"]})
+    index = {
+        "members": {str(m): member_ja[m] for m in used},
+        "petal": petal,
+        "cards": {str(s): c for s, c in sorted(cards.items())},
+        "banners": banners,
+    }
+    OUT_INDEX.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"{len(banners)} banners, {len(cards)} cards, {len(used)} members -> {OUT_INDEX.relative_to(ROOT)}, "
+          f"{OUT_DIR.relative_to(ROOT)}/ ({OUT_INDEX.stat().st_size // 1024} KB index)")
+
+
+if __name__ == "__main__":
+    main()

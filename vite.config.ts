@@ -81,6 +81,7 @@ export default defineConfig(({ command, mode }) => {
         input: {
           main: fileURLToPath(new URL("./index.html", import.meta.url)),
           live: fileURLToPath(new URL("./live.html", import.meta.url)),
+          gacha: fileURLToPath(new URL("./gacha.html", import.meta.url)),
         },
       },
     },

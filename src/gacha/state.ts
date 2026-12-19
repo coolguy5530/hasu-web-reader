@@ -1,0 +1,155 @@
+import type { GachaBanner, GachaDetail, GachaIndex } from "./catalog";
+import type { Drawn } from "./rng";
+
+/**
+ * What the simulator keeps on this device (#156, docs/gacha.md): the game kept it on its server. One record in
+ * localStorage, with the game's rules for what a pull gives:
+ *  - a card you don't have yet is NEW; a copy of one you have turns into petal coins (petalcoinexchangerate, per
+ *    rarity) and the card's 解放Pt. (limitbreakmaterialrate, per card), up to the caps the notices give
+ *  - every card drawn is 1 引き換えPt. on its banner's exchange (shared by the banners with the same
+ *    GachaExchangePointId); the points buy the exchange list's cards. They don't expire here: there's no clock
+ *  - the SIsCa spent, and the pulls, newest first (the game's history came from its server; this keeps the last
+ *    HISTORY_MAX)
+ */
+
+export const SAVE_KEY = "gacha:v1";
+/** 解放Pt. per card and petal coins (the notices: 「解放Pt.の所持数上限: 9,999」「ペタルコインの所持数上限:999,999,999」) */
+export const LIMIT_BREAK_CAP = 9_999;
+export const PETAL_CAP = 999_999_999;
+export const HISTORY_MAX = 1000;
+
+export type PriceKind = "sisca" | "paid" | "ticket" | "exchange";
+
+export interface HistoryEntry {
+  /** ms since the epoch */
+  at: number;
+  g: number;
+  /** what it cost: SIsCa (any), paid SIsCa only, tickets (with the ticket id), or exchange points */
+  cost: [PriceKind, number, number?];
+  /** [series, 1 if NEW] */
+  cards: [number, 1?][];
+  /** gift bonus items, [name, quantity] */
+  items?: [string, number][];
+}
+
+export interface GachaSave {
+  v: 1;
+  /** SIsCa spent: every button, and of that the paid-SIsCa-only buttons */
+  sisca: number;
+  paid: number;
+  /** tickets used, per GachaTicketId */
+  tickets: Record<string, number>;
+  /** cards you have: series → when first drawn (ms) */
+  owned: Record<string, number>;
+  petal: number;
+  /** 解放Pt. per series */
+  lb: Record<string, number>;
+  /** 引き換えPt. per GachaExchangePointId */
+  points: Record<string, number>;
+  /** exchanged cards: `${exchangeId}:${series}` → times */
+  exchanged: Record<string, number>;
+  history: HistoryEntry[];
+}
+
+export function emptySave(): GachaSave {
+  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, history: [] };
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+const record = (v: unknown): Record<string, number> =>
+  typeof v === "object" && v ? Object.fromEntries(Object.entries(v).filter(([, x]) => num(x) > 0 || x === 0)) : {};
+
+/** The saved record, field by field over an empty one, so an older or hand-edited value can't break the page. */
+export function loadSave(): GachaSave {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null");
+    if (!s || s.v !== 1) return emptySave();
+    return {
+      v: 1,
+      sisca: num(s.sisca),
+      paid: num(s.paid),
+      tickets: record(s.tickets),
+      owned: record(s.owned),
+      petal: num(s.petal),
+      lb: record(s.lb),
+      points: record(s.points),
+      exchanged: record(s.exchanged),
+      history: Array.isArray(s.history) ? s.history.filter((h: HistoryEntry) => h && Array.isArray(h.cards)).slice(0, HISTORY_MAX) : [],
+    };
+  } catch {
+    return emptySave();
+  }
+}
+
+export function storeSave(save: GachaSave): void {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  } catch {
+    // storage blocked or full: it lasts for this page
+  }
+}
+
+/** One card as the result screen shows it (GachaResult: IsNew, CoinNum, MaterialLimitbreakNum). */
+export interface PulledCard {
+  series: number;
+  isNew: boolean;
+  petal: number;
+  limitBreak: number;
+  item: [string, number] | null;
+}
+
+/**
+ * A purchase's cards added to the save (a new copy of the save; the caller stores it). `bonusLimitBreak`: the 10th
+ * card of a UR-guaranteed banner also gives that many 解放Pt., new or not (its notice).
+ */
+export function applyPull(
+  save: GachaSave,
+  index: GachaIndex,
+  banner: GachaBanner,
+  detail: GachaDetail,
+  drawn: Drawn[],
+  cost: HistoryEntry["cost"],
+  now = Date.now(),
+): { save: GachaSave; cards: PulledCard[] } {
+  const next: GachaSave = {
+    ...save,
+    owned: { ...save.owned },
+    lb: { ...save.lb },
+    points: { ...save.points },
+    tickets: { ...save.tickets },
+  };
+  const cards: PulledCard[] = drawn.map((d) => {
+    const card = index.cards[d.series];
+    const key = String(d.series);
+    const isNew = !(key in next.owned);
+    let petal = 0;
+    let limitBreak = 0;
+    if (isNew) {
+      next.owned[key] = now;
+    } else {
+      petal = Math.min(index.petal[card.r] ?? 0, PETAL_CAP - next.petal);
+      limitBreak = card.lb;
+    }
+    if (d.slot === 10 && banner.guaranteed && detail.bonusLimitBreak) limitBreak += detail.bonusLimitBreak;
+    limitBreak = Math.min(limitBreak, LIMIT_BREAK_CAP - (next.lb[key] ?? 0));
+    next.petal += petal;
+    if (limitBreak) next.lb[key] = (next.lb[key] ?? 0) + limitBreak;
+    return { series: d.series, isNew, petal, limitBreak, item: d.item };
+  });
+  if (banner.exchange) {
+    const id = String(banner.exchange[0]);
+    next.points[id] = (next.points[id] ?? 0) + drawn.length;
+  }
+  const [kind, amount, ticketId] = cost;
+  if (kind === "sisca" || kind === "paid") next.sisca += amount;
+  if (kind === "paid") next.paid += amount;
+  if (kind === "ticket" && ticketId !== undefined) next.tickets[ticketId] = (next.tickets[ticketId] ?? 0) + amount;
+  const items = cards.flatMap((c) => (c.item ? [c.item] : []));
+  const entry: HistoryEntry = { at: now, g: banner.id, cost, cards: cards.map((c) => (c.isNew ? [c.series, 1] : [c.series])) };
+  if (items.length) entry.items = items;
+  next.history = [entry, ...save.history].slice(0, HISTORY_MAX);
+  return { save: next, cards };
+}
+
+/** Points a banner's exchange has (banners sharing a GachaExchangePointId share them). */
+export const pointsOf = (save: GachaSave, banner: GachaBanner) => (banner.exchange ? (save.points[banner.exchange[0]] ?? 0) : 0);

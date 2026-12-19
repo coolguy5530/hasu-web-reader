@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Export the gacha simulator's art (#156, docs/gacha.md) from the game's iOS bundles as WebP, into gacha/.
+
+Sets (`--set`, all by default), each one sprite per bundle written at its own rect (Sprite.image):
+  banner   image_gacha_banner_<gacha id>  -> gacha/banner/<id>.webp   the banner as the game's carousel shows it
+
+The banners are the ones in public/data/gacha_index.json (scripts/build_gacha_catalog.py).
+
+Usage:
+  uv run scripts/export_gacha_art.py [--set banner ...] [--only <id> ...] [--out <assets dir>/gacha]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import unity_assets as UA  # noqa: E402
+from build_live_index import DATA  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
+# the shared local store (CLAUDE.md, "Workflow"): the main checkout's public/assets/, the bucket's layout
+DEFAULT_OUT = DATA / "public" / "assets" / "gacha"
+CATALOG = ROOT / "public" / "data" / "gacha_index.json"
+
+
+def sets(catalog: dict) -> dict[str, list[tuple[str, str]]]:
+    """Each set's (bundle container, output path under gacha/)."""
+    ids = [b["id"] for b in catalog["banners"]]
+    return {
+        "banner": [(f"image_gacha_banner_{g}", f"banner/{g}.webp") for g in ids],
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--index", default=str(DEFAULT_INDEX))
+    ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap.add_argument("--set", nargs="*", dest="sets", help="just these sets")
+    ap.add_argument("--only", nargs="*", help="just the outputs whose path contains one of these (e.g. a gacha id)")
+    ap.add_argument("--quality", type=int, default=90, help="WebP quality (lossy)")
+    args = ap.parse_args()
+
+    catalog = json.loads(CATALOG.read_text())
+    index = UA.BundleIndex(args.index)
+    out = Path(args.out)
+    failed, total = [], 0
+    for name, items in sets(catalog).items():
+        if args.sets and name not in args.sets:
+            continue
+        for container, rel in items:
+            if args.only and not any(o in rel for o in args.only):
+                continue
+            try:
+                env = index.load_env(container)
+                sprite = next(o.read() for o in env.objects if o.type.name == "Sprite")
+                img = sprite.image.convert("RGBA")
+                dest = out / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                img.save(dest, "WEBP", quality=args.quality, method=6)
+                total += dest.stat().st_size
+                print(f"{container}: {img.size[0]}x{img.size[1]} -> {rel} ({dest.stat().st_size // 1024} KB)")
+            except Exception as e:  # noqa: BLE001 - report and carry on with the rest
+                failed.append(container)
+                print(f"[FAIL] {container}: {e!r}")
+    print(f"{total / 1e6:.1f} MB written to {out}")
+    if failed:
+        print(f"[WARN] {len(failed)} failed: {' '.join(failed[:20])}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
