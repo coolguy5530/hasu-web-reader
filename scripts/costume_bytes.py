@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """What a costume GLB's download is made of, and what lossless changes would save (#196).
 
-    uv run --group assets scripts/costume_bytes.py <glb> [...] [--levers]
-    uv run --group assets scripts/costume_bytes.py --sample 40 [--seed 196]   (random costumes from the local store)
+    uv run scripts/costume_bytes.py <glb> [...] [--levers]
+    uv run scripts/costume_bytes.py --sample 40 [--seed 196]   (random costumes from the local store)
 
 For each GLB: its size raw, as gzip -9 (what `gcloud storage cp --gzip-local` stores and the browser downloads) and as
 Brotli q11 with a 16 MB window, then the same three per kind of bytes: textures (WebP or KTX2 ASTC), geometry

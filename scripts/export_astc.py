@@ -28,8 +28,8 @@ Usage (main checkout's uv environment):
   uv run --with pygltflib python -I scripts/export_astc.py <costume ids ...> --src <dir> [--out <dir>] [--check]
   uv run --with pygltflib python -I scripts/export_astc.py --all --src <dir>
 
-<dir> holds <id>/<id>.glb as in the bucket's 3d/costume/ (gcloud storage cp -r them
-there first).
+<dir> holds <id>/<id>.glb as in the bucket's 3d/costume/ (the local store has them; downloaded with
+`gcloud storage cp -r`, run `uv run scripts/glb_brotli.py decode` on them: the bucket stores GLBs Brotli-encoded).
 The dump is untrusted input: always run with `python -I`.
 """
 from __future__ import annotations
