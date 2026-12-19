@@ -130,6 +130,17 @@ const STEP = { move: 0.05, moveBig: 0.25, turn: 5, turnBig: 15 };
 export const MAX_LIFT = 3;
 /** The bones her body's box for grabbing her is drawn round (bodyBox; the motion thumbnails pass their own). */
 const BODY_BONES = ["Hips", "Spine", "Chest", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"];
+/**
+ * The mouse's cursor over the ring, which turns her: a circling arrow (CSS has no turning cursor; drawn as Figma's and
+ * Photoshop's are), dark on a white edge to read on any background, its middle the hotspot; a grab hand where a
+ * browser won't draw it.
+ */
+const ROTATE_CURSOR = (() => {
+  const arrow = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">`
+    + `<path d="${arrow}" stroke="#fff" stroke-width="5"/><path d="${arrow}" stroke="#1b2230" stroke-width="2.2"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, grab`;
+})();
 /** The ring at her feet (Move on): its inner and outer radius and how far out it can still be grabbed (m). */
 const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
 /**
@@ -1357,10 +1368,7 @@ export class CharacterStage {
       this.dragging = { id: e.pointerId, kind: "lift", from: { ...at }, plane, grab: { x: grab.x, y: grab.y, z: grab.z }, angle: 0 };
       return;
     }
-    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y); // the floor she stands on, lifted with her
-    const p = ray.intersectPlane(floor, new THREE.Vector3());
-    const d = p ? Math.hypot(p.x - at.x, p.z - at.z) : Infinity;
-    const onRing = this.moveMode && d >= RING.inner * 0.8 && d <= RING.grab; // the ring shows with Move on only
+    const { onRing, p } = this.overRing(ray, at);
     const her = onRing ? null : this.actorAt(ray, false);
     if (!onRing && !her) return; // a drag anywhere else turns the view
     if (her && her !== this.sel && !this.moveMode) {
@@ -1370,6 +1378,7 @@ export class CharacterStage {
     }
     e.stopPropagation(); // before the canvas's own drag (OrbitControls)
     e.preventDefault();
+    if (e.pointerType === "mouse") this.renderer.domElement.style.cursor = onRing ? ROTATE_CURSOR : "move";
     if (her && her !== this.sel) {
       // another member grabbed: she's chosen, and moved
       this.pick(her);
@@ -1387,13 +1396,18 @@ export class CharacterStage {
   private drag = (e: PointerEvent) => {
     const g = this.dragging;
     if (!g) {
-      // a mouse over a knob: an up-and-down cursor on the lift knob, a four-way one on the slide knob and on her
-      if (this.draggable && e.pointerType === "mouse" && e.target === this.renderer.domElement) {
+      // a mouse over a handle: up and down on the lift knob, four ways on the slide knob and on her, a turning arrow
+      // on the ring
+      if (e.pointerType !== "mouse" || e.target !== this.renderer.domElement) return;
+      let cursor = "";
+      if (this.draggable && this.current) {
         const knob = this.overKnob(e);
         const ray = knob ? null : this.ray(e);
-        const her = ray && this.current && this.actorAt(ray, false) === this.sel;
-        this.renderer.domElement.style.cursor = knob === "lift" ? "ns-resize" : knob === "slide" || her ? "move" : "";
+        if (knob) cursor = knob === "lift" ? "ns-resize" : "move";
+        else if (ray && this.overRing(ray, this.placeAt).onRing) cursor = ROTATE_CURSOR;
+        else if (ray && this.actorAt(ray, false) === this.sel) cursor = "move";
       }
+      if (this.renderer.domElement.style.cursor !== cursor) this.renderer.domElement.style.cursor = cursor;
       return;
     }
     if (e.pointerId !== g.id) return;
@@ -1427,6 +1441,14 @@ export class CharacterStage {
     this.dragging = null;
     this.onPlace?.(this.place);
   };
+
+  /** Whether a ray meets the ring round her feet (shown with Move on only), and where it meets the floor she's on. */
+  private overRing(ray: THREE.Ray, at: Place): { onRing: boolean; p: THREE.Vector3 | null } {
+    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y); // the floor she stands on, lifted with her
+    const p = ray.intersectPlane(floor, new THREE.Vector3());
+    const d = p ? Math.hypot(p.x - at.x, p.z - at.z) : Infinity;
+    return { onRing: this.moveMode && d >= RING.inner * 0.8 && d <= RING.grab, p };
+  }
 
   /** A press on another member that may be a tap (choosing her) rather than a drag of the view. */
   private tapping: { id: number; x: number; y: number; actor: Actor } | null = null;
