@@ -1697,8 +1697,6 @@ export class LiveStage {
           rig.astc = built.astc;
           rig.looks = built.looks;
           rig.slots = built.slots;
-          // a concert's faces as its timelines' ShadowFather_Face sets them (memberToon.ts)
-          if (this.index.timelines?.length) concertFaceShadow(rig.slots);
           rig.faceCostume = built.faceCostume;
           rig.copyFaceBones = built.copyFaceBones;
           rig.facePairs = built.facePairs;
@@ -1795,6 +1793,9 @@ export class LiveStage {
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
     built.cloth = graft ? graft.cloth(outfitCloth, donorCloth) : outfitCloth ? createCostumeCloth(model, outfitCloth) : null;
+    // a concert's faces as its timelines' ShadowFather_Face sets them (memberToon.ts): the stage's rigs and the
+    // costume picker's previews alike
+    if (this.index.timelines?.length) concertFaceShadow(built.slots);
     return built;
   }
 
