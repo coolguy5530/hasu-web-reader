@@ -11,7 +11,7 @@ import type { MixDisplay, MixTier } from "./mix";
 const MIX_FONT = '"Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif';
 const MIX_WEIGHT = 600;
 const DARK_OUTLINE = "#0b0f18";
-// the game's gradient ends (#65defc → #938aff): cyan for the calls, violet for "All calls" extras
+// the game's gradient ends (#65defc → #938aff): cyan for the calls, violet for the hardcore tier (no view shows it now)
 const WIPE_FILL: Record<MixTier, string> = { established: "#65defc", mainstream: "#65defc", hardcore: "#938aff" };
 
 let fontRequested = false;
@@ -171,11 +171,13 @@ export function drawMix(
   ctx.translate(-b.total / 2, 0);
   ctx.drawImage(b.base, -b.padX, -b.ascent, w, h);
   if (d.kind === "chant" || d.kind === "leadIn") {
-    const p = d.end > d.start ? Math.max(0, Math.min(1, (t - d.start) / (d.end - d.start))) : 1;
+    // the token being shouted fills across its own time (its beats when the chant is counted)
     const n = b.widths.length;
-    const at = p * n;
-    const i = Math.min(n - 1, Math.floor(at));
-    const wipeX = p >= 1 ? b.total + b.padX : b.xs[i] + b.widths[i] * (at - i);
+    const marks = d.marks?.length === n + 1 ? d.marks : Array.from({ length: n + 1 }, (_, k) => d.start + ((d.end - d.start) * k) / n);
+    let i = 0;
+    while (i < n - 1 && t >= marks[i + 1]) i++;
+    const f = marks[i + 1] > marks[i] ? Math.max(0, Math.min(1, (t - marks[i]) / (marks[i + 1] - marks[i]))) : 1;
+    const wipeX = t >= marks[n] ? b.total + b.padX : t < marks[0] ? 0 : b.xs[i] + b.widths[i] * f;
     if (wipeX > 0) {
       ctx.beginPath();
       ctx.rect(-b.padX, -b.ascent, wipeX + b.padX, h);

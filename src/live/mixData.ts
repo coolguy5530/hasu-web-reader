@@ -4,8 +4,10 @@
  *
  * From fan guides written for real lives (MIX_SOURCES), copied with their wording; a chant the guides disagree on is a
  * `slot` with alternatives. Tiers: mainstream = what call guides that skip MIX keep; established = the standard MIX and
- * 口上 forms a guide places; hardcore ("All calls") = joke MIX (train lines, food, puns) and calls a guide says not to do.
- * Vulgar chants and lines naming real people are left out entirely (not even behind "All calls"): where a guide has
+ * 口上 forms a guide places; hardcore = joke MIX (train lines, food, puns) and calls a guide says not to do, kept here but
+ * in neither view (Calls, Calls + MIX) since 2026-12-19. A placement's layer picks the view: `call` (during the singing)
+ * shows in both, `mix` (the chants in the gaps) only in Calls + MIX.
+ * Vulgar chants and lines naming real people are left out entirely (not even here): where a guide has
  * one, a comment marks the spot. Lyric cues are a few words only, never whole lines. ○○ in 口上 is the unit's short name
  * where the guide leaves it blank.
  */
@@ -26,11 +28,18 @@ export const MIXDEX = { name: "MIXDEX", url: "https://hamproductions.github.io/v
 
 const r = (ja: string, romaji: string): MixRow => ({ ja, romaji });
 
-const URYAOI = r("うりゃおい×4 👏👏👏👏👏 しゃー行くぞ", "uryaoi×4 👏👏👏👏👏 shaa-ikuzo");
-const MOE = r("萌え萌えキュン×3 しゃー行くぞ", "moemoekyun×3 shaa-ikuzo");
+const b = (row: MixRow, beats: number[]): MixRow => ({ ...row, beats });
 
-const STANDARD_ROWS = [r("タイガー ファイヤー サイバー ファイバー", "taigaa faiyaa saibaa faibaa"), r("ダイバー バイバー ジャージャー", "daibaa baibaa jaajaa")];
-const JAPANESE_ROWS = [r("虎 火 人造 繊維", "tora hi jinzou sen'i"), r("海女 振動 化繊", "ama shindou kasen")];
+// counted in beats (the user, 2026-12-19): うりゃおい×4 two bars, four claps a bar, しゃー行くぞ a bar, then the MIX's 16
+// beats, ending as the next verse starts
+const URYAOI = b(r("うりゃおい×4 👏👏👏👏 しゃー行くぞ", "uryaoi×4 👏👏👏👏 shaa-ikuzo"), [8, 4, 4]);
+const MOE = b(r("萌え萌えキュン×3 しゃー行くぞ", "moemoekyun×3 shaa-ikuzo"), [12, 4]);
+
+const STANDARD_ROWS = [
+  b(r("タイガー ファイヤー サイバー ファイバー", "taigaa faiyaa saibaa faibaa"), [2, 2, 2, 2]),
+  b(r("ダイバー バイバー ジャージャー", "daibaa baibaa jaajaa"), [2, 2, 4]),
+];
+const JAPANESE_ROWS = [b(r("虎 火 人造 繊維", "tora hi jinzou sen'i"), [2, 2, 2, 2]), b(r("海女 振動 化繊", "ama shindou kasen"), [2, 2, 4])];
 const CHAOS_ROWS = [
   r("わ！ わ！ わ！ わ！ わ！ わ！ ワールドカオス", "wa! wa! wa! wa! wa! wa! waarudo-kaosu"),
   r("諸行 木暮 時雨 神楽", "shogyou kogure shigure kagura"),
@@ -61,14 +70,15 @@ export const MIX_DEFS: Record<string, MixDef> = {
     nameJa: "スタンダードMIX",
     nameEn: "Standard MIX",
     leadIn: URYAOI,
-    rows: [...STANDARD_ROWS, r("ファイボ ワイパー", "faibo waipaa")],
+    // ファイボ ワイパー adds a bar: 20 beats
+    rows: [STANDARD_ROWS[0], b(r("ダイバー バイバー ジャージャー", "daibaa baibaa jaajaa"), [2, 2, 2]), b(r("ファイボ ワイパー", "faibo waipaa"), [2, 4])],
   },
   japanese: { nameJa: "日本語MIX", nameEn: "Japanese MIX", leadIn: URYAOI, rows: JAPANESE_ROWS },
   "ainu-zenkyou": {
     nameJa: "アイヌ語MIX ゼンキョウ",
     nameEn: "Ainu MIX (Zenkyou)",
     leadIn: URYAOI,
-    rows: [r("チャペ アペ カラ キナ", "chape ape kara kina"), r("ララ トゥスケ ミョーホントゥスケ", "rara tusuke myoohontusuke")],
+    rows: [b(r("チャペ アペ カラ キナ", "chape ape kara kina"), [2, 2, 2, 2]), b(r("ララ トゥスケ ミョーホントゥスケ", "rara tusuke myoohontusuke"), [2, 2, 4])],
   },
   "myohon-square": {
     nameJa: "ミョーホントゥスケ広場",
@@ -149,6 +159,8 @@ export const MIX_SONGS: Record<number, SongMix> = {
   502: {
     titleJa: "Dream Believers",
     state: "placements",
+    // chart 105101; the 104期 / SAKURA / BGP charts' heart scores space the same
+    bpm: 162,
     placements: [
       { section: "1in", anchor: { gapAfter: "一緒に見たい" }, mix: "standard", layer: "mix", tier: "established", sources: ["hasumix-db", "kousotsu", "onshitsu"] },
       {
@@ -252,6 +264,8 @@ export const MIX_SONGS: Record<number, SongMix> = {
   506: {
     titleJa: "ド！ド！ド！",
     state: "placements",
+    // the 104期 Ver. chart 204111; 203106's heart scores space the same
+    bpm: 197,
     placements: [
       { section: "0in", anchor: { intro: true }, mix: "myohon-square", layer: "mix", tier: "established", sources: ["hasumix-dododo", "kousotsu", "onshitsu"] },
       { section: "1in", slot: "1in", anchor: { intro: true }, mix: "standard", layer: "mix", tier: "established", sources: ["hasumix-dododo", "kousotsu", "onshitsu"] },
@@ -405,6 +419,8 @@ export const MIX_SONGS: Record<number, SongMix> = {
   735: {
     titleJa: "全方位キュン♡",
     state: "placements",
+    // 104114's heart scores (one heart every 4 beats, as in every charted song)
+    bpm: 190,
     placements: [
       { section: "1in", anchor: { gapAfter: "全方位キミ" }, mix: "standard-fw", leadIn: MOE, layer: "mix", tier: "established", sources: ["hasumix-kyun", "kousotsu"] },
       {
@@ -483,6 +499,8 @@ export const MIX_SONGS: Record<number, SongMix> = {
   613: {
     titleJa: "アイデンティティ",
     state: "placements",
+    // chart 204101, 104期NEW Ver. (the 103期 original is 156)
+    bpm: 202,
     // the guides are for 104期NEW Ver.; the 103期 version has claps only (lovelivecall)
     version: "104期NEW",
     placements: [
@@ -651,6 +669,8 @@ export const MIX_SONGS: Record<number, SongMix> = {
   650: {
     titleJa: "ハッピー至上主義！",
     state: "placements",
+    // chart 103119
+    bpm: 173,
     placements: [
       { section: "0a", anchor: { at: { line: "楽しいこと大好き", edge: "end" } }, dur: 1, mix: "oremo", layer: "call", tier: "established", sources: ["kousotsu", "onshitsu"] },
       { section: "0a", anchor: { at: { line: "可愛いも大好き", edge: "end" } }, dur: 1, mix: "oremo", layer: "call", tier: "established", sources: ["kousotsu", "onshitsu"] },

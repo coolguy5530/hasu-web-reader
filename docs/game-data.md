@@ -75,8 +75,10 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
   Bytes 0–15 are the AES-128 key and 16–31 the IV; decrypt with AES-CBC/PKCS7, then decompress an
   LZ4 frame. `blob64` is a `<PrivateImplementationDetails>` `FieldRVA` array: 5.1.0
   `global-metadata.dat` field-default entry 5121 (it's in `hailstorm.py`). Masterdata `.tsv`
-  decode to a binary table format, and rhythm-game `.bytes` charts still look scrambled after this
-  step (another layer, not looked at yet).
+  decode to a binary table format. Rhythm-game charts (`rhythmgame_chart_<musicId>_<n>.bytes`) are a raw-deflate
+  stream after this step (found 2026-12-19, `ChartResolver.ToBuildData` 0x4AF1984): inflate with `zlib.decompress(b, -15)`
+  to JSON `{Bpms: [{Bpm, Time}], Beats: [{Numerator, Denominator, Time}], Offset, Notes}`; the calls overlay takes its
+  tempos from them (`docs/live-viewer.md`, "Calls (MIX)"). Decode tools in `~/.cache/hasu-web-reader/mix-bpm/`.
 
 ## The game's code (`data-inspect/client-dump-5.1.0/`)
 

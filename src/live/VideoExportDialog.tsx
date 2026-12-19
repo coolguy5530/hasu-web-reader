@@ -225,8 +225,8 @@ export default function VideoExportDialog({
         subMode: burnSubs ? (subMode !== "off" ? subMode : lastSubMode()) : "off",
         karaoke,
         karaokeMode: burnKaraoke ? (karaokeMode && karaokeMode !== "off" ? karaokeMode : lastKaraokeMode()) : "off",
-        // calls off on screen: the plain "Calls"
-        mixMode: burnMix ? (mixMode && mixMode !== "off" ? mixMode : "on") : "off",
+        // calls off on screen: calls and MIX both
+        mixMode: burnMix ? (mixMode && mixMode !== "off" ? mixMode : "mix") : "off",
         ready,
         previewCanvas: () => previewRef.current,
         fileHandle,
