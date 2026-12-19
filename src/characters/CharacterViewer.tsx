@@ -21,6 +21,7 @@ import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, TOP_BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
 import { ROOMS } from "./room";
+import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
 
 /**
@@ -160,6 +161,23 @@ function loadMotionList(): Promise<MotionInfo[]> {
     .then((list) => [...list].sort((a, b) => b.count - a.count));
   motionsPromise.catch(() => (motionsPromise = null));
   return motionsPromise;
+}
+
+let storyBgsPromise: Promise<{ series: StoryIndexSeries[]; parts: Record<string, string[]> }> | null = null;
+/**
+ * The story's chapters (story_index.json: each with its parts, in the game's order) and each part's backgrounds
+ * (story_backgrounds.json, scripts/make_background_thumbs.py: their numbers, as the part first shows them), for the
+ * background picker's chapter filter.
+ */
+function loadStoryBackgrounds() {
+  const json = (name: string) => fetch(dataUrl(name)).then((r) => {
+    if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
+    return r.json();
+  });
+  storyBgsPromise ??= Promise.all([json("story_index.json"), json("story_backgrounds.json")])
+    .then(([index, parts]: [StoryIndex, Record<string, string[]>]) => ({ series: index.series, parts }));
+  storyBgsPromise.catch(() => (storyBgsPromise = null));
+  return storyBgsPromise;
 }
 
 /** A motion's thumbnail: its length (s) and how many frames its strip has. */
@@ -1945,6 +1963,39 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
     const top = BACKGROUNDS.slice(0, TOP_BACKGROUNDS);
     return background && !top.includes(background) ? [...top, background] : top;
   }, [background]);
+  // a story chapter's backgrounds, part by part, instead (the chapters load with the window)
+  const [stories, setStories] = useState<Awaited<ReturnType<typeof loadStoryBackgrounds>> | null>(null);
+  const [chapter, setChapter] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadStoryBackgrounds().then((d) => live && setStories(d), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const chapterSeries = chapter !== null ? stories?.series.find((x) => x.id === chapter) : undefined;
+  const years = useMemo(() => {
+    const out: { year: string; series: StoryIndexSeries[] }[] = [];
+    for (const x of stories?.series ?? []) {
+      if (!x.parts.some((p) => stories!.parts[p.slug]?.length)) continue;
+      const last = out[out.length - 1];
+      if (last?.year === x.yearText) last.series.push(x);
+      else out.push({ year: x.yearText, series: [x] });
+    }
+    return out;
+  }, [stories]);
+  const tile = (id: string) => (
+    <button
+      key={id}
+      onClick={() => onBackground(id)}
+      aria-pressed={background === id && !room}
+      aria-label={`Background ${id.replace("story_bg_image_", "")}`}
+      title={id}
+      className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id && !room)}`}
+    >
+      <img src={bgThumbUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
+    </button>
+  );
   return (
     <div className="space-y-5">
       <div>
@@ -2003,28 +2054,47 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
       </div>
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Background</h3>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
-          <button
-            onClick={() => onBackground(null)}
-            aria-pressed={background === null && !room}
-            className={`flex aspect-video items-center justify-center rounded-md bg-[#1b2230] text-xs text-white ${pickedRing(background === null && !room)}`}
-          >
-            None
-          </button>
-          {(allBackgrounds ? BACKGROUNDS : shownBackgrounds).map((id) => (
-            <button
-              key={id}
-              onClick={() => onBackground(id)}
-              aria-pressed={background === id && !room}
-              aria-label={`Background ${id.replace("story_bg_image_", "")}`}
-              title={id}
-              className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id && !room)}`}
-            >
-              <img src={bgThumbUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
-            </button>
+        <select
+          value={chapter ?? ""}
+          onChange={(e) => setChapter(e.target.value ? Number(e.target.value) : null)}
+          aria-label="Backgrounds from a story chapter"
+          className="mb-2 min-h-[44px] w-full rounded-lg border border-[#c9d0db] bg-white px-2 font-jp text-sm"
+        >
+          <option value="">All backgrounds</option>
+          {years.map((y) => (
+            <optgroup key={y.year} label={y.year}>
+              {y.series.map((x) => <option key={x.id} value={x.id}>{`${x.monthText} ${x.title}`}</option>)}
+            </optgroup>
           ))}
-        </div>
-        {!allBackgrounds && (
+        </select>
+        {chapterSeries ? (
+          <div className="space-y-3">
+            {chapterSeries.parts.map((part) => {
+              const ids = stories?.parts[part.slug] ?? [];
+              if (!ids.length) return null;
+              return (
+                <div key={part.slug}>
+                  <h4 className={`mb-1 truncate font-jp text-xs ${SOFT_TEXT}`} title={part.label}>{part.label}</h4>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+                    {ids.map((n) => tile(`story_bg_image_${n}`))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+            <button
+              onClick={() => onBackground(null)}
+              aria-pressed={background === null && !room}
+              className={`flex aspect-video items-center justify-center rounded-md bg-[#1b2230] text-xs text-white ${pickedRing(background === null && !room)}`}
+            >
+              None
+            </button>
+            {(allBackgrounds ? BACKGROUNDS : shownBackgrounds).map(tile)}
+          </div>
+        )}
+        {!chapterSeries && !allBackgrounds && (
           <button onClick={() => setAllBackgrounds(true)} className="mt-2 min-h-[44px] w-full rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale">
             All {BACKGROUNDS.length}
           </button>
