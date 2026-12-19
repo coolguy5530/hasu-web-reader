@@ -55,6 +55,33 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 - Frame costs of the choreo viewer: `scripts/live_perf.mjs` (playback, a scrub and an orbit, CPU and GPU time per
   frame, variants measured in turn, a CPU throttle for phone-class numbers); `docs/choreo-viewer-performance.md`.
 
+## One heavy thing at a time
+
+Every session shares one Mac and its battery. On 2026-12-19 it drew about 55 W (`ioreg -rn AppleSmartBattery`,
+`SystemLoad` in mW) on a 60 W charger (`pmset -g ac`), so the battery barely charged, ran down, and the CPU throttled.
+The biggest draws were things left drawing frames: a 3D viewer open in a VS Code browser tab (its renderer, the GPU
+process and WindowServer, ~170% CPU), a booted iPhone simulator nobody looked at (~76% plus the GPU), and a headless
+Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrome alone dropped the draw to about 41 W.
+
+- Headless Chrome runs take turns: `scripts/heavy_lock.mjs` holds `~/.cache/hasu-web-reader/heavy-browser.lock` for the
+  run, and a second one waits (it says for whom; up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the
+  wait, and CI never takes it). `scripts/headless_live.mjs` (live captures, clips, costume thumbnails, `live_perf.mjs`)
+  and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
+  `story_audio_slow.mjs`) take it, and so the compare scripts that run them do too. A new script that starts Chrome
+  calls `holdHeavyLock()` first.
+- `headless_live.mjs` talks to Chrome over `--remote-debugging-pipe`, so Chrome quits with its script, a SIGKILL too
+  (checked 2026-12-19: gone within 3 s); Playwright's own launch pipes the same way.
+- One iOS simulator: a `PreToolUse` hook (`.claude/hooks/one-simulator.sh`) refuses `simctl boot` and `open -a Simulator`
+  while another device is booted. Reuse it, and `xcrun simctl shutdown <udid>` when done.
+- Close a VS Code browser tab running a viewer once the check is done, rather than leaving it open behind other tabs.
+- What's left anyway, a launchd agent clears every 15 min (`scripts/reap_idle.sh`, log in
+  `~/.cache/hasu-web-reader/reaper.log`): a headless Chrome whose script is gone (parent launchd, over 20 min old, no
+  DevTools client connected), a simulator booted over 2 h, and the `idb_companion` of a simulator that's down. A
+  session still using its simulator touches `~/.cache/hasu-web-reader/keep-simulator-<udid>` (good for 2 h). `--dry-run`
+  says what it would do. Install it from the user's Terminal, not the session (it can't write
+  `~/Library/LaunchAgents`): `scripts/install_reaper.sh`, again after the script changes; `--uninstall` removes it.
+- `SMOKE_CHROME=1` smoke runs draw WebGL on the GPU (Metal); only CI's runs use SwiftShader, which draws on the CPU.
+
 ## The choreo viewer next to the archive video
 
 `scripts/compare_archive.py` puts the archive video (the bucket's `archive/hls/`) and the viewer side by side
@@ -171,8 +198,8 @@ be there (`npm run cache-assets -- <scriptId>`).
   written at each chunk's frame). Clear Safari's caches between runs: terminate `com.apple.mobilesafari` and empty its
   data container's `Library/Caches` and `tmp`. The simulator boots headless here (no Simulator.app in this Xcode,
   2026-12-17); its AudioContext starts `interrupted` and runs after a tap that lands while the page is idle (the Auto
-  button once line 1 is up: `idb ui tap 175 508 --udid <udid>`, points), not one during a long task. Use a free simulator
-  (`xcrun simctl list devices`): a booted one may be another session's.
+  button once line 1 is up: `idb ui tap 175 508 --udid <udid>`, points), not one during a long task. One simulator at a
+  time ("One heavy thing at a time" above): reuse the booted one, and shut yours down when the check is done.
 - `uv run --with numpy scripts/story_audio_dropouts.py <name>.pcm` counts dropouts (exact digital silence inside a sound)
   and writes `<name>.wav` to listen to; the Chrome runs keep theirs as `<name>.pcm` too.
 - Headless Chrome with `--mute-audio` runs its AudioContext at 24 kHz; without it, 48 kHz like the phones.
