@@ -9,7 +9,7 @@ export default {
     // screen would come after them and win over sm:). Arbitrary min-[…] variants don't compile with the raw screens below
     screens: { xs: "375px", ...defaultTheme.screens },
     // the game's UI weights only, Regular and Medium (docs/ui.md "Type"): no font-semibold or font-bold to reach for, which
-    // would render as Poppins 900, the only heavier face loaded (for the karaoke canvas)
+    // would render as a synthesized bold (no heavier Poppins face is loaded)
     fontWeight: { normal: "400", medium: "500" },
     extend: {
       screens: {

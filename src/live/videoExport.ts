@@ -3,7 +3,7 @@ import type { StreamTargetChunk } from "mediabunny";
 import type { LiveStage } from "./LiveStage";
 import { MEMBER_COLORS } from "./memberColors";
 import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
-import { drawKaraoke } from "./karaokeCanvas";
+import { drawKaraoke, loadKaraokeFonts } from "./karaokeCanvas";
 import { preloadMemberSymbols } from "./memberSymbols";
 import type { KaraokeFile, KaraokeMode } from "./karaoke";
 
@@ -335,9 +335,16 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
 
     const burnSubs = !!(opts.subs && opts.subMode && opts.subMode !== "off");
     const burnKaraoke = !!(opts.karaoke && opts.karaokeMode && opts.karaokeMode !== "off");
-    if (burnKaraoke && opts.karaoke) {
+    if (burnKaraoke && opts.karaoke && opts.karaokeMode && opts.karaokeMode !== "off") {
       const cids = opts.karaoke.songs.flatMap((s) => s.lines.flatMap((l) => l.c));
-      await preloadMemberSymbols(cids);
+      // the karaoke's faces too: frames burned in a fallback can't be redrawn (kana: every slice the lyrics touch)
+      const text =
+        opts.karaokeMode === "kana"
+          ? opts.karaoke.songs
+              .flatMap((s) => s.lines.flatMap((l) => l.runs.map((r) => r.k + (r.m ?? []).map((m) => m.y ?? "").join(""))))
+              .join("")
+          : undefined;
+      await Promise.all([preloadMemberSymbols(cids), loadKaraokeFonts(opts.karaokeMode, text)]);
     }
     const compose = document.createElement("canvas");
     compose.width = width;
