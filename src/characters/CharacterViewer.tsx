@@ -14,7 +14,7 @@ import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
-import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
+import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
@@ -277,6 +277,8 @@ export default function CharacterViewer() {
   /** A With×MEETS room around the members (the picture comes back when it's left), and the one still loading. */
   const [room, setRoom] = useState<string | null>(initial.room);
   const [roomLoading, setRoomLoading] = useState<string | null>(null);
+  /** Matching the floor to the picture (FloorMatch): the floor and lens before, for Cancel. */
+  const [matching, setMatching] = useState<{ floor: Floor; fov: number } | null>(null);
   const [blink, setBlink] = useState(initial.blink);
   const [status, setStatus] = useState<StageStatus>("loading");
   const [expressions, setExpressions] = useState<{ key: string; label: string }[]>([]);
@@ -979,6 +981,28 @@ export default function CharacterViewer() {
         </div>
       )}
       {panel === "save" && ratio > 0 && <CropOverlay box={boxRef} ratio={ratio} />}
+      {matching && stage && (
+        <FloorMatch
+          stage={stage}
+          box={boxRef}
+          onMatch={(m, lens) => {
+            setFloor(m.floor);
+            if (lens) applyFov(m.fov);
+          }}
+          onDone={() => {
+            setMatching(null);
+            setChrome(true);
+            setPanel("view");
+          }}
+          onCancel={() => {
+            setFloor(matching.floor);
+            applyFov(matching.fov);
+            setMatching(null);
+            setChrome(true);
+            setPanel("view");
+          }}
+        />
+      )}
       {shortcutsOpen && <ShortcutsDialog groups={SHORTCUTS} mouse={MOUSE_HINTS} onClose={closeShortcuts} />}
 
       {stage && (
@@ -1041,6 +1065,11 @@ export default function CharacterViewer() {
               <ViewPanel
                 framing={framing} fov={fov} background={background} floorGrid={floorGrid} floor={floor}
                 room={room} roomLoading={roomLoading} onRoom={setRoom}
+                onMatchPicture={background ? () => {
+                  setMatching({ floor, fov });
+                  setPanel(null);
+                  setChrome(false); // the whole picture to draw on: the controls over it hide meanwhile
+                } : undefined}
                 onFrame={frame} onFov={applyFov} onReset={resetView} onFloor={setFloor}
                 onBackground={(id) => {
                   setRoom(null);
@@ -1890,13 +1919,15 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onReset, onFloorGrid, onResetPlace, onFloor, onRoom }: {
+function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture }: {
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   background: string | null;
   room: string | null;
   roomLoading: string | null;
   onRoom: (id: string | null) => void;
+  /** Match the floor to the background picture's lines (only with a picture). */
+  onMatchPicture?: () => void;
   floorGrid: boolean;
   floor: Floor;
   onFloor: (f: Floor) => void;
@@ -2000,7 +2031,7 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
         )}
       </div>
       {/* a room has its own floor */}
-      {!room && <FloorControls floor={floor} onFloor={onFloor} />}
+      {!room && <FloorControls floor={floor} onFloor={onFloor} onMatchPicture={onMatchPicture} />}
       <button onClick={onReset} className={`flex min-h-[44px] items-center gap-2 text-sm ${SOFT_TEXT} hover:text-[#1b2230]`}>
         <RotateCcw size={15} /> Reset view
       </button>
@@ -2012,7 +2043,7 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
  * The floor's height and tilt, to stand the members on the background picture's floor (a staircase's steps, a
  * picture shot from above): everything on the floor moves with it, the picture stays. The grid shows while it moves.
  */
-function FloorControls({ floor, onFloor }: { floor: Floor; onFloor: (f: Floor) => void }) {
+function FloorControls({ floor, onFloor, onMatchPicture }: { floor: Floor; onFloor: (f: Floor) => void; onMatchPicture?: () => void }) {
   const row = (label: string, key: keyof Floor, max: number, step: number, unit: string) => (
     <label className="block">
       <span className="flex justify-between text-sm">
@@ -2034,12 +2065,118 @@ function FloorControls({ floor, onFloor }: { floor: Floor; onFloor: (f: Floor) =
   return (
     <div>
       <h3 className="mb-1.5 text-xs font-semibold">Floor</h3>
+      {onMatchPicture && (
+        <button onClick={onMatchPicture} className="mb-2 min-h-[44px] w-full rounded-lg bg-game-pale px-3 text-sm font-medium text-game-accent hover:bg-[#e3f0ff]">
+          Match the picture
+        </button>
+      )}
       {row("Height", "height", FLOOR_LIMITS.height, 0.01, "m")}
       {row("Tilt forward", "pitch", FLOOR_LIMITS.tilt, 0.5, "°")}
       {row("Tilt sideways", "roll", FLOOR_LIMITS.tilt, 0.5, "°")}
       <button onClick={() => onFloor({ ...LEVEL_FLOOR })} disabled={level} className="min-h-[44px] w-full rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale disabled:opacity-50">
         Level the floor
       </button>
+    </div>
+  );
+}
+
+/**
+ * Matching the floor to the background picture, as fSpy matches a camera to a photo: two blue lines laid along one set
+ * of the picture's floor lines (floorboards, a wall's foot) and two orange along another at right angles; each pair's
+ * meeting point gives a floor direction, and CharacterStage.matchPicture the tilt (and the lens) that fit them, applied
+ * as the lines move. The lines run on faintly to show where each pair meets. Covers the stage meanwhile, so a drag
+ * can't turn the view (the picture is matched to the view as it is).
+ */
+function FloorMatch({ stage, box, onMatch, onDone, onCancel }: {
+  stage: CharacterStage;
+  box: React.RefObject<HTMLDivElement | null>;
+  onMatch: (m: { floor: Floor; fov: number }, lens: boolean) => void;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [size] = useState(() => ({ w: box.current?.clientWidth || window.innerWidth, h: box.current?.clientHeight || window.innerHeight }));
+  // a start: each pair a narrowing V in the lower half, the blue running up to the right, the orange up to the left
+  const [lines, setLines] = useState<{ a: CanvasLine[]; b: CanvasLine[] }>(() => {
+    const { w, h } = size;
+    const P = (x: number, y: number) => ({ x: x * w, y: y * h });
+    return {
+      a: [[P(0.12, 0.8), P(0.45, 0.58)], [P(0.3, 0.86), P(0.6, 0.62)]],
+      b: [[P(0.88, 0.8), P(0.55, 0.58)], [P(0.7, 0.86), P(0.4, 0.62)]],
+    };
+  });
+  const [lens, setLens] = useState(true);
+  const [ok, setOk] = useState(true);
+  // the lines' start is only a start: nothing changes until one is moved
+  const [touched, setTouched] = useState(false);
+  const drag = useRef<{ pair: "a" | "b"; line: number; end: number; id: number } | null>(null);
+  useEffect(() => {
+    if (!touched) return;
+    const m = stage.matchPicture(lines.a, lines.b, lens);
+    setOk(!!m);
+    if (m) onMatch(m, lens);
+  }, [lines, lens, touched]); // eslint-disable-line react-hooks/exhaustive-deps
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    const r = box.current?.getBoundingClientRect();
+    if (!r) return;
+    const p = { x: e.clientX - r.left, y: e.clientY - r.top };
+    setTouched(true);
+    setLines((ls) => {
+      const pairs = { ...ls, [d.pair]: ls[d.pair].map((l, i) => (i === d.line ? (d.end === 0 ? [p, l[1]] : [l[0], p]) : l)) };
+      return pairs as typeof ls;
+    });
+  };
+  /** A line run on across the canvas both ways, to show where its pair meets. */
+  const runOn = ([p, q]: CanvasLine) => {
+    const dx = q.x - p.x, dy = q.y - p.y, k = (size.w + size.h) * 4 / (Math.hypot(dx, dy) || 1);
+    return { x1: p.x - dx * k, y1: p.y - dy * k, x2: q.x + dx * k, y2: q.y + dy * k };
+  };
+  const colour = { a: "#73a1ff", b: "#ff9f43" } as const;
+  return (
+    <div className="absolute inset-0 z-30" onPointerMove={move} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}>
+      <svg className="absolute inset-0 h-full w-full" style={{ touchAction: "none" }}>
+        {(["a", "b"] as const).map((pair) =>
+          lines[pair].map((l, i) => (
+            <g key={`${pair}${i}`}>
+              <line {...runOn(l)} stroke={colour[pair]} strokeOpacity={0.45} strokeWidth={1} strokeDasharray="6 6" />
+              <line x1={l[0].x} y1={l[0].y} x2={l[1].x} y2={l[1].y} stroke="#1b2230" strokeOpacity={0.5} strokeWidth={5} strokeLinecap="round" />
+              <line x1={l[0].x} y1={l[0].y} x2={l[1].x} y2={l[1].y} stroke={colour[pair]} strokeWidth={2.5} strokeLinecap="round" />
+              {l.map((p, end) => (
+                <g key={end}>
+                  <circle cx={p.x} cy={p.y} r={8} fill="#fff" stroke={colour[pair]} strokeWidth={3} />
+                  {/* a bigger, invisible target for a finger */}
+                  <circle
+                    cx={p.x} cy={p.y} r={22} fill="transparent" style={{ cursor: "move" }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      (e.target as Element).setPointerCapture?.(e.pointerId);
+                      drag.current = { pair, line: i, end, id: e.pointerId };
+                    }}
+                  />
+                </g>
+              ))}
+            </g>
+          )),
+        )}
+      </svg>
+      <div className="absolute inset-x-0 top-0 flex justify-center p-2 md:top-4">
+        <div className={`flex max-w-xl flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 shadow ${WINDOW}`} role="group" aria-label="Match the picture">
+          <p className="min-w-0 flex-1 basis-60 text-sm">
+            Lay the <span className="font-semibold text-[#3f6fd8]">blue</span> lines along the floor one way and the{" "}
+            <span className="font-semibold text-[#d9771c]">orange</span> along it at right angles.
+            {!ok && <span className="block text-xs text-[#b42318]">These lines don't make a floor yet.</span>}
+          </p>
+          <div className="ml-auto flex items-center gap-2">
+            <label className="flex min-h-[44px] items-center gap-2 text-sm">
+              <input type="checkbox" checked={lens} onChange={(e) => setLens(e.target.checked)} className="h-5 w-5 accent-game-accent" />
+              Set the lens too
+            </label>
+            <button onClick={onCancel} className="min-h-[44px] rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale">Cancel</button>
+            <button onClick={onDone} className="min-h-[44px] rounded-lg bg-game-grad px-4 text-sm font-semibold text-white">Done</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

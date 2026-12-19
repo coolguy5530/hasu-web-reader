@@ -2106,8 +2106,16 @@ copy a link. Linked from the front page's footer.
   in its frame too. The grid shows for 1.5 s after the floor moves. Links carry it as `fl=height,pitch,roll`. Checked
   the same day: Cleista's viewer has no floor height or tilt (show the floor, a grid floor, a floor shadow), Unity's
   scene grid moves to the selection and switches plane but doesn't tilt freely, and Blender's viewport floor stays at
-  zero, photos being matched with the camera instead (the fSpy add-on); a match from the picture's floor lines is the
-  bigger option the user put after this one. None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
+  zero, photos being matched with the camera instead (the fSpy add-on).
+  **Match the picture** (Floor, with a picture on; 2026-12-19 at the user's ask): fSpy's way. Two blue and two orange
+  lines over the picture (the controls hide meanwhile, and the overlay keeps drags off the view): laid along two sets of
+  the picture's floor lines at right angles, each pair meets at a vanishing point, which the camera's own projection
+  (its view offset included) turns into a floor direction; the two span the floor, whose normal is the tilt
+  (`CharacterStage.matchPicture`), and their being square fixes the lens (bisected, 5°–150°; "Set the lens too",
+  on by default). Applied live as a line moves (not before the first move), Cancel puts the floor and lens back.
+  The height stays (lines can't say how far the floor is): the Height slider or a drag sets where she stands. The
+  tilt limit went to ±60° for it. Checked against a known floor: lines projected from a tilted floor give its pitch,
+  roll and lens back to 0.01° (three cases, desktop and phone layouts). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
