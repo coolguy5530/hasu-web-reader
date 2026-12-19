@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, dataUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
-import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
+import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
-import { StoryCarousel } from "./home/story";
+import { PartThumb, StoryCarousel } from "./home/story";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
@@ -176,7 +176,10 @@ export default function Home() {
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
   // the chapters for the Story row, as the 活動記録 screen orders them: the main story's monthly cards (the 102nd term's
   // side story first), then the special chapters' wide ones
-  const chapters = story?.series.filter((s) => s.card && (s.cardShape === "portrait" || s.cardShape === "wide")).sort((a, b) => a.segment - b.segment) ?? [];
+  const chapters = useMemo(
+    () => story?.series.filter((s) => s.card && (s.cardShape === "portrait" || s.cardShape === "wide")).sort((a, b) => a.segment - b.segment) ?? [],
+    [story],
+  );
   // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
   // nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
@@ -367,8 +370,3 @@ export default function Home() {
 }
 
 const seriesTitle = (s: StoryIndexSeries) => [s.yearText, s.titleEn ?? s.title].filter(Boolean).join(" ");
-
-function PartThumb({ part, className }: { part: StoryIndexPart; className: string }) {
-  if (!part.thumbnail) return <span className={`block bg-surface ${className}`} />;
-  return <img src={assetUrl(part.thumbnail)} alt="" className={`object-cover ${className}`} />;
-}
