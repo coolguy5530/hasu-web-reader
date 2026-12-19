@@ -90,14 +90,17 @@ untitled cards the user found gave no context; 2026-12-18, redone as the game's 
 the user's request ("more interesting", then "like the original game"). Its layout comes from the 5.1.0 APK's
 `ActivityRecord.unity` (`level24` of `data.unity3d`, read with UnityPy and the game's IL2CPP type trees): a year band
 with the school years in white Poppins on a line with a diamond under each, three across, the selected one full size and the
-others at 85% (the game's ActivityRecordYearCellScroll), triangles to the oldest and latest, and the two special chapters
+others at 85% (the game's ActivityRecordYearCellScroll), triangles a year back and on, and the two special chapters
 as a last cell, "Specials"; centred cards, neighbours at 60% (ActivityRecordCellScroll), each under its month in #73a1ff
 Poppins on a line with the game's state mark, the parts read out of all (`{0} / {1}`, the game's format) on the centred card,
 and the title and synopsis in white Noto Sans JP Medium over a black gradient on the card (English synopsis by Hasu-KO where
 there is one). A tap on a side card centres it and the centred one opens, as in the game; "→ NOW" centres the latest chapter
 (105期 March) as the game's does (ScrollToLatestSeries; the user chose that over "your chapter", 2026-12-18) and the chapter
 being read is marked "Reading" on its card; More adds the Japanese and the parts as the game's part thumbnails. The game's screen is light (#f7f8f8, band
-#bccffc); here it's dark like the site (`surface`, band #263551; the user asked for dark). Tried and dropped on the way:
+#bccffc, text #73a1ff); a dark copy of its colours still looked out of place, so the row uses the front page's tokens
+(`ink` behind it, the band `surface`, lines `line`, the periwinkle `action`, secondary text `muted`; the user, 2026-12-18).
+The band's triangles step one year (the user: not to the end), the year follows the row while it scrolls, and a mouse can drag
+the row (a drag never opens a card). Tried and dropped on the way:
 plain underlined tabs ("boring"), the newcomers' face icons on each term (a term's cast is more than its newcomers), "Chapter"
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
 after the last chapter, with a pause button; it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
