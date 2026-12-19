@@ -828,15 +828,58 @@ function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, json: Costu
   }
 }
 
+/**
+ * While the line's music downloads, GLB loads wait for it (#213): sharing a slow link with the stage's GLBs (13 MB for
+ * 103-ep3-part1's line 1), its BGM came in after line 1's gate gave up (15 s), so the scene played without music for
+ * its first 18 s at 1.6 Mbps. The gate waits for both, so on a link they share the stage is in at about the same time
+ * either way. At most GLB_HOLD_MAX_MS: past it the link is too slow for the gate to get both, and the cast comes first.
+ * Only on a link slow enough for the stage's downloads to be what the gate waits for (slowLink): on a fast one the gate
+ * waits for the GLBs' parsing, and holding them cost line 1 the music's time to its first byte and then theirs (0.7 s
+ * at 150 ms a round trip).
+ */
+let glbHold: Promise<void> | null = null;
+const GLB_HOLD_MAX_MS = 10_000;
+/** Under this (16 Mbps), line 1's ~13 MB of GLBs take longer to come than to parse on a phone (4 s with the CPU 4x slowed) */
+const SLOW_LINK_BYTES_PER_SEC = 2e6;
+/**
+ * Whether the page's downloads so far came slower than SLOW_LINK_BYTES_PER_SEC: the fastest same-origin file of 64 KB or
+ * more (the build's JS, the part's JSON), its bytes over the time from its first byte to its last (Resource Timing, so
+ * the wait for the first byte doesn't count; the bucket's files have no sizes there). Not known (all from the HTTP
+ * cache): slow, as a phone may be.
+ */
+function slowLink(): boolean {
+  let fastest = 0;
+  for (const e of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
+    if (!e.transferSize || e.encodedBodySize < 64_000 || !e.responseStart) continue;
+    fastest = Math.max(fastest, e.encodedBodySize / Math.max((e.responseEnd - e.responseStart) / 1000, 0.001));
+  }
+  return fastest < SLOW_LINK_BYTES_PER_SEC;
+}
+/** Hold new GLB loads until `until` settles (or GLB_HOLD_MAX_MS, or the returned release). */
+function holdGlbs(until: Promise<unknown>): () => void {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  const timer = window.setTimeout(release, GLB_HOLD_MAX_MS);
+  void until.finally(release);
+  glbHold = hold;
+  void hold.then(() => {
+    window.clearTimeout(timer);
+    if (glbHold === hold) glbHold = null;
+  });
+  return release;
+}
+
 /** One load (and one scene) per URL, or per URL and `instance` for a separate copy. */
 function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise<any> {
   const key = instance ? `${url}#${instance}` : url;
   let p = gltfCache.get(key);
   if (!p) {
     gltfInflight++;
-    p = new Promise((resolve, reject) => {
-      loader.load(url, resolve, undefined, reject);
-    }).then((gltf: any) => {
+    const load = () =>
+      new Promise((resolve, reject) => {
+        loader.load(url, resolve, undefined, reject);
+      });
+    p = (glbHold ? glbHold.then(load) : load()).then((gltf: any) => {
       // without textures (a motion) nothing is loaded from it later
       if (!gltf.parser.json.textures?.length) releaseGlbBinary(gltf);
       return gltf;
@@ -2983,6 +3026,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         .filter((u): u is string => Boolean(u))
     );
     for (const url of bgmUrls) addLoad("music", audioMixer.prefetchBgm(url));
+    // and on a slow link its file comes before the stage's GLBs (holdGlbs)
+    const bgmDownloads = [...bgmUrls].map((url) => audioMixer.bgmDownload(url)).filter((p): p is Promise<void> => p !== null);
+    const releaseGlbs = enable3D && bgmDownloads.length && slowLink() ? holdGlbs(Promise.all(bgmDownloads)) : null;
 
     // The line's state at once (its first frame; again when an opening is cut short). `afterOpening`: the opening has
     // played up to line 1's message, so this brings in what runs with it (in order: expression blends, look-at
@@ -3595,6 +3641,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)

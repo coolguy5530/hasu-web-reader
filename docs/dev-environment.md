@@ -162,7 +162,8 @@ be there (`npm run cache-assets -- <scriptId>`).
 - Chrome: `node scripts/story_audio_slow.mjs --dist .inspect-tmp/slow-network/dist --story 103-ep3-part1 --kbps 1600
   --rtt 150 --cpu 4 --secs 150 --name slow` (auto mode; `--manual` presses Next after each voice), then
   `uv run scripts/story_audio_report.py .inspect-tmp/slow-network/slow-page.jsonl`: voices heard twice, when the BGM
-  started, SEs, stalls mid-play, audio-thread underruns, main-thread stalls. The page probe
+  started, when line 1 showed and the BGM's file was in, the GLBs, SEs, stalls mid-play, audio-thread underruns,
+  main-thread stalls. The page probe
   (`scripts/slow_network_probe.js`) and `requests.jsonl` (every response's time, bytes, range) have the rest.
 - Safari: run the server alone with `--probe`, trust its certificate once (`xcrun simctl keychain <udid> add-root-cert
   .inspect-tmp/slow-network/cert.pem`), `xcrun simctl openurl <udid> https://127.0.0.1:5293/?story=<slug>`; the page posts

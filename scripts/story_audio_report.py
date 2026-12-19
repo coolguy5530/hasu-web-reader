@@ -5,10 +5,12 @@
 Per run: voice heard twice (a line's play() seeking back over what the same recording already played: auto mode reading
 on into the next part of a shared recording while the line's stage loaded), when the BGM started against the first
 voice, the SEs that played, media elements that stalled mid-play (waiting after playing), audio-thread underruns (the
-probe's worklet), main-thread stalls, and the AudioContext's rate.
+probe's worklet), main-thread stalls, and the AudioContext's rate. And when, since the page opened, line 1 came on
+screen, the first BGM's file was in, the first voice and the BGM started, and (from the run's requests.jsonl) the GLBs.
 """
 
 import json
+import os
 import sys
 
 
@@ -52,6 +54,20 @@ def report(path: str) -> None:
         print(f"  BGM started {(bgm - first_voice) / 1000:+.1f} s from the first voice")
     else:
         print(f"  BGM started: {'never' if bgm is None else 'yes'}; first voice: {'never' if first_voice is None else 'yes'}")
+    # since the page opened: line 1's picture (the loading pill gone after "Loading line"), the first BGM's file in
+    loading = next((e["t"] for e in log if e["ev"] == "status" and e["text"].startswith("Loading line")), None)
+    shown = next((e["t"] for e in log if e["ev"] == "status" and not e["text"] and loading is not None and e["t"] > loading), None)
+    bgm_in = next((e["t"] for e in log if e["ev"] == "fetched" and e.get("src", "").startswith("bgm_")), None)
+    s = lambda t: "?" if t is None else f"{t / 1000:.1f} s"
+    print(f"  line 1 on screen {s(shown)}, BGM file in {s(bgm_in)}, first voice {s(first_voice)}, BGM started {s(bgm)}")
+    requests = path.replace("-page.jsonl", "-requests.jsonl")
+    if requests != path and os.path.exists(requests):
+        reqs = [json.loads(line) for line in open(requests) if line.strip()]
+        t0 = min((r["t"] for r in reqs), default=0)
+        glbs = [r for r in reqs if r["path"].endswith(".glb") and r.get("of")]
+        if glbs:
+            print(f"  GLBs: {len(glbs)}, {sum(r['of'] for r in glbs) / 1e6:.1f} MB, last in "
+                  f"{max(r['t'] + r['ms'] for r in glbs) / 1000 - t0 / 1000:.1f} s after the page's first request")
     print(f"  SEs played: {len(ses)} {ses[:6]}")
     print(f"  mid-play stalls: {len(stalls)}, {sum(ms for _, ms in stalls)} ms {stalls[:6]}")
     print(f"  audio-thread underruns: {len(underruns)} {underruns[:10]}")

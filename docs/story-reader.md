@@ -295,11 +295,27 @@ simulator on the same link (`docs/dev-environment.md`, "A slow phone network"), 
   the splits fall in speech (the split times are rounded, 3.5 s, 4.0 s), so a hold can stop mid-word, as manual reading
   always has at the split. Not covered: a voice that runs past the line's own part before the hold (a main-thread stall
   longer than the part) is still sought back.
-- **The BGM arriving late** (improved): it plays from a whole decoded file (BGM loops, below), 1.8 MB for this part's
-  first track, sharing the link with the stage. The gate now holds the line for its BGM's decode too (`StageCanvas`, like
-  the reverb): at 5 Mbps from +2.3 / +3.1 s after the first voice to −0.5 / −0.2 s (in before it); at 1.6 Mbps from
-  +51.3 s to +43.8 s, since the first line's gate times out (15 s) first. The part's opening is skipped then (its stage
-  isn't in), so its ambience never plays (no SE in any run at 1.6 or 5 Mbps).
+- **The BGM arriving late** (fixed, #213): it plays from a whole decoded file (BGM loops, below), 1.8 MB for this
+  part's first track then, sharing the link with the stage. The gate holds the line for its BGM's decode too
+  (`StageCanvas`, like the reverb): at 5 Mbps from +2.3 / +3.1 s after the first voice to −0.5 / −0.2 s (in before it);
+  at 1.6 Mbps from +51.3 s to +43.8 s, since the first line's gate times out (15 s) first. The part's opening is skipped
+  then (its stage isn't in), so its ambience never plays (no SE in any run at 1.6 or 5 Mbps).
+  - 2026-12-18, after #221 (BGM at 96 kbps: this track 948 KB) and #216: +18.2 / +18.1 s at 1.6 Mbps. Line 1's GLBs
+    (13 MB: two ASTC costumes of 5.0 and 4.6 MB, the clubroom's 3.5 MB, motions) download 7 at a time beside it, so it
+    came in 32 s after its request, 19 s after line 1 (shown at 20.5 s, the gate timing out).
+  - So on a slow link the line's BGM now downloads before the stage's GLBs (`holdGlbs`: new GLB loads wait until its
+    file is in, at most 10 s; the gate waits for both, so on a link they share it ends at about the same time). 1.6 Mbps:
+    the BGM in at 12.9 / 12.6 s, playing 1.3 / 1.4 s before the first voice; line 1 at 21.1 / 20.8 s (20.5 / 20.4 s
+    on `main`: its gate times out either way); 103-ep1-part1's gate 9.1 s against 10.8 s (its music last before). 5 Mbps: 103-ep1-part1's gate 3.3 s
+    against 3.9 s; 103-ep3-part1 unchanged (15 s, the BGM in before the voice either way).
+  - Only on a slow link: holding the GLBs on a fast one cost line 1 its music's time to the first byte and then theirs,
+    0.7 s at 150 ms a round trip (103-ep3-part1's gate, median 5.1 s against 4.4 s), with line 1 waiting on the GLBs'
+    parsing, not their download. "Slow" is under 16 Mbps (`SLOW_LINK_BYTES_PER_SEC`), from the fastest same-origin file
+    of 64 KB or more the page has downloaded (the build's JS, the part's JSON), its bytes over its first-to-last-byte
+    time in Resource Timing (the bucket's files have no sizes there); with only HTTP cache hits to go on it counts as
+    slow. Unthrottled (with and without 150 ms round trips) the GLBs start with the BGM, as before, in every run. The
+    estimate isn't checked on a real phone: TCP's slow start may make a fast link with long round trips read as slow
+    (the local link has none), which costs that line 1 about two round trips.
 - **The crackle isn't reproduced** (open, #193). Safari's AudioContext plays in the simulator once a tap lands while the
   page is idle (`ctx-state running` in the probe's log; a tap during a long task leaves it `interrupted`). The probe
   records what the graph renders (every node connected to the destination also feeds a recording worklet;
