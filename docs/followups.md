@@ -247,6 +247,49 @@ Other sessions have these. Check before starting something that overlaps.
     starts settled (`cloth.reset()`, as after a seek), so a still would want ~0.5 s of cloth run first; Reset / Before
     would leave the cast alone.
 
+## Character viewer (`characters.html`)
+
+- **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
+  motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
+  see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
+  built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
+  carry the group, coming back to the scene left and saved scenes built 2026-12-18; left: line up, frame everyone, lock
+  places, a member on her own clock; then phase 4, lives with
+  several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
+  each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
+  window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the
+  costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
+  or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
+  (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
+  (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
+- **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS
+  performances on any body with hand IK, moving and turning her; Fes×LIVE / With×MEETS tabs, a slider per song, a
+  seamless switch of performer and the fan cam on 2026-12-17). Not done: a performance's camera (the stream's own
+  switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
+  Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
+  game's data names directly).
+- **Face shadow in the live viewer's lives without lighting** (found 2026-12-18 on #161): in the 14 concerts whose
+  lighting isn't in the dump (fes-20231030 among them), members' faces keep their material's shadow step (−0.8), and a
+  head tipped back under raised arms gets a hard painted shadow across the mouth (Kozue, Trick & Cute, at 905–907 s).
+  Every timeline the dump has lighting for sets the faces' `_1stShadowStep` −1 and `_1stShadowFather` 0
+  (`ShadowFather_Face`), so applying that where a live has no lighting would be an inference to approve; screenshots and
+  scripts in the p2-161 worktree's `.inspect-tmp/face-band/`. Not done. (The character viewer draws members unshaded.)
+- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): 31 (八重咲ステージ_with用)
+  and the concert stages need the live viewer's lightbake materials and stage lighting (`LiveStage`, stageLighting.ts),
+  not the room loader; room tiles are names only (no thumbnails). Not built.
+- **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
+  story line and the speaker's name over the saved picture, in outlined text as llll-view's
+  `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line
+  in Klee One 52 px and the name 38 px, a dark outline of 16 shadow directions at radii 3 to 0.5 px). Which font and
+  layout the game's own message window uses should come from the game's UI data, not from llll-view. Not built.
+- **Backgrounds by story episode** (#161, asked 2026-12-18; idea from llll-view's `story-background.service.ts`, which
+  lists an episode's `[背景表示]` backgrounds): a filter in View → Background to the backgrounds one story episode shows
+  (our scenarios' `bgId`, public/data/scenarios). Not built.
+- **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
+  page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
+  link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Not done: a card that opens her in a
+  particular outfit or motion (the viewer picks her latest live's outfit and her standing pose).
+
 ## Story reader (`index.html`)
 
 - **Memory within a part, and Safari reloads in the load reports** (after #211, 2026-12-17; docs/story-reader.md "Memory

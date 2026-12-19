@@ -104,12 +104,26 @@ the row (a drag never opens a card). Tried and dropped on the way:
 plain underlined tabs ("boring"), the newcomers' face icons on each term (a term's cast is more than its newcomers), "Chapter"
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
 after the last chapter, with a pause button; it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
-and with More open, and starts paused under reduced motion; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
+and with More open, and starts paused under reduced motion; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, the
+user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`, the ones the viewer's member picker shows,
+grouped by unit in the game's order under each unit's logo (28 px tall, Edel Note's square emblem 44 px so it reads, the
+cards' tops kept in line; the 106th term, in no unit, by name), each group in its own box (2026-12-18, the user found the
+loose row plain): the game has no unit colour (`UnitsRecord` has none), so a box is drawn in its members' colours, a band
+of each along its top and a wash of them left to right fading downwards, each colour over her card. The cards size to
+the row (the section is a CSS container: 96 px, narrower where a box of three wouldn't fit), so a whole box shows on a
+360 px phone and in the wide layout's 320 px sidebar, where a 336 px box was cut off. Titled "Member 3D viewer" so it
+reads as a viewer (the user's ask, 2026-12-18); paged
+with `useCarouselPaging` (the arrows a mouse needs; the Story row was redone without it); a card opens `characters.html?who=<her letter>`, the heading the viewer as
+it starts. DOLLCHESTRA's unit logo is black and vanished on the dark page, so it's the game's white one from its gacha
+banners (`image_gacha_unit_logo_102`, the user's ask on 2026-12-18; the game has white ones for 101, 103 and 105 too,
+unused: their colour logos read). The sprites'
+transparent margin is cropped so the frame lines up with the name under it; `src/home/members.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
 with its archive thumbnail, or its clip and line when it's one of the hand-picked four), This week (lives and streams within 3 days of today's date in earlier years, each opening
 past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
 `src/home/calendar.tsx`, `public/data/home_calendar.json` from `scripts/build_home_calendar.py`), the concerts as a
 dated list, the footer. On 2026-12-17, 304 of the year's 366 days have a live or stream within 3 days. On a wide screen the
-middle four sit beside the montage and the list.
+middle five sit beside the montage and the list. The footer's "The cast in 3D" link went with the Members row (its
+heading opens the same page).
 
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a

@@ -12,6 +12,12 @@
  */
 import * as THREE from "three";
 
+/**
+ * Largest costume texture side on phones. The fes sweep's worst song (whole cast, mid costume change)
+ * needs about 1.6 GB of textures as exported (2048 px), 1.2 GB at 1024 and 320 MB at 512.
+ */
+export const TEXTURE_CAP_PX = 512;
+
 const VERT = /* glsl */ `
 attribute vec3 position;
 attribute vec2 uv;

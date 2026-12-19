@@ -54,7 +54,7 @@ longer on it stops working. If a link gets passed around, remove the tester and 
 on the admin site; the request logs of `hasu-beta` have them too (in the URL of the first request), which only the
 project's owners can read.
 
-To send a tester a page (e.g. `…/characters.html?chara=1041`), paste it in the box above the list before **Copy
+To send a tester a page (e.g. `…/characters.html?who=g`), paste it in the box above the list before **Copy
 link**: the link opens that page. A tester who's already been in can be sent plain page links.
 
 ## Feedback

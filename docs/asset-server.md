@@ -94,6 +94,10 @@ has to be added there and redeployed.
   ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
                                   folders still hold unreferenced hamproductions GLBs/textures)
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
+  motion_thumbs/<motionId>.webp   the character viewer's motion thumbnails (2026-12-18): 12 frames a second of the
+                                  motion (8 to 36) in one strip of 96×120 frames, rendered in the viewer
+                                  (scripts/render_motion_thumbs.mjs), about 47 KB each, 2,522 files, 109 MB; index.json
+                                  gives each one's [length (s), frames], which the list plays its loop with
   tears/3d_tears_<charId>/        11 tears prefabs ([涙生成], scripts/export_tears.py): <id>.glb (meshes, rig,
                                   toon materials), <id>.json (Animator controller, clips, particle systems),
                                   particle textures (.png)
@@ -103,6 +107,7 @@ has to be added there and redeployed.
 story/
   voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
   backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
+  backgrounds/thumbs/story_bg_image_NNN.webp                  256 x 144 picker tiles (scripts/make_background_thumbs.py)
   stills/<name>.webp                                          66 still pictures ([一枚絵口パク開始 <name>], scripts/export_stills.py)
   movies/<name>.mp4                                           the movie [動画表示 <name>] plays (1: the opening movie,
                                                               scripts/export_story_movies.py; H.264 720p + AAC, 26 MB)
@@ -169,6 +174,12 @@ live/
       all 20 Fes×LIVEs since 2026-12-16 (91 songs, about 7.7 MB raw)
   ui/symbol/icon_charasymbol_<id>.webp  the 11 members' 80×80 symbol icons (export_live_charasymbols.py,
       from the game's charasymbol bundle): the lyrics' singer marks and every member badge (`MemberBadge`)
+  ui/chara/                the character viewer's game sprites (export_character_ui.py, 32 files, about 490 KB): the
+                           member select cards image_chara_face_<id><term>.webp (the 105th term's 050 for 13, and
+                           since 2026-12-17 the 102nd term's 040, which the viewer shows; their 050s stay unused),
+                           the name plates learning_member_name_<id>.webp (11) and the unit logos
+                           image_unit_logo_<unit>.webp (4), and DOLLCHESTRA's white logo from the gacha banners,
+                           image_gacha_unit_logo_102.webp (the front page's Members row, 2026-12-18)
   costume/<costumeId>/     the second costume export (export_live_costume.py), unused since #121: the
                            viewer loads 3d/costume/; to be deleted (docs/followups.md)
   costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer

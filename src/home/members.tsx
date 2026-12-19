@@ -1,0 +1,110 @@
+import { useLayoutEffect, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { assetUrl } from "../remoteAssets";
+import { CAROUSEL_ARROW, useCarouselPaging } from "../components/scrollCarousel";
+import { UNITS, cardUrl, unitLogoUrl } from "../characters/cast";
+import { letterOf } from "../live/castLetters";
+import { MEMBER_COLORS } from "../live/memberColors";
+
+const BASE = import.meta.env.BASE_URL;
+
+/**
+ * The front page's Members row: the members as the game's own select cards (the sprites the character viewer's
+ * member picker shows, live/ui/chara/), by unit in the game's order with the unit's name over each group, swiped
+ * sideways like the Story row (arrows where the pointer is a mouse). A card opens the character viewer on her
+ * (characters.html?who=<her letter>, in the outfit the viewer gives her); the heading opens it as it starts.
+ */
+
+/**
+ * Each unit's logo over its group, at the sprites' own sizes (so the row doesn't shift as they load): the game's unit
+ * logos, and for DOLLCHESTRA, whose unit logo is black and lost on the dark page, the game's white one from its gacha
+ * banners (image_gacha_unit_logo_102, scripts/export_character_ui.py). The wide ones are 28 px tall; Edel Note's
+ * square emblem 44 px, which it needs to read. Every heading is as tall as the tallest, logos at its foot, so the
+ * cards' tops line up across the groups.
+ */
+const LOGOS: Record<string, { url: string; w: number; h: number; tall?: boolean }> = {
+  "101": { url: unitLogoUrl("101"), w: 636, h: 193 },
+  "102": { url: unitLogoUrl("102", "gacha"), w: 720, h: 130 },
+  "103": { url: unitLogoUrl("103"), w: 413, h: 242 },
+  "105": { url: unitLogoUrl("105"), w: 266, h: 263, tall: true },
+};
+
+/**
+ * Each group's box, in its members' colours (the game has no unit colour: UnitsRecord has none): a band of each along
+ * the top, and a wash of them left to right, so each colour sits over her card, fading towards the names.
+ */
+function unitBox(cids: number[]): CSSProperties {
+  const colours = cids.map((cid) => MEMBER_COLORS[cid] ?? "#94a3b8");
+  const bands = colours.map((c, i) => `${c} ${(i / colours.length) * 100}% ${((i + 1) / colours.length) * 100}%`).join(", ");
+  const wash = colours.length > 1 ? colours.map((c) => `${c}40`).join(", ") : `${colours[0]}40, ${colours[0]}40`;
+  return {
+    backgroundImage: `linear-gradient(to right, ${bands}), linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.45)), linear-gradient(to right, ${wash})`,
+    backgroundSize: "100% 3px, 100% 100%, 100% 100%",
+    backgroundRepeat: "no-repeat",
+  };
+}
+
+export function MembersRow({ className, style }: { className?: string; style?: CSSProperties }) {
+  const { row, ends, measure, page } = useCarouselPaging<HTMLDivElement>();
+  useLayoutEffect(measure, [measure]);
+  return (
+    // a container, so the cards size to the row: a whole box fits on the narrowest phone and in the wide layout's sidebar
+    <section className={className} style={{ containerType: "inline-size", ...style }}>
+      <div className="flex items-end gap-2">
+        <a href={`${BASE}characters.html`} className="group min-w-0 flex-1">
+          <h2 className="flex items-baseline gap-2">
+            <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Member 3D viewer</span>
+            <span className="font-jp text-sm text-muted">メンバー</span>
+          </h2>
+          <span className="mt-0.5 block text-sm text-muted">Any outfit, pose or live part</span>
+        </a>
+        {/* a mouse can't swipe: arrows where the pointer is fine */}
+        <div className="-mr-2 hidden shrink-0 text-muted [@media(pointer:fine)]:flex">
+          <button type="button" onClick={() => page(-1)} disabled={ends.start} aria-label="Earlier members" className={CAROUSEL_ARROW}>
+            <ChevronLeft size={20} />
+          </button>
+          <button type="button" onClick={() => page(1)} disabled={ends.end} aria-label="Later members" className={CAROUSEL_ARROW}>
+            <ChevronRight size={20} />
+          </button>
+        </div>
+      </div>
+      {/* padded a little all round so a card's focus outline isn't clipped */}
+      <div
+        ref={row}
+        onScroll={measure}
+        className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
+      >
+        {UNITS.map((u) => (
+          <div key={u.en} style={unitBox(u.members.map((m) => m.cid))} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10">
+            <div className="mb-2 flex h-11 items-end">
+              {u.logo && LOGOS[u.logo] ? (
+                <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className={`${LOGOS[u.logo].tall ? "h-11" : "h-7"} w-auto`} />
+              ) : (
+                // the 106th term has no unit, so no logo
+                <p className="flex items-baseline gap-1.5 whitespace-nowrap text-xs">
+                  <span lang="ja" className="font-jp">{u.ja}</span>
+                  {u.en !== u.ja && <span className="text-muted">{u.en}</span>}
+                </p>
+              )}
+            </div>
+            <ul className="flex gap-3" aria-label={u.en}>
+              {u.members.map((m) => (
+                // 96 px, narrower where a box of three (3 cards, 2 gaps, its padding: 48 px) would overflow the row
+                <li key={m.cid} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0">
+                  <a href={`${BASE}characters.html?who=${letterOf(m.cid)}`} aria-label={`${m.ja} ${m.en} in 3D`} className="group block focus-visible:outline-none">
+                    {/* the sprite has a transparent margin round its frame (its drop shadow): drawn wider than the column
+                        so the frame meets the column's edges and the name under it lines up */}
+                    <span className="block rounded-lg group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action">
+                      <img src={assetUrl(cardUrl(m))} alt="" loading="lazy" width={263} height={323} className="-ml-[9%] h-auto w-[118%] max-w-none" />
+                    </span>
+                    <span className="mt-1 block truncate text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">{m.en.split(" ")[0]}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,210 @@
+import { cidOf, costumeCode, costumeFromCode, faceOf, letterOf, outfitOf, rigKey } from "../live/wardrobe";
+import { FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CameraView, type Floor, type Place, type Shot } from "./characterStage";
+import { DEFAULT_BACKGROUND } from "./cast";
+
+/**
+ * The character viewer's links: characters.html?c=331d1&m=00_30030&x=laugh&t=1.25&p=1&cam=…
+ *  c    the costume, as the choreo viewer's `cast` codes it (wardrobe.costumeCode), with "+" and another costume's
+ *       code when she wears its head and hair
+ *  who  without c: a member (her `cast` letter, as `by`), in the outfit the viewer gives her (her latest live's);
+ *       the front page's Members row links this way, and the address bar then carries c
+ *  m    the story motion, its name without `mot_` (00_30030 for mot_00_30030); i=0 starts it in its loop (a
+ *       signature pose whose @a is a whole scene); or
+ *  live, song, by   a recorded performance: the live's folder, the song's (or chapter's) place in its setlist from 0,
+ *       and the performer's letter (as `cast` writes her: a Kozue … m Aoi)
+ *  x    the expression (its key without `expression_`); b=0 turns the blink off
+ *  bg   the story background behind her (its number, 119 for story_bg_image_119), or none; without it the default
+ *  room a With×MEETS room around the members instead of a picture (its scene's number, 03 for 部室; room.ts)
+ *  fl   the floor's height (m), tilt forward and tilt to the side (degrees), to sit on the background's floor; level
+ *       without it
+ *  t    the motion clock (s); p=1 paused there
+ *  s    the speed; r=0 plays the motion once
+ *  v, a a shot (full, upper, face) and an angle (front, left, right, side, back, above, below), refitted to the
+ *       screen that opens the link; or, once the view was moved by hand,
+ *  cam  the view: target x,y,z, camera x,y,z, vertical field of view
+ *  at   where she stands: x, z (m) and facing (degrees), and how high she's lifted (m) when she is
+ *  fan=1  the fan cam (the game's idol camera on her) instead of a shot or view
+ *  w    another member on the stage, one w each in the order they stand in the bar of faces: c~m~x~at~flags, her
+ *       costume, story motion, expression and place as above (empty where she has none), flags "i" for i=0 and "b"
+ *       for b=0; the parameters above are the chosen member's
+ *  si   where the chosen member comes in that order (0 first; without it, first)
+ * The address bar keeps c, m, i, live, song, by, x, bg, room, fl, w and si as they change; Copy link adds the rest. The whole
+ * link is also what the page keeps in the browser to come back to, and what a saved scene is (scenes.ts).
+ */
+/** Another member on the stage (`w`): what the page keeps of her while she isn't the one chosen. */
+export interface OtherMember {
+  worn: string;
+  motion: { id: string; intro: boolean } | null;
+  expression: string | null;
+  blink: boolean;
+  place: Place;
+}
+
+export interface LinkState {
+  worn: string | null;
+  /** `who`: the member to open on when the link names no outfit (only read; a link written carries `c`). */
+  member?: number | null;
+  /** The motion's name (`mot_00_30030`). */
+  motion: { id: string; intro: boolean } | null;
+  /** A recorded performance instead of a story motion. */
+  performance: { live: string; song: number; by: number } | null;
+  place: Place | null;
+  fanCam: boolean;
+  expression: string | null;
+  /** The story background (`story_bg_image_015`), or null for none. */
+  background: string | null;
+  /** A With×MEETS room (`03`), which stands in for the background while it's on. */
+  room: string | null;
+  floor: Floor;
+  blink: boolean;
+  time: number | null;
+  paused: boolean;
+  speed: number;
+  repeat: boolean;
+  /** A shot and angle (fitted to whoever opens the link), else the exact view. */
+  shot: { shot: Shot; angle: Angle | null } | null;
+  view: CameraView | null;
+  /** The other members on the stage, in order, and where the chosen one comes among them. */
+  others: OtherMember[];
+  selIndex: number;
+}
+
+export function parseLink(params: URLSearchParams): LinkState {
+  const motion = parseMotion(params.get("m"));
+  const num = (k: string) => {
+    const v = params.get(k);
+    return v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+  };
+  const cam = (params.get("cam") ?? "").split(",").map(Number);
+  const performance = /^[\w-]+$/.test(params.get("live") ?? "") && /^\d+$/.test(params.get("song") ?? "") && /^[a-z]$/.test(params.get("by") ?? "")
+    && cidOf(params.get("by")!) !== undefined
+    ? { live: params.get("live")!, song: Number(params.get("song")), by: cidOf(params.get("by")!) }
+    : null;
+  // a performance is danced alone (lives with several come later)
+  const others = performance ? [] : params.getAll("w").map(parseOther).filter((o): o is OtherMember => !!o);
+  const si = Number(params.get("si"));
+  return {
+    worn: parseWorn(params.get("c")),
+    member: /^[a-z]$/.test(params.get("who") ?? "") ? cidOf(params.get("who")!) ?? null : null,
+    motion: motion ? { id: motion, intro: params.get("i") !== "0" } : null,
+    performance,
+    fanCam: params.get("fan") === "1",
+    place: parsePlace(params.get("at")),
+    expression: params.get("x") ? `expression_${params.get("x")}` : null,
+    background: parseBackground(params.get("bg")),
+    room: /^\d\d$/.test(params.get("room") ?? "") ? params.get("room") : null,
+    floor: parseFloor(params.get("fl")),
+    blink: params.get("b") !== "0",
+    time: num("t"),
+    paused: params.get("p") === "1",
+    speed: Math.min(2, Math.max(0.25, num("s") ?? 1)),
+    repeat: params.get("r") !== "0",
+    shot: SHOTS.includes(params.get("v") as Shot)
+      ? { shot: params.get("v") as Shot, angle: ANGLES.includes(params.get("a") as Angle) ? params.get("a") as Angle : null }
+      : null,
+    view: cam.length === 7 && cam.every(Number.isFinite)
+      ? { target: [cam[0], cam[1], cam[2]], position: [cam[3], cam[4], cam[5]], fov: Math.min(120, Math.max(1, cam[6])) }
+      : null,
+    others,
+    selIndex: Number.isInteger(si) && si > 0 ? Math.min(si, others.length) : 0,
+  };
+}
+
+/** A costume code (`c`), with "+" and another costume's when she wears its head and hair. */
+function parseWorn(code: string | null): string | null {
+  // a query string's "+" reads back as a space
+  const [outfitCode, headCode] = (code ?? "").split(/[+ ]/);
+  const outfit = outfitCode ? costumeFromCode(outfitCode) : null;
+  const head = headCode ? costumeFromCode(headCode) : null;
+  return outfit ? rigKey(outfit, head ?? undefined) : null;
+}
+
+function parseFloor(v: string | null): Floor {
+  const [height, pitch, roll] = (v ?? "").split(",").map(Number);
+  if (![height, pitch, roll].every(Number.isFinite)) return { ...LEVEL_FLOOR };
+  const clamp = (x: number, lim: number) => Math.min(lim, Math.max(-lim, x));
+  return { height: clamp(height, FLOOR_LIMITS.height), pitch: clamp(pitch, FLOOR_LIMITS.tilt), roll: clamp(roll, FLOOR_LIMITS.tilt) };
+}
+
+function parseMotion(m: string | null): string | null {
+  return !m ? null : /^\d\d_\d+$/.test(m) ? `mot_${m}` : /^\d+$/.test(m) ? `mot_00_${m}` : null;
+}
+
+function parsePlace(v: string | null): Place | null {
+  const at = (v ?? "").split(",").map(Number);
+  return (at.length === 3 || at.length === 4) && at.every(Number.isFinite) ? { x: at[0], z: at[1], yaw: at[2], y: at[3] ?? 0 } : null;
+}
+
+/** One `w`: c~m~x~at~flags. */
+function parseOther(v: string): OtherMember | null {
+  const [c, m, x, at, flags = ""] = v.split("~");
+  const worn = parseWorn(c);
+  if (!worn) return null;
+  const motion = parseMotion(m ?? null);
+  return {
+    worn,
+    motion: motion ? { id: motion, intro: !flags.includes("i") } : null,
+    expression: x ? `expression_${x}` : null,
+    blink: !flags.includes("b"),
+    place: parsePlace(at ?? null) ?? { x: 0, z: 0, yaw: 0, y: 0 },
+  };
+}
+
+function wornCode(worn: string): string {
+  const head = faceOf(worn) !== outfitOf(worn) ? faceOf(worn) : null;
+  return costumeCode(outfitOf(worn)) + (head ? `+${costumeCode(head)}` : "");
+}
+
+function placeCode(p: Place): string {
+  return [p.x, p.z, p.yaw, ...(p.y ? [p.y] : [])].map((v) => round(v, 2)).join(",");
+}
+
+const round = (v: number, d = 3) => String(Number(v.toFixed(d)));
+const SHOTS: Shot[] = ["full", "upper", "face"];
+const ANGLES: Angle[] = ["front", "left", "right", "side", "back", "above", "below"];
+
+function parseBackground(v: string | null): string | null {
+  if (v === "none") return null;
+  return v && /^\d{1,3}$/.test(v) ? `story_bg_image_${v.padStart(3, "0")}` : DEFAULT_BACKGROUND;
+}
+
+/** The link for a state: everything set, or (`full` false) just what the address bar keeps. */
+export function buildLink(s: LinkState, full: boolean): string {
+  const url = new URL(window.location.href);
+  url.hash = "";
+  url.search = "";
+  const q: [string, string][] = [];
+  if (s.worn) q.push(["c", wornCode(s.worn)]);
+  if (s.performance) {
+    q.push(["live", s.performance.live], ["song", String(s.performance.song)], ["by", letterOf(s.performance.by) ?? "a"]);
+  } else if (s.motion) {
+    q.push(["m", s.motion.id.replace(/^mot_/, "")]);
+    if (!s.motion.intro) q.push(["i", "0"]);
+  }
+  if (s.expression) q.push(["x", s.expression.replace(/^expression_/, "")]);
+  if (s.background !== DEFAULT_BACKGROUND) q.push(["bg", s.background ? s.background.replace("story_bg_image_", "") : "none"]);
+  if (s.room) q.push(["room", s.room]);
+  if (s.floor.height || s.floor.pitch || s.floor.roll) q.push(["fl", [s.floor.height, s.floor.pitch, s.floor.roll].map((v) => round(v, 2)).join(",")]);
+  for (const o of s.others) {
+    const flags = (o.motion && !o.motion.intro ? "i" : "") + (o.blink ? "" : "b");
+    const fields = [wornCode(o.worn), o.motion?.id.replace(/^mot_/, "") ?? "", o.expression?.replace(/^expression_/, "") ?? "", placeCode(o.place), flags];
+    while (fields.length > 1 && !fields[fields.length - 1]) fields.pop();
+    q.push(["w", fields.join("~")]);
+  }
+  if (s.others.length && s.selIndex > 0) q.push(["si", String(s.selIndex)]);
+  if (full) {
+    if (!s.blink) q.push(["b", "0"]);
+    if (s.paused && s.time !== null) q.push(["t", round(s.time, 2)], ["p", "1"]);
+    if (s.speed !== 1) q.push(["s", String(s.speed)]);
+    if (!s.repeat) q.push(["r", "0"]);
+    if (s.place && (s.place.x || s.place.z || s.place.yaw || s.place.y)) q.push(["at", placeCode(s.place)]);
+    if (s.fanCam) q.push(["fan", "1"]);
+    else if (s.shot) {
+      q.push(["v", s.shot.shot]);
+      if (s.shot.angle) q.push(["a", s.shot.angle]);
+    } else if (s.view) q.push(["cam", [...s.view.target, ...s.view.position, s.view.fov].map((v) => round(v)).join(",")]);
+  }
+  // written by hand: URLSearchParams would escape the "+" and the commas (encodeURIComponent leaves "~" as it is)
+  url.search = q.length ? `?${q.map(([k, v]) => `${k}=${encodeURIComponent(v).replace(/%2B/gi, "+").replace(/%2C/gi, ",")}`).join("&")}` : "";
+  return url.toString();
+}

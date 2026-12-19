@@ -7,14 +7,14 @@
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  * Hand props (items.ts) follow their member's bone.
  */
-import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
+import { type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
-import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
+import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
@@ -25,19 +25,14 @@ import {
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
-  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, prepareLiveCostume, useLiveLighting,
+  AvatarTrackWriter, bindAvatarTrack, useLiveLighting,
   type AvatarBinding,
-  type GameCostume, type MemberMaterialSlot,
+  type MemberMaterialSlot,
 } from "./memberToon";
 import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
-import { graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, type HeadGraft } from "../engine/headGraft";
-import { assetUrl } from "../remoteAssets";
-import {
-  createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
-  type CostumeCloth, type CostumeClothJson,
-} from "../engine/cloth";
+import type { CostumeCloth } from "../engine/cloth";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
 import { EYE_LIMITS, eyeLookRotation, inFrontOfFace } from "./eyeLookAt";
@@ -62,10 +57,12 @@ import { isTouch } from "./touch";
 import { AvatarGobos } from "./avatarGobos";
 
 import { MEMBER_COLORS } from "./memberColors";
-import { TextureCapper } from "./textureCap";
+import { writePose } from "./writePose";
+import { TEXTURE_CAP_PX } from "./textureCap";
+import { CostumeKit, cutoutsOf, materialList, type LookMesh, type MaterialSlot, type PreviewModel } from "./costumeKit";
 import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS, warmUp } from "../engine/gpuWarmup";
-import { characterOf, expressionRemap, faceOf, outfitOf, rigKey, type Cast } from "./wardrobe";
+import { characterOf, expressionRemap, outfitOf, rigKey, type Cast } from "./wardrobe";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { PjskHumanoid, loadPjskAvatar } from "./pjskHumanoid";
 import { loadPjskCatalog } from "../castSwapStore";
@@ -140,40 +137,6 @@ export interface StageDiagnostics {
   culled: { members: number; outlines: number } | null;
 }
 
-/** A worn key's model as LiveStage.buildModel assembles it. */
-export interface BuiltModel {
-  model: THREE.Object3D;
-  astc: boolean;
-  looks: LookMesh[];
-  slots: MemberMaterialSlot[];
-  copyFaceBones: (() => void) | null;
-  /** The FaceBonesCopier pairs copyFaceBones was made from (a clone makes its own copier from them). */
-  facePairs: FaceBonePairs | null;
-  /** The costume whose face it shows: the grafted head's, or the outfit's. */
-  faceCostume: string;
-  face: FaceJson | null;
-  cloth: CostumeCloth | null;
-}
-
-/** A worn key's model for the costume picker's preview (LiveStage.previewModel), outside the stage's scene. */
-export interface PreviewModel {
-  model: THREE.Object3D;
-  face: FaceJson | null;
-  copyFaceBones: (() => void) | null;
-  faceCostume: string;
-  /**
-   * Her drawn meshes with the exported glTF materials they take their cut-out from (texture alpha, alpha test), for
-   * a flat silhouette that keeps hair tips and lace their shape (none for the outline passes: drawn solid).
-   */
-  cutouts: { mesh: THREE.Mesh; src: THREE.Material[]; array: boolean }[];
-  /** Release what only the preview uses (a clone of a stage rig shares the rest with it). */
-  free: () => void;
-  /** The game's SubBoneController for the story motions it plays (the stream's helper bones aren't there). */
-  subBones: (() => void) | null;
-  /** Her face each frame, where `face` is null: the story reader's EmotionHandler (smile, blinks). */
-  animateFace?: (dt: number) => void;
-}
-
 interface Rig {
   costume: string;
   facePairs: FaceBonePairs | null;
@@ -239,23 +202,6 @@ interface Rig {
   pjskFrame?: { muscles: Float32Array; bodyPos: Vec3; rootQ: Quat; performer: { solver: HumanoidSolver; pose: Pose; rootT: Vec3 } } | null;
 }
 
-interface LookMesh {
-  mesh: THREE.Mesh;
-  array: boolean;
-  costume: THREE.Material[];
-  plain: THREE.Material[];
-  /** The exported glTF materials the look takes its cut-out from (texture alpha, alpha test). */
-  exported: THREE.Material[];
-  /** The game's Outline pass (memberToon.ts), drawn only with the costume look. */
-  outline: THREE.Mesh | null;
-  /** Whether the look draws its outline (setLook); prepareView may still drop it per view (cullMembers). */
-  outlineOn?: boolean;
-  /** Draw order among the member's meshes (the game's render queue; 0 for MeshToon looks). */
-  order: number;
-  /** The game material's per-draw object-space binding, detached while the plain look is on. */
-  objectSpace: THREE.Object3D["onBeforeRender"] | null;
-}
-
 /**
  * Phones and tablets (a touch screen): the viewer used to load every costume of the live in the
  * background and keep them all, 22 for Bloom Garden Party, most of an iPhone tab's memory before any
@@ -269,16 +215,8 @@ const RIG_IDLE_MS = 30_000;
 const RIG_LOOKAHEAD_S = 15;
 
 export { isTouch };
+export type { BuiltModel, PreviewModel } from "./costumeKit";
 const RIG_SWEEP_MS = 5_000;
-/**
- * Largest costume texture side on phones. The fes sweep's worst song (whole cast, mid costume change)
- * needs about 1.6 GB of textures as exported (2048 px), 1.2 GB at 1024 and 320 MB at 512.
- */
-const TEXTURE_CAP_PX = 512;
-
-type MaterialSlot = THREE.Material | THREE.Material[] | null | undefined;
-
-const materialList = (mat: MaterialSlot): THREE.Material[] => (Array.isArray(mat) ? mat : mat ? [mat] : []);
 
 /** Estimated GPU bytes of the textures a costume's materials (both looks) use (perfInfo.texturesBytes). */
 function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
@@ -326,30 +264,8 @@ const TMP_V = new THREE.Vector3();
 const TMP_SPHERE = new THREE.Sphere();
 const TMP_MAT = new THREE.Matrix4();
 
-/**
- * The face copier for a costume, or null. Only with its spine pair: the face rig is beside the body, as the
- * prefab has it, and nothing else would bring it to the body.
- */
-function liveFaceCopier(model: THREE.Object3D): { copy: () => void; pairs: FaceBonePairs } | null {
-  // the ones export_costume.py records from the prefab's FaceBonesCopier (e.g. Kah_LEye on KahDeA_LEye; all 475
-  // costumes have them, spine included)
-  const pairs = sanitizedPairs(model);
-  const spine = pairs.spine03;
-  if (!spine || !model.getObjectByName(spine[0]) || !model.getObjectByName(spine[1])) return null;
-  const copy = createFaceBonesCopier(model, pairs);
-  return copy ? { copy, pairs } : null;
-}
-
 /** The toon shaders' light globals the songs' lighting tracks may change (lendRenderer puts them back). */
 const LIGHT_GLOBALS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"];
-
-/** The looks' meshes and outlines with the glTF materials they cut out by (PreviewModel.cutouts). */
-function cutoutsOf(looks: LookMesh[]): PreviewModel["cutouts"] {
-  return looks.flatMap((l) => [
-    { mesh: l.mesh, src: l.exported, array: l.array },
-    ...(l.outline ? [{ mesh: l.outline, src: [], array: false }] : []),
-  ]);
-}
 
 interface Member {
   cid: number;
@@ -388,7 +304,6 @@ interface Member {
   shadowChanges?: [number, number][];
 }
 
-const UNLIT = /^(Face|Eye|Brow|EyeHi|EyeShadow|EyeLens)/i;
 /** The viewer's own vertical field of view (the on-air camera brings the stream's). */
 const DEFAULT_FOV = 32;
 const SHADOW_POINTS = [0, 1, 2, 3, 4].map(() => new THREE.Vector3());
@@ -400,9 +315,6 @@ const _mat = new THREE.Matrix4();
 const _inv = new THREE.Matrix4();
 /** Reflection through the x = 0 plane. */
 const MIRROR_X = new THREE.Matrix4().makeScale(-1, 1, 1);
-const HIDDEN_MESHES = /^(EyeLens|EyeShadow)$/;
-/** Avatar root for indexes exported without costumes[].root: fes-20260330's spawns all carry this. */
-const LEGACY_ROOT: Vec3 = [100, 0, 0];
 
 export class LiveStage {
   readonly renderer: THREE.WebGLRenderer;
@@ -478,7 +390,6 @@ export class LiveStage {
   /** Scratch for positionAt, which only needs the root. */
   private aheadPos: Vec3 = [0, 0, 0];
   private aheadRoot: Vec3 = [0, 0, 0];
-  private gradient: THREE.DataTexture;
   /** Placeholder floor and grid, hidden while the venue model is shown. */
   private floor: THREE.Mesh;
   private grid: THREE.GridHelper;
@@ -635,10 +546,6 @@ export class LiveStage {
   }[] = [];
   /** One placed holder per member and prop id ("cid:item"), its model added once loaded. */
   private itemHolders = new Map<string, THREE.Object3D>();
-  /** Avatar and face JSONs per costume (small; shared by every member who wears or performs in it). */
-  private avatars = new Map<string, Promise<AvatarJson>>();
-  private faceJsons = new Map<string, Promise<FaceJson | null>>();
-  private clothJsons = new Map<string, Promise<CostumeClothJson | null>>();
   /** Avatar humanScale per costume, once its avatar JSON has loaded (see stageRoot). */
   private humanScales = new Map<string, number>();
   /** Face JSONs that have loaded (null: the costume has none), for remapping expressions. */
@@ -652,15 +559,17 @@ export class LiveStage {
   freedRigs = 0;
   /** Largest costume texture side (0 = as exported). */
   readonly textureCap = this.lowMemory ? TEXTURE_CAP_PX : 0;
+  /** Builds the members' costume models (costumeKit.ts). */
+  private kit: CostumeKit;
   /**
-   * Load costumes' ASTC versions (<id>_astc.glb: the game's own compressed textures, ~22 MB of GPU memory
-   * per costume instead of 100-200 MB decoded) where the GPU has ASTC: iPhones, Android, Apple Silicon.
-   * Elsewhere, or for a costume without one, <id>.glb. `?astc=0` turns it off to compare.
+   * Load costumes' ASTC versions where the GPU has ASTC (CostumeKit.useAstc). `?astc=0` turns it off to compare.
    */
-  useAstc: boolean;
-  private capper: TextureCapper | null = null;
-  /** Costume GLBs and avatars: the story reader's folder (one export for both viewers). */
-  private readonly costumeBase = assetUrl("/assets/3d/costume");
+  get useAstc(): boolean {
+    return this.kit.useAstc;
+  }
+  set useAstc(on: boolean) {
+    this.kit.useAstc = on;
+  }
 
   constructor(
     private container: HTMLElement,
@@ -725,7 +634,18 @@ export class LiveStage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // the ASTC costumes are raw-format KTX2 (no Basis transcoder needed)
     this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
-    this.useAstc = this.renderer.extensions.has("WEBGL_compressed_texture_astc");
+    this.kit = new CostumeKit(this.renderer, this.loader, assetBase, {
+      textureCap: this.textureCap,
+      stillUsed: () => ({ roots: [this.scene, ...this.clones], looks: this.rigLooks() }),
+      onAvatar: (costume, av) => {
+        this.humanScales.set(costume, av.scale);
+        this.invalidate();
+      },
+      onFace: (costume, face) => {
+        if (face !== undefined) this.faceReady.set(costume, face);
+        this.invalidate();
+      },
+    });
     this.bloomSupported = InspixBloom.supported(this.renderer);
     this.bloomTarget = this.bloomSupported ? InspixBloom.target(this.renderer) : { samples: 0, noAlpha: false }; // once, while the context is new
     this.mirrorCamera.matrixAutoUpdate = false;
@@ -758,12 +678,6 @@ export class LiveStage {
     (this.grid.material as THREE.Material).transparent = true;
     (this.grid.material as THREE.Material).opacity = 0.6;
     this.scene.add(this.grid);
-
-    const g = new Uint8Array([90, 90, 90, 255, 255, 255, 255, 255]);
-    this.gradient = new THREE.DataTexture(g, 2, 1, THREE.RGBAFormat);
-    this.gradient.magFilter = THREE.NearestFilter;
-    this.gradient.minFilter = THREE.NearestFilter;
-    this.gradient.needsUpdate = true;
 
     // FootShadowManipulator's shadow: CrossShadow in a Fes×LIVE (it has the concert's timelines), MetaballShadow
     // in a With×MEETS (footShadow.ts)
@@ -804,7 +718,7 @@ export class LiveStage {
     this.disposed = true;
     this.controls.dispose();
     this.bloomPass?.dispose();
-    this.capper?.dispose();
+    this.kit.dispose();
     this.ktx2.dispose();
     this.crossShadowKit?.dispose();
     for (const m of this.members.values()) {
@@ -1469,62 +1383,17 @@ export class LiveStage {
 
   /** The avatar JSON of a costume (fetched once for the whole stage). */
   private avatar(costume: string): Promise<AvatarJson> {
-    let p = this.avatars.get(costume);
-    if (!p) {
-      p = fetch(`${this.costumeBase}/${costume}/${costume}_avatar.json`).then((r) => {
-        if (!r.ok) throw new Error(`avatar ${r.status}`);
-        return r.json() as Promise<AvatarJson>;
-      });
-      p.then(
-        (av) => {
-          this.humanScales.set(costume, av.scale);
-          this.invalidate();
-        },
-        () => setTimeout(() => this.avatars.delete(costume), RETRY_MS), // retried later, not on every frame
-      );
-      this.avatars.set(costume, p);
-    }
-    return p;
+    return this.kit.avatar(costume);
   }
 
   /** The face JSON of a costume, or null without one (fetched once for the whole stage). */
   private faceJson(costume: string): Promise<FaceJson | null> {
-    let p = this.faceJsons.get(costume);
-    if (!p) {
-      // a 404 means the costume has no face rig; other failures are asked for again later
-      let failed = false;
-      p = fetch(`${this.assetBase}/face/${costume}_face.json`)
-        .then((r) => {
-          if (r.ok) return r.json() as Promise<FaceJson>;
-          if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
-          return null;
-        })
-        .catch(() => {
-          failed = true;
-          setTimeout(() => this.faceJsons.delete(costume), RETRY_MS);
-          return null;
-        });
-      void p.then((f) => {
-        if (!failed) this.faceReady.set(costume, f);
-        this.invalidate();
-      });
-      this.faceJsons.set(costume, p);
-    }
-    return p;
+    return this.kit.faceJson(costume);
   }
 
-  /** The cloth physics JSON of a costume, or null without one (fetched once for the whole stage). */
-  private clothJson(costume: string): Promise<CostumeClothJson | null> {
-    let p = this.clothJsons.get(costume);
-    if (!p) {
-      p = fetchCostumeClothJson(`${this.assetBase}/cloth/${costume}_cloth.json`)
-        .catch(() => {
-          setTimeout(() => this.clothJsons.delete(costume), RETRY_MS);
-          return null;
-        });
-      this.clothJsons.set(costume, p);
-    }
-    return p;
+  /** Every look of every member's loaded rigs (what CostumeKit.freeParts must keep). */
+  private *rigLooks(): Iterable<LookMesh> {
+    for (const m of this.members.values()) for (const r of m.ready.values()) yield* r.looks;
   }
 
   /**
@@ -1553,37 +1422,6 @@ export class LiveStage {
 
   private costumeAt(m: Member, t: number): string | null {
     return this.costumeEntryAt(m, t)?.costume ?? null;
-  }
-
-  /**
-   * A costume's model, ready to draw: the ASTC GLB where the GPU takes it (else, or on any failure, the
-   * plain one), with the game's toon materials when the export carries the Unity materials.
-   */
-  private async loadModel(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
-    const dir = `${this.costumeBase}/${costume}`;
-    const urls = [...(this.useAstc ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
-    for (const url of urls) {
-      try {
-        const g = await this.loader.loadAsync(url);
-        if (this.disposed) return null;
-        tagGltfOrigNames(g);
-        const cap = this.textureCap;
-        const capper = cap ? (this.capper ??= new TextureCapper(this.renderer)) : null;
-        const loadTexture = (i: number) =>
-          (g.parser.getDependency("texture", i) as Promise<THREE.Texture>).then((tex) =>
-            capper && !this.disposed ? capper.cap(tex, cap) : tex,
-          );
-        // an ASTC export keeps Unity's bottom-up texture rows (export_astc.py)
-        const astc = g.scene.userData.textureRows === "unity";
-        // the game's toon shading when the export carries the Unity materials, else MeshToon
-        const game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;
-        return { model: g.scene, game, astc };
-      } catch (e) {
-        if (url === urls[urls.length - 1]) throw e;
-        if (!url.endsWith("_astc.glb") || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the plain GLB`, e);
-      }
-    }
-    return null;
   }
 
   /** Compile `root`'s programs and upload its textures before it's first drawn (gpuWarmup). */
@@ -1629,7 +1467,7 @@ export class LiveStage {
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff");
+        const built = await this.kit.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff");
         if (this.disposed) {
           rig.loading = false;
           return rig;
@@ -1685,60 +1523,6 @@ export class LiveStage {
   }
 
   /**
-   * A worn key's model, ready to draw but not in the scene: the outfit's game looks in the colour of whoever's
-   * face it shows, with the head's face rig and hair grafted on (graftHead) when the key has one. A head that
-   * fails to load or graft leaves the outfit with its own. null if the outfit can't load (or the stage is gone).
-   */
-  private async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string): Promise<BuiltModel | null> {
-    const outfit = outfitOf(key);
-    const head = faceOf(key) !== outfit ? faceOf(key) : null;
-    const donorPromise = head
-      ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head), this.clothJson(head)]).catch((e) => {
-          console.warn(`[live] ${who} head ${head}:`, e);
-          return null;
-        })
-      : null;
-    const ownFace = head ? null : this.faceJson(outfit);
-    const [loaded, donorParts, outfitCloth] = await Promise.all([
-      this.loadModel(outfit), donorPromise, this.clothJson(outfit),
-    ]);
-    const [donor, donorAv, donorFace, donorCloth] = donorParts?.[0] ? donorParts : [null, null, null, null];
-    if (!loaded || this.disposed) return null;
-    const { model, game } = loaded;
-    // the plain look in the colour of whoever the face belongs to (a cast costume can be another's)
-    const color = MEMBER_COLORS[characterOf(donor ? head! : outfit)] ?? fallbackColor;
-    const built: BuiltModel = {
-      model,
-      astc: loaded.astc,
-      looks: game ? this.gameLooks(game, color, loaded.astc) : this.toonify(model, color),
-      slots: game?.slots ?? [],
-      copyFaceBones: null,
-      facePairs: null,
-      faceCostume: outfit,
-      face: null,
-      cloth: null,
-    };
-    const own = liveFaceCopier(model);
-    built.copyFaceBones = own?.copy ?? null;
-    built.facePairs = own?.pairs ?? null;
-    let graft: HeadGraft | null = null;
-    if (donor && donorAv) {
-      const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
-      const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
-      if (grafted) {
-        built.faceCostume = head!;
-        built.copyFaceBones = grafted.copyFaceBones;
-        built.facePairs = grafted.copyFaceBones ? grafted.pairs : null;
-        graft = grafted.graft;
-      }
-    }
-    built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
-    // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
-    built.cloth = graft ? graft.cloth(outfitCloth, donorCloth) : outfitCloth ? createCostumeCloth(model, outfitCloth) : null;
-    return built;
-  }
-
-  /**
    * A worn key's model for the costume picker's preview (costumePreview.ts), built like a stage rig (game looks,
    * grafted head) but not in the stage's scene, with its costume look on. `free` releases what only it uses.
    */
@@ -1748,7 +1532,7 @@ export class LiveStage {
       if (rig?.model && !rig.loading) return this.cloneRig(rig);
     }
     const av = await this.avatar(outfitOf(key));
-    const built = await this.buildModel(key, av, "preview", "#ffffff");
+    const built = await this.kit.buildModel(key, av, "preview", "#ffffff");
     if (!built) return null;
     this.applyLook(built.looks, false);
     return {
@@ -1890,145 +1674,6 @@ export class LiveStage {
         this.resize();
       },
     };
-  }
-
-  /**
-   * Put another costume's head and hair on an outfit (the cast's `head`; the game never mixes them): the
-   * outfit's own face rig and hair go, and the donor's face rig (`3d_face_*`) and hair meshes move onto the
-   * outfit (headGraft.ts, shared with the story reader). The donor's looks and avatar-track slots move to the rig,
-   * and the rest of the donor is freed. Returns the face copier for the grafted face (the donor's face bones on
-   * the outfit's UpperChest, neck, head and eyes) and the graft's cloth, or null if the head can't be grafted,
-   * leaving the outfit as it was.
-   */
-  private graftHead(
-    built: BuiltModel, key: string, av: AvatarJson,
-    donor: THREE.Object3D, donorLooks: LookMesh[], donorSlots: MemberMaterialSlot[], donorAv: AvatarJson,
-  ): { copyFaceBones: (() => void) | null; pairs: FaceBonePairs; graft: HeadGraft } | null {
-    const model = built.model;
-    const hairLooks = donorLooks.filter((l) => (l.mesh as THREE.SkinnedMesh).isSkinnedMesh && isHairMesh(l.mesh));
-    // the outfit's own face rig and hair, with their looks' outlines
-    const drop: THREE.Object3D[] = [];
-    model.traverse((o) => {
-      if (isFaceRoot(o) || isHairMesh(o)) drop.push(o);
-    });
-    const dropped = built.looks.filter((l) => inSubtree(l.mesh, drop));
-    for (const l of dropped) if (l.outline) drop.push(l.outline);
-    const spaces = new Map(hairLooks.map((l) => [l, l.mesh.onBeforeRender] as const));
-    const graft = graftHead({
-      model, av, donor, donorAv, drop,
-      hair: hairLooks.flatMap((l) => (l.outline ? [l.mesh, l.outline] : [l.mesh])),
-    });
-    if (!graft) {
-      console.warn(`[live] ${key}: keeping the outfit's own head`);
-      this.freeParts([donor], donorLooks, [model]);
-      return null;
-    }
-    // the looks follow: the outfit's dropped, the donor's hair (its object space bound again) and face rig added
-    built.looks = built.looks.filter((l) => !dropped.includes(l));
-    built.slots = built.slots.filter((x) => x.category !== 1 && !dropped.some((l) => l.mesh.name === x.node));
-    for (const l of hairLooks) if (l.mesh.onBeforeRender !== spaces.get(l)) l.objectSpace = l.mesh.onBeforeRender;
-    const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]));
-    const grafted = [...hairLooks, ...faceLooks];
-    built.looks.push(...grafted);
-    const graftedNodes = new Set(grafted.map((l) => l.mesh.name));
-    built.slots.push(...donorSlots.filter((x) => graftedNodes.has(x.node)));
-    this.freeParts(drop, dropped, [model]);
-    this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)), [model]);
-
-    const pairs = graft.pairs;
-    const spine = pairs.spine03;
-    const ok = spine && model.getObjectByName(spine[0]) && model.getObjectByName(spine[1]);
-    return { copyFaceBones: ok ? createFaceBonesCopier(model, pairs) : null, pairs, graft };
-  }
-
-  /**
-   * Swap the exported PBR materials for toon ones, and build the plain-colour alternative: the
-   * member's colour with toon shading, keeping only the texture's alpha so hair cards and lace
-   * stay cut out instead of turning into solid quads.
-   */
-  private toonify(root: THREE.Object3D, memberColor: string): LookMesh[] {
-    const plainColor = new THREE.Color(memberColor).lerp(new THREE.Color("#ffffff"), 0.35);
-    const looks: LookMesh[] = [];
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.frustumCulled = false; // skinned bounds don't follow the animation
-      // EyeLens is the game's (nearly invisible) refraction mesh and EyeShadow is drawn by its own
-      // shader; neither has a texture here, so as plain materials they'd paint the eyes flat white.
-      if (HIDDEN_MESHES.test(mesh.name) || HIDDEN_MESHES.test(mesh.parent?.name ?? "")) {
-        mesh.visible = false;
-        return;
-      }
-      const array = Array.isArray(mesh.material);
-      const mats = array ? (mesh.material as THREE.Material[]) : [mesh.material as THREE.Material];
-      const look: LookMesh = {
-        mesh, array, costume: [], plain: [], exported: [], outline: null, order: 0, objectSpace: null,
-      };
-      for (const mat of mats) {
-        const src = mat as THREE.MeshStandardMaterial;
-        const common = {
-          map: src.map ?? null, transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest,
-          side: src.side, depthWrite: src.depthWrite,
-        };
-        const unlit = UNLIT.test(mesh.name) || UNLIT.test(src.name);
-        const m = unlit ? new THREE.MeshBasicMaterial(common) : new THREE.MeshToonMaterial({ ...common, gradientMap: this.gradient });
-        m.name = src.name;
-        const plain = this.plainMaterial(src, plainColor);
-        if (/EyeHi|Highlight|Lens/i.test(src.name)) {
-          m.blending = THREE.AdditiveBlending;
-          m.depthWrite = false;
-          plain.visible = false; // eye sparkles would read as stray white dots on a flat figure
-        }
-        look.costume.push(m);
-        look.plain.push(plain);
-        look.exported.push(m);
-      }
-      mesh.material = array ? look.costume : look.costume[0];
-      looks.push(look);
-    });
-    return looks;
-  }
-
-  /**
-   * The plain-colour look of an exported material: the member's colour with toon shading, keeping
-   * only the texture's alpha so hair cards and lace stay cut out instead of turning into solid quads.
-   */
-  private plainMaterial(src: THREE.MeshStandardMaterial, color: THREE.Color): THREE.MeshToonMaterial {
-    const plain = new THREE.MeshToonMaterial({
-      map: src.map ?? null, transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest,
-      side: src.side, depthWrite: src.depthWrite, color, gradientMap: this.gradient,
-    });
-    plain.name = `${src.name} (plain)`;
-    plain.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace(
-        "#include <map_fragment>",
-        "#ifdef USE_MAP\n\tdiffuseColor.a *= texture2D( map, vMapUv ).a;\n#endif",
-      );
-    };
-    plain.customProgramCacheKey = () => "live-plain-alpha";
-    return plain;
-  }
-
-  /** Looks for a costume with the game's materials (memberToon.ts), plus the plain alternative. */
-  private gameLooks(game: GameCostume, memberColor: string, unityRows = false): LookMesh[] {
-    const plainColor = new THREE.Color(memberColor).lerp(new THREE.Color("#ffffff"), 0.35);
-    const looks = game.meshes.map((g): LookMesh => {
-      const src = g.src as THREE.MeshStandardMaterial;
-      // the plain look and the depth twins sample src.map through three's uv transform: flip v for an
-      // ASTC export's bottom-up rows (the game shaders ignore the transform; they use UNITY_TEXTURE_ROWS)
-      if (unityRows && src.map) {
-        src.map.repeat.set(1, -1);
-        src.map.offset.set(0, 1);
-      }
-      const plain = this.plainMaterial(src, plainColor);
-      plain.visible = !g.plainHidden;
-      return {
-        mesh: g.mesh, array: false, costume: [g.mesh.material as THREE.Material], plain: [plain],
-        exported: [src], outline: g.outline,
-        order: g.order, objectSpace: g.objectSpace,
-      };
-    });
-    return looks;
   }
 
   /**
@@ -2655,15 +2300,7 @@ export class LiveStage {
 
   /** Put the costume or plain materials on `looks` (see setLook). */
   private applyLook(looks: LookMesh[], plain: boolean) {
-    for (const l of looks) {
-      const mats = plain ? l.plain : l.costume;
-      l.mesh.material = l.array ? mats : mats[0];
-      // the game pass reads its object space per draw; MeshToon has no such uniforms
-      if (l.objectSpace) l.mesh.onBeforeRender = plain ? () => {} : l.objectSpace;
-      if (l.outline) l.outline.visible = l.outlineOn = !plain;
-      l.mesh.renderOrder = l.order;
-      if (l.outline) l.outline.renderOrder = l.order + 0.5;
-    }
+    this.kit.applyLook(looks, plain);
   }
 
   /** Earliest time >= t when member m is on stage (t itself if she is; Infinity if never again). */
@@ -2831,32 +2468,7 @@ export class LiveStage {
    * switched in or a member back in view has matrices from the last frame she was drawn in, or from loading.
    */
   private applyPose(rig: Rig, pose: Pose) {
-    const { solver, nodes } = rig;
-    const hips = solver.av.hips;
-    pose.localR.forEach((q, i) => {
-      const n = nodes[i];
-      if (!n || solver.hipsAncestors.has(i) || i === hips) return;
-      const g = toGltfQ(q);
-      n.quaternion.set(g[0], g[1], g[2], g[3]);
-    });
-    const hn = nodes[hips];
-    if (hn) {
-      // The solved hips are in the costume root's space (the Animator's). Unity places them there whatever the nodes
-      // above them hold, and leaves those nodes as they are: undo their rest transforms instead of zeroing them
-      // (Tsuzuri's 3d_costume_3018102201 has Reference at (0, -0.849, 0.056) under Model at (0, 0.849, -0.056);
-      // zeroing Reference alone lifted her 0.85 m).
-      const t = toGltfT(pose.hipsT);
-      const g = toGltfQ(pose.localR[hips]);
-      if (rig.hipsParentInv === undefined) rig.hipsParentInv = hipsParentInverse(hn, rig.model);
-      if (rig.hipsParentInv) {
-        _mat.compose(_pos.set(t[0], t[1], t[2]), _quat.set(g[0], g[1], g[2], g[3]), _one)
-          .premultiply(rig.hipsParentInv)
-          .decompose(hn.position, hn.quaternion, _scale);
-      } else {
-        hn.position.set(t[0], t[1], t[2]);
-        hn.quaternion.set(g[0], g[1], g[2], g[3]);
-      }
-    }
+    writePose(rig, pose);
     // the game's FaceBonesCopier: the face rig takes the body's spine, neck, head and eyes
     rig.copyFaceBones?.();
   }
@@ -2958,67 +2570,9 @@ export class LiveStage {
     this.freedRigs++;
   }
 
-  /**
-   * Free the GPU side of the meshes under `roots` (out of the scene) and of `looks`' materials, keeping
-   * whatever is still used elsewhere: the stage's gradient, and textures, geometries and skeletons the
-   * scene, `keep` (a model being built) or any other look shares (gameToonMaterial's 1×1 defaults, …).
-   */
+  /** CostumeKit.freeParts: what the scene, the preview's clones and the other rigs still use is kept. */
   private freeParts(roots: THREE.Object3D[], looks: LookMesh[], keep: THREE.Object3D[] = []) {
-    const geometries = new Set<THREE.BufferGeometry>();
-    const materials = new Set<THREE.Material>();
-    const textures = new Set<THREE.Texture>();
-    const skeletons = new Set<THREE.Skeleton>();
-    const addMaterial = (mat: MaterialSlot) => {
-      for (const x of materialList(mat)) {
-        if (materials.has(x)) continue;
-        materials.add(x);
-        for (const tex of materialTextures(x)) textures.add(tex);
-      }
-    };
-    for (const root of roots) {
-      root.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh || AvatarGobos.isOverlay(o)) return; // the overlays share their mesh's geometry and one material
-        geometries.add(mesh.geometry);
-        addMaterial(mesh.material);
-        const skin = (o as THREE.SkinnedMesh).skeleton;
-        if (skin) skeletons.add(skin); // its bone texture
-      });
-    }
-    for (const l of looks) {
-      addMaterial(l.costume);
-      addMaterial(l.plain);
-      addMaterial(l.exported);
-    }
-    textures.delete(this.gradient);
-    const inUse = (mat: MaterialSlot) => {
-      for (const x of materialList(mat)) for (const tex of materialTextures(x)) textures.delete(tex);
-    };
-    const used = (o: THREE.Object3D) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      inUse(mesh.material);
-      geometries.delete(mesh.geometry);
-      const skin = (o as THREE.SkinnedMesh).skeleton;
-      if (skin) skeletons.delete(skin);
-    };
-    this.scene.traverse(used);
-    for (const k of [...keep, ...this.clones]) k.traverse(used);
-    const freed = new Set(looks);
-    for (const other of this.members.values()) {
-      for (const r of other.ready.values()) {
-        for (const l of r.looks) {
-          if (freed.has(l)) continue;
-          inUse(l.costume);
-          inUse(l.plain);
-          inUse(l.exported);
-        }
-      }
-    }
-    for (const g of geometries) g.dispose();
-    for (const mat of materials) mat.dispose();
-    for (const tex of textures) tex.dispose();
-    for (const s of skeletons) s.dispose();
+    this.kit.freeParts(roots, looks, keep);
   }
 
   /** Her foot shadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
@@ -3512,21 +3066,4 @@ export class LiveStage {
       this.camera.updateProjectionMatrix();
     }
   }
-}
-
-
-/**
- * The inverse of the hips' parents' rest transform in the costume root's space, or null when it's the identity. Measured
- * once per rig: nothing moves those nodes. Every live costume's are translations (2026-12-15: only 3d_costume_3018102201
- * isn't the identity), so the hips' local transform decomposes exactly; a parent with rotation and non-uniform scale
- * would shear it.
- */
-function hipsParentInverse(hips: THREE.Object3D, root: THREE.Object3D | null): THREE.Matrix4 | null {
-  const m = new THREE.Matrix4();
-  for (let n = hips.parent; n && n !== root; n = n.parent) {
-    n.updateMatrix();
-    m.premultiply(n.matrix);
-  }
-  const identity = m.elements.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-6);
-  return identity ? null : m.invert();
 }
