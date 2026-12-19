@@ -28,7 +28,6 @@ export const loAstcGlbUrl = (astcUrl: string, slow = false) =>
  */
 export function loGlbUrls(astcUrl: string): string[] {
   const half = loAstcGlbUrl(astcUrl), small = loAstcGlbUrl(astcUrl, true);
-  if (noTopLevels.has(small)) return [half]; // (its top levels are missing: it would stay at 256 px)
   // one pick per costume for the page: the reader loads a copy per character, and a pick that changed between them
   // (the connection measured since) would download the costume twice
   let pick = picked.get(astcUrl);
@@ -36,10 +35,17 @@ export function loGlbUrls(astcUrl: string): string[] {
     pick = storedCopy(small) ? [small, half] : storedCopy(half) ? [half] : slowConnection() ? [small, half] : [half];
     picked.set(astcUrl, pick);
   }
-  return pick;
+  // without the ones that aren't there (noLoGlb), or whose top levels aren't (it would stay at 256 px)
+  return pick.filter((u) => !missingLo.has(u) && !noTopLevels.has(u));
 }
 /** The lo GLBs picked per costume (loGlbUrls). */
 const picked = new Map<string, string[]>();
+/** Lo GLBs that aren't there (a 404) or failed to load: not asked for again. */
+const missingLo = new Set<string>();
+/** A lo GLB from loGlbUrls didn't load (the viewer goes on to the next URL): leave it out from now on. */
+export const noLoGlb = (url: string) => void missingLo.add(url);
+/** Whether `url` is one of a costume's lo GLBs (either pair), for the viewers' quiet 404s. */
+export const isLoGlbUrl = (url: string) => /_astc_lo(256)?\.glb(\?|$)/.test(url);
 
 /** A file next to `url`, keeping its query (the directory's ?v=). */
 const sibling = (url: string, name: string) => {
@@ -95,7 +101,7 @@ export class NoMip0 extends Error {}
 /** Lo GLBs whose top-levels file is missing (a 404): the costume's next loads take another (loGlbUrls). */
 const noTopLevels = new Set<string>();
 
-/** Upgrades running (their download or their uploads): captures and the video export wait for none on screen. */
+/** Upgrades running (their download or their uploads), on screen or not: story_capture.mjs waits for none. */
 let running = 0;
 export const mip0Pending = () => running;
 (window as unknown as { __topMips?: { pending: () => number } }).__topMips = { pending: mip0Pending };

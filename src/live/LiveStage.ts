@@ -11,7 +11,7 @@ import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
-import { hasDeferredMip0, loGlbUrls, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
+import { hasDeferredMip0, isLoGlbUrl, loGlbUrls, noLoGlb, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
@@ -1574,9 +1574,9 @@ export class LiveStage {
   private modelLoads = 0;
   /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
   private topMipQueue: { gltf: UpgradableGltf; url: string; tries?: number }[] = [];
-  /** Lo GLBs that aren't there (a 404) or failed: not asked for again */
-  private noLoUrls = new Set<string>();
   private topMipsLoading = 0;
+  /** A model's grafted heads' donor scenes (graftHead), for their textures' top mip levels. */
+  private graftDonors = new WeakMap<THREE.Object3D, THREE.Object3D[]>();
   /** The top mip level downloading now, to abort if its model is unloaded meanwhile (seeking around). */
   private topMipDownload: { scene: THREE.Object3D; ac: AbortController } | null = null;
 
@@ -1588,8 +1588,7 @@ export class LiveStage {
     if (this.topMipsLoading) return;
     while (this.topMipQueue.length && !this.disposed && this.modelLoads === 0) {
       // costumes on stage first, then in the order they loaded
-      const worn = new Set<THREE.Object3D>();
-      for (const m of this.members.values()) if (m.present && m.active?.model) worn.add(m.active.model);
+      const worn = this.wornScenes();
       const at = Math.max(0, this.topMipQueue.findIndex((q) => worn.has(q.gltf.scene)));
       const next = this.topMipQueue.splice(at, 1)[0];
       const scene = next.gltf.scene;
@@ -1625,7 +1624,7 @@ export class LiveStage {
     const dir = `${this.costumeBase}/${costume}`;
     const astcUrl = `${dir}/${costume}_astc.glb`;
     // a lo GLB first (the 256 px one on a slow connection; deferredMip0.ts loGlbUrls)
-    const lo = loGlbUrls(astcUrl).filter((u) => !this.noLoUrls.has(u));
+    const lo = loGlbUrls(astcUrl);
     const urls = [...(this.useAstc ? [...lo, astcUrl] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
@@ -1647,8 +1646,8 @@ export class LiveStage {
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
-        if (/_astc_lo(256)?\.glb$/.test(url)) this.noLoUrls.add(url);
-        if (!/_astc(_lo|_lo256)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
+        if (isLoGlbUrl(url)) noLoGlb(url);
+        if (!(isLoGlbUrl(url) || url.endsWith("_astc.glb")) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
       }
     }
     return null;
@@ -1793,6 +1792,8 @@ export class LiveStage {
     if (donor && donorAv) {
       const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
       const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
+      // the head and hair that came over keep the donor GLB's textures, whose top levels are queued under its scene
+      this.graftDonors.set(model, [...(this.graftDonors.get(model) ?? []), donor.model]);
       if (grafted) {
         built.faceCostume = head!;
         built.copyFaceBones = grafted.copyFaceBones;
@@ -1827,7 +1828,8 @@ export class LiveStage {
       subBones: createSubBoneController(built.model),
       cutouts: cutoutsOf(built.looks),
       free: () => {
-        built.model.userData.__unloaded = true; // (its top mip level, if queued, is dropped)
+        // (its top mip levels, and its grafted head's, if queued, are dropped)
+        for (const scene of [built.model, ...(this.graftDonors.get(built.model) ?? [])]) scene.userData.__unloaded = true;
         built.cloth?.dispose();
         this.freeParts([built.model], built.looks);
       },
@@ -3014,8 +3016,11 @@ export class LiveStage {
   private unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
-    model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
-    if (this.topMipDownload?.scene === model) this.topMipDownload.ac.abort();
+    // its top mip levels, and its grafted head's, if still queued or downloading, are dropped
+    for (const scene of [model, ...(this.graftDonors.get(model) ?? [])]) {
+      scene.userData.__unloaded = true;
+      if (this.topMipDownload?.scene === scene) this.topMipDownload.ac.abort();
+    }
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;
@@ -3210,9 +3215,19 @@ export class LiveStage {
 
   /** Whether a costume worn on stage still waits for its textures' top mip level (deferredMip0.ts). */
   private topMipsOnStage(): boolean {
-    const worn = new Set<THREE.Object3D>();
-    for (const m of this.members.values()) if (m.present && m.active?.model) worn.add(m.active.model);
+    const worn = this.wornScenes();
     return this.topMipQueue.some((q) => worn.has(q.gltf.scene)) || (!!this.topMipDownload && worn.has(this.topMipDownload.scene));
+  }
+
+  /** The loaded GLBs' scenes drawn on stage: the members' models and the heads grafted onto them (their donors). */
+  private wornScenes(): Set<THREE.Object3D> {
+    const worn = new Set<THREE.Object3D>();
+    for (const m of this.members.values()) {
+      if (!m.present || !m.active?.model) continue;
+      worn.add(m.active.model);
+      for (const d of this.graftDonors.get(m.active.model) ?? []) worn.add(d);
+    }
+    return worn;
   }
 
   /** Whether update(t) would draw a different frame from the last one (see `dirty`). */

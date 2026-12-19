@@ -45,8 +45,12 @@ let storeBase = "";
  */
 export function storedCopy(url: string): boolean {
   if (!storeBase || !url.startsWith(`${storeBase}/`)) return false;
-  return url.slice(storeBase.length + 1) in readLastUsed();
+  // (read once a page: the copies this page stores aren't what a costume's first pick goes by; a copy evicted since the
+  // index was written is downloaded again, with the same bytes)
+  storedIndex ??= readLastUsed();
+  return url.slice(storeBase.length + 1) in storedIndex;
 }
+let storedIndex: LastUsed | null = null;
 /** `<path>?v=…` (the URL past the base) -> when its copy was last used (ms) */
 type LastUsed = Record<string, number>;
 

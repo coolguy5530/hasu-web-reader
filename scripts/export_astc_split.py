@@ -117,11 +117,13 @@ def split_pair(cid: str, src: Path, out: Path, max_side: int | None, lo_name: st
     return {"costume": cid, "lo": (dest / f"{cid}{lo_name}").stat().st_size, "mip0": len(mip0), "textures": len(entries)}
 
 
-def remove_split(dest: Path, cid: str) -> None:
-    """Remove a costume's split files (the viewers prefer them to <id>_astc.glb)."""
-    for _, lo_name, top_name in PAIRS:
-        for name in (lo_name, top_name):
-            (dest / f"{cid}{name}").unlink(missing_ok=True)
+def remove_split(dest: Path, cid: str) -> list[Path]:
+    """Remove a costume's split files (the viewers prefer them to <id>_astc.glb); -> the ones there were."""
+    removed = [dest / f"{cid}{name}" for _, lo_name, top_name in PAIRS for name in (lo_name, top_name)]
+    removed = [p for p in removed if p.exists()]
+    for p in removed:
+        p.unlink()
+    return removed
 
 
 def main() -> None:

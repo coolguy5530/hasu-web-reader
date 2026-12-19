@@ -10,7 +10,7 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
-import { hasDeferredMip0, loGlbUrls, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
 import { slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
@@ -554,13 +554,13 @@ function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""
         return gltf;
       },
       (e) => {
-        noLoUrls.add(loUrl);
+        noLoGlb(loUrl);
         if (!String(e).includes("404")) console.warn(`[stage] ${loUrl} failed, trying the next GLB`, e);
         return lo(rest);
       }
     );
   };
-  return lo(loGlbUrls(astcUrl).filter((u) => !noLoUrls.has(u)));
+  return lo(loGlbUrls(astcUrl));
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
 const noAstcVersion = new Set<string>();
@@ -568,8 +568,6 @@ const noAstcVersion = new Set<string>();
 function mip0Signal(gltf: any): AbortSignal {
   return ((gltf.userData.__mip0Abort as AbortController | undefined) ??= new AbortController()).signal;
 }
-/** Lo GLBs that aren't there (or failed): not asked for again. */
-const noLoUrls = new Set<string>();
 
 let previewSeq = 0;
 /** A costume GLB loaded as a copy of its own and not kept: the costume picker's preview frees it when it's done. */

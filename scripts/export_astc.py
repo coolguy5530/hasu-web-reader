@@ -211,10 +211,9 @@ def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
             return
         except Exception as ex:  # noqa: BLE001  (the .glb is written; report and go on)
             print(f"  {stale.name} FAILED: {ex} (it needs node and this checkout's node_modules: npm install)")
-    split_files = [out / cid / f"{cid}{name}" for _, lo, top in export_astc_split.PAIRS for name in (lo, top)]
-    old = [p for p in (stale, *split_files) if p.exists()]
-    for p in old:
-        p.unlink()
+    old = [stale] if stale.exists() else []
+    stale.unlink(missing_ok=True)
+    old += export_astc_split.remove_split(out / cid, cid)
     if old:
         names = ", ".join(p.name for p in old)
         print(f"  removed the old {names}; delete them from the bucket too, or ASTC devices keep the old model")
