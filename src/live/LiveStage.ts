@@ -2579,12 +2579,12 @@ export class LiveStage {
     this.invalidate();
   }
 
-  /** Costumes whose model is still downloading or being set up (Auto quality waits these out). */
   /** Whether some costume's textures are still waiting for their top mip level (the thumbnail driver waits for them). */
   topMipsPending(): boolean {
     return this.kit.topMipsPending();
   }
 
+  /** Costumes whose model is still downloading or being set up (Auto quality waits these out). */
   rigsLoading(): number {
     let n = 0;
     for (const m of this.members.values()) for (const r of m.ready.values()) if (r.loading) n++;

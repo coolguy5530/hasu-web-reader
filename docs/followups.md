@@ -18,6 +18,10 @@ Other sessions have these. Check before starting something that overlaps.
 ## Choreo viewer (`live.html`)
 
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
+- **Head & hair graft: a donor's rigid hair pieces, and slots linked to looks** (2026-12-19, #273). `graftHead` drops
+  every hair mesh of the outfit but takes only the donor's skinned ones, so a non-skinned hair piece outside the
+  donor's `3d_face_*` would be lost (check first that one exists). And since #272 a slot follows the look whose
+  materials it holds; storing the slot on its `GameMesh` (memberToon.ts) would make that exact by construction.
 - **The first skip back on a shared link waits for the network** (2026-12-18). The audio element downloads from
   the link's `t` on, so the first ← behind `t` makes a range request, and the picture holds until the sound comes
   (`docs/live-viewer.md`, "After a seek or Play"): ~200 ms on a 10 Mbps / 150 ms link, 1.5 s in the user's
@@ -450,6 +454,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
+- **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
+  `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
+  467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it

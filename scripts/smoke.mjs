@@ -5,6 +5,7 @@
 // Passes when each page shows its content, every .glb it asked for loaded, the canvas itself (overlays
 // hidden) has an image rather than one flat colour, and the page logged no errors or failed loads.
 import { chromium } from "playwright";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
 const TIMEOUT = 120_000;
@@ -151,11 +152,15 @@ async function run(browser, check) {
 
 const chrome = process.env.SMOKE_CHROME;
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+await holdHeavyLock("smoke.mjs"); // one heavy browser at a time on the Mac
 const browser = await chromium.launch({
   // (CI: SMOKE_CHROME unset, Playwright's Chromium and no proxy)
   ...(chrome ? (/^(1|true|yes)$/i.test(chrome) ? { channel: "chrome" } : { executablePath: chrome }) : {}),
   ...(chrome && proxy ? { proxy: { server: proxy, bypass: process.env.NO_PROXY || process.env.no_proxy } } : {}),
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  // CI has no GPU (SwiftShader draws WebGL on the CPU); the Mac's installed Chrome uses Metal, as the other scripts do,
+  // rather than burning CPU on every pre-PR run
+  args: chrome ? ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+    : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
 });
 let failed = 0;
 for (const check of checks) {

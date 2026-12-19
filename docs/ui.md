@@ -123,7 +123,8 @@ The band's triangles step one year (the user: not to the end), the year follows 
 the row (a drag never opens a card). Tried and dropped on the way:
 plain underlined tabs ("boring"), the newcomers' face icons on each term (a term's cast is more than its newcomers), "Chapter"
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
-after the last chapter, with a pause button; it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
+after the last chapter, with a pause button by More and the arrows over the row's edges (in the carousel, not the header: the
+user, 2026-12-19); it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
 and with More open, and starts paused under reduced motion; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, the
 user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`, the ones the viewer's member picker shows,
 grouped by unit in the game's order under each unit's logo (28 px tall, Edel Note's square emblem 44 px so it reads, the
@@ -133,7 +134,7 @@ of each along its top and a wash of them left to right fading downwards, each co
 the row (the section is a CSS container: 96 px, narrower where a box of three wouldn't fit), so a whole box shows on a
 360 px phone and in the wide layout's 320 px sidebar, where a 336 px box was cut off. Titled "Member 3D viewer" so it
 reads as a viewer (the user's ask, 2026-12-18); paged
-with `useCarouselPaging` (the arrows a mouse needs; the Story row was redone without it); a card opens `characters.html?who=<her letter>`, the heading the viewer as
+with `useCarouselPaging` (the arrows a mouse needs; the Story row has its own, over its edges); a card opens `characters.html?who=<her letter>`, the heading the viewer as
 it starts. DOLLCHESTRA's unit logo is black and vanished on the dark page, so it's the game's white one from its gacha
 banners (`image_gacha_unit_logo_102`, the user's ask on 2026-12-18; the game has white ones for 101, 103 and 105 too,
 unused: their colour logos read). The sprites'

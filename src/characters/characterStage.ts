@@ -1741,6 +1741,7 @@ export class CharacterStage {
   }
 
   private free(s: Shown) {
+    s.model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped: CostumeKit)
     s.mixer.stopAllAction();
     s.mixer.uncacheRoot(s.model);
     this.loaded.delete(s);

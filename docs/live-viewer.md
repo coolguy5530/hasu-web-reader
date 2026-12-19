@@ -2031,6 +2031,13 @@ work, and the traps:
     `Extension_MagicaCloth_*` nodes under the hips, head and shoulder colliders) are grafted onto the outfit at
     their rest offsets from the nearest driven bone, like the hair; the file's paths resolve against the donor as
     loaded (`buildCostumePathResolver` before anything moves), so names both costumes share don't collide.
+  - **The head's material slots go with its meshes** (since 2026-12-19), matched by the materials they hold. The
+    Eye renderer has two materials (highlight, iris), so it loads as primitives `Eye_1`/`Eye_2` under the slot's
+    node `Eye`, and matching by mesh name kept the outfit's eye slots and left the head's out: the timelines'
+    avatar tracks lit the dropped eyes, and the grafted eyes drew under a white key light at intensity 1 inside a
+    blue-lit face (アイシイ at Bloom Garden Party 1480 s: `_KeyLightColor` (0.46, 0.81, 1), `_OverrideMainLightColor` 1, the
+    highlight's `_MainLightIntensity` 1.8 never arrived). Ceras's blue eyes read yellow-green and pink on Tsuzuri's
+    outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,

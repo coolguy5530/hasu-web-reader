@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { createServer } from "node:http";
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from "node:zlib";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 const args = { override: [] };
 const argv = process.argv.slice(2);
@@ -115,6 +116,7 @@ if (overrides.length) {
 
 const { chromium } = await import("playwright");
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+await holdHeavyLock("story_load.mjs"); // one heavy browser at a time on the Mac
 const browser = await chromium.launch({
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   args: [
