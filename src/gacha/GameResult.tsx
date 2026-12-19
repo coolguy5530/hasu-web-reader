@@ -6,6 +6,7 @@ import type { PulledCard } from "./state";
 import type { Strings } from "./strings";
 import { cardHover } from "./CardViewer";
 import { NOW_LOADING, useLoadingTask } from "./loading";
+import { loadFailed } from "./telemetry";
 
 /**
  * GachaResultNewUI (the client's level4; layout from its prefab tree, docs/gacha.md): on ui_gacha_result_bg_image,
@@ -123,7 +124,7 @@ function Cell({ u, c, index, t, x, y, delay, onCard, onArt }: { u: number; c: Pu
         className="overflow-hidden transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         title={`${card.r} ${card.name}`}
       >
-        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={onArt} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={(e) => (loadFailed(e.currentTarget.src), onArt())} className="absolute inset-0 h-full w-full object-cover" />
         <img src={assetUrl(cardFrame(card))} alt="" className="absolute inset-0 h-full w-full" />
         <CardCorner u={u} card={card} />
       </button>

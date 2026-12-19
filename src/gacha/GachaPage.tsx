@@ -18,6 +18,7 @@ import { GameResult } from "./GameResult";
 import { PhoneTop } from "./PhoneTop";
 import { gachaSound, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
+import { notePull, trackMedia } from "./telemetry";
 import { prefetchAnimation, prefetchPack } from "./anim/assets";
 
 // the pull animation (three.js), loaded at the first pull
@@ -236,6 +237,7 @@ export default function GachaPage() {
       const reached = notice > 0 && after >= (Math.floor(before / notice) + 1) * notice ? Math.floor(after / notice) * notice : null;
       // the pull animation first (three.js loads then), then the result
       const ownedBefore = new Set(Object.keys(save.owned).map(Number));
+      notePull(r.cards.length);
       setDialog({ kind: "anim", button, cards: r.cards, reached, points: banner.exchange ? [before, after] : null, ownedBefore });
     },
     [index, banner, detail, save],
@@ -628,11 +630,14 @@ function TopBackground({ banner }: { banner: GachaBanner }) {
   const [ready, setReady] = useState<string | null>(null);
   const src = assetUrl(media.url);
   useLoadingTask("top", ready !== src, null, NOW_LOADING);
+  // the load reports: a movie or still that failed, or that a banner switch left before it showed (telemetry.ts)
+  const track = useMemo(() => trackMedia(src), [src]);
+  useEffect(() => () => track.leave(), [track]);
   const cls = `absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${ready === src ? "opacity-100" : "opacity-0"}`;
   return media.kind === "movie" ? (
-    <video key={src} src={src} muted autoPlay loop playsInline preload="auto" onCanPlay={() => setReady(src)} className={cls} />
+    <video key={src} src={src} muted autoPlay loop playsInline preload="auto" onCanPlay={() => (track.shown(), setReady(src))} onError={track.failed} className={cls} />
   ) : (
-    <img key={src} src={src} alt="" onLoad={() => setReady(src)} className={cls} />
+    <img key={src} src={src} alt="" onLoad={() => (track.shown(), setReady(src))} onError={track.failed} className={cls} />
   );
 }
 

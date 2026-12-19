@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { BgmLoop } from "../engine/bgmLoop";
 import { assetUrl } from "../remoteAssets";
+import { loadFailed } from "./telemetry";
 
 /**
  * The gacha's sound (#156, docs/gacha.md; scripts/export_gacha_sound.py): its BGMs (bgm_gacha_home / start / result,
@@ -146,7 +147,9 @@ class GachaSound {
       b = fetchWithProgress(assetUrl(path), (loaded, total) => {
         this.progress.set(path, total ? loaded / total : 0);
         if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
-      }).catch(() => null);
+      })
+        .then((buf) => (buf ? buf : (loadFailed(path), null)))
+        .catch(() => (loadFailed(path), null));
       this.bytes.set(path, b);
     }
     return b;

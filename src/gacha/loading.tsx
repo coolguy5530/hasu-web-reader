@@ -1,4 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { waitEnded, waitStarted, type WaitKind } from "./telemetry";
+
+/** each task's wait, for the load reports (telemetry.ts) */
+const WAIT_OF: Record<string, WaitKind> = { pull: "pull", card: "card", bgm: "bgm", top: "top", result: "result" };
 
 /**
  * What the gacha is waiting for, shown as one loading pill in the bottom-right corner (#156, docs/gacha.md "Loading").
@@ -30,6 +34,8 @@ export function LoadingHub({ children }: { children: ReactNode }) {
       const next = new Map(m);
       if (task) next.set(id, task);
       else next.delete(id);
+      if (task && !old && WAIT_OF[id]) waitStarted(id, WAIT_OF[id]);
+      if (!task && old) waitEnded(id);
       return next;
     });
   }, []);

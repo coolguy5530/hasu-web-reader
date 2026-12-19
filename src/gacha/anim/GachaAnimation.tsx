@@ -8,6 +8,7 @@ import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
 import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
 import { GachaScene } from "./scene";
 import { NOW_LOADING, useLoadingTask } from "../loading";
+import { loadAborted, loadFailed } from "../telemetry";
 import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type Timeline } from "./timeline";
 
 /**
@@ -511,6 +512,16 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   const movieUrl = card && phase.kind === "card" && phase.movie ? assetUrl(urMovie(card.series, phase.movie)) : null;
   const showMovie = movieUrl && movieUrl !== movieFailed;
   useLoadingTask("card", loading === null && (waiting || (!!showMovie && movieWaiting)), null, NOW_LOADING);
+  // a UR movie the card moved on from before it could play: cut off
+  const moviePlaying = useRef(false);
+  useEffect(() => {
+    moviePlaying.current = false;
+    if (!showMovie || !movieUrl) return;
+    const url = movieUrl;
+    return () => {
+      if (!moviePlaying.current) loadAborted(url);
+    };
+  }, [showMovie, movieUrl]);
 
   return (
     <div
@@ -545,9 +556,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             loop={phase.kind === "card" && phase.movie === "loop"}
             onEnded={() => movieEndedRef.current()}
             onWaiting={() => setMovieWaiting(true)}
-            onPlaying={() => setMovieWaiting(false)}
+            onPlaying={() => {
+              moviePlaying.current = true;
+              setMovieWaiting(false);
+            }}
             onLoadStart={() => setMovieWaiting(true)}
             onError={() => {
+              loadFailed(movieUrl!);
               // a movie that won't load: an intro counts as ended, a loop leaves the scene showing
               if (phase.kind === "card" && phase.movie === "in") movieEndedRef.current();
               else setMovieFailed(movieUrl);
