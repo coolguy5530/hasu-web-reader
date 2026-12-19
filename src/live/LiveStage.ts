@@ -645,7 +645,6 @@ export class LiveStage {
         if (face !== undefined) this.faceReady.set(costume, face);
         this.invalidate();
       },
-      // (its GPU textures are the full chain now)
       onTopMip: (scene) => {
         for (const m of this.members.values()) {
           for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
@@ -1425,11 +1424,6 @@ export class LiveStage {
   recordedCostume(cid: number): string | null {
     const m = this.members.get(cid);
     return m ? (this.entryAt(m.costumes, this.time) ?? m.costumes[0])?.costume ?? null : null;
-  }
-
-  /** Whether some costume's textures are still waiting for their top mip level (the thumbnail driver waits for them). */
-  topMipsPending(): boolean {
-    return this.kit.topMipsPending();
   }
 
   private costumeAt(m: Member, t: number): string | null {
@@ -2402,6 +2396,11 @@ export class LiveStage {
     const m = this.members.get(cid);
     if (m) m.visible = visible;
     this.invalidate();
+  }
+
+  /** Whether some costume's textures are still waiting for their top mip level (the thumbnail driver waits for them). */
+  topMipsPending(): boolean {
+    return this.kit.topMipsPending();
   }
 
   /** Costumes whose model is still downloading or being set up (Auto quality waits these out). */

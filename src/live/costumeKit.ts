@@ -136,8 +136,8 @@ export class CostumeKit {
       onAvatar?: (costume: string, av: AvatarJson) => void;
       /** A costume's face JSON was looked up: null without one, undefined when the fetch failed (asked again later). */
       onFace?: (costume: string, face: FaceJson | null | undefined) => void;
-      /** A model's textures got their top mip level (drainTopMips): its GPU textures are the full chain now. */
-      onTopMip?: (model: THREE.Object3D) => void;
+      /** A lo GLB's textures got their top mip level (drainTopMips): its scene's GPU textures are the full chain now. */
+      onTopMip?: (scene: THREE.Object3D) => void;
     },
   ) {
     this.useAstc = renderer.extensions.has("WEBGL_compressed_texture_astc");
@@ -231,8 +231,8 @@ export class CostumeKit {
 
   /**
    * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first;
-   * it pauses while a costume is loading (loadModel starts it again) and skips a model unloaded meanwhile (its
-   * userData.__unloaded, set where it's freed).
+   * it pauses while a costume is loading (loadModel starts it again) and skips a model freed meanwhile
+   * (`userData.__unloaded`, set by whoever frees it).
    */
   private async drainTopMips() {
     if (this.topMipsLoading) return;
@@ -511,6 +511,7 @@ export class CostumeKit {
    * scene, `keep` (a model being built) or any other look shares (stillUsed; gameToonMaterial's 1×1 defaults, …).
    */
   freeParts(roots: THREE.Object3D[], looks: LookMesh[], keep: THREE.Object3D[] = []) {
+    for (const r of roots) r.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
