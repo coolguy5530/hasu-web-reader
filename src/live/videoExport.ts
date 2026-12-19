@@ -347,8 +347,8 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     let target: InstanceType<typeof mb.BufferTarget> | InstanceType<typeof mb.StreamTarget>;
     if (opts.fileHandle) {
       // mediabunny locks the stream it's given and closes it (which saves the file) on finalize and on cancel
-      // alike, so it gets a pass-through: we close the file after a finished export and abort it (no partial
-      // file left behind) after a failed or canceled one
+      // alike, so it gets a pass-through: we close the file after a finished export and abort it (nothing partial
+      // is saved) after a failed or canceled one
       const writer = (await opts.fileHandle.createWritable()).getWriter();
       fileWriter = writer;
       target = new mb.StreamTarget(new WritableStream<StreamTargetChunk>({ write: (chunk) => writer.write(chunk) }), {
@@ -483,8 +483,9 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
       totalMs: performance.now() - tStart,
     };
   } catch (e) {
-    if (output) await output.cancel().catch(() => {});
+    // the file first, so mediabunny's queued chunks fail at once instead of being written out and then discarded
     if (fileWriter) await fileWriter.abort().catch(() => {});
+    if (output) await output.cancel().catch(() => {});
     throw e;
   } finally {
     renderer.setPixelRatio(saved.dpr);
