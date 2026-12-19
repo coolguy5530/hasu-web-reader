@@ -11,7 +11,8 @@ gacha scene plays:
   - voice: each card series' `vo_card_<series>_gacha_0001` (Start) and `_0002` (Get), one sheet per series
            -> gacha/voice/<series>_<1|2>.webm (mono, 48 kbps, as the story voices)
 and gacha/sound.json: the SEs' and voices' durations (the cut-in ends when the start voice does, so the player needs
-them before the file arrives, and with the sound off) and the BGM loops in seconds.
+them before the file arrives, and with the sound off), the BGM loops in seconds and their sheets' AcbVolume (`vol`), and
+how far each card's voices duck the BGM (`duck`, from the cues' categories: scripts/cri_acb.py).
 
 Usage:
   uv run scripts/export_gacha_sound.py                    # everything
@@ -31,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import export_bgm as BGM  # noqa: E402  (bank lookup and the vgmstream driver)
 import export_voices as VO  # noqa: E402  (sheet index, sheet decoding, the Opus encoder)
+import cri_acb  # noqa: E402  (what the cue sheets set that vgmstream doesn't apply)
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "public" / "assets" / "gacha"
@@ -79,7 +81,9 @@ def main() -> None:
                     dest = OUT / "sound" / f"{wav.stem}.webm"
                     if dest.exists() and wav.stem in sound["se"] and not args.force:
                         continue
-                    sound["se"][wav.stem] = VO.encode(wav, dest, "64k")
+                    # 160 kbps: at 64 the Opus encode chopped the stereo side channel above 5 kHz into on/off blocks
+                    # (a stuttering "missing samples" sound, 2026-12-19); at 160 the image is within 1 dB of the HCA's
+                    sound["se"][wav.stem] = VO.encode(wav, dest, "160k")
                     print(f"{wav.stem}: {sound['se'][wav.stem]} s")
             save()
 
@@ -101,13 +105,29 @@ def main() -> None:
                 "loop": [round(info["loopStart"] / rate, 4), round(info["loopEnd"] / rate, 4)] if info["loopStart"] is not None else None,
             }
             save()
+        # the sheet's AcbVolume, which the game's CRI runtime applies and vgmstream doesn't (0.25 on the gacha's three)
+        for bgm in BGMS:
+            hit = BGM.find_acb(acbs, bgm)
+            if hit and bgm in sound["bgm"]:
+                sound["bgm"][bgm]["vol"] = round(cri_acb.acb_volume(hit[1]), 4)
+        save()
 
     if "voice" in args.sets:
+        sound.setdefault("duck", {})
         for s in series:
             dests = [OUT / "voice" / f"{s}_{k}.webm" for k in (1, 2)]
+            sheet = voice_sheet(s)
+            # how far the BGM ducks under this card's voices: the ACF's ReactTable ducks BGM_common to ×0.7 under a
+            # VO_system voice (BGM_system_ducking_01) and ×0.6 under VO_adv; VO_other and none don't duck
+            if sheet in sheets:
+                cats = cri_acb.categories(sheets[sheet].read_bytes())
+                duck = 0.7 if "VO_system" in cats else 0.6 if "VO_adv" in cats else 1.0
+                if duck < 1:
+                    sound["duck"][s] = duck
+                else:
+                    sound["duck"].pop(s, None)
             if all(d.exists() for d in dests) and s in sound["voice"] and not args.force:
                 continue
-            sheet = voice_sheet(s)
             if sheet not in sheets:
                 print(f"[skip] {s}: no voice bank among the banks")
                 continue
@@ -122,6 +142,7 @@ def main() -> None:
             sound["voice"][s] = durs
             print(f"{s}: {durs}")
             save()
+        save()  # the duck levels of cards whose files were already there
 
     print(f"wrote {SOUND_JSON.relative_to(ROOT)}: {len(sound['se'])} SE, {len(sound['bgm'])} BGM, {len(sound['voice'])} voices")
     if failed:

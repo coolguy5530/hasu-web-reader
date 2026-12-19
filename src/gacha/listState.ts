@@ -3,7 +3,8 @@ import { MEMBER_ORDER, type GachaBanner, type GachaIndex, type LimitedType } fro
 
 /**
  * The banner strip's sort, filters and search (#156, docs/gacha.md), and the banner on screen: all of it in the
- * address (`?g=<id>&q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc`), so a link opens the same screen.
+ * address (`?g=<id>&q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc`, the page writing the banner as its path instead,
+ * `gacha/<id>.html`: src/gacha/share.ts), so a link opens the same screen.
  */
 
 export type Kind = "" | "normal" | "standard" | "paid" | "ticket";

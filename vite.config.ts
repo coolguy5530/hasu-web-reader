@@ -4,66 +4,107 @@ import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import type { GachaIndex } from "./src/gacha/catalog";
+import { bannerShareText, escapeAttr } from "./src/gacha/share";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 /** public/'s folders that ship when the assets are remote: the scenario data, and pjsk/'s redirect page for old links */
 const PUBLIC_DIRS = ["data", "pjsk"];
-/** the GitHub Pages site (base /hasu-web-reader/), for the card pages' og:url and canonical link; another build (the beta
- * lane's, base /) sets VITE_SITE_ORIGIN or goes without them */
+/** the GitHub Pages site (base /hasu-web-reader/), for the share pages' og:url and canonical link; another build (the
+ * beta lane's, base /) sets VITE_SITE_ORIGIN or goes without them */
 const PAGES_ORIGIN = "https://coolguy5530.github.io";
 const PAGES_BASE = "/hasu-web-reader/";
 
-const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
 /**
- * Each card's page at its own address, card/<series>.html (docs/card-viewer.md): the built cards.html with the card's
- * name, rarity and member as the title and description and its gacha/og/ picture as the link preview (chat apps read
- * these without running the page), so a shared link shows the card. The page itself is the same app: CardsPage reads
- * the series from the path. The dev server answers card/<series>.html with cards.html.
+ * Pages with a link preview of their own (chat apps read the tags without running the page), each the built page of
+ * its app with the item's title, description and picture, which the app opens from its path:
+ * - card/<series>.html (docs/card-viewer.md): cards.html with the card's name, rarity and member, gacha/og/<series>.jpg;
+ * - gacha/<id>.html (docs/gacha.md, "Shared links"): gacha.html with the banner's title, period and featured cards
+ *   (src/gacha/share.ts), gacha/og/banner/<id>.jpg.
+ * A picture is named only once its folder has a version in assetVersions.ts (it's uploaded) and at an absolute
+ * address; until then the pages keep the template's. The dev server answers these paths with the template.
  */
-function cardPages(basePath: string, assetBaseUrl: string) {
+function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: string | undefined) {
   let outDir = resolve(ROOT, "dist");
+  const kinds = [
+    { dir: "card", template: "cards.html", path: /^(.*\/)card\/\d{7}\.html(\?.*)?$/ },
+    { dir: "gacha", template: "gacha.html", path: /^(.*\/)gacha\/\d+\.html(\?.*)?$/ },
+  ];
   return {
-    name: "card-pages",
+    name: "share-pages",
     configResolved(cfg: { root: string; build: { outDir: string } }) {
       outDir = resolve(cfg.root, cfg.build.outDir);
     },
     configureServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: unknown, next: () => void) => void) => void } }) {
       server.middlewares.use((req, _res, next) => {
-        const m = /^(.*\/)card\/\d{7}\.html(\?.*)?$/.exec(req.url ?? "");
-        if (m) req.url = `${m[1]}cards.html${m[2] ?? ""}`;
+        for (const k of kinds) {
+          const m = k.path.exec(req.url ?? "");
+          if (m) req.url = `${m[1]}${k.template}${m[2] ?? ""}`;
+        }
         next();
       });
     },
-    closeBundle() {
-      const template = resolve(outDir, "cards.html");
-      if (!existsSync(template)) return;
-      const html = readFileSync(template, "utf8");
+    closeBundle(this: { warn: (msg: string) => void }) {
+      const versions = readFileSync(resolve(ROOT, "src", "assetVersions.ts"), "utf8");
+      const siteOrigin = (siteOriginEnv ?? (basePath === PAGES_BASE ? PAGES_ORIGIN : "")).replace(/\/+$/, "");
+      const imageBase = assetBaseUrl.trim() ? assetBaseUrl.replace(/\/+$/, "") : `${siteOrigin}${basePath.replace(/\/$/, "")}/assets`;
+      const pictures = (folder: string) => {
+        const version = new RegExp(`"${folder}": "([0-9a-f]+)"`).exec(versions)?.[1];
+        if (version && /^https?:\/\//.test(imageBase)) return (file: string) => `${imageBase}/${folder}/${file}?v=${version}`;
+        this.warn(`${folder} isn't in assetVersions.ts (not uploaded?) or has no absolute address: its pages keep the template's picture`);
+        return null;
+      };
+      const write = (dir: string, template: string, pages: { name: string; title: string; description: string; image: string | null }[]) => {
+        if (!existsSync(resolve(outDir, template))) return;
+        const html = readFileSync(resolve(outDir, template), "utf8");
+        mkdirSync(resolve(outDir, dir), { recursive: true });
+        for (const p of pages) {
+          const title = escapeAttr(p.title);
+          const desc = escapeAttr(p.description);
+          const url = siteOrigin && `${siteOrigin}${basePath}${dir}/${p.name}.html`;
+          const link = url ? `\n    <meta property="og:url" content="${url}" />\n    <link rel="canonical" href="${url}" />` : "";
+          // replacer functions: a name's "$&" or "$'" would be a replacement pattern in a string
+          let page = html
+            .replace(/<title>[^<]*<\/title>/, () => `<title>${title} — Hasunosora Archive</title>`)
+            .replace(/(<meta name="description" content=")[^"]*/, (_m, a: string) => a + desc)
+            .replace(/(<meta property="og:title" content=")[^"]*/, (_m, a: string) => a + title)
+            .replace(/(<meta property="og:description" content=")[^"]*/, (_m, a: string) => a + desc)
+            .replace(/(<meta property="og:image" content="[^"]*"\s*\/>)/, (_m, a: string) => a + link);
+          if (p.image) {
+            page = page
+              .replace(
+                /(<meta property="og:image" content=")[^"]*"\s*\/>/,
+                (_m, a: string) =>
+                  `${a}${p.image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:image:alt" content="${title}" />`
+              )
+              .replace(/(<meta name="twitter:card" content=")[^"]*/, (_m, a: string) => `${a}summary_large_image`);
+          }
+          writeFileSync(resolve(outDir, dir, `${p.name}.html`), page);
+        }
+      };
+
       const { members, cards } = JSON.parse(readFileSync(resolve(ROOT, "public", "data", "cards.json"), "utf8")) as {
         members: Record<string, string>;
         cards: Record<string, { name: string; r: string; m: number[] }>;
       };
-      const version = /"gacha\/og": "([0-9a-f]+)"/.exec(readFileSync(resolve(ROOT, "src", "assetVersions.ts"), "utf8"))?.[1];
-      const siteOrigin = (process.env.VITE_SITE_ORIGIN ?? (basePath === PAGES_BASE ? PAGES_ORIGIN : "")).replace(/\/+$/, "");
-      const imageBase = assetBaseUrl.trim() ? assetBaseUrl.replace(/\/+$/, "") : `${siteOrigin}${basePath.replace(/\/$/, "")}/assets`;
-      mkdirSync(resolve(outDir, "card"), { recursive: true });
-      for (const [series, c] of Object.entries(cards)) {
+      const cardPicture = pictures("gacha/og");
+      write("card", "cards.html", Object.entries(cards).map(([series, c]) => {
         const who = c.m.map((m) => (members[m] ?? "").replace(/\s+/g, "")).join("・");
-        const title = escapeHtml(`${c.name} (${c.r} ${who})`);
-        const desc = escapeHtml(`${c.r} ${who}「${c.name}」のイラスト、ステータス、スキル、ボイス`);
-        const image = `${imageBase}/gacha/og/${series}.jpg${version ? `?v=${version}` : ""}`;
-        const url = siteOrigin && `${siteOrigin}${basePath}card/${series}.html`;
-        const link = url ? `\n    <meta property="og:url" content="${url}" />\n    <link rel="canonical" href="${url}" />` : "";
-        // replacer functions: a name's "$&" or "$'" would be a replacement pattern in a string
-        const page = html
-          .replace(/<title>[^<]*<\/title>/, () => `<title>${title} — Hasunosora Archive</title>`)
-          .replace(/(<meta name="description" content=")[^"]*/, (_m, a: string) => a + desc)
-          .replace(/(<meta property="og:title" content=")[^"]*/, (_m, a: string) => a + title)
-          .replace(/(<meta property="og:description" content=")[^"]*/, (_m, a: string) => a + desc)
-          .replace(/(<meta property="og:image" content=")[^"]*"\s*\/>/, (_m, a: string) => `${a}${image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />${link}`)
-          .replace(/(<meta name="twitter:card" content=")[^"]*/, (_m, a: string) => `${a}summary_large_image`);
-        writeFileSync(resolve(outDir, "card", `${series}.html`), page);
-      }
+        return {
+          name: series,
+          title: `${c.name} (${c.r} ${who})`,
+          description: `${c.r} ${who}「${c.name}」のイラスト、ステータス、スキル、ボイス`,
+          image: cardPicture?.(`${series}.jpg`) ?? null,
+        };
+      }));
+
+      const index = JSON.parse(readFileSync(resolve(ROOT, "public", "data", "gacha_index.json"), "utf8")) as GachaIndex;
+      const bannerPicture = pictures("gacha/og/banner");
+      write("gacha", "gacha.html", index.banners.map((b) => ({
+        name: String(b.id),
+        ...bannerShareText(b, index),
+        image: bannerPicture?.(`${b.id}.jpg`) ?? null,
+      })));
     },
   };
 }
@@ -94,7 +135,7 @@ export default defineConfig(({ command, mode }) => {
     publicDir: remoteAllAssets ? false : "public",
     plugins: [
       react(),
-      cardPages(basePath, assetBaseUrl),
+      sharePages(basePath, assetBaseUrl, process.env.VITE_SITE_ORIGIN ?? fileEnv.VITE_SITE_ORIGIN),
       {
         // The local store keeps the bucket's encoded objects as stored where gcloud didn't decompress them (gzip:
         // the stage GLBs, 2026-12-16; Brotli: any GLB downloaded since GLBs are stored that way, #196): serve those

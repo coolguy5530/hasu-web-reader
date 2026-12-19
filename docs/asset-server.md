@@ -289,6 +289,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `ur-get/`, `ur-home/` | UR / LR / BR get movies (`<series>_in` / `_loop`) and home movies | 904 MB |
 | `anim/`, `anim-art/` | the pull animation's scene, particles and textures, and its run-time sprites | 36 MB |
 | `launcher/` | the home menu's gacha button pictures (`launcher_<id>`, 942 × 278), uploaded 2026-12-19 | 8 MB |
+| `item/`, `skill/` | the gift bonus's item icons, frames and rank badges; the result cards' skill icons and AP digits (CardView's corner), uploaded 2026-12-19 | 4.5 MB |
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders) | 1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
 
@@ -300,6 +301,10 @@ The card pages (#156, docs/card-viewer.md) add four folders, exported and upload
 | `card-voice/` | every card voice line but the gacha's two (`<series>/<cue>.webm`, Opus 24 kb/s, 538 banks: 3,377 files, the 4,225 cues less the gacha lines already in `voice/`) and `voices.json` — `scripts/export_card_voices.py` | 242 MB |
 | `ur-training/` | the training movies, `<series>_in` / `_loop` (354 cards, H.264 CRF 30, 720 wide) — `export_gacha_movies.py --set urtraining` | 787 MB |
 | `og/` | each card's link-preview picture (`<series>.jpg`, 1200 × 630), the one prefix served to any origin (`PUBLIC_PREFIXES`, below) — `scripts/export_card_og.py` | 66 MB |
+
+`og/banner/` (each banner's link-preview picture, `<id>.jpg`, 1200 × 630, 215, 30 MB; `scripts/export_gacha_og.py`,
+docs/gacha.md "Shared links") was uploaded 2026-12-19 (`upload_assets_gcs.sh gacha/og/banner`, the user's OK). It sits
+under the card pages' `og/`, which the signer serves to any origin (`PUBLIC_PREFIXES`).
 
 ### Source material (not served)
 

@@ -20,6 +20,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   gift     the gift bonus's pictures, by sprite name from their atlases: icon_item_<id:D7> (the newer `item` atlas,
            GIFT_ITEM_ATLAS: the bundle index keeps the older copy), icon_itemframe_item_<rarity:D2> and
            ui_gacha_icon_giftbonus_<rank> (1等–6等) -> gacha/item/<id>.webp, frame_<rarity>.webp, grade_<rank>.webp
+  cardview CardView's corner: icon_skill_<sk:D8> -> gacha/skill/<sk>.webp (128 px of the 320) for every gacha card, and
+           the AP digits from the spriteasset_card_view_num_card_ap_<mood> TMP sprite sheets -> gacha/skill/ap_<mood>_<d>.webp
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card series (549), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
@@ -153,6 +155,42 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
     return total
 
 
+SKILL_PX = 128
+
+
+def export_cardview(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int) -> int:
+    """CardView's corner (GachaCardResultCell -> CardView.Initialize): each gacha card's skill icon (one sprite per
+    bundle) and the three moods' AP digit glyphs (each sheet's m_SpriteCharacterTable names them num_card_ap_<mood>_<d>;
+    glyph rects are bottom-up in the texture)."""
+    total, n = 0, 0
+    (out / "skill").mkdir(parents=True, exist_ok=True)
+    for sk in sorted({c["sk"] for c in catalog["cards"].values() if c.get("sk")}):
+        env = index.load_env(f"icon_skill_{sk:08d}")
+        sp = next(o.read() for o in env.objects if o.type.name == "Sprite")
+        img = sp.image.convert("RGBA").resize((SKILL_PX, SKILL_PX), Image.LANCZOS)
+        dest = out / "skill" / f"{sk}.webp"
+        img.save(dest, "WEBP", quality=quality, method=6)
+        total += dest.stat().st_size
+        n += 1
+    for mood in (1, 2, 3):
+        env = index.load_env(f"spriteasset_card_view_num_card_ap_{mood}")
+        mb = next(o for o in env.objects if o.type.name == "MonoBehaviour").read_typetree()
+        sheet = next(o for o in env.objects if o.type.name == "Texture2D").read().image.convert("RGBA")
+        for ch in mb["m_SpriteCharacterTable"]:
+            g = mb["m_SpriteGlyphTable"][ch["m_GlyphIndex"]]
+            digit = ch["m_Name"].rsplit("_", 1)[-1]
+            if not digit.isdigit():
+                continue
+            r = g["m_GlyphRect"]
+            crop = sheet.crop((r["m_X"], sheet.height - r["m_Y"] - r["m_Height"], r["m_X"] + r["m_Width"], sheet.height - r["m_Y"]))
+            dest = out / "skill" / f"ap_{mood}_{digit}.webp"
+            crop.save(dest, "WEBP", lossless=True)
+            total += dest.stat().st_size
+            n += 1
+    print(f"cardview: {n} files")
+    return total
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--index", default=str(DEFAULT_INDEX))
@@ -171,6 +209,8 @@ def main() -> None:
     # the run-time sprites' sizes, pivots and pixels per unit (anim-art/anim-art.json: {name: [w, h, px, py, ppu]})
     anim_geo: dict[str, list] = {}
     cards = json.loads(CARDS.read_text())
+    if not args.sets or "cardview" in args.sets:
+        total += export_cardview(index, catalog, out, args.quality)
     if not args.sets or "gift" in args.sets:
         total += export_gift(index, CATALOG.parent, out, args.quality)
     for name, items in sets(catalog, cards).items():

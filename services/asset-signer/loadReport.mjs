@@ -5,7 +5,9 @@
  *   Earlier pages in the tab that ended without closing (`ended`, src/tabEnds.ts) are logged as `tab-end` events,
  *   one each, for the log-based metric `hasu_tab_ends` and the Loads tab;
  * - `POST /read-report`: how far a reader got in a story part (src/readReport.ts), a `read-report` event for
- *   the Reading tab.
+ *   the Reading tab;
+ * - `POST /gacha-report`: the gacha page's loads and waits (src/gacha/telemetry.ts), a `gacha-report` event for the
+ *   Gacha tab.
  *
  * Only whitelisted fields of known shapes are kept (sanitizeLoadReport): no IP, user agent, URL or id
  * of the visitor reaches the event. Reports from localhost pages are dropped, and each instance logs
@@ -14,6 +16,7 @@
 
 export const LOAD_REPORT_PATH = "/load-report";
 export const READ_REPORT_PATH = "/read-report";
+export const GACHA_REPORT_PATH = "/gacha-report";
 const MAX_BODY = 4096;
 const MAX_MS = 600_000;
 
@@ -126,6 +129,55 @@ export function sanitizeReadReport(raw) {
   });
 }
 
+/**
+ * A gacha report (#156, src/gacha/telemetry.ts): the gacha page's loads and waits in one page load, sent again
+ * (cumulative, `n` counting up) each time the page is hidden or closed; `s` is a random tag made per page load (the
+ * admin keeps each tag's last). Loads by kind: count, finished, failed, aborted, bytes and a duration histogram over
+ * GACHA_BUCKETS; waits (what the loading pill covered): count, how many it showed for, aborted, and a histogram.
+ */
+export const GACHA_LOADS = ["code", "data", "anim", "tex", "pack", "card", "item", "banner", "top", "movie-top", "movie-ur", "bgm", "se", "voice", "ui", "other"];
+export const GACHA_WAITS = ["pull", "card", "bgm", "top", "result"];
+/** the histograms' upper bounds (ms); one more bin past the last */
+export const GACHA_BUCKETS = [100, 250, 500, 1000, 2000, 5000, 10000];
+const hist = (h) =>
+  Array.isArray(h) && h.length === GACHA_BUCKETS.length + 1 ? h.map((v) => int(v, 100_000) ?? 0) : undefined;
+
+export function sanitizeGachaReport(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 1 || raw.page !== "gacha") return null;
+  const s = typeof raw.s === "string" && /^[a-z0-9]{8}$/.test(raw.s) ? raw.s : undefined;
+  if (!s) return null;
+  const loads = {};
+  for (const k of GACHA_LOADS) {
+    const l = raw.loads?.[k];
+    if (!l || typeof l !== "object") continue;
+    const n = int(l.n, 100_000);
+    if (!n) continue;
+    loads[k] = drop({ n, ok: int(l.ok, 100_000), err: int(l.err, 100_000), ab: int(l.ab, 100_000), bytes: int(l.bytes, 4e10), h: hist(l.h) });
+  }
+  const waits = {};
+  for (const w of GACHA_WAITS) {
+    const x = raw.waits?.[w];
+    if (!x || typeof x !== "object") continue;
+    const n = int(x.n, 100_000);
+    if (!n) continue;
+    waits[w] = drop({ n, shown: int(x.shown, 100_000), ab: int(x.ab, 100_000), h: hist(x.h) });
+  }
+  return drop({
+    page: "gacha",
+    s,
+    n: int(raw.n, 10_000) ?? 0,
+    secs: int(raw.secs, 86_400),
+    pulls: int(raw.pulls, 100_000),
+    cards: int(raw.cards, 1_000_000),
+    loads,
+    waits,
+    device: oneOf(raw.device, DEVICES) ?? "desktop",
+    os: oneOf(raw.os, OSES) ?? "other",
+    browser: oneOf(raw.browser, BROWSERS),
+    net: oneOf(raw.net, NETS) ?? "unknown",
+  });
+}
+
 const REPORTS = {
   "load-report": {
     sanitize: sanitizeLoadReport,
@@ -148,6 +200,10 @@ const REPORTS = {
   "read-report": {
     sanitize: sanitizeReadReport,
     message: (r) => `read-report ${r.part} ${r.max}/${r.lines} lines, ${r.secs ?? "?"} s`,
+  },
+  "gacha-report": {
+    sanitize: sanitizeGachaReport,
+    message: (r) => `gacha-report ${r.pulls ?? 0} pulls, ${Object.values(r.loads).reduce((a, l) => a + l.n, 0)} loads, ${r.secs ?? "?"} s`,
   },
 };
 
@@ -231,3 +287,4 @@ export function createReportHandler({
 
 export const createLoadReportHandler = (opts) => createReportHandler({ ...opts, event: "load-report" });
 export const createReadReportHandler = (opts) => createReportHandler({ ...opts, event: "read-report" });
+export const createGachaReportHandler = (opts) => createReportHandler({ ...opts, event: "gacha-report" });

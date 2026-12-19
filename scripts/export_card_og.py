@@ -5,7 +5,7 @@ apps show large), cut from the card's full art before training (gacha/card-full/
 (the cards put faces in the upper half), and scaled to 1200 wide. JPEG q82, about 120 KB each (66 MB for 549).
 
 The signer serves gacha/og/ without an Origin/Referer (PUBLIC_PREFIXES, docs/asset-server.md), so crawlers can fetch
-them; the pages are the build's card/<series>.html (vite.config.ts, cardPages).
+them; the pages are the build's card/<series>.html (vite.config.ts, sharePages).
 
 Usage:
   uv run python -I scripts/export_card_og.py [--force]
