@@ -30,6 +30,8 @@ import {
   KARAOKE_LAST_STORAGE_KEY, KARAOKE_MODES, KARAOKE_MODE_STORAGE_KEY, lastKaraokeMode, loadKaraoke,
   type KaraokeFile, type KaraokeMode,
 } from "./karaoke";
+import { MIX_MODES, MIX_MODE_STORAGE_KEY, type MixMode } from "./mix";
+import { MIXDEX, MIX_SOURCES } from "./mixData";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
@@ -1011,6 +1013,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (m !== "off") save(KARAOKE_LAST_STORAGE_KEY, m);
   };
   const toggleKaraoke = () => setKaraokeMode(karaokeMode === "off" ? lastKaraokeMode() : "off");
+  // the audience calls over the karaoke songs (mix.ts), off until turned on, then persisted device-wide
+  const [mixMode, setMixModeState] = useState<MixMode>(() => {
+    const saved = localStorage.getItem(MIX_MODE_STORAGE_KEY);
+    return saved === "on" || saved === "all" ? saved : "off";
+  });
+  const setMixMode = (m: MixMode) => {
+    setMixModeState(m);
+    save(MIX_MODE_STORAGE_KEY, m);
+  };
   useEffect(() => {
     setKaraoke(null);
     if (!index?.karaoke) return;
@@ -1024,7 +1035,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   }, [base, index]);
 
   // subtitles or lyrics at the bottom of the picture: the motion-gap box goes up with the other notices
-  const textAtBottom = (!!subs && subMode !== "off") || (!!karaoke && karaokeMode !== "off");
+  const textAtBottom = (!!subs && subMode !== "off") || (!!karaoke && (karaokeMode !== "off" || mixMode !== "off"));
 
   // build the stage
   useEffect(() => {
@@ -2064,6 +2075,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 ref={karaokeRef}
                 karaoke={karaoke}
                 mode={karaokeMode}
+                mixMode={mixMode}
                 lift={subLift + (subCues.length > 0 && subMode !== "off" ? 56 : 0)}
               />
             )}
@@ -2712,6 +2724,30 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onChange={setKaraokeMode}
             />
           )}
+          {karaoke && (
+            <>
+              <LabeledSelect
+                label="Calls"
+                title="The audience's MIX and calls, from fan guides"
+                help="The MIX and calls fans shout at real lives, from fan guides. Not what this stream's audience did."
+                value={mixMode}
+                options={MIX_MODES}
+                onChange={setMixMode}
+              />
+              {mixMode !== "off" && (
+                <details className="pl-[6.5rem] text-[11px] text-slate-500 touch:text-xs">
+                  <summary className="cursor-pointer select-none hover:text-slate-300">From fan guides for real lives</summary>
+                  <ul className="mt-1 space-y-0.5">
+                    {[...Object.values(MIX_SOURCES), MIXDEX].map((s) => (
+                      <li key={s.url}>
+                        <a href={s.url} target="_blank" rel="noreferrer" className="underline hover:text-slate-300">{s.name}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </>
+          )}
           {subs && (
             <>
               <LabeledSelect
@@ -2967,6 +3003,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         subMode={subMode}
         karaoke={karaoke}
         karaokeMode={karaokeMode}
+        mixMode={mixMode}
         fileName={(a, b) => captureFileName(a, b)}
         ready={exportReady}
         onBeginExport={() => {

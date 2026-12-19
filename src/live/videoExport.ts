@@ -5,7 +5,10 @@ import { MEMBER_COLORS } from "./memberColors";
 import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
 import { drawKaraoke } from "./karaokeCanvas";
 import { preloadMemberSymbols } from "./memberSymbols";
-import type { KaraokeFile, KaraokeMode } from "./karaoke";
+import { lastKaraokeMode, type KaraokeFile, type KaraokeMode } from "./karaoke";
+import { activeMix, type MixMode } from "./mix";
+import { drawMix, loadMixFonts } from "./mixCanvas";
+import { MIX_DATA } from "./mixData";
 
 export type VideoCodecId = "avc" | "hevc" | "av1";
 export type ExportQuality = "ultra" | "high" | "balanced";
@@ -242,6 +245,7 @@ export interface VideoExportOptions {
   subMode?: SubMode;
   karaoke?: KaraokeFile | null;
   karaokeMode?: KaraokeMode;
+  mixMode?: MixMode;
   preroll?: number;
   ready: (t: number) => boolean;
   previewCanvas?: HTMLCanvasElement | (() => HTMLCanvasElement | null) | null;
@@ -338,6 +342,9 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
       const cids = opts.karaoke.songs.flatMap((s) => s.lines.flatMap((l) => l.c));
       await preloadMemberSymbols(cids);
     }
+    const burnMix = !!(opts.karaoke && opts.mixMode && opts.mixMode !== "off");
+    // the calls' face first too: frames burned in a fallback can't be redrawn
+    if (burnMix) await loadMixFonts();
     const compose = document.createElement("canvas");
     compose.width = width;
     compose.height = height;
@@ -423,6 +430,13 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
         // from their own bottom margin, 4.2% of the height)
         const lift = subTop === null ? 0 : Math.max(0, Math.round(height - subTop - height * 0.042 + height * 0.03));
         drawKaraoke(composeCtx, width, height, opts.karaoke, opts.karaokeMode, t, { lift, maxFontSize: Infinity });
+      }
+      if (burnMix && opts.karaoke && opts.mixMode) {
+        const lift = subTop === null ? 0 : Math.max(0, Math.round(height - subTop - height * 0.042 + height * 0.03));
+        const lyrics = burnKaraoke && !!opts.karaokeMode && opts.karaokeMode !== "off";
+        const script = lyrics && opts.karaokeMode !== "off" && opts.karaokeMode ? opts.karaokeMode : lastKaraokeMode();
+        const d = activeMix(MIX_DATA, opts.karaoke, t, opts.mixMode);
+        drawMix(composeCtx, width, height, d, script, t, { lyrics, lift, maxFontSize: Infinity });
       }
       if (i % 4 === 0 || i === total - 1) {
         const prev = getPreview();

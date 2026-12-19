@@ -1,0 +1,167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { activeMix, mixText, resolveSongMix, tokenCount } from "./mix.ts";
+import { MIX_DATA, MIX_SOURCES } from "./mixData.ts";
+
+/** A sung line: each character one syllable, spread over [t0, t1]; `s`/`e` padded and running on, as the aligner's. */
+function line(text, t0, t1, extra = {}) {
+  const chars = [...text];
+  const d = (t1 - t0) / chars.length;
+  return {
+    s: t0 - 0.4,
+    e: t1 + 2,
+    c: [],
+    runs: chars.map((k, i) => ({ k, m: [{ t: t0 + i * d, d, r: k }] })),
+    ...extra,
+  };
+}
+
+const r = (ja, romaji) => ({ ja, romaji });
+
+const DATA = {
+  defs: {
+    std: { nameJa: "スタンダードMIX", nameEn: "Standard MIX", leadIn: r("うりゃおい しゃー", "uryaoi shaa"), rows: [r("タ イ ガ ー", "ta i ga a")] },
+    sq: { nameJa: "広場", nameEn: "Square", rows: [r("ミョ ホン", "myo hon")] },
+    wao: { nameJa: "ワオ", nameEn: "Wao", rows: [r("ワオ", "wao")] },
+  },
+  songs: {
+    1: {
+      titleJa: "テスト",
+      state: "placements",
+      placements: [
+        { section: "0in", anchor: { intro: true }, mix: "sq", layer: "mix", tier: "established", sources: ["x"] },
+        { section: "1in", anchor: { intro: true }, mix: "std", layer: "mix", tier: "established", sources: ["x"] },
+        { section: "2in", anchor: { gapAfter: "あいう", nth: 2 }, dur: 1, mix: "wao", layer: "call", tier: "established", sources: ["x"] },
+        { section: "2in", anchor: { gapAfter: "あいう", nth: 2 }, mix: "std", layer: "mix", tier: "established", sources: ["x"] },
+        { section: "サビ", anchor: { word: "かき" }, rows: [r("かき！", "kaki!")], layer: "call", tier: "mainstream", sources: ["x"] },
+        { section: "end", slot: "end", anchor: { outro: true }, rows: [r("ラ ラ", "la la")], layer: "call", tier: "mainstream", sources: ["x"] },
+        { section: "end", slot: "end", anchor: { outro: true }, rows: [r("ジョーク", "joke")], layer: "mix", tier: "hardcore", sources: ["x"] },
+        { section: "late", anchor: { gapAfter: "ないよ" }, mix: "wao", layer: "call", tier: "established", sources: ["x"] },
+      ],
+    },
+    2: { titleJa: "静か", state: "no-call" },
+    3: { titleJa: "版", state: "placements", version: "NEW", placements: [{ section: "1in", anchor: { intro: true }, mix: "wao", layer: "call", tier: "established", sources: ["x"] }] },
+  },
+};
+
+const SONG = {
+  songId: 1,
+  titleJa: "テスト",
+  titleEn: "Test",
+  start: 100,
+  end: 160,
+  lines: [
+    line("あいうえ", 112, 116),
+    line("かきくけ", 116.5, 120),
+    line("あいうお", 121, 124),
+    line("はもり", 121, 123, { role: 1 }),
+    line("さしかき", 130, 134),
+    line("たちつて", 134, 138),
+  ],
+};
+const FILE = { version: 1, source: {}, songs: [SONG, { songId: 2, titleJa: "静か", titleEn: "", start: 200, end: 260, lines: [line("しずか", 205, 210)] }] };
+
+test("gaps come from the sung syllables, not the lines' padded windows", () => {
+  const res = resolveSongMix(DATA, SONG, false);
+  const wao = res.find((m) => m.placement.section === "2in" && m.nameJa === "ワオ");
+  // the gap after the 2nd あいう line: its last syllable ends at 124, the next lead line (not the harmony) starts at 130
+  assert.ok(Math.abs(wao.start - 124.15) < 1e-6);
+  assert.ok(Math.abs(wao.end - 125.15) < 1e-6);
+});
+
+test("placements sharing a gap play in order: fixed seconds first, the rest by tokens, later lead-ins inline", () => {
+  const res = resolveSongMix(DATA, SONG, false);
+  const sq = res.find((m) => m.placement.section === "0in");
+  const std = res.find((m) => m.placement.section === "1in");
+  // intro [100, 112] less margins, shared 2 : 4+2 (the second placement says its lead-in inside the gap)
+  assert.ok(Math.abs(sq.start - 100.15) < 1e-6);
+  assert.ok(Math.abs(sq.end - std.start) < 1e-6);
+  assert.ok(Math.abs((std.end - std.start) / (sq.end - sq.start) - 3) < 1e-6);
+  assert.equal(std.rows[0].row.ja, "うりゃおい しゃー");
+  assert.equal(std.leadIn, undefined);
+  // the 2in chant follows the 1 s wao and has its lead-in inline too
+  const std2 = res.find((m) => m.placement.section === "2in" && m.nameJa === "スタンダードMIX");
+  assert.ok(Math.abs(std2.start - 125.15) < 1e-6);
+  assert.ok(Math.abs(std2.end - 129.85) < 1e-6);
+});
+
+test("a word anchor lands on every sung occurrence", () => {
+  const kaki = resolveSongMix(DATA, SONG, false).filter((m) => m.placement.section === "サビ");
+  assert.equal(kaki.length, 2);
+  assert.ok(Math.abs(kaki[0].start - 116.5) < 1e-6);
+  // short calls get at least 0.9 s
+  assert.ok(kaki[0].end - kaki[0].start >= 0.9 - 1e-9);
+  assert.ok(Math.abs(kaki[1].start - 132) < 1e-6);
+});
+
+test("slots pick the most hardcore alternative allowed; hardcore stays out by default", () => {
+  const plain = resolveSongMix(DATA, SONG, false).filter((m) => m.placement.slot === "end");
+  assert.deepEqual(plain.map((m) => m.rows[0].row.ja), ["ラ ラ"]);
+  const all = resolveSongMix(DATA, SONG, true).filter((m) => m.placement.slot === "end");
+  assert.deepEqual(all.map((m) => m.rows[0].row.ja), ["ジョーク"]);
+});
+
+test("a cue the performance doesn't have (a shortened song) is reported, not drawn", () => {
+  const misses = [];
+  const res = resolveSongMix(DATA, SONG, false, misses);
+  assert.deepEqual(misses.map((p) => p.section), ["late"]);
+  assert.ok(!res.some((m) => m.placement.section === "late"));
+});
+
+test("version-limited songs skip other versions", () => {
+  const old = { ...SONG, songId: 3, titleJa: "版" };
+  assert.equal(resolveSongMix(DATA, old, false).length, 0);
+  assert.equal(resolveSongMix(DATA, { ...old, titleJa: "版（NEW）" }, false).length, 1);
+});
+
+test("activeMix: chant rows wipe in turn, a lead-in before a lone chant, notes for quiet songs", () => {
+  assert.equal(activeMix(DATA, FILE, 105, "off"), null);
+  const sq = activeMix(DATA, FILE, 101, "on");
+  assert.equal(sq.kind, "chant");
+  assert.equal(sq.nameJa, "広場");
+  const later = activeMix(DATA, FILE, 111, "on");
+  assert.equal(later.row.ja, "タ イ ガ ー");
+  // coming up: the next MIX is previewed (calls aren't), then the call plays
+  const before = activeMix(DATA, FILE, 123.5, "on");
+  assert.equal(before.kind, "preview");
+  assert.equal(before.nameJa, "スタンダードMIX");
+  assert.equal(activeMix(DATA, FILE, 124.5, "on").nameJa, "ワオ");
+  const quiet = activeMix(DATA, FILE, 202, "on");
+  assert.equal(quiet.kind, "note");
+  assert.equal(mixText(quiet, "romaji"), "Just listen: No calls");
+  assert.equal(activeMix(DATA, FILE, 230, "on"), null);
+});
+
+test("a chant alone in its window says its lead-in in the seconds before, and is previewed before that", () => {
+  const data = {
+    defs: DATA.defs,
+    songs: { 1: { ...DATA.songs[1], placements: [{ section: "2in", anchor: { gapAfter: "あいう", nth: 2 }, mix: "std", layer: "mix", tier: "established", sources: ["x"] }] } },
+  };
+  const [m] = resolveSongMix(data, SONG, false);
+  assert.ok(Math.abs(m.leadIn.end - m.start) < 1e-9);
+  assert.ok(Math.abs(m.leadIn.start - (m.start - 3.2)) < 1e-9);
+  const lead = activeMix(data, FILE, m.start - 1, "on");
+  assert.equal(lead.kind, "leadIn");
+  assert.equal(lead.row.ja, "うりゃおい しゃー");
+  const preview = activeMix(data, FILE, m.start - 5, "on");
+  assert.equal(preview.kind, "preview");
+  assert.equal(preview.nameEn, "Standard MIX");
+});
+
+test("mixData: rows pair kana and romaji token for token, slugs and sources exist", () => {
+  for (const [slug, def] of Object.entries(MIX_DATA.defs)) {
+    for (const row of [def.leadIn, ...def.rows].filter(Boolean)) {
+      assert.equal(tokenCount(row), row.romaji.trim().split(/\s+/).length, `${slug}: ${row.ja}`);
+    }
+  }
+  for (const sm of Object.values(MIX_DATA.songs)) {
+    assert.ok(["placements", "no-call", "ura-only", "unknown"].includes(sm.state), sm.titleJa);
+    for (const p of sm.placements ?? []) {
+      assert.ok(p.mix ? MIX_DATA.defs[p.mix] : p.rows?.length, `${sm.titleJa} ${p.section}: no chant`);
+      assert.ok(p.sources.length && p.sources.every((s) => MIX_SOURCES[s]), `${sm.titleJa} ${p.section}: sources`);
+      for (const row of [p.leadIn, ...(p.rows ?? [])].filter(Boolean)) {
+        assert.equal(tokenCount(row), row.romaji.trim().split(/\s+/).length, `${sm.titleJa} ${p.section}: ${row.ja}`);
+      }
+    }
+  }
+});
