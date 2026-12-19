@@ -11,7 +11,7 @@ import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
-import { hasDeferredMip0, loAstcGlbUrl, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
+import { hasDeferredMip0, loGlbUrls, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
@@ -1574,8 +1574,8 @@ export class LiveStage {
   private modelLoads = 0;
   /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
   private topMipQueue: { gltf: UpgradableGltf; url: string; tries?: number }[] = [];
-  /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
-  private noLoGlb = new Set<string>();
+  /** Lo GLBs that aren't there (a 404) or failed: not asked for again */
+  private noLoUrls = new Set<string>();
   private topMipsLoading = 0;
   /** The top mip level downloading now, to abort if its model is unloaded meanwhile (seeking around). */
   private topMipDownload: { scene: THREE.Object3D; ac: AbortController } | null = null;
@@ -1624,7 +1624,8 @@ export class LiveStage {
   private async loadModelFrom(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
     const dir = `${this.costumeBase}/${costume}`;
     const astcUrl = `${dir}/${costume}_astc.glb`;
-    const lo = this.noLoGlb.has(costume) ? [] : [loAstcGlbUrl(astcUrl)];
+    // a lo GLB first (the 256 px one on a slow connection; deferredMip0.ts loGlbUrls)
+    const lo = loGlbUrls(astcUrl).filter((u) => !this.noLoUrls.has(u));
     const urls = [...(this.useAstc ? [...lo, astcUrl] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
@@ -1646,8 +1647,8 @@ export class LiveStage {
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
-        if (url.endsWith("_astc_lo.glb")) this.noLoGlb.add(costume);
-        if (!/_astc(_lo)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
+        if (/_astc_lo(256)?\.glb$/.test(url)) this.noLoUrls.add(url);
+        if (!/_astc(_lo|_lo256)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
       }
     }
     return null;

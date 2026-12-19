@@ -3,15 +3,35 @@
  * is `<id>_astc.glb` with every multi-level texture starting at level 1, about 40% of its download; level 0 of each is
  * in `<id>_astc_mip0.glb`, which `upgradeDeferredMip0` fetches and puts back, ending with the same textures as
  * `<id>_astc.glb`. Until then the members show their half-size mips (docs/choreo-viewer-performance.md, "Smaller,
- * faster assets"). Both viewers load the lo GLB first where it exists, then `<id>_astc.glb`, then `<id>.glb`.
+ * faster assets"). On a slow connection (slowLink.ts) the viewers take `<id>_astc_lo256.glb` instead, its textures cut
+ * to 256 px (about 31% of the download), whose left-out levels come the same way in `<id>_astc_top256.glb`. Both viewers
+ * load a lo GLB first where it exists (loGlbUrls), then `<id>_astc.glb`, then `<id>.glb`.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { samplerCopiesOf } from "./gameToonMaterial";
 import { materialTextures, objectMaterials } from "./perfInfo";
+import { slowConnection } from "./slowLink";
+import { storedCopy } from "../assetCache";
 
-/** A costume's ASTC GLB URL -> its lo GLB's (same directory, so the same ?v=). */
-export const loAstcGlbUrl = (astcUrl: string) => astcUrl.replace(/_astc\.glb(\?|$)/, "_astc_lo.glb$1");
+/**
+ * A costume's ASTC GLB URL -> its lo GLB's (same directory, so the same ?v=); with `slow`, the one cut down to 256 px
+ * for slow connections (`<id>_astc_lo256.glb`, export_astc_split.py), whose top levels come in one file the same way.
+ */
+export const loAstcGlbUrl = (astcUrl: string, slow = false) =>
+  astcUrl.replace(/_astc\.glb(\?|$)/, `${slow ? "_astc_lo256" : "_astc_lo"}.glb$1`);
+
+/**
+ * The lo GLBs to try for a costume's ASTC GLB, in order: the one the site kept a copy of (assetCache.ts), else on a slow
+ * connection (slowLink.ts) the 256 px one, falling back to the half-size one (a costume exported before it); else the
+ * half-size one.
+ */
+export function loGlbUrls(astcUrl: string): string[] {
+  const half = loAstcGlbUrl(astcUrl), small = loAstcGlbUrl(astcUrl, true);
+  if (storedCopy(small)) return [small, half];
+  if (storedCopy(half)) return [half];
+  return slowConnection() ? [small, half] : [half];
+}
 
 /** A file next to `url`, keeping its query (the directory's ?v=). */
 const sibling = (url: string, name: string) => {
@@ -25,6 +45,8 @@ interface Mip0Entry {
   image: number;
   /** the mip0 GLB's buffer view with its level-0 blocks */
   bufferView: number;
+  /** with more than one level left out (the 256 px lo GLB): each level's buffer view, largest first */
+  bufferViews?: number[];
   width: number;
   height: number;
 }
@@ -103,8 +125,11 @@ export function upgradeDeferredMip0(
     let top: any = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
     const entries: Mip0Entry[] = top.parser.json.extras?.mip0 ?? [];
     // each texture's level 0 out of the container, then the container let go (its binary and the parser's copies)
+    // (each entry's left-out levels, largest first)
     const level0s = await Promise.all(
-      entries.map(async (e) => new Uint8Array((await top.parser.getDependency("bufferView", e.bufferView)) as ArrayBuffer))
+      entries.map((e) =>
+        Promise.all((e.bufferViews ?? [e.bufferView]).map(async (v) => new Uint8Array((await top.parser.getDependency("bufferView", v)) as ArrayBuffer)))
+      )
     );
     top = null;
     const json = gltf.parser.json;
@@ -133,7 +158,8 @@ export function upgradeDeferredMip0(
       if (!alive()) return;
       const all = new Set<THREE.Texture>();
       for (const own of owns) [own, ...samplerCopiesOf(own), ...(bySource.get(own.source) ?? [])].forEach((t) => all.add(t));
-      const mipmaps = [{ data: level0s[k], width: e.width, height: e.height }, ...lower] as THREE.CompressedTexture["mipmaps"];
+      const left = level0s[k].map((data, l) => ({ data, width: Math.max(1, e.width >> l), height: Math.max(1, e.height >> l) }));
+      const mipmaps = [...left, ...lower] as THREE.CompressedTexture["mipmaps"];
       const source = new THREE.Source({ width: e.width, height: e.height });
       for (const t of all as Set<THREE.CompressedTexture>) {
         if (t.mipmaps?.[0]?.width === e.width) continue;

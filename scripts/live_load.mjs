@@ -126,7 +126,8 @@ try {
 function kindOf(url) {
   const path = url.split("?")[0];
   if (/_astc_lo\.glb$/.test(path)) return "costume lo";
-  if (/_astc_mip0\.glb$/.test(path)) return "costume top mip";
+  if (/_astc_lo256\.glb$/.test(path)) return "costume lo256";
+  if (/_astc_(mip0|top256)\.glb$/.test(path)) return "costume top levels";
   if (/\/3d\/costume\/.*\.glb$/.test(path)) return "costume whole";
   if (/\/3d\/costume\//.test(path)) return "costume json";
   if (/\/stage\/.*\.glb$/.test(path)) return "venue";

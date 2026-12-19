@@ -35,6 +35,18 @@ const STORED_AT = "x-hasu-stored-at";
 const GZIPPED = "x-hasu-gzip";
 
 type Fetch = typeof window.fetch;
+/** The bucket base the copies are kept under (cachingFetch), "" while nothing is kept. */
+let storeBase = "";
+
+/**
+ * Whether a copy of `url` (a versioned bucket URL) is kept, by the index of last uses (a copy evicted since is fetched
+ * again as usual). The costume loaders prefer the first download they kept over the one the connection would pick
+ * (deferredMip0.ts loGlbUrls), so a revisit doesn't download the other one.
+ */
+export function storedCopy(url: string): boolean {
+  if (!storeBase || !url.startsWith(`${storeBase}/`)) return false;
+  return url.slice(storeBase.length + 1) in readLastUsed();
+}
 /** `<path>?v=…` (the URL past the base) -> when its copy was last used (ms) */
 type LastUsed = Record<string, number>;
 
@@ -55,6 +67,7 @@ const aborted = () => new DOMException("The operation was aborted.", "AbortError
  */
 export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
   if (typeof caches === "undefined" || typeof CompressionStream === "undefined" || !base) return next;
+  storeBase = base;
   const key = (url: string) => url.slice(base.length + 1);
   // opened with the first kept file (a page that never asks for one, such as the front page, never touches it)
   let opened: Promise<Cache | null> | null = null;

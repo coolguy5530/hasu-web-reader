@@ -340,6 +340,28 @@ go-ahead (a worker architecture).
      (members off screen, under a cover, or too small for level 0) checks nothing: the first tries were such frames. On the throttled phone (a local build, costumes
      served as Brotli lo + level 0) 104-ep3-part3 was ready at 16.6 s with its opening played, and its three members'
      level 0 came 9–10 s after the stage, by the opening's end; 103-ep17-part1 was ready at 11.0 s.
+     **On a slow connection, 256 px first (2026-12-19, the user's choice: "only on a slow connection").** Lower cuts of
+     the first download, five costumes under Brotli (3.69 MB a costume whole): half size (`_astc_lo.glb`) 1.88 MB (51%),
+     512 px 1.62 MB (44%), 256 px 1.15 MB (31%), 128 px 0.98 MB (27%); the costume without any texture data is 0.85 MB
+     (23%), the floor. The same close-up with only the first download: half size and 512 px look like the full textures,
+     at 256 px the costume's flower print and lace go blurry, at 128 px they smear (the face holds up: the eyes have their
+     own small textures and the outlines are geometry). So `export_astc_split.py` writes a second pair,
+     `<id>_astc_lo256.glb` (levels of 256 px and less) and `<id>_astc_top256.glb` (the rest, several levels a texture,
+     `bufferViews` in its entries), and the viewers take it when `slowConnection()` (`src/engine/slowLink.ts`: under
+     2 MB/s by the page's own downloads, the reader's existing `slowLink`, or data saver / 2g / 3g) says so, unless the
+     site kept a copy of the other pair (`assetCache.ts storedCopy`, so a revisit doesn't download the costume again).
+     Either pair is the whole costume's bytes; the bucket holds both. A top-level download in flight is aborted when its
+     costume is freed (a part change, a costume unloaded while seeking: checked with "Next part" mid-download, which
+     plain #257 left downloading). BGP 47:32 on the throttled phone (`scripts/live_load.mjs`, production builds, two
+     runs each, identical to 0.03 s): all 11 members drawn at 45.0 s with the half-size files, 31.1 s with 256 px (81 s
+     with the whole `_astc.glb`), everything sharp at 85.3 s either way, 87.3 MB in all either way. Unthrottled, the
+     viewer takes the half-size pair. The 256 px path's last frame (on-air close-up, after its top levels) is 0 px off the
+     half-size path's. The reader, same phone (`story_load.mjs`), stage ready with the half-size files → 256 px:
+     103-ep17-part1 12.3 → 11.6 s, 105-ep6-part5 9.3 → 8.9 s; 104-ep3-part3 timed out (15 s gate, opening skipped) in all
+     three half-size runs and was in at 16.4 and 17.6 s with its opening played in two of three 256 px runs. In the third
+     the music hold (`holdGlbs`) let the GLBs go only at its 10 s limit, though the music was in by 8.6 s (seen once in
+     six runs, not explained). The reader gains less than the choreo viewer: a line shows one to three members, and
+     104-ep3-part3 waits on its set (`ppadv106_clubroom.glb`, 3.2 MB) too.
   3. **The prefab's inactive meshes** (hidden by every viewer; `Hair_Ponytail_FesOnly`, `Loafer`, `EyeLens`): −0.1 to −7%
      under gzip, but only −0.1 to −1.7% under Brotli, whose window already finds the FesOnly ponytail in the normal one.
   4. **TEXCOORD_1** (the costume shaders feed `in_TEXCOORD1` zeros): −1.3 to −2.4% (gzip), −1.5 to −2% (Brotli).
