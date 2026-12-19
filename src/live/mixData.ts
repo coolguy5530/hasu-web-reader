@@ -28,18 +28,19 @@ export const MIXDEX = { name: "MIXDEX", url: "https://hamproductions.github.io/v
 
 const r = (ja: string, romaji: string): MixRow => ({ ja, romaji });
 
-const b = (row: MixRow, beats: number[]): MixRow => ({ ...row, beats });
+const b = (row: MixRow, beats: NonNullable<MixRow["beats"]>): MixRow => ({ ...row, beats });
 
 // counted in beats (the user, 2026-12-19): うりゃおい×4 two bars, four claps a bar, しゃー行くぞ a bar, then the MIX's 16
-// beats, ending as the next verse starts
+// beats, ending as the next verse starts. Its words fall on beats 2 and 4 (a beat's rest first), two beats each, and the
+// last one starts on the last bar's 2nd beat with its second half held to the verse (ジャー|ジャー, 化|繊)
 const URYAOI = b(r("うりゃおい×4 👏👏👏👏 しゃー行くぞ", "uryaoi×4 👏👏👏👏 shaa-ikuzo"), [8, 4, 4]);
 const MOE = b(r("萌え萌えキュン×3 しゃー行くぞ", "moemoekyun×3 shaa-ikuzo"), [12, 4]);
 
 const STANDARD_ROWS = [
   b(r("タイガー ファイヤー サイバー ファイバー", "taigaa faiyaa saibaa faibaa"), [2, 2, 2, 2]),
-  b(r("ダイバー バイバー ジャージャー", "daibaa baibaa jaajaa"), [2, 2, 4]),
+  b(r("ダイバー バイバー ジャージャー", "daibaa baibaa jaajaa"), [2, 2, [1, 2]]),
 ];
-const JAPANESE_ROWS = [b(r("虎 火 人造 繊維", "tora hi jinzou sen'i"), [2, 2, 2, 2]), b(r("海女 振動 化繊", "ama shindou kasen"), [2, 2, 4])];
+const JAPANESE_ROWS = [b(r("虎 火 人造 繊維", "tora hi jinzou sen'i"), [2, 2, 2, 2]), b(r("海女 振動 化繊", "ama shindou kasen"), [2, 2, [1, 2]])];
 const CHAOS_ROWS = [
   r("わ！ わ！ わ！ わ！ わ！ わ！ ワールドカオス", "wa! wa! wa! wa! wa! wa! waarudo-kaosu"),
   r("諸行 木暮 時雨 神楽", "shogyou kogure shigure kagura"),
@@ -65,20 +66,22 @@ function gachikoi(name: [string, string], you: [string, string] = name, tail = t
 const MIRAPA: [string, string] = ["みらぱ", "mirapa"];
 
 export const MIX_DEFS: Record<string, MixDef> = {
-  standard: { nameJa: "スタンダードMIX", nameEn: "Standard MIX", leadIn: URYAOI, rows: STANDARD_ROWS },
+  standard: { nameJa: "スタンダードMIX", nameEn: "Standard MIX", leadIn: URYAOI, rows: STANDARD_ROWS, rest: 1 },
   "standard-fw": {
     nameJa: "スタンダードMIX",
     nameEn: "Standard MIX",
     leadIn: URYAOI,
     // ファイボ ワイパー adds a bar: 20 beats
-    rows: [STANDARD_ROWS[0], b(r("ダイバー バイバー ジャージャー", "daibaa baibaa jaajaa"), [2, 2, 2]), b(r("ファイボ ワイパー", "faibo waipaa"), [2, 4])],
+    rows: [STANDARD_ROWS[0], b(r("ダイバー バイバー ジャージャー", "daibaa baibaa jaajaa"), [2, 2, 2]), b(r("ファイボ ワイパー", "faibo waipaa"), [2, [1, 2]])],
+    rest: 1,
   },
-  japanese: { nameJa: "日本語MIX", nameEn: "Japanese MIX", leadIn: URYAOI, rows: JAPANESE_ROWS },
+  japanese: { nameJa: "日本語MIX", nameEn: "Japanese MIX", leadIn: URYAOI, rows: JAPANESE_ROWS, rest: 1 },
   "ainu-zenkyou": {
     nameJa: "アイヌ語MIX ゼンキョウ",
     nameEn: "Ainu MIX (Zenkyou)",
     leadIn: URYAOI,
-    rows: [b(r("チャペ アペ カラ キナ", "chape ape kara kina"), [2, 2, 2, 2]), b(r("ララ トゥスケ ミョーホントゥスケ", "rara tusuke myoohontusuke"), [2, 2, 4])],
+    rows: [b(r("チャペ アペ カラ キナ", "chape ape kara kina"), [2, 2, 2, 2]), b(r("ララ トゥスケ ミョーホントゥスケ", "rara tusuke myoohontusuke"), [2, 2, [1, 2]])],
+    rest: 1,
   },
   "myohon-square": {
     nameJa: "ミョーホントゥスケ広場",

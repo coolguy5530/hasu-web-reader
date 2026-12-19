@@ -228,7 +228,7 @@ test("Calls leaves out the MIX layer (chants, their lead-ins and previews); Call
   assert.equal(activeMix(DATA, FILE, 117, "calls").row.ja, "かき！");
 });
 
-test("with the song's bpm, a beat-counted MIX ends as the next line starts and its lead-in takes the beats before", () => {
+test("with the song's bpm, a counted MIX ends on the verse: a beat's rest, words on beats 2 and 4, the last one held", () => {
   const rb = (ja, romaji, beats) => ({ ja, romaji, beats });
   const data = {
     defs: {
@@ -236,21 +236,30 @@ test("with the song's bpm, a beat-counted MIX ends as the next line starts and i
         nameJa: "スタンダードMIX",
         nameEn: "Standard MIX",
         leadIn: rb("うりゃおい×4 👏👏👏👏 しゃー行くぞ", "uryaoi×4 👏👏👏👏 shaa-ikuzo", [8, 4, 4]),
-        rows: [rb("タ イ ガ ー", "ta i ga a", [2, 2, 2, 2]), rb("ダ バ ジャ", "da ba ja", [2, 2, 4])],
+        rows: [rb("タ イ ガ ー", "ta i ga a", [2, 2, 2, 2]), rb("ダ バ ジャジャ", "da ba jaja", [2, 2, [1, 2]])],
+        rest: 1,
       },
     },
     songs: { 1: { titleJa: "テスト", state: "placements", bpm: 120, placements: [{ section: "2in", anchor: { gapAfter: "あいう", nth: 2 }, mix: "std", layer: "mix", tier: "established", sources: ["x"] }] } },
   };
   const [m] = resolveSongMix(data, SONG, { mix: true });
-  // 120 bpm: 0.5 s a beat; the next line starts at 130, so the 16-beat chant is [122, 130] (starting before the gap at
-  // 124: counted from the verse, not the gap) and its 16-beat lead-in [114, 122], over the singing before it
+  // 120 bpm: 0.5 s a beat. The next line starts at 130 (on the grid from the song's start at 100), so the chant's 16
+  // beats are [122, 130]: a beat's rest, タ on 122.5 (beat 2), ... ジャ on 128.5 (the last bar's 2nd beat), its second
+  // half held from 129 to 130. The lead-in takes the 16 beats before, over the singing.
   assert.ok(Math.abs(m.end - 130) < 1e-9);
   assert.ok(Math.abs(m.start - 122) < 1e-9);
-  assert.deepEqual(m.rows[1].marks.map((x) => +x.toFixed(3)), [126, 127, 128, 130]);
-  assert.deepEqual(m.leadIn.marks.map((x) => +x.toFixed(3)), [114, 118, 120, 122]);
+  const round = (path) => path.map(([t, p]) => [+t.toFixed(3), +p.toFixed(3)]);
+  assert.deepEqual(round(m.rows[0].path), [[122.5, 0], [123.5, 1], [124.5, 2], [125.5, 3], [126.5, 4]]);
+  assert.deepEqual(round(m.rows[1].path), [[126.5, 0], [127.5, 1], [128.5, 2], [129, 2.5], [130, 3]]);
+  assert.deepEqual(round(m.leadIn.path), [[114, 0], [118, 1], [120, 2], [122, 3]]);
   const lead = activeMix(data, FILE, 120.5, "mix");
   assert.equal(lead.kind, "leadIn");
-  assert.deepEqual(lead.marks.map((x) => +x.toFixed(3)), [114, 118, 120, 122]);
+  assert.deepEqual(round(lead.path), [[114, 0], [118, 1], [120, 2], [122, 3]]);
+  // during the rest beat the first row is up, nothing filled yet
+  const rest = activeMix(data, FILE, 122.2, "mix");
+  assert.equal(rest.kind, "chant");
+  assert.equal(rest.row.ja, "タ イ ガ ー");
+  assert.ok(rest.path[0][0] > 122.2);
 });
 
 test("after the last line a counted chant goes forward: lead-in from the next beat, then the chant", () => {

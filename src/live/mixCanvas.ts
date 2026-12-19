@@ -171,13 +171,20 @@ export function drawMix(
   ctx.translate(-b.total / 2, 0);
   ctx.drawImage(b.base, -b.padX, -b.ascent, w, h);
   if (d.kind === "chant" || d.kind === "leadIn") {
-    // the token being shouted fills across its own time (its beats when the chant is counted)
+    // the token being shouted fills across its own time (its beats when the chant is counted), along the wipe path
     const n = b.widths.length;
-    const marks = d.marks?.length === n + 1 ? d.marks : Array.from({ length: n + 1 }, (_, k) => d.start + ((d.end - d.start) * k) / n);
-    let i = 0;
-    while (i < n - 1 && t >= marks[i + 1]) i++;
-    const f = marks[i + 1] > marks[i] ? Math.max(0, Math.min(1, (t - marks[i]) / (marks[i + 1] - marks[i]))) : 1;
-    const wipeX = t >= marks[n] ? b.total + b.padX : t < marks[0] ? 0 : b.xs[i] + b.widths[i] * f;
+    const path: [number, number][] = d.path ?? [[d.start, 0], [d.end, n]];
+    let pos = 0;
+    if (t >= path[path.length - 1][0]) pos = n;
+    else if (t > path[0][0]) {
+      let k = 0;
+      while (t >= path[k + 1][0]) k++;
+      const [t0, p0] = path[k];
+      const [t1, p1] = path[k + 1];
+      pos = p0 + (p1 - p0) * ((t - t0) / (t1 - t0));
+    }
+    const i = Math.min(n - 1, Math.floor(pos));
+    const wipeX = pos >= n ? b.total + b.padX : pos <= 0 ? 0 : b.xs[i] + b.widths[i] * (pos - i);
     if (wipeX > 0) {
       ctx.beginPath();
       ctx.rect(-b.padX, -b.ascent, wipeX + b.padX, h);

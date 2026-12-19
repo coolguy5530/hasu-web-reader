@@ -721,7 +721,9 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   later ones saying their lead-in inside the gap, never past its end). A short call (stretched to 0.9 s or given a `dur`)
   stops where the next placement starts. **Counted in beats** (the user, 2026-12-19): スタンダード, 日本語 and アイヌ語
   ゼンキョウ carry beats per token, and so do their lead-ins: うりゃおい×4 two bars, four claps a bar, しゃー行くぞ a
-  bar, then the MIX's 16 beats (20 with ファイボ ワイパー), ending on the beat nearest the next sung line's start; its
+  bar, then the MIX's 16 beats (20 with ファイボ ワイパー), ending on the beat nearest the next sung line's start. In those
+  16 the words fall on beats 2 and 4 (`rest: 1`, then two beats a word) and the last word starts on the last bar's 2nd
+  beat with its second half held to the verse (ジャー|ジャー, 化|繊: a `[1, 2]` pair, drawn as a wipe path); its
   lead-in takes the 16 beats before, over the end of the line before if need be (never over another placement), and
   the gap's other placements fit before that. After the last line it's counted forward (lead-in from the first beat
   after the line). The tempo is the song's `bpm`, from the game's rhythm-game charts (`rhythmgame_chart_<musicId>_<n>`:
