@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { scrollCarouselTo } from "../components/scrollCarousel";
 import { useReaderLibrary } from "../readerLibrary";
+import { isFocusVisible, useOnScreenAndVisible, useReducedMotion } from "./visibility";
 import type { StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 
 const BASE = import.meta.env.BASE_URL;
@@ -10,7 +11,8 @@ const BASE = import.meta.env.BASE_URL;
 const SETTLE_MS = 150;
 /** How long each chapter stays before the row moves on by itself. */
 const AUTO_MS = 6000;
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+/** How far (px) a card's centre may be from the row's and still count as centred, for a tap. */
+const CENTRED_PX = 8;
 
 /**
  * The front page's Story row, drawn as the game's 活動記録 screen (Assets/Scenes/ActivityRecord.unity, `level24` of the
@@ -35,14 +37,14 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
  *    the synopsis (26, left), in white.
  * As in the game, a tap on a card at the side centres it and a tap on the centred card opens it: the chapter's first
  * part in the reader, or ?resume=1 for the chapter being read; "→ NOW" (ui_activityrecord_btn_now, dark here) centres the
- * chapter being read. The synopsis on the card is English where there's a translation (Hasu-KO; 102期 has none);
+ * chapter being read, which is marked "Reading". The synopsis on the card is English where there's a translation (Hasu-KO; 102期 has none);
  * "More" adds the game's Japanese and the parts as the game's own part thumbnails, each opening its part, and closes
  * when the chapter changes. The heading opens the reader's chapter menu.
  *
  * Like the montage above it (home/clips.tsx), the row moves on by itself: the next chapter every AUTO_MS, back to the
- * first after the last. Not with reduced motion (it starts paused), and it waits while it's off screen or the tab is
- * hidden, while a mouse is over it, a finger on it or keyboard focus in it, and while More is open; a swipe or a tap
- * starts the count over. The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG
+ * first after the last. Not with reduced motion (it starts paused, and stops if the setting comes on), and it waits
+ * while it's off screen or the tab is hidden, while a mouse is over the panel, a finger on it or keyboard focus in it,
+ * and while More is open; a swipe or a tap starts the count over. The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG
  * 2.2.2 asks for the button).
  */
 export function StoryCarousel({ series, reading, summary, className, style }: {
@@ -56,15 +58,12 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   style?: CSSProperties;
 }) {
   const row = useRef<HTMLOListElement>(null);
-  const box = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const library = useReaderLibrary();
   // the centred chapter (null: the one being read, or the first), and whether More is open
   const [view, setView] = useState<{ id: number | null; more: boolean }>({ id: null, more: false });
   const shown = series.find((s) => s.id === view.id) ?? series.find((s) => s.id === reading) ?? series[0];
   const shownIndex = shown ? series.indexOf(shown) : -1;
-  // for the settle timer, which outlives the render that set it
-  const shownId = useRef<number | null>(null);
-  shownId.current = shown?.id ?? null;
   const settle = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(settle.current), []);
   const terms = useMemo(() => termsOf(series), [series]);
@@ -73,6 +72,8 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   const pick = (id: number) => setView((v) => (v.id === id ? v : { id, more: false }));
   // bumped when the row is moved by hand (and once it settles after moving by itself): the count starts over
   const [kick, setKick] = useState(0);
+  // when a pointer last went down on the row: a click without one is the keyboard's Enter, which opens the card
+  const pointerAt = useRef(-Infinity);
 
   /** Once the row settles: the chapter is the card nearest its centre, as the game's scroller selects. */
   const follow = () => {
@@ -104,30 +105,24 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
     pick(s.id);
   };
 
-  // moving on by itself: whether it's on (the pause button), and what it waits for
-  const [auto, setAuto] = useState(() => !matchMedia(REDUCED_MOTION).matches);
+  // moving on by itself: whether it's on (the pause button; off with reduced motion, and when it comes on), and what
+  // it waits for
+  const reduced = useReducedMotion();
+  const [auto, setAuto] = useState(!reduced);
+  useEffect(() => {
+    if (reduced) setAuto(false);
+  }, [reduced]);
   const [hover, setHover] = useState(false);
   const [touching, setTouching] = useState(false);
-  const [onScreen, setOnScreen] = useState(false);
-  const [visible, setVisible] = useState(() => !document.hidden);
-  useEffect(() => {
-    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting), { threshold: 0.25 });
-    if (box.current) io.observe(box.current);
-    const vis = () => setVisible(!document.hidden);
-    document.addEventListener("visibilitychange", vis);
-    return () => {
-      io.disconnect();
-      document.removeEventListener("visibilitychange", vis);
-    };
-  }, []);
-  const moving = auto && !hover && !touching && !view.more && onScreen && visible && series.length > 1;
+  const seen = useOnScreenAndVisible(panel);
+  const moving = auto && !hover && !touching && !view.more && seen && series.length > 1;
   // the next chapter after AUTO_MS, counted again whenever the chapter changes or the row is moved. Keyboard focus in
   // the row is looked at when it's due (tracking it would miss a focused link removed with More): then it waits again
   useEffect(() => {
     if (!moving || !shown) return;
     const t = window.setTimeout(() => {
       const active = document.activeElement;
-      if (active && box.current?.contains(active) && active.matches(":focus-visible")) return setKick((k) => k + 1);
+      if (active && panel.current?.contains(active) && isFocusVisible(active)) return setKick((k) => k + 1);
       goTo(series[(shownIndex + 1) % series.length]);
     }, AUTO_MS);
     return () => window.clearTimeout(t);
@@ -136,20 +131,12 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   const arrow = "h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
   const shownTerm = shown ? termKey(shown) : null;
   const termIndex = Math.max(0, terms.findIndex((t) => t.key === shownTerm));
+  // the latest school year (the Specials come after it)
+  const latestYear = terms.reduce((last, t, i) => (t.key.startsWith("y") ? i : last), terms.length - 1);
   const readOf = (s: StoryIndexSeries) => s.parts.filter((p) => library.progress[p.scriptId]?.finished).length;
   const readingSeries = reading != null ? series.find((s) => s.id === reading) : undefined;
   return (
-    <section
-      ref={box}
-      className={className}
-      style={style}
-      onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
-      onPointerLeave={() => setHover(false)}
-      // touch events, not pointer ones: a pointer is cancelled as soon as the finger starts scrolling the row
-      onTouchStart={() => setTouching(true)}
-      onTouchEnd={() => setTouching(false)}
-      onTouchCancel={() => setTouching(false)}
-    >
+    <section className={className} style={style}>
       <div className="flex items-end gap-2">
         <a href={`${BASE}?menu=1`} className="group min-w-0 flex-1">
           <h2 className="flex items-baseline gap-2">
@@ -175,7 +162,17 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
       </div>
 
       {/* the game's screen, dark like the site: full width on a phone like the montage */}
-      <div className="-mx-5 mt-3 overflow-hidden bg-surface text-fg [container-type:inline-size] md:mx-0 md:rounded-xl">
+      <div
+        ref={panel}
+        // what holds the row (the header's pause button is outside, so pressing play isn't held by its own pointer):
+        // a mouse over the panel, a finger on it (touch events, not pointer ones: a pointer is cancelled as soon as the
+        // finger starts scrolling the row)
+        onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
+        onPointerLeave={() => setHover(false)}
+        onTouchStart={() => setTouching(true)}
+        onTouchEnd={() => setTouching(false)}
+        onTouchCancel={() => setTouching(false)}
+        className="-mx-5 mt-3 overflow-hidden bg-surface text-fg [container-type:inline-size] md:mx-0 md:rounded-xl">
         {terms.length > 1 && (
           <div className="relative flex h-11 items-stretch bg-[#263551]" role="group" aria-label="Jump to a year">
             <button type="button" onClick={() => goTo(terms[0].first)} disabled={termIndex === 0} aria-label="Oldest year" className="z-10 flex w-11 shrink-0 items-center justify-center disabled:opacity-40">
@@ -213,7 +210,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                 })}
               </div>
             </div>
-            <button type="button" onClick={() => goTo(terms[terms.length - 1].first)} disabled={termIndex === terms.length - 1} aria-label="Latest year" className="z-10 flex w-11 shrink-0 items-center justify-center disabled:opacity-40">
+            <button type="button" onClick={() => goTo(terms[latestYear].first)} disabled={termIndex === latestYear} aria-label="Latest year" className="z-10 flex w-11 shrink-0 items-center justify-center disabled:opacity-40">
               <Triangle className="rotate-90" />
             </button>
           </div>
@@ -250,16 +247,25 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                 </div>
                 <a
                   href={href}
-                  // a card at the side is centred first, as the game's cells are; the centred one opens
+                  // a tap on a card at the side centres it, as the game's cells do; the centred one opens. Centred by where it
+                  // is now (a tap right after a swipe comes before the row settles); the keyboard's Enter opens
+                  onPointerDown={() => (pointerAt.current = performance.now())}
                   onClick={(e) => {
-                    if (on) return;
+                    const el = row.current;
+                    const box = e.currentTarget.getBoundingClientRect();
+                    const mid = el ? el.getBoundingClientRect().left + el.clientWidth / 2 : 0;
+                    const byPointer = performance.now() - pointerAt.current < 1500;
+                    if (!byPointer || !el || Math.abs(box.left + box.width / 2 - mid) <= CENTRED_PX) return;
                     e.preventDefault();
                     goTo(s);
                   }}
-                  aria-label={`${s.yearText} ${s.monthText}: ${s.titleEn ?? s.title}`}
+                  aria-label={`${here ? "Continue reading " : ""}${s.yearText} ${s.monthText}: ${s.titleEn ?? s.title}`}
                   className={`relative mt-[1.6cqw] block overflow-hidden rounded-[3.05cqw] bg-ink shadow-[0_2.9cqw_0_rgba(0,0,0,0.35)] transition-opacity duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#73a1ff] ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${on ? "opacity-100" : "opacity-60"}`}
                 >
                   <img src={assetUrl(s.card!)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                  {here && (
+                    <span className="absolute left-[2.4cqw] top-[2.4cqw] rounded-full bg-[#73a1ff] px-2 py-0.5 font-poppins text-[max(10px,2.2cqw)] leading-tight text-white">Reading</span>
+                  )}
                   {/* the lower 400 of 1115 units: black from 0 to 45%, starting 12% in; the title and the synopsis on it */}
                   <span className={`absolute inset-x-0 bottom-0 flex flex-col justify-end bg-[linear-gradient(to_bottom,rgba(0,0,0,0)_12%,rgba(0,0,0,0.45))] px-[3.9cqw] text-white ${wide ? "top-0 pb-[1.6cqw]" : "h-[36%] pb-[3.2cqw]"}`}>
                     <span lang="ja" className="line-clamp-2 text-center font-jp text-[max(12px,2.7cqw)] font-medium leading-snug">{s.title}</span>
@@ -333,7 +339,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
 /** The game's state mark: a white dot ringed in #6e9cff (ui_activityrecord_icon_pochi), filled with a check once read. */
 function StateMark({ done }: { done: boolean }) {
   return done ? (
-    <span aria-label="all parts read" className="relative flex h-[max(14px,3.7cqw)] w-[max(14px,3.7cqw)] items-center justify-center rounded-full border-[1.5px] border-[#cdddff] bg-[#73a1ff] text-[max(8px,2cqw)] leading-none text-white">
+    <span role="img" aria-label="all parts read" className="relative flex h-[max(14px,3.7cqw)] w-[max(14px,3.7cqw)] items-center justify-center rounded-full border-[1.5px] border-[#cdddff] bg-[#73a1ff] text-[max(8px,2cqw)] leading-none text-white">
       ✓
     </span>
   ) : (
