@@ -523,8 +523,8 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
 
 /**
  * Every GradientColor in the game's archive list and its popups runs left #65defc to right #938aff.
- * Only the filter popup keeps it (header, OK button, the radio buttons' dot: the user kept the popup's
- * game look); the list around it uses the site's periwinkle `action`.
+ * Here only the filter popup has it (header, OK button, the radio buttons' dot: the user kept the popup's
+ * game look); the list around it uses the site's periwinkle `action`. The players fill their controls with it too.
  */
 const GAME_GRADIENT = "bg-action-gradient";
 
