@@ -200,6 +200,8 @@ export default function GachaPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      // a card viewer on top handles its own Escape (closing just itself, not the result under it)
+      if (viewCard) return;
       if (dialog) {
         if (e.key === "Escape") setDialog(null);
         return;
@@ -211,7 +213,7 @@ export default function GachaPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dialog, step]);
+  }, [dialog, step, viewCard]);
 
   const pull = useCallback(
     (button: PullButton) => {

@@ -48,6 +48,17 @@ CARDS = ROOT / "public" / "data" / "cards.json"
 FULL_WIDTH = 1280
 
 
+class _TextureAsSprite:
+    """A Texture2D standing in for a Sprite over its whole rect."""
+
+    def __init__(self, tex):
+        self.image = tex.image
+        w, h = self.image.size
+        self.m_Rect = type("R", (), {"width": w, "height": h})()
+        self.m_Pivot = type("P", (), {"x": 0.5, "y": 0.5})()
+        self.m_PixelsToUnits = 100.0
+
+
 def anim_art(index_path: Path) -> set[str]:
     """Every image_gacha_card_back / effect_bg / unit_logo / cardinfo sprite in the bundle index."""
     pat = re.compile(r"image_gacha_(card_back|effect_bg_\d+|unit_logo_\d+|cardinfo_\d+_\d+)")
@@ -109,7 +120,12 @@ def main() -> None:
                 continue
             try:
                 env = index.load_env(container)
-                sprite = next(o.read() for o in env.objects if o.type.name == "Sprite")
+                sprite = next((o.read() for o in env.objects if o.type.name == "Sprite"), None)
+                if sprite is None:
+                    # a bundle with only its Texture2D (image_gacha_pack_turn_00_1050401, the one in 215 × 19): the
+                    # texture whole, at a centred pivot and 100 px per unit like its siblings
+                    tex = next(o.read() for o in env.objects if o.type.name == "Texture2D")
+                    sprite = _TextureAsSprite(tex)
                 img = sprite.image.convert("RGBA")
                 # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left), so the
                 # pivot (normalized over the rect) places it as Unity does
