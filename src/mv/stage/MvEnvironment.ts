@@ -342,9 +342,6 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
     m.blendDst = THREE.OneFactor;
   }
   const caustic = caustics && CAUSTIC_SHADERS.test(def.shader);
-  // URP's Lit / Unlit, alpha-blended with Preserve Specular (the camera decorations): _ALPHAPREMULTIPLY_ON, so the
-  // program multiplies its colour by its alpha for One / OneMinusSrcAlpha
-  const premultiply = /^Universal Render Pipeline\//.test(def.shader) && blendSrc === 1 && blendDst === 10;
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     Object.assign(shader.uniforms, stageLight, { sekaiIntensity: this.userData.intensity });
     if (caustic) {
@@ -362,7 +359,6 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
       .replace("#include <colorspace_fragment>", "");
     // the caustics onto the lit colour (the program adds them after its light and fog; not into the bloom target)
     if (caustic) shader.fragmentShader = shader.fragmentShader.replace("if (sekaiBright > 0.5)", `${CAUSTIC_FRAGMENT}\nif (sekaiBright > 0.5)`);
-    if (premultiply) shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= diffuseColor.a;");
     if (billboard) {
       Object.assign(shader.uniforms, this.userData.billboard);
       shader.vertexShader = shader.vertexShader
@@ -384,7 +380,7 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
         );
     }
   };
-  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}${premultiply ? "-premultiply" : ""}`;
+  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}`;
   return m;
 }
 
@@ -600,8 +596,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       if (/ColorMap|RimDark-Transparent$/.test(def.shader) && !def.textures?._LightMapTex && def.textures?._ColorTex) slots.push(["_ColorTex", "lightMap", 1]);
       await Promise.all(
         slots.map(async ([prop, field, channel]) => {
-          // URP's Lit / Unlit (the camera decorations' materials) keep their picture in _BaseMap
-          const spec = def.textures?.[prop] ?? (prop === "_MainTex" ? def.textures?._BaseMap : undefined);
+          const spec = def.textures?.[prop];
           if (!spec?.uri) return;
           m[field] = await loadStageTexture({ ...spec, uri: spec.uri }, channel);
           m.needsUpdate = true;

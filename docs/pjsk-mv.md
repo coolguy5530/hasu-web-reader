@@ -276,16 +276,23 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
     `SekaiCharacterDirectionalLight`). All 30 attribute hashes in KILLER's light timeline resolve.
 - **Sizes:** KILLER has 207 tracks and 139 light tracks (stage.json 0.7 MB). ROKI has 2,200 tracks (3.1 MB, 134 KB
   gzipped, which is how the bucket serves JSON).
-- **Camera decoration:** its materials are URP Lit, with the picture in `_BaseMap`. They blend One / OneMinusSrcAlpha
-  with Preserve Specular, so the program premultiplies by alpha. The player reads `_BaseMap` where there's no
-  `_MainTex` and premultiplies these materials. KILLER's black intro card and its "ご視聴ありがとうございました！" end card,
-  with blinking chibis, draw over the camera.
+- **Camera decoration:** the bundle holds the prefab, `decoration` (the container's `decoration.prefab`, on the
+  game's `Sekai/Live/CameraProp/*` shaders), and its FBX's import (`stage_21_0474_Cinema`, on URP Lit placeholder
+  materials whose `_BaseMap` is a 64 × 64 black square from `camera_decoration/0036`); the exporter takes `decoration`,
+  as for the stage decorations. Material names repeat (`#2` is appended to keep them apart, since the player matches
+  materials by name). CameraProp/Transparent's pass has `ZTest` 0 (Disabled: no depth test) and `ZWrite` off, so its
+  cards draw over the opaque `camera_def` backdrop in render-queue order.
+- **Checked** against the official KILLER video (2026-12-19, `.inspect-tmp/pjsk-mv/align0474/v3/grid.jpg`; video time
+  = timeline time − 7.00 s by the sekai vocal's loudness, r = 0.983): the pink "準備中…" intro card (0–10.8 s, where
+  `Cinema21_07`'s track turns the backdrop off) and the "ご視聴ありがとうございました！" end card from 102.9 s match. The camera
+  matches shot for shot at 63.5–66.5 s and 79–81 s; at 80 s it frames lower (no CameraAdjustment yet).
 - **Checked** against the official ROKI video (2026-12-18, `.inspect-tmp/pjsk-mv/stage4b/0002/grid.jpg`, 6 times):
   the room, its light and the animated floating ロックンロール text match at every time.
 - **Not yet:**
   - SkinnedMeshRenderers and their tracks (4 in KILLER's decoration, 15 in ROKI's).
-  - The monitors' settings: KILLER's `main_monitor_01` draws white at 50 s and 95 s, presumably where the game shows
-    the sub camera or its `tex_moni_anime` sheets.
+  - The monitors (`LiveMonitor` components): KILLER's `main_monitor_01` is `imageType` 1, the sub camera's picture,
+    and draws white at 50 s and 95 s. The sub camera films the equaliser, hearts and chat bubbles the effect timeline
+    builds about 50 m off stage (pjsk-hasu's notes), so it needs the effects exported too.
   - The light controllers, particle effects, height fog, lens flares, post effects and props, and the effect and
     penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track

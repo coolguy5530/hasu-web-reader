@@ -317,7 +317,12 @@ class MvStageExporter(StageExporter):
             if uri:
                 sc, of = env.m_Scale, env.m_Offset
                 textures[slot] = {"uri": uri, "scale": [float(sc.x), float(sc.y)], "offset": [float(of.x), float(of.y)]}
-        name = f"{self.binding}/{m.m_Name}"
+        # names aren't unique: KILLER's camera decoration has two camera_def materials, the pink card and a 64 × 64
+        # black placeholder (the player matches materials by name)
+        name, n = f"{self.binding}/{m.m_Name}", 1
+        while name in self.mat_defs:
+            n += 1
+            name = f"{self.binding}/{m.m_Name}#{n}"
         d: dict = {"name": name, "shader": shader, "floats": floats, "colors": colors, "textures": textures}
         queue = int(tt.get("m_CustomRenderQueue", -1))
         if state is not None:
@@ -327,7 +332,7 @@ class MvStageExporter(StageExporter):
             d["transparent"] = not (src == 1 and dst == 0)
             d["additive"] = dst == 1
             d["depthWrite"] = bool(zw)
-            d["depthTest"] = zt != 8  # CompareFunction.Always
+            d["depthTest"] = zt not in (0, 8)  # CompareFunction Disabled (CameraProp/Transparent's), Always
             d["side"] = {0: "double", 1: "back"}.get(int(cull), "front")  # CullMode Off, Front (draws back faces), Back
             if queue < 0:
                 tags = dict(state.get("m_Tags", {}).get("tags", []))
@@ -526,8 +531,9 @@ def main() -> None:
             go_comp[o.read_typetree()["m_GameObject"]["m_PathID"]].setdefault("MonoBehaviour", []).append(o)
         trs = {o.path_id: o for o in by_type["Transform"]}
         roots = [o for o in by_type["Transform"] if not o.read().m_Father.m_PathID]
-        # the prefab's own root: `stage` / `decoration` (a stage bundle also holds stage_vr); a camera decoration's only
-        want = {"Stage": "stage", "CameraDecoration": None}.get(binding, "decoration")
+        # the prefab's own root: `stage` / `decoration` (a stage bundle also holds stage_vr; a camera decoration bundle
+        # its FBX's import, `stage_21_0474_Cinema`, on URP Lit placeholder materials)
+        want = "stage" if binding == "Stage" else "decoration"
         root = next((o for o in roots if o.read().m_GameObject.read().m_Name == want), roots[0] if roots else None)
         if root is None:
             continue
