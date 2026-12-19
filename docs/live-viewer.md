@@ -765,7 +765,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   Kozue 6/6/5/4, Tsuzuri 6/7/5/5, Megumi 6/8/7/3, Kaho 6/6/9/2, Sayaka 7/8/8/4, Rurino 7/7/8/3, Ginko
   11/12/11/8, Kosuzu 14/15/11/6, Hime 10/10/4/8, Izumi 13/15/6/10, Ceras 14/15/12/8. A character without
   limits keeps her eyes at rest (the game's zero default): of the cast editor's choices, the 106th term (9012,
-  9013), who never performed in a recorded live.
+  9013), Sachi (9007) and Hiromi (9011), who never performed in a recorded live.
 - **Behind her.** With the target less than sin 2.5° (`ForwardThreshold` 0.04361) in front of the face (from
   between the eye parents along the Head's +Y), the game eases the eyes back to rest; so does the viewer.
 - **Easing.** The game eases towards the clamped rotation each frame (the clip's `dumpingValue`; ×15/s when
@@ -1820,6 +1820,18 @@ work, and the traps:
     blue-lit face (アイシイ at Bloom Garden Party 1480 s: `_KeyLightColor` (0.46, 0.81, 1), `_OverrideMainLightColor` 1, the
     highlight's `_MainLightIntensity` 1.8 never arrived). Ceras's blue eyes read yellow-green and pink on Tsuzuri's
     outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
+  - **She stands at the head's height** (since 2026-12-19, user's ask). Before, a grafted head rode on the outfit
+    owner's body: Ceras's head (humanScale 0.870) on Tsuzuri's outfit (0.978) stood 12% too tall, Hiromi's (0.975)
+    on Sayaka's (0.900) 8% too short. `buildModel` scales the outfit's hips bone by head ÷ outfit humanScale (the
+    hips are placed in the root's space, so the recorded positions don't move), the body's Head bone back by the
+    inverse (the grafted hair at its own size), and the face rig's neck and head offsets by it (the copier puts the
+    face rig at UpperChest at its own scale, so the face meets the scaled neck); `stageRoot` takes the hips' height
+    from the head's humanScale (`graftScales`, only once the body is scaled), the ground position from the recorded
+    costume's as before. MagicaCloth runs each cloth at its own world scale (a bone chain's parent's, a mesh cloth's
+    host's; it was the model's), as its team scale is its component's; UTJ springs need nothing (their lengths are
+    measured on the built model). BGP 1425 s, head bone heights: Ceras 1.289 m (her own body 1.308 m, unscaled
+    1.457 m), Hiromi 1.477 m (own 1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's
+    fixed shots were framed for the original performer, so a shorter one sits lower in them.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
@@ -1831,7 +1843,15 @@ work, and the traps:
   fetched with the site as Referer, else 403) in the game's style: the white symbol at 0.95 scale on an 80 px
   disk of the icon's colour, which reproduces Izumi's game symbol from the site's 11. Those colours (Maika
   `#ff9300`, Aoi `#cfed7d`) are their member colours; the site's Izumi is exactly 1051's. Their prefabs carry every component a member's does (ExpressionSettings, SubBoneReference, the
-  same sub-bone order). Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
+  same sub-bone order). Since 2026-12-19 two story characters are picks too (`?cast=` letters `n`/`o`): Sachi (NPC
+  9007, masterdata character 1011 Ogami Sachi, colour `#77805e`; six costumes: winter and summer uniforms, gym
+  clothes, school coat, uniform without armband, autumn casual) and Hiromi (9011, a sub-character only, no colour:
+  the grey fallbacks; one costume, spring casual). `costumemodels.tsv` lists their costumes, so they need no
+  `EXTRA_COSTUMES` row, only what makes them loadable: avatars (`export_live_avatar.py`), cloth (Hiromi's
+  MagicaCloth through Unity and the topology probe, Sachi's UTJ springs from the prefabs), and faces. Their prefabs
+  have no ExpressionSettings and the bundles no expression controller for them, so `scripts/compose_live_face.py`
+  makes the face JSON from their story EmotionData (docs/data-not-from-the-dump.md). No charasymbol: their badges
+  are plain circles. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
   its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
   appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the

@@ -3508,10 +3508,17 @@ export function createCostumeCloth(
   }
 
   if (boneSims.length === 0 && meshSims.length === 0 && !constraints) return null;
+  // Each cloth at its own world scale (MagicaCloth's team scale is its component's): a bone chain's parent's, a mesh
+  // cloth's host's. The same as the model's unless parts are scaled: the choreo viewer's Head & hair scales the
+  // outfit body at the hips and the grafted hair back at the head (LiveStage.buildModel).
+  const simScale = (o: THREE.Object3D | null | undefined, fallback: number) =>
+    (o ? _vF.setFromMatrixScale(o.matrixWorld).x : 0) || fallback;
+  const boneScale = (b: BoneClothSim, fallback: number) => simScale(b.entries[0]?.node.parent, fallback);
+  const meshScale = (m: MeshClothSim, fallback: number) => simScale(m.sys.hostNode, fallback);
   // The pose the costume was built in is the cloth's initial pose, at the model's scale then
   const buildScale = _vE.setFromMatrixScale(model.matrixWorld).x || 1;
-  for (const b of boneSims) { b.captureAnim(); b.sys.setInitialPose(buildScale); }
-  for (const m of meshSims) { m.captureAnim(); m.sys.setInitialPose(buildScale); m.afterBones = boneSims.length > 0; }
+  for (const b of boneSims) { b.captureAnim(); b.sys.setInitialPose(boneScale(b, buildScale)); }
+  for (const m of meshSims) { m.captureAnim(); m.sys.setInitialPose(meshScale(m, buildScale)); m.afterBones = boneSims.length > 0; }
 
   let needsReset = true;
 
@@ -3563,16 +3570,16 @@ export function createCostumeCloth(
       for (const b of boneSims) {
         b.captureAnim();
         if (needsReset) b.sys.needsReset = true;
-        b.sys.checkTeleport(scale);
+        b.sys.checkTeleport(boneScale(b, scale));
       }
       for (const m of meshSims) {
         m.captureAnim();
         if (needsReset) m.sys.needsReset = true;
-        if (m.sys.checkTeleport(scale)) m.resetRotations();
+        if (m.sys.checkTeleport(meshScale(m, scale))) m.resetRotations();
       }
       needsReset = false;
-      for (const b of boneSims) b.sys.frame(dt, scale);
-      for (const m of meshSims) m.sys.frame(dt, scale);
+      for (const b of boneSims) b.sys.frame(dt, boneScale(b, scale));
+      for (const m of meshSims) m.sys.frame(dt, meshScale(m, scale));
       for (const c of activeColliders) c.setStep(1, 1);
 
       // 2. Write solved state back to bones and skirt meshes

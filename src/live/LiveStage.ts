@@ -642,6 +642,8 @@ export class LiveStage {
   private clothJsons = new Map<string, Promise<CostumeClothJson | null>>();
   /** Avatar humanScale per costume, once its avatar JSON has loaded (see stageRoot). */
   private humanScales = new Map<string, number>();
+  /** A grafted head's humanScale per worn key (`outfit+head`), once buildModel has scaled the outfit body to it. */
+  private graftScales = new Map<string, number>();
   /** Face JSONs that have loaded (null: the costume has none), for remapping expressions. */
   private faceReady = new Map<string, FaceJson | null>();
   /** Scratch for a reassigned slot's own position. */
@@ -1299,9 +1301,10 @@ export class LiveStage {
    * loaded.
    */
   private stageRoot(m: Member, c: Member["costumes"][number], t: number, pos: Vec3, out: Vec3): Vec3 | null {
-    const height = this.humanScales.get(outfitOf(c.costume)) ?? 1;
+    // a grafted head's outfit body is scaled to the head's height (buildModel), so are her hips
+    const height = this.graftScales.get(c.costume) ?? this.humanScales.get(outfitOf(c.costume)) ?? 1;
     const recorded = this.entryAt(m.costumes, t)?.costume;
-    let ground = height;
+    let ground = this.humanScales.get(outfitOf(c.costume)) ?? 1;
     if (recorded && recorded !== outfitOf(c.costume)) {
       // setCast loads the recorded costumes' avatars; until then she isn't placed (rather than placed wrong)
       const s = this.humanScales.get(recorded);
@@ -1788,6 +1791,25 @@ export class LiveStage {
         built.copyFaceBones = grafted.copyFaceBones;
         built.facePairs = grafted.copyFaceBones ? grafted.pairs : null;
         graft = grafted.graft;
+        // The outfit body at the head's height (humanScale), so she stands as tall as her own body would. The hips
+        // bone scales the body (the recorded positions stay put: applyPose places the hips in the root's space and
+        // leaves their scale), the body's Head bone undoes it for the grafted hair (her own size), and the face rig
+        // (put at UpperChest at its own scale by the copier) takes the scaled neck and head lengths. The cloth is
+        // built after, at each chain's world scale (cloth.ts).
+        const s = donorAv.scale / av.scale;
+        const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
+        const hipsNode = byName(av.nodes[av.hips].name);
+        const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
+        if (hipsNode && headNode && Math.abs(s - 1) > 1e-3) {
+          hipsNode.scale.setScalar(s);
+          headNode.scale.setScalar(1 / s);
+          for (const k of ["neck", "head"] as const) {
+            const face = grafted.pairs[k] && model.getObjectByName(grafted.pairs[k][0]);
+            if (face) face.position.multiplyScalar(s);
+          }
+          model.updateMatrixWorld(true);
+          this.graftScales.set(key, donorAv.scale);
+        }
       }
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
