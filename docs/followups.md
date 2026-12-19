@@ -17,6 +17,18 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **The first skip back on a shared link waits for the network** (2026-12-18). The audio element downloads from
+  the link's `t` on, so the first ← behind `t` makes a range request, and the picture holds until the sound comes
+  (`docs/live-viewer.md`, "After a seek or Play"): ~200 ms on a 10 Mbps / 150 ms link, 1.5 s in the user's
+  recording. To fix it, get the audio before `t` downloaded too, e.g. fetch the byte range for `t − 30 s … t`
+  from `audio.m4a`'s sample table so the HTTP cache has it (untested: whether Chrome's media loader reads
+  from the HTTP cache for these ranges). Not tried yet.
+- **Safari's audio clock after a seek or Play isn't measured** (2026-12-18). The fix for the "jumps twice" stutter
+  ends the hold after a seek from Chrome's measured pattern (`docs/live-viewer.md`, "After a seek or Play"). Safari,
+  every iOS browser and Firefox release once `currentTime` has moved 20 ms at a steady pace. A picture ahead of
+  the audio waits for it there too, but none of this was measured in those engines. Playwright's WebKit is killed at launch on this Mac. To measure it, log `audio.currentTime` per frame on an
+  iPhone or in the simulator's Safari after a skip and a Play, and see whether it also runs on, holds, then runs.
+
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
