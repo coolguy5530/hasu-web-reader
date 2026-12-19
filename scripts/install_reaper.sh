@@ -11,6 +11,11 @@ plist="$HOME/Library/LaunchAgents/$label.plist"
 domain="gui/$(id -u)"
 
 launchctl bootout "$domain/$label" 2>/dev/null || true
+# bootout returns before the job is gone, and a bootstrap meanwhile fails ("5: Input/output error")
+for _ in $(seq 1 20); do
+  launchctl print "$domain/$label" >/dev/null 2>&1 || break
+  sleep 0.5
+done
 if [[ "${1:-}" == --uninstall ]]; then
   rm -f "$plist" "$dest"
   echo "removed $label"
@@ -36,5 +41,9 @@ cat > "$plist" <<EOF
 </dict>
 </plist>
 EOF
-launchctl bootstrap "$domain" "$plist"
+for try in 1 2 3; do
+  launchctl bootstrap "$domain" "$plist" && break
+  ((try < 3)) || exit 1
+  sleep 2
+done
 echo "installed $label: $dest every 15 min, log $dir/reaper.log"

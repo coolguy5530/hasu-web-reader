@@ -12,7 +12,7 @@ import { basename, join } from "node:path";
 import { holdHeavyLock } from "./heavy_lock.mjs";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const withTimeout = (p, ms, what) => Promise.race([p, sleep(ms).then(() => Promise.reject(new Error(`${what} timed out after ${ms / 1000} s`)))]);
+export const withTimeout = (p, ms, what) => Promise.race([p, sleep(ms).then(() => Promise.reject(new Error(`${what} timed out after ${ms / 1000} s`)))]);
 
 /**
  * -> { send, evaluate, cleanup, exited }: a headless Chrome with one page at `width`×`height`. `exited` rejects when
@@ -58,13 +58,20 @@ export async function launchChrome({ width, height, chrome = "/Applications/Goog
     pending.delete(m.id);
     m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
   };
-  // messages are JSON, each ended by a NUL
-  let buffered = "";
+  // messages are JSON, each ended by a NUL; a long one (a clip's base64, tens of MB) comes in many chunks, kept as
+  // pieces until its NUL, so only each new chunk is searched
+  let pieces = [];
   fromChrome.setEncoding("utf8");
   fromChrome.on("data", (chunk) => {
-    const parts = (buffered + chunk).split("\0");
-    buffered = parts.pop();
-    for (const part of parts) onMessage(JSON.parse(part));
+    let start = 0;
+    for (let end = chunk.indexOf("\0"); end !== -1; end = chunk.indexOf("\0", start)) {
+      pieces.push(chunk.slice(start, end));
+      const text = pieces.join("");
+      pieces = [];
+      start = end + 1;
+      onMessage(JSON.parse(text));
+    }
+    if (start < chunk.length) pieces.push(chunk.slice(start));
   });
   fromChrome.on("close", () => { for (const p of pending.values()) p.reject(new Error("devtools pipe closed")); pending.clear(); });
   const send = (method, params = {}, ms = 60000) =>

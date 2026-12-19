@@ -69,10 +69,14 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
   and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
   `story_audio_slow.mjs`) take it, and so the compare scripts that run them do too. A new script that starts Chrome
   calls `holdHeavyLock()` first.
-- `headless_live.mjs` talks to Chrome over `--remote-debugging-pipe`, so Chrome quits with its script, a SIGKILL too
-  (checked 2026-12-19: gone within 3 s); Playwright's own launch pipes the same way.
+- Chrome goes with its script, a SIGKILL too. `holdHeavyLock()` starts a watchdog that kills the script's children once
+  it's gone: Playwright's Chrome doesn't quit by itself (2026-12-19: still running 33 s after a `kill -9` of its node,
+  though Playwright talks to it over a pipe; with the watchdog, gone within 4 s). `headless_live.mjs` also talks to
+  Chrome over `--remote-debugging-pipe`, which its Chrome does quit on (gone within 3 s).
 - One iOS simulator: a `PreToolUse` hook (`.claude/hooks/one-simulator.sh`) refuses `simctl boot` and `open -a Simulator`
-  while another device is booted. Reuse it, and `xcrun simctl shutdown <udid>` when done.
+  while another device is booted (run as a command; a grep or a commit message naming them passes). Reuse it, and `xcrun
+  simctl shutdown <udid>` when done. Running simctl or idb on a booted device (its udid, or simctl's `booted`) touches
+  `~/.cache/hasu-web-reader/keep-simulator-<udid>`, the reaper's sign that it's in use.
 - Close a VS Code browser tab running a viewer once the check is done, rather than leaving it open behind other tabs.
   Left paused, the viewers already draw nothing (headless Chrome on Metal, 20 s, 2026-12-19: story reader before Start
   and a paused live both 0 WebGL draw calls a second and ~7% CPU, a blank page 1%; the live still runs its animation
@@ -82,10 +86,11 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
   connections a second, the proxy held one core at ~95%, and github.io and api.github.com timed out from the sessions
   for minutes at a time. Close sessions that are done.
 - What's left anyway, a launchd agent clears every 15 min (`scripts/reap_idle.sh`, log in
-  `~/.cache/hasu-web-reader/reaper.log`): a headless Chrome whose script is gone (parent launchd, over 20 min old, no
-  DevTools client connected), a simulator booted over 2 h, and the `idb_companion` of a simulator that's down. A
-  session still using its simulator touches `~/.cache/hasu-web-reader/keep-simulator-<udid>` (good for 2 h). `--dry-run`
-  says what it would do. Install it from the user's Terminal, not the session (it can't write
+  `~/.cache/hasu-web-reader/reaper.log`): a headless Chrome the scripts or Playwright started (a `live-capture-*` or
+  `playwright_*` profile, or DevTools over a pipe) whose script is gone (parent launchd, over 20 min old, no DevTools
+  client connected; a Chrome started by hand with its own profile is left alone), a simulator nobody has used for 2 h
+  (booted that long and its keep file untouched; a session using it some other way, such as the device-control tools,
+  touches the file itself), and the `idb_companion` of a simulator that's down. `--dry-run` says what it would do. Install it from the user's Terminal, not the session (it can't write
   `~/Library/LaunchAgents`): `scripts/install_reaper.sh`, again after the script changes; `--uninstall` removes it.
 - `SMOKE_CHROME=1` smoke runs draw WebGL on the GPU (Metal); only CI's runs use SwiftShader, which draws on the CPU.
 

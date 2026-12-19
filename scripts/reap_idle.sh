@@ -1,10 +1,12 @@
 #!/bin/bash
 # Stops what sessions leave drawing power with nobody using it (docs/dev-environment.md, "One heavy thing at a time"):
-# - a headless Chrome whose script is gone (its parent is launchd), older than 20 min, with no DevTools client
-#   connected: on 2026-12-19 one a killed capture left drew ~36% CPU for 15 h;
-# - an iOS simulator booted more than 2 h (~76% CPU plus the GPU while booted, looked at or not), unless
-#   ~/.cache/hasu-web-reader/keep-simulator-<udid> was touched in the last 2 h; and the idb_companion of a device
-#   that isn't booted any more.
+# - a headless Chrome the repo's scripts or Playwright started (a live-capture-* or playwright_* profile, or DevTools
+#   over a pipe, which nothing can reach once its script is gone) whose script is gone (its parent is launchd), older
+#   than 20 min, with no DevTools client connected: on 2026-12-19 one a killed capture left drew ~36% CPU for 15 h. A
+#   Chrome someone started by hand with their own profile is left alone;
+# - an iOS simulator nobody has used for 2 h (~76% CPU plus the GPU while booted, looked at or not): booted that long,
+#   and ~/.cache/hasu-web-reader/keep-simulator-<udid> not touched in that time (.claude/hooks/one-simulator.sh touches
+#   it whenever a session runs simctl or idb on it); and the idb_companion of a device that isn't booted any more.
 # launchd runs it every 15 min (scripts/install_reaper.sh); --dry-run only says what it would do. Logs to
 # ~/.cache/hasu-web-reader/reaper.log.
 set -uo pipefail
@@ -39,7 +41,9 @@ while read -r pid; do
     lsof -nP -iTCP:"$port" -sTCP:ESTABLISHED 2>/dev/null | awk -v p="$pid" 'NR > 1 && $2 != p' | grep -q . && busy=1
   done
   ((busy)) && continue
-  profile=$(ps -o args= -p "$pid" | grep -oE -- '--user-data-dir=[^ ]+' | head -1)
+  args=$(ps -o args= -p "$pid")
+  profile=$(grep -oE -- '--user-data-dir=[^ ]+' <<<"$args" | head -1)
+  grep -q -- '--remote-debugging-pipe' <<<"$args" || grep -Eq '/(live-capture-|playwright_)[^/ ]*$' <<<"$profile" || continue
   act "kill headless Chrome $pid (orphaned, ${age} min, ${profile#--user-data-dir=})" kill "$pid"
 done
 

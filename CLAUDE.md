@@ -89,7 +89,7 @@ choreo viewer, `live.html`), the way the game showed them.
   drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns (`scripts/heavy_lock.mjs`;
   a new script that starts Chrome calls `holdHeavyLock()`), a hook refuses a second simulator, and when a check is done
   shut your simulator down and close VS Code browser tabs running a viewer. A launchd reaper (`scripts/reap_idle.sh`)
-  stops orphaned headless Chrome and simulators booted over 2 h; touch `keep-simulator-<udid>` to keep yours
+  stops orphaned headless Chrome and simulators unused for 2 h; simctl and idb calls mark one in use
   (`docs/dev-environment.md`, "One heavy thing at a time").
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no

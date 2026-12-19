@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launchChrome, sleep } from "./headless_live.mjs";
+import { launchChrome, sleep, withTimeout } from "./headless_live.mjs";
 
 const args = {};
 const argv = process.argv.slice(2);
@@ -35,7 +35,6 @@ const receiver = args.receiver ?? "http://127.0.0.1:8799";
 const chrome = args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const driver = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "costume_thumbs_driver.js"), "utf8");
 
-const withTimeout = (p, ms, what) => Promise.race([p, sleep(ms).then(() => Promise.reject(new Error(`${what} timed out after ${ms / 1000} s`)))]);
 let browser = null;
 for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(sig, () => { browser?.cleanup(); process.exit(code); });
 
