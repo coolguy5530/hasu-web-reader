@@ -319,8 +319,7 @@ go-ahead (a worker architecture).
      timestamp, so a re-upload of an unchanged file keeps its MD5 and directory version. **Adopted 2026-12-18:** GLBs are
      stored `Content-Encoding: br` (`upload_assets_gcs.sh`, `scripts/glb_brotli.py`; asset-server.md, "Downloading"),
      checked first on GCS, the CDN, Chrome and iPhone Safari with a test object. The 950 costume GLBs (11.13 GB raw)
-     are 2.92 GB as Brotli; one costume (3d_costume_1001102101) was uploaded that way on 2026-12-18, the other 949
-     wait for an upload from the owner's Terminal. With Brotli costumes, 104-ep3-part3 had 19.99 MB before line 1's stage instead of
+     are 2.92 GB as Brotli, uploaded that way on 2026-12-19 (with the 950 split files below, 1.77 GB). With Brotli costumes, 104-ep3-part3 had 19.99 MB before line 1's stage instead of
      23.25 and was ready at 17.6 s instead of 19.9 (its gate still timed out); 103-ep17-part1 10.61 MB instead of 11.56,
      11.8 s instead of 12.2.
   2. **Mip level 0 of every texture deferred** (fetched after the first frame): −46 to −50% of the first download (six

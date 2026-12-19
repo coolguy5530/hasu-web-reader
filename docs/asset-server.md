@@ -59,7 +59,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 
 | Prefix | Objects | Size | Served? |
 | --- | ---: | ---: | --- |
-| `3d/` (costume, ppadv, motions, emotions, tears, animations, metadata) | 4,143 | 5.1 GB | yes |
+| `3d/` (costume, ppadv, motions, emotions, tears, animations, metadata) | 8,541 (2026-12-19) | 6.3 GB (2026-12-19; `3d/costume` 4.7 GB: 1,900 Brotli GLBs with the split files, #196) | yes |
 | `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes |
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.1 GB (51 Opus at 96 kbps since 2026-12-17, #196; 0.2 GB before) | yes |
@@ -337,9 +337,9 @@ gcloud storage cp -r gs://hasu-archive-assets/live/fes-20251031 public/assets/li
 gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/
 ```
 
-GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; on that day one costume,
-3d_costume_1001102101, with the rest of `3d/costume` staged for an upload from the owner's Terminal; other folders'
-GLBs switch as they're next uploaded, so the bucket holds both) and JSON with `Content-Encoding: gzip`. Browsers decompress both. `gcloud storage cp` decompresses
+GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; every `3d/costume` GLB since
+2026-12-19, uploaded from the owner's Terminal with the split files: 1,900 files, 4.69 GB; other folders' GLBs switch
+as they're next uploaded, so the bucket holds both) and JSON with `Content-Encoding: gzip`. Browsers decompress both. `gcloud storage cp` decompresses
 only gzip: a GLB comes down as Brotli bytes, so run `uv run scripts/glb_brotli.py decode <files>` on it
 (`cache_episode_assets.py` does). The costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
 (iOS 27 simulator): a Brotli test object came back with `Content-Encoding: br` and decoded to the exact GLB on all of
