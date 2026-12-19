@@ -29,10 +29,17 @@ export const loAstcGlbUrl = (astcUrl: string, slow = false) =>
 export function loGlbUrls(astcUrl: string): string[] {
   const half = loAstcGlbUrl(astcUrl), small = loAstcGlbUrl(astcUrl, true);
   if (noTopLevels.has(small)) return [half]; // (its top levels are missing: it would stay at 256 px)
-  if (storedCopy(small)) return [small, half];
-  if (storedCopy(half)) return [half];
-  return slowConnection() ? [small, half] : [half];
+  // one pick per costume for the page: the reader loads a copy per character, and a pick that changed between them
+  // (the connection measured since) would download the costume twice
+  let pick = picked.get(astcUrl);
+  if (!pick) {
+    pick = storedCopy(small) ? [small, half] : storedCopy(half) ? [half] : slowConnection() ? [small, half] : [half];
+    picked.set(astcUrl, pick);
+  }
+  return pick;
 }
+/** The lo GLBs picked per costume (loGlbUrls). */
+const picked = new Map<string, string[]>();
 
 /** A file next to `url`, keeping its query (the directory's ?v=). */
 const sibling = (url: string, name: string) => {
