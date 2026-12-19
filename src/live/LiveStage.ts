@@ -1992,9 +1992,9 @@ export class LiveStage {
     };
     const droppedSlot = usedBy(dropped);
     built.looks = built.looks.filter((l) => !dropped.includes(l));
-    built.slots = built.slots.filter((x) => x.category !== 1 && !droppedSlot(x));
+    built.slots = built.slots.filter((x) => !droppedSlot(x));
     for (const l of hairLooks) if (l.mesh.onBeforeRender !== spaces.get(l)) l.objectSpace = l.mesh.onBeforeRender;
-    const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]));
+    const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]) && !hairLooks.includes(l));
     const grafted = [...hairLooks, ...faceLooks];
     built.looks.push(...grafted);
     built.slots.push(...donorSlots.filter(usedBy(grafted)));
