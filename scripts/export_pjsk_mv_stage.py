@@ -371,6 +371,7 @@ class MvStageExporter(StageExporter):
             if rel == "":
                 self.roots[binding] = {"": sid}
             i = len(nodes)
+            node_of[o.path_id] = i
             node = G.Node(name=go.m_Name, children=[], extras={"stageId": sid})
             lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
             tt = UA.unity_to_gltf_t(np.array([lp.x, lp.y, lp.z], float))
@@ -395,8 +396,9 @@ class MvStageExporter(StageExporter):
                 if node.extras.get("rendererEnabled") is False:
                     nd["rendererEnabled"] = False
                 self.node_materials[sid] = [m for m in (try_deref(p) for p in mr_o.read().m_Materials) if m is not None]
-            if "SkinnedMeshRenderer" in comp:
-                self.stats["skinned meshes (not exported)"] += 1
+            smr_o = comp.get("SkinnedMeshRenderer")
+            if smr_o is not None:
+                pending_skins.append((smr_o, node, sid))
             if comp.get("MonoBehaviour"):
                 self.node_behaviours[sid] = comp["MonoBehaviour"]
             node_defs.append(nd)
@@ -405,7 +407,64 @@ class MvStageExporter(StageExporter):
                 if co is not None:
                     visit(co, i, here, rel)
 
+        node_of: dict[int, int] = {}
+        pending_skins: list = []
         visit(root_t, top, "", None)
+        for smr_o, node, sid in pending_skins:
+            if self.skinned(smr_o, node, node_of, nodes):
+                self.node_materials[sid] = [m for m in (try_deref(p) for p in smr_o.read().m_Materials) if m is not None]
+                if not smr_o.read_typetree().get("m_Enabled", 1):
+                    next(d for d in node_defs if d["id"] == sid)["rendererEnabled"] = False
+
+    def skinned(self, smr_o, node: G.Node, node_of: dict[int, int], nodes: list) -> bool:
+        """A SkinnedMeshRenderer as a skinned glTF mesh on its node: its bones are the prefab's own nodes (their
+        GameObjects, which the timelines move), the inverse bind matrices Unity's bind poses in glTF axes, four bone
+        influences per vertex (one bone at weight 1 where the mesh stores no weights)."""
+        r = smr_o.read()
+        mesh_r = try_deref(r.m_Mesh)
+        if mesh_r is None:
+            return False
+        bones = [node_of.get(b.m_PathID) for b in r.m_Bones]
+        if not bones or any(b is None for b in bones):
+            self.notes.append(f"{nodes[-1].name}: a skinned mesh whose bones aren't in the prefab, left out")
+            return False
+        mesh, h, tris = self.handler(mesh_r)
+        subs = list(range(len(mesh.m_SubMeshes)))
+        gm, n = self.primitive_set(mesh_r, subs, list(r.m_Materials))
+        if gm is None:
+            return False
+        # the vertices primitive_set kept, in its order
+        V = h.m_VertexCount
+        used = np.unique(np.concatenate([
+            (np.asarray(tris[k], np.int64).reshape(-1, 3) + int(getattr(mesh.m_SubMeshes[k], "baseVertex", 0) or 0)).reshape(-1)
+            for k in subs if k < len(tris) and len(tris[k])]))
+        if h.m_BoneWeights:
+            w = np.asarray(h.m_BoneWeights, np.float64).reshape(V, -1)[:, :4]
+            j = np.asarray(h.m_BoneIndices, np.int64).reshape(V, -1)[:, :4]
+            if w.shape[1] < 4:
+                w, j = np.pad(w, ((0, 0), (0, 4 - w.shape[1]))), np.pad(j, ((0, 0), (0, 4 - j.shape[1])))
+            w = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-9)
+        else:
+            j = np.zeros((V, 4), np.int64)
+            if h.m_BoneIndices:
+                j[:, 0] = np.asarray(h.m_BoneIndices, np.int64).reshape(V, -1)[:, 0]
+            w = np.tile([1.0, 0.0, 0.0, 0.0], (V, 1))
+        ja = self.out.accessor(j[used].astype(np.uint16), 5123, "VEC4", 34962)
+        wa = self.out.accessor(w[used], 5126, "VEC4", 34962)
+        for prim in gm.primitives:
+            prim.attributes.JOINTS_0, prim.attributes.WEIGHTS_0 = ja, wa
+        mirror = np.diag([-1.0, 1.0, 1.0, 1.0])
+        ibm = []
+        for m in mesh.m_BindPose:
+            u = np.array([[getattr(m, f"e{r_}{c}") for c in range(4)] for r_ in range(4)], np.float64)
+            ibm.append((mirror @ u @ mirror).T.reshape(16))
+        self.out.g.skins.append(G.Skin(joints=bones, inverseBindMatrices=self.out.accessor(np.array(ibm), 5126, "MAT4")))
+        self.out.g.meshes.append(gm)
+        node.mesh = len(self.out.g.meshes) - 1
+        node.skin = len(self.out.g.skins) - 1
+        self.stats["skinned meshes"] += 1
+        self.stats["triangles"] += n
+        return True
 
     def resolve_stage(self, track: str, b: dict, cls: str):
         """(target stageId, property) of a stage timeline binding: a track is named after the prefab it's bound to
@@ -421,9 +480,9 @@ class MvStageExporter(StageExporter):
             return sid, "active"
         if ty == TRANSFORM and a in TRANSFORM_PROPS:
             return sid, TRANSFORM_PROPS[a]
-        if ty == RENDERER and a == M_ENABLED:
+        if ty in (RENDERER, SKINNED) and a == M_ENABLED:
             return sid, "rendererEnabled"
-        if ty == RENDERER:
+        if ty in (RENDERER, SKINNED):
             # a material property: (CRC32(name) & 0x0FFFFFFF) | component << 28, r..a = 4..7, x..w = 0..3
             h, comp = a & 0x0FFFFFFF, a >> 28
             for m in self.node_materials.get(sid, []):
@@ -438,8 +497,6 @@ class MvStageExporter(StageExporter):
                     if crc(f"{name}_ST") & 0x0FFFFFFF == h and comp < 4:
                         return sid, f"material.{name}_ST.{'xyzw'[comp]}"
             return f"{track}: a material property not on the renderer's materials"
-        if ty == SKINNED:
-            return f"{track}: a SkinnedMeshRenderer (skinned meshes not exported)"
         if ty == BEHAVIOUR:
             if a == M_ENABLED:
                 return sid, "behaviourEnabled"

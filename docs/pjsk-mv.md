@@ -304,8 +304,13 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   - MVs exported before version 3 have no sub camera samples (KILLER was redone 2026-12-19); `--all` redoes the rest.
 - **Checked** against the official ROKI video (2026-12-18, `.inspect-tmp/pjsk-mv/stage4b/0002/grid.jpg`, 6 times):
   the room, its light and the animated floating ロックンロール text match at every time.
+- **Skinned meshes** (2026-12-19): a SkinnedMeshRenderer is a skinned glTF mesh whose joints are the prefab's own nodes
+  (the GameObjects the timeline moves), with Unity's bind poses mirrored into glTF axes and four influences per vertex;
+  its timeline bindings (typeID 137: `m_Enabled`, material properties) resolve like a MeshRenderer's. KILLER's
+  `stage_model_C_02` / `C_03` (atlas `tex_BG_C_stage_02`) are the "#more" heart frame behind the dancers and the big
+  pink-and-yellow heart that sweeps past the camera at 95 s, both missing before
+  (`.inspect-tmp/pjsk-mv/align0474/v7/grid.jpg`).
 - **Not yet:**
-  - SkinnedMeshRenderers and their tracks (4 in KILLER's decoration, 15 in ROKI's).
   - The light controllers, particle effects, height fog, lens flares, post effects and props, and the effect and
     penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
