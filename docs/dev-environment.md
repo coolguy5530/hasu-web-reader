@@ -55,6 +55,45 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 - Frame costs of the choreo viewer: `scripts/live_perf.mjs` (playback, a scrub and an orbit, CPU and GPU time per
   frame, variants measured in turn, a CPU throttle for phone-class numbers); `docs/choreo-viewer-performance.md`.
 
+## One heavy thing at a time
+
+Every session shares one Mac and its battery. On 2026-12-19 it drew about 55 W (`ioreg -rn AppleSmartBattery`,
+`SystemLoad` in mW) on a 60 W charger (`pmset -g ac`), so the battery barely charged, ran down, and the CPU throttled.
+The biggest draws were things left drawing frames: a 3D viewer open in a VS Code browser tab (its renderer, the GPU
+process and WindowServer, ~170% CPU), a booted iPhone simulator nobody looked at (~76% plus the GPU), and a headless
+Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrome alone dropped the draw to about 41 W.
+
+- Headless Chrome runs take turns: `scripts/heavy_lock.mjs` holds `~/.cache/hasu-web-reader/heavy-browser.lock` for the
+  run, and a second one waits (it says for whom; up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the
+  wait, and CI never takes it). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
+  and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
+  `story_audio_slow.mjs`) take it, and so the compare scripts that run them do too; `render_costume_thumbs.mjs` doesn't
+  yet (#274). A new script that starts Chrome calls `holdHeavyLock()` first.
+- Chrome goes with its script, a SIGKILL too. `holdHeavyLock()` starts a watchdog that kills the script's children once
+  it's gone: Playwright's Chrome doesn't quit by itself (2026-12-19: still running 33 s after a `kill -9` of its node,
+  though Playwright talks to it over a pipe; with the watchdog, gone within 4 s). `headless_live.mjs` also talks to
+  Chrome over `--remote-debugging-pipe`, which its Chrome does quit on (gone within 3 s).
+- One iOS simulator: a `PreToolUse` hook (`.claude/hooks/one-simulator.sh`) refuses `simctl boot` and `open -a Simulator`
+  while another device is booted (run as a command; a grep or a commit message naming them passes). Reuse it, and `xcrun
+  simctl shutdown <udid>` when done. Running simctl or idb on a booted device (its udid, or simctl's `booted`) touches
+  `~/.cache/hasu-web-reader/keep-simulator-<udid>`, the reaper's sign that it's in use.
+- Close a VS Code browser tab running a viewer once the check is done, rather than leaving it open behind other tabs.
+  Left paused, the viewers already draw nothing (headless Chrome on Metal, 20 s, 2026-12-19: story reader before Start
+  and a paused live both 0 WebGL draw calls a second and ~7% CPU, a blank page 1%; the live still runs its animation
+  loop at 60 a second), so a tab costs most while it plays.
+- Every live Claude session, archived chats' too, keeps its MCP servers, and each `www_mcp_server` reconnects through
+  the session proxy (`x2pagentd`, 127.0.0.1:10054) every few seconds: with ~21 sessions up (2026-12-19) that was ~22 new
+  connections a second, the proxy held one core at ~95%, and github.io and api.github.com timed out from the sessions
+  for minutes at a time. Close sessions that are done.
+- What's left anyway, a launchd agent clears every 15 min (`scripts/reap_idle.sh`, log in
+  `~/.cache/hasu-web-reader/reaper.log`): a headless Chrome the scripts or Playwright started (a `live-capture-*`,
+  `costume-thumbs-*` or `playwright_*` profile, or DevTools over a pipe) whose script is gone (parent launchd, over 20 min old, no DevTools
+  client connected; a Chrome started by hand with its own profile is left alone), a simulator nobody has used for 2 h
+  (booted that long and its keep file untouched; a session using it some other way, such as the device-control tools,
+  touches the file itself), and the `idb_companion` of a simulator that's down. `--dry-run` says what it would do. Install it from the user's Terminal, not the session (it can't write
+  `~/Library/LaunchAgents`): `scripts/install_reaper.sh`, again after the script changes; `--uninstall` removes it.
+- `SMOKE_CHROME=1` smoke runs draw WebGL on the GPU (Metal); only CI's runs use SwiftShader, which draws on the CPU.
+
 ## The choreo viewer next to the archive video
 
 `scripts/compare_archive.py` puts the archive video (the bucket's `archive/hls/`) and the viewer side by side
@@ -171,8 +210,8 @@ be there (`npm run cache-assets -- <scriptId>`).
   written at each chunk's frame). Clear Safari's caches between runs: terminate `com.apple.mobilesafari` and empty its
   data container's `Library/Caches` and `tmp`. The simulator boots headless here (no Simulator.app in this Xcode,
   2026-12-17); its AudioContext starts `interrupted` and runs after a tap that lands while the page is idle (the Auto
-  button once line 1 is up: `idb ui tap 175 508 --udid <udid>`, points), not one during a long task. Use a free simulator
-  (`xcrun simctl list devices`): a booted one may be another session's.
+  button once line 1 is up: `idb ui tap 175 508 --udid <udid>`, points), not one during a long task. One simulator at a
+  time ("One heavy thing at a time" above): reuse the booted one, and shut yours down when the check is done.
 - `uv run --with numpy scripts/story_audio_dropouts.py <name>.pcm` counts dropouts (exact digital silence inside a sound)
   and writes `<name>.wav` to listen to; the Chrome runs keep theirs as `<name>.pcm` too.
 - Headless Chrome with `--mute-audio` runs its AudioContext at 24 kHz; without it, 48 kHz like the phones.

@@ -14,6 +14,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 const args = {};
 const argv = process.argv.slice(2);
@@ -43,6 +44,7 @@ if (!args.url || !lines.length || !(scale > 0) || lines.some((n) => !Number.isIn
 mkdirSync(out, { recursive: true });
 
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+await holdHeavyLock("story_capture.mjs"); // one heavy browser at a time on the Mac
 const browser = await chromium.launch({
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   args: [

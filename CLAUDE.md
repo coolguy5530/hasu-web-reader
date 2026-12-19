@@ -85,6 +85,12 @@ choreo viewer, `live.html`), the way the game showed them.
   1 GB ask the user to run `gcloud storage cp` / `rsync` in their own Terminal (46 MiB/s). A local copy
   can go stale when another agent re-exports: compare it with the bucket (`gcloud storage ls -L` MD5s,
   or the folder's entry in `src/assetVersions.ts`) before trusting it for an export or a measurement.
+- **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery (2026-12-19: ~55 W
+  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns (`scripts/heavy_lock.mjs`;
+  a new script that starts Chrome calls `holdHeavyLock()`), a hook refuses a second simulator, and when a check is done
+  shut your simulator down and close VS Code browser tabs running a viewer. A launchd reaper (`scripts/reap_idle.sh`)
+  stops orphaned headless Chrome and simulators unused for 2 h; simctl and idb calls mark one in use
+  (`docs/dev-environment.md`, "One heavy thing at a time").
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no
   `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
