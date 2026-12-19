@@ -1,0 +1,653 @@
+#!/usr/bin/env python3
+"""Export a Project Sekai MV's stage from the game's bundles (docs/pjsk-mv.md, phase 4) into the shape pjsk-hasu's
+stage player reads (`pjsk-3d-stage/1`: stage.json + stage.glb, src/mv/stage/MvEnvironment.ts):
+
+  <out>/stage.glb    the stage prefab (live_pv/model/stage/<stageId>), the MV's stage decorations
+                     (live_pv/model/stage_decoration/<id>) and its camera decoration (live_pv/model/camera_decoration/<mv>,
+                     when MusicVideoData.cameraInfo.hasCameraDecoration) under one root, as glTF: one node per GameObject
+                     (inactive ones too: the timelines switch them), node extras.stageId = "<binding>:<path>" (binding
+                     "Stage", "StageDecoration<n>" or "CameraDecoration", path the GameObject path including its prefab
+                     root), one mesh per MeshRenderer. Materials are named "<binding>/<material>" and carry no images
+                     (stage.json has them).
+  <out>/stage.json   format, materials (shader, floats, colors, textures {slot: {uri, scale, offset}}, the shader pass's
+                     blend / depth / cull state, render queue), nodes (id, active, rendererEnabled), roots (each binding's
+                     prefab root), tracks and lightTracks (the stage and light timelines, live_pv/timeline/<mv>/stage and
+                     /light: each clip's schedule and its curves as cubic segments, timeline_tracks), and a report.
+  <out>/tex/*.png    every texture a material uses; the MV's override textures (stage_override_texture/<mv>, when
+                     MusicVideoData.stageInfo.overrideTexture) replace the stage's by name.
+
+Reuses export_live_stage.py's StageExporter for the meshes (primitive_set: Unity -> glTF axes, winding, UV v' = 1 - v)
+and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, the LiveMonitor
+screens' settings, the light controllers, lens flares, height fog, the other timelines (effect, penlight).
+
+  uv run --group pjsk --with pygltflib python -I scripts/export_pjsk_mv_stage.py --bundles <data-inspect/pjsk/bundles> \\
+      --mv 474 --out <public/assets/pjsk/mv/0474/stage>
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import io
+import json
+import math
+import sys
+import warnings
+import zlib
+from pathlib import Path
+
+import numpy as np
+import UnityPy
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.52f1"  # PJSK strips the version from bundle headers
+warnings.filterwarnings("ignore", module="UnityPy")
+
+import pygltflib as G  # noqa: E402
+import unity_assets as UA  # noqa: E402
+from export_live_stage import StageExporter, forward_state  # noqa: E402
+from pjsk_fetch import bundle_dependencies  # noqa: E402
+from unity_gltf import try_deref, ref_key  # noqa: E402
+
+FORMAT = "pjsk-3d-stage/1"
+
+# generic binding typeIDs; a Transform attribute's curves (1 localPosition, 2 localRotation, 3 localScale, 4 Euler)
+GAMEOBJECT, TRANSFORM, RENDERER, BEHAVIOUR, SKINNED = 1, 4, 23, 114, 137
+TRANSFORM_CURVES = {1: 3, 2: 4, 3: 3, 4: 3}
+TRANSFORM_PROPS = {1: "position", 2: "quaternion", 3: "scale", 4: "quaternion"}
+EULER_ZXY = 4  # Unity's RotationOrder.OrderZXY, Quaternion.Euler's (src/mv/stage/tracks.ts EULER_ORDERS)
+
+
+def crc(s: str) -> int:
+    return zlib.crc32(s.encode())
+
+
+M_ISACTIVE, M_ENABLED = crc("m_IsActive"), crc("m_Enabled")
+
+# The light components' animated fields, from the game's code (7.2.0 JP Il2Cpp dump: SekaiAmbientLight TypeDefIndex
+# 5105, SekaiDirectionalLight 5108, SekaiCharacterDirectionalLight 5107, SekaiCharacterAmbientLight 15535,
+# SekaiCharacterRimLight 15537). The light objects are the game's own scene, in no bundle, so their typetrees aren't
+# at hand: c = Color (a curve per channel), v = Vector3, anything else one curve.
+LIGHT_FIELDS = {
+    "SekaiAmbientLight": "ambientColor:c intensity glowIntensity",
+    "SekaiDirectionalLight": "shadowColor:c shadowThreshold",
+    "SekaiCharacterDirectionalLight": "useFaceShadowLimiter faceShadowLimitRange shadowTexWeight useShadowFade fade "
+                                      "shadowWidth useHsvControl hue saturation value contrast",
+    "SekaiCharacterAmbientLight": "ambientColor:c intensity specularColor:c outlineColor:c outlineBlending formationId",
+    "SekaiCharacterRimLight": "rimColor:c range edgeSmoothness emission directionMode rimDirectionVector:v lightInfluence "
+                              "isUseShadowColor shadowRimColor:c shadowSharpness formationId",
+}
+
+
+def light_field_names(cls: str) -> dict[int, str]:
+    out = {}
+    for f in LIGHT_FIELDS.get(cls, "").split():
+        name, _, kind = f.partition(":")
+        for sub in {"c": (".r", ".g", ".b", ".a"), "v": (".x", ".y", ".z")}.get(kind, ("",)):
+            out[crc(name + sub)] = name + sub
+    return out
+
+
+def typetree_field_names(tt: dict) -> dict[int, str]:
+    """A MonoBehaviour's animatable field paths (Unity binds "<field>" or "<field>.<x|y|z|w|r|g|b|a>") by CRC32."""
+    out = {}
+
+    def walk(v, path):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, f"{path}.{k}" if path else k)
+        elif isinstance(v, (int, float, bool)) and path:
+            out[crc(path)] = path
+
+    walk({k: v for k, v in tt.items() if not k.startswith("m_")}, "")
+    return out
+
+
+def closure(bundles: Path, names: list[str]) -> list[Path]:
+    """The bundles and every dependency they name (as pjsk_fetch.py fetched them), local files only."""
+    todo, seen, out = list(names), set(), []
+    while todo:
+        n = todo.pop(0)
+        if n in seen:
+            continue
+        seen.add(n)
+        p = bundles / n
+        if not p.exists():
+            print(f"  missing bundle {n} (fetch it with pjsk_fetch.py get)")
+            continue
+        out.append(p)
+        todo += bundle_dependencies(p.read_bytes())
+    return out
+
+
+def pass_value(state: dict, key: str, floats: dict) -> float | None:
+    """A pass state value, or the material property it's bound to."""
+    v = state.get(key)
+    if v is None:
+        return None
+    return float(floats.get(v["name"], v["val"])) if v["name"] != "<noninit>" else float(v["val"])
+
+
+def r6(x: float) -> float:
+    return float(f"{x:.6g}")
+
+
+def curve_channels(ct: dict) -> list[dict]:
+    """Each of a clip's curves, in binding order (streamed, dense, constant, as UA.decode_clip), as a channel of
+    src/mv/stage/tracks.ts in clip seconds: a streamed curve's own cubic segments (from each key, f(dt) = ((a·dt + b)·dt
+    + c)·dt + d; null for a flat one), a dense curve's frames (linear), a constant curve's value. The streamed data's
+    leading -FLT_MAX key is dropped: the player holds the first key before it."""
+    mc = ct["m_MuscleClip"]
+    data = mc["m_Clip"].get("data", mc["m_Clip"])
+    sc, dc, cc = data["m_StreamedClip"], data["m_DenseClip"], data["m_ConstantClip"]
+    out = []
+    keys = UA._streamed_keys(sc["data"])
+    for i in range(sc["curveCount"]):
+        kt, co = keys.get(i, (np.zeros(1), np.zeros((1, 4))))
+        keep = kt > -1e30
+        keep[-1] = True
+        kt, co = kt[keep], co[keep]
+        out.append({"times": [r6(t) for t in kt], "values": [r6(c[3]) for c in co],
+                    "coefficients": [None if not c[:3].any() else [r6(x) for x in c] for c in co]})
+    n = dc["m_CurveCount"]
+    if n:
+        samples = np.asarray(dc["m_SampleArray"], float).reshape(dc["m_FrameCount"], n)
+        ft = dc["m_BeginTime"] + np.arange(dc["m_FrameCount"]) / dc["m_SampleRate"]
+        for k in range(n):
+            out.append({"times": [r6(t) for t in ft], "values": [r6(v) for v in samples[:, k]], "interpolation": "linear"})
+    for v in cc["data"]:
+        out.append({"times": [0.0], "values": [r6(v)]})
+    return out
+
+
+def negated(ch: dict) -> dict:
+    """A channel with its values negated (Unity -> glTF axes is a sign flip per component)."""
+    return {**ch, "values": [-v for v in ch["values"]],
+            **({"coefficients": [None if c is None else [-x for x in c] for c in ch["coefficients"]]} if "coefficients" in ch else {})}
+
+
+def finite_time(v) -> float | None:
+    return r6(v) if isinstance(v, (int, float)) and math.isfinite(v) and abs(v) < 1e6 else None
+
+
+def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[dict]:
+    """A timeline bundle's AnimationTracks as `pjsk-3d-stage/1` tracks: one entry per clip and bound property, with the
+    TimelineClip's schedule (start, duration, clipIn, timeScale, extrapolation and its window, ease and blend) and the
+    AnimationClip's curves as channels in glTF axes (src/mv/stage/tracks.ts). `resolve(track name, binding, script
+    class)` gives (target, property) for a binding, or a reason it isn't played."""
+    env = UnityPy.load(str(path))
+    objs = {o.path_id: o for o in env.objects}
+
+    def script(tt: dict) -> str:
+        o = objs.get(tt.get("m_Script", {}).get("m_PathID"))
+        return o.read_typetree().get("m_ClassName", "") if o is not None else ""
+
+    out: list[dict] = []
+    skipped: collections.Counter = collections.Counter()
+    timelines = [tt for o in env.objects if o.type.name == "MonoBehaviour"
+                 for tt in [o.read_typetree()] if script(tt) == "TimelineAsset"]
+
+    def walk(pid: int, index: str):
+        tr = objs[pid].read_typetree()
+        kind, name = script(tr), tr["m_Name"]
+        for k, child in enumerate(tr.get("m_Children", [])):
+            walk(child["m_PathID"], f"{index}.{k}")
+        if kind != "AnimationTrack":
+            if kind != "GroupTrack":
+                skipped[f"{kind} {name!r}"] += 1
+            return
+        if tr.get("m_Muted"):
+            notes.append(f"{label}: track {name!r} muted, left out")
+            return
+        if tr.get("m_InfiniteClip", {}).get("m_PathID"):
+            notes.append(f"{label}: track {name!r} has an infinite clip (recorded on the track), left out")
+        for c in tr.get("m_Clips", []):
+            at = objs[c["m_Asset"]["m_PathID"]].read_typetree()
+            clip = objs.get(at.get("m_Clip", {}).get("m_PathID"))
+            if clip is None:
+                continue
+            ct = clip.read_typetree()
+            chs = curve_channels(ct)
+            mc = ct["m_MuscleClip"]
+            sched = {
+                "trackId": f"{label}:{index}", "clip": ct["m_Name"], "start": r6(c["m_Start"]), "duration": r6(c["m_Duration"]),
+                "clipIn": r6(c["m_ClipIn"]), "timeScale": r6(c["m_TimeScale"]),
+                "preExtrapolation": c["m_PreExtrapolationMode"], "postExtrapolation": c["m_PostExtrapolationMode"],
+                "preExtrapolationTime": finite_time(c.get("m_PreExtrapolationTime")),
+                "postExtrapolationTime": finite_time(c.get("m_PostExtrapolationTime")),
+                "sampleDuration": r6(mc["m_StopTime"]), "sourceDuration": r6(mc["m_StopTime"] - mc["m_StartTime"]),
+                "sourceLoop": bool(ct.get("m_AnimationClipSettings", {}).get("m_LoopTime")), "loopMode": at.get("m_Loop", 0),
+            }
+            for k in ("EaseIn", "EaseOut", "BlendIn", "BlendOut"):
+                v = c.get(f"m_{k}Duration", 0)
+                if v and v > 0:
+                    sched[k[0].lower() + k[1:]] = r6(v)
+            pos, rot = at.get("m_Position", {}), at.get("m_Rotation", {})
+            offset = any(abs(pos.get(k, 0)) > 1e-6 for k in "xyz") or any(abs(rot.get(k, 0)) > 1e-6 for k in "xyz")
+            i = 0
+            for b in ct["m_ClipBindingConstant"]["genericBindings"]:
+                n = TRANSFORM_CURVES.get(b["attribute"], 1) if b["typeID"] == TRANSFORM else 1
+                these, i = chs[i:i + n], i + n
+                cls = ""
+                if b["typeID"] == BEHAVIOUR:
+                    so = objs.get(b["script"]["m_PathID"])
+                    cls = so.read_typetree().get("m_ClassName", "") if so is not None else ""
+                r = resolve(name, b, cls)
+                if isinstance(r, str):
+                    skipped[r] += 1
+                    continue
+                target, prop = r
+                if b["typeID"] == TRANSFORM:
+                    if offset and b["path"] == 0:
+                        notes.append(f"{label}: {ct['m_Name']} moves its root with a clip offset, not applied")
+                    if b["attribute"] == 1:
+                        these = [negated(these[0]), *these[1:]]
+                    elif b["attribute"] == 2:
+                        these = [these[0], negated(these[1]), negated(these[2]), these[3]]
+                entry = {"target": target, "property": prop, **sched, "channels": these}
+                if b["typeID"] == TRANSFORM and b["attribute"] == 4:
+                    entry["eulerOrder"] = EULER_ZXY
+                out.append(entry)
+
+    for tl in timelines:
+        for k, t in enumerate(tl["m_Tracks"]):
+            walk(t["m_PathID"], str(k))
+    for why, n in sorted(skipped.items()):
+        notes.append(f"{label}: {n} × {why}")
+    return out
+
+
+class MvStageExporter(StageExporter):
+    def __init__(self, env, out_dir: Path, overrides: dict[str, object]):
+        super().__init__("stage", env, [])
+        self.out_dir = out_dir
+        self.overrides = overrides  # texture name -> override Texture2D reader
+        self.tex_files: dict[tuple, str] = {}
+        self.mat_defs: dict[str, dict] = {}
+        self.binding = "Stage"
+        # per binding: CRC32 of a GameObject's path under the prefab root (an animation binding's path) -> its stageId
+        self.paths: dict[str, dict[int, str]] = {}
+        self.roots: dict[str, dict[str, str]] = {}
+        self.node_materials: dict[str, list] = {}  # stageId -> its renderer's Material readers
+        self.node_behaviours: dict[str, list] = {}  # stageId -> its MonoBehaviour readers
+        self.mat_name: dict = {}  # Material reader key -> its stage.json name
+        self.out.g.asset.generator = "hasu-web-reader export_pjsk_mv_stage.py (UnityPy)"
+
+    def texture_file(self, tex_reader) -> str | None:
+        tex = tex_reader.read()
+        over = self.overrides.get(tex.m_Name)
+        if over is not None:
+            tex_reader, tex = over, over.read()
+        key = ref_key(tex_reader)
+        if key not in self.tex_files:
+            try:
+                img = tex.image
+            except Exception as ex:  # noqa: BLE001
+                self.notes.append(f"texture {tex.m_Name}: decode failed ({ex})")
+                return None
+            name = f"{tex.m_Name}.png"
+            n = 1
+            while name in self.tex_files.values():
+                n += 1
+                name = f"{tex.m_Name}_{n}.png"
+            (self.out_dir / "tex").mkdir(parents=True, exist_ok=True)
+            img.save(self.out_dir / "tex" / name)
+            self.tex_files[key] = name
+        return f"tex/{self.tex_files[key]}"
+
+    def material(self, mat_reader) -> int:
+        key = (self.binding, ref_key(mat_reader))
+        if key in self.materials:
+            return self.materials[key]
+        m = mat_reader.read()
+        tt = mat_reader.read_typetree()
+        props = tt.get("m_SavedProperties", {})
+        floats = {k: float(v) for k, v in props.get("m_Floats", []) if math.isfinite(v)}
+        colors = {k: [round(float(c[ch]), 6) for ch in "rgba"] for k, c in props.get("m_Colors", [])
+                  if all(math.isfinite(c[ch]) for ch in "rgba")}
+        sh = try_deref(m.m_Shader)
+        shader, state = "", None
+        if sh is not None:
+            form = sh.read_typetree()["m_ParsedForm"]
+            shader, state = form["m_Name"], forward_state(form)
+        textures = {}
+        for slot, env in m.m_SavedProperties.m_TexEnvs:
+            tr = try_deref(env.m_Texture)
+            if tr is None or tr.type.name != "Texture2D":
+                continue
+            uri = self.texture_file(tr)
+            if uri:
+                sc, of = env.m_Scale, env.m_Offset
+                textures[slot] = {"uri": uri, "scale": [float(sc.x), float(sc.y)], "offset": [float(of.x), float(of.y)]}
+        # names aren't unique: KILLER's camera decoration has two camera_def materials, the pink card and a 64 × 64
+        # black placeholder (the player matches materials by name)
+        name, n = f"{self.binding}/{m.m_Name}", 1
+        while name in self.mat_defs:
+            n += 1
+            name = f"{self.binding}/{m.m_Name}#{n}"
+        d: dict = {"name": name, "shader": shader, "floats": floats, "colors": colors, "textures": textures}
+        queue = int(tt.get("m_CustomRenderQueue", -1))
+        if state is not None:
+            src, dst = pass_value(state["rtBlend0"], "srcBlend", floats), pass_value(state["rtBlend0"], "destBlend", floats)
+            zw, zt, cull = pass_value(state, "zWrite", floats), pass_value(state, "zTest", floats), pass_value(state, "culling", floats)
+            d["blend"] = {"src": int(src), "dst": int(dst)}
+            d["transparent"] = not (src == 1 and dst == 0)
+            d["additive"] = dst == 1
+            d["depthWrite"] = bool(zw)
+            d["depthTest"] = zt not in (0, 8)  # CompareFunction Disabled (CameraProp/Transparent's), Always
+            d["side"] = {0: "double", 1: "back"}.get(int(cull), "front")  # CullMode Off, Front (draws back faces), Back
+            if queue < 0:
+                tags = dict(state.get("m_Tags", {}).get("tags", []))
+                queue = {"Background": 1000, "Geometry": 2000, "AlphaTest": 2450, "Transparent": 3000, "Overlay": 4000}.get(
+                    tags.get("QUEUE", "Geometry").split("+")[0], 2000)
+        if "Cutout" in shader:
+            d["alphaTest"] = float(floats.get("_Cutoff", 0.5))
+        d["renderQueue"] = queue
+        self.mat_defs[name] = d
+        self.mat_name[ref_key(mat_reader)] = name
+        gm = G.Material(name=name, doubleSided=d.get("side") == "double",
+                        pbrMetallicRoughness=G.PbrMetallicRoughness(metallicFactor=0.0, roughnessFactor=1.0),
+                        alphaMode="BLEND" if d.get("transparent") else "MASK" if "alphaTest" in d else "OPAQUE",
+                        extras={"unityShader": shader})
+        self.out.g.materials.append(gm)
+        self.materials[key] = len(self.out.g.materials) - 1
+        return self.materials[key]
+
+    def prefab(self, root_t, binding: str, nodes: list, node_defs: list, go_comp: dict, trs: dict):
+        """One prefab (stage or decoration) under the root node, as a node named after its binding."""
+        self.binding = binding
+        top = len(nodes)
+        nodes.append(G.Node(name=binding, children=[], extras={"stageId": f"{binding}:"}))
+        nodes[0].children.append(top)
+        paths = self.paths.setdefault(binding, {})
+
+        def visit(o, parent: int, path: str, rel: str | None):
+            t = o.read()
+            go = t.m_GameObject.read()
+            here = f"{path}/{go.m_Name}" if path else go.m_Name
+            sid = f"{binding}:{here}"
+            # the animation binding's path: relative to the prefab root (the Animator the track is bound to)
+            rel = "" if rel is None else f"{rel}/{go.m_Name}" if rel else go.m_Name
+            paths[crc(rel)] = sid
+            if rel == "":
+                self.roots[binding] = {"": sid}
+            i = len(nodes)
+            node_of[o.path_id] = i
+            node = G.Node(name=go.m_Name, children=[], extras={"stageId": sid})
+            lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
+            tt = UA.unity_to_gltf_t(np.array([lp.x, lp.y, lp.z], float))
+            rr = UA.unity_to_gltf_q(np.array([lr.x, lr.y, lr.z, lr.w], float))
+            rr /= np.linalg.norm(rr)
+            ss = np.array([ls.x, ls.y, ls.z], float)
+            if np.any(np.abs(tt) > 1e-9):
+                node.translation = [float(x) for x in tt]
+            if np.any(np.abs(rr - [0, 0, 0, 1]) > 1e-9):
+                node.rotation = [float(x) for x in rr]
+            if np.any(np.abs(ss - 1) > 1e-9):
+                node.scale = [float(x) for x in ss]
+            nodes.append(node)
+            nodes[parent].children.append(i)
+            nd = {"id": sid}
+            if not go.m_IsActive:
+                nd["active"] = False
+            comp = go_comp.get(t.m_GameObject.m_PathID, {})
+            mr_o, mf_o = comp.get("MeshRenderer"), comp.get("MeshFilter")
+            if mr_o is not None and mf_o is not None:
+                self.renderer(mr_o, mf_o, node, here, set(), [])
+                if node.extras.get("rendererEnabled") is False:
+                    nd["rendererEnabled"] = False
+                self.node_materials[sid] = [m for m in (try_deref(p) for p in mr_o.read().m_Materials) if m is not None]
+            smr_o = comp.get("SkinnedMeshRenderer")
+            if smr_o is not None:
+                pending_skins.append((smr_o, node, sid))
+            if comp.get("MonoBehaviour"):
+                self.node_behaviours[sid] = comp["MonoBehaviour"]
+            node_defs.append(nd)
+            for c in t.m_Children:
+                co = trs.get(c.m_PathID)
+                if co is not None:
+                    visit(co, i, here, rel)
+
+        node_of: dict[int, int] = {}
+        pending_skins: list = []
+        visit(root_t, top, "", None)
+        for smr_o, node, sid in pending_skins:
+            if self.skinned(smr_o, node, node_of, nodes):
+                self.node_materials[sid] = [m for m in (try_deref(p) for p in smr_o.read().m_Materials) if m is not None]
+                if not smr_o.read_typetree().get("m_Enabled", 1):
+                    next(d for d in node_defs if d["id"] == sid)["rendererEnabled"] = False
+
+    def skinned(self, smr_o, node: G.Node, node_of: dict[int, int], nodes: list) -> bool:
+        """A SkinnedMeshRenderer as a skinned glTF mesh on its node: its bones are the prefab's own nodes (their
+        GameObjects, which the timelines move), the inverse bind matrices Unity's bind poses in glTF axes, four bone
+        influences per vertex (one bone at weight 1 where the mesh stores no weights)."""
+        r = smr_o.read()
+        mesh_r = try_deref(r.m_Mesh)
+        if mesh_r is None:
+            return False
+        bones = [node_of.get(b.m_PathID) for b in r.m_Bones]
+        if not bones or any(b is None for b in bones):
+            self.notes.append(f"{nodes[-1].name}: a skinned mesh whose bones aren't in the prefab, left out")
+            return False
+        mesh, h, tris = self.handler(mesh_r)
+        subs = list(range(len(mesh.m_SubMeshes)))
+        gm, n = self.primitive_set(mesh_r, subs, list(r.m_Materials))
+        if gm is None:
+            return False
+        # the vertices primitive_set kept, in its order
+        V = h.m_VertexCount
+        used = np.unique(np.concatenate([
+            (np.asarray(tris[k], np.int64).reshape(-1, 3) + int(getattr(mesh.m_SubMeshes[k], "baseVertex", 0) or 0)).reshape(-1)
+            for k in subs if k < len(tris) and len(tris[k])]))
+        if h.m_BoneWeights:
+            w = np.asarray(h.m_BoneWeights, np.float64).reshape(V, -1)[:, :4]
+            j = np.asarray(h.m_BoneIndices, np.int64).reshape(V, -1)[:, :4]
+            if w.shape[1] < 4:
+                w, j = np.pad(w, ((0, 0), (0, 4 - w.shape[1]))), np.pad(j, ((0, 0), (0, 4 - j.shape[1])))
+            w = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-9)
+        else:
+            j = np.zeros((V, 4), np.int64)
+            if h.m_BoneIndices:
+                j[:, 0] = np.asarray(h.m_BoneIndices, np.int64).reshape(V, -1)[:, 0]
+            w = np.tile([1.0, 0.0, 0.0, 0.0], (V, 1))
+        ja = self.out.accessor(j[used].astype(np.uint16), 5123, "VEC4", 34962)
+        wa = self.out.accessor(w[used], 5126, "VEC4", 34962)
+        for prim in gm.primitives:
+            prim.attributes.JOINTS_0, prim.attributes.WEIGHTS_0 = ja, wa
+        mirror = np.diag([-1.0, 1.0, 1.0, 1.0])
+        ibm = []
+        for m in mesh.m_BindPose:
+            u = np.array([[getattr(m, f"e{r_}{c}") for c in range(4)] for r_ in range(4)], np.float64)
+            ibm.append((mirror @ u @ mirror).T.reshape(16))
+        self.out.g.skins.append(G.Skin(joints=bones, inverseBindMatrices=self.out.accessor(np.array(ibm), 5126, "MAT4")))
+        self.out.g.meshes.append(gm)
+        node.mesh = len(self.out.g.meshes) - 1
+        node.skin = len(self.out.g.skins) - 1
+        self.stats["skinned meshes"] += 1
+        self.stats["triangles"] += n
+        return True
+
+    def resolve_stage(self, track: str, b: dict, cls: str):
+        """(target stageId, property) of a stage timeline binding: a track is named after the prefab it's bound to
+        (Stage, StageDecoration<n>, CameraDecoration), the binding's path hash is a GameObject under that prefab's root."""
+        paths = self.paths.get(track)
+        if paths is None:
+            return f"track {track!r}: no such prefab exported"
+        sid = paths.get(b["path"])
+        if sid is None:
+            return f"{track}: a path not in the prefab"
+        ty, a = b["typeID"], b["attribute"]
+        if ty == GAMEOBJECT and a == M_ISACTIVE:
+            return sid, "active"
+        if ty == TRANSFORM and a in TRANSFORM_PROPS:
+            return sid, TRANSFORM_PROPS[a]
+        if ty in (RENDERER, SKINNED) and a == M_ENABLED:
+            return sid, "rendererEnabled"
+        if ty in (RENDERER, SKINNED):
+            # a material property: (CRC32(name) & 0x0FFFFFFF) | component << 28, r..a = 4..7, x..w = 0..3
+            h, comp = a & 0x0FFFFFFF, a >> 28
+            for m in self.node_materials.get(sid, []):
+                props = m.read_typetree()["m_SavedProperties"]
+                for name, _ in props.get("m_Colors", []):
+                    if crc(name) & 0x0FFFFFFF == h:
+                        return sid, f"material.{name}.{'xyzwrgba'[comp]}" if comp < 8 else f"material.{name}"
+                for name, _ in props.get("m_Floats", []):
+                    if crc(name) & 0x0FFFFFFF == h:
+                        return sid, f"material.{name}"
+                for name, _ in props.get("m_TexEnvs", []):
+                    if crc(f"{name}_ST") & 0x0FFFFFFF == h and comp < 4:
+                        return sid, f"material.{name}_ST.{'xyzw'[comp]}"
+            return f"{track}: a material property not on the renderer's materials"
+        if ty == BEHAVIOUR:
+            if a == M_ENABLED:
+                return sid, "behaviourEnabled"
+            for mb in self.node_behaviours.get(sid, []):
+                tt = mb.read_typetree()
+                name = typetree_field_names(tt).get(a)
+                if name:
+                    return sid, name
+            return f"{track}: a {cls or 'MonoBehaviour'} field not on the node's components"
+        return f"{track}: typeID {ty}"
+
+
+    def monitors(self, tracks: list[dict]) -> list[dict]:
+        """stage.json `monitors`: each LiveMonitor component (Sekai.LiveMonitor) with its node, its settings (imageType 0
+        the main camera's picture, 1 the sub camera's, 2 its own texture as a tileX × tileY sheet; brightness, fade,
+        colours, intensity), the renderer's material slots on a Monitor shader, and the indices of the tracks that
+        animate its fields."""
+        out = []
+        for sid, mbs in self.node_behaviours.items():
+            for mb in mbs:
+                if mb.read().m_Script.read().m_ClassName != "LiveMonitor":
+                    continue
+                tt = mb.read_typetree()
+                controls = {k: v for k, v in tt.items() if not k.startswith("m_")}
+                fields = set(typetree_field_names(tt).values()) | {"behaviourEnabled"}
+                mats = self.node_materials.get(sid, [])
+                slots = [{"slot": i, "material": self.mat_name.get(ref_key(m))} for i, m in enumerate(mats)
+                         if "Monitor" in (self.shader_of(m) or "")]
+                out.append({"node": sid, "enabled": bool(tt.get("m_Enabled", 1)), "imageType": controls.get("imageType", 0),
+                            "materialSlots": [x for x in slots if x["material"]], "controls": controls,
+                            "controlTracks": [i for i, t in enumerate(tracks) if t["target"] == sid and t["property"] in fields]})
+        return out
+
+    @staticmethod
+    def shader_of(mat_reader) -> str | None:
+        sh = try_deref(mat_reader.read().m_Shader)
+        return sh.read_typetree()["m_ParsedForm"]["m_Name"] if sh is not None else None
+
+
+def resolve_light(track: str, b: dict, cls: str):
+    """(target, property) of a light timeline binding: the target is the track's name (AmbientLight, DirectionalLight,
+    Character<n>AmbientLight, Character<n>RimLight, …), the property its own Transform's or its component's field."""
+    if b["path"] != 0:
+        return f"{track}: a child object"
+    ty, a = b["typeID"], b["attribute"]
+    if ty == TRANSFORM and a in TRANSFORM_PROPS:
+        return track, TRANSFORM_PROPS[a]
+    if ty == BEHAVIOUR:
+        if a == M_ENABLED:
+            return track, f"{cls}.enabled" if cls else "behaviourEnabled"
+        name = light_field_names(cls).get(a)
+        return (track, name) if name else f"{track}: a {cls} field not in LIGHT_FIELDS"
+    return f"{track}: typeID {ty}"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bundles", type=Path, required=True)
+    ap.add_argument("--mv", required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    a = ap.parse_args()
+    mv = f"{int(a.mv):04d}"
+    data = None
+    env0 = UnityPy.load(str(a.bundles / f"live_pv/mv_data/{mv}"))
+    for o in env0.objects:
+        if o.type.name == "MonoBehaviour":
+            tt = o.read_typetree()
+            if "stageInfo" in tt:
+                data = tt
+    if data is None:
+        raise SystemExit(f"no MusicVideoData in live_pv/mv_data/{mv}")
+    info = data["stageInfo"]
+    stage_name = f"live_pv/model/stage/{info['id']:04d}"
+    decos = [f"live_pv/model/stage_decoration/{d['id']:04d}" for d in info.get("stageDecorationInfos", [])]
+    override = f"live_pv/model/stage_override_texture/{mv}" if info.get("overrideTexture") else None
+    camera_deco = f"live_pv/model/camera_decoration/{mv}" if data.get("cameraInfo", {}).get("hasCameraDecoration") else None
+    names = [stage_name, *decos, *([override] if override else []), *([camera_deco] if camera_deco else [])]
+    missing = [n for n in [stage_name, *decos] if not (a.bundles / n).exists()]
+    if missing:
+        raise SystemExit(f"MV {mv}: fetch {' '.join(missing)} first (pjsk_fetch.py get)")
+    files = closure(a.bundles, names)
+    env = UnityPy.load(*map(str, files))
+    print(f"MV {mv}: stage {info['id']}, decorations {[d['id'] for d in info.get('stageDecorationInfos', [])]}, "
+          f"override textures {bool(override)}; {len(files)} bundles")
+
+    def objects_of(bundle: str):
+        """The objects of one bundle in the combined environment: those in its serialized files (CAB-…)."""
+        f = env.files.get(str(a.bundles / bundle))
+        cabs = set(getattr(f, "files", {}) or {})
+        return [o for o in env.objects if o.assets_file.name in cabs]
+
+    overrides = {}
+    if override:
+        for o in objects_of(override):
+            if o.type.name == "Texture2D":
+                overrides[o.read().m_Name] = o
+    a.out.mkdir(parents=True, exist_ok=True)
+    ex = MvStageExporter(env, a.out, overrides)
+    g = ex.out.g
+    g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
+    nodes = [G.Node(name="stage", children=[])]
+    node_defs: list[dict] = []
+    prefabs = [("Stage", stage_name), *[(f"StageDecoration{i}", d) for i, d in enumerate(decos)],
+               *([("CameraDecoration", camera_deco)] if camera_deco else [])]
+    for binding, bundle in prefabs:
+        objs = objects_of(bundle)
+        if not objs:
+            print(f"  {bundle}: no objects found (bundle missing?)")
+            continue
+        by_type = collections.defaultdict(list)
+        for o in objs:
+            by_type[o.type.name].append(o)
+        go_comp = collections.defaultdict(dict)
+        for t in ("MeshRenderer", "MeshFilter", "SkinnedMeshRenderer"):
+            for o in by_type[t]:
+                go_comp[o.read().m_GameObject.m_PathID][t] = o
+        for o in by_type["MonoBehaviour"]:
+            go_comp[o.read_typetree()["m_GameObject"]["m_PathID"]].setdefault("MonoBehaviour", []).append(o)
+        trs = {o.path_id: o for o in by_type["Transform"]}
+        roots = [o for o in by_type["Transform"] if not o.read().m_Father.m_PathID]
+        # the prefab's own root: `stage` / `decoration` (a stage bundle also holds stage_vr; a camera decoration bundle
+        # its FBX's import, `stage_21_0474_Cinema`, on URP Lit placeholder materials)
+        want = "stage" if binding == "Stage" else "decoration"
+        root = next((o for o in roots if o.read().m_GameObject.read().m_Name == want), roots[0] if roots else None)
+        if root is None:
+            continue
+        ex.prefab(root, binding, nodes, node_defs, go_comp, trs)
+    g.nodes = nodes
+    g.scenes = [G.Scene(name="stage", nodes=[0])]
+    g.scene = 0
+    ex.out.save(a.out / "stage.glb")
+    # the stage and light timelines (live_pv/timeline/<mv>/stage, /light)
+    tracks, light_tracks = [], []
+    for part, resolve, dest in (("stage", ex.resolve_stage, tracks), ("light", resolve_light, light_tracks)):
+        p = a.bundles / f"live_pv/timeline/{mv}/{part}"
+        if p.exists():
+            dest += timeline_tracks(p, resolve, ex.notes, part)
+        else:
+            ex.notes.append(f"no {part} timeline (live_pv/timeline/{mv}/{part} not fetched)")
+    report = {"mv": mv, "stage": info["id"], "decorations": [d["id"] for d in info.get("stageDecorationInfos", [])],
+              "cameraDecoration": bool(camera_deco), "nodes": len(nodes), "materials": len(ex.mat_defs),
+              "textures": len(ex.tex_files), "tracks": len(tracks), "lightTracks": len(light_tracks),
+              "overrideTextures": sorted(overrides), "stats": dict(ex.stats), "notes": ex.notes}
+    monitors = ex.monitors(tracks)
+    report["monitors"] = len(monitors)
+    stage = {"format": FORMAT, "materials": ex.mat_defs, "nodes": node_defs, "roots": ex.roots, "tracks": tracks,
+             "monitors": monitors,
+             "lightTracks": light_tracks, "stageInfo": info, "report": report}
+    (a.out / "stage.json").write_text(json.dumps(stage, ensure_ascii=False, separators=(",", ":")))
+    print(json.dumps(report, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()
