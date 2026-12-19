@@ -274,6 +274,23 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   attributes, which three then reads as normalized integers. Real savings on the texture side need a lossy re-encode
   (Basis UASTC with RDO, ETC1S, or coarser ASTC blocks), which changes the game's data and the GPU memory.
   The story reader's costume bytes before line 1 are in story-reader.md, "What a part downloads before its first line".
+  **What a costume is made of, and the lossless levers ranked** (2026-12-18, `scripts/costume_bytes.py`, local store
+  checked against `gs://hasu-archive-assets` by MD5). Over the wire an `_astc.glb` is about 75% textures, 19% geometry
+  (tangents, UVs, normals, positions, indices, in that order), 5% morph targets, 1% skin; for 3d_costume_1002102101,
+  4.59 MB as gzip: textures 3.28, geometry 1.03, morphs 0.19, skin 0.06. Per ASTC costume, as share of its gzip download:
+  1. **Brotli instead of gzip** (q11, 16 MB window; the same bytes once decoded, so no loader change): −21.5% on average
+     over 40 random costumes (5.09 → 3.99 MB; 16–43% per file), −7.9% for the plain `<id>.glb` (3.00 → 2.76 MB; its WebP
+     barely compresses). The window is what helps: gzip's 32 KB can't reach repeats across textures and meshes. zstd -19
+     with a long window gets less (4.05 MB where Brotli gets 3.71 for 3d_costume_1001102101). Brotli output has no
+     timestamp, so a re-upload of an unchanged file would keep its MD5 and directory version. It needs the bucket's
+     objects stored as `Content-Encoding: br` (`gcloud storage cp` doesn't decompress those on download).
+  2. **Mip level 0 of every texture deferred** (fetched after the first frame): −46 to −50% of the first download (six
+     costumes, under gzip or Brotli). Not lossless while it lasts: the members show their half-size mips until the top
+     level arrives.
+  3. **The prefab's inactive meshes** (hidden by every viewer; `Hair_Ponytail_FesOnly`, `Loafer`, `EyeLens`): −0.1 to −7%
+     under gzip, but only −0.1 to −1.7% under Brotli, whose window already finds the FesOnly ponytail in the normal one.
+  4. **TEXCOORD_1** (the costume shaders feed `in_TEXCOORD1` zeros): −1.3 to −2.4% (gzip), −1.5 to −2% (Brotli).
+  5. zstd-supercompressed KTX2 (−6% under gzip, above) and lossless meshopt (bigger) lose to Brotli on the same bytes.
 - **Prefetch around the playhead and the loop region**, and keep motion chunks and GLBs in the
   Cache API / IndexedDB so revisits and loop jumps never hit the network (signed URLs change, so key
   the cache by asset path, not URL).

@@ -1318,6 +1318,22 @@ and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and time
 members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
 
+Re-measured on 2026-12-18 (the deployed site, same phone and throttle), costumes before line 1's stage was ready and by
+its voice, and their share of all bytes:
+
+| | 103-ep17-part1 | 104-ep3-part3 | 105-ep6-part5 |
+| --- | --- | --- | --- |
+| costumes before ready, ASTC (`astc=0`) | 4.18 MB, 36% (2.50) | 12.89 MB, 57% (6.99) | 4.42 MB, 55% (3.09) |
+| … textures / geometry / morphs / skin | 3.17 / 0.73 / 0.20 / 0.03 | 9.58 / 2.43 / 0.58 / 0.10 | 3.15 / 0.95 / 0.20 / 0.06 |
+| costumes by line 1's voice, ASTC | 8.83 MB, 46% | 12.89 MB, 57% | 23.64 MB, 80% |
+| total before ready, ASTC (`astc=0`) | 11.51 MB, 12.7 s (9.83, 11.7 s) | 22.81 MB, 19.1 s, timed out (17.18) | 8.05 MB, 9.3 s (6.72) |
+
+The same costumes served Brotli-encoded instead of gzip (`story_load.mjs --override … --override-encoding br`): 104-ep3-part3
+had 19.99 MB before ready instead of 23.25 and its three costumes were in at 20.1 s instead of 24.7, but the gate
+still timed out at 17.2 s (it would need about 14 MB at Fast 4G); 103-ep17-part1 had 10.61 MB instead of 11.56, and its
+costume was in at 11.2 s instead of 12.2, but the stage was ready at 12.6 s either way, after its set
+(`ppadv251_rurinoroom.glb`, 3.1 MB, in at 11.0 s) and a second of CPU work.
+
 **Kept between visits** (#165, 2026-12-17): the game read a part from files already on the phone (its asset bundles,
 downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
 the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,
