@@ -5,7 +5,9 @@ import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
-import { frameOf, fullArt, getMovie, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, type CardEntry, type CardsFile } from "./cards";
+import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, type CardEntry, type CardsFile } from "./cards";
+import { Segmented } from "./CardViewer";
+import { gachaSound } from "./sound";
 import {
   apAt,
   englishAt,
@@ -38,7 +40,7 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 export const PAGE_TEXT = {
   ja: {
     back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる",
-    before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", homeAfter: "ホーム 特訓後", get: "獲得演出", training: "特訓演出",
+    before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", show: "表示", version: "特訓", get: "獲得演出", training: "特訓演出",
     stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stageLong: (e: number) => (e === 0 ? "特訓前" : `特訓${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
     stat: ["スマイル", "ピュア", "クール", "メンタル"],
     styles: ["", "パフォーマー", "ムードメーカー", "チアリーダー", "トリックスター"],
@@ -57,7 +59,7 @@ export const PAGE_TEXT = {
   },
   en: {
     back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close",
-    before: "Before training", after: "After training", art: "Art", home: "Home", homeAfter: "Home, trained", get: "Get movie", training: "Training movie",
+    before: "Before training", after: "After training", art: "Art", home: "Home", show: "Show", version: "Training", get: "Get movie", training: "Training movie",
     stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stageLong: (e: number) => (e === 0 ? "Untrained" : `Trained ×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
     stat: ["Smile", "Pure", "Cool", "Mental"],
     styles: ["", "Performer", "Moodmaker", "Cheerleader", "Trickstar"],
@@ -84,7 +86,7 @@ export const PAGE_TEXT = {
   },
 };
 
-type Media = { kind: "art" } | { kind: "home"; id: number } | { kind: "get" } | { kind: "training" };
+type MediaKind = "art" | "home" | "get" | "training";
 
 const STAT_COLOR = ["#ff7eb3", "#6fdca0", "#73b9ff", "#c2a3ff"];
 
@@ -110,7 +112,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [after, setAfter] = useState(false);
-  const [media, setMedia] = useState<Media>({ kind: "art" });
+  const [media, setMedia] = useState<MediaKind>("art");
   const [zoom, setZoom] = useState(false);
   const [stageIdx, setStageIdx] = useState(-1);
   const [level, setLevel] = useState(0);
@@ -132,13 +134,21 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   // a new card starts at its art before training, its last stage at the top level, skills at the top level
   useEffect(() => {
     setAfter(false);
-    setMedia({ kind: "art" });
+    setMedia("art");
     setZoom(false);
     setStageIdx(-1);
     setLevel(0);
     setSkillLv(0);
     scrollTo({ top: 0 });
   }, [series]);
+
+  // the get movie's sound, as the gacha popup plays it: the pull's BGM under the movie and the card's get voice
+  // (gachaSound.startMoment / endMoment, src/gacha/sound.ts)
+  useEffect(() => {
+    if (media !== "get") return;
+    gachaSound.startMoment(series);
+    return () => gachaSound.endMoment();
+  }, [media, series]);
 
   const pos = list.indexOf(series);
   const prev = pos > 0 ? list[pos - 1] : null;
@@ -208,44 +218,44 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-8 lg:px-4 lg:pt-4">
         {/* the picture and its movies */}
         <div className="lg:col-start-1 lg:row-start-1">
-          <Stage card={card} series={series} media={media} artId={artId} prev={prev} next={next} onOpen={onOpen}>
-            {media.kind === "art" && hasAfter && (
-              <div className="absolute bottom-2.5 left-2.5 flex rounded-full bg-black/55 p-0.5 backdrop-blur" role="group">
-                {[false, true].map((a) => (
-                  <button key={String(a)} type="button" aria-pressed={after === a} onClick={() => setAfter(a)} className={`h-9 rounded-full px-3.5 font-jp text-xs ${FOCUS} ${after === a ? "bg-action-gradient text-white" : "text-white/85 hover:text-white"}`}>
-                    {a ? p.after : p.before}
-                  </button>
-                ))}
+          <Stage card={card} series={series} media={media} artId={artId} homeId={homeFor(card, after)} prev={prev} next={next} onOpen={onOpen}>
+            {/* before / after training (the popup's Training segment), on the picture where the art or home movie has both */}
+            {(media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1) && (
+              <div className="absolute bottom-2.5 left-2.5 rounded-full bg-black/55 backdrop-blur">
+                <Segmented
+                  label={p.version}
+                  value={after ? "after" : "before"}
+                  options={[
+                    { value: "before", label: p.before },
+                    { value: "after", label: p.after },
+                  ]}
+                  onChange={(x) => setAfter(x === "after")}
+                />
               </div>
             )}
-            {media.kind === "art" && (
+            {media === "art" && (
               <button type="button" onClick={() => setZoom(true)} aria-label={p.zoom} title={p.zoom} className={`absolute bottom-2.5 right-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}>
                 <Expand size={16} />
               </button>
             )}
           </Stage>
-          {/* what the picture shows: only where there's more than the art (its 特訓前 / 特訓後 switch is on it) */}
+          {/* what the picture shows (the popup's Show segment): only where there's more than the art */}
           {!!(card.home?.length || card.movie || detail?.training) && (
-            <div className="flex gap-1.5 overflow-x-auto px-3 py-2.5 [scrollbar-width:none] lg:px-0" role="group">
-              <MediaChip on={media.kind === "art"} onClick={() => setMedia({ kind: "art" })}>{p.art}</MediaChip>
-              {card.home?.map((id, i) => (
-                <MediaChip key={id} on={media.kind === "home" && media.id === id} onClick={() => setMedia({ kind: "home", id })}>
-                  <Sparkles size={13} aria-hidden />
-                  {card.home!.length > 1 && i ? p.homeAfter : p.home}
-                </MediaChip>
-              ))}
-              {card.movie && (
-                <MediaChip on={media.kind === "get"} onClick={() => setMedia({ kind: "get" })}>
-                  <Play size={12} className="fill-current" aria-hidden />
-                  {p.get}
-                </MediaChip>
-              )}
-              {detail?.training && (
-                <MediaChip on={media.kind === "training"} onClick={() => setMedia({ kind: "training" })}>
-                  <Play size={12} className="fill-current" aria-hidden />
-                  {p.training}
-                </MediaChip>
-              )}
+            <div className="overflow-x-auto px-3 py-2.5 [scrollbar-width:none] lg:px-0">
+              <Segmented
+                label={p.show}
+                value={media}
+                options={[
+                  { value: "art" as const, label: p.art },
+                  ...(card.home?.length ? [{ value: "home" as const, label: p.home, icon: <Sparkles size={12} className="shrink-0" aria-hidden /> }] : []),
+                  ...(card.movie ? [{ value: "get" as const, label: p.get, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
+                  ...(detail?.training ? [{ value: "training" as const, label: p.training, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
+                ]}
+                onChange={(kind) => {
+                  if (kind === "get") gachaSound.unlock(); // a tap: browsers start sound only from one
+                  setMedia(kind);
+                }}
+              />
             </div>
           )}
         </div>
@@ -413,11 +423,13 @@ function NavButton({ to, label, onOpen, children }: { to: number | null; label: 
 }
 
 /** The art (landscape) or a movie (portrait) over the art blurred; a horizontal swipe steps to the previous / next. */
-function Stage({ card, series, media, artId, prev, next, onOpen, children }: {
+function Stage({ card, series, media, artId, homeId, prev, next, onOpen, children }: {
   card: CardEntry;
   series: number;
-  media: Media;
+  media: MediaKind;
   artId: number;
+  /** the home movie for the chosen version (homeFor) */
+  homeId: number | null;
   prev: number | null;
   next: number | null;
   onOpen: (s: number) => void;
@@ -428,7 +440,7 @@ function Stage({ card, series, media, artId, prev, next, onOpen, children }: {
   useEffect(() => {
     setGetPart("in");
     setTrainPart("in");
-  }, [media.kind, series]);
+  }, [media, series]);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const video = "relative h-full max-h-full w-auto object-contain";
   return (
@@ -449,30 +461,28 @@ function Stage({ card, series, media, artId, prev, next, onOpen, children }: {
       }}
       onPointerCancel={() => (swipe.current = null)}
     >
-      {media.kind !== "art" && <img src={assetUrl(fullArt(artId))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />}
-      {media.kind === "art" && <img key={artId} src={assetUrl(fullArt(artId))} alt={card.name} className="absolute inset-0 h-full w-full object-cover" />}
-      {media.kind === "home" && <video key={media.id} src={assetUrl(homeMovie(media.id))} muted autoPlay loop playsInline className={video} />}
-      {media.kind === "get" && (
-        <video key={getPart} src={assetUrl(getMovie(series, getPart))} muted autoPlay playsInline loop={getPart === "loop"} onEnded={() => getPart === "in" && setGetPart("loop")} className={video} />
+      {media !== "art" && <img src={assetUrl(fullArt(artId))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />}
+      {media === "art" && <img key={artId} src={assetUrl(fullArt(artId))} alt={card.name} className="absolute inset-0 h-full w-full object-cover" />}
+      {media === "home" && homeId && <video key={homeId} src={assetUrl(homeMovie(homeId))} muted autoPlay loop playsInline className={video} />}
+      {media === "get" && (
+        <video
+          key={getPart}
+          src={assetUrl(getMovie(series, getPart))}
+          muted
+          autoPlay
+          playsInline
+          loop={getPart === "loop"}
+          // the card's get voice 5 s into the movie, as the pull plays it (gachaSound.movieStarted)
+          onPlaying={() => getPart === "in" && gachaSound.movieStarted()}
+          onEnded={() => getPart === "in" && setGetPart("loop")}
+          className={video}
+        />
       )}
-      {media.kind === "training" && (
+      {media === "training" && (
         <video key={trainPart} src={assetUrl(trainingMovie(series, trainPart))} muted autoPlay playsInline loop={trainPart === "loop"} onEnded={() => trainPart === "in" && setTrainPart("loop")} className={video} />
       )}
       {children}
     </div>
-  );
-}
-
-function MediaChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className={`flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 font-jp text-xs ${FOCUS} ${on ? "bg-action-gradient text-white" : "border border-line text-muted hover:text-fg"}`}
-    >
-      {children}
-    </button>
   );
 }
 

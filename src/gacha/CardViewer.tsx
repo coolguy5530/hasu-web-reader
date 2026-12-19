@@ -6,6 +6,7 @@ import { NAMES_EN } from "./listState";
 import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, thumb, type CardEntry, type CardsFile } from "./cards";
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
+import { gachaSound } from "./sound";
 
 /**
  * A card's art and animation (#156): the hover preview (the full art before training beside its home movie, the art
@@ -19,11 +20,13 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 const VIEWER = {
   ja: {
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", get: "獲得演出", close: "閉じる",
+    show: "表示", version: "特訓",
     featured: "ピックアップされたガチャ", pool: "排出されたガチャ", none: "ガチャには登場しません", owned: (d: string) => `${d}に獲得`,
     notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
   },
   en: {
     before: "Before training", after: "After training", art: "Art", home: "Home", get: "Get movie", close: "Close",
+    show: "Show", version: "Training",
     featured: "Featured on", pool: "In the pool of", none: "Not in any gacha", owned: (d: string) => `Pulled ${d}`,
     notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
   },
@@ -141,6 +144,13 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
     setGetPart("in");
   }, [series]);
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  // the get movie's sound: its BGM over the screen's (faded) and the card's get voice (sound.ts); ends when the view
+  // changes or the viewer closes
+  useEffect(() => {
+    if (view.kind !== "get") return;
+    gachaSound.startMoment(series);
+    return () => gachaSound.endMoment();
+  }, [view.kind, series]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     addEventListener("keydown", onKey);
@@ -185,6 +195,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
               playsInline
               loop={getPart === "loop"}
               onEnded={() => getPart === "in" && setGetPart("loop")}
+              onPlaying={() => getPart === "in" && gachaSound.movieStarted()}
               className="relative max-h-[70vh] h-full object-contain"
             />
           )}
@@ -217,28 +228,36 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
             {v.page}
             <ArrowUpRight size={14} aria-hidden />
           </a>
-          {/* the views */}
-          <div className="flex flex-wrap gap-1.5">
-            <ViewButton on={view.kind === "art" && !view.after} onClick={() => setView({ kind: "art", after: false })}>{hasAfter ? v.before : v.art}</ViewButton>
-            {hasAfter && <ViewButton on={view.kind === "art" && view.after} onClick={() => setView({ kind: "art", after: true })}>{v.after}</ViewButton>}
-            {card.home?.map((id, i) => (
-              <ViewButton key={id} on={view.kind === "home" && view.after === (i > 0)} onClick={() => setView({ kind: "home", after: i > 0 })}>
-                <Sparkles size={12} aria-hidden />
-                {v.home}
-                {card.home!.length > 1 && <span className="text-white/60">{i === 0 ? v.before : v.after}</span>}
-              </ViewButton>
-            ))}
-            {card.movie && (
-              <ViewButton
-                on={view.kind === "get"}
-                onClick={() => {
-                  setGetPart("in");
-                  setView({ kind: "get" });
+          {/* the views: what to show (art, home movie, get movie) and, where there are two, before / after training */}
+          <div className="flex flex-col items-start gap-2">
+            {(card.home?.length || card.movie) && (
+              <Segmented
+                label={v.show}
+                value={view.kind}
+                options={[
+                  { value: "art", label: v.art },
+                  ...(card.home?.length ? [{ value: "home" as const, label: v.home, icon: <Sparkles size={12} aria-hidden /> }] : []),
+                  ...(card.movie ? [{ value: "get" as const, label: v.get, icon: <Play size={12} aria-hidden /> }] : []),
+                ]}
+                onChange={(kind) => {
+                  if (kind === "get") {
+                    setGetPart("in");
+                    gachaSound.unlock(); // a tap: browsers let sound start from one (the card page has no other)
+                  }
+                  setView(kind === "get" ? { kind } : { kind, after: view.kind !== "get" && view.after && (kind === "art" ? hasAfter : (card.home?.length ?? 0) > 1) });
                 }}
-              >
-                <Play size={12} aria-hidden />
-                {v.get}
-              </ViewButton>
+              />
+            )}
+            {view.kind !== "get" && (view.kind === "art" ? hasAfter : (card.home?.length ?? 0) > 1) && (
+              <Segmented
+                label={v.version}
+                value={view.after ? "after" : "before"}
+                options={[
+                  { value: "before", label: v.before },
+                  { value: "after", label: v.after },
+                ]}
+                onChange={(x) => setView({ kind: view.kind, after: x === "after" })}
+              />
             )}
           </div>
           {save && (
@@ -256,16 +275,34 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
   );
 }
 
-function ViewButton({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+/** One choice of several, as one pill split into segments (the chosen one in the game's gradient). */
+export function Segmented<T extends string>({ label, value, options, onChange }: {
+  label: string;
+  value: T;
+  options: { value: T; label: string; icon?: React.ReactNode }[];
+  onChange: (v: T) => void;
+}) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className={`flex h-8 items-center gap-1 rounded-full border px-3 font-jp text-xs transition touch:h-9 ${FOCUS} ${on ? "border-action bg-action/15 text-white" : "border-white/20 text-white/80 hover:text-white"}`}
-    >
-      {children}
-    </button>
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full rounded-full bg-white/[0.06] p-0.5 ring-1 ring-inset ring-white/15">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.value)}
+            className={`flex h-8 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 font-jp text-xs transition touch:h-9 ${FOCUS} ${
+              on ? "bg-action-gradient font-medium text-white shadow" : "text-white/75 hover:text-white"
+            }`}
+          >
+            {o.icon}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

@@ -27,6 +27,10 @@ export const sePath = (key: string) => `/assets/gacha/sound/${key}.webm`;
 export const voicePath = (series: number, k: 1 | 2) => `/assets/gacha/voice/${series}_${k}.webm`;
 
 const STORE = "gacha:sound";
+/** the card viewer's get movie: the pull's BGM under the movie, its fades, and when the get voice starts */
+const MOMENT_BGM = "bgm_gacha_start_0001";
+const FADE_S = 0.4;
+const VOICE_DELAY_S = 5;
 
 /** A download's bytes, reporting progress as they arrive (from Content-Length, readable cross-origin). */
 export async function fetchWithProgress(url: string, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer | null> {
@@ -105,6 +109,7 @@ class GachaSound {
     }
     if (on) this.unlock();
     else {
+      this.endMoment();
       this.stopBgm(true);
       this.stopVoice();
       this.stopSe();
@@ -188,6 +193,73 @@ class GachaSound {
     src.connect(this.out);
     src.start();
     return src;
+  }
+
+  /** The card viewer's get movie: its own BGM and the card's get voice, the screen's BGM faded under it. */
+  private moment: { series: number; loop: BgmLoop | null; timers: number[]; token: number; started?: boolean } | null = null;
+  private momentToken = 0;
+
+  /**
+   * Start a card's get movie sound (the card viewer's "Get movie"): the screen's BGM fades out while the pull's own BGM
+   * under the movie (bgm_gacha_start_0001) fades in. `movieStarted` then times the get voice as the pull does (5 s
+   * into the movie: EndCardGet at 26.5 s, the Start state at 21.5 s), and the moment ends when the voice does.
+   */
+  startMoment(series: number): void {
+    this.endMoment();
+    const ctx = this.ctx;
+    const out = this.out;
+    if (!this.on || !ctx || !out) return;
+    const token = ++this.momentToken;
+    this.moment = { series, loop: null, timers: [], token };
+    if (this.bgm) {
+      const screen = this.bgm.loop;
+      screen.fadeTo(0, FADE_S);
+      this.moment.timers.push(window.setTimeout(() => this.moment?.token === token && screen.pause(), FADE_S * 1000));
+    }
+    void Promise.all([this.buffer(bgmPath(MOMENT_BGM)), loadSoundJson()]).then(([buf, json]) => {
+      if (!buf || this.moment?.token !== token) return;
+      const loop = new BgmLoop(ctx, out, buf, json?.bgm[MOMENT_BGM]?.loop ?? null);
+      loop.volume = 0;
+      loop.play();
+      loop.fadeTo(1, FADE_S);
+      this.moment.loop = loop;
+    });
+  }
+
+  /** The get movie has started playing: its voice 5 s in, and the moment's end when the voice ends. */
+  movieStarted(): void {
+    const m = this.moment;
+    if (!m || m.started) return;
+    m.started = true;
+    void loadSoundJson().then((json) => {
+      if (this.moment !== m) return;
+      const length = json?.voice[String(m.series)]?.[1];
+      m.timers.push(window.setTimeout(() => this.moment === m && this.playVoice(m.series, 2), VOICE_DELAY_S * 1000));
+      // no voice (a music card): the moment lasts while the movie does, until the viewer moves on
+      if (length) m.timers.push(window.setTimeout(() => this.moment === m && this.endMoment(), (VOICE_DELAY_S + length) * 1000));
+    });
+  }
+
+  /** End the get movie's sound: its BGM fades out, the screen's fades back in where it was. */
+  endMoment(): void {
+    const m = this.moment;
+    if (!m) return;
+    this.moment = null;
+    m.timers.forEach((id) => clearTimeout(id));
+    this.stopVoice();
+    if (m.loop) {
+      const loop = m.loop;
+      loop.fadeTo(0, FADE_S);
+      window.setTimeout(() => loop.destroy(), FADE_S * 1000 + 50);
+    }
+    if (this.bgm && this.on) {
+      const screen = this.bgm.loop;
+      if (screen.paused) {
+        screen.volume = 0;
+        screen.play();
+      }
+      screen.fadeTo(1, FADE_S);
+    }
   }
 
   /** SoundManager.PlaySe */

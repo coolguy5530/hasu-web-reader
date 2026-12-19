@@ -1,7 +1,8 @@
 # The card pages (#156)
 
 A page for each card at its own address, and the list of every card, asked for on 2026-12-19 ("a full card viewer
-page, not just the modal"). Stacks on the gacha simulator (`docs/gacha.md`, branch `agents/156-gacha`).
+page, not just the modal"). Stacks on the gacha simulator (`docs/gacha.md`, branch `agents/156-gacha`). In the beta lane
+since 2026-12-19 (`beta` ed33cb19, the user's request; `docs/beta.md`).
 
 ## Addresses
 
