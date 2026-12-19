@@ -61,6 +61,8 @@ import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson }
 import { borrowCanvas } from "./costumePreview";
 import { isTouch } from "./touch";
 import { AvatarGobos } from "./avatarGobos";
+import { LivePlayer } from "./player/player";
+import { PLAIN_SPOT, findSpot, type PlayerSpot } from "./player/placement";
 
 import { MEMBER_COLORS } from "./memberColors";
 import { TextureCapper } from "./textureCap";
@@ -625,6 +627,16 @@ export class LiveStage {
     node: (pid) => this.dmxRender?.nodePose(pid) ?? null,
   };
   private aimMuscles = new Float32Array(MUSCLE_COUNT);
+  /** The player character ("otaku mode", player/): built on first use, null while off. */
+  private player: LivePlayer | null = null;
+  /** Where it stands in the venue (findSpot), worked out once the venue has loaded. */
+  private venueSpot: PlayerSpot | null = null;
+  /** A player view had the camera last frame (see playerViewChanged). */
+  private playerViewWas = false;
+  /** Drag-to-look in the player views (the site's pointer handlers). */
+  private playerDrag: { id: number; x: number; y: number } | null = null;
+  /** Exporting an MP4 (videoExport.ts): the player, which runs on wall-clock time, stays out of it. */
+  offline = false;
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
   private roomBox: THREE.Box3 | null = null;
   private lastPreset: CameraPreset = "front";
@@ -744,6 +756,10 @@ export class LiveStage {
     this.controls.target.set(0, 1.0, 0);
     this.controls.addEventListener("change", () => this.invalidate());
     this.controls.addEventListener("start", () => (this.cameraTouched = true)); // the user grabbed the view
+    this.renderer.domElement.addEventListener("pointerdown", this.onPlayerPointerDown);
+    window.addEventListener("pointermove", this.onPlayerPointerMove);
+    window.addEventListener("pointerup", this.onPlayerPointerUp);
+    window.addEventListener("pointercancel", this.onPlayerPointerUp);
 
     this.scene.background = new THREE.Color("#10131b");
     // Scene lights for the plain look and costumes exported without their Unity materials; the
@@ -798,6 +814,11 @@ export class LiveStage {
   }
 
   dispose() {
+    this.renderer.domElement.removeEventListener("pointerdown", this.onPlayerPointerDown);
+    window.removeEventListener("pointermove", this.onPlayerPointerMove);
+    window.removeEventListener("pointerup", this.onPlayerPointerUp);
+    window.removeEventListener("pointercancel", this.onPlayerPointerUp);
+    this.player?.dispose();
     for (const r of this.realtimeProbes) r.dispose();
     this.realtimeProbes = [];
     for (const t of this.probeTargets) t.dispose();
@@ -1148,11 +1169,121 @@ export class LiveStage {
   }
 
   /**
+   * The player character on or off (player/: idol-live-house-simulator.ai.studio's otaku at the venue's front
+   * row). Returns it, for the controls; turning it on hands the camera to its third-person view.
+   */
+  setPlayer(on: boolean): LivePlayer | null {
+    if (on && !this.player) {
+      this.player = new LivePlayer(this.scene);
+      this.placePlayer();
+    } else if (!on && this.player) {
+      this.player.state.setCameraMode(null);
+      this.playerViewChanged(false);
+      this.player.dispose();
+      this.player = null;
+      this.playerDrag = null;
+    }
+    this.invalidate();
+    return this.player;
+  }
+
+  get livePlayer(): LivePlayer | null {
+    return this.player;
+  }
+
+  /** A player view (first person, third person, …) has the camera. */
+  private get playerView(): boolean {
+    return !!this.player?.cameraMode;
+  }
+
+  /** Stand the player at the venue's front row while the venue is shown, else on the plain floor. */
+  private placePlayer() {
+    if (!this.player) return;
+    const shown = this.showStage && this.venue;
+    if (shown && !this.venueSpot) this.venueSpot = findSpot(this.venue!, this.venueMeshes, this.index.stage);
+    this.player.place(shown ? this.venueSpot! : PLAIN_SPOT);
+  }
+
+  /**
+   * A player view taking the camera or giving it back: like the fan cam, it replaces orbiting, the stream's
+   * camera and the Arena / Stand view; giving it back returns to the last preset.
+   */
+  private playerViewChanged(on: boolean) {
+    this.playerViewWas = on;
+    if (on) {
+      if (this.fanCamActive) {
+        this.fanCamActive = false;
+        this.follow = null;
+      }
+      this.fixedView = null;
+      this.onAir = false;
+      this.controls.enabled = false;
+      this.idolInput.enabled = false;
+      return;
+    }
+    this.playerDrag = null;
+    this.camera.fov = DEFAULT_FOV;
+    this.camera.up.set(0, 1, 0);
+    this.camera.rotation.order = "XYZ";
+    this.camera.updateProjectionMatrix();
+    this.controls.enabled = !this.fanCamActive && !this.onAir && !this.fixedView;
+    this.idolInput.enabled = this.fanCamActive || this.fixedView !== null;
+    if (!this.fanCamActive && !this.onAir && !this.fixedView) this.setCamera(this.lastPreset);
+    this.invalidate();
+  }
+
+  /** Another camera chosen while a player view had it: the player view gives way. */
+  private leavePlayerView() {
+    if (!this.player?.cameraMode) return;
+    this.player.state.setCameraMode(null);
+    this.playerViewWas = false;
+    this.playerDrag = null;
+    this.camera.rotation.order = "XYZ";
+  }
+
+  private onPlayerPointerDown = (e: PointerEvent) => {
+    if (!this.playerView || this.lent || this.playerDrag) return;
+    this.playerDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  private onPlayerPointerMove = (e: PointerEvent) => {
+    const d = this.playerDrag;
+    if (!d || e.pointerId !== d.id) return;
+    this.player?.state.look(e.clientX - d.x, e.clientY - d.y);
+    d.x = e.clientX;
+    d.y = e.clientY;
+    this.invalidate();
+  };
+  private onPlayerPointerUp = (e: PointerEvent) => {
+    if (this.playerDrag?.id === e.pointerId) this.playerDrag = null;
+  };
+
+  /**
+   * How lit the members are (1 = ChLight in full): a song's CharacterLighting track replaces the key light
+   * with _KeyLightColor × _MainLightIntensity (_OverrideMainLightColor), read from a member's clothes. The
+   * player dims with it. Tracks only apply with the venue shown.
+   */
+  private memberLightLevel(): number {
+    if (!this.venue?.visible) return 1;
+    for (const m of this.members.values()) {
+      const slots = m.present ? m.active?.slots : undefined;
+      const u = (slots?.find((s) => s.category === 2) ?? slots?.[0])?.materials[0]?.uniforms;
+      if (!u) continue;
+      if (!((u._OverrideMainLightColor?.value ?? 0) > 0.5)) return 1;
+      const c = u._KeyLightColor?.value as { x?: number; y?: number; z?: number; r?: number; g?: number; b?: number } | undefined;
+      if (!c) return 1;
+      const [r, g, b] = [c.x ?? c.r ?? 1, c.y ?? c.g ?? 1, c.z ?? c.b ?? 1];
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) * (u._MainLightIntensity?.value ?? 1);
+    }
+    return 1;
+  }
+
+  /**
    * Fan cam: the game's idol camera on one member (idolCamera.ts IdolCamera, the player's LiveCameraType 4):
    * 5 m audience-side of her head, trailing her, with the game's drag / right-drag / wheel gestures
    * instead of orbiting. null turns it off.
    */
   fanCam(cid: number | null) {
+    if (cid !== null) this.leavePlayerView();
     if (cid !== null && this.fixedView) this.fixedView = null;
     this.follow = cid;
     this.fanCamActive = cid !== null;
@@ -1188,6 +1319,7 @@ export class LiveStage {
   setFixedView(view: FixedView | null) {
     if (view && !this.fixedCams) return;
     if (view) {
+      this.leavePlayerView();
       if (this.onAir) this.setOnAir(false);
       if (this.fanCamActive) {
         this.fanCamActive = false;
@@ -1224,6 +1356,14 @@ export class LiveStage {
   }
 
   setCamera(preset: CameraPreset) {
+    if (this.player?.cameraMode) {
+      // a preset takes the view back from the player's camera
+      this.leavePlayerView();
+      this.controls.enabled = !this.fanCamActive && !this.onAir;
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+    }
     if (this.fixedView) {
       // a preset takes the view back from the Arena / Stand camera
       this.fixedView = null;
@@ -2108,6 +2248,7 @@ export class LiveStage {
           this.venueSets = VenueSetSwitch.create(id, gltf.scene, this.index.timelines ?? []);
           this.venue = gltf.scene;
           this.scene.add(gltf.scene);
+          this.venueSpot = null; // the player's spot, found on the venue's meshes when needed
           // a room (the With×MEETS venues, a few metres across) bounds the camera presets
           const box = new THREE.Box3().setFromObject(gltf.scene);
           const size = box.getSize(new THREE.Vector3());
@@ -2165,6 +2306,7 @@ export class LiveStage {
     if (this.venue) this.venue.visible = shown;
     this.floor.visible = !shown;
     this.grid.visible = !shown;
+    this.placePlayer();
   }
 
   /**
@@ -3201,7 +3343,7 @@ export class LiveStage {
   private settingsKey(): string {
     return [
       this.plain, this.mirror, this.follow, this.fanCamActive,
-      this.subBones, this.cloth, this.movingLights, this.faces, this.bloom, this.cullMembers,
+      this.subBones, this.cloth, this.movingLights, this.faces, this.bloom, this.cullMembers, !!this.player,
       this.store.version, this.lips.version, this.subs.version,
     ].join();
   }
@@ -3435,7 +3577,14 @@ export class LiveStage {
         if (this.timed.animating) this.dirty = true; // the sparkles keep moving
       }
     }
-    if (this.follow !== null && !this.fanCamActive && !this.fixedView) {
+    if (this.player) {
+      this.player.group.visible = !this.offline;
+      if (!this.offline) this.player.update(dt, this.memberLightLevel());
+      this.dirty = true; // it keeps moving (the beat, its eased values), paused or not
+      const pv = this.playerView && !this.offline;
+      if (pv !== this.playerViewWas) this.playerViewChanged(pv);
+    }
+    if (this.follow !== null && !this.fanCamActive && !this.fixedView && !this.playerViewWas) {
       const m = this.members.get(this.follow);
       if (m?.present) {
         const goal = new THREE.Vector3(m.hips.x, this.controls.target.y, m.hips.z);
@@ -3447,7 +3596,11 @@ export class LiveStage {
         if (delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
-    if (this.fanCamActive && this.follow !== null) {
+    if (this.playerViewWas && this.player!.applyCamera(this.camera, dt)) {
+      // the orbit target ahead of the camera: split view's back camera turns about it, and a preset hands over from it
+      const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+      this.controls.target.copy(this.camera.position).addScaledVector(fwd, 3);
+    } else if (this.fanCamActive && this.follow !== null) {
       const target = this.focusTarget(this.follow);
       this.applyCameraPose(this.idolCam.step(target, t, dt));
       // the orbit target on her head, where orbiting starts when the fan cam hands the view back
@@ -3474,6 +3627,7 @@ export class LiveStage {
    * broadcastCamera.ts). Orbiting is off meanwhile; setOnAir(false) or a preset hands the view back.
    */
   setOnAir(on: boolean) {
+    if (on) this.leavePlayerView();
     if (on === this.onAir) return;
     if (on && this.fixedView) {
       this.fixedView = null;

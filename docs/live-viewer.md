@@ -1658,6 +1658,36 @@ rest of the quality). RVAs are 5.1.0.
   divides the UVs by `_GridSize`, which every venue's material leaves at (1, 1) and no code sets, so the cell
   offsets are whole numbers and change nothing.
 
+## Otaku mode: the player at the front row (`src/live/player/`, beta only)
+
+The choreo viewer's player character ("otaku mode", the Player (otaku mode) checkbox / O key, off on each visit) is a
+side quest in the beta lane (`docs/beta.md`) since 2026-12-19, not on `main`. It's ported from
+idol-live-house-simulator.ai.studio by @sofran_YR15 ([announcement](https://x.com/sofran_YR15/status/2130621981020295626);
+credited under Inspiration in `src/credits.ts` and in the player's help panel). Its source isn't published: the
+host serves only the Vite `dist/` (no source map; `package.json`: React 19, three 0.187, Tailwind). The player is built from three.js
+primitives in code, so "its model" means its builder functions, not a file.
+- **Local mirror** (was in `/tmp/idol-live-house/` on 2026-12-11; keep a new one in the main checkout's
+  `.inspect-tmp/idol-live-house/`, since macOS empties `/tmp`): `index.html`, `assets/index-AxFp6_Mg.js` (+ `.css`),
+  `package.json`, and `index.pretty.js` (the bundle through `node_modules/.bin/esbuild --loader=js` with
+  `\uXXXX` decoded). Refetch a missing file with one `curl -s --max-time 30 -A "Mozilla/5.0 Chrome/158"`.
+  Grep `index.pretty.js` first and read line ranges: it's 23,000 lines, mostly three.js.
+- **Module map** (minified names, `index.pretty.js` lines): `ne` colours and `I` venue constants (8183),
+  `le` the HUD (8194–8251), `gd` the Web Audio SFX (21970–22071), `wd` the 光害 fan (22170), `Td` blob
+  shadow (22193), `Od` the otaku rig (22266), `kd` first-person arms (22323), `Vd` the engine (22455–22943:
+  key handlers, `startJump`…`toggleSubAction`, `updatePlayer` with the pose table at 22702, `updateCamera`
+  at 22887). Port: `rig.ts` (`Od`/`kd`/`wd`/`Td`), `state.ts` (the engine's state machine and pose, no
+  three.js: `scripts/check_live_player.mjs` steps it headlessly against the site's jump heights, 跳びポ arc,
+  UO cycle and clap tempo), `player.ts` (pose onto the rig, penlight glow, camera), `placement.ts` (front
+  row from rays down the venue's centre line; ceiling for 跳びポ), `sfx.ts`, `PlayerHud.tsx`.
+- **Keys** stay off the viewer's playback ones (Space, ← →, R): jump is J (the site's Space), the arms Q / E
+  (its J / L), roll X; the site's C H A B P U T V (and K for 光害) take the viewer's keys while the player is
+  on. On a phone (outside full screen) the controls sit under the stage's box (`PlayerHud part="controls"`; the
+  phone's transport is drawn over the stage's bottom), since over the stage they covered all of it. The beach
+  (stage 36) stands behind its rope barrier (`OVERRIDES`).
+- **Unreachable on the site**: its 光害 (`kougai`) play mode (the port makes it a toggle, K), the BGM
+  sequencer and mute toggle (silent), crowd bump reactions and NPC jumps (the player is pinned in place),
+  walking around (despite its description).
+
 ## Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 
 The choreo viewer's live browser (`live.html` without `?live=`, or its header's Archive button)
