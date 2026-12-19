@@ -13,6 +13,7 @@ import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGl
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
+import { graftHead, isFaceRoot, type GraftAvatar, type HeadGraft } from "../engine/headGraft";
 import { createSubBoneController } from "../engine/subBoneController";
 import {
   createCostumeCloth,
@@ -39,7 +40,7 @@ import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
 import type { PreviewModel } from "../live/LiveStage";
 import { isTouch } from "../live/touch";
 import { setStoryPreviewSource } from "../storyPreview";
-import { costumeGlb, costumeInstance, dressed, emotionDataUrl, wornAsset } from "../storyWardrobe";
+import { costumeGlb, costumeInstance, dressed, emotionDataUrl, headOf, wornAsset } from "../storyWardrobe";
 import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
@@ -548,11 +549,104 @@ async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   }
 }
 
+/** A costume's avatar JSON (`<id>_avatar.json`: its humanoid bones and sub-bones), for a head graft; null if missing. */
+function loadAvatarCached(costume: string): Promise<GraftAvatar | null> {
+  let p = avatarCache.get(costume);
+  if (!p) {
+    p = fetch(assetUrl(`/assets/3d/costume/${costume}/${costume}_avatar.json`))
+      .then((r) => (r.ok ? (r.json() as Promise<GraftAvatar>) : null))
+      .catch(() => {
+        avatarCache.delete(costume); // asked for again by the next graft
+        return null;
+      });
+    avatarCache.set(costume, p);
+  }
+  return p;
+}
+const avatarCache = new Map<string, Promise<GraftAvatar | null>>();
+
+const isHairMesh = (o: THREE.Object3D) =>
+  (o as THREE.Mesh).isMesh && (o.userData.meshCategory === 1 || o.parent?.userData.meshCategory === 1 || /^Hair/.test(o.name));
+
 /**
- * Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures.
- * `inUse`: geometry, materials and textures something else still draws (a prop's copies share its geometry), kept.
+ * Put the head and hair of the costume a worn rig key names (`outfit+head`) on her prepared outfit, a copy of her own
+ * (costumeInstance), once per copy: the choreo viewer's graft (headGraft.ts, LiveStage.graftHead), with the donor
+ * loaded as a copy of its own and prepared as the stage prepares a costume. The face rig and hair move over; what's
+ * left of the donor is freed, and the textures that came with them are freed with the outfit (disposeGltf). The rest
+ * pose is taken again (the cloth is built from it). A head that fails to load or graft leaves her own.
+ * `exported`: filled with the donor's exported materials before the game's replace them (the preview's cut-outs).
+ */
+function graftHeadOnce(
+  gltf: any,
+  key: string,
+  texLoader: THREE.TextureLoader,
+  exported?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>
+): Promise<HeadGraft | null> {
+  const scene = gltf.scene as THREE.Object3D;
+  scene.userData.__graft ??= (async (): Promise<HeadGraft | null> => {
+    const outfit = outfitOf(key);
+    const head = headOf(key)!;
+    const donorUrl = costumeGlb(head);
+    const parts = await Promise.all([
+      loadCostumeGltfOnce(donorUrl), loadAvatarCached(outfit), loadAvatarCached(head), loadToonParamsCached(donorUrl),
+    ]).catch((e) => {
+      console.warn(`[StageCanvas] head ${head} failed to load:`, e);
+      return null;
+    });
+    if (!parts) return null;
+    const [donorGltf, av, donorAv, toonParams] = parts;
+    if (!av || !donorAv) {
+      void disposeGltf(donorGltf);
+      return null;
+    }
+    donorGltf.scene.traverse((o: THREE.Object3D) => {
+      if ((o as THREE.Mesh).isMesh) exported?.set(o as THREE.Mesh, (o as THREE.Mesh).material);
+    });
+    const donor = await prepareCostumeScene(donorGltf, null, toonParams, texLoader);
+    // the cloth files name nodes by their prefab paths, from the names before GLTFLoader's
+    tagGltfOrigNames(gltf);
+    tagGltfOrigNames(donorGltf);
+    const shown = (o: THREE.Object3D) => {
+      for (let p: THREE.Object3D | null = o; p && p !== donor; p = p.parent) if (!p.visible) return false;
+      return true;
+    };
+    const hair: THREE.Mesh[] = [];
+    donor.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh && isHairMesh(o) && shown(o)) hair.push(o as THREE.Mesh);
+    });
+    const drop: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      if (isFaceRoot(o) || isHairMesh(o)) drop.push(o);
+    });
+    const graft = graftHead({ model: scene, av, donor, donorAv, hair, drop });
+    if (!graft) {
+      void disposeGltf(donorGltf);
+      return null;
+    }
+    // what came over (the hair, the face rig) is the outfit's now; the rest of the donor goes
+    const moved = new Set<unknown>();
+    const textures = new Set<THREE.Texture>();
+    for (const root of [graft.faceRoot, ...hair]) {
+      root.traverse((o) => {
+        for (const m of objectMaterials(o)) for (const t of materialTextures(m)) textures.add(t);
+      });
+    }
+    for (const t of textures) moved.add(t);
+    scene.userData.__graftTextures = textures;
+    void disposeGltf(donorGltf, moved);
+    scene.userData.__restPose = snapshotPose(scene);
+    return graft;
+  })();
+  return scene.userData.__graft;
+}
+
+/**
+ * Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures (with a
+ * grafted head's, graftHeadOnce). `inUse`: geometry, materials and textures something else still draws (a prop's
+ * copies share its geometry), kept.
  */
 async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
+  for (const t of (gltf.scene.userData.__graftTextures as Set<THREE.Texture> | undefined) ?? []) if (!inUse.has(t)) t.dispose();
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
     const mesh = o as THREE.Mesh;
@@ -616,7 +710,7 @@ function partAssetUrls(part: ScenarioData): Set<string> {
  */
 function evictUnusedAssets(
   keep: Set<string>,
-  /** the members of the new part: a costume copy of a member's own (`url#name`, costumeInstance) goes with her */
+  /** the costume copies the new part's members wear now (`url#<instance>`, costumeInstance): other copies go */
   cast: Set<string>,
   /** the scene's objects, geometry, materials and textures (what's still drawn isn't disposed) */
   inUse: Set<unknown>,
@@ -816,12 +910,12 @@ function applyPose(pose: PoseSnapshot) {
  * exactly, so the mixer's last written values stay true. The cloth takes the pose it's built in as its
  * initial pose, and it's shared by every later use of the cached scene.
  */
-function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, json: CostumeClothJson): CostumeCloth | null {
+function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, build: () => CostumeCloth | null): CostumeCloth | null {
   const now = snapshotPose(model);
   applyPose(rest);
   model.updateMatrixWorld(true);
   try {
-    return createCostumeCloth(model, json);
+    return build();
   } finally {
     applyPose(now);
     model.updateMatrixWorld(true);
@@ -2276,23 +2370,27 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   /**
    * A costume for the picker's preview: its own copy, prepared as the stage prepares a character's (prepareCostumeScene),
-   * smiling and blinking with her character's EmotionData. `free` disposes the copy.
+   * with the head it grafts on (`outfit+head`, graftHeadOnce), smiling and blinking with her face's EmotionData. `free`
+   * disposes the copy.
    */
   const buildPreviewModel = async (key: string): Promise<PreviewModel | null> => {
-    const id = outfitOf(key); // (the story has no grafted heads)
+    const id = outfitOf(key);
+    const head = headOf(key);
     const glbUrl = costumeGlb(id);
-    const emotionUrl = emotionDataUrl(characterOf(id));
-    const [gltf, emotionData, toonParams] = await Promise.all([
-      loadCostumeGltfOnce(glbUrl),
-      emotionUrl ? loadEmotionDataCached(emotionUrl) : null,
-      loadToonParamsCached(glbUrl),
-    ]);
+    // her face's (the head's, unless it can't be grafted), asked for meanwhile
+    const emotionOf = (costume: string) => {
+      const url = emotionDataUrl(characterOf(costume));
+      return url ? loadEmotionDataCached(url) : Promise.resolve(null);
+    };
+    void emotionOf(head ?? id);
+    const [gltf, toonParams] = await Promise.all([loadCostumeGltfOnce(glbUrl), loadToonParamsCached(glbUrl)]);
     // the exported materials, for the silhouette's cut-outs (texture alpha), before the game's replace them
     const exported = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     gltf.scene.traverse((o: THREE.Object3D) => {
       if ((o as THREE.Mesh).isMesh) exported.set(o as THREE.Mesh, (o as THREE.Mesh).material);
     });
     const model = await prepareCostumeScene(gltf, null, toonParams, texLoaderRef.current);
+    const grafted = head ? await graftHeadOnce(gltf, key, texLoaderRef.current, exported) : null;
     const cutouts: PreviewModel["cutouts"] = [];
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -2301,13 +2399,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       cutouts.push({ mesh, src: src ? (Array.isArray(src) ? src : [src]) : [], array: Array.isArray(src) });
     });
     // programs compiled and textures uploaded now, not in the first preview frame that draws her (a freeze on phones)
-    await prepareGpu(model);
+    const [emotionData] = await Promise.all([emotionOf(grafted ? head! : id), prepareGpu(model)]);
     const emotion = new StoryEmotion(model, emotionData ?? NO_EMOTION_DATA);
     emotion.play(PREVIEW_EMOTION, false);
     return {
       model,
       face: null,
-      faceCostume: id,
+      faceCostume: grafted ? head! : id,
       copyFaceBones: createFaceBonesCopier(model),
       subBones: createSubBoneController(model),
       cutouts,
@@ -2411,7 +2509,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // her motion downloads with the model, not after it (applyCharacterMotion takes it from the cache)
       if (cState.motionUrl) loadGltfCached(gltfLoaderRef.current, cState.motionUrl).catch(() => {});
       try {
-        const clothJson = loadClothJsonCached(outfitOf(cState.costumeId)); // small: usually there before the model
+        // a grafted head (`outfit+head`) brings its own hair's cloth
+        const head = headOf(cState.costumeId);
+        // small: usually there before the model
+        const clothJson = Promise.all([loadClothJsonCached(outfitOf(cState.costumeId)), head ? loadClothJsonCached(head) : null])
+          .then((files) => (files[0] || files[1] ? files : null));
         const [gltf, emotionData, toonParams] = await Promise.all([
           loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
           loadEmotionDataCached(cState.emotionDataUrl),
@@ -2419,16 +2521,20 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         ]);
 
         const modelScene = await prepareCostumeScene(gltf, cState.eyeHighlightUrl, toonParams, texLoaderRef.current);
+        // (her own copy: costumeInstance)
+        const graft = head ? await graftHeadOnce(gltf, cState.costumeId, texLoaderRef.current) : null;
 
         // The cloth, built once on the shared scene (after prepareGameCostume's outline twins, which then share
         // the skirt's deformed geometry) and always from the rest pose. The frame loop reads it from the scene,
         // so a file that arrives after the wait reaches every character on this costume; one that failed is
         // fetched again by the costume's next load.
         const needsCloth = () => Boolean(modelScene.userData.__toonReady) && modelScene.userData.__cloth === undefined;
-        const buildCloth = (json: CostumeClothJson) => {
+        const buildCloth = ([json, headJson]: (CostumeClothJson | null)[]) => {
           try {
             tagGltfOrigNames(gltf);
-            modelScene.userData.__cloth = buildClothAtRest(modelScene, modelScene.userData.__restPose, json);
+            modelScene.userData.__cloth = buildClothAtRest(modelScene, modelScene.userData.__restPose, () =>
+              graft ? graft.cloth(json, headJson) : json && createCostumeCloth(modelScene, json)
+            );
           } catch (e) {
             console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
             modelScene.userData.__cloth = null;
@@ -2893,7 +2999,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const t of materialTextures(m)) inUse.add(t);
       }
     });
-    evictUnusedAssets(keep, new Set(members.map((c) => c.name)), inUse, settled);
+    evictUnusedAssets(keep, new Set(members.map((c) => costumeInstance(c, wornAsset(c, wardrobe)))), inUse, settled);
   }, [part]);
 
   // Apply turn snapshot and schedule intra-turn choreography events

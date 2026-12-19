@@ -61,10 +61,12 @@ function castLook(c: PartCharacter, costumeNow: string, s: CastState, models: Pj
   const outfit = o?.costume ?? costumeNow;
   const face = characterOf(o?.head ?? outfit);
   const entry = catalog?.costumes.find((x) => x.id === outfit);
+  // the headshot is cropped from the picture of the costume whose head she shows
+  const pictured = o?.head ? catalog?.costumes.find((x) => x.id === o.head) : entry;
   const other = face !== c.characterId && CAST_NAMES_EN[face];
   return {
     pjsk: false,
-    thumb: entry?.thumb ? thumbUrl(outfit) : null,
+    thumb: pictured?.thumb ? thumbUrl(pictured.id) : null,
     who: other || c.name,
     detail: [entry && catalog ? costumeName(entry, catalog).name : null, o?.head && "another head & hair"].filter(Boolean).join(" · "),
     changed: !!o,
@@ -96,7 +98,6 @@ export function StoryCastPicker({ character, catalog, models, onClose }: {
         catalog={catalog}
         stage={preview}
         story
-        heads={false}
         pjsk={{ models, current: s.cast[String(id)] ?? null, onWear: (m) => castCharacter(id, { pjsk: m }) }}
         onChange={(o) => castCharacter(id, { outfit: { costume: o.costume, head: o.head } })}
         onClose={onClose}
