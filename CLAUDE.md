@@ -104,7 +104,8 @@ choreo viewer, `live.html`), the way the game showed them.
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
 - **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode
   live player, Project Sekai videos. (The Project Sekai cast swap was merged into the reader on
-  2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.)
+  2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.) SIFAS motion and otaku mode are in the beta
+  lane since 2026-12-19 (user's call; `docs/beta.md`): their branches merge into `beta`, never `main`.
 - **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
   into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
   the user says go and the admin's Feedback tab has no open blocker.
