@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { hasDeferredMip0, loAstcGlbUrl, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { RETRY_MS } from "./chunkCache";
 import type { AvatarJson } from "./humanoid";
 import type { FaceJson } from "./face";
@@ -135,6 +136,8 @@ export class CostumeKit {
       onAvatar?: (costume: string, av: AvatarJson) => void;
       /** A costume's face JSON was looked up: null without one, undefined when the fetch failed (asked again later). */
       onFace?: (costume: string, face: FaceJson | null | undefined) => void;
+      /** A model's textures got their top mip level (drainTopMips): its GPU textures are the full chain now. */
+      onTopMip?: (model: THREE.Object3D) => void;
     },
   ) {
     this.useAstc = renderer.extensions.has("WEBGL_compressed_texture_astc");
@@ -205,12 +208,63 @@ export class CostumeKit {
   }
 
   /**
-   * A costume's model, ready to draw: the ASTC GLB where the GPU takes it (else, or on any failure, the
-   * plain one), with the game's toon materials when the export carries the Unity materials.
+   * A costume's model, ready to draw: the ASTC GLB where the GPU takes it (its lo GLB first, whose textures' top
+   * level comes once no costume is loading: deferredMip0.ts; else, or on any failure, the plain one), with the game's
+   * toon materials when the export carries the Unity materials.
    */
   private async loadModel(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
+    this.modelLoads++;
+    try {
+      return await this.loadModelFrom(costume);
+    } finally {
+      if (--this.modelLoads === 0) void this.drainTopMips();
+    }
+  }
+
+  /** Costume model loads in flight (loadModel) */
+  private modelLoads = 0;
+  /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
+  private topMipQueue: { gltf: UpgradableGltf; url: string; tries?: number }[] = [];
+  /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
+  private noLoGlb = new Set<string>();
+  private topMipsLoading = 0;
+
+  /**
+   * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first;
+   * it pauses while a costume is loading (loadModel starts it again) and skips a model unloaded meanwhile (its
+   * userData.__unloaded, set where it's freed).
+   */
+  private async drainTopMips() {
+    if (this.topMipsLoading) return;
+    while (this.topMipQueue.length && !this.disposed && this.modelLoads === 0) {
+      const next = this.topMipQueue.shift()!;
+      const scene = next.gltf.scene;
+      this.topMipsLoading++;
+      try {
+        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded });
+        this.opts.onTopMip?.(scene);
+      } catch (e) {
+        // (logged) a dropped connection: once more at the back of the queue, twice at most; a missing file: half-size
+        if (!(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
+          this.topMipQueue.push({ ...next, tries: (next.tries ?? 0) + 1 });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      } finally {
+        this.topMipsLoading--;
+      }
+    }
+  }
+
+  /** Whether some costume's textures are still waiting for their top mip level (the thumbnail driver waits for them). */
+  topMipsPending(): boolean {
+    return this.topMipQueue.length > 0 || this.topMipsLoading > 0;
+  }
+
+  private async loadModelFrom(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
     const dir = `${this.costumeBase}/${costume}`;
-    const urls = [...(this.useAstc ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
+    const astcUrl = `${dir}/${costume}_astc.glb`;
+    const lo = this.noLoGlb.has(costume) ? [] : [loAstcGlbUrl(astcUrl)];
+    const urls = [...(this.useAstc ? [...lo, astcUrl] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
         const g = await this.loader.loadAsync(url);
@@ -226,10 +280,13 @@ export class CostumeKit {
         const astc = g.scene.userData.textureRows === "unity";
         // the game's toon shading when the export carries the Unity materials, else MeshToon
         const game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;
+        // its top level once no costume is loading (only what the upgrade needs is kept, not the GLB's binary)
+        if (hasDeferredMip0(g)) this.topMipQueue.push({ gltf: upgradable(g), url });
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
-        if (!url.endsWith("_astc.glb") || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the plain GLB`, e);
+        if (url.endsWith("_astc_lo.glb")) this.noLoGlb.add(costume);
+        if (!/_astc(_lo)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
       }
     }
     return null;
@@ -321,14 +378,21 @@ export class CostumeKit {
       return null;
     }
     // the looks follow: the outfit's dropped, the donor's hair (its object space bound again) and face rig added
+    // A slot goes with the meshes drawing its materials. Not by name: a renderer with several materials (the Eye's
+    // highlight and iris) loads as primitives Eye_1, Eye_2 under the slot's node `Eye`, so name matching kept the
+    // outfit's eye slots (the avatar tracks lit the dropped eyes) and left the head's out (its eyes unlit by them).
+    const usedBy = (looks: LookMesh[]) => {
+      const mats = new Set<THREE.Material>(looks.flatMap((l) => [...l.costume, ...(l.outline ? materialList(l.outline.material) : [])]));
+      return (x: MemberMaterialSlot) => x.materials.some((m) => mats.has(m));
+    };
+    const droppedSlot = usedBy(dropped);
     built.looks = built.looks.filter((l) => !dropped.includes(l));
-    built.slots = built.slots.filter((x) => x.category !== 1 && !dropped.some((l) => l.mesh.name === x.node));
+    built.slots = built.slots.filter((x) => !droppedSlot(x));
     for (const l of hairLooks) if (l.mesh.onBeforeRender !== spaces.get(l)) l.objectSpace = l.mesh.onBeforeRender;
-    const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]));
+    const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]) && !hairLooks.includes(l));
     const grafted = [...hairLooks, ...faceLooks];
     built.looks.push(...grafted);
-    const graftedNodes = new Set(grafted.map((l) => l.mesh.name));
-    built.slots.push(...donorSlots.filter((x) => graftedNodes.has(x.node)));
+    built.slots.push(...donorSlots.filter(usedBy(grafted)));
     this.freeParts(drop, dropped, [model]);
     this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)), [model]);
 

@@ -69,7 +69,7 @@ export function ShortcutsDialog({ groups, mouse, onClose }: {
         className="max-h-[85vh] w-[min(52rem,100%)] overflow-y-auto rounded-xl bg-slate-900 p-5 text-sm text-slate-200 shadow-2xl ring-1 ring-slate-700"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-100">Keyboard shortcuts</h2>
+          <h2 className="text-base font-medium text-slate-100">Keyboard shortcuts</h2>
           <button ref={closeRef} onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close">
             <X size={18} />
           </button>
@@ -77,7 +77,7 @@ export function ShortcutsDialog({ groups, mouse, onClose }: {
         <div className="gap-8 sm:columns-2">
           {groups.map((g) => (
             <section key={g.title} className="mb-5 break-inside-avoid">
-              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">{g.title}</h3>
+              <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-400">{g.title}</h3>
               {g.rows.map((r) => (
                 <div key={r.what} className="flex items-center justify-between gap-4 border-b border-slate-800 py-1.5 last:border-b-0">
                   <span className="text-slate-300">{r.what}</span>
@@ -99,7 +99,7 @@ export function ShortcutsDialog({ groups, mouse, onClose }: {
             </section>
           ))}
           <section className="mb-5 break-inside-avoid">
-            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Mouse</h3>
+            <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-400">Mouse</h3>
             {mouse.map((m) => (
               <div key={m.view} className="border-b border-slate-800 py-1.5 last:border-b-0">
                 <div className="text-slate-300">{m.view}</div>

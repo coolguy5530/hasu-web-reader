@@ -191,7 +191,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
       )}
 
       <div className="flex items-baseline gap-2 flex-wrap">
-        <span className="text-xl font-bold leading-tight text-white">{hw.word}</span>
+        <span className="text-xl font-medium leading-tight text-white">{hw.word}</span>
         {hw.reading && <span className="text-sm text-action/90">{hw.reading}</span>}
         {hw.alt.length > 0 && (
           <span className="text-xs text-slate-400">({hw.alt.join("・")})</span>
@@ -200,7 +200,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         {entry.n && (
-          <span className="rounded-full bg-action/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-action">
+          <span className="rounded-full bg-action/20 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-action">
             Hasunosora
           </span>
         )}
@@ -208,7 +208,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
           <span
             key={p}
             title={tags[p] || p}
-            className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300"
+            className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-violet-300"
           >
             {posLabel(p)}
           </span>
@@ -216,7 +216,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
         {entry.c && !entry.n && (
           <span
             title="Common word (JMdict priority)"
-            className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300"
+            className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300"
           >
             common
           </span>

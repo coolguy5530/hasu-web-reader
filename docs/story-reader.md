@@ -1365,6 +1365,26 @@ still timed out at 17.2 s (it would need about 14 MB at Fast 4G); 103-ep17-part1
 costume was in at 11.2 s instead of 12.2, but the stage was ready at 12.6 s either way, after its set
 (`ppadv251_rurinoroom.glb`, 3.1 MB, in at 11.0 s) and a second of CPU work.
 
+**Costumes' top mip level after the stage** (#196, built 2026-12-18): the reader loads a costume's `_astc_lo.glb` (its
+textures from mip level 1) and, once a line's gate settles, fetches `_astc_mip0.glb` for the members in the line's
+snapshot and puts level 0 back (`src/engine/deferredMip0.ts`; members the line doesn't have get theirs at a line that
+does; the costume picker's preview at once). Until then the members show their half-size mips: in close-ups at desktop
+size, lashes, irises and seams a little softer; at phone size no difference seen. With Brotli lo files and their level 0
+(a local build, the throttled phone), 104-ep3-part3 was ready at 16.6 s with its opening played (19.9 s and timed out
+with today's gzip `_astc.glb`), its members' level 0 in 9–10 s later; 103-ep17-part1 at 11.0 s (12.2 s).
+
+With the uploaded files (2026-12-19: every costume Brotli-encoded with its split; a local production build of #257 on the
+bucket, no overrides; same phone and throttle), against the deployed site on 2026-12-18:
+
+| | costumes before line 1's stage | everything before it | stage ready |
+| --- | --- | --- | --- |
+| 104-ep3-part3 | 12.89 → 5.22 MB | 22.81 → 15.39 MB | 19.1 s, timed out → 16.9 s, opening played |
+| 103-ep17-part1 | 4.18 → 1.72 MB | 11.51 → 9.04 MB | 12.7 → 12.0 s |
+| 105-ep6-part5 | 4.42 → 1.92 MB | 8.05 → 5.52 MB | 9.3 → 8.1 s |
+
+Level 0 was in by 32.1 s in 104-ep3-part3 (four members, the one hidden on line 1 included; line 1's voice at 29.3 s),
+18.0 s in 103-ep17-part1 (voice 16.4 s), 19.1 s in 105-ep6-part5 (voice 19.5 s).
+
 **Kept between visits** (#165, 2026-12-17): the game read a part from files already on the phone (its asset bundles,
 downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
 the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,

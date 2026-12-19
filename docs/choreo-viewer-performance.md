@@ -65,8 +65,8 @@ frame: `cpu` until update returns, `frame` until a 1-pixel readback returns (the
 in turn within each run (`--variants`), because other sessions kept the machine at load average ~40 that day:
 compare the numbers within one table, not with the ones above. "Phone class" is the Light preset at a 390 × 844
 DPR 3 portrait page (a 573 × 322 canvas) with CDP's CPU throttle at 4×; nothing here throttles the GPU. The dev
-server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip-stored GLBs with their
-`Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
+server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip- or Brotli-stored GLBs with
+their `Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
 
 | per frame, median | desktop, Game (992 × 606) | phone class, Light |
 | --- | --- | --- |
@@ -316,11 +316,30 @@ go-ahead (a worker architecture).
      over 40 random costumes (5.09 → 3.99 MB; 16–43% per file), −7.9% for the plain `<id>.glb` (3.00 → 2.76 MB; its WebP
      barely compresses). The window is what helps: gzip's 32 KB can't reach repeats across textures and meshes. zstd -19
      with a long window gets less (4.05 MB where Brotli gets 3.71 for 3d_costume_1001102101). Brotli output has no
-     timestamp, so a re-upload of an unchanged file would keep its MD5 and directory version. It needs the bucket's
-     objects stored as `Content-Encoding: br` (`gcloud storage cp` doesn't decompress those on download).
+     timestamp, so a re-upload of an unchanged file keeps its MD5 and directory version. **Adopted 2026-12-18:** GLBs are
+     stored `Content-Encoding: br` (`upload_assets_gcs.sh`, `scripts/glb_brotli.py`; asset-server.md, "Downloading"),
+     checked first on GCS, the CDN, Chrome and iPhone Safari with a test object. The 950 costume GLBs (11.13 GB raw)
+     are 2.92 GB as Brotli, uploaded that way on 2026-12-19 (with the 950 split files below, 1.77 GB). With Brotli costumes, 104-ep3-part3 had 19.99 MB before line 1's stage instead of
+     23.25 and was ready at 17.6 s instead of 19.9 (its gate still timed out); 103-ep17-part1 10.61 MB instead of 11.56,
+     11.8 s instead of 12.2.
   2. **Mip level 0 of every texture deferred** (fetched after the first frame): −46 to −50% of the first download (six
      costumes, under gzip or Brotli). Not lossless while it lasts: the members show their half-size mips until the top
-     level arrives.
+     level arrives. Split in two and both Brotli, the first part is 58–62% smaller than today's gzip `_astc.glb` (seven
+     costumes, e.g. 4.92 → 1.85 MB, level 0 1.90 MB after it), 1.1–1.3% more in all than one file. Served that way,
+     104-ep3-part3's costumes were in at 14.2 s instead of 27.2, its gate no longer timed out (ready at 16.3 s, 15.41 MB)
+     and its 12 s opening played; 103-ep17-part1 was ready at 10.5 s (9.05 MB). In the reader at desktop size (2×)
+     dropping level 0 changes 1.6–4.5% of a close-up's pixels, at phone size (390×844, 3×) 0.1–2.1%, almost all slightly.
+     **Built 2026-12-18 (the user approved the look):** `scripts/export_astc_split.py` (run by `export_astc.py`) writes
+     `<id>_astc_lo.glb` and `<id>_astc_mip0.glb`; `src/engine/deferredMip0.ts` puts level 0 back in place (each texture
+     sharing the data disposed, given the full chain in a new Source, uploaded again where it's next drawn, one texture a
+     frame). Checked: the split rebuilds every KTX2 of `_astc.glb` byte for byte (seven costumes, glTF JSON identical).
+     Same frame, three ways (whole `_astc.glb`; lo with level 0 refused; lo + level 0): in the reader, 104-ep3-part3 line 4
+     opened directly with the page clock frozen (desktop, 2×), the half-size frame differs from the whole one in 469,180
+     of 2.17 M pixels and lo + level 0 in 0; in the choreo viewer, fes-20251031 paused at 900 s with the camera on a
+     member's face, 628,019 and 0 of 4.65 M (two whole runs 0 apart). A frame where the half-size one doesn't differ
+     (members off screen, under a cover, or too small for level 0) checks nothing: the first tries were such frames. On the throttled phone (a local build, costumes
+     served as Brotli lo + level 0) 104-ep3-part3 was ready at 16.6 s with its opening played, and its three members'
+     level 0 came 9–10 s after the stage, by the opening's end; 103-ep17-part1 was ready at 11.0 s.
   3. **The prefab's inactive meshes** (hidden by every viewer; `Hair_Ponytail_FesOnly`, `Loafer`, `EyeLens`): −0.1 to −7%
      under gzip, but only −0.1 to −1.7% under Brotli, whose window already finds the FesOnly ponytail in the normal one.
   4. **TEXCOORD_1** (the costume shaders feed `in_TEXCOORD1` zeros): −1.3 to −2.4% (gzip), −1.5 to −2% (Brotli).

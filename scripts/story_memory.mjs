@@ -16,6 +16,7 @@
 // No browser reports a tab's real footprint to the page; on an iPhone WebKit's jetsam limit counts all three (the GPU
 // memory is the web process's on iOS). Measure a production build (`npm run build && npx vite preview`) of each branch.
 import { writeFileSync, readFileSync } from "node:fs";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 const argv = process.argv.slice(2);
 if (argv[0] === "--table") {
@@ -34,6 +35,7 @@ const every = Number(args.every ?? 20);
 
 const { chromium } = await import("playwright");
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+await holdHeavyLock("story_memory.mjs"); // one heavy browser at a time on the Mac
 const browser = await chromium.launch({
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   args: [

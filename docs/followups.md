@@ -17,6 +17,22 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Head & hair graft: a donor's rigid hair pieces, and slots linked to looks** (2026-12-19, #273). `graftHead` drops
+  every hair mesh of the outfit but takes only the donor's skinned ones, so a non-skinned hair piece outside the
+  donor's `3d_face_*` would be lost (check first that one exists). And since #272 a slot follows the look whose
+  materials it holds; storing the slot on its `GameMesh` (memberToon.ts) would make that exact by construction.
+- **The first skip back on a shared link waits for the network** (2026-12-18). The audio element downloads from
+  the link's `t` on, so the first ← behind `t` makes a range request, and the picture holds until the sound comes
+  (`docs/live-viewer.md`, "After a seek or Play"): ~200 ms on a 10 Mbps / 150 ms link, 1.5 s in the user's
+  recording. To fix it, get the audio before `t` downloaded too, e.g. fetch the byte range for `t − 30 s … t`
+  from `audio.m4a`'s sample table so the HTTP cache has it (untested: whether Chrome's media loader reads
+  from the HTTP cache for these ranges). Not tried yet.
+- **Safari's audio clock after a seek or Play isn't measured** (2026-12-18). The fix for the "jumps twice" stutter
+  ends the hold after a seek from Chrome's measured pattern (`docs/live-viewer.md`, "After a seek or Play"). Safari,
+  every iOS browser and Firefox release once `currentTime` has moved 20 ms at a steady pace. A picture ahead of
+  the audio waits for it there too, but none of this was measured in those engines. Playwright's WebKit is killed at launch on this Mac. To measure it, log `audio.currentTime` per frame on an
+  iPhone or in the simulator's Safari after a skip and a Play, and see whether it also runs on, holds, then runs.
+
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
@@ -429,13 +445,16 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
+- **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
+  `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
+  467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it
   a bug; holding the stage clock until the gate opens (above) may also fix it.
 - **Old-history branches** in the main checkout (never push one: the local pre-push hook refuses them;
-  port by cherry-picking onto `origin/main`): `live-player` (otaku mode; drop the `devControl` dev hook
-  before committing), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
+  port by cherry-picking onto `origin/main`): `live-player` (otaku mode, ported as `otaku-mode` on 2026-12-19;
+  kept for reference), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
 - **Retire the old project's hasu stack** (#158): the site moved to project `hasu-archive` on 2026-12-15 and every
@@ -462,9 +481,11 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **VR on Quest 3** (`vr-spike`, native Unity): a first APK runs a dancing member. Waiting on the user:
   Meta XR Core refuses Gamma colour space, so either emulate Gamma in the shaders or drop Meta's SDK.
-- **SIFAS dances**, draft PR #4, never merged: next candidates are eye/gaze tracks, Smile/Laugh and a venue.
-- **Otaku mode** (`live-player`): port when the user asks. Its own follow-up: per-song BPM (the crowd is on
-  `main` since #7).
+- **SIFAS dances** (`sifas-motion`, draft PR #4): in the beta lane since 2026-12-19, never `main`;
+  `live/sifas-so1060` re-exported and uploaded that day. Next candidates: eye/gaze tracks, Smile/Laugh and a venue.
+- **Otaku mode** (`otaku-mode`, draft PR #267, ported from `live-player` on 2026-12-19): in the beta lane, never
+  `main`. Its own follow-ups: per-song BPM (the crowd is on `main` since #7); its HUD still has the pre-redesign
+  look (slate buttons, a teal selected view), not the site's #253 controls.
 - **Project SEKAI story videos**: the user wants every story part rendered with the PJSK cast and
   uploaded unlisted, in batches they start by hand. The pipeline exists only on `pjsk-cast-swap-port`
   (worktree `pjsk-port`, last commit 2026-12-10): `scripts/pjsk_series.ts`, `render_story.ts`,

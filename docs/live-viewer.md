@@ -31,9 +31,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   streaming): ~22 MB of GPU memory per costume, against 100–200 MB for our PNG/WebP decoded to RGBA.
   `export_astc.py` writes `<id>_astc.glb` beside each `<id>.glb` with that data passed through as
   KTX2 (rows bottom-up as Unity stores them; the shaders compile with `UNITY_TEXTURE_ROWS` and fetch
-  at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC.
-  `export_costume.py` writes it after each costume (`--no-astc` skips);
-  upload it with the `.glb` (docs/asset-server.md).
+  at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC. Its split
+  (`export_astc_split.py`, #196) goes first: `<id>_astc_lo.glb` without the textures' top mip level, which the choreo
+  viewer puts back from `<id>_astc_mip0.glb` once no costume is loading (`deferredMip0.ts`; the same frame as the
+  whole `_astc.glb` then, checked pixel for pixel). `export_costume.py` writes all three after each costume
+  (`--no-astc` skips them); upload them with the `.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01
@@ -346,6 +348,47 @@ later by `timelineShift` (on Bloom Garden Party's fixed-camera MCs the video's f
 speed peak 0.30–0.33 s apart, the same as its cuts were before the shift). Matching the picture would put the
 mouths 0.3–0.4 s ahead of the voices, so the viewer stays on the audio and `compare_archive.py --picture-lead` takes
 the video frame earlier instead.
+
+### After a seek or Play (`src/live/clock.ts`)
+
+The picture holds after a seek or Play until the audio really plays. Chrome doesn't say when that is. Measured
+2026-12-18 (Bloom Garden Party 47:32, headless system Chrome on a Mac with audio output on, `audio.currentTime` read
+every frame), it fires `seeking`, `seeked`, `canplay` and `playing` within a millisecond of a seek (readyState 4).
+`currentTime` then runs on by one output buffer, holds there while the output starts, and only then runs, in all 25
+traces:
+
+| Output | Buffer's run | Then holds | Real start after the key |
+|---|---|---|---|
+| Built-in speakers (default buffer) | 17–20 ms | 49–67 ms | 95–115 ms |
+| `--audio-buffer-size=8192` (a high-latency output) | 155–170 ms, sometimes a 14 ms step and ~90 ms more | 180–270 ms | 460–590 ms |
+
+The viewer used to end the hold on those events. With the large buffer that ran the picture 240–290 ms ahead of
+the sound, and `sync()` then snapped it back 260–290 ms in one frame, after every skip and every Play: the "jumps
+twice" the user saw. With the default buffer it eased back 5–40 ms over a few frames. Early in the day the default
+output gave 150–225 ms leads and steps of −43, −27, −17, −8 ms, so the output device sets how bad it gets.
+
+Now `sync()` ends the hold off `currentTime`. In Chromium, after a seek or Play, that's once the audio, having fallen
+40 ms (`STALL_MS`) behind the wall clock since it first moved, is 20 ms (`RESUME_S`) past that point and moving at half
+the playback rate or more. The lag is counted from the audio's own progress, so slow frames during the buffer's run
+don't count as a pause. With no such pause, the hold ends after 300 ms of movement. A hold for a stall mid-play
+(`waiting`) doesn't restart the output: it ends at the first steady 20 ms. A jump during a hold (more than 0.1 s off
+where steady playback could have taken it) is taken as the audio's real position, because Chrome can drop the seek
+`play()` makes after a pause and play on from where it was. In a hidden tab, where animation frames stop, the old
+events end the hold. A picture up to 1 s ahead of the audio waits for it instead of stepping back; beyond that it
+snaps (the audio was moved from outside, e.g. a lock-screen scrub).
+
+Measured the same way after the change, over ±5 s skips, Play after 1–30 s pauses and skips back past the start point,
+the picture was ahead of the audio by 0 ms and stepped back 0 times in every case. It started 119–206 ms after the key
+with the default buffer, 520–660 ms with the large one, and 45–628 ms with the CPU slowed 4× (two default-buffer skips
+fell back to the 300 ms rule there). Steady playback is unchanged: 300 frames, none still or backwards, 9 ms behind the
+audio, as on `main`. [Video, before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/seek-stutter-before-after.mp4)
+(the large buffer, 48:20). Safari, iOS browsers and Firefox weren't measured (Playwright's WebKit is killed at launch
+on this Mac): there the hold ends once `currentTime` has moved 20 ms at a steady pace. `--mute-audio` runs can't show
+any of this: muted, the audio's clock runs at once.
+
+On a link opened at `t` the audio before `t` hasn't been downloaded, so the first skip back past `t` waits for a range
+request. Before the change that held the picture ~200 ms on a 10 Mbps / 150 ms link, against ~15 ms for a skip into
+audio already played; the user's recording shows 1.5 s (`docs/followups.md`).
 
 ## With×MEETS (`withmeets_batch.py`)
 
@@ -1770,6 +1813,13 @@ work, and the traps:
     `Extension_MagicaCloth_*` nodes under the hips, head and shoulder colliders) are grafted onto the outfit at
     their rest offsets from the nearest driven bone, like the hair; the file's paths resolve against the donor as
     loaded (`buildCostumePathResolver` before anything moves), so names both costumes share don't collide.
+  - **The head's material slots go with its meshes** (since 2026-12-19), matched by the materials they hold. The
+    Eye renderer has two materials (highlight, iris), so it loads as primitives `Eye_1`/`Eye_2` under the slot's
+    node `Eye`, and matching by mesh name kept the outfit's eye slots and left the head's out: the timelines'
+    avatar tracks lit the dropped eyes, and the grafted eyes drew under a white key light at intensity 1 inside a
+    blue-lit face (アイシイ at Bloom Garden Party 1480 s: `_KeyLightColor` (0.46, 0.81, 1), `_OverrideMainLightColor` 1, the
+    highlight's `_MainLightIntensity` 1.8 never arrived). Ceras's blue eyes read yellow-green and pink on Tsuzuri's
+    outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,

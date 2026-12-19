@@ -52,6 +52,12 @@
      0px    2px   6px rgba(0, 0, 0, 0.9);
 }
 
+/* preflight makes these bolder: Medium is the heaviest the site's text uses (docs/ui.md "Type") */
+b,
+strong {
+  font-weight: 500;
+}
+
 ruby {
   ruby-align: center;
 }
@@ -59,7 +65,8 @@ ruby {
 ruby > rt {
   font-size: 0.58em;
   line-height: 1;
-  font-weight: 600;
+  /* Medium like the text it annotates (the game's weights; docs/ui.md "Type") */
+  font-weight: 500;
   letter-spacing: 0.01em;
   color: #f1f5f9;
   user-select: none;

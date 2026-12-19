@@ -155,7 +155,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
             {look.changed && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-action-gradient ring-2 ring-black/70" title="Re-cast" />}
           </span>
           <span className="min-w-0 flex-1 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
-            <span className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-white sm:text-sm">
+            <span className="flex items-center gap-1.5 truncate text-[13px] font-medium text-white sm:text-sm">
               <MemberBadge characterId={c.characterId} decorative />
               <span className="truncate">{look.who}</span>
             </span>
@@ -178,7 +178,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
         className="cast-strip absolute inset-y-0 left-0 z-[29] flex w-[min(17rem,60%)] flex-col bg-gradient-to-r from-black/80 via-black/45 to-transparent pb-2 pl-3 pr-8 pt-[3.25rem] sm:pb-3 sm:pt-16"
       >
         <div className="mb-1.5 flex items-center gap-2 pr-1">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">In this scene</span>
+          <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-white/80">In this scene</span>
           {anyCast && (
             <button type="button" onClick={resetCast} className="ml-auto rounded-full p-1 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Everyone as in the story" title="Everyone as in the story">
               <RotateCcw size={13} />
@@ -192,7 +192,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
           {onScreen.length === 0 && <li className="px-1 py-2 text-xs text-white/60">Nobody on screen in this line.</li>}
           {onScreen.map((c) => row(c, false))}
           {rest.length > 0 && (
-            <li className="px-1 pb-0.5 pt-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/55">Also in this part</li>
+            <li className="px-1 pb-0.5 pt-2.5 text-[10px] font-medium uppercase tracking-[0.14em] text-white/55">Also in this part</li>
           )}
           {rest.map((c) => row(c, true))}
         </ul>
