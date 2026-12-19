@@ -22,8 +22,12 @@ scene.json
       "pos", "euler", "scale" (local; Unity units, left-handed; euler = Quaternion.eulerAngles, ZXY, in -180..180),
       "quat" [x, y, z, w] (the stored local rotation; euler is derived from it),
       SpriteRenderer (when present): "sprite" (name | null: set by code), "color" [r, g, b, a], "sortingLayer",
-        "sortingLayerValue", "order", "flip" [x, y], "drawMode", "size" [w, h], "material", "blend", "maskInteraction",
-        "enabled", "spriteSortPoint",
+        "sortingLayerValue", "order", "flip" [x, y], "drawMode", "size" [w, h], "material", "blend" (from the blend
+        factors of the material's compiled shader: (SrcAlpha, OneMinusSrcAlpha) "alpha", (SrcAlpha, One) "additive",
+        (One, OneMinusSrcAlpha) "premultiplied": Sprites/Default, whose fragment multiplies rgb by alpha, so a sprite
+        draws as plain alpha blending), "maskInteraction" (0 none, 1 visible inside the SpriteMask, 2 outside),
+        "enabled", "spriteSortPoint", "materialInfo" (shader, factors, properties) for a shader other than
+        Sprites/Default,
       "rect" (RectTransform): {"anchorMin", "anchorMax", "pivot", "sizeDelta", "anchoredPosition"},
       "image" (Image / RawImage): {"class", "sprite" | "texture", "color", "type", "preserveAspect", "fillMethod",
         "fillAmount", "fillOrigin", "fillClockwise", "raycast", "material", "enabled", "ppuMultiplier"},
@@ -107,7 +111,8 @@ VideoPlayer content (the game plays CRI movies through UrVideoSet).
 
 Usage (needs the il2cpp type tree generator for the MonoBehaviours):
   uv run --with TypeTreeGeneratorAPI python -I scripts/export_gacha_anim.py [--apk PATH] [--out DIR]
-The APK is untrusted input: always run with `python -I`. Takes about a minute.
+The APK is untrusted input: always run with `python -I`. Takes about 20 s. (The type tree generator prints
+"Error generating tree nodes" four times: PackTimelineOne's leftover open-generic track/clip objects, no fields.)
 """
 from __future__ import annotations
 
@@ -342,6 +347,7 @@ class Scene:
         self.go_obj: list = []  # node id -> GameObject object
         self.tr_tt: dict[int, dict] = {}  # node id -> Transform type tree
         self.sprite_refs: dict[tuple, object] = {}  # Sprite key -> object
+        self.unresolved_sprites: list[str] = []
         layers = next(d.tt(o)["m_SortingLayers"] for o in d.env.objects if o.type.name == "TagManager")
         di = next((i for i, l in enumerate(layers) if l["uniqueID"] == 0), 0)
         self.sorting_layers = [{"name": l["name"], "id": l["uniqueID"], "value": i - di} for i, l in enumerate(layers)]
@@ -381,6 +387,8 @@ class Scene:
     def sprite_name(self, src, ptr) -> str | None:
         so = self.d.resolve(src, ptr)
         if so is None:
+            if ptr and ptr.get("m_PathID"):
+                self.unresolved_sprites.append(f"{src.type.name} {src.path_id}: {ptr}")
             return None
         self.sprite_refs[self.d.key(so)] = so
         return so.peek_name()
@@ -1145,6 +1153,7 @@ def main() -> None:
         total += len(data)
 
     unresolved = {"clipBindings": clips.unresolved, "timelineReferences": tls.unresolved,
+                  "sprites": scene.unresolved_sprites,
                   "clipsWithoutRoot": [n for n, c in clip_out.items() if c["root"] is None]}
     scene_json = {"format": "gacha-anim/1",
                   "source": {"apk": a.apk.name, "scene": f"{SCENE} (GetCardAnimation)", "unity": UNITY},
@@ -1161,10 +1170,8 @@ def main() -> None:
           f"({sum(len(c['curves']) for c in clip_out.values())} curves), timelines {len(timelines)}, "
           f"particle systems {len(systems)}, particle textures {len(tex_index)}, meshes {len(meshes)}")
     print(f"max key error vs the stored curves at 60 fps: {clips.max_err[0]:.2e} ({clips.max_err[1]}); stepped keys {clips.steps}")
-    paths = {n["path"] for n in scene.nodes}
-    bad = [u for u in clips.unresolved]
-    print(f"unresolved clip curves: {len(bad)}")
-    for u in bad[:40]:
+    print(f"unresolved clip curves: {len(clips.unresolved)}")
+    for u in clips.unresolved[:40]:
         print("   ", u)
     if PHASE0_CLIPS.exists():
         ref = {(c["file"], c["pid"]): c["length"] for c in json.loads(PHASE0_CLIPS.read_text())}
@@ -1184,9 +1191,12 @@ def main() -> None:
                 print(f"    {cv['path']} {cv['prop']} @0/0.5/1/1.5/end: {[round(float(v), 4) for v in vals]}")
     unported = collections.Counter(u for s in systems.values() for u in s.get("unported", []))
     no_tex = [s["path"] for s in systems.values() if s["rendererEnabled"] and (not s["material"] or not s["material"]["tex"])]
+    no_tex_roots = collections.Counter("/".join(x for x in p.split("/") if not x.startswith("card_set_") or x == "card_set_root")
+                                       .split("/GachaRankUpEffect")[0] for p in no_tex)
     sizes = {p.name: p.stat().st_size for p in (out / "scene.json", out / "particles.json")}
     total += sum(sizes.values())
-    print(f"unported particle modules/features: {dict(unported)}; enabled renderers without a texture: {len(no_tex)}")
+    print(f"unported particle modules/features: {dict(unported)}; enabled renderers without a material: {len(no_tex)}; "
+          f"unresolved sprite references: {scene.unresolved_sprites or 'none'}")
     print(f"sizes: scene.json {sizes['scene.json'] / 1e6:.2f} MB, particles.json {sizes['particles.json'] / 1e6:.2f} MB, "
           f"total {total / 1e6:.2f} MB -> {out}")
 
@@ -1207,8 +1217,23 @@ def main() -> None:
         *[f"    {u}" for u in clips.unresolved],
         f"  clips with no Animator root: {unresolved['clipsWithoutRoot'] or 'none'}",
         f"  timeline references: {tls.unresolved or 'none'}",
+        f"  sprite references: {scene.unresolved_sprites or 'none'}",
         f"  particle modules/features particles.ts doesn't port (raw type trees in each system's \"raw\"): {dict(unported)}",
-        f"  enabled particle renderers with no texture: {len(no_tex)}" + (f" ({', '.join(no_tex[:10])})" if no_tex else ""),
+        f"  enabled particle renderers with no material (Unity draws nothing for them): {len(no_tex)}, under "
+        + ", ".join(f"{k} ({n})" for k, n in no_tex_roots.items()) + " (card_set_NN folded)",
+        "",
+        "Notes:",
+        "  - phase0's unresolved property hashes: SpriteRenderer 1303350129/1571785585/1840221041/2108656497 are",
+        "    material._Color.r/g/b/a (card_cut2_bg_sprite, in card_open_UR/LR); ParticleSystem 3063797154 is",
+        "    InitialModule.startLifetime.scalar (effect_set_to_open_card_particle_01..04).",
+        "  - The camera is perspective (fov 60 at z -15), not orthographic: scene.json camera.orthographic is false.",
+        "  - FadeOutEffect's SpriteRenderer has no sprite and PackAnimationPlayer._fadeSprite is null, so FadeScreen",
+        "    and its m_Color curves change a renderer that draws nothing.",
+        "  - Some markers sit on tracks other than the marker tracks (e.g. PlaySeMaker se_gacha_start_0002 on the pack's",
+        "    \"Activation Track (1)\", bound to FadeOutEffect). Unity routes a track's markers to INotificationReceivers",
+        "    on the track's bound object, which FadeOutEffect lacks: check in Unity whether that SE plays at all.",
+        "  - Muted groups/tracks are as stored; the code re-mutes the groups per pull (Single/Multi by card count,",
+        "    R/SR/UR/LR/DR by rarity), so \"duration\" is only the stored state's.",
         "",
         "Not in here: downloaded art the code sets at run time (pack art + 19 turn frames, card art, unit logos, UR",
         "backgrounds, UR movies), audio, TMP font atlases. See .inspect-tmp/gacha156/phase0/notes_animation.md for how",
