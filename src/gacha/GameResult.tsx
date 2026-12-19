@@ -5,6 +5,7 @@ import type { GiftItem } from "./rng";
 import type { PulledCard } from "./state";
 import type { Strings } from "./strings";
 import { cardHover } from "./CardViewer";
+import { NOW_LOADING, useLoadingTask } from "./loading";
 
 /**
  * GachaResultNewUI (the client's level4; layout from its prefab tree, docs/gacha.md): on ui_gacha_result_bg_image,
@@ -73,7 +74,7 @@ function GiftCell({ u, item: [name, count, rank, id, rarity], x, y, size }: { u:
 }
 
 /** GachaCardResultCell, 290 × 444: shadow, CardView (art + frame), ImageNew, GachaPrizeResult0/1. */
-function Cell({ u, c, index, t, x, y, delay, onCard }: { u: number; c: PulledCard; index: GachaIndex; t: Strings; x: number; y: number; delay: number; onCard: (s: number) => void }) {
+function Cell({ u, c, index, t, x, y, delay, onCard, onArt }: { u: number; c: PulledCard; index: GachaIndex; t: Strings; x: number; y: number; delay: number; onCard: (s: number) => void; onArt: () => void }) {
   const card = index.cards[c.series];
   return (
     <div style={{ ...box(u, x, y, 290, 444), animationDelay: `${delay}ms` }} className="motion-safe:animate-[gachaCellIn_320ms_ease-out_both]">
@@ -97,7 +98,7 @@ function Cell({ u, c, index, t, x, y, delay, onCard }: { u: number; c: PulledCar
         className="overflow-hidden transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         title={`${card.r} ${card.name}`}
       >
-        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={onArt} className="absolute inset-0 h-full w-full object-cover" />
         <img src={assetUrl(cardFrame(card))} alt="" className="absolute inset-0 h-full w-full" />
       </button>
       {c.isNew && <img src={ui("ui_common_new_batch")} alt={t.isNew} style={{ position: "absolute", left: 0, top: 396 * u, width: 96 * u, height: 48 * u }} />}
@@ -194,6 +195,10 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   const [showReach, setShowReach] = useState(reached !== null && gifts.length === 0);
   const single = cards.length === 1;
   const done = phase === "gifts" || gifts.length === 0;
+  // the cards' art arriving (loading.tsx)
+  const [arts, setArts] = useState(0);
+  const art = () => setArts((n) => n + 1);
+  useLoadingTask("result", phase === "cards" && arts < cards.length, arts / cards.length, NOW_LOADING);
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label={t.resultTitle}>
@@ -203,9 +208,9 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
         <div className="absolute inset-x-0" style={{ top: `calc(env(safe-area-inset-top) + ${100 * u}px)`, bottom: "env(safe-area-inset-bottom)" }}>
           {phase === "cards" &&
             (single ? (
-              <Cell u={u} c={cards[0]} index={index} t={t} x={0} y={155} delay={0} onCard={onCard} />
+              <Cell u={u} c={cards[0]} index={index} t={t} x={0} y={155} delay={0} onCard={onCard} onArt={art} />
             ) : (
-              cards.map((c, i) => <Cell key={i} u={u} c={c} index={index} t={t} x={MULTI[i][0]} y={MULTI[i][1]} delay={i * 60} onCard={onCard} />)
+              cards.map((c, i) => <Cell key={i} u={u} c={c} index={index} t={t} x={MULTI[i][0]} y={MULTI[i][1]} delay={i * 60} onCard={onCard} onArt={art} />)
             ))}
           {/* GroupGachaBonusItemMultiple / …Single: each card's gift where its card was, left to right, top row first */}
           {phase === "gifts" &&

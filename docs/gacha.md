@@ -230,6 +230,20 @@ doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.
 
+**Waiting** (`src/gacha/loading.tsx`, asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
+gacha"). Project SEKAI 7.2.0 has two: `ScreenLayerNetworkIndicator`, a small spinner in the bottom-right corner while
+something loads, and `ScreenLayerLoading`, a full screen with a gauge filled by (files done + the current file's
+fraction) / count, never going down, shown when a batch must arrive before a screen (research in
+`.inspect-tmp/gacha156/pjsk-loading-ui/`). Link! Like!'s own loading art is a Spine chibi prefab (`chara_loading_*`) and
+download-screen posters (`image_download_os_*`), so the site keeps PJSK's placement with the game's gradient: one
+pill in the bottom-right corner, "Now Loading" with a bar and percent (a sliding bar where nothing reports progress),
+shown after 200 ms (so cached loads don't flash; PJSK's loads are local and it shows at once) and kept 400 ms. It
+reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; the animation and result BGMs are fetched
+ahead with the shared files), the top screen's movie or still, the pull's files before it starts (over a white screen,
+as the game whites out while it loads: `NodeWhiteOutLoading`; the pull waits for the particles, the pack, the card
+backs and the first card), a card or UR movie still loading mid-pull (the card holds at its start), and the result's
+card art.
+
 **Sound** (`scripts/export_gacha_sound.py` → `gacha/sound/`, `gacha/voice/`, `gacha/sound.json`; `src/gacha/sound.ts`),
 exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:
 - The BGMs, looped at their waves' loop points: `bgm_gacha_home_0001` on the top screen, `bgm_gacha_start_0001` for the

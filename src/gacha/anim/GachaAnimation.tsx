@@ -7,6 +7,7 @@ import { animGroup } from "../rng";
 import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
 import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
 import { GachaScene } from "./scene";
+import { NOW_LOADING, useLoadingTask } from "../loading";
 import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type Timeline } from "./timeline";
 
 /**
@@ -110,6 +111,9 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   /** a card, or a UR movie, still loading mid-pull */
   const [waiting, setWaiting] = useState(false);
   const [movieWaiting, setMovieWaiting] = useState(false);
+  // the pull's files over a white screen (the game whites out while it loads: NodeWhiteOutLoading), then any card or
+  // movie that isn't in yet (loading.tsx)
+  useLoadingTask("pull", loading !== null, loading, NOW_LOADING);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -506,6 +510,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   const [movieFailed, setMovieFailed] = useState<string | null>(null);
   const movieUrl = card && phase.kind === "card" && phase.movie ? assetUrl(urMovie(card.series, phase.movie)) : null;
   const showMovie = movieUrl && movieUrl !== movieFailed;
+  useLoadingTask("card", loading === null && (waiting || (!!showMovie && movieWaiting)), null, NOW_LOADING);
 
   return (
     <div
@@ -520,6 +525,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     >
       {wide && <canvas ref={ambientRef} width={36} height={64} aria-hidden className="absolute inset-0 h-full w-full scale-110 opacity-70 blur-2xl" />}
       <canvas ref={canvasRef} className="absolute inset-y-0 h-full" style={{ left: `calc(50% - ${colW / 2}px)`, width: colW }} />
+      {loading !== null && <div className="absolute inset-0 bg-white" />}
       {showMovie && info?.ebg ? (
         // behind the movie, beyond its column: the card's cut-in background
         <img src={assetUrl(animArt(effectBgName(info.ebg)))} alt="" className="absolute inset-0 h-full w-full object-cover" />

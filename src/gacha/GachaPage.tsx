@@ -16,7 +16,8 @@ import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, s
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { PhoneTop } from "./PhoneTop";
-import { gachaSound, useSoundOn } from "./sound";
+import { gachaSound, useBgmLoading, useSoundOn } from "./sound";
+import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
 import { prefetchAnimation, prefetchPack } from "./anim/assets";
 
 // the pull animation (three.js), loaded at the first pull
@@ -286,6 +287,8 @@ export default function GachaPage() {
 
   return (
     <OpenCard.Provider value={setViewCard}>
+    <LoadingHub>
+    <BgmLoading />
     <div className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang} onPointerDown={() => gachaSound.unlock()}>
       {banner && wide && <Backdrop banner={banner} live />}
       {/* a phone: the game's own top screen (PhoneTop), the banner carousel and all; a wider screen: the strip of banners
@@ -455,7 +458,7 @@ export default function GachaPage() {
         </GameDialog>
       )}
       {dialog?.kind === "anim" && banner && index && (
-        <Suspense fallback={<div className="absolute inset-0 z-30 bg-black" />}>
+        <Suspense fallback={<AnimationLoading />}>
           <GachaAnimation
             bannerId={banner.id}
             cards={dialog.cards}
@@ -531,6 +534,7 @@ export default function GachaPage() {
       )}
 
     </div>
+    </LoadingHub>
     </OpenCard.Provider>
   );
 }
@@ -587,6 +591,19 @@ const BannerList = ({ banners, selected, onSelect, t, scrollRef }: {
   </div>
 );
 
+/** While the pull animation's code arrives: the white it loads behind, and the pill. */
+function AnimationLoading() {
+  useLoadingTask("pull-code", true, null, NOW_LOADING);
+  return <div className="absolute inset-0 z-30 bg-white" />;
+}
+
+/** The BGM the screen wants while it's still downloading, so its music doesn't start out of nowhere. */
+function BgmLoading() {
+  const p = useBgmLoading();
+  useLoadingTask("bgm", p >= 0, p, "BGM");
+  return null;
+}
+
 /** Behind everything: the top screen's own picture blurred (what shows around the portrait frame on a wide screen). */
 function Backdrop({ banner, live }: { banner: GachaBanner; live: boolean }) {
   const media = topMedia(banner);
@@ -610,6 +627,7 @@ function TopBackground({ banner }: { banner: GachaBanner }) {
   const media = topMedia(banner);
   const [ready, setReady] = useState<string | null>(null);
   const src = assetUrl(media.url);
+  useLoadingTask("top", ready !== src, null, NOW_LOADING);
   const cls = `absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${ready === src ? "opacity-100" : "opacity-0"}`;
   return media.kind === "movie" ? (
     <video key={src} src={src} muted autoPlay loop playsInline preload="auto" onCanPlay={() => setReady(src)} className={cls} />
