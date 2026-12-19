@@ -182,7 +182,9 @@ export interface Floor {
 }
 export const LEVEL_FLOOR: Floor = { height: 0, pitch: 0, roll: 0 };
 /** How far the floor goes: up or down (m) and tilted either way (degrees). */
-export const FLOOR_LIMITS = { height: 2, tilt: 30 };
+export const FLOOR_LIMITS = { height: 2, tilt: 60 };
+/** A line drawn on the canvas, two points in CSS px (matchPicture). */
+export type CanvasLine = [{ x: number; y: number }, { x: number; y: number }];
 /** How far to the right of the rightmost member another one comes on (m), as Cleista's 0.62 m with room for skirts. */
 const MEMBER_SPACING = 0.7;
 /** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
@@ -1038,8 +1040,10 @@ export class CharacterStage {
     this.dirty = true;
   }
 
-  /** The box a shot fits: her height span with a little room, the width it needs, and its centre. */
-  /** `ground`: in the floor's frame (frame: a shot frames her as on a level floor, so the floor's height and tilt show). */
+  /**
+   * The box a shot fits: her height span with a little room, the width it needs, and its centre. `ground`: in the
+   * floor's frame (frame: a shot frames her as on a level floor, so the floor's height and tilt show).
+   */
   private shotBox(s: Shown, shot: Shot, ground = false): { center: THREE.Vector3; height: number; width: number } {
     s.model.updateMatrixWorld(true);
     const bone = (human: string) => this.bonePoint(s, human, ground);
@@ -1153,6 +1157,70 @@ export class CharacterStage {
     } catch (e) {
       console.warn(`[viewer] room ${id}:`, e);
       return false;
+    }
+  }
+
+  /**
+   * The floor's tilt (and, with `lens`, the lens) that fits a background picture's floor, from two pairs of lines drawn
+   * along it, as fSpy matches a camera to a photo: each pair is parallel on the floor, so it meets at a vanishing
+   * point, and the camera's projection turns that point into the floor direction it stands for. The two directions
+   * span the floor, whose normal gives the tilt. The pairs are taken to be at right angles on the floor, which fixes
+   * the lens: the one at which their directions are square (none where the points don't allow it: the lens stays).
+   * The floor's height stays (nothing in lines says how far the floor is). Lines in CSS px on the canvas. null where
+   * a pair's lines don't meet in front of the camera or the two directions are the same.
+   */
+  matchPicture(a: CanvasLine[], b: CanvasLine[], lens: boolean): { floor: Floor; fov: number } | null {
+    const el = this.renderer.domElement;
+    const w = el.clientWidth || 1, h = el.clientHeight || 1;
+    /** Where a pair meets, homogeneous (z 0: parallel on screen, a point at infinity along them). */
+    const meet = (pair: CanvasLine[]) => {
+      const line = ([p, q]: CanvasLine) => new THREE.Vector3(p.x, p.y, 1).cross(new THREE.Vector3(q.x, q.y, 1));
+      return line(pair[0]).cross(line(pair[1]));
+    };
+    const va = meet(a), vb = meet(b);
+    /** The floor direction a vanishing point stands for, with the camera's projection now (its view offset too). */
+    const direction = (v: THREE.Vector3) => {
+      // a point at infinity: far along the lines, which the projection still unprojects to their direction
+      const px = Math.abs(v.z) > 1e-9 ? { x: v.x / v.z, y: v.y / v.z } : { x: w / 2 + v.x * 1e6, y: h / 2 + v.y * 1e6 };
+      const ndc = new THREE.Vector3((px.x / w) * 2 - 1, 1 - (px.y / h) * 2, 0.5);
+      return ndc.unproject(this.camera).sub(this.camera.position).normalize();
+    };
+    const fov0 = this.camera.fov;
+    const dirsAt = (fov: number) => {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+      return [direction(va), direction(vb)] as const;
+    };
+    let fov = fov0;
+    try {
+      this.camera.updateMatrixWorld();
+      if (lens) {
+        // square directions: their dot product falls from +1 (a long lens, both straight ahead) as the lens widens
+        let lo = 5, hi = 150;
+        const dot = (f: number) => { const [d1, d2] = dirsAt(f); return d1.dot(d2); };
+        if (dot(lo) > 0 && dot(hi) < 0) {
+          for (let i = 0; i < 40; i++) {
+            const mid = (lo + hi) / 2;
+            if (dot(mid) > 0) lo = mid;
+            else hi = mid;
+          }
+          fov = (lo + hi) / 2;
+        }
+      }
+      const [d1, d2] = dirsAt(fov);
+      const n = d1.clone().cross(d2);
+      if (n.lengthSq() < 1e-8) return null;
+      n.normalize();
+      if (n.y < 0) n.negate();
+      // the ground turns X then Z (rotation (pitch, 0, roll)): its up is (-sin roll, cos roll cos pitch, cos roll sin pitch)
+      const roll = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(-n.x, -1, 1)));
+      const pitch = THREE.MathUtils.radToDeg(Math.atan2(n.z, n.y));
+      const lim = FLOOR_LIMITS.tilt;
+      if (Math.abs(pitch) > lim || Math.abs(roll) > lim) return null;
+      return { floor: { height: this.floorSet.height, pitch, roll }, fov };
+    } finally {
+      this.camera.fov = fov0;
+      this.camera.updateProjectionMatrix();
     }
   }
 
