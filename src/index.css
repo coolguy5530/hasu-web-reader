@@ -309,3 +309,89 @@ ruby > rt {
   right: clamp(6px, 2.5cqw, 22px);
 }
 
+
+/* The game's checkbox and slider (docs/ui.md, Tokens): the game draws its checkmarks and slider fills in its
+   #65defc→#938aff GradientColor, which `accent-color` (one colour) can't. In the components layer, so a control's
+   own size utilities (h-4 w-4, touch:h-6) still win. */
+@layer components {
+  .game-check {
+    appearance: none;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 1.5px solid #64748b;
+    border-radius: 0.25rem;
+    background: transparent;
+    cursor: pointer;
+  }
+  .game-check:checked {
+    border-color: transparent;
+    /* white tick over the gradient, as the game's white text on it */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+      linear-gradient(to right, #65defc, #938aff);
+    background-origin: border-box;
+    background-position: center;
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+  }
+  .game-check:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  .game-check:focus-visible {
+    outline: 2px solid #9db8ff;
+    outline-offset: 2px;
+  }
+
+  /* --f (0..1) is set by GameRange from the value; the fill reaches the thumb's centre (7 px in from either end) */
+  .game-range {
+    --f: 0.5;
+    appearance: none;
+    height: 1rem;
+    background: transparent;
+    cursor: pointer;
+  }
+  .game-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background:
+      linear-gradient(to right, #65defc, #938aff) 0 0 / calc(7px + var(--f) * (100% - 14px)) 100% no-repeat,
+      #334155;
+  }
+  .game-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+  .game-range::-moz-range-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: #334155;
+  }
+  .game-range::-moz-range-progress {
+    height: 4px;
+    border-radius: 9999px;
+    background: linear-gradient(to right, #65defc, #938aff);
+  }
+  .game-range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+  .game-range:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  .game-range:focus-visible {
+    outline: 2px solid #9db8ff;
+    outline-offset: 2px;
+    border-radius: 9999px;
+  }
+}

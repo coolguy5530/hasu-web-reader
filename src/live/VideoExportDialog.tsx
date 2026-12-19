@@ -411,7 +411,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={includeAudio}
                     onChange={(e) => setIncludeAudio(e.target.checked)}
-                    className="accent-action"
+                    className="game-check"
                   />
                   Include audio
                 </label>
@@ -422,7 +422,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={burnSubs}
                     onChange={(e) => setBurnSubs(e.target.checked)}
-                    className="accent-action"
+                    className="game-check"
                   />
                   Burn subtitles
                 </label>
@@ -433,7 +433,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={burnKaraoke}
                     onChange={(e) => setBurnKaraoke(e.target.checked)}
-                    className="accent-action"
+                    className="game-check"
                   />
                   Burn lyrics
                 </label>

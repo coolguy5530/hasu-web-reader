@@ -25,8 +25,8 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
   game's own `action-gradient` on filled controls is the game's, not added).
 - **Things sit on the page,** separated by space and `line` dividers, not boxed. A uniform grid only where the items
   are records of one kind (lives, series).
-- **Selection** is an outline or underline in `action`, never glow or dimming (a filled selection, and the players'
-  underlines, are the game's `action-gradient`: see Tokens). Blur only where text sits over moving
+- **Selection** is an outline in `action`, or an underline or fill in the game's `action-gradient` (see Tokens), never
+  glow or dimming. Blur only where text sits over moving
   video (the players' controls).
 - **Copy** is short and concrete ("Open … at 1:07:10", "Continue reading"); no em dashes in UI text.
 - **Touch targets** are at least 44 px; nothing runs off a 320 px screen.
@@ -53,10 +53,15 @@ and popup headers, with white text on them (82 of the text objects under those b
 component). Where it uses one flat colour it's `#73a1ff` (titles, "on" labels, title pills). So since 2026-12-18 (the
 user, after seeing #250's flat photo studio: "the app had more gradients") every filled control in the players, the
 cast editor, the reader and the photo studio is `action-gradient` with white text, as the game draws them; text,
-outlines, rings and glows stay `action`. Not gradient: native checkboxes and range sliders (`accent-color` takes one
-colour), marks too small to show one (the speed slider's 2 px ticks, the reader's pulsing loading dot),
-the story picker's readable-parts badge (a status, not a control), and the front page and the archive list, which the
-user didn't name (their tab underline and the clips' progress are still flat `action`). White on the cyan end is
+outlines, rings and glows stay `action`. The rest followed the same day (the user's go-ahead): the front page's setlist
+ribbon (the current song), the archive list's tab underline, the beta form's Send, and every checkbox and range slider,
+drawn by hand as the game's (`.game-check` and `.game-range` in `src/index.css`, `GameRange` in
+`src/components/GameRange.tsx`: `accent-color` takes one colour; the game's `Checkmark` and slider `Fill Area/Fill`
+carry the same gradient). That includes the reader's checkboxes and sliders, which had a third blue, `#58a6ff`, neither
+the site's nor the game's. One exception in the game itself: its rhythm-game volume panel's sliders
+(`RhythmGameOptionSlider`) fill `#b094cb`→`#60e4de`; ours all use the one gradient. Not gradient: marks too small to
+show one (the speed slider's 2 px ticks, the reader's pulsing loading dot) and the story picker's readable-parts badge
+(a status, not a control). White on the cyan end is
 1.6:1: the game's choice, kept to match it. Read with UnityPy from `assets/bin/Data/data.unity3d` in the APK
 (`docs/game-data.md`): each MonoBehaviour's class from its `m_Script`, a `GradientColor`'s 16 floats raw after the
 MonoBehaviour header (no type trees), a text's colour as the Graphic `m_Color` after `m_Material`.

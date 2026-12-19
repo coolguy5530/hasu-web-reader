@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookmarkPlus, ChevronDown, ChevronUp, Download, Grid, RotateCcw, Trash2, X } from "lucide-react";
+import { GameRange } from "../components/GameRange";
 import type { LiveStage } from "./LiveStage";
 import {
   buildContactSheet,
@@ -426,15 +427,14 @@ export default function PhotoStudio({
 
             <label className="flex items-center justify-between gap-2">
               <span className="text-slate-300">Lens ({formatMm(lensMm)} mm)</span>
-              <input
-                type="range"
+              <GameRange
                 min={0}
                 max={LENS_STEPS}
                 step={1}
                 value={mmToLensStep(lensMm)}
                 aria-valuetext={`${formatMm(lensMm)} mm`}
                 onChange={(e) => applyFov(mmToFov(lensStepToMm(Number(e.target.value))))}
-                className="w-40 accent-action"
+                className="w-40"
               />
             </label>
 

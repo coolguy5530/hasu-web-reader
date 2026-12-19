@@ -346,12 +346,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
-- **The game's gradient on the rest of the site?** (after #154, 2026-12-18): the players, the cast editor, the reader
-  and the photo studio fill their buttons and bars with the game's `action-gradient` (`docs/ui.md`, Tokens). Still flat
-  `action`: the front page and the archive list (the type tabs' underline, the clips' progress; the game draws its
-  selection lines in the gradient), the beta feedback form's Send, and every native checkbox and range slider
-  (`accent-color` takes one colour; a gradient fill means drawing the track ourselves) **(ask)**.
-
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and

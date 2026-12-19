@@ -43,6 +43,7 @@ import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
+import { GameRange } from "../components/GameRange";
 import { loadShown } from "../loadReport";
 
 /**
@@ -2586,14 +2587,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <button onClick={() => update({ muted: !muted })} className={`relative text-slate-300 hover:text-white touch:p-2.5 ${TAP_MIN_44}`} aria-label={muted ? "Unmute" : "Mute"}>
                   {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
                 </button>
-                <input
-                  type="range"
+                <GameRange
                   min={0}
                   max={1}
                   step={0.05}
                   value={muted ? 0 : volume}
                   onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-                  className="w-20 accent-action"
+                  className="w-20"
                   aria-label="Volume"
                 />
               </div>
@@ -3206,7 +3206,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
   const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
   const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
   // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
-  const notch = (k: number) => `calc(12px + (100% - 24px) * ${k / (RATES.length - 1)})`;
+  const notch = (k: number) => `calc(7px + (100% - 14px) * ${k / (RATES.length - 1)})`; // under the thumb's centre (.game-range: 14 px thumb)
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
@@ -3228,14 +3228,13 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
             />
           ))}
         </div>
-        <input
-          type="range"
+        <GameRange
           min={0}
           max={RATES.length - 1}
           step={1}
           value={i}
           onChange={(e) => at(Number(e.target.value))}
-          className="relative h-6 w-full accent-action"
+          className="relative h-6 w-full"
           aria-label="Speed"
           aria-valuetext={`${RATES[i]}×`}
         />
@@ -3284,7 +3283,7 @@ function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="accent-action touch:h-6 touch:w-6" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="game-check touch:h-6 touch:w-6" />
         {label}
         <ShortcutKey k={shortcut} />
       </label>

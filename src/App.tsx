@@ -50,6 +50,7 @@ import { StorySelector } from "./components/StorySelector";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
+import { GameRange } from "./components/GameRange";
 import { HomeLink } from "./components/HomeLink";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
@@ -1375,7 +1376,7 @@ export default function App() {
         type="checkbox"
         checked={settings.cameraMode === "orbit"}
         onChange={(e) => setSettings((s) => ({ ...s, cameraMode: e.target.checked ? "orbit" : "adv" }))}
-        className="accent-[#58a6ff] h-4 w-4 rounded"
+        className="game-check h-4 w-4 rounded"
       />
       <span>Free camera (drag to look around)</span>
     </label>
@@ -1534,15 +1535,14 @@ export default function App() {
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                     </button>
 
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Volume"
                       min={0}
                       max={1}
                       step={0.01}
                       value={masterVol}
                       onChange={(e) => setMasterVol(parseFloat(e.target.value))}
-                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1"
                     />
 
                     <span className="w-9 text-right text-xs font-mono text-slate-300 tabular-nums">
@@ -1587,8 +1587,7 @@ export default function App() {
                       )}
                     </button>
 
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Seek"
                       min={0}
                       max={Math.max(1, bgmTime.duration)}
@@ -1599,7 +1598,7 @@ export default function App() {
                         AudioMixer.seekBgm(t);
                         setBgmTime((prev) => ({ ...prev, currentTime: t }));
                       }}
-                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1"
                     />
 
                     <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
@@ -1621,15 +1620,14 @@ export default function App() {
                     <div className="pt-2.5 border-t border-slate-800/90 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">Voice</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="Voice volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={voiceVol}
                           onChange={(e) => setVoiceVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(voiceVol * 100)}%
@@ -1637,15 +1635,14 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">BGM</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="BGM volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={bgmVol}
                           onChange={(e) => setBgmVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(bgmVol * 100)}%
@@ -1653,15 +1650,14 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">SE</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="SE volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={seVol}
                           onChange={(e) => setSeVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(seVol * 100)}%
@@ -2390,8 +2386,7 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Text speed:</span>
-                      <input
-                        type="range"
+                      <GameRange
                         aria-label="Text reveal speed (1x to 5x)"
                         min={1}
                         max={5}
@@ -2403,7 +2398,7 @@ export default function App() {
                             textSpeed: parseInt(e.target.value, 10),
                           }))
                         }
-                        className="w-24 accent-[#58a6ff]"
+                        className="w-24"
                       />
                       <span className="font-semibold text-white w-6">{settings.textSpeed}x</span>
                     </div>
@@ -2457,7 +2452,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, showSubtitles: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>Show subtitles</span>
                     </label>
@@ -2469,7 +2464,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, showFurigana: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>Show Furigana</span>
                     </label>
@@ -2481,7 +2476,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, enable3DStage: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>3D characters</span>
                     </label>
@@ -2711,14 +2706,13 @@ export default function App() {
 
               {/* Story Progress Slider + Stacked Line Counter & Remaining Time + Reading Settings Toggle */}
               <div className="flex-1 min-w-[200px] flex items-center justify-end gap-3.5">
-                <input
-                  type="range"
+                <GameRange
                   aria-label="Story progress (drag to jump to line)"
                   min={0}
                   max={scenario.turns.length - 1}
                   value={currentTurnIndex}
                   onChange={(e) => goToTurn(parseInt(e.target.value, 10))}
-                  className="flex-1 max-w-xs accent-[#58a6ff] cursor-pointer"
+                  className="flex-1 max-w-xs"
                 />
 
                 <div className="text-right leading-tight shrink-0 tabular-nums">
@@ -2760,8 +2754,7 @@ export default function App() {
                     title="How fast dialogue text types out. 1x matches the game, higher is faster."
                   >
                     <span className="text-slate-400">Text speed:</span>
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Text reveal speed (1x to 5x)"
                       min={1}
                       max={5}
@@ -2773,7 +2766,7 @@ export default function App() {
                           textSpeed: parseInt(e.target.value, 10),
                         }))
                       }
-                      className="w-28 accent-[#58a6ff]"
+                      className="w-28"
                     />
                     <span className="font-semibold text-slate-200 w-6">
                       {settings.textSpeed}x
@@ -2830,7 +2823,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showSubtitles: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Show subtitles on stage</span>
                   </label>
@@ -2842,7 +2835,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showFurigana: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Show Furigana (Ruby)</span>
                   </label>
@@ -2857,7 +2850,7 @@ export default function App() {
                           hidePrimaryWhenTranslated: e.target.checked,
                         }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Hide Second Language on stage</span>
                   </label>
@@ -2906,7 +2899,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, enable3DStage: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>3D characters</span>
                   </label>
@@ -2958,7 +2951,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, pauseWhenHidden: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Pause when tab hidden</span>
                   </label>
@@ -2973,7 +2966,7 @@ export default function App() {
                           removeRoundedCorners: e.target.checked,
                         }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Remove rounded corners</span>
                   </label>
@@ -2988,15 +2981,14 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showDebugInfo: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Debug info</span>
                   </label>
 
                   <div className="flex items-center gap-2">
                     <span className="text-slate-400">Auto pause:</span>
-                    <input
-                      type="range"
+                    <GameRange
                       min={0.2}
                       max={3}
                       step={0.1}
@@ -3007,7 +2999,7 @@ export default function App() {
                           autoPlayDelaySec: parseFloat(e.target.value),
                         }))
                       }
-                      className="w-20 accent-[#58a6ff]"
+                      className="w-20"
                     />
                     <span className="font-mono text-slate-200">
                       {settings.autoPlayDelaySec.toFixed(1)}s
