@@ -6,7 +6,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { jstDate } from "../live/format";
 import {
-  bannerArt, loadGachaDetail, loadGachaIndex, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail, type GachaIndex, type LimitedType,
+  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail, type GachaIndex, type LimitedType,
 } from "./catalog";
 import {
   EMPTY, filterAndSort, fromUrl, isFiltering, KINDS, LIMITED, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
@@ -33,16 +33,15 @@ const STRIP_W = "clamp(124px,32vw,272px)";
 /** the game's canvas (picture_gacha_top is 1440 × 2020): on a screen wider than that the top screen is a portrait frame */
 const FRAME_ASPECT = 1440 / 2020;
 
-function useWide(): boolean {
-  const query = "(min-aspect-ratio: 4/5)";
-  const [wide, setWide] = useState(() => matchMedia(query).matches);
+/** The window's size, for the wide layouts. */
+function useViewport(): { w: number; h: number } {
+  const [size, setSize] = useState(() => ({ w: innerWidth, h: innerHeight }));
   useEffect(() => {
-    const mq = matchMedia(query);
-    const on = () => setWide(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    const on = () => setSize({ w: innerWidth, h: innerHeight });
+    addEventListener("resize", on);
+    return () => removeEventListener("resize", on);
   }, []);
-  return wide;
+  return size;
 }
 
 type Dialog =
@@ -112,7 +111,11 @@ export default function GachaPage() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [save, setSave] = useState<GachaSave>(loadSave);
   const [detail, setDetail] = useState<GachaDetail | null>(null);
-  const wide = useWide();
+  const view = useViewport();
+  // wider than 4:5: the top screen is the game's portrait frame; with room for it beside the frame, the info panel too
+  const wide = view.w / view.h >= 0.8;
+  const stripPx = stripOpen ? Math.min(272, Math.max(124, view.w * 0.32)) : 0;
+  const panel = wide && view.w - stripPx - view.h * FRAME_ASPECT >= 300 + 64;
 
   useEffect(() => {
     setError(null);
@@ -230,7 +233,7 @@ export default function GachaPage() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang}>
-      {banner && <Backdrop banner={banner} />}
+      {banner && <Backdrop banner={banner} live={wide} />}
       {/* on a phone the top screen fills the screen behind the strip; on a wider screen it's the game's portrait frame,
           centred right of the strip */}
       {banner && !wide && <TopBackground banner={banner} />}
@@ -321,20 +324,23 @@ export default function GachaPage() {
       </button>
 
       {banner && index && wide && (
-        <div className="absolute inset-y-0 right-0 flex justify-center transition-[left] duration-300" style={{ left: stripOpen ? STRIP_W : "0px" }}>
-          <div className="relative h-full max-w-full overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT) }}>
+        <div className="absolute inset-y-0 right-0 flex justify-center gap-[clamp(16px,3vw,48px)] px-4 transition-[left] duration-300" style={{ left: stripOpen ? STRIP_W : "0px" }}>
+          {/* the game's portrait frame, at the height of the screen */}
+          <div className="relative h-full shrink-0 overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT), maxWidth: panel ? undefined : "100%" }}>
             <TopBackground banner={banner} />
-            <TopScreen
-              banner={banner}
-              detail={detail}
-              save={save}
-              left="0px"
-              t={t}
-              onStep={step}
-              onButton={(button) => setDialog({ kind: "confirm", button })}
-              onOpen={(kind) => setDialog({ kind } as Dialog)}
-            />
+            {panel ? (
+              <div className="pointer-events-none absolute inset-0">
+                <StepButtons t={t} onStep={step} />
+              </div>
+            ) : (
+              <TopScreen banner={banner} detail={detail} save={save} left="0px" t={t} onStep={step}
+                onButton={(button) => setDialog({ kind: "confirm", button })} onOpen={(kind) => setDialog({ kind } as Dialog)} />
+            )}
           </div>
+          {panel && (
+            <InfoPanel banner={banner} index={index} detail={detail} save={save} t={t}
+              onButton={(button) => setDialog({ kind: "confirm", button })} onOpen={(kind) => setDialog({ kind } as Dialog)} />
+          )}
         </div>
       )}
       {banner && index && !wide && (
@@ -498,11 +504,16 @@ const BannerList = ({ banners, selected, onSelect, t, scrollRef }: {
   </div>
 );
 
-/** Behind everything: the banner art blurred (what shows around the portrait frame on a wide screen). */
-function Backdrop({ banner }: { banner: GachaBanner }) {
+/** Behind everything: the top screen's own picture blurred (what shows around the portrait frame on a wide screen). */
+function Backdrop({ banner, live }: { banner: GachaBanner; live: boolean }) {
+  const media = topMedia(banner);
+  const src = assetUrl(media.url);
+  const cls = "absolute inset-0 h-full w-full scale-125 object-cover opacity-70 blur-3xl";
   return (
     <div aria-hidden className="absolute inset-0">
-      <img src={assetUrl(bannerArt(banner.id))} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
+      <img src={assetUrl(bannerArt(banner.id))} alt="" className={cls} />
+      {/* the movie a second time, blurred, only where it shows (a wide screen) */}
+      {live && (media.kind === "movie" ? <video key={src} src={src} muted autoPlay loop playsInline className={cls} /> : <img key={src} src={src} alt="" className={cls} />)}
       <div className="absolute inset-0 bg-black/45" />
     </div>
   );
@@ -524,70 +535,119 @@ function TopBackground({ banner }: { banner: GachaBanner }) {
   );
 }
 
-/** The game's top screen over the background: banner name and period, prev / next, rates / history / exchange, and
- * the select buttons. Placed right of the strip when it's open. */
-function TopScreen({ banner, detail, save, left, t, onStep, onButton, onOpen }: {
-  banner: GachaBanner;
-  detail: GachaDetail | null;
-  save: GachaSave;
-  left: string;
-  t: Strings;
-  onStep: (d: number) => void;
-  onButton: (b: PullButton) => void;
-  onOpen: (kind: "rates" | "history" | "exchange") => void;
-}) {
+/** GachaTopUI._buttonPrevBanner / _buttonNextBanner (here over the strip's order). */
+function StepButtons({ t, onStep }: { t: Strings; onStep: (d: number) => void }) {
   return (
-    <div className="pointer-events-none absolute inset-y-0 right-0 transition-[left] duration-300" style={{ left }}>
-      {/* GachaTopUI._buttonPrevBanner / _buttonNextBanner */}
+    <>
       <button type="button" onClick={() => onStep(-1)} aria-label={t.prev} title={t.prev} className={`pointer-events-auto absolute left-6 top-1/2 -translate-y-1/2 ${ROUND}`}>
         <ChevronLeft size={20} />
       </button>
       <button type="button" onClick={() => onStep(1)} aria-label={t.next} title={t.next} className={`pointer-events-auto absolute right-2 top-1/2 -translate-y-1/2 ${ROUND}`}>
         <ChevronRight size={20} />
       </button>
+    </>
+  );
+}
 
+interface TopProps {
+  banner: GachaBanner;
+  detail: GachaDetail | null;
+  save: GachaSave;
+  t: Strings;
+  onButton: (b: PullButton) => void;
+  onOpen: (kind: "rates" | "history" | "exchange") => void;
+}
+
+/** The banner's name and period, the rates / history / exchange buttons and the select buttons. */
+function TopInfo({ banner, detail, save, t, onButton, onOpen, large }: TopProps & { large?: boolean }) {
+  return (
+    <>
+      <h2 className={`font-jp font-bold leading-snug text-white drop-shadow ${large ? "text-lg" : "text-sm"}`}>{banner.title}</h2>
+      <div className={`mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-white/75 ${large ? "text-xs" : "text-[11px]"}`}>
+        <span className="font-mono tabular-nums">{period(banner, t)}</span>
+        {banner.fm.length > 0 && (
+          <span className="flex -space-x-1">
+            {banner.fm.map((m) => (
+              <MemberBadge key={m} characterId={m} size={large ? 20 : 16} decorative className="ring-1 ring-black/60" />
+            ))}
+          </span>
+        )}
+      </div>
+      {/* _buttonGachaRatio, _buttonGachaHistory, _groupExchangePoint */}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <Chip onClick={() => onOpen("rates")} disabled={!detail}>{t.rates}</Chip>
+        <Chip onClick={() => onOpen("history")}>{t.history}</Chip>
+        {banner.exchange && (
+          <Chip onClick={() => onOpen("exchange")} disabled={!detail}>
+            {t.exchange} <span className="tabular-nums text-white/70">{t.points(pointsOf(save, banner))}</span>
+          </Chip>
+        )}
+      </div>
+      {/* GachaSelectButton: Limited (paid only), One, Ten, ticket */}
+      <div className="mt-2.5 grid auto-cols-fr grid-flow-col gap-2">
+        {buttonsOf(banner).map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            onClick={() => onButton(b)}
+            disabled={!detail}
+            className={`flex flex-col items-center justify-center rounded-full px-2 py-1 font-jp text-white shadow-lg transition hover:brightness-110 disabled:opacity-50 ${FOCUS} ${large ? "min-h-14" : "min-h-12"} ${
+              b.key === "paid" ? "bg-gradient-to-r from-[#f7a3c8] to-[#c88cff]" : GAME_GRADIENT
+            }`}
+          >
+            <span className={`font-bold leading-tight ${large ? "text-base" : "text-sm"}`}>{b.key === "one" ? t.one : t.ten(b.count)}</span>
+            <span className="text-[10px] leading-tight opacity-90">{costText(b.cost, t)}</span>
+          </button>
+        ))}
+      </div>
+      {banner.guaranteed && <p className="mt-1.5 text-center font-jp text-[10px] text-white/70">{t.guaranteedNote(banner.guaranteed)}</p>}
+    </>
+  );
+}
+
+/** On a phone: the top screen's parts over the background, right of the strip. */
+function TopScreen({ left, onStep, ...props }: TopProps & { left: string; onStep: (d: number) => void }) {
+  return (
+    <div className="pointer-events-none absolute inset-y-0 right-0 transition-[left] duration-300" style={{ left }}>
+      <StepButtons t={props.t} onStep={onStep} />
       <div className="pointer-events-auto absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pb-3 pt-16" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
         <div className="mx-auto max-w-md">
-          <h2 className="font-jp text-sm font-bold leading-snug text-white drop-shadow">{banner.title}</h2>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-[11px] text-white/75">
-            <span className="font-mono tabular-nums">{period(banner, t)}</span>
-            {banner.fm.length > 0 && (
-              <span className="flex -space-x-1">
-                {banner.fm.map((m) => (
-                  <MemberBadge key={m} characterId={m} size={16} decorative className="ring-1 ring-black/60" />
-                ))}
-              </span>
-            )}
-          </div>
-          {/* _buttonGachaRatio, _buttonGachaHistory, _groupExchangePoint */}
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <Chip onClick={() => onOpen("rates")} disabled={!detail}>{t.rates}</Chip>
-            <Chip onClick={() => onOpen("history")}>{t.history}</Chip>
-            {banner.exchange && (
-              <Chip onClick={() => onOpen("exchange")} disabled={!detail}>
-                {t.exchange} <span className="tabular-nums text-white/70">{t.points(pointsOf(save, banner))}</span>
-              </Chip>
-            )}
-          </div>
-          {/* GachaSelectButton: Limited (paid only), One, Ten, ticket */}
-          <div className="mt-2.5 grid auto-cols-fr grid-flow-col gap-2">
-            {buttonsOf(banner).map((b) => (
-              <button
-                key={b.key}
-                type="button"
-                onClick={() => onButton(b)}
-                disabled={!detail}
-                className={`flex min-h-12 flex-col items-center justify-center rounded-full px-2 py-1 font-jp text-white shadow-lg transition hover:brightness-110 disabled:opacity-50 ${FOCUS} ${
-                  b.key === "paid" ? "bg-gradient-to-r from-[#f7a3c8] to-[#c88cff]" : GAME_GRADIENT
-                }`}
-              >
-                <span className="text-sm font-bold leading-tight">{b.key === "one" ? t.one : t.ten(b.count)}</span>
-                <span className="text-[10px] leading-tight opacity-90">{costText(b.cost, t)}</span>
-              </button>
-            ))}
-          </div>
-          {banner.guaranteed && <p className="mt-1.5 text-center font-jp text-[10px] text-white/70">{t.guaranteedNote(banner.guaranteed)}</p>}
+          <TopInfo {...props} />
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * On a wide screen, beside the portrait frame: the banner (image_gacha_banner), its name and buttons, and the featured
+ * cards in their image_card_middle_vertical art (what the game's top and pickup screens show of them;
+ * PickUpCardSeriesId_1..6, in the game's order). Tap a card for its rates line.
+ */
+function InfoPanel({ index, ...props }: TopProps & { index: GachaIndex }) {
+  const { banner, t } = props;
+  return (
+    <div className="flex h-full w-[clamp(300px,26vw,420px)] shrink-0 flex-col justify-center gap-4 overflow-y-auto py-6 [scrollbar-width:none]">
+      <img src={assetUrl(bannerArt(banner.id))} alt="" className="w-full drop-shadow-xl" style={{ aspectRatio: "480 / 168" }} />
+      {banner.featured.length > 0 && (
+        <ul className="grid grid-cols-3 gap-2">
+          {banner.featured.map((s) => {
+            const card = index.cards[s];
+            return (
+              <li key={s} className="min-w-0">
+                <div className="relative overflow-hidden rounded-md bg-black/30 shadow-lg ring-1 ring-white/15" style={{ aspectRatio: "512 / 704" }}>
+                  <img src={assetUrl(cardArt(s))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                  <span className={`absolute left-1 top-1 rounded-sm bg-black/60 px-1 text-[10px] font-bold ${RARITY_TEXT[card.r] ?? "text-white"}`}>{card.r}</span>
+                </div>
+                <div className="mt-1 truncate font-jp text-[11px] text-white/90" title={card.name}>{card.name}</div>
+                <div className="truncate font-jp text-[10px] text-white/55">{card.m.map((m) => t.memberName(m, index.members[m] ?? "")).join("・")}</div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div>
+        <TopInfo {...props} large />
       </div>
     </div>
   );

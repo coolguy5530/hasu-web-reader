@@ -54,8 +54,11 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   (`?g=<id>&q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc`; `src/gacha/listState.ts`).
 - **The banner** is the game's top screen (`GachaTopUI`): behind, its movie (`picture_gacha_top_<id>`, the featured
   cards' art in turn, each with the member's name plate; looped and muted) or still. On a phone it fills the screen
-  behind the strip; on a wider screen (aspect 4:5 and up) it's the game's portrait frame (1440 × 2020) right of the
-  strip, over the banner art blurred. Previous / next (`_buttonPrevBanner` / `_buttonNextBanner`, here over the strip's
+  behind the strip; on a wider screen (aspect 4:5 and up) it's the game's portrait frame (1440 × 2020, the screen's
+  height) right of the strip, over its own picture blurred, and where there's room (300 px beside the frame) an info
+  panel follows it: the banner, the featured cards in their `image_card_middle_vertical` art (what the game's top and
+  pickup screens show of them), the name, period and buttons. (The first wide layout left the sides black: "looks
+  pretty bad on desktop due to all the empty space", 2026-12-18.) Previous / next (`_buttonPrevBanner` / `_buttonNextBanner`, here over the strip's
   order; arrow keys too), rates, history, exchange with the points, and the select buttons at the banner's prices.
 - **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result (`GachaResultNewUI`: the cards with NEW,
   petal coins and 解放Pt., the gift bonus; again or OK), and the "reached" note when the points cross the next
@@ -66,8 +69,10 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
 ## Art
 
 `scripts/export_gacha_art.py` → `gacha/` in the bucket's layout: `banner/<id>.webp` (`image_gacha_banner_<id>`,
-480 × 168, its frame drawn in; 1.9 MB for 215) and `top/<id>.webp` (`image_gacha_top_<id>`, 1440 × 2020, the 64
-banners with `BgType` 1; 17.6 MB).
+480 × 168, its frame drawn in; 1.9 MB for 215), `top/<id>.webp` (`image_gacha_top_<id>`, 1440 × 2020, the 64
+banners with `BgType` 1; 17.6 MB) and `card/<series>.webp` (`image_card_middle_vertical_<card id>`, 512 × 704, all 432
+cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`): most series start at evolution 0
+(series × 10), but 34 (BR, LR and a few URs, e.g. 1021901 → 10219011) start at 1 and have no art at 0.
 
 ## Movies
 

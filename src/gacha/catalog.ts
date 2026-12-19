@@ -8,6 +8,8 @@ import { dataUrl } from "../remoteAssets";
 /** A card series (cardseries id; its art is under the carddatas id `series * 10 + evolution`). */
 export interface GachaCard {
   name: string;
+  /** the series' first card (carddatas id): what a pull gives */
+  c: number;
   /** members (characters ids); a duo or trio card has each of them */
   m: number[];
   /** rarity as the game names it: R, SR, UR, BR, LR, mR, mSR, mUR, mBR */
@@ -146,3 +148,6 @@ export const MEMBER_ORDER = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 104
  * art in turn; 1 shows image_gacha_top_<id>. */
 export const topMedia = (b: GachaBanner) =>
   b.bg === 0 ? { kind: "movie" as const, url: `/assets/gacha/top-movie/${b.id}.mp4` } : { kind: "still" as const, url: `/assets/gacha/top/${b.id}.webp` };
+
+/** A card's art as the game's top, pickup and exchange lists show it (image_card_middle_vertical, 512 × 704). */
+export const cardArt = (series: number) => `/assets/gacha/card/${series}.webp`;
