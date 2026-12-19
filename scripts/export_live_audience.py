@@ -431,7 +431,7 @@ LIVE_EXTRA_PENLIGHTS = {"fes-20240328": ((1011, 1051),)}
 # 抱きしめる花びら (3d_timeline_0031716261) ends with the crowd all green, then all pink (looked at 2026-12-15:
 # multicoloured at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median
 # (0.22, 0.88, 0.44), Kozue's colour; no crowd in shot 1639.5-1642.5 s; about half pink at 1643 s, mostly pink at
-# 1644 s, median (0.93, 0.22, 0.95), Rurino's; no crowd in shot after 1656 s before the song ends at 1676 s; the pixel
+# 1644 s, median (0.93, 0.22, 0.95), Rurino's; no crowd in shot 1661-1667 s, all pink again at 1669-1671 s; the pixel
 # shares run higher where green beams are in shot). 200-frame changes from 1620.5 and 1640.5 s give, by penlightAt's
 # rate³, 22% / 73% / 100% green at 1622.5 / 1623.5 / 1625 s and 42% / 100% pink at 1643 / 1644 s. The timing is the broadcast's, the colours the members' (approved by the
 # user, 2026-12-15, docs/data-not-from-the-dump.md).

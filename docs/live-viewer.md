@@ -1447,17 +1447,18 @@ rest of the quality). RVAs are 5.1.0.
   character's parent. The penlight objects under the hands, with their own offsets, play no part: using them
   pointed every stick sideways and hid them behind the heads. The colour is a hash of the seat index (its place
   among its area's seats of its base) + the hand's salt into the area's colour list (the clip's, or the venue's
-  default; at most 20) × the emission texture × 2. Every entry gets the same share whatever its weight:
-  `SetNextPenlightColorIfNeeded` (0x501F6BC) resizes a `NativeList<Color>` to the list's length, copies each
-  `ColorWithWeight`'s colour (offset 0x10; the weight at 0x20 is never read) and hands `ToArray()` to
-  `PenlightColorsBufferData.SetValue` (re-checked 2026-12-18, #145). The weights only feed
-  `AudiencePenlightClip.GetColor` (0x4FE4DFC, its `LotteryWithWeight`), which `AudiencePenlightMixerBehaviour.ProcessFrame`
-  (0x4FE5348; the call at 0x4FE54C4) uses to pick a shared material for each `MeshRenderer` penlight it registered (`RegisterAudience`), not
-  for the indirect crowd. So a live's mix is its list: a member listed once has one entry's share. The salt is the only difference between the two
+  default; at most 20) × the emission texture × 2. The salt is the only difference between the two
   programs: `AudiencePenlightLeft` 0xc8a (3210), `AudiencePenlightRight` 0x4d2 (1234), and
   `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
   seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
   hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
+  Every entry gets the same share whatever its weight: `SetNextPenlightColorIfNeeded` (0x501F6BC) resizes a
+  `NativeList<Color>` to the list's length, copies each `ColorWithWeight`'s colour (offset 0x10; the weight at 0x20
+  is never read) and hands `ToArray()` to `PenlightColorsBufferData.SetValue` (re-checked 2026-12-18, #145). The
+  weights only feed `AudiencePenlightClip.GetColor` (0x4FE4DFC, its `LotteryWithWeight`), which
+  `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348; the call at 0x4FE54C4) uses to pick a shared material
+  for each `MeshRenderer` penlight it registered (`RegisterAudience`), not for the indirect crowd. So a live's mix is
+  its list: a member listed once has one entry's share.
   The vertex program is the plain seat × relative-matrix transform (no widening of distant sticks), and every
   `audienceLods` entry names the same two penlight meshes. The emission texture (`AudiencePenlight_Emit`, 256²,
   ASTC 6×6) has 9 mips, filter Bilinear (nearest mip), and is flagged sRGB, so Unity filtered its mips in linear
@@ -1508,10 +1509,14 @@ rest of the quality). RVAs are 5.1.0.
   no `penlight_sachi` stamp; the archive keeps 3 chat messages). `LIVE_EXTRA_PENLIGHTS` adds her after the six at
   Izumi's value (0.15, 1.50, 1.23), the dump colour that reproduces the cyan (mid-stick (0.12, 1.0, 0.98)), to the
   live's list and every whole-roster clip (a song the whole roster sings takes the whole list: here every segment).
+  #145 (2026-12-18) found the 103rd-era broadcasts show Sayaka's sticks this cyan (below); the entry stays by the
+  user's call. In the viewer it gets 9.1% of the sticks, against the broadcast's ~16%.
 - **Sayaka's blue in 103期3月度 is commoner than in the broadcast** (#145, 2026-12-18, left as is by the user's call):
-  the broadcast crowd shows about 2% blue sticks; in the viewer Sayaka's entry gets 18.6% (the game's hash over the
-  seat index doesn't split exactly evenly over stage 26's 1,819 seats, since indexes restart for each area and base:
-  the seven entries get 18.6 / 13.7 / 13.3 / 16.7 / 16.1 / 12.6 / 9.1%, Sayaka first, Sachi last). The game's code
+  the broadcast crowd shows about 2% blue sticks; in the viewer Sayaka's entry gets 18.6%. The seven entries get
+  18.6 / 13.7 / 13.3 / 16.7 / 16.1 / 12.6 / 9.1% (Sayaka first, Sachi last), computed with the viewer's port of the
+  Metal hash (not checked in Unity): the index restarts for each area and base, so stage 26's 1,819 seats have only
+  101 distinct indexes (28 groups of 17–101 seats), and the low ones repeat in every group; with about 200 draws
+  (two hands) a spread of ±3–5 points around 1/7 is expected. The game's code
   gives every entry the same share (above), so only the list could differ, and the 103rd's lists (2023-24) are in no
   source. The 103rd-era broadcasts show Sayaka's sticks cyan, not blue: in the songs she sings with one other member
   the crowd splits about half and half between cyan and the other singer's colour (KNOT, `fes-20231129` 1040 s: 15
@@ -1524,20 +1529,22 @@ rest of the quality). RVAs are 5.1.0.
   then all pink, near the song's end, one-colour clips like The Buds' 雪舞う空 white section (looked at: multicoloured
   at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median (0.22, 0.88,
   0.44), Kozue's colour; about half pink at 1643 s, mostly pink at 1644 s, median (0.93, 0.22, 0.95), Rurino's; no
-  crowd in shot 1639.5–1642.5 s or after 1656 s before the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
+  crowd in shot 1639.5–1642.5 s or 1661–1667 s; back, all pink, at 1669–1671 s, checked every 2 s on
+  2026-12-18; the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
   song's derived clips: Kozue's colour from 1620.5 s and Rurino's from 1640.5 s, 200-frame changes (by rate³: 22% /
   73% / 100% green at 1622.5 / 1623.5 / 1625 s, 42% / 100% pink at 1643 / 1644 s), the second until the song ends. In the viewer:
   1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The green reads as a nod to Sachi (the
   user, 2026-12-18): the song is the one the second-years made for her graduation, and she has no penlight colour in
-  the game (`characters.tsv`'s `#77805e` is a grey olive; no stamp), so the clip uses Kozue's value. The pink after
+  the game data (`characters.tsv`'s `#77805e` is a grey olive; no stamp). The clip keeps Kozue's value, which
+  the green measures as. The pink after
   it reads as sakura (the user, 2026-12-18: the song's petals, at her graduation). It stays Rurino's value, which is
   what the broadcast shows: a vivid magenta-pink, not a pale cherry-blossom pink. Measured per stick (2026-12-18):
   the finale's 215 sticks at 1645–1671 s have median (0.91, 0.27, 0.92), hue 298–300°. Rurino's own sticks measure
   the same in the broadcasts: in ミルク (`fes-20240131`, Megumi and Rurino) (0.88, 0.24, 0.89), and in this live's
   mixed crowd (抱きしめる花びら before the finale, Legato) (0.90, 0.17–0.25, 0.92), both at hue 295–300°. No other
   stick colour sits there. In the viewer her value comes out at (1.0, 0.16, 0.90), hue 303–307°: a few degrees off and
-  more saturated, as every stick is next to the compressed, bloomed video. Whose colours the game's clips meant is in no data, and no section of the song turns the crowd cyan (checked
-  every 2 s, 1373–1676 s, #145). The per-section colours of the 103rd and 104th lives (each MC's and
+  more saturated, as every stick is next to the compressed, bloomed video. Whose colours the game's clips meant is
+  in no data, and no section of the song turns the crowd cyan (checked every 2 s, 1373–1676 s, #145). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
