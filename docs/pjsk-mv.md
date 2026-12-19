@@ -1,0 +1,488 @@
+# Project Sekai 3D MVs (the planned `live.html?mv=` section)
+
+The plan, approved 2026-12-16, brings pjsk-hasu's MV player (Hasu members dancing Project Sekai's 3D MVs) into this
+site as a "Project Sekai MVs" tab of the live archive. Its MV data comes from the game's own bundles, exported by us,
+not from Cleista's exports (`assets.cleista.cc`), which pjsk-hasu streams. The section isn't linked until that export
+exists. Phases: (1) exporter spike, (2) dance, camera, face, audio for every MV, (3) player port behind `?mv=`,
+(4) stage and effects, (5) upload and launch, with new MVs ingested automatically from then on (below), (6) pjsk-hasu
+redirected and archived. The work stays on its own branch (`pjsk-mv-spike`, PR #114 kept as a draft) until the user
+says to merge. This page records what the
+spike found (phase 1, 2026-12-16).
+
+## Where the data is
+
+- **Bundles**: `scripts/pjsk_fetch.py`. Names are listed from the JP mirror (`ls`, `--bucket sekai-jp-assets`), and
+  bundles are fetched from the EN CDN (asset version 6.1.50.50 on 2026-12-16), de-obfuscated, into the main
+  checkout's `data-inspect/pjsk/bundles/` (git-ignored). PJSK bundles carry no Unity version: UnityPy needs
+  `FALLBACK_UNITY_VERSION = "2022.3.52f1"`.
+- **Which MVs**: the JP mirror lists 245 under `live_pv/mv_data/`. The EN CDN serves 227. The other 18 answer 403,
+  all ids 0550 and up (0550, 0586, 0610, 0630, 0631, 0641–0643, 0661, 0662, 0679–0682, 0705, 0706, 0728, …):
+  newer songs, JP only for now. They'd need the JP CDN (other keys, not tried) or are left out with a note.
+- **Per MV** (`<id>` = 4-digit music id):
+  - `live_pv/mv_data/<id>`: `Sekai.Core.MusicVideoData`. Per position (`characterInfos`): `prefabType`,
+    `isHeelOffset` / `defaultHeelOffset`, `motionInfo.motionType`, the props (`musicItemInfos`). Then `stageInfo`
+    (stage id, penlight, decorations, lens flare / caustics / height fog / reflection switches), `cameraInfo`
+    (sub camera), `postEffectInfo`, `cutinInfo`. The costume fields are empty: the player picks costumes.
+  - `live_pv/timeline/<id>/{character,camera,stage,light,effect,penlight}`: Unity Timeline assets. For 0002 (ロキ,
+    5 positions) they total 34.9 MB, almost all `character` (34.4 MB).
+  - `music/long/<vocal assetbundleName>` (e.g. `0002_02`, the sekai version, from `musicVocals`): one CRI `.acb`
+    (1.7 MB for 0002_02), still to decode.
+- **Masterdata**: `pjsk_fetch.py master` (Sekai-World's EN mirror of the game's tables): `musics` 661 rows,
+  `musicVocals` 1581 on 2026-12-16. MV 0002 has 3 vocal versions (original, sekai, another vocal).
+
+## What the timelines hold (MV 0002)
+
+- **Dances**: `motion_<id>_<pos>` and `motion_<id>_<pos>_male` (male-position variants), one per position. These are
+  generic Transform clips at 60 fps (171 bindings, 120.05 s, about 6 MB each), not humanoid. Their 63 path hashes
+  are CRC32 of paths under the body prefab's root `body`, all matching `Position/PositionOffset/Hip/…` in
+  `live_pv/model/characterv2/body/<cc>/<nnnn>/<figure>` (e.g. `01/0001/ladies_m`; its bundle also holds `sit_body`,
+  `guitar_body` and a `mdl_bdy_KEI_A_00` root).
+- **Faces**: `face_<id>_<pos>`: 26 blendshape curves (SkinnedMeshRenderer, `BS_*`).
+- **Props**: `prop_<id>_<pos>`: Transform clips for the `MusicItem<n>_0` tracks.
+- **Camera** (`camera` bundle): `main_camera_<id>` (Transform), `camera_abjustment_<id>` and the post-effect clips
+  (`post_effect`, `depth_of_field`, `flare`: MonoBehaviour curves), plus the game's own tracks (`SekaiDofTrack`,
+  `LegacyBloomTrack`, `VignetteClip`, `IncidentLightClip`, `DirectionalBlurTrack`, `FadeOutTrack`, …).
+- **Schedule**: each `Character<n>` / `Character<n>_Female` / `_Male` AnimationTrack's `m_Clips` gives `m_Start`,
+  `m_ClipIn`, `m_TimeScale`, `m_Duration` and the extrapolation, readable with UnityPy's typetree. For 0002 that's one
+  clip per track at 0 s, scale 1, 120.05 s, held after.
+
+## The dances as humanoid poses (`tools/unity-retarget/Assets/Editor/MvBake.cs`)
+
+Unity plays each dance clip on the game's `body` prefab: loaded from its bundle, generic, through a PlayableGraph,
+with the Animator never culled and no controller. `HumanPoseHandler` then reads the humanoid pose from an Avatar
+built on that body by `RetargetBake.BuildAvatar` (the cast swap's bone map and the game Avatars' settings: twist 1/0,
+stretch 0.05). The output is per frame:
+- 95 muscles (HumanTrait order), bodyPosition (per unit of humanScale) and bodyRotation, Unity axes. That's the shape
+  the live viewer's `HumanoidSolver` already plays.
+- The formation, stored apart: `Position`'s and `PositionOffset`'s local position and rotation, in the body's own
+  units, with the pose read while both are at identity. Otherwise replaying the pose on another body's humanScale
+  would move each member off her mark by her size.
+
+```
+MB_JOB=<job.json> <Unity 2022.3.62f2> -batchmode -nographics -quit -projectPath <copy of tools/unity-retarget> \
+    -executeMethod MvBake.Run -logFile <log>
+job: {"fps":30,"out":"<dir>","body":"<body bundle>","clipBundle":"<live_pv/timeline/<id>/character>","clips":["motion_0002_01",…]}
+→ <clip>.bin: frames × 116 float32 (95 muscles, bodyPosition, bodyRotation, Position pos+rot, PositionOffset pos+rot);
+  <clip>.json: fps, frames, length, humanScale, checks. Frame f is at f / fps (the last whole frame within the clip).
+```
+
+The bake fails rather than writing a partial MV when a requested clip isn't in the bundle, or when a clip leaves the
+body at rest (no joint moves 5 cm).
+
+Measured on MV 0002, 2026-12-16 (all five positions on `01/0001/ladies_m`, humanScale 0.574; 52 human bones):
+- **Rest pose**: a T-pose (the left upper arm is level), so the Avatar's muscle zero is the usual one.
+- **Formation**: five separate floor spots (`Position` starts at x −2.67…2.44, z −1.50…2.02, y 0). Each moves up to
+  0.9 m during the song. `PositionOffset` stays 0 in the clips (the heel offset is applied elsewhere; open below).
+- **Read/write** (the read pose written back through the same Avatar, joints every 10th frame): mean 0.20–0.38 mm,
+  worst 3.7–5.7 mm, always a fingertip. This checks only that the pose encodes the body. It doesn't check playback
+  (the moved check does that) or how the pose lands on a Hasu member (open below).
+- **Size**: 3602 frames at 30 fps. The pose is 1.47 MB a position as float32 (0.76–1.21 MB gzipped). Muscles reach
+  −3.5 to +1.8, past ±1, so an int16 encoding needs a scale of about 8192, not 16384. Muscles quantised that way
+  gzip to about 0.57 MB a position. Cleista's JSON for the same dance is about 8 MB.
+- Runs from the Claude session (no rendering): about 2 minutes for the five positions, including the editor start.
+  Once the licensing client timed out at start-up (exit 199); the rerun worked.
+
+## Which body the dances are baked on (phase 2, 2026-12-16)
+
+- **The game's dancers are the player's deck.** `MusicVideoData.characterInfos` has no character. Only 46 songs have
+  official "original members" (masterdata `musicDanceMembers`, e.g. 0002: Ichika, Saki, Honami, Shiho, Miku), which the
+  deck screen can switch to (`ScreenLayerFreeLiveFinalConfirmation.originalDanceMember`). Otherwise whoever is in the
+  deck dances each position, any figure. The game plays the same clip on any body and makes heights differ by
+  scaling the whole model.
+- **So the body doesn't change the pose.** The clips set every bone's local position (63 position curves) as well as
+  its rotation, and every figure has the same skeleton (humanScale 0.574 on each). Baked on `ladies_ss`, `ladies_s`,
+  `ladies_m`, `ladies_l` and `mens` (`body/{20,04,01,03,11}/0001/…`), MV 0002's poses agree to 6e-7 in muscles. Every MV
+  is baked on one T-pose body (`01/0001/ladies_m`, `body` prefab), and every `motion_*` clip in the bundle is baked.
+  That covers the `Gender` (`_male`) and `Unique` (per-character) `MotionType`s without reproducing the deck logic.
+  The male and female clips do differ (MV 0002 position 2: mean 0.012, up to 0.54 in muscle units).
+- **`prefabType`** (`Sekai.Core.ModelPrefabType`): 0 `body`, 1 `sit_body`, 2 `guitar_body`, the body bundle's three
+  root prefabs (0002 has two guitar positions). For the pose it doesn't matter, as above. It says which positions
+  sit or hold a guitar (props, phase 4).
+
+## The camera (`Sekai.Core.PostEffectV2`, from the code)
+
+`main_camera_<id>` animates two nodes of the `Camera/MainCamera_MV` rig, a prefab in the APK rather than the CDN, so
+its names are known only as hashes:
+- **`mainCam`**: position and rotation (Euler curves). The camera looks along its local +Z.
+- **A parameter node** (hash 3283970054, real name unknown): parked at y = 100, with position.z and scale.x animated.
+  `PostEffectV2.LateUpdate` (RVA 0x56393B8, 7.2.0 JP dump) reads it as its `parameterTransform`:
+  - `fieldOfView = SekaiCameraAspect.CalculateVerticalFov(localPosition.z × 100)`. MV 0002 runs 16°–46°.
+  - `focusDistance = localScale.x`, which feeds the depth of field. MV 0002 runs 0.18–17 m.
+  - The sub camera reads its own `cameraParameter` the same way (`SubCamera.LateUpdate`, z × 100).
+- **`CalculateVerticalFov`** (0x560FDF8): when the screen is narrower than `TargetAspect` = 16/9 (0x3fe38e39, from
+  the class's static constructor), `CameraAspectUtility.CalculateFOV` keeps the horizontal FOV:
+  `h = 2·atan(tan(v/2)·16/9)`, then `v' = 2·atan(tan(h/2)/aspect)`. On wider screens the FOV is used as is. A phone in
+  portrait sees the same width of stage as the game shows at 16:9.
+- **Sampling without the rig**: `tools/unity-retarget/Assets/Editor/MvSample.cs` plays a clip onto direct children
+  whose names have the binding's CRC32 (`scripts/pjsk_forge_names.py`, solved exactly since CRC32 is linear). Unity
+  evaluates the curves, at 60 fps for the camera (MV 0002: 7204 frames).
+- **Height adjustment** (`camera_abjustment_<id>` → `Sekai.Core.CameraAdjustment` on the rig). The clip animates
+  `m_Enabled`, `target` (`Character0`–`4`, or −1 none) and `defaultHeight` (attribute hashes = CRC32 of the field
+  names). `secondTarget` and `targetLerp` keep the prefab's values, presumably none and 0. `LateUpdate` (0x561C3C0)
+  sets the rig node's local y to `lerp(offset(target), offset(secondTarget), clamp01(targetLerp))`, where
+  `GetHeightOffset` (0x561C46C) gives
+  `offset(i) = height[i] · (heelOffset[i] + 0.883) − defaultHeight · (defaultHeelOffset[i] + 0.883)`.
+  0.883 is `ADJUSTMENT_HEIGHT`, read from the binary. `secondDefaultHeight` replaces `defaultHeight` for the second
+  target when it's set. `i` goes through `MusicVideoModel`'s character override map. `SetupCameraUtility.SetupCameraOffset`
+  fills the arrays per position:
+  - `height` is `CharacterModel.Height`;
+  - `heelOffset` is `CharacterModel.HeelOffset`;
+  - `defaultHeelOffset` is the MV's `CharacterInfo.defaultHeelOffset`.
+
+  So the camera follows how much higher or lower the targeted dancer's reference point (0.883 of her height, plus her
+  heel) sits than the one the MV was authored for.
+- **Character height** (`ModelUtility.CreateCharacterModel` → `CharacterModel.Setup`, 0x5622710): `Height` is
+  `MasterGameCharacter.height × 0.01` (cm to m, e.g. Ichika 1.61), times the call's `heightRate`. `Setup` scales the
+  whole model by it, so the model is one unit tall. **The formation does not scale with it**, though: `Position` is
+  in metres. The official ROKI video shows it (2026-12-18, "Checked against the official video" below): scaled by
+  height, the outer dancers fell outside the wide shots and the close-ups missed their faces; unscaled, both match.
+  Where in the hierarchy `Setup`'s scale lands, below `Position`, wasn't traced. The muscles and bodyPosition are per
+  humanScale, so `HumanoidSolver` puts her hips at her own scale.
+
+## Audio (MV 0002)
+
+- `music/long/<vocal>` holds one TextAsset, `<vocal>.acb` (raw bytes start `@UTF`; 1,708,032 bytes for `0002_02`),
+  whose HCA stream vgmstream decodes with its built-in Project Sekai key. Use the repo's wasm build
+  (`scripts/vgmstream_wasm.cjs`, `.inspect-tmp/tools/vgmstream-wasm/` in the main checkout), as `export_bgm.py` does.
+  `0002_02`: 44.1 kHz stereo, 117 kbps, 116.000 s; the cue lists `0002_02` and `0002_02_VR`.
+- **Sync**: the MV timeline's 0 s is the audio file's 0 s. Cross-correlating the five face clips' summed
+  `BS_mouth.mouth_{a,i,u,e,o}` (the lip sync baked into them) with the audio's 300–3400 Hz envelope at 60 Hz peaks at
+  lag 0 ± 1 frame (r = 0.36). The mouths start at 8.7 s, just before `musics.fillerSec` (8.989 s for 0002): the
+  song's lead-in. The timeline runs 4 s past the audio's end (120.07 s against 116.0 s).
+
+## Faces (MV 0002)
+
+- `face_<id>_<pos>` animates 26 of the face mesh's blendshapes (`Face` under the `face` prefab of
+  `live_pv/model/characterv2/face/<cc>/<nnnn>`, 59 `BS_*` shapes): `BS_look.*`, `BS_mouth.*` (with the vowels' lip
+  sync), `BS_eye.*` (blinks, expressions), `BS_eyeblow.*`. `MvSample.cs` samples them on the game's face, 0–100 per
+  shape at 60 fps.
+- On a Hasu face they go through pjsk-hasu's `faceTransfer.ts` mapping, ported as it is (user, 2026-12-16).
+- **Scope of the rules**: the PJSK integration isn't part of either game, so CLAUDE.md's "read the game's code, port its
+  behaviour, don't invent" doesn't bind this section (user, 2026-12-16). Hand-made mappings like this are fine. The
+  game's code is still the best source where it has an answer, as for the camera above. The MV data itself still
+  comes from our own export of the game's bundles, not Cleista's (a separate decision).
+
+## The full export (2026-12-16)
+
+`scripts/pjsk_mv_export.py --all` over the 228 MVs on the EN CDN finished with none failing. It wrote 4.1 GB to the
+intermediate store (`.inspect-tmp/pjsk-mv/export/` in the main checkout; float32 and JSON, before packaging):
+1257 dance clips, 994 face clips and 603 vocal versions. It took about an hour, 5–6 minutes per batch of 20 MVs
+(the Unity bake, the Unity samples, the vocals). The bundles took 5.4 GB (1962 fetched; MV 0324 has no `penlight`
+timeline on the EN CDN, a 403).
+- **170 song MVs.** Positions: 1 (7 MVs), 2 (3), 3 (14), 4 (7), 5 (122), 6 (9), 10 (7), and 26 (one: 0585
+  ペンタトニック, every character). Every song MV has a title and at least one vocal.
+- **52 cut-ins** (ids `1xxxxx`): one dancer, one dance, no vocals, named `<song>_<character>`
+  (`悔やむと書いてミライ_ミク`, `トワイライトライト_奏`). The id is 100000 + parent × 10 + n (103842 → MV 0384). Most also
+  have `cutinInfo.ParentId`, and 33 parents list theirs in `cutinInfo.ChildIds`. 15 have ParentId 0, but their name
+  still matches the parent's `MusicVideoData.name` (`ステラ_咲希` → 0064). They play inside their parent MV (the
+  game's `another3dmvCutIns`), so the archive list doesn't show them on their own.
+- **6 more cut-ins** (`2048xx`, `Henceforth_単体カットイン_01`–`06`), the same kind for Henceforth.
+- **3 layers, not dances**: `motion_0060_03_scale`, `motion_0074_03_scale`, `motion_0116_03_scale`. Each is on a
+  second `Character1` track over that position's dance, scaling bones (no joint moves 5 cm). They're flagged in their
+  MV's `mv.json` (`motions.<clip>.still`) for the player to apply as bone scales.
+- **Spare clips**: a few `motion_*` clips are on no track (11 across all MVs), and MV 0110 has `main_camera_0110ori`
+  beside the `main_camera_0110` its Timeline plays. The player plays only what the Timeline schedules (`tracks` in
+  `mv.json`).
+
+## The site's format (`pjsk-mv/1`, `scripts/pjsk_mv_package.py`)
+
+The packager reads the export and writes the bucket's layout under `pjsk/mv/<id>/`, into the main checkout's
+`public/assets/` (the shared local store):
+- `mv.json`: the positions (`prefabType`, heel offset, `motionType`) and the dancers' tracks (a Character track's motion
+  or face clips, with start, clipIn, timeScale, duration and extrapolation; `variant` female or male for
+  `Character<n>_Female` / `_Male`). It also has each clip's frames and fps (`still` marks a layer), the camera track and
+  clips, the vocals, and cut-in parents and children.
+- `motion/<clip>.bin`: 30 fps. First every frame's 21 float32 (bodyPosition per humanScale, bodyRotation, `Position`
+  pos + rot, `PositionOffset` pos + rot), then every frame's 95 int16 muscles × 1/8192. Unity axes.
+- `face/<clip>.bin`: 60 fps, one uint8 per listed shape (only shapes that ever move), weight × 2.55.
+- `camera/<clip>.bin`: 60 fps, 9 float32: mainCam position and rotation, the vertical FOV at 16:9 (parameter z × 100)
+  and the focus distance (parameter scale.x). Unity axes.
+- `vocal/<ab>.m4a`.
+
+MV 0002 is 14 MB on disk. A viewer fetches about 7 MB: one vocal (2 MB), and one dance (0.94 MB) and face clip per
+position.
+
+## The player (`live.html?mv=<id>`, `src/mv/`; phase 3, not linked yet)
+
+- `MvViewer.tsx`: the page. It has the header, the dancers panel (`DancersPanel.tsx`: the site's costume picker with
+  the words "Default" and "this MV"), the vocal picker, the play bar, and the MV or free camera. Links are
+  `?mv=<id>&vocal=<ab>&cast=<code>.<code>…&t=<s>`. The `<audio>` element is the clock. Past the song's end (the
+  timeline runs on: 0002's camera to 126.6 s) and where the vocal can't play (the VS Code browser has no AAC), the
+  clock runs on wall time, so the MV plays silently rather than not at all.
+- `MvStage.ts`: each position plays its Character track's dance, the female variant (Hasu members), with the layers
+  (`still`) left out, through the member's own Avatar (`HumanoidSolver`, `live/humanoidPose.ts`'s `applyHumanoidPose`,
+  shared with `LiveStage`). Her hips go where the formation puts them, in metres, not scaled by her height. In
+  Unity space, hips = P + R_P·(O + R_O·(bodyPosition·s)), rotation R_P·R_O·bodyRotation, where s is her humanScale,
+  P/R_P is `Position` and O/R_O is `PositionOffset`.
+- `mvCamera.ts`: the camera as in "The camera". Frames that jump (0.5 m, 20°, 5° of FOV) hold the earlier frame instead
+  of being blended across the cut. On a 390 × 844 phone in portrait, the vertical FOV widens to 98.8° (from the
+  clip's, at 16:9), so the stage's width stays what the game shows.
+- `hasuPerformer.ts`, `faceTransfer.ts`: pjsk-hasu's, with costumes from `3d/costume/` and faces through its mapping.
+  The character light (`setLight`) waits for the stage's light tracks; dancers are neutral until phase 4.
+- `cast.ts`: the default cast is the vocal's singers through the cast swap's pairs, read the other way round, then
+  the next members not yet cast, each in her most-worn stage costume.
+- **MVs 0212 (星空のメロディー) and 0325 (豚になってyeahyeah) film through the sub camera.** Their `main_camera` clip
+  is one constant frame: `mainCam` parked 27 m off, below the floor, turned 90°, with no parameter node. The stage
+  presumably shows the sub camera on a screen in front of it. Their `sub_camera_<id>` clip films the dance over the
+  whole song, laid out like the main camera's: `subCam`'s position and Euler rotation, and a parameter node's position
+  and scale (`SubCamera.cameraParameter`: FOV = z × 100, `SubCamera.LateUpdate`). It also animates the `SubCamera`
+  component's `activeTarget` and `useCameraParam` (and in 0325 the Camera's near and far clip planes; names from the
+  attribute hashes = CRC32 of the field names). The export samples `sub_camera_` clips too; the package has the
+  SubCamera track as `camera.subTrack`, and the player follows it wherever the main camera's clip is a single frame.
+  Renders at 40–45 s (2026-12-18) frame the dancers by the clip's own rotation, so `activeTarget`'s `LookAt` (at a
+  `target` set in the prefab, which isn't in the bundles) isn't applied. For a main camera clip without a parameter
+  node, the packager writes NaN for the FOV and focus, and the player falls back to the rig prefab's own parameter
+  node (`CamParam` at z 0.5: 50°; "The game's camera rigs"). MVs exported before 2026-12-18 have no sub camera samples; it matters only where the main camera is parked
+  (these two).
+- Not yet: props (the guitar positions hold nothing, the sitting one sits on air), most of the stage's effects and
+  post effects (phase 4, "The stage"); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
+  the export doesn't sample yet); cut-ins inside their parent MV; heel offsets.
+- Checked on 2026-12-18: all five of MV 0002's positions dance, with faces and cloth, under the MV camera and in free
+  view; the costume picker's preview and Wear; a phone at 390 × 844 (headless Chrome, as the VS Code browser drops the
+  size override); and the official video (below).
+
+## The stage (phase 4, `scripts/export_pjsk_mv_stage.py`)
+
+The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player reads (`pjsk-3d-stage/1`, ported as
+`src/mv/stage/`), built from the game's bundles. Cleista's exports aren't used.
+- **Run:** `uv run --group pjsk --with pygltflib --with lz4 python -I scripts/export_pjsk_mv_stage.py --bundles
+  <data-inspect/pjsk/bundles> --mv 474 --out <public/assets/pjsk/mv/0474/stage>`. It stops if the stage or decoration
+  bundles aren't fetched (`pjsk_fetch.py get live_pv/model/stage/<id> …`).
+- **Prefabs** (`MusicVideoData`):
+  - `stageInfo.id` gives the stage, `live_pv/model/stage/<id>`; its root is `stage`, as the bundle also holds `stage_vr`.
+  - `stageDecorationInfos` give the decorations, `live_pv/model/stage_decoration/<id>`, with the root `decoration`.
+  - The camera decoration is `live_pv/model/camera_decoration/<mv>`, when `cameraInfo.hasCameraDecoration`.
+  - `stage_override_texture/<mv>` replaces textures by name.
+  - Each prefab goes under a node named after the timeline track that's bound to it: `Stage`, `StageDecoration<n>`,
+    `CameraDecoration`.
+- **Timelines** (`live_pv/timeline/<mv>/stage` and `/light`, 2026-12-18): each AnimationTrack's clips go to
+  `tracks` / `lightTracks`, one entry per clip and property.
+  - Each entry has the TimelineClip's schedule (start, duration, clipIn, timeScale, extrapolation modes and windows,
+    ease and blend) and the AnimationClip's curves.
+  - The curves are the streamed clip's own cubic segments, so they aren't resampled. The leading −FLT_MAX key is
+    dropped, and a flat segment is written as null.
+  - Axes: positions negate x and quaternions negate y and z. Euler curves stay in Unity degrees with `eulerOrder` 4 (ZXY).
+  - KILLER's tracks: clips 94–108 s long, laid 180.8 s long on the timeline and held after their end.
+- **What the bindings resolve to:**
+  - A stage binding's path is the CRC32 of the GameObject's path under the prefab's root. Every path in 0474 and 0002
+    resolves.
+  - `m_IsActive` gives `active`; Transform attributes 1–4 give position, quaternion (Euler too) and scale; a
+    renderer's `m_Enabled` gives `rendererEnabled`.
+  - A material property (`CRC32(name) & 0x0FFFFFFF | component << 28`) is matched against the renderer's materials
+    and gives `material.<name>.<channel>`.
+  - Light tracks target the track's own name. Their components' fields are named from the game's code (`LIGHT_FIELDS`,
+    7.2.0 dump: `SekaiAmbientLight`, `SekaiDirectionalLight`, `SekaiCharacterAmbientLight`, `SekaiCharacterRimLight`,
+    `SekaiCharacterDirectionalLight`). All 30 attribute hashes in KILLER's light timeline resolve.
+- **Sizes:** KILLER has 207 tracks and 139 light tracks (stage.json 0.7 MB). ROKI has 2,200 tracks (3.1 MB, 134 KB
+  gzipped, which is how the bucket serves JSON).
+- **Camera decoration:** the bundle holds the prefab, `decoration` (the container's `decoration.prefab`, on the
+  game's `Sekai/Live/CameraProp/*` shaders), and its FBX's import (`stage_21_0474_Cinema`, on URP Lit placeholder
+  materials whose `_BaseMap` is a 64 × 64 black square from `camera_decoration/0036`); the exporter takes `decoration`,
+  as for the stage decorations. Material names repeat (`#2` is appended to keep them apart, since the player matches
+  materials by name). CameraProp/Transparent's pass has `ZTest` 0 (Disabled: no depth test) and `ZWrite` off, so its
+  cards draw over the opaque `camera_def` backdrop in render-queue order.
+- **Checked** against the official KILLER video (2026-12-19, `.inspect-tmp/pjsk-mv/align0474/v3/grid.jpg`; video time
+  = timeline time − 7.00 s by the sekai vocal's loudness, r = 0.983): the pink "準備中…" intro card (0–10.8 s, where
+  `Cinema21_07`'s track turns the backdrop off) and the "ご視聴ありがとうございました！" end card from 102.9 s match. The camera
+  matches shot for shot at 63.5–66.5 s and 79–81 s; at 80 s it frames lower (no CameraAdjustment yet).
+- **Monitors** (2026-12-19): stage.json `monitors` lists each `LiveMonitor` component (8 in KILLER) with its node, its
+  settings as serialized (`imageType` 0 the main camera's picture, 1 the sub camera's, 2 its own texture as a sheet;
+  brightness, fade, colours, intensity), the renderer's material slots on a Monitor shader, and the indices of the
+  tracks that animate its fields (KILLER's `main_monitor_01`: `brightness`).
+- **The sub camera's picture** (`MvStage.renderSubFeed`): where a monitor shows it, the sub camera renders into a
+  1280 × 768 target (`cameraInfo.subCameraCustomWidth` × `Height`) at its clip's own FOV, before the main pass, and holds
+  its last frame while it's off, with the rig prefab's clear colour and near / far planes ("The game's camera rigs").
+  The monitors on the main camera get the previous finished frame (`copyMainFeed`).
+  - Two sub camera layouts: 0212 and 0325 move `subCam` and a parameter node (FOV = z × 100), KILLER moves
+    `subCam/Camera` and animates the Camera's own `field of view` (30°), `m_Enabled` and `m_IsActive`.
+    `pjsk_mv_export.py` (export version 3) reads those fields from the clip itself (`camera_fields`, `UA.decode_clip`
+    at MvSample's 60 fps frames), and the package writes the FOV and the runs of frames the camera is off (`off`).
+    `subCam`'s own rest pose (the rig prefab's) is the identity: KILLER's sub camera sits at x = 50 m
+    (glTF), looking along −z, through the whole song.
+  - MVs exported before version 3 have no sub camera samples (KILLER was redone 2026-12-19); `--all` redoes the rest.
+- **Checked** against the official ROKI video (2026-12-18, `.inspect-tmp/pjsk-mv/stage4b/0002/grid.jpg`, 6 times):
+  the room, its light and the animated floating ロックンロール text match at every time.
+- **Skinned meshes** (2026-12-19): a SkinnedMeshRenderer is a skinned glTF mesh whose joints are the prefab's own nodes
+  (the GameObjects the timeline moves), with Unity's bind poses mirrored into glTF axes and four influences per vertex;
+  its timeline bindings (typeID 137: `m_Enabled`, material properties) resolve like a MeshRenderer's. KILLER's
+  `stage_model_C_02` / `C_03` (atlas `tex_BG_C_stage_02`) are the "#more" heart frame behind the dancers and the big
+  pink-and-yellow heart that sweeps past the camera at 95 s, both missing before
+  (`.inspect-tmp/pjsk-mv/align0474/v7/grid.jpg`).
+- **Not yet:**
+  - The light controllers, particle effects, height fog, lens flares, post effects and props, and the effect and
+    penlight timelines.
+  - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
+    keeps the player's default.
+
+## The game's camera rigs (2026-12-19)
+
+The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `UnityDataAssetPack.apk`
+(`assets/bin/Data/<guid>`, 7,117 serialized files; range-read from apkpure's mirror with sekai-re's `remotezip.py`, into
+`~/.cache/sekai-re/scratch/apkdata/`). `4cab2a8e…` is `MainCamera_MV`, `e2f2c987…` is `SubCamera`:
+- `MainCamera_MV/mainCam/Camera`: FOV 50, near 0.1, far 500, cleared to black; `mainCam/CamParam` at z 0.5 (so 50° where
+  a clip has no parameter node).
+- `SubCamera/subCam/Camera`: FOV 30, near 0.01, far 1000, cleared to (0.7294, 0.8667, 1, 1) (clear flags 3, solid
+  colour; `SubCamera.Setup` keeps it as `defaultBackgroundColor`); `subCam` and `Camera` at the identity, `CamParam` at
+  z 0.35, `target` at the origin. pjsk-hasu's clear colour was this one.
+- The same pack holds the MV post shaders (`Hidden/Sekai/V2/UberPost`, `Hidden/SekaiRP/PostEffect/BloomLegacy`,
+  `Sekai/Live/MeshFlarePara`, `Hidden/CP/PostEffect/DepthOfField`, `Hidden/Sekai/PostEffect/DownSample-Prefilter`);
+  the base APK's `globalgamemanagers.assets` has URP's stock UberPost and `Hidden/AfterPostProcess/FadeOutBlend`.
+
+## The effects (`scripts/export_pjsk_mv_effects.py`, 2026-12-19)
+
+`pjsk/mv/<id>/effects/` in the shape the ported effect player reads (`pjsk-3d-effects/1`, `src/mv/stage/MvEffects.ts`),
+from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs are in the bundle itself.
+- **Run:** `uv run --group pjsk --with pygltflib --with lz4 python -I scripts/export_pjsk_mv_effects.py --bundles
+  <bundles> --mv 474 --out <public/assets/pjsk/mv/0474/effects>`.
+- **Entries:** each `LiveEffectClip` of a `LiveEffectTrack` (`template`: `parentNodeName`, `prefab`, `clip`) with its
+  TimelineClip schedule. The binding is the track's name: `Live Effect Track (n)` puts the prefab at the stage's root,
+  `StageDecoration0` under the named node, `MainCamera` on the camera, `Character<n>` on a dancer's bone (not shown: the
+  dancers are Hasu members). Clips under a muted group stay muted (KILLER's `debug_bloom`).
+- **Prefabs:** their GameObjects in `effects.glb` (MeshRenderers' meshes, the particles' render meshes); each particle
+  system is its `ParticleSystem` typetree as Unity serializes it, trimmed to the modules the player plays (Initial,
+  Shape, Emission, Size, Rotation, Velocity, Colour, UV; Clamp Velocity and Sub-emitters apart) and each curve to what
+  its mode reads. Systems that turn on another module are counted in the report (KILLER: Noise on 10, Inherit Velocity
+  on 6).
+- **Seeds:** `LiveEffectBehaviour.OnPlayableCreate` (RVA 0x4C22460, 7.2.0 dump) plays, stops and sets `randomSeed = 0`
+  on every system of the prefab, so `seedPolicy` is `liveEffectReset` (the player's seed 0), as pjsk-hasu had it.
+- **Animations:** the clip's paths are relative to the prefab's Animator (KILLER's `eff_0474_gr` has it on the child
+  `root`), sampled at 30 fps; a channel that never changes is one value.
+- **Renderers on while playing:** `LiveEffectBehaviour.OnPlayableCreate` collects the prefab's renderers
+  (`GetComponentsInChildren<Renderer>`) and `PlayParticle` (RVA 0x4C21DDC) activates the object and calls
+  `set_enabled(true)` on each, so a renderer off in the prefab draws while its clip plays (0431's roses: all four
+  systems of `eff_0431_07a_haruka` are off in the prefab). The exporter writes every renderer enabled.
+- **On a dancer** (`Character<n>` tracks; 308 clips in about 40 MVs, 2026-12-19 survey): `parentNodeName` is a PJSK body
+  node: bones (`Hip` 56, `Head` 31, `Waist`, `Chest_const`, fingers), attach points (`Right_Hand_Attach`,
+  `Left_Toe/CharacterCrossShadow` 92, 0539's ripples) and the formation (`Position`, `PositionOffset`). MvStage puts
+  the effect at the Hasu member's humanoid bone (RetargetBake.cs's table; fingers and attach points on the hand, the
+  cross shadow on the toe), turned by her bone's change from her rest pose on top of the PJSK node's rest rotation
+  (the ladies_m body: the spine bones lie along −x, turned −90° about z), and scaled by her rest hip height / 0.592
+  (CharacterModel.Setup scales the one-unit PJSK body by the dancer's height below PositionOffset, so a bone's effects
+  grow with her; the formation stays in metres). `Position` / `PositionOffset` are the formation's frames that pose()
+  computes. Checked on 0431 (video = timeline − 9.00 s): the roses on each dancer's Hip at 10 s and 16.8 s land near
+  the official ones (`.inspect-tmp/pjsk-mv/align0431/v3/grid.jpg`), a little low.
+- **KILLER:** 37 entries (5 muted), 17 prefabs, 272 particle systems; effects.json 5 MB, 90 KB gzipped.
+  `eff_0474_moni` builds the equaliser, hearts and chat bubbles at the sub camera (x = 50 m), so `main_monitor_01` shows
+  them at 50 s and 95 s as the official video does (`.inspect-tmp/pjsk-mv/align0474/v5/grid.jpg`).
+- **Modules not played** (survey of all 228 MVs, 22,661 particle systems, 2026-12-19): Noise on 4,047 (1,087 with
+  strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078, Collision 565, Force over Lifetime 256,
+  Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with
+  damping at frequency 0.5 (a centimetre or two of drift over a 1 s life), Inherit Velocity only in local space.
+- **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
+  track as well as in its LiveEffectClip) and the modules above.
+
+## The post effects (`scripts/export_pjsk_mv_post.py`, 2026-12-19)
+
+`pjsk/mv/<id>/stage/post.json` (`pjsk-mv-post/1`) for pjsk-hasu's post player (`src/mv/stage/MvPost.ts`,
+`postBlur.ts`, ported as they are), from the camera timeline's post tracks (MeshFlarePara, LegacyBloom, LightOverlay,
+SaturationBlur, Saturation, Lut, FadeOut, SekaiDof, DirectionalBlur, Vignette, Solarization …).
+- **Run:** `uv run --group pjsk python -I scripts/export_pjsk_mv_post.py --bundles <bundles> --mv 474 --out
+  <public/assets/pjsk/mv/0474/stage>` (needs `live_pv/model/mesh_flare_para/textures/<mv>` for the flares).
+- **One parameter per track:** a post track drives only the parameter its `PostEffectTrackBase.m_ParamType` names (the
+  class's `<X>ParamType` enum, in the clip's field order; DirectionalBlur's two types are the `directionalBlur*` and
+  `radialBlur*` fields, Vignette's one type and MeshFlarePara's none drive all). Writing every field from every track
+  let a Scatter track's unused intensity override the Intensity track's (KILLER at 80 s: 0.05 for 0.07) and a focal
+  length of 0 override 60 mm.
+- **Values:** each clip parameter is a `Sekai.Timeline.Common` type. A `BlendBase<T>` is `CalcBlend` (RVA 0xA034CDC,
+  7.2.0 dump): `blendType` 0 (Const) gives `beginValue`; 1 (Blend) maps the song time to 0–1 over the clip
+  (`RuntimeBeginTimeStamp` to `RuntimeEndTimeStamp`, the clip's start and end), through `blendCurve`
+  (`AnimationCurve.Evaluate`, 0 for a curve without keys) and lerps to `endValue`. A `ParamBase<T>` is its `param`.
+  Written per frame at 30 fps, null where no clip plays, with the clips' weights; the player keeps its defaults between
+  clips (pjsk-hasu's, e.g. bloom intensity .5).
+- **LUTs:** the `LutClip`s' `Texture3D`s (16³ RGBA8) as raw files, front and back by the playing clips.
+- **Mesh flares:** `MeshFlareParaTrack._meshFlareParaOrder` (0–2) picks the slot; the textures are
+  `MeshFlareParaTexData._texture2Ds` from `live_pv/model/mesh_flare_para/textures/<mv>` (KILLER: `common_texture` in all
+  three).
+- **The shaders, checked against the game's** (2026-12-19, GLES3 from the app's asset pack, "The game's camera rigs";
+  dumps in `.inspect-tmp/pjsk-mv/shaders/`): `Hidden/Sekai/V2/UberPost`'s Final pass has MvPost's grade formula for
+  formula: bloom `src + b − mode·src·b`, the overlay (2co / 1 − 2(1 − c)(1 − o)) along the bright–dark axis in
+  aspect-scaled screen space, the incident light, the saturation blur's mix then a clamp, the saturation matrix
+  (.701 / .299 / .587 / .413 / .114 / .886), solarization, the LUT lookup (c · 15/16 + .5/16, front then back, both from
+  the pre-LUT colour), the fade before the props, the vignette. The one difference, a clamp right after the bloom that
+  the game doesn't have, is gone. `SaturationBlur` applies the same saturation matrix (MvPost's luma mix is it to
+  within .001). `Hidden/SekaiRP/PostEffect/BloomLegacy`'s blur is postBlur's 7 taps (0.65 / .204, 2.43 / .198,
+  4.37 / .098) and its ConbineURP pass doubles, the gains' 2×.
+- **The dancers in the bloom:** the game's toon program writes its bloom source (SV_Target2) as the lit colour × the
+  costume's `_ValueTex.g` plus the rim × `_SekaiRimLightFactor.y`, which `SekaiCharacterRimLight.Update` (RVA
+  0x5616A60) fills with the rim light's `emission` (the vector is range, emission, edgeSmoothness,
+  GammaToLinear(lightInfluence)). Our dancers write the rim × emission (hasuPerformer.ts, `sekaiBright`); Hasu costumes
+  have no `_ValueTex` mask, so the lit-colour part is left out. KILLER's emission rises to 2.0 at 79–81 s, where the
+  official video glows.
+- **KILLER:** 41 tracks, 3 LUTs. The frames take on the official video's pastel haze and soft background
+  (`.inspect-tmp/pjsk-mv/align0474/v9/grid.jpg`), with the dancers' rim glowing at 79–80 s; the official's softer
+  glow over the whole outfit is the costume mask's part.
+
+## Rendering an MV (`scripts/render_mv.mjs`)
+
+An MP4 of any packaged MV, as the player draws it:
+
+```
+node scripts/render_mv.mjs --mv 474 [--vocal sekai|<assetbundle>] [--cast <token>] [--from 30 --to 40] \
+    [--size 1280x720] [--fps 30] [--crf 18] [--no-audio] [--site <url>] [--out <file.mp4>]
+```
+
+- **How:** headless system Chrome (Playwright, `CHROME` overrides the path) loads `live.html?mv=` and makes the stage
+  itself exactly `--size` (it adds the header's and play bar's height to the window). It then steps
+  `window.__mvStage` frame by frame at exact times and pipes JPEGs to ffmpeg, which muxes the vocal. ffmpeg is bounded
+  by `-t` and `-fs`. Frames don't depend on the machine's speed: KILLER, 111 s at 1280 × 720 / 30 fps, took 42 s on
+  this Mac (2026-12-18).
+- **Server:** without `--site` it starts its own dev server (Vite, local assets) from the checkout and stops it after.
+  So the MV must be packaged in `public/assets/pjsk/mv/<id>/`; in a worktree, symlink the main checkout's
+  `public/assets` first. Run it with the sandbox off.
+- **Defaults:** the player's vocal (the unit's) and cast, the whole timeline. The output is
+  `.inspect-tmp/pjsk-mv/renders/<id>-<vocal>[-<from>-<to>].mp4`.
+- **Same as the player:** the stage as far as phase 4 has got ("The stage").
+
+## Checked against the official video (MV 0002, 2026-12-18)
+
+- **The video:** ROKI's official 3D MV, `PD8PHqWuSUI` (プロジェクトセカイ channel, uploaded about 2021; 1920 × 1080,
+  60 fps, 114.5 s). YouTube walls yt-dlp and the VS Code browser from the session ("Sign in to confirm you're not a
+  bot"), so the user downloaded it into the main checkout's `.inspect-tmp/pjsk-mv/official/`.
+- **Offset:** video time = timeline time − 3.12 s. The video's audio against `0002_02.m4a` (the sekai version), as 100 Hz
+  loudness envelopes, peaks at −3.10 s (r = 0.82); the waveform at 20–40 s puts it at −3.121 s.
+- **The grid:** 8 times from 15 to 106 s, official, ours with the formation scaled by height, and ours unscaled
+  (`.inspect-tmp/pjsk-mv/compare-0002-unscaled/grid3.png`; ours from headless Chrome,
+  `.inspect-tmp/pjsk-mv/tools/mv_frames.mjs`).
+  - **Formation:** unscaled matches. The wide shots (15, 64 s) have all five in the official layout: the front
+    corners, the drummer (position 2, `prefabType` 1, sitting) back left, the keyboard back centre, position 0 front
+    centre. Scaled by height (about 1.5×), the front corners fell out of the frame.
+  - **Camera:** the close-ups (25, 38, 52, 106 s) frame position 0's face as the official ones frame Ichika's
+    (position 0 in `musicDanceMembers`). Scaled, they landed on a jaw or the hair. The framing and timing of the cuts
+    match.
+  - **Not compared yet:** the stage, instruments, lighting and post effects (phase 4), and the official cast versus
+    ours.
+- The upload predates later MV updates in the game. The camera and dance agree with today's bundles here; other MVs'
+  uploads may not.
+
+## Ingesting new MVs (a requirement, user 2026-12-16)
+
+New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
+every week or two. The export isn't a one-off batch. A recurring job:
+- **Notices new data**: the EN asset version (Sekai-World's `versions.json`, which `pjsk_fetch.py` already reads)
+  moves, or `live_pv/mv_data/` lists an id that `pjsk_mv_index.json` doesn't have. That includes the JP-only MVs (18 on
+  2026-12-16) once they reach the EN CDN.
+- **Exports only what's new or changed**: per MV, the bundle hashes it was exported from are recorded, so a re-issued
+  bundle is exported again and everything else is skipped. The steps are the same as by hand: fetch, `MvBake.cs`, the
+  camera, faces, audio and stage, then the checks (a clip that doesn't play fails the bake).
+- **Publishes**: upload to `pjsk/mv/<id>/`, then `update_asset_versions.py`, `pjsk_mv_index.json` and a deploy, so the
+  archive tab shows the new MV with no one touching it. This writes to the bucket unattended, so the user's go-ahead
+  for the standing job comes first (CLAUDE.md, "Workflow").
+- **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a
+  GitHub issue, or the admin site's alerts, `docs/monitoring.md`).
+
+Where it runs is open, to settle in phase 2. `MvBake` needs Unity 2022.3, which runs headless without rendering.
+- A GitHub Actions schedule needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
+  fresh each time.
+- A daily job on this Mac (launchd) has Unity and the bundle cache already, but only runs while the Mac is on.
+
+## Still open (phase 2)
+
+- **Heel offset** (`isHeelOffset`, `defaultHeelOffset`: 0.018–0.027 m): what the game applies it to (probably
+  `PositionOffset`, which the clips leave at 0), and **the formation's scale**: what `Position`'s units are on a dancer of
+  a given height.
+- **Hasu heights and heels for the camera adjustment**: each member's height in metres (from her game data) and a
+  heel offset. Hasu costumes have no `HeelOffset` like PJSK's; 0 unless her costume data says otherwise.
+- **Audio encoding** for the site (Opus or AAC, as the lives' `audio.m4a`), and the vocal versions per MV
+  (`musicVocals`: 0002 has original, sekai and another vocal; which one an MV plays by default).
+- **Checks**: Unity (the clip on the PJSK body) against the viewer (the baked muscles on a Hasu member) at the same
+  frames, and the official MV video side by side.
