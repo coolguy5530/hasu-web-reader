@@ -77,7 +77,8 @@ export default {
       fontFamily: {
         // Poppins: the game's Latin face (its UI TMP fonts are Poppins-Regular/Medium/Light; Japanese is Noto Sans JP Medium,
         // which the browser falls through to for kana and kanji). The user asked for it site-wide, 2026-12-18; docs/ui.md
-        sans: ["Poppins", "Noto Sans JP", "system-ui", "sans-serif"],
+        // "Poppins Fallback": Arial sized like Poppins until it loads (src/index.css)
+        sans: ["Poppins", "Poppins Fallback", "Noto Sans JP", "system-ui", "sans-serif"],
         jp: ["Noto Sans JP", "Hiragino Sans", "Meiryo", "sans-serif"],
         // the game's Latin face in its 活動記録 screen (years, months, counts; src/home/story.tsx)
         poppins: ["Poppins", "Inter", "system-ui", "sans-serif"],

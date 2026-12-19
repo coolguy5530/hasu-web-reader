@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+/* A stand-in sized like Poppins (the site's font, tailwind.config.js) while it downloads, so text doesn't reflow
+   much when it swaps in on a first visit: Poppins' metrics (1000 units, ascent 1050, descent 350, gap 100) over Arial's
+   widths, scaled 112.16% (the values next/font computes). */
+@font-face {
+  font-family: "Poppins Fallback";
+  src: local("Arial"), local("ArialMT"), local("Roboto");
+  size-adjust: 112.16%;
+  ascent-override: 93.62%;
+  descent-override: 31.21%;
+  line-gap-override: 8.92%;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

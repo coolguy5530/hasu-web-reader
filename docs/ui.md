@@ -75,8 +75,8 @@ Type: **Poppins** for Latin text everywhere (`font-sans`), the game's own Latin 
 Poppins-Regular/Medium/Light SDF and its uGUI texts Poppins-Regular (the 5.1.0 APK's `ActivityRecord.unity`, read
 2026-12-18). Kana and kanji fall through to Noto Sans JP, the game's Japanese face (NotoSansJP-Medium SDF), also
 `font-jp`. The user asked for the game's English font across the site on 2026-12-18; it replaced Inter. Both load from
-Google Fonts in `index.html` and `live.html` (Poppins 400, 500, 600, 700 and 900 for `font-black`). Poppins is wider than
-Inter: at 320 px the reader's Prev / Next / Auto / Voice row needed tighter padding below 375 px to stay on one line.
+Google Fonts in `index.html` and `live.html` (Poppins 400, 500, 600 and 700, and 900 for the live viewer's karaoke canvas, which draws its lines at 900, and the story drawer's one `font-black`; the karaoke drops its cached line bitmaps when a web font finishes loading, `src/live/karaokeCanvas.ts`). Until Poppins arrives, "Poppins Fallback" (Arial sized to Poppins' metrics, `src/index.css`) keeps the reflow small. Poppins is wider than
+Inter: in the 2026-12-18 audit (320, 390 and 1280 px; front page, archive list, live viewer, reader and drawer, credits) nothing overflowed or clipped, but at 320 px the reader's Prev / Next / Auto / Voice row needed tighter padding below 375 px to stay on one line.
 The novel mode keeps its Klee One (`src/index.css`).
 
 ## Front page (`src/Home.tsx`)
