@@ -14,6 +14,7 @@ import {
 import { drawPurchase } from "./rng";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
+import { GameResult } from "./GameResult";
 import { HeaderPill, PointsRow, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
 /**
@@ -48,7 +49,7 @@ function useViewport(): { w: number; h: number } {
 type Dialog =
   | { kind: "filter"; draft: ListState }
   | { kind: "confirm"; button: PullButton }
-  | { kind: "result"; button: PullButton; cards: PulledCard[]; reached: number | null }
+  | { kind: "result"; button: PullButton; cards: PulledCard[]; reached: number | null; points: [number, number] | null }
   | { kind: "rates" }
   | { kind: "history" }
   | { kind: "exchange" }
@@ -213,7 +214,7 @@ export default function GachaPage() {
       const notice = banner.exchange?.[1] ?? 0;
       const after = pointsOf(r.save, banner);
       const reached = notice > 0 && after >= (Math.floor(before / notice) + 1) * notice ? Math.floor(after / notice) * notice : null;
-      setDialog({ kind: "result", button, cards: r.cards, reached });
+      setDialog({ kind: "result", button, cards: r.cards, reached, points: banner.exchange ? [before, after] : null });
     },
     [index, banner, detail, save],
   );
@@ -385,12 +386,13 @@ export default function GachaPage() {
         </GameDialog>
       )}
       {dialog?.kind === "result" && banner && index && (
-        <ResultScreen
+        <GameResult
           cards={dialog.cards}
           index={index}
-          reached={dialog.reached}
           t={t}
-          retry={dialog.button}
+          points={dialog.points}
+          reached={dialog.reached}
+          retryLabel={dialog.button.count === 1 ? t.retry1 : t.retry10(dialog.button.count)}
           onRetry={() => setDialog({ kind: "confirm", button: dialog.button })}
           onTop={() => setDialog(null)}
           onExchange={() => setDialog({ kind: "exchange" })}
@@ -762,79 +764,6 @@ function CardLine({ series, index, t, extra }: { series: number; index: GachaInd
       </span>
       {extra}
     </div>
-  );
-}
-
-/** GachaResultNewUI: the cards (GroupGachaResultSingle / Multiple, GachaCardResultCell 0–9) with NEW, coins and
- * 解放Pt., the gift bonus, then Retry or OK. The exchange "reached" note when the points crossed the notice line. */
-function ResultScreen({ cards, index, reached, t, retry, onRetry, onTop, onExchange }: {
-  cards: PulledCard[];
-  index: GachaIndex;
-  reached: number | null;
-  t: Strings;
-  retry: PullButton;
-  onRetry: () => void;
-  onTop: () => void;
-  onExchange: () => void;
-}) {
-  const items = cards.flatMap((c) => (c.item ? [c.item] : []));
-  const gifts = new Map<string, number>();
-  for (const [name, q] of items) gifts.set(name, (gifts.get(name) ?? 0) + q);
-  return (
-    <GameDialog title={t.resultTitle} onClose={onTop} t={t} wide
-      footer={
-        <>
-          <GameButton onClick={onRetry}>{retry.count === 1 ? t.retry1 : t.retry10(retry.count)}</GameButton>
-          <GameButton primary onClick={onTop}>{t.toTop}</GameButton>
-        </>
-      }
-    >
-      <ol className={`grid gap-1.5 py-2 ${cards.length === 1 ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-5"}`}>
-        {cards.map((c, i) => {
-          const card = index.cards[c.series];
-          return (
-            <li key={i} className="relative rounded-md border border-white/10 bg-white/5 p-1.5 font-jp text-[11px] leading-tight">
-              <div className="flex items-center gap-1">
-                <span className={`font-bold ${RARITY_TEXT[card.r] ?? ""}`}>{card.r}</span>
-                <span className="flex -space-x-1">
-                  {card.m.map((m) => (
-                    <MemberBadge key={m} characterId={m} size={14} decorative />
-                  ))}
-                </span>
-                {c.isNew && <span className="ml-auto rounded-sm bg-rose-500 px-1 text-[9px] font-bold text-white">{t.isNew}</span>}
-              </div>
-              <div className="mt-1 line-clamp-2">{card.name}</div>
-              {(c.petal > 0 || c.limitBreak > 0) && (
-                <div className="mt-0.5 text-[10px] text-white/60">
-                  {c.petal > 0 && <div>{t.coins(c.petal)}</div>}
-                  {c.limitBreak > 0 && <div>{t.lb(c.limitBreak)}</div>}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      {gifts.size > 0 && (
-        <div className="pb-2">
-          <SectionLabel>{t.gifts}</SectionLabel>
-          <ul className="flex flex-wrap gap-x-3 gap-y-0.5 font-jp text-[11px] text-white/80">
-            {[...gifts].map(([name, q]) => (
-              <li key={name}>
-                {name} ×{q}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {reached !== null && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-action/40 bg-action/10 px-3 py-2 font-jp text-xs">
-          {t.reached(reached)}
-          <button type="button" onClick={onExchange} className={`shrink-0 rounded-full px-3 py-1 font-bold text-white ${GAME_GRADIENT} ${FOCUS}`}>
-            {t.toExchange}
-          </button>
-        </div>
-      )}
-    </GameDialog>
   );
 }
 

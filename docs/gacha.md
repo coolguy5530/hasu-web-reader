@@ -60,8 +60,22 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   pickup screens show of them), the name, period and buttons. (The first wide layout left the sides black: "looks
   pretty bad on desktop due to all the empty space", 2026-12-18.) Previous / next (`_buttonPrevBanner` / `_buttonNextBanner`, here over the strip's
   order; arrow keys too), rates, history, exchange with the points, and the select buttons at the banner's prices.
-- **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result (`GachaResultNewUI`: the cards with NEW,
-  petal coins and 解放Pt., the gift bonus; again or OK), and the "reached" note when the points cross the next
+- **The game's parts** (`src/gacha/GameTop.tsx`, `GameResult.tsx`), drawn with its own sprites
+  (`scripts/export_gacha_ui.py`: the gacha scene's sprites from the APK's `data.unity3d`, lossless WebP, their 9-slice
+  borders in `gacha/ui/ui.json`) at the rects of the prefab trees (`GachaTopUI`, `GachaResultNewUI`,
+  `GachaCardResultCell`, dumped 2026-12-18 into `.inspect-tmp/gacha156/phase0/prefab_trees/`), in the game's canvas
+  units (1080 × 1920; the gacha canvas scales by height). The select buttons (`GachaSelectButton` 290 × 320: the
+  280 × 280 sphere or money-card base, the pack picture, the 「1回引く!」 title sprite, the price pill) with their pops
+  (`PopId` in the price tables: 101 「毎日4時にリセット」, 201 「SR以上1枚確定」, 301 「UR1枚確定」), the paid-only
+  banners' own button picture (`LimitedPaidButtonDesignType`: `image_limited_paid_gacha_button_00n`), ガチャ詳細 /
+  ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. On a phone the
+  select buttons run the screen's width (1000 units across: the points row and its button are the widest part) and
+  the strip stops above them. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
+  middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
+  picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
+  次へ to the gift bonus (the item names: the gift icons aren't exported), and OK / もう1回引く. The cards fade in
+  (the `Result_In` clip isn't exported yet).
+- **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result, and the "reached" note when the points cross the next
   multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
   exchange list (`TPopupGachaExchangeList`). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
   which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.

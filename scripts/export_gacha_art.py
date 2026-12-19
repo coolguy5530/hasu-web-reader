@@ -7,6 +7,7 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
                                                                       BgType is 1 (the rest play a movie:
                                                                       export_gacha_movies.py)
   pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
+  frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card in the rates (432), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
@@ -45,6 +46,8 @@ def sets(catalog: dict) -> dict[str, list[tuple[str, str]]]:
         # the select buttons' pops (image_gacha_pop_<id:D3>) and the paid-only gachas' button pictures
         "pop": [(f"image_gacha_pop_{n}", f"pop/{n}.webp") for n in (101, 201, 301)]
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
+        # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
+        "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
         "card": [(f"image_card_middle_vertical_{c['c']}", f"card/{s}.webp") for s, c in catalog["cards"].items()],
     }
 

@@ -84,6 +84,10 @@ def main() -> None:
     carddatas = tsv("carddatas.tsv")
     by_key: dict[tuple[str, str, str], set[int]] = defaultdict(set)
     series_info: dict[int, tuple[str, str, int, str]] = {}
+    # Style (column 8, 1–4): which rarity frame the card wears (image_card_frame_small_<rarity:D2>_<style:D2>; BR has
+    # only frames 02 and 04 and only styles 2 and 4, mSR only 02/03 and 2/3)
+    style: dict[int, int] = {}
+    rarity_no: dict[int, int] = {}
     # a series' first card (its lowest carddatas id): what a pull gives, and whose art the lists show. Most start at
     # evolution 0 (series × 10); BR, LR and a few others at 1 (1021901 → 10219011)
     first_card: dict[int, int] = {}
@@ -93,6 +97,8 @@ def main() -> None:
         by_key[(norm(r[2]), norm(r[3]), rarity)].add(series)
         series_info.setdefault(series, (r[2], r[3], cid, rarity))
         first_card[series] = min(first_card.get(series, int(r[0])), int(r[0]))
+        style.setdefault(series, int(r[8]))
+        rarity_no.setdefault(series, int(r[5]))
         if "＆" not in r[3]:
             member_names[cid][r[3].replace("\xa0", " ")] += 1
     member_ja = {cid: names.most_common(1)[0][0] for cid, names in member_names.items()}
@@ -166,7 +172,7 @@ def main() -> None:
         s = next(iter(found))
         if s not in cards:
             name, desc, cid, rarity = series_info[s]
-            cards[s] = {"name": name, "c": first_card[s], "m": members_of(cid, desc), "r": rarity,
+            cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0)}
         return s
 

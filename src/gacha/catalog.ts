@@ -10,6 +10,8 @@ export interface GachaCard {
   name: string;
   /** the series' first card (carddatas id): what a pull gives */
   c: number;
+  /** its rarity frame, `<rarity>_<style>` (image_card_frame_small_…) */
+  f: string;
   /** members (characters ids); a duo or trio card has each of them */
   m: number[];
   /** rarity as the game names it: R, SR, UR, BR, LR, mR, mSR, mUR, mBR */
@@ -155,3 +157,6 @@ export const topMedia = (b: GachaBanner) =>
 
 /** A card's art as the game's top, pickup and exchange lists show it (image_card_middle_vertical, 512 × 704). */
 export const cardArt = (series: number) => `/assets/gacha/card/${series}.webp`;
+
+/** A card's rarity frame (image_card_frame_small_<rarity>_<style>), drawn over its art. */
+export const cardFrame = (card: GachaCard) => `/assets/gacha/frame/${card.f}.webp`;

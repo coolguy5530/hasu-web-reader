@@ -63,10 +63,13 @@ SPRITES = {
     "ui_gacha_cardinfo_kaihoupt": "解放Pt. icon",
     "ui_gacha_limitbreak_icon": "limit break icon",
     "ui_gacha_card_image_ur": "UR card frame",
-    "ui_gacha_icon_card_sisca": "SIsCa icon on cards",
     # the pull animation
     "ui_gacha_btn_skip": "Skip",
     # shared
+    "ui_common_btn_negative": "OK / cancel buttons (sliced)",
+    "ui_common_btn_390x120_positive": "もう1回引く / confirm",
+    "ui_common_new_batch": "NEW",
+    "ui_common_obi_white_h40": "the result cell's 解放Pt. strip (sliced)",
     "ui_common_icon_jewel": "SIsCa",
     "ui_common_title_bg": "the scene title bar (sliced)",
 }
