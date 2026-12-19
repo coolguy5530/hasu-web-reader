@@ -153,3 +153,37 @@ export function applyPull(
 
 /** Points a banner's exchange has (banners sharing a GachaExchangePointId share them). */
 export const pointsOf = (save: GachaSave, banner: GachaBanner) => (banner.exchange ? (save.points[banner.exchange[0]] ?? 0) : 0);
+
+/**
+ * One card bought with exchange points (TPopupGachaExchangeList → TPopupGachaExchangeConfirm): the points go, the
+ * card is added like a drawn one (a copy you have turns into coins and 解放Pt.; what the game's exchange gave for a
+ * copy isn't in the dump's code we've read: docs/gacha.md, open questions).
+ */
+export function applyExchange(
+  save: GachaSave,
+  index: GachaIndex,
+  banner: GachaBanner,
+  entry: { card: number; price: number },
+  now = Date.now(),
+): { save: GachaSave; card: PulledCard } | null {
+  if (!banner.exchange) return null;
+  const id = String(banner.exchange[0]);
+  if ((save.points[id] ?? 0) < entry.price) return null;
+  const next: GachaSave = { ...save, owned: { ...save.owned }, lb: { ...save.lb }, points: { ...save.points }, exchanged: { ...save.exchanged } };
+  next.points[id] -= entry.price;
+  const key = String(entry.card);
+  next.exchanged[`${id}:${key}`] = (next.exchanged[`${id}:${key}`] ?? 0) + 1;
+  const card = index.cards[key];
+  const isNew = !(key in next.owned);
+  let petal = 0;
+  let limitBreak = 0;
+  if (isNew) next.owned[key] = now;
+  else {
+    petal = Math.min(index.petal[card.r] ?? 0, PETAL_CAP - next.petal);
+    limitBreak = Math.min(card.lb, LIMIT_BREAK_CAP - (next.lb[key] ?? 0));
+    next.petal += petal;
+    if (limitBreak) next.lb[key] = (next.lb[key] ?? 0) + limitBreak;
+  }
+  next.history = [{ at: now, g: banner.id, cost: ["exchange", entry.price] as HistoryEntry["cost"], cards: [isNew ? [entry.card, 1] : [entry.card]] as HistoryEntry["cards"] }, ...save.history].slice(0, HISTORY_MAX);
+  return { save: next, card: { series: entry.card, isNew, petal, limitBreak, item: null } };
+}

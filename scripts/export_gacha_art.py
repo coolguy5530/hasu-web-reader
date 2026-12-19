@@ -3,6 +3,9 @@
 
 Sets (`--set`, all by default), each one sprite per bundle written at its own rect (Sprite.image):
   banner   image_gacha_banner_<gacha id>  -> gacha/banner/<id>.webp   the banner as the game's carousel shows it
+  top      image_gacha_top_<gacha id>     -> gacha/top/<id>.webp      the top screen's still, for the banners whose
+                                                                      BgType is 1 (the rest play a movie:
+                                                                      export_gacha_movies.py)
 
 The banners are the ones in public/data/gacha_index.json (scripts/build_gacha_catalog.py).
 
@@ -33,6 +36,7 @@ def sets(catalog: dict) -> dict[str, list[tuple[str, str]]]:
     ids = [b["id"] for b in catalog["banners"]]
     return {
         "banner": [(f"image_gacha_banner_{g}", f"banner/{g}.webp") for g in ids],
+        "top": [(f"image_gacha_top_{b['id']}", f"top/{b['id']}.webp") for b in catalog["banners"] if b["bg"] == 1],
     }
 
 

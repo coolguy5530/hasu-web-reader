@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { animGroup, cryptoInt, drawCard, drawPurchase, ODDS_TOTAL, shownRarity, tierFor } from "./rng.ts";
+import { animGroup, cryptoInt, drawCard, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
 import { applyPull, emptySave, LIMIT_BREAK_CAP } from "./state.ts";
 
 const DATA = new URL("../../public/data/", import.meta.url);
@@ -89,20 +89,8 @@ test("crypto draws stay in range and spread evenly", () => {
   assert.ok(x < limit, `chi-square ${x}`);
 });
 
-test("the pull animation's fake-out rarities (GetRandomAnimRarity): UR 60/30/10, SR 80/20", () => {
-  const int = seeded(3);
-  const N = 100_000;
-  const tally = (group) => {
-    const c = { UR: 0, SR: 0, R: 0 };
-    for (let i = 0; i < N; i++) c[shownRarity(group, int)]++;
-    return c;
-  };
-  const ur = tally("UR");
-  assert.ok(Math.abs(ur.UR / N - 0.6) < 0.01 && Math.abs(ur.SR / N - 0.3) < 0.01 && Math.abs(ur.R / N - 0.1) < 0.01, JSON.stringify(ur));
-  const sr = tally("SR");
-  assert.ok(Math.abs(sr.SR / N - 0.8) < 0.01 && sr.UR === 0, JSON.stringify(sr));
-  assert.equal(tally("R").R, N);
-  assert.deepEqual(["R", "mR", "SR", "mSR", "UR", "BR", "mUR", "mBR", "LR"].map(animGroup), ["R", "R", "SR", "SR", "UR", "UR", "UR", "UR", "LR"]);
+test("the pull animation's rarity groups (SetGroupTrackMute)", () => {
+  assert.deepEqual(["R", "mR", "SR", "mSR", "UR", "BR", "mUR", "mBR", "LR", "DR"].map(animGroup), ["R", "R", "SR", "SR", "UR", "UR", "UR", "UR", "LR", "DR"]);
 });
 
 test("a copy of a card you have: petal coins by rarity and its 解放Pt.; the second copy in one pull counts", () => {

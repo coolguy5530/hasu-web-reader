@@ -141,3 +141,8 @@ export const bannerArt = (id: number) => `/assets/gacha/banner/${id}.webp`;
 
 /** The members the site lists, in the club's order (the 101st term's Sachi only appears on one card). */
 export const MEMBER_ORDER = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 1011];
+
+/** The top screen's background (GachaTopUI.SetGachaInfoUI): BgType 0 plays picture_gacha_top_<id>, the featured cards'
+ * art in turn; 1 shows image_gacha_top_<id>. */
+export const topMedia = (b: GachaBanner) =>
+  b.bg === 0 ? { kind: "movie" as const, url: `/assets/gacha/top-movie/${b.id}.mp4` } : { kind: "still" as const, url: `/assets/gacha/top/${b.id}.webp` };

@@ -78,14 +78,3 @@ export function animGroup(rarity: string): AnimRarity | "DR" | "LR" {
   if (rarity === "DR" || rarity === "LR") return rarity;
   return "UR"; // UR, BR, mUR, mBR
 }
-
-/**
- * The rarity a card first shows as (GetCardAnimationSceneController.GetRandomAnimRarity, 0x4BE1F14,
- * Random.Range(0, 100)): a UR shows as UR 60%, SR 30%, R 10%; an SR as SR 80%, R 20%; then it ranks up to what it is.
- */
-export function shownRarity(group: AnimRarity | "DR" | "LR", int: IntSource = cryptoInt): AnimRarity | "DR" | "LR" {
-  const r = int(100);
-  if (group === "UR") return r < 60 ? "UR" : r < 90 ? "SR" : "R";
-  if (group === "SR") return r < 80 ? "SR" : "R";
-  return group;
-}

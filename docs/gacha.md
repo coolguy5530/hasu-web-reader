@@ -26,11 +26,11 @@ exchange list). Banner kinds for the list's filter come from the data that names
 
 `src/gacha/rng.ts`: a single pull is slot 1; a 10-pull draws slots 1–10, each from the tier whose `min`–`max` holds
 it. A card is an integer in [0, 10⁷) from `crypto.getRandomValues` (rejection sampling, no modulo bias) walked through
-the slot's cumulative odds; on a gift bonus gacha each card also draws one gift from `items`. The pull animation's
-fake-out is `GetCardAnimationSceneController.GetRandomAnimRarity` (RVA 0x4BE1F14, `Random.Range(0, 100)`): a UR first
-shows as UR 60%, SR 30%, R 10%, an SR as SR 80%, R 20%, then ranks up. `src/gacha/rng.test.mjs` (CI) checks the
-draws against the odds (chi-square over 10⁶ draws per slot of seven banners), the slot tiers, the fake-out and the
-duplicate rules.
+the slot's cumulative odds; on a gift bonus gacha each card also draws one gift from `items`. The 5.1.0 pull animation
+shows every card at its own rarity: `GetCardAnimationSceneController.GetRandomAnimRarity` (RVA 0x4BE1F14, a "show a UR as
+an SR, then rank it up" roll) has no caller, and the pack timeline jumps over its Upgrade section. `src/gacha/rng.test.mjs`
+(CI) checks the draws against the odds (chi-square over 10⁶ draws per slot of seven banners), the slot tiers, the
+rarity groups the animation plays and the duplicate rules.
 
 ## Saved on the device
 
@@ -38,19 +38,36 @@ duplicate rules.
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
 and the last 1,000 pulls (the game's history was on its server).
 
-## The list
+## The screen
 
-`src/gacha/GachaBrowser.tsx`, the site's own (the game only showed the banners on at the time, in its top screen's
-carousel): sorted by start date, grouped by school year (期, April to March, Japan time), by member (a banner under
-each member it features) or not at all; a member row (featured on the banner); one search box over titles, featured
-card names and member names in Japanese and English; the archive list's filter popup (`src/components/GamePopup.tsx`):
-kind, limited type, top rarity, a guaranteed 10th card, and per member featured / anywhere in the pool. The whole
-state is in the address (`?q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc&group=member`); `?g=<id>` opens a banner.
+Asked for on 2026-12-18 after a first, list-page version (rejected as "vibe coded and boring"): laid out like
+Project SEKAI's gacha screen (`ScreenLayerGachaSelect` in its 7.2.0 client, `~/.cache/sekai-re`: a
+`UIPartsLeftTabListController` of banner logos down the left over the selected gacha's `GachaAppealContentPlayer`,
+which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gacha/GachaPage.tsx`:
+
+- **The strip** (the site's: the game only showed the banners on at the time, in its top screen's carousel): every
+  banner's `image_gacha_banner_<id>`, translucent down the left, a divider at each school year (期, April to March,
+  Japan time), newest or oldest first; search (titles, featured card names, member names in Japanese and English), the
+  member row (featured on the banner) and the archive list's filter popup (`src/components/GamePopup.tsx`: kind,
+  limited type, top rarity, a guaranteed 10th card, per member featured / anywhere in the pool). It folds away to show
+  the whole picture. Sort, filters, search and the banner on screen are in the address
+  (`?g=<id>&q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc`; `src/gacha/listState.ts`).
+- **The banner** is the game's top screen (`GachaTopUI`): behind, its movie (`picture_gacha_top_<id>`, the featured
+  cards' art in turn, each with the member's name plate; looped and muted) or still. On a phone it fills the screen
+  behind the strip; on a wider screen (aspect 4:5 and up) it's the game's portrait frame (1440 × 2020) right of the
+  strip, over the banner art blurred. Previous / next (`_buttonPrevBanner` / `_buttonNextBanner`, here over the strip's
+  order; arrow keys too), rates, history, exchange with the points, and the select buttons at the banner's prices.
+- **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result (`GachaResultNewUI`: the cards with NEW,
+  petal coins and 解放Pt., the gift bonus; again or OK), and the "reached" note when the points cross the next
+  multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
+  exchange list (`TPopupGachaExchangeList`). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
+  which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
 
 ## Art
 
 `scripts/export_gacha_art.py` → `gacha/` in the bucket's layout: `banner/<id>.webp` (`image_gacha_banner_<id>`,
-480 × 168, its frame drawn in; 1.9 MB for 215).
+480 × 168, its frame drawn in; 1.9 MB for 215) and `top/<id>.webp` (`image_gacha_top_<id>`, 1440 × 2020, the 64
+banners with `BgType` 1; 17.6 MB).
 
 ## Movies
 
