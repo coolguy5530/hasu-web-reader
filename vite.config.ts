@@ -95,6 +95,7 @@ export default defineConfig(({ command, mode }) => {
           live: fileURLToPath(new URL("./live.html", import.meta.url)),
           gacha: fileURLToPath(new URL("./gacha.html", import.meta.url)),
           cards: fileURLToPath(new URL("./cards.html", import.meta.url)),
+          calendar: fileURLToPath(new URL("./calendar.html", import.meta.url)),
         },
       },
     },

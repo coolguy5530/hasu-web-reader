@@ -281,7 +281,14 @@ export default function Home() {
               </section>
             )}
 
-            <ThisWeek lives={inViewer} cal={cal} clips={clips} skip={featured?.viewer?.id ?? null} today={today} className={rise(5).className} style={rise(5).style} />
+            <ThisWeek
+              lives={inViewer}
+              cal={cal}
+              clips={clips}
+              skip={featured?.viewer?.id ?? null}
+              today={today}
+              calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
+              className={rise(5).className} style={rise(5).style} />
           </aside>
 
           {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
