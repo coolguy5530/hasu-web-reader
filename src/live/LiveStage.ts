@@ -1983,14 +1983,21 @@ export class LiveStage {
       return null;
     }
     // the looks follow: the outfit's dropped, the donor's hair (its object space bound again) and face rig added
+    // A slot goes with the meshes drawing its materials. Not by name: a renderer with several materials (the Eye's
+    // highlight and iris) loads as primitives Eye_1, Eye_2 under the slot's node `Eye`, so name matching kept the
+    // outfit's eye slots (the avatar tracks lit the dropped eyes) and left the head's out (its eyes unlit by them).
+    const usedBy = (looks: LookMesh[]) => {
+      const mats = new Set<THREE.Material>(looks.flatMap((l) => [...l.costume, ...(l.outline ? materialList(l.outline.material) : [])]));
+      return (x: MemberMaterialSlot) => x.materials.some((m) => mats.has(m));
+    };
+    const droppedSlot = usedBy(dropped);
     built.looks = built.looks.filter((l) => !dropped.includes(l));
-    built.slots = built.slots.filter((x) => x.category !== 1 && !dropped.some((l) => l.mesh.name === x.node));
+    built.slots = built.slots.filter((x) => x.category !== 1 && !droppedSlot(x));
     for (const l of hairLooks) if (l.mesh.onBeforeRender !== spaces.get(l)) l.objectSpace = l.mesh.onBeforeRender;
     const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]));
     const grafted = [...hairLooks, ...faceLooks];
     built.looks.push(...grafted);
-    const graftedNodes = new Set(grafted.map((l) => l.mesh.name));
-    built.slots.push(...donorSlots.filter((x) => graftedNodes.has(x.node)));
+    built.slots.push(...donorSlots.filter(usedBy(grafted)));
     this.freeParts(drop, dropped, [model]);
     this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)), [model]);
 
