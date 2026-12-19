@@ -3205,8 +3205,8 @@ interface DiagSample {
 function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
   const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
   const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
-  // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
-  const notch = (k: number) => `calc(7px + (100% - 14px) * ${k / (RATES.length - 1)})`; // under the thumb's centre (.game-range: 14 px thumb)
+  // the notches sit under the thumb's centre, which travels half a thumb (7 px: .game-range's 14 px thumb) in from each end
+  const notch = (k: number) => `calc(7px + (100% - 14px) * ${k / (RATES.length - 1)})`;
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
