@@ -2,7 +2,7 @@
 // What a story part downloads before its first line plays, on a phone (#196; docs/story-reader.md, "What a part
 // downloads before its first line"):
 //   node scripts/story_load.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep6-part5" \
-//     [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=localfile" ...]
+//     [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=localfile" ...] [--override-encoding br]
 //     [--warm <url> [--warm-wait 30] [--drop-http-cache 1]]
 //   node scripts/story_load.mjs --table run1.json run2.json ...     (a Markdown table of runs, by kind)
 // Headless Chrome through Playwright (--no-sandbox, ANGLE/Metal, the session's HTTPS_PROXY; as story_capture.mjs) in a
@@ -22,7 +22,7 @@
 // downloads the stage starts as its gate settles (the cast the line doesn't show, the preloader).
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, gzipSync, constants as zlibConstants } from "node:zlib";
 
 const args = { override: [] };
 const argv = process.argv.slice(2);
@@ -59,11 +59,27 @@ if (net === undefined) {
   process.exit(1);
 }
 const cpu = Number(args.cpu ?? 4);
-// overrides are served gzip-encoded (as the bucket stores GLB/JSON) from a local server the matching requests are
-// redirected to, so they go through the throttle and their bytes are counted like the bucket's
+// overrides are served gzip-encoded (as the bucket stores GLB/JSON; `--override-encoding br` for Brotli) from a local
+// server the matching requests are redirected to, so they go through the throttle and their bytes are counted like the
+// bucket's
+const encoding = args["override-encoding"] ?? "gzip";
+if (!["gzip", "br"].includes(encoding)) {
+  console.error("--override-encoding: gzip or br");
+  process.exit(1);
+}
+const encode = (buf) =>
+  encoding === "br"
+    ? brotliCompressSync(buf, {
+        params: {
+          [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+          [zlibConstants.BROTLI_PARAM_LGWIN]: 24,
+          [zlibConstants.BROTLI_PARAM_SIZE_HINT]: buf.length,
+        },
+      })
+    : gzipSync(buf, { level: 9 });
 const overrides = args.override.map((o, i) => {
   const at = o.indexOf("=");
-  return { substr: o.slice(0, at), path: `/${i}`, body: gzipSync(readFileSync(o.slice(at + 1)), { level: 9 }) };
+  return { substr: o.slice(0, at), path: `/${i}`, body: encode(readFileSync(o.slice(at + 1))) };
 });
 let overrideBase = null;
 const overridden = []; // the URLs redirected to an override, by the redirect's ?n=
@@ -73,7 +89,7 @@ if (overrides.length) {
     if (!o) return res.writeHead(404).end();
     res.writeHead(200, {
       "Content-Type": "application/octet-stream",
-      "Content-Encoding": "gzip",
+      "Content-Encoding": encoding,
       "Access-Control-Allow-Origin": "*",
       "Cache-Control": "no-store",
     });
