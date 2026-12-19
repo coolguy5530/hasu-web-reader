@@ -27,7 +27,9 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
   ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). And the choreo viewer's Calls (MIX)
   row (beta, 2026-12-19): what fan call guides for real lives place in each song, credited and labelled as such
-  (`src/live/mixData.ts`). Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  (`src/live/mixData.ts`). And the card pages' English card
+  names and skill text, from kachagain's card list (credited) where it matches the game's numbers (`docs/card-viewer.md`).
+  Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
@@ -150,6 +152,8 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   animation played from the game's timelines, its sound and loading.
 - `docs/pjsk-mv.md`: the planned Project Sekai 3D MV section (pjsk-hasu merged in): the game's MV bundles,
   what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
+- `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
+  skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.

@@ -66,7 +66,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
-| `gacha/` (since 2026-12-18) | 9,443 | 2.2 GB | yes |
+| `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -291,6 +291,15 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `launcher/` | the home menu's gacha button pictures (`launcher_<id>`, 942 × 278), uploaded 2026-12-19 | 8 MB |
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders) | 1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
+
+The card pages (#156, docs/card-viewer.md) add four folders, exported and uploaded 2026-12-19 (`upload_assets_gcs.sh`, run by the user):
+
+| Folder | What | Size |
+| --- | --- | ---: |
+| `icon/` | `skill/<SkillIcon>` (1,596, 144 px, WebP q90), `style/`, `mood/`, `member/` (lossless) — `scripts/export_card_icons.py` | 13 MB |
+| `card-voice/` | every card voice line but the gacha's two (`<series>/<cue>.webm`, Opus 24 kb/s, 538 banks: 3,377 files, the 4,225 cues less the gacha lines already in `voice/`) and `voices.json` — `scripts/export_card_voices.py` | 242 MB |
+| `ur-training/` | the training movies, `<series>_in` / `_loop` (354 cards, H.264 CRF 30, 720 wide) — `export_gacha_movies.py --set urtraining` | 787 MB |
+| `og/` | each card's link-preview picture (`<series>.jpg`, 1200 × 630), the one prefix served to any origin (`PUBLIC_PREFIXES`, below) — `scripts/export_card_og.py` | 66 MB |
 
 ### Source material (not served)
 
@@ -548,7 +557,11 @@ Per request:
    (`coolguy5530.github.io,localhost,127.0.0.1`, plus the beta site `hasu-beta` under both of its Cloud Run URLs, added
    2026-12-17, `docs/beta.md`). No header → 403. So `curl` without
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
-   hotlinking: headers are easy to forge.
+   hotlinking: headers are easy to forge. The exception is `PUBLIC_PREFIXES` (`gacha/og/`, added for the card pages'
+   link previews, docs/card-viewer.md): chat apps' crawlers fetch an `og:image` with neither header, so a valid path
+   under it is signed for any origin. Live since signer revision `hasu-asset-signer-00013-8dt` (2026-12-19); checked
+   that day: `gacha/og/1032501.jpg` with no headers → 302 → the file, byte-identical; `gacha/card-full/` with no headers
+   → 403.
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
    trailing `/`) and the prefix (403 `prefix not allowed`); a `PROTECTED_PREFIXES` path needs a valid key.
 5. Signs a GCS V4 URL without a key file: it gets a token from the metadata server and calls IAM

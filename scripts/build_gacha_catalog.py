@@ -16,7 +16,8 @@ banner's slots, gift bonus odds, notice and exchange list), public/data/gacha_ca
 the school years, for the calendar page) and public/data/cards.json (every card series, for the
 card viewer, cards.html: name, members, rarity, frame, its art (the first and last card ids that have
 image_card_full: before and after it's trained; most series have three, the last two all but the same), whether it
-has a UR get movie, and the banners it was featured on or in the pool of).
+has a UR get movie, and the banners it was featured on or in the pool of, plus the fields the list filters and sorts on)
+and public/data/cards/<series>.json (one card's page: scripts/card_details.py).
 
 Usage:
   uv run scripts/build_gacha_catalog.py
@@ -34,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from build_live_index import DATA
+from card_details import CardDetails
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
@@ -368,6 +370,10 @@ def main() -> None:
             **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),
             **({"pool": pool_of[sid]} if pool_of.get(sid) else {}),
         }
+    # each card's own page data (public/data/cards/<series>.json) and what the list filters and sorts on
+    details = CardDetails({b["id"]: b["start"] for b in banners if b["start"]})
+    for sid, entry in all_cards.items():
+        entry.update(details.write(int(sid), entry))
     OUT_CARDS.write_text(json.dumps({"members": {str(m): member_ja[m] for m in sorted({m for c in all_cards.values() for m in c["m"]}) if m in member_ja}, "cards": all_cards}, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"{len(all_cards)} card series -> {OUT_CARDS.relative_to(ROOT)} ({OUT_CARDS.stat().st_size // 1024} KB)")
 

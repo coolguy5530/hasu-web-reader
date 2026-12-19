@@ -126,10 +126,9 @@ whether it has a UR get movie, its home movies, and the banners that featured it
 - **Hover** (`src/gacha/CardViewer.tsx`, `cardHover()` + `CardHoverLayer`): a fine pointer over a card (the results,
   the featured cards, the rates, history, exchange and collection lists, the card page) shows the art beside its home
   movie. A click (a tap on a phone) opens the card viewer: as a popup in the gacha page, so a result stays behind it.
-- **The card page** (`cards.html`, `src/gacha/CardsPage.tsx`): every card by member (rarest first), with search
-  (names in Japanese and English), member, rarity and limited-type filters and "pulled in the gacha"; `?c=<series>`
-  opens one, and the filters are in the address too. The viewer: the art before / after training, the home movies,
-  the get movie, whether you've pulled it, and the banners as links into the gacha.
+- **The cards** (`cards.html`, and each card's own page `card/<series>.html`, asked for on 2026-12-19): stats at any
+  level, both skill sets, voices, how it was given out, the game's list filters and sorts; `docs/card-viewer.md`. The
+  popup links to the card's page.
 
 ## The pull animation
 

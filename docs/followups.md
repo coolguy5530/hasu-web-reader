@@ -436,6 +436,10 @@ Other sessions have these. Check before starting something that overlaps.
   white confirm popup (TPopupGachaJewelConfirm), gift bonus icons, the card face cropped from the full art
   (CardFullFocusView3d's per-card coordinates), a recorded LR pull, the 6 banners' own start BGMs (not in the dump),
   pull-count prizes (`gachaprizes`), select tickets.
+- **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
+  docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
+  Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since
+  2026-12-19 (revision 00013). Left: the after-training middle-vertical art for the list, the special appeal cut-ins.
 - **The game's home screen and menu, on hold** (#155) (draft PR #95, branch `home-game-menu`, worktree
   `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
   screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and
