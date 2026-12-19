@@ -27,6 +27,13 @@ function loadParticles(): Promise<ParticlesJson | null> {
   return particlesPromise;
 }
 
+/** the run-time sprites' sizes, pivots and pixels per unit (export_gacha_art.py: anim-art/anim-art.json) */
+let artGeoPromise: Promise<Record<string, [number, number, number, number, number]>> | null = null;
+function loadArtGeo() {
+  artGeoPromise ??= fetch(assetUrl("/assets/gacha/anim-art/anim-art.json")).then((r) => (r.ok ? r.json() : {}), () => ({}));
+  return artGeoPromise;
+}
+
 let scenePromise: Promise<SceneJson> | null = null;
 function loadScene(): Promise<SceneJson> {
   if (!scenePromise) {
@@ -97,8 +104,8 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     let raf = 0;
     let last = performance.now();
     let cancelled = false;
-    loadScene().then(
-      (data) => {
+    Promise.all([loadScene(), loadArtGeo()]).then(
+      ([data, artGeo]) => {
         if (cancelled) return;
         scene = new GachaScene(canvas, data, [PACK, CARD]);
         void loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj));
@@ -149,14 +156,18 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           for (let i = from; i < cards.length; i++) if (plays(i)) return i;
           return -1;
         };
+        const art = (name: string) => {
+          const [w, h, px, py, ppu] = artGeo[name] ?? [720, 990, 0.5, 0.5, 100];
+          return { url: `/assets/gacha/anim-art/${name}.webp`, w, h, pivot: [px, py] as [number, number], ppu };
+        };
         const setupCard = (i: number) => {
           const c = index.cards[cards[i].series];
-          scene!.setSprite(CARD_BACK, { url: "/assets/gacha/anim-art/image_gacha_card_back.webp", w: 720, h: 990 });
+          scene!.setSprite(CARD_BACK, art("image_gacha_card_back"));
           // the card's face (the game crops its full art through a card-shaped mask: CardFullFocusView3d; here its
           // middle-vertical art, the game's own portrait crop at the same aspect)
           scene!.setSprite(CARD_FRONT, { url: `/assets/gacha/card/${cards[i].series}.webp`, w: 720, h: 990 });
-          if (c.ebg) scene!.setSprite(UR_CUT_IN, { url: `/assets/gacha/anim-art/image_gacha_effect_bg_${String(c.ebg).padStart(5, "0")}.webp`, w: 1940, h: 1100 });
-          if (c.unit) scene!.setSprite(UR_LOGO, { url: `/assets/gacha/anim-art/image_gacha_unit_logo_${c.unit}.webp`, w: 1669, h: 497 });
+          if (c.ebg) scene!.setSprite(UR_CUT_IN, art(`image_gacha_effect_bg_${String(c.ebg).padStart(5, "0")}`));
+          if (c.unit) scene!.setSprite(UR_LOGO, art(`image_gacha_unit_logo_${c.unit}`));
         };
 
         const pose = emptyPose();
