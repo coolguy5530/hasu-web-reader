@@ -175,7 +175,11 @@ def main() -> None:
     # for the pull animation's UR cut-in: its background (CardGetMovieSettingsRecord.UrCardEffectBackgroundId, keyed by
     # the carddatas id) and the unit logo (UnitCharactersRecord.UnitsId of the card's character; unit 100, the whole
     # club, has no image_gacha_unit_logo, so the member's other unit)
-    effect_bg = {int(r[0]): int(r[3]) for r in tsv("cardgetmoviesettings.tsv")}
+    # and when its card info comes up once the get movie starts (CardInfoDisplayStartTimeSeconds, in milliseconds
+    # despite its name: ShowCardInfo's Observable.Timer reads it as ms); every row's CardInfoPositionType is 3 (bottom left)
+    movie_rows = tsv("cardgetmoviesettings.tsv")
+    effect_bg = {int(r[0]): int(r[3]) for r in movie_rows}
+    info_ms = {int(r[0]): int(r[2]) for r in movie_rows}
     unit_of: dict[int, int] = {}
     for r in tsv("unitcharacters.tsv"):
         if r[1] != "100":
@@ -192,6 +196,7 @@ def main() -> None:
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
             if first_card[s] in effect_bg:
                 cards[s]["ebg"] = effect_bg[first_card[s]]
+                cards[s]["info"] = info_ms[first_card[s]]
             if cid in unit_of:
                 cards[s]["unit"] = unit_of[cid]
         return s

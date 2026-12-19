@@ -264,7 +264,8 @@ export class GachaScene {
     const seen = new Set<string>();
     for (const [key, sys] of Object.entries(p.systems)) {
       const o = this.objects.get(sys.node);
-      if (!o || sys.rendererEnabled === false || !shown(o, this.scene)) continue;
+      // a renderer off, or with no material (111 of the scene's systems), draws nothing
+      if (!o || sys.rendererEnabled === false || !sys.material || !shown(o, this.scene)) continue;
       // Play On Awake is shared by a whole effect: the topmost system above (or this one) decides it
       if (!this.playing.has(key) && !this.awakeOf(sys.node) && !this.underCodePlayed(o)) continue;
       seen.add(key);

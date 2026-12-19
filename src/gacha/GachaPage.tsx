@@ -1,5 +1,5 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, Volume2, VolumeX, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MemberBadge } from "../components/MemberBadge";
@@ -16,6 +16,7 @@ import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, s
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { PhoneTop } from "./PhoneTop";
+import { gachaSound, useSoundOn } from "./sound";
 
 // the pull animation (three.js), loaded at the first pull
 const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
@@ -238,6 +239,17 @@ export default function GachaPage() {
     [index, banner, detail, save],
   );
 
+  // BgmPlayManager: the top screen's BGM, the result's, and during the animation its own (GachaAnimation). Browsers
+  // start sound only from a tap, so it begins with the first one (gachaSound.unlock).
+  const bgmRef = useRef("bgm_gacha_home_0001");
+  useEffect(() => {
+    const k = dialog?.kind;
+    if (k === "anim") return;
+    if (k === "result") bgmRef.current = "bgm_gacha_result_0001";
+    else if (!k) bgmRef.current = "bgm_gacha_home_0001";
+    gachaSound.playBgm(bgmRef.current);
+  }, [dialog?.kind]);
+
   const update = (patch: Partial<ListState>) => setState((s) => ({ ...s, ...patch }));
   // a phone: the canvas scaled to the screen's width or its height. 1000 units across: the points row and its button
   // (600 + 371) are the widest thing (the game's 1080 canvas fits them beside its 150-unit padding)
@@ -264,7 +276,7 @@ export default function GachaPage() {
 
   return (
     <OpenCard.Provider value={setViewCard}>
-    <div className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang}>
+    <div className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang} onPointerDown={() => gachaSound.unlock()}>
       {banner && wide && <Backdrop banner={banner} live />}
       {/* a phone: the game's own top screen (PhoneTop), the banner carousel and all; a wider screen: the strip of banners
           beside the game's portrait frame */}
@@ -614,6 +626,7 @@ interface TopProps {
 function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }: TopProps & { u: number }) {
   const p = banner.price;
   const pull = buttonsOf(banner);
+  const soundOn = useSoundOn();
   const buttons: SelectButtonProps[] = pull.map((b) => ({
     kind: b.key,
     count: b.count,
@@ -630,6 +643,9 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
         style={{ top: `calc(env(safe-area-inset-top) + ${30 * u}px)`, right: 30 * u, transform: u < 0.36 ? `scale(${u / 0.36})` : undefined }}
       >
         <HeaderPill u={Math.max(u, 0.36)} label={t.spentShort} value={save.sisca} onClick={() => onOpen("menu")} />
+        <button type="button" onClick={() => gachaSound.setOn(!soundOn)} className={ROUND} aria-label={soundOn ? t.soundOff : t.soundOn} aria-pressed={!soundOn} title={soundOn ? t.soundOff : t.soundOn}>
+          {soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
+        </button>
         <button type="button" onClick={() => onOpen("menu")} className={ROUND} aria-label={t.menu} title={t.menu}>
           <Menu size={18} />
         </button>

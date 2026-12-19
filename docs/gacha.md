@@ -159,9 +159,14 @@ builds the scene in three.js (z and the x / y rotations flipped for the handedne
 as quads in sorting-layer / order, additive or normal blending). `GachaAnimation.tsx` plays a pull with the 5.1.0
 code's state machines: the pack (group Single or Multi; the tap wait on EntryLoop; Upgrade always jumped over to OpenIn;
 the skip button at Open for a 1-pull, at the first card for a 10-pull), then each card in its rarity's group (R / SR:
-a tap in In turns it, a tap in Loop ends it; UR / LR: the 20 s cut-in, which a card you already had can be tapped
-through after 1.5 s, the get movie's intro with the timeline held on it, then its loop), Skip dropping cards you
-already had below UR. The card face is the card's middle-vertical art (the game crops its full art through a
+a tap in In turns it, a tap in Loop ends it; UR / LR: the cut-in, which a card you already had can be tapped
+through after 1.5 s, then the get movie's intro and its loop while the timeline runs on through Start, a tap going
+straight to the loop), Skip dropping cards you already had below UR. A tap counts only while the player's IsSelfSkip
+is on, which the timeline's SelfSkipActiveMaker markers switch (R / SR: on at 0.1 s, off during Out, on at Loop; UR /
+LR: off for the cut-in of a card you didn't have, on for one you did, on again at Start). Only the markers on tracks
+bound to the player reach it (`GetCardMarkerTrack`): the 1-pull pack's `se_gacha_start_0002` sits on an activation
+track bound to `FadeOutEffect`, which has no receiver, so it never plays. A jump forward (a tap's GoTo) still fires
+the markers it crosses, all `_emitOnce`. The card face is the card's middle-vertical art (the game crops its full art through a
 card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
@@ -177,10 +182,31 @@ with bubbles, R cards on pale blue, SR on warm orange, the card back turning in 
 sky, the gift bonus as item icons, and the BR: the card back on a pink star burst, a black screen with the unit logo
 (Cerise Bouquet) and sparkles for about 7 s, the get movie's intro (a close-up), a white flash, then its loop with the
 info plate. The cut-in ends when the card's start voice does (the PlayVoiceMarker at 2.833 s has IsStateSkipVoiceAfter:
-SkipVoiceAfter moves on once the voice stops), not at the clip's 20 s: that needs the voices (not played yet).
+SkipVoiceAfter moves on to Start once the voice stops, and a UR intro movie if one is playing), not at the clip's 20 s:
+Kozue's 18th Birthday start voice is 6.31 s, so its cut-in ends at 9.1 s, as in the footage.
 
 LR cards play the same timeline as UR (the same states, sounds and voice marker, a 20 s `card_open_LR` on the same
 nodes, the get movie), with their own background (`effect_bg_particle_lr`: 168 systems, against UR's 45, R's 35 and
 SR's 18; LR streamers, pattern and backdrop textures), their own card-open bursts (`effect_card_open_in_lr` /
 `out_lr`), card back in the pack's ring (`card_set_back_sprite_lr`) and frames (`image_card_frame_small_07_*`), and get
-movies for all 9. Not played yet: the sound.
+movies for all 9.
+
+**Sound** (`scripts/export_gacha_sound.py` → `gacha/sound/`, `gacha/voice/`, `gacha/sound.json`; `src/gacha/sound.ts`),
+exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:
+- The BGMs, looped at their waves' loop points: `bgm_gacha_home_0001` on the top screen, `bgm_gacha_start_0001` for the
+  animation, `bgm_gacha_result_0001` on the result (`BgmPlayManager.PlayGacha*`, always with 1). A banner's own
+  `bgm_gacha_start_<GachaStartBgm:D7>` (6 banners set one) isn't among the dump's banks, so those play the default.
+- The 10 `se_gacha_*` effects, played by the timelines' PlaySeMaker markers and the card info's first tick.
+- Each card's two gacha voices (`vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
+  music cards (mUR) have no voice bank in the dump, so their cut-in moves on at once, as the game's would on a voice
+  that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
+  Start), StartToEnd (R at 2.083 s, SR at 2.9 s) the start voice, then the get voice 1.5 s after it ends.
+- The card info (`ShowCardInfo`): a timer due `CardInfoDisplayStartTimeSeconds` after its marker (milliseconds despite
+  the name; 1 s without a movie setting; 17–43.5 s for the UR movies, so it comes up in the loop), then alpha + 0.2
+  every 50 ms, its first tick playing the marker's SE once per card (`_cardInfoSEActed`, shared with the tap to the
+  loop, which shows it at once). R / SR: a tap that turns the card drops the timer, and Loop shows the info.
+- Voices and SEs stop when a tap ends a card (`SoundManager.Stop` Voice 3 and SE 1; the BGM, 2, plays on); the voice
+  stops at each new card. The volume is the settings' default, 0.7 (`SoundManager.DEFAULT_SETTING_VOLUME`).
+- The timings use `sound.json`'s durations, so the cut-in ends at the same time with the sound off. A speaker button
+  in the header turns it off (saved on the device); browsers start sound only from a tap, so the top screen's BGM
+  starts with the first one.

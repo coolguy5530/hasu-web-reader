@@ -24,6 +24,8 @@ export interface GachaCard {
   ch: number;
   /** UR cut-in background (image_gacha_effect_bg_<ebg:D5>) */
   ebg?: number;
+  /** ms after the get movie starts that its card info comes up (CardGetMovieSettingsRecord.CardInfoDisplayStartTimeSeconds) */
+  info?: number;
   /** the unit whose logo the UR cut-in shows (image_gacha_unit_logo_<unit:D3>) */
   unit?: number;
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { List, Menu, House } from "lucide-react";
+import { List, Menu, House, Volume2, VolumeX } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { bannerArt, topMedia, type GachaBanner, type GachaDetail } from "./catalog";
 import { HeaderPill, PointsRow, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { gachaSound, useSoundOn } from "./sound";
 import { pointsOf, type GachaSave, type HistoryEntry } from "./state";
 import type { Strings } from "./strings";
 
@@ -46,6 +47,7 @@ export interface PhoneTopProps {
 export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelect, onButton, onOpen, onList }: PhoneTopProps) {
   // the canvas's width in its units (matched by height: a phone narrower than 9:16 has less than the game's 1080)
   const canvasW = (typeof innerWidth === "number" ? innerWidth : 1080 * u) / u;
+  const soundOn = useSoundOn();
   const media = topMedia(banner);
   const src = assetUrl(media.url);
   const [ready, setReady] = useState<string | null>(null);
@@ -78,6 +80,9 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
         {/* the header pill (the game's at −30 from the right), then ours: the banner list and the menu */}
         <div className="absolute flex items-center" style={{ right: 4, top: "env(safe-area-inset-top)", height: 100 * u, gap: 4 }}>
           <HeaderPill u={Math.max(u, 0.34)} label={t.spentShort} value={save.sisca} onClick={() => onOpen("menu")} />
+          <button type="button" onClick={() => gachaSound.setOn(!soundOn)} aria-label={soundOn ? t.soundOff : t.soundOn} aria-pressed={!soundOn} title={soundOn ? t.soundOff : t.soundOn} className={`flex h-full items-center justify-center text-white ${FOCUS}`} style={{ width: Math.max(36, 70 * u) }}>
+            {soundOn ? <Volume2 size={Math.max(18, 40 * u)} /> : <VolumeX size={Math.max(18, 40 * u)} />}
+          </button>
           <button type="button" onClick={onList} aria-label={t.showList} title={t.showList} className={`flex h-full items-center justify-center text-white ${FOCUS}`} style={{ width: Math.max(36, 70 * u) }}>
             <List size={Math.max(18, 40 * u)} />
           </button>

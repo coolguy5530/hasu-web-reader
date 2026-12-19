@@ -4,6 +4,7 @@ import type { GachaIndex } from "../catalog";
 import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
+import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
 import { GachaScene, type ParticlesJson } from "./scene";
 import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type SceneJson, type Timeline } from "./timeline";
 
@@ -15,10 +16,13 @@ import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, 
  *    EntryLoop waiting for a tap (AwaitTapClip), Open, LineUp; Upgrade is always jumped over (no card is shown lower
  *    than it is in 5.1.0), then OpenIn and End
  *  - each card in result order (CardAnimationPlayer, CardTimeline, its rarity's group): R / SR In → Out → Loop, a tap in
- *    In turns the card, a tap in Loop ends it; UR / LR In → Out (the 20 s cut-in; a card you already had can be tapped
- *    through after 1.5 s) → Start (the get movie's intro, the timeline held on it) → Loop (the movie's loop) → a tap
+ *    In turns the card, a tap in Loop ends it; UR / LR In → Out (the cut-in, until the start voice ends, at most 20 s;
+ *    a card you already had can be tapped through after 1.5 s) → Start (the get movie's intro then its loop, the
+ *    timeline running on; a tap goes to the loop) → Loop → a tap
  *  - Skip (once): ends the pack or the card on screen; after it, cards you already had below UR aren't shown.
- * The particle systems play when their objects come on (scene.ts); the sound isn't played yet.
+ * The particle systems play when their objects come on (scene.ts). The markers the players receive play the SEs and
+ * voices (sound.ts), switch IsSelfSkip (whether a tap counts) and bring up the card info; a new UR's cut-in ends when
+ * its start voice does (SkipVoiceAfter), timed from the voices' durations so it holds with the sound off.
  */
 
 let particlesPromise: Promise<ParticlesJson | null> | null = null;
@@ -59,16 +63,51 @@ const CARD_FRONT = 102;
 const UR_CUT_IN = 8;
 const UR_LOGO = 9;
 
+/** the SEs InitializeGachaAnimation preloads (CriCueName.Gacha*) */
+const SES = ["se_gacha_start_0001", "se_gacha_start_0002", "se_gacha_start_0003", "se_gacha_turn_0001", "se_gacha_srget_0001", "se_gacha_rget_0001", "se_gacha_rareeffect_0001", "se_gacha_urturn_0001", "se_gacha_urstart_0001", "se_gacha_urget_0001"];
+/** the players' objects (their marker tracks bind them) */
+const PACK_ROOT = 403;
+const CARD_ROOT = 4;
+
 const URISH = new Set(["UR", "BR", "mUR", "mBR", "LR"]);
+/** CardSequenceTrack.GetNextState: R / SR In → Out → Loop; UR / LR In → Out → Start → Loop (ECardSequence) */
+const NEXT_STATE: Record<"r" | "ur", Record<number, number>> = { r: { 1: 2, 2: 4 }, ur: { 1: 2, 2: 3, 3: 4 } };
 /** CardAnimationPlayer._assets' EffectBackground systems (effect_bg_particle_r / sr / ur / lr): PlayInternalAsync turns
  * on the one for the card's rarity and off the others; the timeline doesn't */
 const EFFECT_BG: Record<string, number> = { R: 109, SR: 119, UR: 137, LR: 156 };
 
 type Phase =
   | { kind: "loading" }
-  | { kind: "pack"; t: number; broke: boolean }
-  | { kind: "card"; i: number; t: number; broke: boolean; movie: "in" | "loop" | null; info: boolean }
+  | { kind: "pack" }
+  /** info: the card info's alpha */
+  | { kind: "card"; i: number; movie: "in" | "loop" | null; info: number }
   | { kind: "done" };
+
+/** CardAnimationPlayer's state for the card on screen */
+interface CardRun {
+  i: number;
+  /** timeline time, and where the markers were last read up to (a jump forward still fires what it crosses) */
+  t: number;
+  mark: number;
+  /** the CardSequenceTrack's current state (ECardSequence) */
+  state: number;
+  group: string;
+  ur: boolean;
+  owned: boolean;
+  muted: (g: string | null) => boolean;
+  states: ReturnType<typeof sequenceStates>;
+  /** markers already emitted (all are _emitOnce) */
+  emitted: Set<object>;
+  /** ECardURMovieState: the intro, then the loop */
+  movie: "in" | "loop" | null;
+  /** GachaCardInfo: on, its alpha, its timer (null: none, "disposed": dropped, else when it's due), the SE's key and
+   * whether the card's info SE has played (_cardInfoSEActed) */
+  info: { active: boolean; alpha: number; timer: null | "disposed" | number; se?: string; seActed: boolean };
+  /** SkipVoiceAfter: when the start voice ends (clock time) */
+  voiceSkipAt: number | null;
+  timers: { at: number; fn: () => void }[];
+  ended: boolean;
+}
 
 export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDone }: {
   bannerId: number;
@@ -87,6 +126,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   const skipRef = useRef(false);
   const [skipShown, setSkipShown] = useState(false);
   const tapRef = useRef(false);
+  const movieEndedRef = useRef<() => void>(() => {});
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -104,8 +144,15 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     let raf = 0;
     let last = performance.now();
     let cancelled = false;
-    Promise.all([loadScene(), loadArtGeo()]).then(
-      ([data, artGeo]) => {
+    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded, then the start BGM plays (the
+    // banner's own GachaStartBgm, bgm_gacha_start_<id:D7>, set on 6 banners, isn't among the dump's banks)
+    gachaSound.preload([
+      ...SES.map(sePath),
+      ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)]),
+    ]);
+    gachaSound.playBgm("bgm_gacha_start_0001");
+    Promise.all([loadScene(), loadArtGeo(), loadSoundJson()]).then(
+      ([data, artGeo, sound]) => {
         if (cancelled) return;
         scene = new GachaScene(canvas, data, [PACK, CARD]);
         void loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj));
@@ -179,98 +226,232 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           evaluateOneshots(data, tl, t, pose, muted);
           if (group) for (const [g, id] of Object.entries(EFFECT_BG)) pose.active.set(id, g === group);
           scene!.apply(pose);
-          const packRoot = scene!.objects.get(403);
-          const cardRoot = scene!.objects.get(4);
+          const packRoot = scene!.objects.get(PACK_ROOT);
+          const cardRoot = scene!.objects.get(CARD_ROOT);
           if (packRoot) packRoot.visible = root === "pack";
           if (cardRoot) cardRoot.visible = root === "card";
           scene!.updateParticles(frameDt);
           scene!.render();
         };
 
-        setPhase({ kind: "pack", t: 0, broke: false });
+        // real time since the pull began: the code's timers (voices, the card info) run on it, not on timeline time
+        let clock = 0;
+        const voiceLength = (series: number, k: 0 | 1) => sound?.voice[String(series)]?.[k] ?? 0;
+        // the markers the players receive: those on tracks bound to the player itself (GetCardMarkerTrack); one on
+        // another object's track goes to that object, which has no receiver (the 1-pull pack's se_gacha_start_0002)
+        const received = (tl: Timeline, player: number, from: number, to: number, muted: (g: string | null) => boolean) =>
+          markersBetween(tl, from, to, muted).filter(({ track }) => track.binding === player);
+
+        // CardAnimationPlayer: IsSelfSkip lives on the player, across cards
+        let selfSkip = false;
+        let skipShownOnce = false;
+        const startCard = (i: number): CardRun => {
+          setupCard(i);
+          gachaSound.stopVoice(); // PlayInternalAsync: SoundManager.Stop(Voice)
+          // TemporaryHideSkipButton(false) for each new card: on unless Skip was used
+          if (multi || skipShownOnce) setSkipShown(!skipRef.current);
+          const card = index.cards[cards[i].series];
+          const group = animGroup(card.r);
+          const muted = (g: string | null) => g !== null && g !== group;
+          const run: CardRun = {
+            i,
+            t: 0,
+            mark: 0,
+            state: 0,
+            group,
+            ur: group === "UR" || group === "LR",
+            owned: ownedBefore.has(cards[i].series),
+            muted,
+            states: sequenceStates(cardTl, "CardSequenceTrack", muted),
+            emitted: new Set(),
+            movie: null,
+            info: { active: false, alpha: 0, timer: null, seActed: false },
+            voiceSkipAt: null,
+            timers: [],
+            ended: false,
+          };
+          return run;
+        };
+        setPhase({ kind: "pack" });
         if (!multi) setSkipShown(false);
+        let packT = 0;
+        let packBroke = false;
+        const packEmitted = new Set<object>();
+        let run: CardRun | null = null;
         const frame = (now: number) => {
           // a frame's step, capped as Unity caps it (Time.maximumDeltaTime, 1/3 s by default)
           const dt = Math.min(1 / 3, (now - last) / 1000);
           frameDt = dt;
           last = now;
-          const p = phaseRef.current;
+          clock += dt;
           const tap = tapRef.current;
           tapRef.current = false;
-          if (p.kind === "pack") {
-            let t = p.t + dt;
-            let broke = p.broke || (tap && stateAt(packStates, p.t).state === 2);
+          if (!run) {
+            // PackAnimationPlayer
+            const from = packT;
+            if (tap && stateAt(packStates, packT).state === 2) packBroke = true;
+            let t = packT + dt;
             const st = stateAt(packStates, t);
             // EntryLoop: the AwaitTapClip loops until a tap breaks it
-            if (st.state === 2 && !broke && t >= st.end - 1e-6) t = st.start + ((t - st.start) % (st.end - st.start));
+            if (st.state === 2 && !packBroke && t >= st.end - 1e-6) t = st.start + ((t - st.start) % (st.end - st.start));
             // Upgrade: jumped over to OpenIn (PackSequenceTrack.OnStateChange, no upgrade card)
             if (st.state === 5) t = packStates.find((x) => x.state === 6)?.start ?? t;
+            for (const { marker } of received(pack, PACK_ROOT, from, t, packMuted)) {
+              if (packEmitted.has(marker)) continue;
+              packEmitted.add(marker);
+              if (marker.type === "PlaySeMaker") gachaSound.playSe(String(marker.fields?._key ?? ""));
+            }
             // the skip button shows at Open for a 1-pull (StanbySetActiveSkipButtonObject)
-            if (st.state >= 3 && !multi && !skipRef.current) setSkipShown(true);
+            if (st.state >= 3 && !multi && !skipRef.current && !skipShownOnce) {
+              skipShownOnce = true;
+              setSkipShown(true);
+            }
+            packT = t;
             if (st.state === 7 || skipRef.current) {
               const i = nextCard(0);
               if (i < 0) return finish();
-              setupCard(i);
-              if (multi && !skipRef.current) setSkipShown(true);
-              phaseRef.current = { kind: "card", i, t: 0, broke: false, movie: null, info: false };
-              setPhase(phaseRef.current);
-            } else {
-              phaseRef.current = { kind: "pack", t, broke };
-              draw(pack, t, packMuted, "pack");
+              run = startCard(i);
+            } else draw(pack, t, packMuted, "pack");
+          } else {
+            const r = run;
+            const at = (state: number) => r.states.find((x) => x.state === state);
+            const next = (state: number) => NEXT_STATE[r.ur ? "ur" : "r"][state] ?? null;
+            // CalcCardInfoSkipFadeByState (R / SR): Out drops the info timer; Loop shows the info if it was dropped
+            const infoFade = (state: number) => {
+              if (state === 2) r.info.timer = "disposed";
+              else if (state === 4 && r.info.timer === "disposed") r.info.alpha = 1;
+            };
+            // ForcePlayerURLoopMovie: the loop movie, the info at once, its SE once per card
+            const forceLoop = () => {
+              r.movie = "loop";
+              r.info.timer = "disposed";
+              r.info.alpha = 1;
+              if (!r.info.seActed) {
+                r.info.seActed = true;
+                gachaSound.playSe("se_gacha_urget_0001");
+              }
+            };
+            let jumped = false;
+            // CardSequenceTrack.ChangeState → OnStateChange (GoTo the state's clip)
+            const changeState = (state: number) => {
+              r.state = state;
+              const clip = at(state);
+              if (clip && (state === 2 || state === 3 || state === 4) && r.t !== clip.start) {
+                jumped ||= r.t < clip.start;
+                r.t = clip.start;
+              }
+              if (state === 2 && r.ur) setSkipShown(false); // TemporaryHideSkipButton(true)
+              if (state === 4 && !r.ur) infoFade(4);
+            };
+            const goToNext = () => {
+              const n = next(r.state);
+              if (n === null) return false;
+              changeState(n);
+              return true;
+            };
+            // OnPlayerNext (the full-screen button, while IsSelfSkip)
+            if (tap && selfSkip) {
+              if (r.ur && r.state === 2 && !r.owned) {
+                // a new UR's cut-in can't be tapped through
+              } else if (goToNext()) {
+                if (r.ur && r.state === 3) {
+                  goToNext();
+                  forceLoop();
+                } else if (r.ur && r.state === 4) forceLoop();
+                else if (!r.ur) infoFade(r.state);
+              } else if (r.state === 4) {
+                // the AwaitTapClip breaks: the voice and SEs stop, and the card ends
+                gachaSound.stopVoice();
+                gachaSound.stopSe();
+                r.ended = true;
+              }
             }
-          } else if (p.kind === "card") {
-            const card = index.cards[cards[p.i].series];
-            const group = animGroup(card.r);
-            const muted = (g: string | null) => g !== null && g !== group;
-            const states = sequenceStates(cardTl, "CardSequenceTrack", muted);
-            const ur = group === "UR" || group === "LR";
-            const owned = ownedBefore.has(cards[p.i].series);
-            let { t, broke, movie, info } = p;
-            const st = stateAt(states, t);
-            const at = (state: number) => states.find((x) => x.state === state);
-            let end = false;
-            if (tap) {
-              if (st.state === 1 && !ur) t = at(2)?.start ?? t; // turn the card
-              else if (st.state === 2 && ur && owned && t >= 1.5) {
-                t = at(4)?.start ?? t; // skip the cut-in to the loop
-                movie = card.r === "DR" ? null : "loop";
-              } else if (st.state === 3 && ur) {
-                t = at(4)?.start ?? t;
-                movie = "loop";
-              } else if (st.state === 4) end = true;
-            }
-            if (!end) {
-              if (st.state === 3 && ur && movie !== "loop") {
-                // PlayMovieClip: the timeline holds on the clip's start while the intro plays
-                t = st.start;
-                if (!movie) movie = "in";
-              } else if (st.state === 3 && ur) {
-                // the intro has ended: on to Loop with the loop movie (PlayUrMovieInternal)
-                t = at(4)?.start ?? t;
-              } else t += dt;
-              const now2 = stateAt(states, t);
+            if (!r.ended) {
+              if (!jumped) r.t += dt;
+              // PlayMovieClip: while the intro plays, leaving the clip sends the timeline back to its start
+              const movieClip = at(3);
+              if (r.ur && r.state === 3 && r.movie === "in" && movieClip && r.t >= movieClip.end - 1e-6) r.t = movieClip.start;
               // Loop: the AwaitTapClip loops until a tap
-              if (now2.state === 4 && !broke && t >= now2.end - 1e-6) t = now2.start + ((t - now2.start) % (now2.end - now2.start));
-              for (const { marker } of markersBetween(cardTl, p.t, t, muted)) if (marker.type === "OpenCardInfoMaker") info = true;
-              if (now2.state === 5) end = true;
+              const loop = at(4);
+              if (r.state === 4 && loop && r.t >= loop.end - 1e-6) r.t = loop.start + ((r.t - loop.start) % (loop.end - loop.start));
+              // a state clip the timeline plays into (CardStateClip.OnBehaviourPlay)
+              const st = stateAt(r.states, r.t);
+              if (st && st.state !== r.state) {
+                changeState(st.state);
+                // PlayMovieClip.OnBehaviourPlay: the intro starts with the Start clip
+                if (st.state === 3 && r.ur && !r.movie) r.movie = "in";
+              }
+              if (r.state === 5) r.ended = true;
+              const card = cards[r.i];
+              for (const { marker } of received(cardTl, CARD_ROOT, r.mark, r.t, r.muted)) {
+                if (r.emitted.has(marker)) continue;
+                r.emitted.add(marker);
+                const f = marker.fields ?? {};
+                if (marker.type === "PlaySeMaker") gachaSound.playSe(String(f._key ?? ""));
+                else if (marker.type === "SelfSkipActiveMaker") {
+                  // CallSelfSkipActiveMaker: None always; UrCardAcquired / UrCardUnacquired by whether you had the card
+                  const type = Number(f._selfSkipType ?? 0);
+                  if (type === 0 || (type === 1 && r.owned) || (type === 2 && !r.owned)) selfSkip = !!f._setIsSelfSkip;
+                } else if (marker.type === "OpenCardInfoMaker") {
+                  // ShowCardInfo: on, and a timer if there's none yet (the card's movie setting, else 1 s)
+                  r.info.active = true;
+                  if (r.info.timer === null && r.info.alpha === 0) {
+                    r.info.timer = clock + (index.cards[card.series].info ?? 1000) / 1000;
+                    r.info.se = String(f._playInfoOpenSeKey ?? "");
+                  }
+                } else if (marker.type === "PlayVoiceMarker") {
+                  const type = Number(f._voiceType ?? 0);
+                  if (type === 0 || type === 2) {
+                    // StartCardGet / StartToEnd: the start voice; StartToEnd then the get voice 1.5 s after it ends
+                    gachaSound.playVoice(card.series, 1);
+                    const ends = clock + voiceLength(card.series, 0);
+                    if (type === 2) r.timers.push({ at: ends + 1.5, fn: () => gachaSound.playVoice(card.series, 2) });
+                    if (f._isStateSkipVoiceAfter) r.voiceSkipAt = ends;
+                  } else if (type === 1) gachaSound.playVoice(card.series, 2); // EndCardGet
+                }
+              }
+              // read on from here; a jump after this (SkipVoiceAfter) is read across next frame
+              r.mark = r.t;
+              // SkipVoiceAfter: once the voice (and a UR intro movie) has ended, on to the next state
+              if (r.voiceSkipAt !== null && clock >= r.voiceSkipAt && r.movie !== "in") {
+                r.voiceSkipAt = null;
+                goToNext();
+                if (r.state === 3 && r.ur && !r.movie) r.movie = "in";
+              }
+              r.timers = r.timers.filter((x) => (clock >= x.at ? (x.fn(), false) : true));
+              // the info timer: from its due time, alpha + 0.2 every 50 ms; its first tick plays the marker's SE
+              if (typeof r.info.timer === "number" && clock >= r.info.timer) {
+                if (r.info.alpha === 0 && r.info.se && !r.info.seActed) {
+                  r.info.seActed = true;
+                  gachaSound.playSe(r.info.se);
+                }
+                r.info.alpha = Math.min(1, 0.2 * (1 + Math.floor((clock - r.info.timer) / 0.05)));
+              }
             }
-            if (end || skipRef.current) {
-              const i = nextCard(p.i + 1);
+            if (r.ended || skipRef.current) {
+              const i = nextCard(r.i + 1);
               if (i < 0) return finish();
-              setupCard(i);
-              phaseRef.current = { kind: "card", i, t: 0, broke: false, movie: null, info: false };
+              run = startCard(i);
+            } else draw(cardTl, r.t, r.muted, "card", r.group === "DR" ? "R" : r.group);
+            const cur = run;
+            const view = { i: cur.i, movie: cur.movie, info: cur.info.active ? cur.info.alpha : 0 };
+            const prev = phaseRef.current;
+            if (prev.kind !== "card" || prev.i !== view.i || prev.movie !== view.movie || prev.info !== view.info) {
+              phaseRef.current = { kind: "card", ...view };
               setPhase(phaseRef.current);
-            } else {
-              phaseRef.current = { kind: "card", i: p.i, t, broke, movie, info };
-              if (movie !== p.movie || info !== p.info) setPhase(phaseRef.current);
-              draw(cardTl, t, muted, "card", group === "DR" ? "R" : group);
             }
           }
           raf = requestAnimationFrame(frame);
         };
+        // the intro movie has ended: the loop plays (PlayUrMovieInternal), the timeline runs on
+        movieEndedRef.current = () => {
+          if (run?.movie === "in") run.movie = "loop";
+        };
         const finish = () => {
           phaseRef.current = { kind: "done" };
           setPhase(phaseRef.current);
+          gachaSound.stopVoice();
+          gachaSound.stopSe();
           onDone();
         };
         raf = requestAnimationFrame(frame);
@@ -298,7 +479,10 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   return (
     <div
       className="absolute inset-0 z-30 flex items-center justify-center bg-black"
-      onPointerDown={() => (tapRef.current = true)}
+      onPointerDown={() => {
+        tapRef.current = true;
+        gachaSound.unlock();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={s.resultTitle}
@@ -314,19 +498,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             autoPlay
             playsInline
             loop={phase.kind === "card" && phase.movie === "loop"}
-            onEnded={() => {
-              const p = phaseRef.current;
-              if (p.kind === "card" && p.movie === "in") {
-                phaseRef.current = { ...p, movie: "loop" };
-                setPhase(phaseRef.current);
-              }
-            }}
+            onEnded={() => movieEndedRef.current()}
             className="absolute inset-0 h-full w-full object-cover"
           />
         )}
         {/* GachaCardInfo: bottom left (72, 110), the plate image_gacha_cardinfo_<chara>_<rarity> and the card's name */}
-        {phase.kind === "card" && phase.info && info && (
-          <div className="pointer-events-none absolute motion-safe:animate-[gachaCellIn_300ms_ease-out_both]" style={{ left: 72 * u, bottom: 110 * u }}>
+        {phase.kind === "card" && phase.info > 0 && info && (
+          <div className="pointer-events-none absolute" style={{ left: 72 * u, bottom: 110 * u, opacity: phase.info }}>
             <img src={assetUrl(`/assets/gacha/anim-art/image_gacha_cardinfo_${info.ch}_${info.f.slice(0, 2)}.webp`)} alt="" style={{ width: 544 * u, height: 128 * u }} onError={(e) => (e.currentTarget.style.display = "none")} />
             <div className="font-jp font-bold text-white drop-shadow" style={{ fontSize: 40 * u, marginTop: 8 * u }}>
               {info.name}
