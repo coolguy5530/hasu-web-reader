@@ -2,32 +2,48 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { scrollCarouselTo } from "../components/scrollCarousel";
+import { useReaderLibrary } from "../readerLibrary";
 import type { StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 
 const BASE = import.meta.env.BASE_URL;
-/** How long after the row's last scroll event it counts as settled (a swipe's momentum, a term's smooth jump). */
+/** How long after the row's last scroll event it counts as settled (a swipe's momentum, a jump). */
 const SETTLE_MS = 150;
 /** How long each chapter stays before the row moves on by itself. */
 const AUTO_MS = 6000;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 /**
- * The front page's Story row: the chapters as the game's own cards (its 活動記録 screen: the main story's monthly cards,
- * then the special chapters' wide ones), each with its term and month and its title in Japanese and English, in order,
- * swiped sideways (arrows where the pointer is a mouse). Above it, the terms (102期 to 105期 with their school year, then
- * the two special chapters, "Specials") jump to their first card and mark the one the row is in. Under
- * it, the synopsis of the chapter the row is on (the game's Japanese; English by Hasu-KO where there is one): once the
- * row settles, the first card in full view, else the one a mouse points at or a term jumped to. "More" adds the
- * Japanese and the parts as the game's own part thumbnails (a frame from each), each opening its part; it closes when
- * the chapter changes, so the page below doesn't jump. A card opens the chapter's first part in the reader, the one
- * being read continues it (?resume=1); the heading opens the reader's chapter menu. The row starts at the chapter being
- * read, marked. The pictures load lazily.
+ * The front page's Story row, drawn as the game's 活動記録 screen (Assets/Scenes/ActivityRecord.unity, `level24` of the
+ * 5.1.0 APK's data.unity3d: its RectTransforms, Images, TMP and Text settings and the two cell animations, read
+ * 2026-12-18; docs/ui.md "Front page"). Sizes are the game's 1080-wide canvas units as `cqw` of the panel
+ * (1080 units = 100cqw), with floors where the game's text would be too small on a phone. The game's screen is light
+ * (ImgBack #f7f8f8, the year band #bccffc); the site is dark, so the panel is `surface` and the band the game's
+ * periwinkle #73a1ff at 20% over it (#263551), everything else in the game's own colours (the user, 2026-12-18). From
+ * the scene:
+ *  - the year band (ActivityRecordYearScroll, 100 units tall): each year in white Poppins Regular (50 units,
+ *    spacing -2) over a white line (5 units) with a diamond under it; a centred scroller showing three years
+ *    (cellInterval 0.33), the selected one at scale 1 and full opacity, the others at 0.85 of both
+ *    (ActivityRecordYearCellScroll); white triangles (ui_activityrecord_icon_triangle) jump to the oldest and latest
+ *    year. The two special chapters (the game's second segment, its own screen) are the band's last cell here;
+ *  - the monthly cards (ActivityRecordSeriesScrollView: centred, a card every 750 units, card 657 x 1115 with
+ *    radius 33 and a flat shadow 31 units below at 6% black), the neighbours' cards at 60% opacity
+ *    (ActivityRecordCellScroll's CanvasGroup curve); over each card the heading: the month in #73a1ff Poppins
+ *    Regular (46 units) above a #73a1fc line (6 units) that runs on into the next card's, a state mark on it
+ *    (ui_activityrecord_icon_pochi, or _pochi_check once every part is read), and under it the parts read out of all
+ *    (`{0} / {1}`, string literal 26093 of ActivityRecordSeriesScrollCell.UpdateContent), on the centred card only;
+ *    on the card's lower 400 units a black gradient (0 to 45%) with the title (Noto Sans JP Medium 29, centred) and
+ *    the synopsis (26, left), in white.
+ * As in the game, a tap on a card at the side centres it and a tap on the centred card opens it: the chapter's first
+ * part in the reader, or ?resume=1 for the chapter being read; "→ NOW" (ui_activityrecord_btn_now, dark here) centres the
+ * chapter being read. The synopsis on the card is English where there's a translation (Hasu-KO; 102期 has none);
+ * "More" adds the game's Japanese and the parts as the game's own part thumbnails, each opening its part, and closes
+ * when the chapter changes. The heading opens the reader's chapter menu.
  *
  * Like the montage above it (home/clips.tsx), the row moves on by itself: the next chapter every AUTO_MS, back to the
  * first after the last. Not with reduced motion (it starts paused), and it waits while it's off screen or the tab is
- * hidden, while a mouse is over it, a finger on it or keyboard focus in it, and while More is open; a swipe, a term or a
- * card pointed at starts the count over.
- * The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG 2.2.2 asks for the button).
+ * hidden, while a mouse is over it, a finger on it or keyboard focus in it, and while More is open; a swipe or a tap
+ * starts the count over. The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG
+ * 2.2.2 asks for the button).
  */
 export function StoryCarousel({ series, reading, summary, className, style }: {
   /** the chapters with a card, in order */
@@ -41,11 +57,11 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
 }) {
   const row = useRef<HTMLOListElement>(null);
   const box = useRef<HTMLElement>(null);
-  // whether there's more to either side, for the arrows
-  const [ends, setEnds] = useState({ start: true, end: false });
-  // the chapter the synopsis is about (null: the one being read, or the first), and whether More is open
+  const library = useReaderLibrary();
+  // the centred chapter (null: the one being read, or the first), and whether More is open
   const [view, setView] = useState<{ id: number | null; more: boolean }>({ id: null, more: false });
   const shown = series.find((s) => s.id === view.id) ?? series.find((s) => s.id === reading) ?? series[0];
+  const shownIndex = shown ? series.indexOf(shown) : -1;
   // for the settle timer, which outlives the render that set it
   const shownId = useRef<number | null>(null);
   shownId.current = shown?.id ?? null;
@@ -53,61 +69,45 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   useEffect(() => () => window.clearTimeout(settle.current), []);
   const terms = useMemo(() => termsOf(series), [series]);
   const cardOf = (id: number) => row.current?.querySelector<HTMLElement>(`[data-series="${id}"]`) ?? null;
-  /** Another chapter for the synopsis (More closes, so the page below keeps its place). */
+  /** Another chapter centred (More closes, so the page below keeps its place). */
   const pick = (id: number) => setView((v) => (v.id === id ? v : { id, more: false }));
+  // bumped when the row is moved by hand (and once it settles after moving by itself): the count starts over
+  const [kick, setKick] = useState(0);
 
-  const measure = () => {
-    const el = row.current;
-    if (!el) return;
-    const start = el.scrollLeft <= 1;
-    const end = el.scrollLeft >= el.scrollWidth - el.clientWidth - 1;
-    setEnds((e) => (e.start === start && e.end === end ? e : { start, end }));
-  };
-  /** Once the row settles: the chapter stays while its card is in full view, else it's the first card that is. */
+  /** Once the row settles: the chapter is the card nearest its centre, as the game's scroller selects. */
   const follow = () => {
     const el = row.current;
     if (!el) return;
-    const inView = (li: HTMLElement) => li.offsetLeft >= el.scrollLeft - 1 && li.offsetLeft + li.offsetWidth <= el.scrollLeft + el.clientWidth + 1;
-    // the row was moved: the count starts over, whether or not the chapter changes
     setKick((k) => k + 1);
-    const here = shownId.current != null ? cardOf(shownId.current) : null;
-    if (here && inView(here)) return;
-    const first = [...el.querySelectorAll<HTMLElement>("[data-series]")].find(inView);
-    if (first) pick(Number(first.dataset.series));
+    const mid = el.scrollLeft + el.clientWidth / 2;
+    let best: HTMLElement | null = null;
+    for (const li of el.querySelectorAll<HTMLElement>("[data-series]"))
+      if (!best || Math.abs(li.offsetLeft + li.offsetWidth / 2 - mid) < Math.abs(best.offsetLeft + best.offsetWidth / 2 - mid)) best = li;
+    if (best) pick(Number(best.dataset.series));
   };
   const onScroll = () => {
-    measure();
     window.clearTimeout(settle.current);
     settle.current = window.setTimeout(follow, SETTLE_MS);
   };
-  // start at the chapter being read, before the first paint (the cards' sizes are fixed, so the layout is known)
+  // start with the chapter being read centred, before the first paint (the cards' sizes are fixed, so the layout is known)
   useLayoutEffect(() => {
     const el = row.current;
     const card = reading != null ? cardOf(reading) : null;
-    if (el && card) scrollCarouselTo(el, card, "start", false);
-    measure();
-  }, [reading, series.length]);
-  const page = (d: number) => {
+    if (el && card) scrollCarouselTo(el, card, "center", false);
+  }, [reading, series.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A chapter's card to the centre (a year's first, a card tapped, the next one by itself); the row then settles on it. */
+  const goTo = (s: StoryIndexSeries | undefined) => {
     const el = row.current;
-    if (el) el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia(REDUCED_MOTION).matches ? "auto" : "smooth" });
-  };
-  /**
-   * A chapter's card to the row's start, for the synopsis (a term's first, or the next one by itself); the row then
-   * settles with it in view, which the synopsis keeps.
-   */
-  const goTo = (s: StoryIndexSeries) => {
-    const el = row.current;
-    const card = cardOf(s.id);
-    if (!el || !card) return;
-    scrollCarouselTo(el, card, "start", true);
+    const card = s && cardOf(s.id);
+    if (!el || !card || !s) return;
+    scrollCarouselTo(el, card, "center", true);
     pick(s.id);
   };
+
   // moving on by itself: whether it's on (the pause button), and what it waits for
   const [auto, setAuto] = useState(() => !matchMedia(REDUCED_MOTION).matches);
   const [hover, setHover] = useState(false);
   const [touching, setTouching] = useState(false);
-  // bumped when the row is moved by hand (and once it settles after moving by itself): the count starts over
-  const [kick, setKick] = useState(0);
   const [onScreen, setOnScreen] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
   useEffect(() => {
@@ -128,15 +128,16 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
     const t = window.setTimeout(() => {
       const active = document.activeElement;
       if (active && box.current?.contains(active) && active.matches(":focus-visible")) return setKick((k) => k + 1);
-      goTo(series[(series.findIndex((s) => s.id === shown.id) + 1) % series.length]);
+      goTo(series[(shownIndex + 1) % series.length]);
     }, AUTO_MS);
     return () => window.clearTimeout(t);
   }, [moving, shown?.id, series, kick]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const arrow = "h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
   const shownTerm = shown ? termKey(shown) : null;
-  // the synopsis in English where there's a translation (102期 has none), the game's Japanese under it with More
-  const en = shown?.descriptionEn || null;
-  const lead = en ?? shown?.description;
+  const termIndex = Math.max(0, terms.findIndex((t) => t.key === shownTerm));
+  const readOf = (s: StoryIndexSeries) => s.parts.filter((p) => library.progress[p.scriptId]?.finished).length;
+  const readingSeries = reading != null ? series.find((s) => s.id === reading) : undefined;
   return (
     <section
       ref={box}
@@ -163,160 +164,212 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
               {auto ? <Pause size={18} /> : <Play size={18} />}
             </button>
           )}
-          {/* a mouse can't swipe: arrows where the pointer is fine */}
-          <button type="button" onClick={() => page(-1)} disabled={ends.start} aria-label="Earlier chapters" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
+          {/* a mouse can't swipe: arrows where the pointer is fine, a card at a time as the game's scroller */}
+          <button type="button" onClick={() => goTo(series[shownIndex - 1])} disabled={shownIndex <= 0} aria-label="Earlier chapter" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
             <ChevronLeft size={20} />
           </button>
-          <button type="button" onClick={() => page(1)} disabled={ends.end} aria-label="Later chapters" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
+          <button type="button" onClick={() => goTo(series[shownIndex + 1])} disabled={shownIndex >= series.length - 1} aria-label="Later chapter" className={`hidden [@media(pointer:fine)]:flex ${arrow}`}>
             <ChevronRight size={20} />
           </button>
         </div>
       </div>
 
-      {/* the terms, as the 活動記録 screen's year row (pills joined by a line, the reader's drawer copies it): a tap jumps
-          to the term's first chapter; the term the row is in is filled. The special chapters stand apart */}
-      {terms.length > 1 && (
-        <div className="-mx-1 mt-3 flex items-start" role="group" aria-label="Jump to a term">
-          {terms.map((t, i) => {
-            const on = t.key === shownTerm;
-            const joined = !!terms[i + 1]?.year;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => goTo(t.first)}
-                aria-current={on ? "true" : undefined}
-                className={`group flex min-h-11 flex-col items-center rounded-md pt-1 pb-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${t.year ? "flex-1 basis-0" : "ml-1 flex-none px-0.5 xs:ml-2 xs:px-1"}`}
+      {/* the game's screen, dark like the site: full width on a phone like the montage */}
+      <div className="-mx-5 mt-3 overflow-hidden bg-surface text-fg [container-type:inline-size] md:mx-0 md:rounded-xl">
+        {terms.length > 1 && (
+          <div className="relative flex h-11 items-stretch bg-[#263551]" role="group" aria-label="Jump to a year">
+            <button type="button" onClick={() => goTo(terms[0].first)} disabled={termIndex === 0} aria-label="Oldest year" className="z-10 flex w-11 shrink-0 items-center justify-center disabled:opacity-40">
+              <Triangle className="-rotate-90" />
+            </button>
+            {/* three cells across, the selected one in the middle (the game's year scroller), sliding along */}
+            <div className="relative min-w-0 flex-1 overflow-hidden">
+              {/* the white line the years sit on, 24.5 of the band's 100 units below its middle */}
+              <span aria-hidden className="absolute inset-x-0 top-[74.5%] h-[max(1.5px,0.46cqw)] -translate-y-1/2 bg-white/60" />
+              <div
+                className="absolute inset-y-0 flex transition-[left] duration-300 ease-out motion-reduce:transition-none"
+                style={{ width: `${(terms.length * 100) / 3}%`, left: `${((1 - termIndex) * 100) / 3}%` }}
               >
-                <span className="relative flex w-full justify-center">
-                  {/* the line to the next term, from this pill's centre to the next one's (the years' tabs are equally wide) */}
-                  {joined && <span aria-hidden className="absolute left-1/2 top-1/2 h-px w-full bg-line" />}
-                  <span
-                    className={`relative whitespace-nowrap rounded-full border px-1.5 py-px text-[11px] font-bold xs:px-2 xs:text-xs ${t.year ? "font-jp" : ""} ${
-                      on ? "border-action bg-action text-ink" : "border-line bg-ink text-muted group-hover:border-muted group-hover:text-fg"
-                    }`}
-                  >
-                    {t.label}
+                {terms.map((t, i) => {
+                  const on = i === termIndex;
+                  return (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => goTo(t.first)}
+                      aria-current={on ? "true" : undefined}
+                      // only the three cells in view take focus
+                      tabIndex={Math.abs(i - termIndex) <= 1 ? undefined : -1}
+                      className="relative flex h-full flex-1 items-start justify-center focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+                    >
+                      <span
+                        className={`mt-[3px] whitespace-nowrap font-poppins text-[max(15px,4.6cqw)] leading-none tracking-[-0.04em] text-white transition duration-300 motion-reduce:transition-none ${on ? "" : "scale-[0.85] opacity-[0.85]"}`}
+                      >
+                        {t.label}
+                      </span>
+                      {/* the diamond on the line, under the year */}
+                      <span aria-hidden className={`absolute left-1/2 top-[74.5%] h-[max(7px,1.85cqw)] w-[max(7px,1.85cqw)] -translate-x-1/2 -translate-y-1/2 rotate-45 border-[1.5px] border-[#263551] bg-white transition duration-300 motion-reduce:transition-none ${on ? "" : "scale-[0.85]"}`} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <button type="button" onClick={() => goTo(terms[terms.length - 1].first)} disabled={termIndex === terms.length - 1} aria-label="Latest year" className="z-10 flex w-11 shrink-0 items-center justify-center disabled:opacity-40">
+              <Triangle className="rotate-90" />
+            </button>
+          </div>
+        )}
+
+        {/* the cards, centred: a card is 657 of 1080 units (60.8cqw), one every 750 (8.6cqw apart) */}
+        <ol
+          ref={row}
+          onScroll={onScroll}
+          // relative: the cards' offsetLeft (follow) is measured from the row
+          className="relative flex snap-x snap-mandatory gap-[8.6cqw] overflow-x-auto px-[19.6cqw] pb-[5cqw] pt-[3cqw] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {series.map((s, i) => {
+            const first = s.parts.find((p) => p.available);
+            const here = s.id === reading;
+            const wide = s.cardShape === "wide";
+            const on = i === shownIndex;
+            const read = readOf(s);
+            const synopsis = s.descriptionEn || s.description;
+            const href = here ? `${BASE}?resume=1` : first ? `${BASE}?story=${first.slug}` : `${BASE}?menu=1`;
+            return (
+              <li key={s.id} data-series={s.id} className="w-[60.8cqw] shrink-0 snap-center">
+                {/* the heading: the month over the line (which runs on into the neighbours'), the state mark on it,
+                    the parts read under it on the centred card */}
+                <div className="relative flex flex-col items-center">
+                  <span className="max-w-full truncate font-poppins text-[max(13px,4.26cqw)] leading-tight text-[#73a1ff]">{s.monthText || s.yearText}</span>
+                  <span className="relative mt-[0.8cqw] flex h-[max(14px,3.7cqw)] w-full items-center justify-center">
+                    <span aria-hidden className={`absolute inset-y-1/2 h-[max(1.5px,0.56cqw)] -translate-y-1/2 bg-[#73a1fc] ${i === 0 ? "left-1/2" : "-left-[4.3cqw]"} ${i === series.length - 1 ? "right-1/2" : "-right-[4.3cqw]"}`} />
+                    <StateMark done={read === s.parts.length && read > 0} />
                   </span>
-                </span>
-                <span className="mt-0.5 text-[10px] tabular-nums text-muted">{t.sub}</span>
-              </button>
+                  <span className={`mt-[0.4cqw] font-poppins text-[max(11px,2.4cqw)] tabular-nums leading-tight text-[#73a1ff] transition-opacity duration-300 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden={!on}>
+                    {read} / {s.parts.length}
+                  </span>
+                </div>
+                <a
+                  href={href}
+                  // a card at the side is centred first, as the game's cells are; the centred one opens
+                  onClick={(e) => {
+                    if (on) return;
+                    e.preventDefault();
+                    goTo(s);
+                  }}
+                  aria-label={`${s.yearText} ${s.monthText}: ${s.titleEn ?? s.title}`}
+                  className={`relative mt-[1.6cqw] block overflow-hidden rounded-[3.05cqw] bg-ink shadow-[0_2.9cqw_0_rgba(0,0,0,0.35)] transition-opacity duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#73a1ff] ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${on ? "opacity-100" : "opacity-60"}`}
+                >
+                  <img src={assetUrl(s.card!)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                  {/* the lower 400 of 1115 units: black from 0 to 45%, starting 12% in; the title and the synopsis on it */}
+                  <span className={`absolute inset-x-0 bottom-0 flex flex-col justify-end bg-[linear-gradient(to_bottom,rgba(0,0,0,0)_12%,rgba(0,0,0,0.45))] px-[3.9cqw] text-white ${wide ? "top-0 pb-[1.6cqw]" : "h-[36%] pb-[3.2cqw]"}`}>
+                    <span lang="ja" className="line-clamp-2 text-center font-jp text-[max(12px,2.7cqw)] font-medium leading-snug">{s.title}</span>
+                    {s.titleEn && <span className="mt-0.5 line-clamp-1 text-center text-[max(10px,2.2cqw)] leading-snug text-white/80">{s.titleEn}</span>}
+                    {!wide && (
+                      <span lang={s.descriptionEn ? "en" : "ja"} className={`mt-[1.2cqw] line-clamp-4 text-left text-[max(10.5px,2.4cqw)] font-medium leading-snug ${s.descriptionEn ? "" : "font-jp"}`}>
+                        {synopsis}
+                      </span>
+                    )}
+                  </span>
+                </a>
+              </li>
             );
           })}
-        </div>
-      )}
+        </ol>
 
-      {/* padded a little all round so the cards' outline (the chapter being read, keyboard focus) isn't clipped */}
-      <ol
-        ref={row}
-        onScroll={onScroll}
-        className="relative -mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
-      >
-        {series.map((s) => {
-          const first = s.parts.find((p) => p.available);
-          const here = s.id === reading;
-          const wide = s.cardShape === "wide";
-          const on = s.id === shown?.id;
-          return (
-            <li
-              key={s.id}
-              data-series={s.id}
-              className={`shrink-0 snap-start ${wide ? "w-56" : "w-28"}`}
-              // a mouse pointing at a card shows its synopsis (a tap opens the card anyway); the keyboard by focus
-              onPointerEnter={(e) => e.pointerType === "mouse" && pick(s.id)}
-              onFocus={(e) => e.target.matches(":focus-visible") && pick(s.id)}
-            >
-              <a href={here ? `${BASE}?resume=1` : first ? `${BASE}?story=${first.slug}` : `${BASE}?menu=1`} className="group block focus-visible:outline-none">
-                <img
-                  src={assetUrl(s.card!)}
-                  alt=""
-                  loading="lazy"
-                  className={`w-full rounded-lg bg-surface object-cover group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${here ? "outline outline-2 outline-offset-2 outline-action" : ""}`}
-                />
-                {/* the chapter the synopsis below is about, marked as the terms mark theirs */}
-                <span className={`mt-2 block h-0.5 rounded-full ${on ? "bg-action" : "bg-transparent"}`} />
-                <span className="mt-1.5 block text-xs text-muted">
-                  {here ? <span className="font-medium text-action">Reading · </span> : null}
-                  {s.yearText} {s.monthText}
-                </span>
-                <span lang="ja" className="mt-0.5 line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">
-                  {s.title}
-                </span>
-                {s.titleEn && <span className="mt-0.5 line-clamp-2 text-xs leading-snug text-muted">{s.titleEn}</span>}
-              </a>
-            </li>
-          );
-        })}
-      </ol>
-
-      {shown && lead && (
-        <div className="mt-3 border-t border-line pt-3">
-          <p className="text-xs text-muted">
-            {[shown.yearText, shown.monthText].filter(Boolean).join(" ")} · {shown.parts.length} {shown.parts.length === 1 ? "part" : "parts"}
-          </p>
-          {/* three lines while closed, kept at three so the page doesn't jump between chapters */}
-          <p lang={en ? "en" : "ja"} className={`mt-1 text-sm leading-snug ${en ? "" : "font-jp"} ${view.more ? "" : "line-clamp-3 min-h-[3lh]"}`}>
-            {lead}
-          </p>
-          {view.more && (
-            <>
-              {en && (
-                <p lang="ja" className="mt-2 font-jp text-sm leading-snug text-muted">
+        {shown && (
+          <div className="px-4 pb-3">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
+                aria-expanded={view.more}
+                className="-ml-2 inline-flex min-h-11 items-center rounded-md px-2 font-poppins text-sm text-[#73a1ff] hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#73a1ff]"
+              >
+                {view.more ? "Less" : "More"}
+              </button>
+              {/* the game's NOW button: back to the chapter being read */}
+              {readingSeries && readingSeries.id !== shown.id && (
+                <button
+                  type="button"
+                  onClick={() => goTo(readingSeries)}
+                  aria-label="Back to the chapter you're reading"
+                  className="flex h-11 items-center rounded-full bg-ink px-5 font-poppins text-base ring-1 ring-[#73a1ff]/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#73a1ff]"
+                >
+                  <span className="bg-gradient-to-r from-[#6bddfc] to-[#9996ff] bg-clip-text text-transparent">→ NOW</span>
+                </button>
+              )}
+            </div>
+            {view.more && (
+              <div className="pb-1">
+                <p lang="ja" className="font-jp text-sm leading-relaxed">
                   {shown.description}
                 </p>
-              )}
-              <ol className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
-                {shown.parts.map((p) => (
-                  <li key={p.scriptId}>
-                    <a
-                      href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
-                      className="group block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                    >
-                      <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
-                      <span className="mt-1 block truncate text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">{p.label}</span>
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
-            aria-expanded={view.more}
-            className="-ml-2 mt-1 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
-          >
-            {view.more ? "Less" : "More"}
-          </button>
-        </div>
-      )}
+                {shown.descriptionEn && <p className="mt-1 text-sm leading-relaxed text-muted">{shown.descriptionEn}</p>}
+                <ol className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+                  {shown.parts.map((p) => (
+                    <li key={p.scriptId}>
+                      <a
+                        href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
+                        className="group block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#73a1ff]"
+                      >
+                        <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
+                        <span className="mt-1 flex items-center gap-1 font-poppins text-xs text-[#73a1ff] group-hover:underline group-hover:underline-offset-4">
+                          <span className="truncate">{p.label}</span>
+                          {library.progress[p.scriptId]?.finished && <span aria-label="read">✓</span>}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </section>
+  );
+}
+
+/** The game's state mark: a white dot ringed in #6e9cff (ui_activityrecord_icon_pochi), filled with a check once read. */
+function StateMark({ done }: { done: boolean }) {
+  return done ? (
+    <span aria-label="all parts read" className="relative flex h-[max(14px,3.7cqw)] w-[max(14px,3.7cqw)] items-center justify-center rounded-full border-[1.5px] border-[#cdddff] bg-[#73a1ff] text-[max(8px,2cqw)] leading-none text-white">
+      ✓
+    </span>
+  ) : (
+    <span aria-hidden className="relative h-[max(11px,2.8cqw)] w-[max(11px,2.8cqw)] rounded-full border-[max(2.5px,0.5cqw)] border-[#6e9cff] bg-white" />
+  );
+}
+
+/** The game's white triangle (ui_activityrecord_icon_triangle, 34 x 20, pointing up). */
+function Triangle({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 34 20" aria-hidden className={`h-[10px] w-[17px] fill-white ${className}`}>
+      <path d="M17 1.5 32.5 18.5H1.5Z" strokeLinejoin="round" />
+    </svg>
   );
 }
 
 const termKey = (s: StoryIndexSeries) => (s.segment === 0 ? `y${s.fiscalYear}` : `s${s.segment}`);
 
 /**
- * The row's terms in order: the main story's years (102期 with its school year, 2022 from April), then the two special
- * chapters (AdvSeries segment 1, "Chapter PERENNIAL" and "Chapter BRIGHT SEEDS") as one, "Specials" (the user found
- * "Chapter" on its own unclear). Each with its first chapter, where its tab jumps.
+ * The year band's cells in order: the main story's school years as the game prints them (2022 for 102期, from
+ * April), then the two special chapters (AdvSeries segment 1, "Chapter PERENNIAL" and "Chapter BRIGHT SEEDS") as one,
+ * "Specials" (the game gives them their own screen; "Chapter" on its own was unclear to the user). Each with its first
+ * chapter, where its cell jumps.
  */
 function termsOf(series: StoryIndexSeries[]) {
-  const out: { key: string; label: string; sub: string; year: boolean; first: StoryIndexSeries }[] = [];
+  const out: { key: string; label: string; first: StoryIndexSeries }[] = [];
   for (const s of series) {
     const key = termKey(s);
     if (out.some((t) => t.key === key)) continue;
-    out.push(
-      s.segment === 0
-        ? { key, label: s.yearText, sub: String(s.fiscalYear), year: true, first: s }
-        : { key, label: "Specials", sub: "\u00a0", year: false, first: s },
-    );
+    out.push({ key, label: s.segment === 0 ? String(s.fiscalYear) : "Specials", first: s });
   }
   return out;
 }
 
 /** A part's thumbnail (the game's 828x238 frame from it), or a placeholder where the index has none. */
 export function PartThumb({ part, lazy = false, className }: { part: StoryIndexPart; lazy?: boolean; className: string }) {
-  if (!part.thumbnail) return <span className={`block bg-surface ${className}`} />;
-  return <img src={assetUrl(part.thumbnail)} alt="" loading={lazy ? "lazy" : undefined} className={`bg-surface object-cover ${className}`} />;
+  if (!part.thumbnail) return <span className={`block bg-line ${className}`} />;
+  return <img src={assetUrl(part.thumbnail)} alt="" loading={lazy ? "lazy" : undefined} className={`bg-line object-cover ${className}`} />;
 }

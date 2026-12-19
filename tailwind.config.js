@@ -71,6 +71,8 @@ export default {
       fontFamily: {
         sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],
         jp: ["Noto Sans JP", "Hiragino Sans", "Meiryo", "sans-serif"],
+        // the game's Latin face in its 活動記録 screen (years, months, counts; src/home/story.tsx)
+        poppins: ["Poppins", "Inter", "system-ui", "sans-serif"],
       },
     },
   },

@@ -56,16 +56,21 @@ focus a Fes×LIVE row with a clip), and small true facts are drawn as instrument
 the moment marked; the members on stage as their badges). Order on a phone: title, the Fes×LIVE montage, Continue
 reading, Story (a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
-untitled cards the user found gave no context; 2026-12-18, the user asked for it to be more interesting: the terms above it as the 活動記録 screen's year row (pills joined by a line, as the reader's
-drawer copies it; the user found plain tabs boring and asked for something more like the game): 102期 to 105期 with their
-school year, then the two special chapters as "Specials" (our build's segment label "Chapter" alone was unclear; the members who joined each year, as face icons,
-were tried and dropped: a term's cast is more than its newcomers); a tap jumps, the term the row is in is filled,
-and under it the synopsis of the chapter the row is on (the game's Japanese, English by Hasu-KO where there is one; the first
-card in full view once the row settles, or the one a mouse points at), three lines, with More for the Japanese and the
-chapter's parts as the game's own part thumbnails, each a frame from that part (More closes when the chapter changes, so the
-page below doesn't jump). The row moves on by itself every 6 s like the montage, wrapping after the last chapter, with a
-pause button; it waits off screen, in a hidden tab, under a mouse or keyboard focus and with More open, and starts paused
-under reduced motion; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
+untitled cards the user found gave no context; 2026-12-18, redone as the game's own 活動記録 screen at
+the user's request ("more interesting", then "like the original game"). Its layout comes from the 5.1.0 APK's
+`ActivityRecord.unity` (`level24` of `data.unity3d`, read with UnityPy and the game's IL2CPP type trees): a year band
+with the school years in white Poppins on a line with a diamond under each, three across, the selected one full size and the
+others at 85% (the game's ActivityRecordYearCellScroll), triangles to the oldest and latest, and the two special chapters
+as a last cell, "Specials"; centred cards, neighbours at 60% (ActivityRecordCellScroll), each under its month in #73a1ff
+Poppins on a line with the game's state mark, the parts read out of all (`{0} / {1}`, the game's format) on the centred card,
+and the title and synopsis in white Noto Sans JP Medium over a black gradient on the card (English synopsis by Hasu-KO where
+there is one). A tap on a side card centres it and the centred one opens, as in the game; "→ NOW" centres the chapter being
+read; More adds the Japanese and the parts as the game's part thumbnails. The game's screen is light (#f7f8f8, band
+#bccffc); here it's dark like the site (`surface`, band #263551; the user asked for dark). Tried and dropped on the way:
+plain underlined tabs ("boring"), the newcomers' face icons on each term (a term's cast is more than its newcomers), "Chapter"
+as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
+after the last chapter, with a pause button; it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
+and with More open, and starts paused under reduced motion; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
 with its archive thumbnail, or its clip and line when it's one of the hand-picked four), This week (lives and streams within 3 days of today's date in earlier years, each opening
 past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
 `src/home/calendar.tsx`, `public/data/home_calendar.json` from `scripts/build_home_calendar.py`), the concerts as a
