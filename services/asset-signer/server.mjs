@@ -5,7 +5,7 @@ import { LOAD_REPORT_PATH, READ_REPORT_PATH, createLoadReportHandler, createRead
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
  *
- * Validates Origin/Referer and object path prefix, enforces DEV_ACCESS_KEY on protected
+ * Validates Origin/Referer (except under PUBLIC_PREFIXES) and object path prefix, enforces DEV_ACCESS_KEY on protected
  * prefixes (`/_k/<key>/...`, PROTECTED_PREFIXES; none by default), signs a short-lived URL (cached in
  * memory per instance), and 302-redirects the browser to it. SIGNING_MODE picks the link:
  * - `gcs` (default): a GCS V4 URL signed via the keyless IAM Credentials `signBlob` API,
@@ -42,6 +42,9 @@ const DEFAULT_PREFIXES = ["3d/", "assets/", "bgm/", "gacha/", "live/", "pjsk/", 
 // prefixes that need DEV_ACCESS_KEY (`/_k/<key>/…`): none since pjsk/ went public on 2026-12-13
 const DEFAULT_PROTECTED_PREFIXES = [];
 const DEFAULT_HOSTS = ["coolguy5530.github.io", "localhost", "127.0.0.1"];
+// prefixes served without an allowed Origin/Referer: the card pages' link-preview images (gacha/og/, one 1200 × 630
+// JPEG per card, docs/card-viewer.md), which chat apps' crawlers fetch with neither header
+const DEFAULT_PUBLIC_PREFIXES = ["gacha/og/"];
 
 export function parseCsv(raw, fallback) {
   if (raw === undefined || raw === null || !String(raw).trim()) return fallback;
@@ -418,6 +421,7 @@ export function createSignerHandler({
   protectedPrefixes = parseCsv(process.env.PROTECTED_PREFIXES, DEFAULT_PROTECTED_PREFIXES),
   devAccessKey = process.env.DEV_ACCESS_KEY || "",
   allowedHosts = parseCsv(process.env.ALLOWED_HOSTS, DEFAULT_HOSTS),
+  publicPrefixes = parseCsv(process.env.PUBLIC_PREFIXES, DEFAULT_PUBLIC_PREFIXES),
   signUrl = createIamBlobSigner(),
   cacheTtlMs = CACHE_TTL_MS,
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
@@ -520,14 +524,14 @@ export function createSignerHandler({
       return;
     }
 
-    if (!checkRequestOrigin(req.headers, allowedHosts)) {
+    const { providedKey, cleanPathname } = extractAuthAndPathname(rawPathname);
+    const validated = validateObjectPath(cleanPathname, allowedPrefixes, protectedPrefixes);
+    const isPublic = validated.ok && !validated.protected && publicPrefixes.some((prefix) => validated.key.startsWith(prefix));
+    if (!isPublic && !checkRequestOrigin(req.headers, allowedHosts)) {
       res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("Forbidden: origin not allowed");
       return;
     }
-
-    const { providedKey, cleanPathname } = extractAuthAndPathname(rawPathname);
-    const validated = validateObjectPath(cleanPathname, allowedPrefixes, protectedPrefixes);
     if (!validated.ok) {
       res.writeHead(validated.status, {
         ...CORS_HEADERS,

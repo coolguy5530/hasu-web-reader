@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
-import { Play, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Play, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
 import { NAMES_EN } from "./listState";
@@ -11,8 +11,8 @@ import { gachaSound } from "./sound";
 /**
  * A card's art and animation (#156): the hover preview (the full art before training beside its home movie, the art
  * animated as the game's home screen loops it) wherever a card is listed, and the card viewer (art before / after
- * training, the home movie, the UR get movie, its banners), opened by a click: in the gacha page as a popup, so a
- * result stays behind it, and as cards.html?c=<series>.
+ * training, the home movie, the UR get movie, its banners), opened by a click in the gacha page as a popup, so a
+ * result stays behind it; it links to the card's own page (card/<series>.html, CardPage).
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
@@ -22,13 +22,13 @@ const VIEWER = {
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", get: "獲得演出", close: "閉じる",
     show: "表示", version: "特訓",
     featured: "ピックアップされたガチャ", pool: "排出されたガチャ", none: "ガチャには登場しません", owned: (d: string) => `${d}に獲得`,
-    notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`,
+    notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
   },
   en: {
     before: "Before training", after: "After training", art: "Art", home: "Home", get: "Get movie", close: "Close",
     show: "Show", version: "Training",
     featured: "Featured on", pool: "In the pool of", none: "Not in any gacha", owned: (d: string) => `Pulled ${d}`,
-    notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`,
+    notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
   },
 };
 
@@ -256,6 +256,11 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
               </div>
             </div>
           </div>
+          {/* the card's own page: stats, skills, voices (card/<series>.html) */}
+          <a href={`${import.meta.env.BASE_URL}card/${series}.html`} className={`flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-gradient font-jp text-xs font-medium text-white ${FOCUS}`}>
+            {v.page}
+            <ArrowUpRight size={14} aria-hidden />
+          </a>
           {/* the views: what to show (art, home movie, get movie) and, where there are two, before / after training */}
           <div className="flex flex-col items-start gap-2">
             {(card.home?.length || card.movie) && (
@@ -304,7 +309,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
 }
 
 /** One choice of several, as one pill split into segments (the chosen one in the game's gradient). */
-function Segmented<T extends string>({ label, value, options, onChange }: {
+export function Segmented<T extends string>({ label, value, options, onChange }: {
   label: string;
   value: T;
   options: { value: T; label: string; icon?: React.ReactNode }[];
