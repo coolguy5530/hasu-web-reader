@@ -31,6 +31,22 @@ interface Mip0Entry {
 
 type Gltf = { scene: THREE.Object3D; parser: any; userData: Record<string, any> };
 
+/** What upgradeDeferredMip0 reads of a loaded GLB. */
+export type UpgradableGltf = Gltf;
+
+/**
+ * A loaded GLB cut down to what upgradeDeferredMip0 reads (its JSON, its scene, the textures it loaded), so a queue of
+ * them doesn't hold each GLB's binary and the parser's copies of it until its turn. Call it once its textures are loaded.
+ */
+export function upgradable(gltf: Gltf): UpgradableGltf {
+  const textures = new Map<string, Promise<unknown>>();
+  (gltf.parser.json.textures ?? []).forEach((_: unknown, i: number) => {
+    const p = gltf.parser.cache.get(`texture:${i}`);
+    if (p) textures.set(`texture:${i}`, p);
+  });
+  return { scene: gltf.scene, userData: gltf.userData, parser: { json: gltf.parser.json, cache: { get: (k: string) => textures.get(k) } } };
+}
+
 /** Whether a loaded GLB is a lo GLB whose top levels come after. */
 export function hasDeferredMip0(gltf: Gltf): boolean {
   return !!gltf.parser?.json?.scenes?.[0]?.extras?.deferredMip0?.uri;
@@ -86,6 +102,7 @@ export function upgradeDeferredMip0(gltf: Gltf, url: string, { alive = () => tru
         if (!own || !lower?.length || lower[0].width >= e.width) continue; // (not split, or done)
         const mipmaps = [{ data: level0, width: e.width, height: e.height }, ...lower] as THREE.CompressedTexture["mipmaps"];
         const source = new THREE.Source({ width: e.width, height: e.height });
+        if (!alive()) return;
         const all = new Set<THREE.Texture>([own, ...samplerCopiesOf(own), ...(bySource.get(own.source) ?? [])]);
         for (const t of all as Set<THREE.CompressedTexture>) {
           t.dispose();

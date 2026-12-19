@@ -1596,6 +1596,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // Why the line's timers are on hold: the stage is paused ("stage"), a movie is buffering ("movie")
   const timerHoldsRef = useRef(new Set<string>());
   const firstGateDoneRef = useRef(false);
+  // whether a model that arrives now fetches its textures' top mip level (deferredMip0.ts): once a line's stage is in
+  const topMipsOpenRef = useRef(false);
   // Novel mode: NovelView.ShowAsync renders the story camera once and disables it (5.1.0 RVA 0x43F02C4) and only
   // [ノベル背景更新] renders it again (UpdateBackground, 0x43F06F4), so the picture stays still (no blinks, no lip flap)
   // under the novel view. The scripted camera only: a free orbit view keeps drawing.
@@ -2670,6 +2672,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           syncSeq: 0,
         };
         charactersRef.current.set(cState.name, loaded);
+        // a member who arrives once the line's stage is in (a hidden load, a late walk-on) gets her top mip level now
+        if (topMipsOpenRef.current) void modelScene.userData.__upgradeMip0?.().catch(() => {});
       } catch (err) {
         console.warn(`[StageCanvas] Character load failed for ${cState.name}:`, err);
         void donor?.then((g) => disposeGltf(g), () => {}); // (never grafted)
@@ -3193,6 +3197,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
     // holds the line (voice, typewriter, timeline, Next) until the stage is ready.
     const trackedTasks: Array<{ name: string; promise: Promise<unknown> }> = [];
+    topMipsOpenRef.current = false; // (until this line's stage is in: its loads come first)
     const addLoad = (name: string, promise: Promise<unknown>) => {
       trackedTasks.push({ name, promise });
     };
@@ -3797,15 +3802,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (cameraModeRef.current === "orbit") seatOrbit();
       }
       for (const c of hiddenLoads) loadHidden(c, arrivedInOrder);
-      // the line's members' textures get their top mip level now (a lo GLB's: deferredMip0.ts), and those whose model
-      // was still coming when a timed-out gate gave up get theirs as it arrives
-      const upgradeTopMips = () => {
-        for (const name of Object.keys(snap.characters)) {
-          void charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0?.().catch(() => {});
-        }
-      };
-      upgradeTopMips();
-      if (timedOut) void Promise.allSettled(trackedTasks.map((t) => t.promise)).then(() => !cancelled && upgradeTopMips());
+      // the line's members' textures get their top mip level now (a lo GLB's: deferredMip0.ts); members whose model is
+      // still coming (a timed-out gate, the hidden loads) get theirs as they arrive (syncCharacter, topMipsOpenRef)
+      topMipsOpenRef.current = true;
+      for (const name of Object.keys(snap.characters)) {
+        void charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0?.().catch(() => {});
+      }
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);

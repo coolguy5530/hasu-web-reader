@@ -185,8 +185,14 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
     # the old split goes first: if splitting the new file fails, the viewers mustn't load the old model from it
     export_astc_split.remove_split(dest.parent, cid)
     g.save_binary(str(dest))
-    # and its split: a first download without the textures' top mip level, and that level (#196)
-    split = export_astc_split.split(cid, out, out)
+    # and its split: a first download without the textures' top mip level, and that level (#196). Without it the viewers
+    # load the whole _astc.glb, so a failed split leaves that and no split files.
+    try:
+        split = export_astc_split.split(cid, out, out)
+    except Exception as ex:  # noqa: BLE001
+        export_astc_split.remove_split(dest.parent, cid)
+        print(f"  {cid}_astc_lo.glb / _astc_mip0.glb FAILED: {ex} (the viewers load {dest.name} instead)")
+        split = None
     rgba = sum(int(r["size"].split("x")[0]) * int(r["size"].split("x")[1]) * 4 * 4 // 3 for r in report)
     return {"costume": cid, "out": str(dest), "bytes": dest.stat().st_size, "was_bytes": glb_path.stat().st_size,
             "gpu": sum(r["gpu"] for r in report), "rgba": rgba, "textures": report, "missing": sorted(missing),

@@ -69,7 +69,7 @@ for rel in "$@"; do
   # a costume's split (export_astc_split.py) that the export no longer has: the viewers load it before _astc.glb, so
   # a stale one in the bucket would show the old model
   if [ -d "$src" ]; then
-    gcloud storage ls "$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb" 2>/dev/null | while read -r obj; do
+    { gcloud storage ls "$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb" 2>/dev/null || true; } | while read -r obj; do
       [ -e "$src/${obj#"$BUCKET/$rel/"}" ] || { echo "    removing $obj (not in the export)"; gcloud storage rm "$obj" --quiet; }
     done
   fi

@@ -11,7 +11,7 @@ import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
-import { hasDeferredMip0, loAstcGlbUrl, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { hasDeferredMip0, loAstcGlbUrl, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
@@ -1572,8 +1572,10 @@ export class LiveStage {
 
   /** Costume model loads in flight (loadModel) */
   private modelLoads = 0;
-  /** Lo GLBs waiting for their textures' top level, and how many are downloading it */
-  private topMipQueue: { gltf: GLTF; url: string }[] = [];
+  /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
+  private topMipQueue: { gltf: UpgradableGltf; url: string }[] = [];
+  /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
+  private noLoGlb = new Set<string>();
   private topMipsLoading = 0;
 
   /**
@@ -1588,6 +1590,10 @@ export class LiveStage {
       this.topMipsLoading++;
       try {
         await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded });
+        // (its GPU textures are the full chain now)
+        for (const m of this.members.values()) {
+          for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
+        }
         this.invalidate();
       } catch {
         // (logged: the half-size levels stay)
@@ -1605,7 +1611,8 @@ export class LiveStage {
   private async loadModelFrom(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
     const dir = `${this.costumeBase}/${costume}`;
     const astcUrl = `${dir}/${costume}_astc.glb`;
-    const urls = [...(this.useAstc ? [loAstcGlbUrl(astcUrl), astcUrl] : []), `${dir}/${costume}.glb`];
+    const lo = this.noLoGlb.has(costume) ? [] : [loAstcGlbUrl(astcUrl)];
+    const urls = [...(this.useAstc ? [...lo, astcUrl] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
         const g = await this.loader.loadAsync(url);
@@ -1621,10 +1628,12 @@ export class LiveStage {
         const astc = g.scene.userData.textureRows === "unity";
         // the game's toon shading when the export carries the Unity materials, else MeshToon
         const game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;
-        if (hasDeferredMip0(g)) this.topMipQueue.push({ gltf: g, url }); // (its top level once no costume is loading)
+        // its top level once no costume is loading (only what the upgrade needs is kept, not the GLB's binary)
+        if (hasDeferredMip0(g)) this.topMipQueue.push({ gltf: upgradable(g), url });
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
+        if (url.endsWith("_astc_lo.glb")) this.noLoGlb.add(costume);
         if (!/_astc(_lo)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
       }
     }
@@ -1801,6 +1810,7 @@ export class LiveStage {
       subBones: createSubBoneController(built.model),
       cutouts: cutoutsOf(built.looks),
       free: () => {
+        built.model.userData.__unloaded = true; // (its top mip level, if queued, is dropped)
         built.cloth?.dispose();
         this.freeParts([built.model], built.looks);
       },
