@@ -80,8 +80,9 @@ export default {
         // "Poppins Fallback": Arial sized like Poppins until it loads (src/index.css)
         sans: ["Poppins", "Poppins Fallback", "Noto Sans JP", "system-ui", "sans-serif"],
         jp: ["Noto Sans JP", "Hiragino Sans", "Meiryo", "sans-serif"],
-        // the game's Latin face in its 活動記録 screen (years, months, counts; src/home/story.tsx)
-        poppins: ["Poppins", "Inter", "system-ui", "sans-serif"],
+        // the 活動記録 row's Latin text (src/home/story.tsx), where the game sets Poppins Regular: the same face as `sans`,
+        // without its Japanese fallback
+        poppins: ["Poppins", "Poppins Fallback", "system-ui", "sans-serif"],
       },
     },
   },
