@@ -221,6 +221,15 @@ position.
   The character light (`setLight`) waits for the stage's light tracks; dancers are neutral until phase 4.
 - `cast.ts`: the default cast is the vocal's singers through the cast swap's pairs, read the other way round, then
   the next members not yet cast, each in her most-worn stage costume.
+- **MVs 0212 (星空のメロディー) and 0325 (豚になってyeahyeah) film through the sub camera.** Their `main_camera` clip
+  is one constant frame: `mainCam` parked 27 m off, below the floor, turned 90°, with no parameter node. Their
+  `sub_camera_<id>` clip (14 curves on `subCam` and two other nodes, the whole song) films the dance, and the stage
+  presumably shows it on a screen in front of the parked main camera. The export samples only `main_camera`, so with no
+  stage these two show an empty frame under the MV camera (the free camera works). To do: sample `sub_camera` too,
+  and show it when `main_camera` is a single frame (the sub camera's FOV is its own `cameraParameter`'s z × 100,
+  `SubCamera.LateUpdate`). The packager writes NaN for the missing FOV and focus; the player falls back to 27.0°, the
+  50 mm lens, the commonest of the MVs' few lenses (37.8° 35 mm, 27.0° 50 mm, 22.6° 60 mm, 17.1° 80 mm, 11.4° 120 mm
+  on a 24 mm-high sensor).
 - Not yet: the MV's stage, props (the guitar positions hold nothing, the sitting one sits on air), effects and post
   effects (phase 4); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
   the export doesn't sample yet); cut-ins inside their parent MV; heel offsets.

@@ -13,6 +13,12 @@ import { activeClip, clipTimeOf } from "./schedule";
 
 /** SekaiCameraAspect.TargetAspect (the class's static constructor: 0x3fe38e39) */
 const TARGET_ASPECT = 16 / 9;
+/**
+ * The FOV of a camera clip without the parameter node (fixed cameras: MVs 0212, 0325), whose value is in the rig prefab,
+ * not the CDN bundles: 27.0°, the 50 mm lens. The MVs' FOVs sit on a few lenses on a 24 mm-high sensor (37.8° 35 mm,
+ * 27.0° 50 mm, 22.6° 60 mm, 17.1° 80 mm, 11.4° 120 mm), and 50 mm is the commonest, at the start of a clip and overall.
+ */
+const FALLBACK_FOV = 27.0;
 /** Between frames further apart than this, the camera cut: hold the earlier frame (pjsk-hasu's mvCamera.ts) */
 const CUT_M = 0.5, CUT_DEG = 20, CUT_FOV = 5;
 
@@ -60,7 +66,7 @@ export function applyMvCamera(
     camera.quaternion.slerpQuaternions(_qa, _qb, w);
   }
   camera.quaternion.multiply(FLIP);
-  const fov16x9 = cut || w <= 0 ? fa : fa + (fb - fa) * w;
+  const fov16x9 = Number.isNaN(fa) ? FALLBACK_FOV : cut || w <= 0 ? fa : fa + (fb - fa) * w;
   const fov = verticalFov(fov16x9, camera.aspect);
   if (Math.abs(camera.fov - fov) > 1e-4) {
     camera.fov = fov;
