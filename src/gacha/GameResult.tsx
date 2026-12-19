@@ -3,6 +3,7 @@ import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, type GachaIndex } from "./catalog";
 import type { PulledCard } from "./state";
 import type { Strings } from "./strings";
+import { cardHover } from "./CardViewer";
 
 /**
  * GachaResultNewUI (the client's level4; layout from its prefab tree, docs/gacha.md): on ui_gacha_result_bg_image,
@@ -28,7 +29,7 @@ function box(u: number, x: number, y: number, w: number, h: number): CSSProperti
 }
 
 /** GachaCardResultCell, 290 × 444: shadow, CardView (art + frame), ImageNew, GachaPrizeResult0/1. */
-function Cell({ u, c, index, t, x, y, delay }: { u: number; c: PulledCard; index: GachaIndex; t: Strings; x: number; y: number; delay: number }) {
+function Cell({ u, c, index, t, x, y, delay, onCard }: { u: number; c: PulledCard; index: GachaIndex; t: Strings; x: number; y: number; delay: number; onCard: (s: number) => void }) {
   const card = index.cards[c.series];
   return (
     <div style={{ ...box(u, x, y, 290, 444), animationDelay: `${delay}ms` }} className="motion-safe:animate-[gachaCellIn_320ms_ease-out_both]">
@@ -43,10 +44,18 @@ function Cell({ u, c, index, t, x, y, delay }: { u: number; c: PulledCard; index
           opacity: 0.35,
         }}
       />
-      <div style={{ ...box(u, 0, -25, 290, 394), borderRadius: 12 * u }} className="overflow-hidden" title={`${card.r} ${card.name}`}>
+      {/* ButtonCell: the game opens the card's details on a tap */}
+      <button
+        type="button"
+        onClick={() => onCard(c.series)}
+        {...cardHover(c.series)}
+        style={{ ...box(u, 0, -25, 290, 394), borderRadius: 12 * u }}
+        className="overflow-hidden transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        title={`${card.r} ${card.name}`}
+      >
         <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} className="absolute inset-0 h-full w-full object-cover" />
         <img src={assetUrl(cardFrame(card))} alt="" className="absolute inset-0 h-full w-full" />
-      </div>
+      </button>
       {c.isNew && <img src={ui("ui_common_new_batch")} alt={t.isNew} style={{ position: "absolute", left: 0, top: 396 * u, width: 96 * u, height: 48 * u }} />}
       {c.limitBreak > 0 && (
         <Strip u={u} x={-24}>
@@ -119,9 +128,11 @@ export interface ResultProps {
   onRetry: () => void;
   onTop: () => void;
   onExchange: () => void;
+  /** open a card in the viewer */
+  onCard: (series: number) => void;
 }
 
-export function GameResult({ cards, index, t, points, reached, retryLabel, onRetry, onTop, onExchange }: ResultProps) {
+export function GameResult({ cards, index, t, points, reached, retryLabel, onRetry, onTop, onExchange, onCard }: ResultProps) {
   const [size, setSize] = useState({ w: innerWidth, h: innerHeight });
   useEffect(() => {
     const on = () => setSize({ w: innerWidth, h: innerHeight });
@@ -148,9 +159,9 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
         <div className="absolute inset-x-0 bottom-0" style={{ top: 100 * u }}>
           {phase === "cards" &&
             (single ? (
-              <Cell u={u} c={cards[0]} index={index} t={t} x={0} y={155} delay={0} />
+              <Cell u={u} c={cards[0]} index={index} t={t} x={0} y={155} delay={0} onCard={onCard} />
             ) : (
-              cards.map((c, i) => <Cell key={i} u={u} c={c} index={index} t={t} x={MULTI[i][0]} y={MULTI[i][1]} delay={i * 60} />)
+              cards.map((c, i) => <Cell key={i} u={u} c={c} index={index} t={t} x={MULTI[i][0]} y={MULTI[i][1]} delay={i * 60} onCard={onCard} />)
             ))}
           {phase === "gifts" && (
             <div className="absolute inset-x-0 flex flex-wrap content-center justify-center" style={{ top: 300 * u, bottom: 600 * u, gap: 24 * u, padding: `0 ${80 * u}px` }}>

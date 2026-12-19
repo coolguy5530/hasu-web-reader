@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
@@ -15,6 +15,7 @@ import { drawPurchase } from "./rng";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
+import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
 import { HeaderPill, PointsRow, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
 /**
@@ -113,6 +114,9 @@ export default function GachaPage() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [save, setSave] = useState<GachaSave>(loadSave);
   const [detail, setDetail] = useState<GachaDetail | null>(null);
+  // a card opened big (CardViewer), over whatever is on screen
+  const [viewCard, setViewCard] = useState<number | null>(null);
+  const titles = useMemo(() => new Map(index?.banners.map((b) => [b.id, b.title]) ?? []), [index]);
   const view = useViewport();
   // wider than 4:5: the top screen is the game's portrait frame; with room for it beside the frame, the info panel too
   const wide = view.w / view.h >= 0.8;
@@ -244,6 +248,7 @@ export default function GachaPage() {
   }
 
   return (
+    <OpenCard.Provider value={setViewCard}>
     <div className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang}>
       {banner && <Backdrop banner={banner} live={wide} />}
       {/* on a phone the top screen fills the screen behind the strip; on a wider screen it's the game's portrait frame,
@@ -349,7 +354,7 @@ export default function GachaPage() {
             <TopBackground banner={banner} />
             <GameTopScreen {...topProps} u={Math.min(view.h / 1920, (view.w - stripPx - 32) / 1080)} />
           </div>
-          {panel && <InfoPanel banner={banner} index={index} t={t} />}
+          {panel && <InfoPanel banner={banner} index={index} t={t} onCard={setViewCard} />}
         </div>
       )}
       {banner && index && topProps && !wide && <GameTopScreen {...topProps} u={phoneU} compact left={stripOpen ? STRIP_W : 0} />}
@@ -396,6 +401,7 @@ export default function GachaPage() {
           onRetry={() => setDialog({ kind: "confirm", button: dialog.button })}
           onTop={() => setDialog(null)}
           onExchange={() => setDialog({ kind: "exchange" })}
+          onCard={setViewCard}
         />
       )}
       {dialog?.kind === "rates" && detail && index && <RatesDialog detail={detail} index={index} t={t} onClose={() => setDialog(null)} />}
@@ -415,6 +421,17 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "collection" && index && <CollectionDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
+      <CardHoverLayer lang={lang} />
+      {viewCard && (
+        <CardViewer
+          series={viewCard}
+          lang={lang}
+          save={save}
+          titles={titles}
+          onClose={() => setViewCard(null)}
+          gachaHref={(g) => `?g=${g}`}
+        />
+      )}
       {dialog?.kind === "menu" && (
         <GameDialog title={t.menu} onClose={() => setDialog(null)} t={t} footer={<GameButton onClick={() => setDialog(null)}>{t.close}</GameButton>}>
           <div className="space-y-1 py-2 font-jp text-sm">
@@ -438,6 +455,7 @@ export default function GachaPage() {
       )}
 
     </div>
+    </OpenCard.Provider>
   );
 }
 
@@ -602,7 +620,7 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u, c
  * cards in their image_card_middle_vertical art (what the game's top and pickup screens show of them;
  * PickUpCardSeriesId_1..6, in the game's order).
  */
-function InfoPanel({ index, banner, t }: { index: GachaIndex; banner: GachaBanner; t: Strings }) {
+function InfoPanel({ index, banner, t, onCard }: { index: GachaIndex; banner: GachaBanner; t: Strings; onCard: (series: number) => void }) {
   return (
     <div className="flex h-full w-[clamp(300px,26vw,420px)] shrink-0 flex-col justify-center gap-4 overflow-y-auto py-6 [scrollbar-width:none]">
       <img src={assetUrl(bannerArt(banner.id))} alt="" className="w-full drop-shadow-xl" style={{ aspectRatio: "480 / 168" }} />
@@ -619,12 +637,14 @@ function InfoPanel({ index, banner, t }: { index: GachaIndex; banner: GachaBanne
             const card = index.cards[s];
             return (
               <li key={s} className="min-w-0">
-                <div className="relative overflow-hidden rounded-md bg-black/30 shadow-lg ring-1 ring-white/15" style={{ aspectRatio: "512 / 704" }}>
+                <button type="button" onClick={() => onCard(s)} {...cardHover(s)} className={`group block w-full text-left ${FOCUS}`}>
+                <div className="relative overflow-hidden rounded-md bg-black/30 shadow-lg ring-1 ring-white/15 transition group-hover:ring-white/50" style={{ aspectRatio: "512 / 704" }}>
                   <img src={assetUrl(cardArt(s))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                   <span className={`absolute left-1 top-1 rounded-sm bg-black/60 px-1 text-[10px] font-bold ${RARITY_TEXT[card.r] ?? "text-white"}`}>{card.r}</span>
                 </div>
                 <div className="mt-1 truncate font-jp text-[11px] text-white/90" title={card.name}>{card.name}</div>
                 <div className="truncate font-jp text-[10px] text-white/55">{card.m.map((m) => t.memberName(m, index.members[m] ?? "")).join("・")}</div>
+                </button>
               </li>
             );
           })}
@@ -749,8 +769,12 @@ function FilterPopup({ draft, setDraft, members, index, t, onCancel, onOk }: {
 
 const RARITY_TEXT: Record<string, string> = { UR: "text-amber-300", BR: "text-pink-300", LR: "text-fuchsia-300", mUR: "text-amber-300", SR: "text-sky-300", mSR: "text-sky-300" };
 
+/** Opens a card in the viewer (the page's CardViewer), for the lists inside the dialogs. */
+const OpenCard = createContext<(series: number) => void>(() => {});
+
 function CardLine({ series, index, t, extra }: { series: number; index: GachaIndex; t: Strings; extra?: ReactNode }) {
   const card = index.cards[series];
+  const open = useContext(OpenCard);
   return (
     <div className="flex items-center gap-2 py-1">
       <span className={`w-9 shrink-0 text-xs font-bold ${RARITY_TEXT[card.r] ?? "text-white/80"}`}>{card.r}</span>
@@ -759,9 +783,9 @@ function CardLine({ series, index, t, extra }: { series: number; index: GachaInd
           <MemberBadge key={m} characterId={m} size={18} decorative />
         ))}
       </span>
-      <span className="min-w-0 flex-1 truncate font-jp text-xs">
+      <button type="button" onClick={() => open(series)} {...cardHover(series)} className={`min-w-0 flex-1 truncate text-left font-jp text-xs hover:underline ${FOCUS}`}>
         {card.name} <span className="text-white/55">{card.m.map((m) => t.memberName(m, index.members[m] ?? "")).join("・")}</span>
-      </span>
+      </button>
       {extra}
     </div>
   );

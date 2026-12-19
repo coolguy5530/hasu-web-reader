@@ -11,8 +11,11 @@
   ticketonlygachas (prices), carddatas / cardseries / cardrarities (the cards), exchangepointrate (the exchange list),
   petalcoinexchangerate and limitbreakmaterialrate (what a card you already have turns into).
 
-Writes public/data/gacha_index.json (the banner list and the card table) and public/data/gacha/<id>.json (one
-banner's slots, gift bonus odds, notice and exchange list).
+Writes public/data/gacha_index.json (the banner list and the card table), public/data/gacha/<id>.json (one
+banner's slots, gift bonus odds, notice and exchange list) and public/data/cards.json (every card series, for the
+card viewer, cards.html: name, members, rarity, frame, its art (the first and last card ids that have
+image_card_full: before and after it's trained; most series have three, the last two all but the same), whether it
+has a UR get movie, and the banners it was featured on or in the pool of).
 
 Usage:
   uv run scripts/build_gacha_catalog.py
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import sys
 import zipfile
 from collections import Counter, defaultdict
@@ -35,6 +39,10 @@ MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
 DETAILS = DATA / "data-inspect" / "mega-metadata" / "gacha_details.zip"
 OUT_INDEX = ROOT / "public" / "data" / "gacha_index.json"
 OUT_DIR = ROOT / "public" / "data" / "gacha"
+OUT_CARDS = ROOT / "public" / "data" / "cards.json"
+BUNDLE_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
+# the resource catalog (docs/game-data.md): which card ids have a home movie (picture_ur_home_<card id>.usm)
+RES_CATALOG = DATA / "data-inspect" / "mega-metadata" / "ios" / "R2606002" / "manifest.sqlite"
 
 JST = timezone(timedelta(hours=9))
 # CardSeriesMaster.eLimitedType (dump.cs 397379); 0 is a card that was never limited
@@ -246,6 +254,47 @@ def main() -> None:
         if bonus_lb:
             out["bonusLimitBreak"] = bonus_lb
         (OUT_DIR / f"{gid}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    # every card series, for the card viewer
+    with_art: set[int] = set()
+    with BUNDLE_INDEX.open() as fh:
+        for line in fh:
+            for c in json.loads(line)["containers"]:
+                if m := re.fullmatch(r"image_card_full_(\d{8})", c):
+                    with_art.add(int(m[1]))
+    ids_of: dict[int, list[int]] = defaultdict(list)
+    for r in carddatas:
+        ids_of[int(r[1])].append(int(r[0]))
+    movies = {int(l.split("\t")[0]) // 10 for l in (MASTER / "cardgetmoviesettings.tsv").read_text().split("\n")[1:] if l}
+    con = sqlite3.connect(f"file:{RES_CATALOG}?mode=ro", uri=True)
+    home = {int(r[0][16:-4]) for r in con.execute("select label from record where label like 'picture_ur_home_%.usm'")}
+    featured_in: dict[int, list[int]] = defaultdict(list)
+    pool_of: dict[int, list[int]] = defaultdict(list)
+    for b in banners:
+        for c in b["featured"]:
+            featured_in[c].append(b["id"])
+    for gid in sorted(series_rows):
+        for t in json.loads((OUT_DIR / f"{gid}.json").read_text())["tiers"][:1]:
+            for c, *_ in t["cards"]:
+                pool_of[c].append(gid)
+    all_cards = {}
+    for sid in sorted(series_info):
+        art = sorted(c for c in ids_of[sid] if c in with_art)
+        if not art:
+            continue  # 1010400, 1010500: 「？？？」 placeholders with no art
+        name, desc, cid, rarity = series_info[sid]
+        all_cards[str(sid)] = {
+            "name": name, "m": members_of(cid, desc) if all(norm(p) in cid_of_name for p in desc.split("＆")) or "＆" not in desc else [cid],
+            "r": rarity, "f": f"{rarity_no[sid]:02d}_{style[sid]:02d}",
+            "lt": LIMITED.get(series_limited.get(sid, 0), None), "art": [art[0], art[-1]] if len(art) > 1 else art,
+            **({"movie": 1} if sid in movies else {}),
+            # its home movies (picture_ur_home), before and after training
+            **({"home": sorted(c for c in ids_of[sid] if c in home)} if any(c in home for c in ids_of[sid]) else {}),
+            **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),
+            **({"pool": pool_of[sid]} if pool_of.get(sid) else {}),
+        }
+    OUT_CARDS.write_text(json.dumps({"members": {str(m): member_ja[m] for m in sorted({m for c in all_cards.values() for m in c["m"]}) if m in member_ja}, "cards": all_cards}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"{len(all_cards)} card series -> {OUT_CARDS.relative_to(ROOT)} ({OUT_CARDS.stat().st_size // 1024} KB)")
 
     used = sorted({m for c in cards.values() for m in c["m"]})
     index = {

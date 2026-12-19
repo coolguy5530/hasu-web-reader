@@ -10,7 +10,9 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            it tears into; their sizes and pivots go to gacha/pack/packs.json ({id: {name: [w, h, pivotX, pivotY, ppu]}})
   pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
   frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
-  card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card in the rates (432), the
+  full     image_card_full_<card id> -> gacha/card-full/<card id>.webp (1280 wide)   every card series' first and last
+           art (public/data/cards.json), for the card viewer and the hover preview
+  card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card series (549), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
                                                                       (CardDatasRecord.GetCardImageMiddleVerticalAddress)
@@ -38,9 +40,12 @@ DEFAULT_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
 # the shared local store (CLAUDE.md, "Workflow"): the main checkout's public/assets/, the bucket's layout
 DEFAULT_OUT = DATA / "public" / "assets" / "gacha"
 CATALOG = ROOT / "public" / "data" / "gacha_index.json"
+CARDS = ROOT / "public" / "data" / "cards.json"
+# the full card art is 1728 × 1120: the card viewer's big picture and the hover preview at this width
+FULL_WIDTH = 1280
 
 
-def sets(catalog: dict) -> dict[str, list[tuple[str, str]]]:
+def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
     """Each set's (bundle container, output path under gacha/)."""
     ids = [b["id"] for b in catalog["banners"]]
     return {
@@ -54,7 +59,9 @@ def sets(catalog: dict) -> dict[str, list[tuple[str, str]]]:
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
         # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
         "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
-        "card": [(f"image_card_middle_vertical_{c['c']}", f"card/{s}.webp") for s, c in catalog["cards"].items()],
+        "card": [(f"image_card_middle_vertical_{c['art'][0]}", f"card/{s}.webp") for s, c in cards["cards"].items()],
+        # every card series' first and last art (before and after training), for the card viewer and the hover preview
+        "full": [(f"image_card_full_{a}", f"card-full/{a}.webp") for c in cards["cards"].values() for a in c["art"]],
     }
 
 
@@ -72,7 +79,8 @@ def main() -> None:
     out = Path(args.out)
     failed, total = [], 0
     geometry: dict[str, dict[str, list]] = {}
-    for name, items in sets(catalog).items():
+    cards = json.loads(CARDS.read_text())
+    for name, items in sets(catalog, cards).items():
         if args.sets and name not in args.sets:
             continue
         for container, rel in items:
@@ -90,6 +98,8 @@ def main() -> None:
                     full = Image.new("RGBA", (w, h))
                     full.paste(img, (round(off.x), h - img.height - round(off.y)))
                     img = full
+                if name == "full" and img.width > FULL_WIDTH:
+                    img = img.resize((FULL_WIDTH, round(img.height * FULL_WIDTH / img.width)), Image.LANCZOS)
                 if name == "pack":
                     g, k = rel.split("/")[1], rel.split("/")[2][:-5]
                     geometry.setdefault(g, {})[k] = [w, h, round(sprite.m_Pivot.x, 4), round(sprite.m_Pivot.y, 4), sprite.m_PixelsToUnits]

@@ -7,6 +7,8 @@
   urget   picture_ur_get_<series:D7>_in.usm / _loop.usm   a UR (BR, LR, mUR) card's get movie: the intro, then the loop
           (CardAnimationPlayer.PlayUrMovieInternal; cardgetmoviesettings.tsv lists the 328 cards that have one)
           -> gacha/ur-get/<series>_in.mp4, <series>_loop.mp4
+  urhome  picture_ur_home_<card id>.usm   a card's art animated as the game's home screen loops it (4 s, 1080 × 1920),
+          for evolution 0 and 1 (648 files) -> gacha/ur-home/<card id>.mp4
 
 They're CRI Sofdec movies stored plain in llll-assets-raw.7z (resource_type 128), named by the resource catalog
 (scripts/export_story_movies.py has the details and the demuxer this reuses): H.264 High, 30 fps, top movies
@@ -49,6 +51,12 @@ def labels(set_name: str) -> list[tuple[str, str]]:
     if set_name == "top":
         index = json.loads(INDEX.read_text())
         return [(f"picture_gacha_top_{b['id']}.usm", f"top-movie/{b['id']}") for b in index["banners"] if b["bg"] == 0]
+    if set_name == "urhome":
+        # picture_ur_home_<card id>.usm: a card's art animated as the game's home screen shows it, a 4 s loop, for its
+        # first card (before training) and the one after (…1); every one in the catalog
+        con = sqlite3.connect(f"file:{CATALOG}?mode=ro", uri=True)
+        labels = sorted(r[0] for r in con.execute("select label from record where label like 'picture_ur_home_%.usm'"))
+        return [(label, f"ur-home/{label[16:-4]}") for label in labels]
     if set_name == "urget":
         # cardgetmoviesettings: Id (a carddatas id: series * 10 + evolution), CardInfoPositionType, …
         rows = (MASTER / "cardgetmoviesettings.tsv").read_text(encoding="utf-8").split("\n")[1:]
@@ -86,7 +94,7 @@ def ffmpeg(cmd: list[str]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", nargs="+", dest="sets", choices=["top", "urget"], required=True)
+    ap.add_argument("--set", nargs="+", dest="sets", choices=["top", "urget", "urhome"], required=True)
     ap.add_argument("--only", nargs="*", help="just the outputs whose path contains one of these")
     ap.add_argument("--width", type=int, default=720)
     ap.add_argument("--crf", type=int, default=30)

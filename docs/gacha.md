@@ -98,3 +98,24 @@ them 2026-12-18), so it's dropped, and their first frames are black, so there's 
 CRF 30 capped at 1.2 Mb/s, the user's pick on 2026-12-18 after five samples at CRF 26 and 30: in stills the two look
 the same, and CRF 30 is about a third smaller (a 66 s top movie 6.7 MB, a get movie 1.4 MB + 0.3 MB loop; about
 1.6 GB for all of them, from 6.6 GB raw).
+
+## Cards: the hover preview and the card viewer
+
+Asked for on 2026-12-18. `public/data/cards.json` (the catalog build) has every card series in carddatas (549; the
+two 「？？？」 placeholders, 1010400 and 1010500, have no art): name, members, rarity, frame, limited type, its art,
+whether it has a UR get movie, its home movies, and the banners that featured it or had it in their pool.
+
+- **Art:** `card-full/<card id>.webp` (`image_card_full`, 1728 × 1120, written 1280 wide), the series' first and
+  last card ids: before and after training, the game's own words (card names in masterdata read 「（特訓前）」 /
+  「（特訓後）」; a mission hint 「1回目の特訓：特訓後イラストの解放」). Most series have three images (evolution 0,
+  1, 2), the last two all but the same; BR, LR and a few URs start at 1.
+- **Animation:** `ur-home/<card id>.mp4` (`picture_ur_home_<card id>.usm`: the card's art animated as the game's home
+  screen loops it, 4 s, 1080 × 1920), for evolution 0 (294) and 1 (354); encoded like the other movies (CRF 30,
+  720 wide, silent, about 0.24 MB each). And the UR get movie (intro, then its loop, as the pull plays it).
+- **Hover** (`src/gacha/CardViewer.tsx`, `cardHover()` + `CardHoverLayer`): a fine pointer over a card (the results,
+  the featured cards, the rates, history, exchange and collection lists, the card page) shows the art beside its home
+  movie. A click (a tap on a phone) opens the card viewer: as a popup in the gacha page, so a result stays behind it.
+- **The card page** (`cards.html`, `src/gacha/CardsPage.tsx`): every card by member (rarest first), with search
+  (names in Japanese and English), member, rarity and limited-type filters and "pulled in the gacha"; `?c=<series>`
+  opens one, and the filters are in the address too. The viewer: the art before / after training, the home movies,
+  the get movie, whether you've pulled it, and the banners as links into the gacha.
