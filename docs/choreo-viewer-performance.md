@@ -169,6 +169,19 @@ camera presets); 撫子祭: 540 → 325. Frames match to < 0.02% of pixels. Fram
 barely moves (it isn't draw-call-bound there). Left: the ~80 track-driven hall renderers (the data
 texture above).
 
+**Track-driven renderers: measured, left out (2026-12-18).** The cheap version of the data texture needs no shader
+change: renderers copied from one material that the same renderer tracks write (same timelines, same tracks, in order)
+get the same writes in the same order, so they can share a batch drawn with the first one's material (tried as a
+~20-line change: `StageLighting.drivenMaterials` returning each material's list of tracks, added to `batchVenue`'s key;
+not kept). The visible opaque driven renderers (110 in BGP, 76 in 竜胆祭; #64's "~80" was an estimate) go into 39 and 36
+batches. A frame saves fewer draws than that, as renderers outside the view weren't drawn anyway. Measured with those
+batches switched back to their renderers in the same page, in turn (`live_perf.mjs --variants`): BGP 47:32 phone class
+(Light), 183 vs 226 draws, frame 40.4 vs 40.2 ms; 竜胆祭 69:45 Game, orbit cpu 5.5 ms batched vs 5.1 unbatched on the
+desktop and 27.4 vs 26.2 at phone class. A draw costs about 0.006 ms of CPU at 4× (un-batching all of #64's batches as
+well, 204 draws more than batched, was +1.3 ms), less than the extra batches' per-frame matrix sync and per-instance
+culling. Not merged. The full data texture would merge only ~20 more draws (one batch per source material) for shader
+changes on every driven property, so it isn't worth building either.
+
 ### D. Instance the moving lights
 
 The 146 beam cones share one shader, and so do the 134 pools. Draw each kind as one
@@ -261,6 +274,27 @@ functions of t. Run them in a Web Worker and post compact typed arrays (bone qua
 states) back each frame, double-buffered, so input and rendering never wait on them. Seeks become
 "ask the worker for t" without frame hitches.
 
+**Measured, not worth it (2026-12-18).** BGP 47:32, Game, headless Chrome on the M5 Max, desktop / 4× CPU:
+- the DMX engine (`DmxEngine.update`): 0.2 / 0.7 ms per playback frame. Its renderer half (uniforms, meshes), 0.3 / 1.3 ms,
+  has to stay with the scene. Light, what phones run by default, has the moving lights off: neither runs (only
+  `DmxRenderer.setTime`, for the mirror ball's dots).
+- a seek's catch-up (600 s back, 300 s on, 30 s back): 1.7–2.8 / 7–11 ms in one frame, already capped at `budgetMs`
+  (12 ms) a frame.
+- parsing a 60 s chunk once it's downloaded: motion 0.1 / ≤ 0.6 ms (typed-array views onto the download), lip ~0,
+  sub-bones 0.3 / 1.4 ms. The gzip is undone by the browser's network stack, off the main thread already.
+- the humanoid solve: E's 0.23 ms.
+
+A worker would take at most ~0.7 ms off a phone-class Game frame in playback, and the one ≤ 12 ms frame after a seek
+in Game, and nothing off Light, for a second copy of the engine's state posted across every frame. What H didn't list is
+the main thread's largest cost on phones today: the members' cloth (`src/engine/cloth.ts`; BGP 47:32 on 2026-12-18,
+phone class: 12 ms of a frame's 37 ms of CPU, frame 40 ms; desktop: 2.2 ms of 11 in the 2026-12-16 table). It is per
+member and deterministic, so workers could step members in parallel, but its inputs are the posed bones and its outputs
+go back into them before the draw: the frame would have to wait for the workers between posing and drawing, splitting
+`update(t)` in two around an asynchronous hand-off. The bones can go across as transferred buffers (no copy); sharing
+memory instead needs cross-origin isolation, which GitHub Pages can't send as headers (a service worker such as
+coi-serviceworker can add them, and every cross-origin asset would then need CORP). Not attempted; it needs the user's
+go-ahead (a worker architecture).
+
 ### I. Smaller, faster assets
 
 - **meshopt / Draco geometry and KTX2 (Basis) textures** for the venue (~24 MB gzip today) and
@@ -307,9 +341,13 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   frame (median of three alternating runs), pixel-identical. A small win; most of the rest is the
   per-frame clip mixing and the save/restore of every written uniform.
 - Share programs: give equal material configurations the same `customProgramCacheKey` so three
-  doesn't compile duplicates (55 programs live at 47:32).
-- Split view renders the scene twice. In Light/Minimal, render the back view at half resolution.
-- Longer term: WebGPU renderer with render bundles for the static venue.
+  doesn't compile duplicates (55 programs live at 47:32, 2026-12-07). **Measured (2026-12-18): nothing to share.** BGP
+  47:32, Game: 87 programs live (the crowd, effects, flares and VLBs came since), from 87 distinct GLSL sources. The toon programs differ by real features (skinning, each face mesh's
+  morph target count, double-sided), and three already reuses one program for equal configurations.
+- Split view renders the scene twice. In Light/Minimal, render the back view at half resolution. Split view went with
+  #118 (see Quality above), so there's no back view left to shrink.
+- Longer term: WebGPU renderer with render bundles for the static venue. Not attempted: every custom `ShaderMaterial`
+  (toon, lightbake, DMX, effects) would have to be ported to TSL.
 
 ### K. Work out the world matrices once per frame
 
@@ -428,7 +466,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
 | 2 | ~~B. Scrub LOD~~ **done for the cloth (#167)**: phone-class scrub p95 70.7 → 46.2 ms; bloom, pools and resolution measured, no gain | high for scrubbing | low–medium | none at rest (a click's frame) |
 | 3 | ~~Quality presets + Auto (section 1)~~ **done (#30, Auto #43)** | high on weak machines | medium | opt-in |
-| 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; track-driven ones not yet | medium (camera moves) | low | none |
+| 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; ~~track-driven ones~~ measured: 43 fewer draws, no faster (slower on 竜胆祭), left out | medium (camera moves) | low | none |
 | 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |
 | 6 | ~~L. Posing without whole-model matrix updates~~ **done (#72, #73)** | medium (every frame, scales with members) | low | none |
 | 7 | ~~F. Skip unseen members, tiny members' outlines~~ **done in Light/Minimal (#67)** | high in close-ups | low–medium | outlines only |
@@ -436,7 +474,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 9 | ~~G. Skip bloom when nothing is bright~~ measured: ~0.15 ms on half the frames, not pixel-identical, skipped (G) | | | |
 | 10 | ~~Lighting tracks (J)~~ **done for the avatar tracks (#76)**: 0.42 → 0.34 ms; the venue's renderer tracks are ~0.07 ms | low | low | none |
 | — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
-| 11 | H, I, rest of J | varies | varies | none |
+| 11 | ~~H~~ measured: ≤ 0.7 ms a phone-class Game frame, nothing in Light, left out; I (#196); ~~rest of J~~ measured: no duplicate programs, split view gone | varies | varies | none |
 | 12 | ~~N. Hidden subtrees out of the world matrices~~ **done (2026-12-18)**: phone-class `updateWorld` 7.0 → 5.0 ms per frame | low–medium (every frame) | low | none |
 
 Ruled out: **half-resolution pool depth** (the game's `_LowResolutionDepthTex`). Measured no gain
