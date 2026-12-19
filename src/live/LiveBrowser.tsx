@@ -521,13 +521,6 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   );
 }
 
-/**
- * Every GradientColor in the game's archive list and its popups runs left #65defc to right #938aff.
- * Here only the filter popup has it (header, OK button, the radio buttons' dot: the user kept the popup's
- * game look); the list around it uses the site's periwinkle `action`. The players fill their controls with it too.
- */
-const GAME_GRADIENT = "bg-action-gradient";
-
 /** The popup's section labels (スクコネ, 出演者): a #73a1ff pill with white text. */
 function SectionLabel({ children }: { children: ReactNode }) {
   return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-bold text-white first:mt-1">{children}</div>;
@@ -576,7 +569,7 @@ function RadioRow<T extends string | number>({
                   on ? "border-slate-200" : "border-slate-600 group-enabled/radio:group-hover/radio:border-slate-400"
                 }`}
               >
-                {on && <span className={`h-2 w-2 rounded-full ${GAME_GRADIENT}`} />}
+                {on && <span className="h-2 w-2 rounded-full bg-action-gradient" />}
               </span>
               {o.label}
             </button>
@@ -617,7 +610,7 @@ function Popup({
         className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] shadow-2xl outline-none"
       >
         {/* HeaderArea: the gradient, with title_deco_01's faint white diamonds on the left */}
-        <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
+        <div className="relative flex items-center justify-center overflow-hidden py-2.5 bg-action-gradient">
           <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
           <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
           <span aria-hidden className="absolute left-14 -top-7 h-12 w-12 rotate-45 bg-white/[0.07]" />
@@ -632,7 +625,7 @@ function Popup({
           <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
             {t.reset}
           </button>
-          <button type="button" onClick={onOk} className={`rounded-full py-1.5 font-bold text-white shadow hover:brightness-110 ${GAME_GRADIENT}`}>
+          <button type="button" onClick={onOk} className="rounded-full bg-action-gradient py-1.5 font-bold text-white shadow hover:brightness-110">
             {t.ok}
           </button>
         </div>

@@ -25,7 +25,8 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
   game's own `action-gradient` on filled controls is the game's, not added).
 - **Things sit on the page,** separated by space and `line` dividers, not boxed. A uniform grid only where the items
   are records of one kind (lives, series).
-- **Selection** is an outline or underline in `action`, never glow or dimming. Blur only where text sits over moving
+- **Selection** is an outline or underline in `action`, never glow or dimming (a filled selection, and the players'
+  underlines, are the game's `action-gradient`: see Tokens). Blur only where text sits over moving
   video (the players' controls).
 - **Copy** is short and concrete ("Open … at 1:07:10", "Continue reading"); no em dashes in UI text.
 - **Touch targets** are at least 44 px; nothing runs off a 320 px screen.
@@ -53,7 +54,7 @@ component). Where it uses one flat colour it's `#73a1ff` (titles, "on" labels, t
 user, after seeing #250's flat photo studio: "the app had more gradients") every filled control in the players, the
 cast editor, the reader and the photo studio is `action-gradient` with white text, as the game draws them; text,
 outlines, rings and glows stay `action`. Not gradient: native checkboxes and range sliders (`accent-color` takes one
-colour), marks too small to show one (the cast strip's 2 px dot, the speed slider's ticks, the reader's loading dot),
+colour), marks too small to show one (the speed slider's 2 px ticks, the reader's pulsing loading dot),
 the story picker's readable-parts badge (a status, not a control), and the front page and the archive list, which the
 user didn't name (their tab underline and the clips' progress are still flat `action`). White on the cyan end is
 1.6:1: the game's choice, kept to match it. Read with UnityPy from `assets/bin/Data/data.unity3d` in the APK

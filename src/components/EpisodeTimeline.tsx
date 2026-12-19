@@ -191,7 +191,7 @@ export const PartTimeline: React.FC<{
                 className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 ${
                   // the part being read solid; a finished one a lighter fill, so the two stay apart
                   selected
-                    ? "border-transparent bg-action-gradient text-white"
+                    ? "border-transparent bg-action-gradient bg-origin-border text-white"
                     : finished
                       ? "border-action/60 bg-action/45 text-white"
                       : ep

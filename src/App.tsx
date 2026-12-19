@@ -2168,7 +2168,7 @@ export default function App() {
                       }));
                     }}
                     // phones: in the settings (the row above)
-                    // on: the same periwinkle as the bookmark beside it
+                    // on: the game's gradient, as the bookmark beside it
                     className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
                       settings.cameraMode === "orbit"
                         ? "bg-action-gradient text-white"

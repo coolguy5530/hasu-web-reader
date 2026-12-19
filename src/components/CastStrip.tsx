@@ -151,7 +151,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
             ) : (
               <span className="flex h-full items-center justify-center text-white/40"><Shirt size={16} /></span>
             )}
-            {look.changed && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-action ring-2 ring-black/70" title="Re-cast" />}
+            {look.changed && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-action-gradient ring-2 ring-black/70" title="Re-cast" />}
           </span>
           <span className="min-w-0 flex-1 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
             <span className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-white sm:text-sm">

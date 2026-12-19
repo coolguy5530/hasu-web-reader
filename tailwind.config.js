@@ -66,7 +66,7 @@ export default {
         fg: "#edf0f5",
         muted: "#98a2b3",
         // the one accent across the site for text, outlines and selection (the user, 2026-12-17); the reader's periwinkle
-        // from the start: the game's own UI never uses it (its flat accent is #73a1ff, docs/ui.md)
+        // from the start: no UI object in the game's 5.1.0 data.unity3d uses it (its flat accent is #73a1ff, docs/ui.md)
         action: "#9db8ff",
       },
       // the game's own fill for buttons, toggles and bars: 230 of the 395 GradientColors in its UI (data.unity3d, 5.1.0) run
