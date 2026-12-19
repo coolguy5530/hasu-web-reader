@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { CAROUSEL_ARROW, useCarouselPaging } from "../components/scrollCarousel";
 import { UNITS, cardUrl, unitLogoUrl } from "../characters/cast";
 import { letterOf } from "../live/castLetters";
+import { MEMBER_COLORS } from "../live/memberColors";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -27,18 +28,35 @@ const LOGOS: Record<string, { url: string; w: number; h: number; tall?: boolean 
   "103": { url: unitLogoUrl("103"), w: 413, h: 242 },
   "105": { url: unitLogoUrl("105"), w: 266, h: 263, tall: true },
 };
+
+/**
+ * Each group's box, in its members' colours (the game has no unit colour: UnitsRecord has none): a band of each along
+ * the top, and a wash of them left to right, so each colour sits over her card, fading towards the names.
+ */
+function unitBox(cids: number[]): CSSProperties {
+  const colours = cids.map((cid) => MEMBER_COLORS[cid] ?? "#94a3b8");
+  const bands = colours.map((c, i) => `${c} ${(i / colours.length) * 100}% ${((i + 1) / colours.length) * 100}%`).join(", ");
+  const wash = colours.length > 1 ? colours.map((c) => `${c}40`).join(", ") : `${colours[0]}40, ${colours[0]}40`;
+  return {
+    backgroundImage: `linear-gradient(to right, ${bands}), linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.45)), linear-gradient(to right, ${wash})`,
+    backgroundSize: "100% 3px, 100% 100%, 100% 100%",
+    backgroundRepeat: "no-repeat",
+  };
+}
+
 export function MembersRow({ className, style }: { className?: string; style?: CSSProperties }) {
   const { row, ends, measure, page } = useCarouselPaging<HTMLDivElement>();
   useLayoutEffect(measure, [measure]);
   return (
-    <section className={className} style={style}>
+    // a container, so the cards size to the row: a whole box fits on the narrowest phone and in the wide layout's sidebar
+    <section className={className} style={{ containerType: "inline-size", ...style }}>
       <div className="flex items-end gap-2">
         <a href={`${BASE}characters.html`} className="group min-w-0 flex-1">
           <h2 className="flex items-baseline gap-2">
-            <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Members</span>
+            <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Member 3D viewer</span>
             <span className="font-jp text-sm text-muted">メンバー</span>
           </h2>
-          <span className="mt-0.5 block text-sm text-muted">In 3D, in any outfit, pose or live part</span>
+          <span className="mt-0.5 block text-sm text-muted">Any outfit, pose or live part</span>
         </a>
         {/* a mouse can't swipe: arrows where the pointer is fine */}
         <div className="-mr-2 hidden shrink-0 text-muted [@media(pointer:fine)]:flex">
@@ -54,11 +72,11 @@ export function MembersRow({ className, style }: { className?: string; style?: C
       <div
         ref={row}
         onScroll={measure}
-        className="-mx-5 mt-2 flex snap-x snap-mandatory scroll-px-5 gap-6 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
+        className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
       >
         {UNITS.map((u) => (
-          <div key={u.en} className="shrink-0">
-            <div className="mb-1.5 flex h-11 items-end">
+          <div key={u.en} style={unitBox(u.members.map((m) => m.cid))} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10">
+            <div className="mb-2 flex h-11 items-end">
               {u.logo && LOGOS[u.logo] ? (
                 <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className={`${LOGOS[u.logo].tall ? "h-11" : "h-7"} w-auto`} />
               ) : (
@@ -69,9 +87,10 @@ export function MembersRow({ className, style }: { className?: string; style?: C
                 </p>
               )}
             </div>
-            <ul className="flex gap-4" aria-label={u.en}>
+            <ul className="flex gap-3" aria-label={u.en}>
               {u.members.map((m) => (
-                <li key={m.cid} className="w-24 shrink-0 snap-start">
+                // 96 px, narrower where a box of three (3 cards, 2 gaps, its padding: 48 px) would overflow the row
+                <li key={m.cid} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0">
                   <a href={`${BASE}characters.html?who=${letterOf(m.cid)}`} aria-label={`${m.ja} ${m.en} in 3D`} className="group block focus-visible:outline-none">
                     {/* the sprite has a transparent margin round its frame (its drop shadow): drawn wider than the column
                         so the frame meets the column's edges and the name under it lines up */}

@@ -141,6 +141,8 @@ export class AudioMixer {
   private bgmBuffers = new Map<string, Promise<AudioBuffer | null>>();
   /** without an AudioContext: tracks fetched into the HTTP cache */
   private bgmFetches = new Map<string, Promise<void>>();
+  /** tracks whose file is still downloading (settles when its bytes are in or the fetch failed) */
+  private bgmDownloads = new Map<string, Promise<void>>();
   private ctxFailed = false;
   /** bumped on every track change so a late decode never starts an old track */
   private bgmToken = 0;
@@ -757,11 +759,14 @@ export class AudioMixer {
     if (buffer) {
       this.bgmBuffers.delete(url); // re-insert as most recently used
     } else {
-      buffer = fetch(url)
-        .then((r) => {
+      const bytes = this.trackDownload(
+        url,
+        fetch(url).then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.arrayBuffer();
         })
+      );
+      buffer = bytes
         .then((data) => ctx.decodeAudioData(data))
         .catch((e) => {
           console.warn(`[AudioMixer] BGM decode failed, falling back to <audio loop>: ${url}`, e);
@@ -786,8 +791,7 @@ export class AudioMixer {
     // once per track (each line's stage gate asks for its BGM)
     let p = this.bgmFetches.get(url);
     if (!p) {
-      p = fetch(url, { cache: "force-cache" })
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
+      p = this.trackDownload(url, fetch(url, { cache: "force-cache" }).then((r) => (r.ok ? r.arrayBuffer() : null)))
         .then(() => {})
         .catch(() => {
           this.bgmFetches.delete(url);
@@ -795,6 +799,25 @@ export class AudioMixer {
       this.bgmFetches.set(url, p);
     }
     return p;
+  }
+
+  /** A track's download, noted until it settles (bgmDownload). */
+  private trackDownload<T>(url: string, bytes: Promise<T>): Promise<T> {
+    const settled = bytes.then(
+      () => {},
+      () => {}
+    );
+    this.bgmDownloads.set(url, settled);
+    void settled.then(() => {
+      if (this.bgmDownloads.get(url) === settled) this.bgmDownloads.delete(url);
+    });
+    return bytes;
+  }
+
+  /** The download of a track `prefetchBgm` asked for, while its file is still coming (null once it's in, from a copy
+   * or the network, or never asked for); it settles when the bytes are in or the fetch failed. */
+  public bgmDownload(url: string): Promise<void> | null {
+    return this.bgmDownloads.get(url) ?? null;
   }
 
   /** Decode the current track and start its loop (on a suspended context it starts sounding when

@@ -16,8 +16,8 @@ export interface CastState {
 }
 
 /**
- * A story character's outfit override: the choreo viewer's CastOverride without the motion source. `head` (a graft,
- * LiveStage.graftHead) is read from links but not kept yet: the story can't graft a head (docs/followups.md).
+ * A story character's outfit override: the choreo viewer's CastOverride without the motion source: the costume she
+ * wears, and the costume whose head and hair she wears (`head`, a graft: headGraft.ts), either or both.
  */
 export type Outfit = Pick<CastOverride, "costume" | "head">;
 
@@ -34,9 +34,15 @@ function parseToken(token: string): { pjsk: string } | { outfit: Outfit } | null
   const [code, headCode] = token.split(/[+ ]/); // a query string's "+" reads back as a space
   const costume = code ? costumeFromCode(code) : null;
   const head = headCode ? costumeFromCode(headCode) : null;
-  if (costume) return { outfit: { costume } }; // (no head: see Outfit)
-  if (head) return null;
+  if (costume || head) return { outfit: { ...(costume && { costume }), ...(head && { head }) } };
   return token ? { pjsk: token } : null;
+}
+
+/** An outfit's costume and head, if it has either (a saved entry may be anything). */
+function wornOutfit(o: Partial<Outfit> | null | undefined): Outfit | null {
+  const costume = typeof o?.costume === "string" ? o.costume : undefined;
+  const head = typeof o?.head === "string" && o.head !== costume ? o.head : undefined;
+  return costume || head ? { ...(costume && { costume }), ...(head && { head }) } : null;
 }
 
 const outfitToken = (o: Outfit) => `${o.costume ? costumeCode(o.costume) : ""}${o.head ? `+${costumeCode(o.head)}` : ""}`;
@@ -76,7 +82,8 @@ function loadSaved(): CastState {
     if (raw && typeof raw === "object" && raw.cast && typeof raw.cast === "object") {
       const wardrobe: Record<string, Outfit> = {};
       for (const [id, o] of Object.entries((raw.wardrobe ?? {}) as Record<string, Outfit>)) {
-        if (o?.costume) wardrobe[id] = { costume: o.costume }; // (no head: see Outfit)
+        const outfit = wornOutfit(o);
+        if (outfit) wardrobe[id] = outfit;
       }
       return { cast: raw.cast, wardrobe };
     }
@@ -115,7 +122,10 @@ export function castCharacter(characterId: number, pick: { pjsk: string } | { ou
     delete cast[id];
     delete wardrobe[id];
     if (pick && "pjsk" in pick) cast[id] = pick.pjsk;
-    else if (pick?.outfit.costume) wardrobe[id] = { costume: pick.outfit.costume }; // (no head: see Outfit)
+    else if (pick) {
+      const outfit = wornOutfit(pick.outfit);
+      if (outfit) wardrobe[id] = outfit;
+    }
     return { cast, wardrobe };
   });
 }

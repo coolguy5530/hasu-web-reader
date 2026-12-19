@@ -68,7 +68,7 @@ export function ViewButton({ uiBase, onClick, active, compact = false }: { uiBas
   return (
     <button onClick={onClick} className={`relative flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] ${TAP_MIN_44}`} aria-label="Camera views" title="Camera: Dynamic, Arena and Stand views, the idol camera, My camera">
       <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" className={`${compact ? "h-5 w-5" : "h-7 w-7"} ${active ? "" : "opacity-90"}`} />
-      <span className={`font-['Poppins'] font-medium leading-tight text-white ${compact ? "text-[10px]" : "text-[11px]"}`}>View</span>
+      <span className={`font-medium leading-tight text-white ${compact ? "text-[10px]" : "text-[11px]"}`}>View</span>
     </button>
   );
 }
@@ -113,7 +113,7 @@ export function CameraDial(props: {
           {/* the View icon in the middle closes the menu */}
           <button key="view" className="absolute flex flex-col items-center justify-end" style={{ left: cx - px(60), top: cy - px(113) - px(110), width: px(120), height: px(110) }} onClick={props.onClose} aria-label="Close camera views">
             <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" style={{ width: px(70), height: px(70) }} />
-            <span className="font-['Poppins'] font-medium text-white" style={{ fontSize: Math.max(10, px(24)) }}>View</span>
+            <span className="font-medium text-white" style={{ fontSize: Math.max(10, px(24)) }}>View</span>
           </button>
           {ORDER.map((v, i) => {
             const [x, y] = onArc(TYPE_ARC.offset + TYPE_ARC.interval * i);
@@ -142,7 +142,7 @@ export function CameraDial(props: {
                 ) : (
                   <>
                     <img src={assetUrl(`${uiBase}/${SPRITES[v]}.png`)} alt="" className="object-contain" style={{ width: px(56), height: px(42), marginTop: px(20), opacity: ok ? 1 : 0.35 }} />
-                    <span className="font-['Poppins'] font-medium leading-none" style={{ fontSize: px(18), marginTop: px(6), opacity: ok ? 1 : 0.35 }}>
+                    <span className="font-medium leading-none" style={{ fontSize: px(18), marginTop: px(6), opacity: ok ? 1 : 0.35 }}>
                       {LABELS[v]}
                     </span>
                   </>

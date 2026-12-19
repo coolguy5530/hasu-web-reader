@@ -117,8 +117,16 @@ function makeOffscreen(w: number, h: number): HTMLCanvasElement | OffscreenCanva
 
 let bodyFontCache: string | null = null;
 
+// The lines draw at weight 900, a face nothing in the page's DOM uses (Poppins 900 is its own file): the first lines can
+// draw before it arrives, in a fallback. Ask for it with the first draw, and drop the cached bitmaps whenever a web font
+// finishes loading, so those lines are drawn again in the real face.
+if (typeof document !== "undefined" && document.fonts) {
+  document.fonts.addEventListener("loadingdone", () => bitmapCache.clear());
+}
+
 function resolveFonts(mode: Exclude<KaraokeMode, "off">): { baseFont: string; furiFont: string } {
   // the page font is set once by the stylesheet: read it on the first draw, not every frame
+  if (bodyFontCache === null && typeof document !== "undefined") document.fonts?.load("900 1em Poppins").catch(() => {});
   bodyFontCache ??= typeof document !== "undefined" ? getComputedStyle(document.body).fontFamily : "";
   const bodyFont = bodyFontCache;
   const baseFont = mode === "kana" ? DEFAULT_JP_FONT : (bodyFont || DEFAULT_LATIN_FONT);

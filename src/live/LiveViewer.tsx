@@ -46,6 +46,7 @@ import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
+import { GameRange } from "../components/GameRange";
 import { loadShown } from "../loadReport";
 
 /**
@@ -2076,7 +2077,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     <button
       key={r}
       onClick={() => update({ rate: r })}
-      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-action text-ink" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-action-gradient text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
     >
       {r}×
     </button>
@@ -2128,7 +2129,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <button
           onClick={() => update({ mirror: !mirror })}
           aria-label="Mirror"
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-action text-ink" : "bg-slate-800 hover:bg-slate-700"}`}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-action-gradient text-white" : "bg-slate-800 hover:bg-slate-700"}`}
         >
           <FlipHorizontal2 size={12} />{label("Mirror", inPanel)}
         </button>
@@ -2381,7 +2382,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !myCam && !fixedView && !fanCam ? "bg-action text-ink" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !myCam && !fixedView && !fanCam ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -2629,7 +2630,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ?? ""}</div>
               <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
                 <div
-                  className="h-full rounded-full bg-action transition-[width] duration-300"
+                  className="h-full rounded-full bg-action-gradient transition-[width] duration-300"
                   style={{ width: `${gate.total ? Math.round((gate.done / gate.total) * 100) : 0}%` }}
                 />
               </div>
@@ -2650,7 +2651,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <p id="data-saver-ask" className="font-medium">On mobile data?</p>
                 <p className="mt-1 text-sm text-muted">Data saver loads plain members and no stage.</p>
                 <div className="mt-3 flex gap-2">
-                  <button onClick={() => setSaverAnswer("1")} className="min-h-11 flex-1 rounded-md bg-action px-3 text-sm font-medium text-ink">
+                  <button onClick={() => setSaverAnswer("1")} className="min-h-11 flex-1 rounded-md bg-action-gradient px-3 text-sm font-medium text-white">
                     Save data
                   </button>
                   <button onClick={() => setSaverAnswer("0")} className="min-h-11 flex-1 rounded-md px-3 text-sm font-medium text-fg ring-1 ring-line hover:bg-line">
@@ -2850,7 +2851,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 >
                   <Music size={17} />
                   {karaokeMode !== "off" && (
-                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-action" />
+                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-action-gradient" />
                   )}
                 </button>
               )}
@@ -2871,14 +2872,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <button onClick={() => update({ muted: !muted })} className={`relative text-slate-300 hover:text-white touch:p-2.5 ${TAP_MIN_44}`} aria-label={muted ? "Unmute" : "Mute"}>
                   {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
                 </button>
-                <input
-                  type="range"
+                <GameRange
                   min={0}
                   max={1}
                   step={0.05}
                   value={muted ? 0 : volume}
                   onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-                  className="w-20 accent-action"
+                  className="w-20"
                   aria-label="Volume"
                 />
               </div>
@@ -3494,8 +3494,8 @@ interface DiagSample {
 function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
   const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
   const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
-  // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
-  const notch = (k: number) => `calc(12px + (100% - 24px) * ${k / (RATES.length - 1)})`;
+  // the notches sit under the thumb's centre, which travels half a thumb (7 px: .game-range's 14 px thumb) in from each end
+  const notch = (k: number) => `calc(7px + (100% - 14px) * ${k / (RATES.length - 1)})`;
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
@@ -3517,14 +3517,13 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
             />
           ))}
         </div>
-        <input
-          type="range"
+        <GameRange
           min={0}
           max={RATES.length - 1}
           step={1}
           value={i}
           onChange={(e) => at(Number(e.target.value))}
-          className="relative h-6 w-full accent-action"
+          className="relative h-6 w-full"
           aria-label="Speed"
           aria-valuetext={`${RATES[i]}×`}
         />
@@ -3573,7 +3572,7 @@ function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="accent-action touch:h-6 touch:w-6" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="game-check touch:h-6 touch:w-6" />
         {label}
         <ShortcutKey k={shortcut} />
       </label>

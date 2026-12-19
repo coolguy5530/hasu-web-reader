@@ -1579,11 +1579,18 @@ rest of the quality). RVAs are 5.1.0.
   character's parent. The penlight objects under the hands, with their own offsets, play no part: using them
   pointed every stick sideways and hid them behind the heads. The colour is a hash of the seat index (its place
   among its area's seats of its base) + the hand's salt into the area's colour list (the clip's, or the venue's
-  default; weights ignored, at most 20) × the emission texture × 2. The salt is the only difference between the two
+  default; at most 20) × the emission texture × 2. The salt is the only difference between the two
   programs: `AudiencePenlightLeft` 0xc8a (3210), `AudiencePenlightRight` 0x4d2 (1234), and
   `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
   seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
   hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
+  Every entry gets the same share whatever its weight: `SetNextPenlightColorIfNeeded` (0x501F6BC) resizes a
+  `NativeList<Color>` to the list's length, copies each `ColorWithWeight`'s colour (offset 0x10; the weight at 0x20
+  is never read) and hands `ToArray()` to `PenlightColorsBufferData.SetValue` (re-checked 2026-12-18, #145). The
+  weights only feed `AudiencePenlightClip.GetColor` (0x4FE4DFC, its `LotteryWithWeight`), which
+  `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348; the call at 0x4FE54C4) uses to pick a shared material
+  for each `MeshRenderer` penlight it registered (`RegisterAudience`), not for the indirect crowd. So a live's mix is
+  its list: a member listed once has one entry's share.
   The vertex program is the plain seat × relative-matrix transform (no widening of distant sticks), and every
   `audienceLods` entry names the same two penlight meshes. The emission texture (`AudiencePenlight_Emit`, 256²,
   ASTC 6×6) has 9 mips, filter Bilinear (nearest mip), and is flagged sRGB, so Unity filtered its mips in linear
@@ -1634,14 +1641,42 @@ rest of the quality). RVAs are 5.1.0.
   no `penlight_sachi` stamp; the archive keeps 3 chat messages). `LIVE_EXTRA_PENLIGHTS` adds her after the six at
   Izumi's value (0.15, 1.50, 1.23), the dump colour that reproduces the cyan (mid-stick (0.12, 1.0, 0.98)), to the
   live's list and every whole-roster clip (a song the whole roster sings takes the whole list: here every segment).
+  #145 (2026-12-18) found the 103rd-era broadcasts show Sayaka's sticks this cyan (below); the entry stays by the
+  user's call. In the viewer it gets 9.1% of the sticks, against the broadcast's ~16%.
+- **Sayaka's blue in 103期3月度 is commoner than in the broadcast** (#145, 2026-12-18, left as is by the user's call):
+  the broadcast crowd shows about 2% blue sticks; in the viewer Sayaka's entry gets 18.6%. The seven entries get
+  18.6 / 13.7 / 13.3 / 16.7 / 16.1 / 12.6 / 9.1% (Sayaka first, Sachi last), computed with the viewer's port of the
+  Metal hash (not checked in Unity): the index restarts for each area and base, so stage 26's 1,819 seats have only
+  101 distinct indexes (28 groups of 17–101 seats), and the low ones repeat in every group; with about 200 draws
+  (two hands) a spread of ±3–5 points around 1/7 is expected. The game's code
+  gives every entry the same share (above), so only the list could differ, and the 103rd's lists (2023-24) are in no
+  source. The 103rd-era broadcasts show Sayaka's sticks cyan, not blue: in the songs she sings with one other member
+  the crowd splits about half and half between cyan and the other singer's colour (KNOT, `fes-20231129` 1040 s: 15
+  cyan (median (0.17, 0.89, 0.92)), 27 red (Tsuzuri), 2 blue; 青とシャボン, `fes-20240131` 780 s: 37 cyan (0.21, 0.92,
+  0.95), 36 red, 9 blue or violet with stage light), while BGP's own clips, which list her blue, show blue sticks
+  (`fes-20260330` 1880–3300 s). Read that way the cyan above would be hers, not Sachi's. The user decided Sayaka keeps
+  her colour (the dump's blue: the hall list (0, 0.38, 2.0), BGP's, her `penlight_sayaka` stamp (0.19, 0.49, 0.85))
+  in every live, so the list stays as above.
 - **抱きしめる花びら's finale in 103期3月度** (2026-12-15, approved by the user): the broadcast crowd turns all green,
   then all pink, near the song's end, one-colour clips like The Buds' 雪舞う空 white section (looked at: multicoloured
   at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median (0.22, 0.88,
   0.44), Kozue's colour; about half pink at 1643 s, mostly pink at 1644 s, median (0.93, 0.22, 0.95), Rurino's; no
-  crowd in shot 1639.5–1642.5 s or after 1656 s before the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
+  crowd in shot 1639.5–1642.5 s or 1661–1667 s; back, all pink, at 1669–1671 s, checked every 2 s on
+  2026-12-18; the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
   song's derived clips: Kozue's colour from 1620.5 s and Rurino's from 1640.5 s, 200-frame changes (by rate³: 22% /
   73% / 100% green at 1622.5 / 1623.5 / 1625 s, 42% / 100% pink at 1643 / 1644 s), the second until the song ends. In the viewer:
-  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The per-section colours of the 103rd and 104th lives (each MC's and
+  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The green reads as a nod to Sachi (the
+  user, 2026-12-18): the song is the one the second-years made for her graduation, and she has no penlight colour in
+  the game data (`characters.tsv`'s `#77805e` is a grey olive; no stamp). The clip keeps Kozue's value, which
+  the green measures as. The pink after
+  it reads as sakura (the user, 2026-12-18: the song's petals, at her graduation). It stays Rurino's value, which is
+  what the broadcast shows: a vivid magenta-pink, not a pale cherry-blossom pink. Measured per stick (2026-12-18):
+  the finale's 215 sticks at 1645–1671 s have median (0.91, 0.27, 0.92), hue 298–300°. Rurino's own sticks measure
+  the same in the broadcasts: in ミルク (`fes-20240131`, Megumi and Rurino) (0.88, 0.24, 0.89), and in this live's
+  mixed crowd (抱きしめる花びら before the finale, Legato) (0.90, 0.17–0.25, 0.92), both at hue 295–300°. No other
+  stick colour sits there. In the viewer her value comes out at (1.0, 0.16, 0.90), hue 303–307°: a few degrees off and
+  more saturated, as every stick is next to the compressed, bloomed video. Whose colours the game's clips meant is
+  in no data, and no section of the song turns the crowd cyan (checked every 2 s, 1373–1676 s, #145). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
@@ -1851,7 +1886,22 @@ work, and the traps:
   FaceBonesCopier pairs are the donor's face bones with the outfit's body bones. Placement and
   humanScale follow the outfit body; the face JSON and expression remap follow the head
   (`Rig.faceCostume`). Anything baked into the outfit's `Cos` mesh (hats, hair ornaments modelled on the
-  costume) stays, and nothing of the donor's `Cos` comes along.
+  costume) stays, and nothing of the donor's `Cos` comes along. The scene-graph part is
+  `src/engine/headGraft.ts` since 2026-12-18 (#198), shared with the story reader (docs/story-reader.md "Cast
+  editor"); LiveStage keeps the looks and avatar-track slots.
+  - **The face rig takes the outfit body's neck and head lengths** (since 2026-12-18). The copier turns the face
+    rig's neck and head as the body's but left their offsets the donor's, so the face sat on the donor's neck
+    while the hair hung from the outfit's head: measured face-to-body head gaps of 2.8 mm (Kozue's head on
+    Kaho's uniform) to 14.7 mm (Ginko's head on Ceras's uniform), where the bangs covered Ginko's brows. With the
+    outfit body's offsets the gap is 0 and face and hair sit as on the donor.
+  - **The donor's hair cloth** (since 2026-12-18): before, the rig built only the outfit's cloth, so its own
+    (dropped) hair bones were simulated and the grafted hair hung stiff. `HeadGraft.cloth` builds the outfit's
+    cloth without the parts on bones only its dropped hair was weighted to, plus the donor's parts on the hair it
+    brought (MagicaCloth bone cloths by their roots, UTJ springs by bone; no costume has a mesh cloth on its hair),
+    with only the colliders those use. The donor's cloth nodes and colliders that aren't on the hair (the
+    `Extension_MagicaCloth_*` nodes under the hips, head and shoulder colliders) are grafted onto the outfit at
+    their rest offsets from the nearest driven bone, like the hair; the file's paths resolve against the donor as
+    loaded (`buildCostumePathResolver` before anything moves), so names both costumes share don't collide.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
@@ -2144,20 +2194,66 @@ copy a link. Linked from the front page's footer.
   last roster; for the 102nd term, who graduated, their 104th term's `040`, the uniform art the official site's member
   pages show, rather than their graduation art: user's pick, 2026-12-17) for the Member picker, grouped under the unit logos
   `image_unit_logo_<unit>`, and her name plate `learning_member_name_<id>` in the header (none for Maika and Aoi: their
-  name on their colour). Her member colour is the accent (CSS `--mc`, with `--mc-deep` darkened to 3:1 on white for
-  outlines, so Kosuzu's yellow still shows). The sections are light round-cornered windows over the stage, as the
+  name on their colour). Her member colour marks her (the name plate, the panels' title bar, the soft fill behind the
+  outfit and face pictures: CSS `--mc`, `--mc-soft`). The controls wear the game's own buttons since 2026-12-18 (the user
+  found three stacked full-width bars in her colour ugly and asked for the game's buttons and colours; values read from
+  the 5.1.0 APK's prefabs and sprites, `.inspect-tmp/game-buttons/notes.md`; Tailwind `game-*`): tabs for switching
+  whole lists (Story / Lives; `ui_common_tab_base_on`, `#73a1ff` label over a `#7cb5fd` line; the unpicked label is
+  our soft text, the game's `#d3d4d4` being too faint to read), blue pills for filters (`ui_common_btn_blue_on/off`:
+  `#73a1ff` with white, `#f0f8ff` with `#73a1ff`), the settings popup's toggle for View's settings (`#5d6c75` picked, on
+  a `#f7f8f8` strip), and the `#65defc`→`#938aff` gradient for the two main actions (play, Save). The game has no 3D
+  viewer, Photo Studio or costume/motion picker screen to copy (5.1.0's code and scenes). The sections are light round-cornered windows over the stage, as the
   game's menus are; on a phone a sheet above the tabs, on a wide screen a window beside a rail of tabs.
 - **Background**: a story background (`story/backgrounds/`) behind her, on a plane riding on the camera so it stays
   put while the view turns, filling the frame at any lens (as the story draws its 3D characters over a still). The
-  picker offers the 24 the scripts show most; she opens in front of `story_bg_image_015` (the club room's door,
-  7188 lines). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
+  picker shows the 24 the scripts show most and, on "All 470", every one (all 470 are in the scripts), most shown
+  first (`src/characters/backgrounds.ts`); its tiles are 256 x 144 thumbnails (`story/backgrounds/thumbs/`, about 5 KB
+  each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). She opens in front of
+  `story_bg_image_015` (the club room's door, 7188 lines).
+- **Unshaded members** (2026-12-18, the user's pick): the character viewer draws members without the toon shader's
+  shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built: `unshaded`
+  in characterStage.ts), so they're lit all over at any light angle. Why: in Trick & Cute (fes-20231030, song 1) Kozue
+  holds the mic over her head and her face's own shadow step (−0.8) drew a hard painted shadow across her mouth and
+  under her bangs; the live viewer shows it too. Checked that day: face shapes, the face material, the face skeleton
+  and `_SphericalNormalCorrect` (0 on faces) were all as in a story pose; the band followed the key light's angle to
+  her head; the broadcast has the curtain closed there. Every timeline in the 6 lives with lighting in the dump
+  (23 songs, 42 talks) has a `ShadowFather_Face` track setting the faces' `_1stShadowStep` −1 and `_1stShadowFather`
+  0 for the whole segment, which removes it; fes-20231030 is among the 14 without lighting. Offered the face's step
+  alone or no shading at all, the user chose none. The live viewer and the story reader keep the game's shading.
+- **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
+  picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
+  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
+  converts their materials as `LiveStage.prepareVenue` does for a room (the room background shader, URP Unlit and
+  Unity's built-in Unlit/Texture; additive lights and the moving lights' bodies, `Fixture`, left out) and they sit on
+  the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members in
+  them (ChLight white ×1 at (45, 180, 0)). 31 (八重咲ステージ_with用) is left out: the concert stage's lightbake shader
+  needs the live viewer's stage lighting. A picture or None leaves the room (the picture comes back), the Floor
+  controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
+- **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a
+  picture shot from above): Height (±2 m), Tilt forward and Tilt sideways (±30°) move the floor and all that stands on
+  it, members, shadows, ring, handle and grid, as one group (`CharacterStage.setFloor`, its `ground`); the picture and
+  the lights stay. That's a camera match by eye: tilting the floor is the picture's camera looking down at another
+  angle than ours. Shots are worked out in the floor's frame (a level floor's view), so a refit (a resize, another
+  member chosen) keeps the floor's setting showing rather than following her down; places, drags and the handles work
+  in its frame too. The grid shows for 1.5 s after the floor moves. Links carry it as `fl=height,pitch,roll`. Checked
+  the same day: Cleista's viewer has no floor height or tilt (show the floor, a grid floor, a floor shadow), Unity's
+  scene grid moves to the selection and switches plane but doesn't tilt freely, and Blender's viewport floor stays at
+  zero, photos being matched with the camera instead (the fSpy add-on); a match from the picture's floor lines is the
+  bigger option the user put after this one. None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
   costume kept on a phone, three elsewhere (as the costume picker's preview).
 - **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
   `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
-  her. Each character opens on her own `<name>汎用` pose the scripts use most (Kaho 30011 花帆汎用2, 748 lines;
+  her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 12 frames a second of
+  it (8 to 36; 8 in all looked laggy) in one strip (`3d/motion_thumbs/`, `scripts/render_motion_thumbs.mjs`), rendered in the viewer on the member whose
+  motion it is (the name's prefix, else Kaho if she uses it, else the first of the cast who does) in the outfit the
+  viewer gives her, from the hips up (a whole body was too small at 48×60 px to read a gesture), following her across
+  the floor (framed round the whole walk, a walker was tiny), the cloth stepped on frame to frame, over white, blink off. The list slides the strip a frame a step over the motion's length, held to 1–4 s; reduced
+  motion shows its first frame. Rendering took about 0.5 s a motion with the store's files on this Mac; live previews
+  were ruled out (a page of 120 rows would fetch about 90 MB of motions). Each character opens on her own
+  `<name>汎用` pose the scripts use most (Kaho 30011 花帆汎用2, 748 lines;
   Izumi, Ceras, Maika and Aoi have none and get the costume picker's shared `立ち汎用` poses). They play as a script's
   playType 2 does (`storyMotion.ts`): @a once, then @l on repeat, with the breathing layer at the costume picker's
   weight (0.5). The standing poses' @a is 0.6-1.3 s (the move into the pose) and their @l 0.3 s (the pose held): the
@@ -2210,11 +2306,51 @@ copy a link. Linked from the front page's footer.
   `focusCameraAreaLimit`) the camera waits at the arena view, as the game's does: in KNOT (fes-20231129) Kozue sits
   out at the side, about 6.7 m from the centre, and the fan cam on her shows the arena view without her. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
   performer's `cast` letter) and `fan=1`.
-- **Where she stands** (View → Move her or the move button on the stage, as Cleista's viewer has it, read from its `cast-keys.js` / `cast-pointer.js`
+- **Several members on stage** (phases 1 and 2 of the user's ask, 2026-12-18, after Cleista's "On stage" bar, read from
+  its `cast.js` / `cast-ui.js` / `page.js`, and Unity's and Blender's list-plus-selection): under the header, a face per
+  member (her select card's, in a circle; the chosen one ringed in the game's gradient, with × to take her off) and +
+  ("Add member +" while she's alone, the user's wording), which opens the Member window as "Add a member" (Esc, another tab or + again stops). She comes on 0.7 m right of the
+  rightmost member (Cleista: 0.62 m), in her latest live's outfit, her own standing pose, smiling. Tap a member on the
+  stage to choose her (with Move on, dragging one chooses and moves her). Every window, the keys and the ring / lift
+  handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
+  them in when one is chosen (her motion goes on, not restarted). The stage (`characterStage.ts`) holds an `Actor` per
+  member (her models, what drives her, her stand, shadow, expression); clock, camera, background and controls are
+  shared, and the clock runs on the chosen member's motion. At most 3 members on touch screens, 6 elsewhere (Cleista:
+  2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). A live is danced
+  with one member on stage for now (the Lives tab says so with others on; adding someone takes the dancer back to her
+  story motion). Links carry the group (`w`, `si`, below; 2026-12-18). Not yet (phase 3): line up, frame everyone, lock
+  places, a member on her own clock.
+- **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
+  among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
+  viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth) and mouse gestures.
+- **Where she stands** (the move button on the stage, as Cleista's viewer has it; View keeps Back to centre and the
+  floor grid, its Move her button and Height slider removed at the user's ask on 2026-12-18; read from its `cast-keys.js` / `cast-pointer.js`
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
   her (5°, Shift 15°); with Move on, dragging her moves her and dragging the ring at her feet turns her (other drags
-  still turn the view). A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
-  Links carry it as `at=x,z,yaw`.
+  still turn the view). That works with Move off too wherever her feet are on the screen (added 2026-12-18 at the user's
+  ask; Cleista's viewer, its `stage.js` read that day, does it only with more than one on the stage, but the user
+  expected it alone too): a tap on another member chooses her where a drag on her still turns the view, and a close
+  shot, which she fills, keeps its drags for turning the view. The ring shows with Move on only (the user's call, the
+  same day: it had shown whenever she could be dragged), so turning her by the ring is Move's; Move also adds the handle
+  and the floor grid, and moves her in any shot. A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
+  She can be lifted off the floor, 0–3 m (added 2026-12-18 at the user's ask, to sit her on something or line her up
+  with a background; Cleista's viewer has no height: its `cast.js` `cleanPlace` keeps x, z and yaw only, checked the
+  same day): Page Up / Page Down (5 cm, Shift 25 cm) or, with Move on, the lift handle, a round
+  knob with up and down chevrons on a rod standing on a disc on the floor beside her (the camera's right of her, 0.6 m out, pulled
+  in to stay on a phone's screen, 40 px on screen, and along its rod to stay between 90 px from the top and 120 px from
+  the bottom; a mouse gets an up-and-down cursor over it). At the rod's foot a second knob, four arrows, slides her
+  over the floor as dragging her does (added 2026-12-18 at the user's ask, for when she's hard to grab: a close shot,
+  behind someone; Unity's and Blender's move gizmos have the same, a handle for the floor's plane beside the axis arrows,
+  where Cleista only drags the body); it climbs the rod where the floor is off the bottom of the screen, with the lift
+  knob kept 56 px above it, and a mouse gets a four-way cursor (on her too, and a flat looped arrow over the ring, the
+  level loop of Lucide's `rotate-3d` icon, the user's pick over Material's "360", as an SVG cursor since CSS has no
+  turning one; added 2026-12-18 at the user's ask). The rod keeps clear of what covers the stage's right
+  (the rail, an open window) and comes in over her where outside the ring would be off the screen. A chevron fades where she can't go on (down at the floor, the
+  user's pick after a day of letting her sink below it; up at 3 m). With Move on the floor shows as a grid of 50 cm
+  squares round her, fading out by 3 m (white lines edged in dark), which stays on the floor when she's lifted; View's "Floor grid while moving her" turns it off (asked for the same
+  day; kept in localStorage `characters:floor-grid`). The ring
+  goes with her feet; her shadow stays on the floor, fainter the higher she is. Links carry it as `at=x,z,yaw`, with a 4th
+  value, her height, when she's lifted.
 - **Cloth** steps with the clock. After a jump (scrub, a new costume or motion) it's reset and run through the
   motion's 0.6 s before the new time at 60 Hz, so a paused frame shows it hanging as if it had been playing; while
   the play bar is dragged it only resets, and the run-up waits until the drag has been still 200 ms (as LiveStage's
@@ -2233,6 +2369,19 @@ copy a link. Linked from the front page's footer.
 - **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept
   in the address bar; Copy link adds `t`/`p` (paused there), `s`, `r=0`, `b=0` and the view: `v`/`a` (the shot and
   angle, fitted again to the screen that opens the link, so a desktop's Full body is a phone's too), or `cam`
-  (target, camera, fov) once the view was moved by hand. `src/characters/link.ts`.
+  (target, camera, fov) once the view was moved by hand. With others on the stage each has a `w=c~m~x~at~flags` (her
+  costume, motion, expression and place; flags `i` for i=0 and `b` for b=0), in the order of the bar of faces, and `si`
+  says where the chosen member, whom the other parameters are about, comes among them; the address bar keeps them too.
+  Old links (one member) read as before. A performance is danced alone, so a link with `live` drops any `w`.
+  `src/characters/link.ts`.
+- **Coming back, and saved scenes** (2026-12-18, the user's idea; with the group links, on one format): a scene is a
+  full link's query string. The page keeps it in the browser (`localStorage` `characters:last`) whenever it's hidden
+  or left (`visibilitychange`, `pagehide`: a phone may close a hidden tab), and `characters.html` opened with no link
+  comes back to it (a link, or the front page's `who=`, opens what it names). Save → Scenes: Save scene keeps it under
+  who's on the stage (`梢・花帆`), with a 160 x 120 picture of what the controls leave open (`CharacterStage.thumbnail`,
+  drawn as Save draws, no ring or handles), up to 40 (`characters:scenes`); rename, delete, and a tap opens one as its
+  link. New scene starts over with Kaho alone and forgets the scene left (saved ones stay). Cleista's viewer keeps its
+  settings and "Saved views" (the camera and lens only) in the browser but not who's on the stage, read in its
+  `page.js` the same day. `src/characters/scenes.ts`.
 - Units and full names come from the masterdata (`units.tsv`, `unitcharacters.tsv`, `characters.tsv`) in
   `src/characters/cast.ts`.

@@ -206,8 +206,6 @@ interface PickerProps {
   onChange: (o: CastOverride) => void;
   /** The story reader: its words ("in this story"), no motion choice. */
   story?: boolean;
-  /** Offer the head & hair tab (LiveStage.graftHead; the story reader's StageCanvas). */
-  heads?: boolean;
   /** Project Sekai stand-ins, as another "character" in the grid (the story reader). */
   pjsk?: PjskChoice;
 }
@@ -258,7 +256,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
  */
 export function CostumePickerDialog({
   slot, name, override, members, recorded, recordedNow = null, liveId, catalog, stage, onChange, onClose,
-  story = false, heads = true, pjsk,
+  story = false, pjsk,
 }: PickerProps & {
   /** The costume her slot wears at the moment (LiveStage.recordedCostume), for the preview. */
   recordedNow?: string | null;
@@ -338,7 +336,7 @@ export function CostumePickerDialog({
     if (c && catalog) return `${characterOf(c.id) !== slot ? `${nameOf(characterOf(c.id))}'s ` : ""}${costumeName(c, catalog).name}`;
     return tab === "head" ? "The outfit's own" : words.asRecorded;
   })();
-  const showHeads = heads && character !== PJSK;
+  const showHeads = character !== PJSK;
   const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
   const on = "ring-2 ring-action shadow-[0_0_0_4px_var(--tw-shadow-color)] shadow-action/15";
   const off = "ring-white/10 hover:ring-white/40";
@@ -443,7 +441,7 @@ export function CostumePickerDialog({
                     >
                       <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
                         <span className="px-2.5 pb-2 text-sm font-semibold leading-tight text-white">{m.name}</span>
-                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>}
+                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action-gradient px-1 text-[10px] font-medium uppercase tracking-wide text-white">wearing</span>}
                       </div>
                       <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">Project SEKAI</div>
                     </button>
@@ -498,7 +496,7 @@ export function CostumePickerDialog({
                           <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>{words.here}</span>
                         )}
                         {group.some((x) => x.id === worn) && (
-                          <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>
+                          <span className="absolute right-1 top-1 rounded bg-action-gradient px-1 text-[10px] font-medium uppercase tracking-wide text-white">wearing</span>
                         )}
                         {/* the name over the picture's foot, on a shade */}
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
@@ -600,7 +598,7 @@ export function CostumePickerDialog({
           )}
           <button
             onClick={() => wear()}
-            className="shrink-0 rounded-full bg-action px-5 py-1.5 font-semibold text-ink hover:brightness-110 sideways:min-h-11"
+            className="shrink-0 rounded-full bg-action-gradient px-5 py-1.5 font-semibold text-white hover:brightness-110 sideways:min-h-11"
             title={changed ? "Wear what the preview shows" : "Close"}
           >
             {changed ? "Wear" : "Done"}

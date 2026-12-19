@@ -169,9 +169,6 @@ Other sessions have these. Check before starting something that overlaps.
   last track always decides. The same frames show something else the viewer draws dark: the two dodecahedrons
   (`Densyoku2510/Densyoku_9`, `_10`, `RS_DensyokuLight_2510`), drawn with the 2508 program and no noise texture.
   #233 fixes that; it isn't the pools. Grid: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue143-ryudosai-708-5896.png`.
-- **103期3月度's crowd, what's left** (#145) (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
-  since #75): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
-  in seven).
 - **Yellow and orange penlights in wide shots (check)** (#144) (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
   (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).
@@ -212,8 +209,10 @@ Other sessions have these. Check before starting something that overlaps.
   `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
   black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
-- **Performance** (#140): the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
-  batching the track-driven venue renderers, H, I and the rest of J).
+- **Performance** (#140, closed 2026-12-18): N done (#254); the track-driven batches, H, J's program sharing measured
+  and left out; J's split view gone, WebGPU not attempted. Left of `docs/choreo-viewer-performance.md`'s "Suggested
+  order": I, smaller assets (#196). The largest phone cost is now the members' cloth (12 ms of a phone-class frame's
+  37 ms of CPU at BGP 47:32); stepping it in workers is written up under H there and needs the user's go-ahead.
 - **Lives with only video.** (#150) The broadcast camera is known for the recorded lives (switcher cuts and
   camera poses, checked against the video at Bloom Garden Party 2000 s), which makes fitting member poses
   to archive video a well-posed problem, with Bloom Garden Party (video, motion and camera) as the
@@ -253,8 +252,14 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
-  see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Not built yet: several characters on
-  stage (chips, line up, frame the group, sync); light presets (Photo Studio's); a turnaround sheet; recording a video
+  see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
+  built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
+  carry the group, coming back to the scene left and saved scenes built 2026-12-18; left: line up, frame everyone, lock
+  places, a member on her own clock; then phase 4, lives with
+  several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
+  each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
+  window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the
+  costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
   or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
   (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
@@ -264,6 +269,23 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
+- **Face shadow in the live viewer's lives without lighting** (found 2026-12-18 on #161): in the 14 concerts whose
+  lighting isn't in the dump (fes-20231030 among them), members' faces keep their material's shadow step (−0.8), and a
+  head tipped back under raised arms gets a hard painted shadow across the mouth (Kozue, Trick & Cute, at 905–907 s).
+  Every timeline the dump has lighting for sets the faces' `_1stShadowStep` −1 and `_1stShadowFather` 0
+  (`ShadowFather_Face`), so applying that where a live has no lighting would be an inference to approve; screenshots and
+  scripts in the p2-161 worktree's `.inspect-tmp/face-band/`. Not done. (The character viewer draws members unshaded.)
+- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): 31 (八重咲ステージ_with用)
+  and the concert stages need the live viewer's lightbake materials and stage lighting (`LiveStage`, stageLighting.ts),
+  not the room loader; room tiles are names only (no thumbnails). Not built.
+- **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
+  story line and the speaker's name over the saved picture, in outlined text as llll-view's
+  `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line
+  in Klee One 52 px and the name 38 px, a dark outline of 16 shadow directions at radii 3 to 0.5 px). Which font and
+  layout the game's own message window uses should come from the game's UI data, not from llll-view. Not built.
+- **Backgrounds by story episode** (#161, asked 2026-12-18; idea from llll-view's `story-background.service.ts`, which
+  lists an episode's `[背景表示]` backgrounds): a filter in View → Background to the backgrounds one story episode shows
+  (our scenarios' `bgId`, public/data/scenarios). Not built.
 - **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Not done: a card that opens her in a
@@ -282,13 +304,10 @@ Other sessions have these. Check before starting something that overlaps.
   reproduced: Safari in the simulator renders it clean (0 dropouts in its own recording, even with the Mac's cores busy),
   and WebKit ignores `latencyHint`. Next: the user's screen recording with sound, and whether turning the 3D stage off
   makes it go away (load on the phone vs. the audio path).
-- **BGM still late on a very slow link** (#213) **(ask)** (2026-12-17; docs/story-reader.md "Slow networks"): at 1.6 Mbps the
-  first line's gate times out before its BGM (1.8 MB) is in, so it starts 44 s after the first voice (51 s before
-  #193's fix). The BGM is Opus at 192–231 kbps; re-encoding the 51 `.webm` at ~112 kbps would about halve it (the
-  bucket's `bgm/` is 201 MB with the 7 MP3s, ~95 MB to re-upload). Or fetch the line's audio ahead of the stage's GLBs.
-- **Cast editor: head & hair** (#198) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
-  hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
-  as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.
+- **The slow-link test for the BGM-first hold, on a phone** (#213) (2026-12-18; docs/story-reader.md "Slow networks"):
+  `StageCanvas.slowLink` reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
+  link has no TCP slow start or loss, so whether a fast phone link with long round trips reads as slow (and pays about
+  two round trips on line 1) isn't known. Check on a real iPhone (Safari's Resource Timing) on Wi-Fi and cellular.
 
 - **105-ep5-part7's school gate, a shade off** (2026-12-18, after #131): with the paraffin on Ceras since #131 (the novel
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
@@ -304,6 +323,10 @@ Other sessions have these. Check before starting something that overlaps.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
   doesn't change it: the subtitles stay over the fade layer, as the game's message is over its fades.
+- **Subtitles stay up after the voice ends (the user's call, don't change without asking)** (#248) (2026-12-18,
+  undoing #228's auto-mode hide): the game empties a voiced line's text when its voice ends (90% of voiced lines, a median 0.93 s before
+  the next; "Message text" in `docs/story-reader.md`), so over a fade to black after a line the reader keeps text the
+  game has cleared (#124). Hiding it blinked the subtitles out at almost every line in auto mode.
 - **Checked only in emulators so far** (#120): the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
   the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
 - **Line snapshots after a manual read** (2026-12-18, after #132): a line's snapshot holds the build's (auto mode's) values
@@ -366,14 +389,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
-- **The rest of the redesign** (#154) (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
-  tokens in `docs/ui.md`). Same features, the new look, one PR each, each reviewed by the user before it merges: the
-  archive list and the credits page are done (`docs/ui.md` "Archive list", "Credits page"). The story picker keeps its
-  look and so do the reader's header and popovers and the players (fixes only: `docs/ui.md` "Story picker and the
-  reader", "The players"). The accent is the game's periwinkle `action` (`#9db8ff`) across the whole site (the user,
-  2026-12-17). Still to do: the photo studio (`PhotoStudio.tsx`) still uses the old amber accent; switch it to
-  `action` once #172, which reworks it, is in. The user rejected restyling what is close to the game's own assets
-  twice on 2026-12-16 (the archive filter popup, the story picker's colours and fonts): ask before changing those.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and

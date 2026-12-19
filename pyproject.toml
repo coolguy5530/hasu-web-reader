@@ -22,6 +22,10 @@ data = [
 docs = [
     "matplotlib>=3.11.2",
 ]
+# costume_bytes.py: Brotli sizes of the costume GLBs (#196).
+assets = [
+    "brotli>=1.1",
+]
 # withmeets_subs.py: voice fingerprints (sherpa-onnx speaker models) and the classifier on them.
 subs = [
     "scikit-learn>=1.6",

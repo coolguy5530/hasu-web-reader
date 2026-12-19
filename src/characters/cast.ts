@@ -1,3 +1,5 @@
+import { BACKGROUND_NUMBERS } from "./backgrounds";
+
 /**
  * The cast as the game lists them: units from the masterdata's units.tsv and unitcharacters.tsv (101-103 and 105;
  * 100, 104 and 201 are the whole club), full names from characters.tsv. Maika and Aoi (masterdata 1054 and 1055,
@@ -78,11 +80,10 @@ export const plateUrl = (m: CastMember) => (m.plate ? `${CHARA_UI}/learning_memb
 export const unitLogoUrl = (logo: string, kind: "unit" | "gacha" = "unit") => `${CHARA_UI}/image_${kind === "gacha" ? "gacha_" : ""}unit_logo_${logo}.webp`;
 
 /**
- * Story backgrounds to pick from: the 24 the story scripts show most, most first (counted over public/data/scenarios'
- * bgId on 2026-12-17; 015, the club room's door, in 7188 lines). The viewer opens on 015.
+ * Story backgrounds to pick from: all of them, the ones the story scripts show most first (backgrounds.ts, counted over
+ * public/data/scenarios' bgId; 015, the club room's door, in 7188 lines). The picker shows the first TOP_BACKGROUNDS
+ * until asked for all. The viewer opens on 015.
  */
-export const BACKGROUNDS = [
-  "015", "014", "119", "007", "058", "034", "192", "010", "002", "111", "016", "513",
-  "009", "515", "013", "075", "104", "005", "125", "098", "147", "078", "066", "602",
-].map((n) => `story_bg_image_${n}`);
+export const BACKGROUNDS = BACKGROUND_NUMBERS.map((n) => `story_bg_image_${n}`);
+export const TOP_BACKGROUNDS = 24;
 export const DEFAULT_BACKGROUND = BACKGROUNDS[0];

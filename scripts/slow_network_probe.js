@@ -170,10 +170,15 @@
     if (n - lastTick > 250) push({ ev: "stall", ms: Math.round(n - lastTick - 50) });
     lastTick = n;
   }, 50);
+  // line changes, and the loading pill (#stageJpLoading: "Loading line …" until the line's stage is in or its gate gives
+  // up, which is when line 1's picture shows)
   let line = "";
+  let status = "";
   setInterval(() => {
     const l = new URLSearchParams(location.search).get("line") ?? "";
     if (l !== line) push({ ev: "line", line: (line = l) });
+    const s = document.getElementById("stageJpLoading")?.textContent ?? "";
+    if (s !== status) push({ ev: "status", text: (status = s) });
   }, 100);
   setInterval(() => {
     if (!queue.length) return;

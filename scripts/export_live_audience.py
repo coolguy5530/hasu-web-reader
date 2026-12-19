@@ -422,7 +422,8 @@ HALL = "3d_stage_37"
 # members gives (median RGB 0.13, 1.0, 0.96 in every section where the crowd is lit, about 16% of the sticks: one
 # entry among seven). The dump has no colour for Sachi (characters.tsv's #77805e is a grey olive; no penlight stamp);
 # Izumi's (0.15, 1.50, 1.23) is the one that reproduces it (mid-stick (0.12, 1.0, 0.98)). Approved by the user
-# (2026-12-15, docs/data-not-from-the-dump.md).
+# (2026-12-15, docs/data-not-from-the-dump.md). Sayaka keeps her dump blue here (the user, 2026-12-18, #145), though
+# the 103rd-era broadcasts show her sticks cyan and the crowd's blue at about 2% (docs/live-viewer.md).
 LIVE_EXTRA_PENLIGHTS = {"fes-20240328": ((1011, 1051),)}
 # One-colour clips a live's broadcast shows inside a segment whose timeline the dump lacks, by the live's folder:
 # (timeline, video seconds the change starts, member whose colour the whole crowd takes, transitionFrameNoiseScale).
@@ -430,10 +431,13 @@ LIVE_EXTRA_PENLIGHTS = {"fes-20240328": ((1011, 1051),)}
 # 抱きしめる花びら (3d_timeline_0031716261) ends with the crowd all green, then all pink (looked at 2026-12-15:
 # multicoloured at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median
 # (0.22, 0.88, 0.44), Kozue's colour; no crowd in shot 1639.5-1642.5 s; about half pink at 1643 s, mostly pink at
-# 1644 s, median (0.93, 0.22, 0.95), Rurino's; no crowd in shot after 1656 s before the song ends at 1676 s; the pixel
+# 1644 s, median (0.93, 0.22, 0.95), Rurino's; no crowd in shot 1661-1667 s, all pink again at 1669-1671 s; the pixel
 # shares run higher where green beams are in shot). 200-frame changes from 1620.5 and 1640.5 s give, by penlightAt's
 # rate³, 22% / 73% / 100% green at 1622.5 / 1623.5 / 1625 s and 42% / 100% pink at 1643 / 1644 s. The timing is the broadcast's, the colours the members' (approved by the
 # user, 2026-12-15, docs/data-not-from-the-dump.md).
+# The green is read as a nod to Sachi and the pink as sakura (the user, 2026-12-18): the song is the one the
+# second-years made for her graduation. Which colours the clips meant is in no data; the pink measures as Rurino's own
+# sticks do in the broadcasts (docs/live-viewer.md).
 LIVE_EXTRA_CLIPS = {"fes-20240328": (("3d_timeline_0031716261", 1620.5, 1021, 200),
                                      ("3d_timeline_0031716261", 1640.5, 1033, 200))}
 # Every member's penlight colour, the 102nd's included: Bloom Garden Party's list (its MCs' first clip), in this order.
