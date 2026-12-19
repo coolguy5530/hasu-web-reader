@@ -199,7 +199,8 @@ function drawSubtitles(
   const top = y - rows[0].size * 0.92;
   for (const row of rows) {
     for (const line of row.text.split("\n")) {
-      ctx.font = `700 ${row.size}px ${fontFamily}`;
+      // Medium, as the subtitles on the page (docs/ui.md "Type")
+      ctx.font = `500 ${row.size}px ${fontFamily}`;
       const measured = ctx.measureText(line).width;
       const fit = Math.min(1, (width * 0.9) / Math.max(1, measured));
       ctx.save();

@@ -79,8 +79,13 @@ Google Fonts in `index.html` and `live.html` (Poppins 400 and 500, and 900 for t
 Inter: in the 2026-12-18 audit (320, 390 and 1280 px; front page, archive list, live viewer, reader and drawer, credits) nothing overflowed or clipped, but at 320 px the reader's Prev / Next / Auto / Voice row needed tighter padding below 375 px to stay on one line.
 Weights: Regular (400) and Medium (500) only, as the game's UI (no SemiBold or Bold in its data; even its screen titles,
 like the 活動記録 title bar, are Noto Sans JP Medium): emphasis is size and colour, not weight. Since 2026-12-18 every
-`font-semibold`, `font-bold` and `font-black` is `font-medium` (the user chose it from a side-by-side comparison; the
-karaoke's 900, and the furigana and novel text's 600, are Japanese or drawn over video and stay). The novel mode keeps its
+`font-semibold`, `font-bold` and `font-black` is `font-medium` (107 classes in 22 files; the user chose it from a side-by-side
+comparison), the theme offers only `font-normal` and `font-medium` (`tailwind.config.js`, so a heavier class can't come back
+and render as Poppins 900), and `b` / `strong`, furigana (`ruby > rt`) and the subtitles burned into an exported MP4
+(`src/live/videoExport.ts`) are 500 too. Google Fonts loads Poppins 400, 500 and 900 and Noto Sans JP 400 and 500. What's left
+above 500, on purpose: the karaoke canvas's 900 (lyrics drawn over the video, `src/live/karaokeCanvas.ts`), the novel text's
+600 (Klee One, its own face), and two labels in the system font, not Poppins (the Photo Studio screenshot's caption at 600,
+`src/live/screenshot.ts`, and the live viewer's small SVG badge text at 700, `src/live/LiveViewer.tsx`). The novel mode keeps its
 Klee One (`src/index.css`).
 
 ## Front page (`src/Home.tsx`)
