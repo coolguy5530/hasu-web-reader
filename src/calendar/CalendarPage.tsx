@@ -96,7 +96,8 @@ export default function CalendarPage() {
     const p = new URLSearchParams();
     p.set("d", formatD(mo, d));
     filterToUrl(f, p);
-    const url = `${location.pathname}?${p}`;
+    // commas as they are, so a shared link reads ?d=2025-12&show=g,f,w
+    const url = `${location.pathname}?${p.toString().replace(/%2C/g, ",")}`;
     if (push) history.pushState(null, "", url);
     else history.replaceState(null, "", url);
   }, []);
@@ -144,31 +145,37 @@ export default function CalendarPage() {
     else selectDay(null);
   };
 
-  // a phone's list: the day opened scrolls into view; closed, the grid does
-  const prevDay = useRef(day);
+  // a phone's list: the day opened scrolls into view (a shared day link too, once the list is there); closed, the grid
+  const prevDay = useRef<Day | null | undefined>(undefined);
+  const ready = data !== null;
   useEffect(() => {
-    if (side || prevDay.current === day) return;
+    if (!ready) return;
     const was = prevDay.current;
     prevDay.current = day;
-    if (day !== null) document.getElementById(`day-${day}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    else if (was !== null) gridRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [day, side]);
+    if (side || was === day) return;
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    if (day !== null) document.getElementById(`day-${day}`)?.scrollIntoView({ behavior, block: "start" });
+    else if (was != null) gridRef.current?.scrollIntoView({ behavior, block: "start" });
+  }, [day, side, ready]);
 
-  // ← → change month on a desktop, unless the focus is somewhere that uses them
+  // ← → change month on a desktop, unless the focus is somewhere that uses them; Esc closes the day (the grid too)
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKeyRef.current = (e: KeyboardEvent) => {
+    if (shownMonth === null || picker || draft || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("input, textarea, select, [role=dialog]")) return;
+    if (e.key === "Escape" && day !== null) closeDay();
+    else if (t.closest("[role=grid]")) return;
+    else if (e.key === "ArrowLeft") goMonth(shownMonth - 1);
+    else if (e.key === "ArrowRight") goMonth(shownMonth + 1);
+    else return;
+    e.preventDefault();
+  };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (shownMonth === null || picker || draft || e.altKey || e.ctrlKey || e.metaKey) return;
-      const t = e.target as HTMLElement;
-      if (t.closest("[role=grid], input, textarea, select, [role=dialog]")) return;
-      if (e.key === "ArrowLeft") goMonth(shownMonth - 1);
-      else if (e.key === "ArrowRight") goMonth(shownMonth + 1);
-      else if (e.key === "Escape" && day !== null) closeDay();
-      else return;
-      e.preventDefault();
-    };
+    const onKey = (e: KeyboardEvent) => onKeyRef.current(e);
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   // the month's banners, lanes and days
   const view = useMemo(() => {
@@ -192,7 +199,12 @@ export default function CalendarPage() {
       return it;
     };
     const [, m] = monthYm(shownMonth);
-    for (const b of home?.birthdays ?? []) if (b.month === m && birthdayShown(b.c, filter)) at(monthFirst(shownMonth) + b.day - 1).births.push(b);
+    for (const b of home?.birthdays ?? []) {
+      const d = monthFirst(shownMonth) + b.day - 1;
+      // from when she was in the game (no birthday for Izumi in 2023)
+      const from = cal.joined[b.c];
+      if (b.month === m && birthdayShown(b.c, filter) && (!from || d >= jstDay(from))) at(d).births.push(b);
+    }
     for (const l of lives) {
       const d = jstDay(l.liveStart!);
       if (d >= lo && d <= hi && liveShown(l, filter)) at(d).lives.push(l);
@@ -377,6 +389,8 @@ export default function CalendarPage() {
             onOk={() => {
               setFilter(draft);
               writeUrl(shownMonth, selected, draft, false);
+              // the entry before the day's has the old filter: ✕ mustn't go Back to it
+              pushed.current = false;
               setDraft(null);
             }}
           />

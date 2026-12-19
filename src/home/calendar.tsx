@@ -131,6 +131,7 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, classNa
           </a>
         )}
       </h2>
+      {(birthdays.length > 0 || events.length > 0) && (
       <ul className="mt-3 space-y-4">
         {birthdays.map((b) => (
           <li key={b.c} className="flex items-start gap-3">
@@ -174,6 +175,7 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, classNa
           );
         })}
       </ul>
+      )}
     </section>
   );
 }

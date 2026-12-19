@@ -5,7 +5,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { MEMBER_NAMES_EN } from "../live/memberColors";
 import { LiveStatusLabel, liveStatusTip, type LiveIndexEntry } from "../live/LiveBrowser";
 import { fromTheStart, type HomeCalendar } from "../home/calendar";
-import { alwaysOn, dayName, jstTime, period, weekday, ymd, type CalendarBanner, type Day, type Term } from "./model";
+import { alwaysOn, dayName, jstTime, period, shortDay, type CalendarBanner, type Day, type Term } from "./model";
 import { birthdayOf, gachaLink } from "./MonthGrid";
 
 /** What a day has, after the filters. */
@@ -23,12 +23,6 @@ export interface DayItems {
 
 const LINK = "underline decoration-line underline-offset-2 hover:decoration-fg";
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
-const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const shortDay = (d: Day) => {
-  const [, m, dd] = ymd(d);
-  return `${SHORT_DAYS[weekday(d)]} ${dd} ${SHORT_MONTHS[m - 1]}`;
-};
 
 export const isEmpty = (it: DayItems | undefined) => !it || !(it.births.length || it.lives.length || it.starts.length || it.lasts.length || it.term);
 
@@ -53,13 +47,17 @@ export function AlwaysOn({ banners, className = "" }: { banners: CalendarBanner[
 function LiveRow({ l, home }: { l: LiveIndexEntry; home: HomeCalendar | null }) {
   const body = (
     <>
-      <img
-        src={assetUrl(`/assets/${l.thumbnail}`)}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        className={`aspect-video w-28 shrink-0 rounded-md bg-surface object-cover ${l.viewer ? "" : "opacity-50 grayscale"}`}
-      />
+      {l.thumbnail ? (
+        <img
+          src={assetUrl(`/assets/${l.thumbnail}`)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className={`aspect-video w-28 shrink-0 rounded-md bg-surface object-cover ${l.viewer ? "" : "opacity-50 grayscale"}`}
+        />
+      ) : (
+        <span className="aspect-video w-28 shrink-0 rounded-md bg-surface" />
+      )}
       <span className="min-w-0">
         <span className="block text-xs text-muted">
           {(l.liveType ?? 1) === 1 ? "Fes×LIVE" : "With×MEETS"} · {jstTime(l.liveStart!)}

@@ -96,6 +96,9 @@ test("school years at generations.tsv's times", () => {
   assert.equal(termOfMonth(t, month(2024, 4)).name, "104期");
   assert.equal(termOfMonth(t, month(2024, 3)).name, "103期");
   assert.equal(termOfMonth(t, month(2026, 3)).name, "105期");
+  // members in the game from characters.tsv's ShowSeasonFanLvStartTime: no Izumi in 2023, Megumi from August 2023
+  assert.equal(cal.joined["1051"], "2025-04-09T15:00:00Z");
+  assert.deepEqual(ymd(jstDay(cal.joined["1023"])), [2023, 8, 25]);
   // nothing after 105期 in the table
   assert.equal(termOfMonth(t, month(2026, 4)), null);
 });

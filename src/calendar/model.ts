@@ -35,6 +35,9 @@ export interface GachaCalendar {
   /** the game's last day, 2026-06-30 12:00 JST: where the never-closed banners are drawn to */
   serviceEnd: string;
   terms: Term[];
+  /** member (characters id) → when she was in the game from (characters.tsv ShowSeasonFanLvStartTime, UTC): her
+   * birthdays show from then on */
+  joined: Record<string, string>;
   banners: CalendarBanner[];
   /** the two whose dates the final masterdata lost (1040401, 1040402) */
   undated: Omit<CalendarBanner, "start" | "end">[];
@@ -84,6 +87,11 @@ export const shortMonth = (mo: Month) => MONTHS[mo % 12].slice(0, 3);
 export function dayName(day: Day): string {
   const [y, m, d] = ymd(day);
   return `${WEEKDAYS[weekday(day)]} ${d} ${MONTHS[m - 1]} ${y}`;
+}
+/** "Sat 20 Dec" */
+export function shortDay(day: Day): string {
+  const [, m, d] = ymd(day);
+  return `${WEEKDAYS[weekday(day)].slice(0, 3)} ${d} ${MONTHS[m - 1].slice(0, 3)}`;
 }
 /** "20 December 2025" */
 export function dateName(day: Day): string {

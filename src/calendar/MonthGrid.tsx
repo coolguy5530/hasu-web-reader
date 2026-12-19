@@ -171,7 +171,8 @@ export function MonthGrid({ month, placed, items, selected, today, first, last, 
               const shown = rich ? lives.slice(0, 2) : lives.slice(0, 1);
               return (
                 <Over key={`l${d}`} col={i} row="2" className={`relative grid gap-0.5 ${rich ? "px-1 pt-1" : "px-0.5 pt-0.5"} ${shown.length === 2 ? "grid-cols-2" : ""}`}>
-                  {shown.map((l) => (
+                  {shown.map((l) =>
+                    l.thumbnail ? (
                     <img
                       key={l.archiveId ?? l.name}
                       src={assetUrl(`/assets/${l.thumbnail}`)}
@@ -180,7 +181,10 @@ export function MonthGrid({ month, placed, items, selected, today, first, last, 
                       decoding="async"
                       className={`aspect-video w-full rounded-[3px] bg-surface object-cover ${l.viewer ? "" : "opacity-50 grayscale"}`}
                     />
-                  ))}
+                    ) : (
+                      <span key={l.archiveId ?? l.name} className="aspect-video w-full rounded-[3px] bg-surface" />
+                    ),
+                  )}
                   {!rich && lives.length > 1 && (
                     <span className="absolute bottom-0 right-0.5 rounded-sm bg-ink/85 px-0.5 text-[9px] leading-tight tabular-nums">{lives.length}</span>
                   )}

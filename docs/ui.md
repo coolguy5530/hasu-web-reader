@@ -260,6 +260,10 @@ the archive list's status label; a month view first (a week view and a whole-期
   (the masterdata has 2035 placeholders). A live is on the day of the archive's room-open time (`liveStart`, about
   9 minutes before a With×MEETS aired), and shows that time. Checked with CDP time-zone overrides (Los Angeles, Tokyo,
   Kiritimati): the same labels; `scripts/smoke.mjs` checks December 2025 on Los Angeles time.
+- **Birthdays** come from the game's member profiles (`home_calendar.json`) and show every year from the day the member
+  was in the game: `characters.tsv`'s `ShowSeasonFanLvStartTime` (Rurino 2023-07-26, Megumi 2023-08-25, the 104th
+  2024-04-13, the 105th 2025-04-10 JST; `gacha_calendar.json` `joined`), so December 2023 has no Izumi. They go on after
+  a member graduated: Kozue's, Tsuzuri's and Megumi's birthday banners ran in 105期 too.
 - **Rows for banners.** Lanes are packed for the month (by the day a banner shows from, longer first) and then laid
   out per week in that order, banners carried over from the week before first, each in the lowest free row. Packing
   for the month alone left rows empty: on 10 December 2025 three autumn banners had their last day as seven others

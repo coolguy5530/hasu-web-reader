@@ -398,11 +398,18 @@ def write_calendar(banners: list[dict]) -> None:
     1 April. The table has no 106期: 105期 ends 2026-03-31 14:59:59 UTC."""
     terms = [{"id": int(r[0]), "name": r[1], "start": iso(utc(r[2])), "end": iso(utc(r[3]))}
              for r in tsv("generations.tsv") if r[4] == "0"]
+    # CharactersRecord (dump.cs 409614): Id, NameLast, NameFirst, LatinAlphabetNameLast, LatinAlphabetNameFirst,
+    # GenerationsId, SeriesType, IconOrderId, CharacterVoice, ThemeColor, Introduction, ShowSeasonFanLvStartTime, …:
+    # when a member's fan level began to show, i.e. she was in the game (Rurino 2023-07-26, Megumi 2023-08-25, the
+    # 104th 2024-04-12 15:00 UTC, the 105th 2025-04-09 15:00 UTC; 2022-12-31 for the first four). The calendar shows a
+    # birthday from then on, and on after a member graduated: Kozue's, Tsuzuri's and Megumi's banners ran in 105期 too.
+    joined = {r[0]: iso(utc(r[11])) for r in tsv("characters.tsv") if r[5] in ("102", "103", "104", "105")}
     keep = ("id", "title", "short", "start", "end", "kinds", "limited", "fm", "members", "rarities", "guaranteed")
     slim = [{k: b[k] for k in keep if k in b} for b in banners]
     out = {
         "serviceEnd": iso(SERVICE_END),
         "terms": sorted(terms, key=lambda t: t["start"]),
+        "joined": joined,
         "banners": [b for b in slim if b["start"]],
         # 1040401 and 1040402, whose dates the final masterdata lost
         "undated": [b for b in slim if not b["start"]],
