@@ -42,7 +42,7 @@ jobs:
         run: node --experimental-strip-types --test src/live/karaoke.test.mjs
 
       - name: Gacha draw tests
-        run: node --experimental-strip-types --test src/gacha/rng.test.mjs
+        run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs
 
       # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
       - name: Costume thumbnails

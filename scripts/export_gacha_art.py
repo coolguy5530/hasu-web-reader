@@ -6,6 +6,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   top      image_gacha_top_<gacha id>     -> gacha/top/<id>.webp      the top screen's still, for the banners whose
                                                                       BgType is 1 (the rest play a movie:
                                                                       export_gacha_movies.py)
+  pack     image_gacha_pack_{full,01,turn_00..18}_<id> -> gacha/pack/<id>/   the pack the pull opens, and the 19 strips
+           it tears into; their sizes and pivots go to gacha/pack/packs.json ({id: {name: [w, h, pivotX, pivotY, ppu]}})
   pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
   frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card in the rates (432), the
@@ -28,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unity_assets as UA  # noqa: E402
+from PIL import Image  # noqa: E402
 from build_live_index import DATA  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,6 +46,9 @@ def sets(catalog: dict) -> dict[str, list[tuple[str, str]]]:
     return {
         "banner": [(f"image_gacha_banner_{g}", f"banner/{g}.webp") for g in ids],
         "top": [(f"image_gacha_top_{b['id']}", f"top/{b['id']}.webp") for b in catalog["banners"] if b["bg"] == 1],
+        # the pack the pull opens (PackAnimationPlayer.SetPackSprites): the whole pack, its front, and the 19 strips it
+        # tears into (_packSplitSpriteRenderers[i] = image_gacha_pack_turn_<i:D2>; GachaTurnSpriteFrameSize 19)
+        "pack": [(f"image_gacha_pack_{k}_{g}", f"pack/{g}/{k}.webp") for g in ids for k in ["full", "01", *[f"turn_{i:02d}" for i in range(19)]]],
         # the select buttons' pops (image_gacha_pop_<id:D3>) and the paid-only gachas' button pictures
         "pop": [(f"image_gacha_pop_{n}", f"pop/{n}.webp") for n in (101, 201, 301)]
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
@@ -65,6 +71,7 @@ def main() -> None:
     index = UA.BundleIndex(args.index)
     out = Path(args.out)
     failed, total = [], 0
+    geometry: dict[str, dict[str, list]] = {}
     for name, items in sets(catalog).items():
         if args.sets and name not in args.sets:
             continue
@@ -75,6 +82,17 @@ def main() -> None:
                 env = index.load_env(container)
                 sprite = next(o.read() for o in env.objects if o.type.name == "Sprite")
                 img = sprite.image.convert("RGBA")
+                # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left), so the
+                # pivot (normalized over the rect) places it as Unity does
+                w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
+                if img.size != (w, h):
+                    off = sprite.m_RD.textureRectOffset
+                    full = Image.new("RGBA", (w, h))
+                    full.paste(img, (round(off.x), h - img.height - round(off.y)))
+                    img = full
+                if name == "pack":
+                    g, k = rel.split("/")[1], rel.split("/")[2][:-5]
+                    geometry.setdefault(g, {})[k] = [w, h, round(sprite.m_Pivot.x, 4), round(sprite.m_Pivot.y, 4), sprite.m_PixelsToUnits]
                 dest = out / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 img.save(dest, "WEBP", quality=args.quality, method=6)
@@ -83,6 +101,11 @@ def main() -> None:
             except Exception as e:  # noqa: BLE001 - report and carry on with the rest
                 failed.append(container)
                 print(f"[FAIL] {container}: {e!r}")
+    if geometry:
+        path = out / "pack" / "packs.json"
+        old = json.loads(path.read_text()) if path.exists() else {}
+        old.update(geometry)
+        path.write_text(json.dumps(old, separators=(",", ":")) + "\n")
     print(f"{total / 1e6:.1f} MB written to {out}")
     if failed:
         print(f"[WARN] {len(failed)} failed: {' '.join(failed[:20])}")
