@@ -6,12 +6,13 @@
 //   node scripts/render_costume_thumbs.mjs --site http://127.0.0.1:5173/ [--ids 3d_costume_3018102201,…] [--skip-existing <dir>]
 // Without --ids it renders every exported costume, one driver call each (a line per costume, so a long run shows its
 // progress); --skip-existing leaves out those already in the receiver's <dir>, to resume a run. Headless Chrome is
-// started by scripts/headless_live.mjs, as for scripts/live_capture.mjs (--no-sandbox, the GPU through ANGLE/Metal,
-// the session's HTTPS_PROXY, one run at a time; --chrome for another binary).
-import { existsSync, readFileSync } from "node:fs";
+// started as scripts/live_capture.mjs starts it (--no-sandbox, the GPU through ANGLE/Metal, the session's HTTPS_PROXY;
+// --chrome for another binary).
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launchChrome, sleep, withTimeout } from "./headless_live.mjs";
 
 const args = {};
 const argv = process.argv.slice(2);
@@ -35,16 +36,73 @@ const receiver = args.receiver ?? "http://127.0.0.1:8799";
 const chrome = args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const driver = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "costume_thumbs_driver.js"), "utf8");
 
-let browser = null;
-for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(sig, () => { browser?.cleanup(); process.exit(code); });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const withTimeout = (p, ms, what) => Promise.race([p, sleep(ms).then(() => Promise.reject(new Error(`${what} timed out after ${ms / 1000} s`)))]);
+const profile = mkdtempSync(join(tmpdir(), "costume-thumbs-"));
+let proc = null;
+let ws = null;
+const cleanup = () => {
+  try { ws?.close(); } catch {}
+  try { proc?.kill(); } catch {}
+  try { rmSync(profile, { recursive: true, force: true }); } catch {}
+};
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(sig, () => { cleanup(); process.exit(code); });
 
 async function main() {
   // the receiver first: finding it missing after the live has loaded wastes minutes
   await withTimeout(fetch(`${receiver}/thumb/check`, { method: "OPTIONS" }), 5000, "receiver").catch(() => {
     throw new Error(`no receiver at ${receiver}: start scripts/costume_thumbs_receiver.py`);
   });
-  browser = await launchChrome({ width: 1280, height: 720, chrome });
-  const { send, evaluate, exited } = browser;
+  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+  proc = spawn(chrome, [
+    ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),
+    "--headless=new", "--no-sandbox", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio",
+    "--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1280,720", "about:blank",
+  ], { stdio: "ignore" });
+  const exited = new Promise((_, reject) => {
+    proc.once("exit", (code) => reject(new Error(`chrome exited (${code})`)));
+    proc.once("error", (e) => reject(new Error(`chrome didn't start: ${e.message}`)));
+  });
+  exited.catch(() => {});
+
+  let socketUrl = null;
+  for (let i = 0; i < 100 && !socketUrl; i++) {
+    try {
+      const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0].trim();
+      const list = await withTimeout(fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()), 2000, "devtools list");
+      socketUrl = list.find((x) => x.type === "page")?.webSocketDebuggerUrl ?? null;
+    } catch {}
+    if (!socketUrl) await sleep(200);
+  }
+  if (!socketUrl) throw new Error("chrome didn't start");
+  ws = new WebSocket(socketUrl);
+  await withTimeout(new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error("devtools socket failed")); }), 10000, "devtools socket");
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.method === "Runtime.exceptionThrown") console.warn("page exception:", m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    const p = m.id && pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
+  };
+  ws.onclose = () => { for (const p of pending.values()) p.reject(new Error("devtools socket closed")); pending.clear(); };
+  const send = (method, params = {}, ms = 60000) =>
+    withTimeout(Promise.race([exited, new Promise((resolve, reject) => {
+      const n = ++id;
+      pending.set(n, { resolve, reject });
+      ws.send(JSON.stringify({ id: n, method, params }));
+    })]), ms, method);
+  const evaluate = async (expression, ms = 60000) => {
+    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, ms);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await send("Page.navigate", { url: new URL(`live.html?live=${live}&t=${t}&stage=0`, args.site).toString() });
   const started = Date.now();
   for (;;) {
@@ -75,6 +133,6 @@ async function main() {
 }
 
 main().then(
-  () => { browser?.cleanup(); process.exit(process.exitCode ?? 0); },
-  (e) => { console.error(String(e.message ?? e)); browser?.cleanup(); process.exit(1); },
+  () => { cleanup(); process.exit(process.exitCode ?? 0); },
+  (e) => { console.error(String(e.message ?? e)); cleanup(); process.exit(1); },
 );

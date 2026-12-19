@@ -1,6 +1,7 @@
 #!/bin/bash
 # Stops what sessions leave drawing power with nobody using it (docs/dev-environment.md, "One heavy thing at a time"):
-# - a headless Chrome the repo's scripts or Playwright started (a live-capture-* or playwright_* profile, or DevTools
+# - a headless Chrome the repo's scripts or Playwright started (a live-capture-*, costume-thumbs-* or playwright_*
+#   profile, or DevTools
 #   over a pipe, which nothing can reach once its script is gone) whose script is gone (its parent is launchd), older
 #   than 20 min, with no DevTools client connected: on 2026-12-19 one a killed capture left drew ~36% CPU for 15 h. A
 #   Chrome someone started by hand with their own profile is left alone;
@@ -43,7 +44,7 @@ while read -r pid; do
   ((busy)) && continue
   args=$(ps -o args= -p "$pid")
   profile=$(grep -oE -- '--user-data-dir=[^ ]+' <<<"$args" | head -1)
-  grep -q -- '--remote-debugging-pipe' <<<"$args" || grep -Eq '/(live-capture-|playwright_)[^/ ]*$' <<<"$profile" || continue
+  grep -q -- '--remote-debugging-pipe' <<<"$args" || grep -Eq '/(live-capture-|costume-thumbs-|playwright_)[^/ ]*$' <<<"$profile" || continue
   act "kill headless Chrome $pid (orphaned, ${age} min, ${profile#--user-data-dir=})" kill "$pid"
 done
 

@@ -1,5 +1,5 @@
-// Headless Chrome driving the choreo viewer, shared by scripts/live_capture.mjs (stills),
-// scripts/render_home_clips.mjs (the front page's clips) and scripts/render_costume_thumbs.mjs.
+// Headless Chrome driving the choreo viewer, shared by scripts/live_capture.mjs (stills) and
+// scripts/render_home_clips.mjs (the front page's clips).
 // Chrome runs with --no-sandbox (the Claude session's sandbox stops Chrome's own), the GPU through ANGLE/Metal,
 // and the session's HTTPS_PROXY, which Chrome doesn't read itself. One Chrome and one profile per run, so assets
 // download once, and one run at a time on the Mac (heavy_lock.mjs). DevTools talks over a pipe (fds 3 and 4), not a

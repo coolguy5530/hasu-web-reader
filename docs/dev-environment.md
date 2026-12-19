@@ -65,10 +65,10 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
 
 - Headless Chrome runs take turns: `scripts/heavy_lock.mjs` holds `~/.cache/hasu-web-reader/heavy-browser.lock` for the
   run, and a second one waits (it says for whom; up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the
-  wait, and CI never takes it). `scripts/headless_live.mjs` (live captures, clips, costume thumbnails, `live_perf.mjs`)
+  wait, and CI never takes it). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
   and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
-  `story_audio_slow.mjs`) take it, and so the compare scripts that run them do too. A new script that starts Chrome
-  calls `holdHeavyLock()` first.
+  `story_audio_slow.mjs`) take it, and so the compare scripts that run them do too; `render_costume_thumbs.mjs` doesn't
+  yet (#274). A new script that starts Chrome calls `holdHeavyLock()` first.
 - Chrome goes with its script, a SIGKILL too. `holdHeavyLock()` starts a watchdog that kills the script's children once
   it's gone: Playwright's Chrome doesn't quit by itself (2026-12-19: still running 33 s after a `kill -9` of its node,
   though Playwright talks to it over a pipe; with the watchdog, gone within 4 s). `headless_live.mjs` also talks to
@@ -86,8 +86,8 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
   connections a second, the proxy held one core at ~95%, and github.io and api.github.com timed out from the sessions
   for minutes at a time. Close sessions that are done.
 - What's left anyway, a launchd agent clears every 15 min (`scripts/reap_idle.sh`, log in
-  `~/.cache/hasu-web-reader/reaper.log`): a headless Chrome the scripts or Playwright started (a `live-capture-*` or
-  `playwright_*` profile, or DevTools over a pipe) whose script is gone (parent launchd, over 20 min old, no DevTools
+  `~/.cache/hasu-web-reader/reaper.log`): a headless Chrome the scripts or Playwright started (a `live-capture-*`,
+  `costume-thumbs-*` or `playwright_*` profile, or DevTools over a pipe) whose script is gone (parent launchd, over 20 min old, no DevTools
   client connected; a Chrome started by hand with its own profile is left alone), a simulator nobody has used for 2 h
   (booted that long and its keep file untouched; a session using it some other way, such as the device-control tools,
   touches the file itself), and the `idb_companion` of a simulator that's down. `--dry-run` says what it would do. Install it from the user's Terminal, not the session (it can't write
