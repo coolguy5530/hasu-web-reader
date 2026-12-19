@@ -6,6 +6,8 @@
  * faster assets"). Both viewers load the lo GLB first where it exists, then `<id>_astc.glb`, then `<id>.glb`.
  */
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { samplerCopiesOf } from "./gameToonMaterial";
 import { materialTextures, objectMaterials } from "./perfInfo";
 
 /** A costume's ASTC GLB URL -> its lo GLB's (same directory, so the same ?v=). */
@@ -27,57 +29,54 @@ interface Mip0Entry {
   height: number;
 }
 
-type Gltf = { scene: THREE.Object3D; parser: any; userData: Record<string, unknown> };
+type Gltf = { scene: THREE.Object3D; parser: any; userData: Record<string, any> };
 
 /** Whether a loaded GLB is a lo GLB whose top levels come after. */
 export function hasDeferredMip0(gltf: Gltf): boolean {
   return !!gltf.parser?.json?.scenes?.[0]?.extras?.deferredMip0?.uri;
 }
 
-/** The mip0 GLB's entries and its binary chunk. */
-function parseMip0Glb(buf: ArrayBuffer): { entries: Mip0Entry[]; views: { byteOffset?: number; byteLength: number }[]; bin: Uint8Array } {
-  const dv = new DataView(buf);
-  if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a GLB"); // "glTF"
-  const jsonLen = dv.getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen)));
-  const binAt = 20 + jsonLen;
-  const bin = new Uint8Array(buf, binAt + 8, dv.getUint32(binAt, true));
-  return { entries: json.extras?.mip0 ?? [], views: json.bufferViews ?? [], bin };
-}
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/** Level 0 that isn't there (404): not asked for again. */
+class NoMip0 extends Error {}
 
 /**
- * Fetch `gltf`'s level 0 (`url`: the URL the lo GLB was loaded from) and put it back in its textures: each texture that
- * shares one's data (the GLB's own, and copies in the materials under `gltf.scene` and `roots`) is disposed (three frees
- * its GPU texture), given the full level chain in a new Source, and uploaded again where it's next drawn (or by
- * `init`). Once per GLB; a failure leaves the half-size levels and lets a later call try again.
+ * Fetch `gltf`'s level 0 (`url`: the URL the lo GLB was loaded from) and put it back in its textures: each of the GLB's
+ * textures, the copies made of it with other sampler states (gameToonMaterial, wherever their materials are) and any
+ * other copy on a mesh under its scene is disposed (three frees its GPU
+ * texture), given the full level chain in a new Source, and uploaded again where it's next drawn; one texture per
+ * animation frame, so the uploads spread out. Nothing is done once `alive` says the model is gone (it was freed while
+ * level 0 downloaded), and a freed texture is never drawn, so never uploaded again. Once per GLB; a network failure
+ * leaves the half-size levels and lets a later call try again, a missing file (404) doesn't.
  */
-export function upgradeDeferredMip0(
-  gltf: Gltf,
-  url: string,
-  { roots = [], init }: { roots?: Iterable<THREE.Object3D>; init?: (tex: THREE.Texture) => void } = {}
-): Promise<void> {
+export function upgradeDeferredMip0(gltf: Gltf, url: string, { alive = () => true }: { alive?: () => boolean } = {}): Promise<void> {
   const info = gltf.parser?.json?.scenes?.[0]?.extras?.deferredMip0;
   if (!info?.uri) return Promise.resolve();
   const memo = gltf.userData.__mip0 as Promise<void> | undefined;
   if (memo) return memo;
   const p = (async () => {
+    if (!alive()) return;
     const res = await fetch(sibling(url, info.uri));
+    if (res.status === 404) throw new NoMip0(`404 ${info.uri}`);
     if (!res.ok) throw new Error(`${res.status} ${info.uri}`);
-    const { entries, views, bin } = parseMip0Glb(await res.arrayBuffer());
+    const top = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
+    const entries: Mip0Entry[] = top.parser.json.extras?.mip0 ?? [];
     const json = gltf.parser.json;
-    // every texture under the GLB's scene and `roots`, by its Source (material copies share their original's)
+    // the textures on the GLB's meshes, by their data (material clones copy a texture and keep its Source)
     const bySource = new Map<THREE.Source, Set<THREE.Texture>>();
-    const add = (t: THREE.Texture) => {
-      let s = bySource.get(t.source);
-      if (!s) bySource.set(t.source, (s = new Set()));
-      s.add(t);
-    };
-    for (const root of [gltf.scene, ...roots]) {
-      root.traverse((o) => objectMaterials(o).forEach((m) => materialTextures(m).forEach(add)));
-    }
+    gltf.scene.traverse((o) =>
+      objectMaterials(o).forEach((m) =>
+        materialTextures(m).forEach((t) => {
+          let set = bySource.get(t.source);
+          if (!set) bySource.set(t.source, (set = new Set()));
+          set.add(t);
+        })
+      )
+    );
     for (const e of entries) {
-      const v = views[e.bufferView];
-      const level0 = bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength);
+      if (!alive()) return;
+      const level0 = new Uint8Array((await top.parser.getDependency("bufferView", e.bufferView)) as ArrayBuffer);
       const textureIndices = (json.textures ?? []).flatMap((t: any, i: number) =>
         (t.extensions?.KHR_texture_basisu?.source ?? t.source) === e.image ? [i] : []
       );
@@ -87,22 +86,21 @@ export function upgradeDeferredMip0(
         if (!own || !lower?.length || lower[0].width >= e.width) continue; // (not split, or done)
         const mipmaps = [{ data: level0, width: e.width, height: e.height }, ...lower] as THREE.CompressedTexture["mipmaps"];
         const source = new THREE.Source({ width: e.width, height: e.height });
-        const textures = bySource.get(own.source) ?? new Set();
-        textures.add(own);
-        for (const t of textures as Set<THREE.CompressedTexture>) {
+        const all = new Set<THREE.Texture>([own, ...samplerCopiesOf(own), ...(bySource.get(own.source) ?? [])]);
+        for (const t of all as Set<THREE.CompressedTexture>) {
           t.dispose();
           t.source = source;
           t.mipmaps = mipmaps;
           t.needsUpdate = true;
-          init?.(t);
         }
+        await nextFrame();
       }
     }
   })();
   gltf.userData.__mip0 = p;
   p.catch((e) => {
     console.warn(`[costume] level 0 for ${url} failed; keeping the half-size textures`, e);
-    if (gltf.userData.__mip0 === p) delete gltf.userData.__mip0;
+    if (!(e instanceof NoMip0) && gltf.userData.__mip0 === p) delete gltf.userData.__mip0;
   });
   return p;
 }

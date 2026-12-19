@@ -362,6 +362,8 @@ scripts/update_store_manifest.sh
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
   than as gzip, a plain one 8%) and gzip-encodes `.json` (`--gzip-local=json`);
+- removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
+  (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
   because asset URLs are versioned and versioned signed links stay identical for 6 days (see "Asset
   versions and caching"). Every object under the six public prefixes was set to this on 2026-12-09;

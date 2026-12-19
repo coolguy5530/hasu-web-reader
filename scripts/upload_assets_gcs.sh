@@ -66,6 +66,13 @@ for rel in "$@"; do
   elif [ -e "$STAGE/glb/$name" ]; then
     gcloud storage cp "$STAGE/glb/$name" "$dest/" "${glb_meta[@]}"
   fi
+  # a costume's split (export_astc_split.py) that the export no longer has: the viewers load it before _astc.glb, so
+  # a stale one in the bucket would show the old model
+  if [ -d "$src" ]; then
+    gcloud storage ls "$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb" 2>/dev/null | while read -r obj; do
+      [ -e "$src/${obj#"$BUCKET/$rel/"}" ] || { echo "    removing $obj (not in the export)"; gcloud storage rm "$obj" --quiet; }
+    done
+  fi
   if [ -e "$STAGE/rest/$name" ]; then
     gcloud storage cp --recursive "$STAGE/rest/$name" "$dest/" \
       --gzip-local=json \

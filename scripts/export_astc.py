@@ -182,6 +182,8 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
     g.set_binary_blob(bytes(new))
     dest = out / cid / f"{cid}_astc.glb"
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # the old split goes first: if splitting the new file fails, the viewers mustn't load the old model from it
+    export_astc_split.remove_split(dest.parent, cid)
     g.save_binary(str(dest))
     # and its split: a first download without the textures' top mip level, and that level (#196)
     split = export_astc_split.split(cid, out, out)

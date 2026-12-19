@@ -543,7 +543,8 @@ function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""
   return loadGltfCached(loader, loUrl, instance).then(
     (gltf) => {
       if (hasDeferredMip0(gltf)) {
-        gltf.scene.userData.__upgradeMip0 ??= (init?: (tex: THREE.Texture) => void) => upgradeDeferredMip0(gltf, loUrl, { init });
+        gltf.userData.__loUrl = loUrl;
+        gltf.scene.userData.__upgradeMip0 ??= () => upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed });
       }
       return gltf;
     },
@@ -633,6 +634,7 @@ function graftHeadOnce(
         donor ?? loadCostumeGltfOnce(donorUrl), loadAvatarCached(outfit), loadAvatarCached(head), loadToonParamsCached(donorUrl),
       ]);
       donorGltf = loaded;
+      delete donorGltf.scene.userData.__upgradeMip0WhenReady; // (its top mip level goes with the outfit's, below)
       if (!av || !donorAv) throw new Error("no avatar JSON");
       donorGltf.scene.traverse((o: THREE.Object3D) => {
         if ((o as THREE.Mesh).isMesh) exported?.set(o as THREE.Mesh, (o as THREE.Mesh).material);
@@ -664,6 +666,14 @@ function graftHeadOnce(
         });
       }
       scene.userData.__graftTextures = textures;
+      // the head's top mip level (a lo GLB's: deferredMip0.ts) comes with the outfit's, for as long as the outfit lives
+      const donorLo = donorGltf.userData.__loUrl as string | undefined;
+      if (donorLo) {
+        const donor = donorGltf;
+        const outfitUpgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
+        scene.userData.__upgradeMip0 = () =>
+          Promise.all([outfitUpgrade?.(), upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed })]).then(() => {});
+      }
       void disposeGltf(donorGltf, textures as Set<unknown>);
       scene.userData.__restPose = snapshotPose(scene);
       scene.userData.__graftCloth = graft.cloth;
@@ -683,6 +693,7 @@ function graftHeadOnce(
  * copies share its geometry), kept.
  */
 async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
+  gltf.userData.__disposed = true; // (a top mip level still downloading for it is dropped: deferredMip0.ts)
   for (const t of (gltf.scene.userData.__graftTextures as Set<THREE.Texture> | undefined) ?? []) if (!inUse.has(t)) t.dispose();
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
@@ -3786,12 +3797,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (cameraModeRef.current === "orbit") seatOrbit();
       }
       for (const c of hiddenLoads) loadHidden(c, arrivedInOrder);
-      // the line's members' textures get their top mip level now (a lo GLB's: deferredMip0.ts), uploaded as it arrives
-      const renderer = rendererRef.current;
-      for (const name of Object.keys(snap.characters)) {
-        const upgrade = charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0;
-        if (upgrade) void upgrade(renderer ? (tex: THREE.Texture) => renderer.initTexture(tex) : undefined).catch(() => {});
-      }
+      // the line's members' textures get their top mip level now (a lo GLB's: deferredMip0.ts), and those whose model
+      // was still coming when a timed-out gate gave up get theirs as it arrives
+      const upgradeTopMips = () => {
+        for (const name of Object.keys(snap.characters)) {
+          void charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0?.().catch(() => {});
+        }
+      };
+      upgradeTopMips();
+      if (timedOut) void Promise.allSettled(trackedTasks.map((t) => t.promise)).then(() => !cancelled && upgradeTopMips());
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);

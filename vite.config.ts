@@ -1,6 +1,7 @@
-import { closeSync, cpSync, existsSync, openSync, readSync, readdirSync } from "node:fs";
+import { closeSync, cpSync, existsSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -52,8 +53,16 @@ export default defineConfig(({ command, mode }) => {
                 const n = readSync(fd, head, 0, 4, 0);
                 closeSync(fd);
                 if (head[0] === 0x1f && head[1] === 0x8b) res.setHeader("Content-Encoding", "gzip");
-                // (Brotli has no magic: a GLB that isn't one as is)
-                else if (n === 4 && path.endsWith(".glb") && head.toString("latin1") !== "glTF") res.setHeader("Content-Encoding", "br");
+                // (Brotli has no magic: a GLB that isn't one as is). Browsers ask for br only over HTTPS: decode it here
+                // for a request that didn't (a phone on the LAN over plain http)
+                else if (n === 4 && path.endsWith(".glb") && head.toString("latin1") !== "glTF") {
+                  if (/\bbr\b/.test(String(req.headers["accept-encoding"] ?? ""))) res.setHeader("Content-Encoding", "br");
+                  else {
+                    res.setHeader("Content-Type", "model/gltf-binary");
+                    res.end(brotliDecompressSync(readFileSync(file)));
+                    return;
+                  }
+                }
               }
             } catch {
               // a malformed URL: Vite answers it

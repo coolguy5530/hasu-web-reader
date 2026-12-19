@@ -1576,13 +1576,18 @@ export class LiveStage {
   private topMipQueue: { gltf: GLTF; url: string }[] = [];
   private topMipsLoading = 0;
 
-  /** Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first. */
+  /**
+   * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first;
+   * it pauses while a costume is loading (loadModel starts it again) and skips a model unloaded meanwhile.
+   */
   private async drainTopMips() {
     if (this.topMipsLoading) return;
-    for (let next = this.topMipQueue.shift(); next && !this.disposed; next = this.topMipQueue.shift()) {
+    while (this.topMipQueue.length && !this.disposed && this.modelLoads === 0) {
+      const next = this.topMipQueue.shift()!;
+      const scene = next.gltf.scene;
       this.topMipsLoading++;
       try {
-        await upgradeDeferredMip0(next.gltf, next.url, { init: (tex) => this.renderer.initTexture(tex) });
+        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded });
         this.invalidate();
       } catch {
         // (logged: the half-size levels stay)
@@ -1605,7 +1610,6 @@ export class LiveStage {
       try {
         const g = await this.loader.loadAsync(url);
         if (this.disposed) return null;
-        if (hasDeferredMip0(g)) this.topMipQueue.push({ gltf: g, url });
         tagGltfOrigNames(g);
         const cap = this.textureCap;
         const capper = cap ? (this.capper ??= new TextureCapper(this.renderer)) : null;
@@ -1617,6 +1621,7 @@ export class LiveStage {
         const astc = g.scene.userData.textureRows === "unity";
         // the game's toon shading when the export carries the Unity materials, else MeshToon
         const game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;
+        if (hasDeferredMip0(g)) this.topMipQueue.push({ gltf: g, url }); // (its top level once no costume is loading)
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
@@ -2975,6 +2980,7 @@ export class LiveStage {
   private unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
+    model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;

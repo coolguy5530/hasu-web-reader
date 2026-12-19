@@ -332,10 +332,13 @@ go-ahead (a worker architecture).
      dropping level 0 changes 1.6–4.5% of a close-up's pixels, at phone size (390×844, 3×) 0.1–2.1%, almost all slightly.
      **Built 2026-12-18 (the user approved the look):** `scripts/export_astc_split.py` (run by `export_astc.py`) writes
      `<id>_astc_lo.glb` and `<id>_astc_mip0.glb`; `src/engine/deferredMip0.ts` puts level 0 back in place (each texture
-     sharing the data disposed, given the full chain in a new Source, uploaded again). Checked: the split rebuilds every
-     KTX2 of `_astc.glb` byte for byte (seven costumes), and with the page clock frozen the reader with lo GLBs and their
-     level 0 draws the same frame as with `_astc.glb`, 0 of 2.17 M pixels different (104-ep3-part3 line 1), as does the
-     choreo viewer (fes-20260330 at 21:11, 22 costumes, 0 of 4.6 M). On the throttled phone (a local build, costumes
+     sharing the data disposed, given the full chain in a new Source, uploaded again where it's next drawn, one texture a
+     frame). Checked: the split rebuilds every KTX2 of `_astc.glb` byte for byte (seven costumes, glTF JSON identical).
+     Same frame, three ways (whole `_astc.glb`; lo with level 0 refused; lo + level 0): in the reader, 104-ep3-part3 line 4
+     opened directly with the page clock frozen (desktop, 2×), the half-size frame differs from the whole one in 469,180
+     of 2.17 M pixels and lo + level 0 in 0; in the choreo viewer, fes-20251031 paused at 900 s with the camera on a
+     member's face, 628,019 and 0 of 4.65 M (two whole runs 0 apart). A frame where the half-size one doesn't differ
+     (members off screen, under a cover, or too small for level 0) checks nothing: the first tries were such frames. On the throttled phone (a local build, costumes
      served as Brotli lo + level 0) 104-ep3-part3 was ready at 16.6 s with its opening played, and its three members'
      level 0 came 9–10 s after the stage, by the opening's end; 103-ep17-part1 was ready at 11.0 s.
   3. **The prefab's inactive meshes** (hidden by every viewer; `Hair_Ponytail_FesOnly`, `Loafer`, `EyeLens`): −0.1 to −7%
