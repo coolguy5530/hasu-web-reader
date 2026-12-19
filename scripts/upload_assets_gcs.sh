@@ -17,9 +17,12 @@
 # Afterwards it refreshes src/assetVersions.ts (scripts/update_asset_versions.py): asset URLs carry
 # their directory's version, so commit and deploy that file for browsers to pick up the new files at
 # once (otherwise they can keep the old ones for up to 6 days). Upload only what changed: re-uploading
-# unchanged GLB/JSON still bumps their directory's version (gzip timestamps), costing re-downloads.
+# unchanged JSON still bumps its directory's version (gzip timestamps), costing re-downloads.
 #
-# GLB/JSON are stored gzip-encoded (GLBs shrink to ~60%); browsers decompress transparently.
+# GLBs are stored Brotli-encoded (Content-Encoding: br, quality 11; scripts/glb_brotli.py stages them,
+# #196): an ASTC costume downloads ~21% smaller than as gzip, and Brotli has no timestamp, so an unchanged
+# GLB keeps its MD5. JSON is stored gzip-encoded. Browsers decompress both transparently; `gcloud storage cp`
+# only gzip, so run `uv run scripts/glb_brotli.py decode <files>` on GLBs downloaded from the bucket.
 # The bucket is private (the signer hands out signed URLs) with CORS for GET/HEAD from any origin.
 set -euo pipefail
 
@@ -30,6 +33,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)/public/assets"
 # worktree are copied there too, so it doesn't fall behind the bucket and need a re-download.
 MAIN="$(git -C "$(dirname "$0")" worktree list --porcelain | sed -n '1s/^worktree //p' || true)"
 STORE="$MAIN/public/assets"
+
+# Brotli copies of the GLBs and links to the other files, uploaded with their own metadata (gcloud storage cp
+# can't filter a recursive copy by extension)
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/hasu-upload.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
 
 if [ $# -eq 0 ]; then
   echo "usage: $0 <path-under-public/assets> [...]" >&2
@@ -47,22 +55,48 @@ for rel in "$@"; do
   dest="$BUCKET"
   [ "$parent" != "." ] && dest="$BUCKET/$parent"
   echo "==> $rel  ->  $BUCKET/$rel"
-  gcloud storage cp --recursive "$src" "$dest/" \
-    --gzip-local=glb,json \
-    --cache-control="$CACHE_CONTROL"
-  # Python's mimetypes (used by gcloud) doesn't know .glb, and guesses video/webm for the
-  # voice/SE clips, which are audio-only Opus.
-  for ext_type in "glb:model/gltf-binary" "webm:audio/webm"; do
-    ext="${ext_type%%:*}"
-    ctype="${ext_type#*:}"
-    if [ -d "$src" ]; then
-      if gcloud storage ls "$BUCKET/$rel/**.$ext" >/dev/null 2>&1; then
-        gcloud storage objects update "$BUCKET/$rel/**.$ext" --content-type="$ctype" >/dev/null
-      fi
-    elif [ "${rel##*.}" = "$ext" ]; then
-      gcloud storage objects update "$BUCKET/$rel" --content-type="$ctype" >/dev/null
+  rm -rf "$STAGE/glb" "$STAGE/rest"
+  uv run "$(dirname "$0")/glb_brotli.py" stage "$src" "$STAGE/glb" "$STAGE/rest"
+  name="$(basename "$src")"
+  # (rsync --checksums-only for a folder: Brotli output is deterministic, so unchanged GLBs match the bucket's MD5
+  # and aren't sent again)
+  glb_meta=(--content-encoding=br --content-type=model/gltf-binary --cache-control="$CACHE_CONTROL, no-transform")
+  if [ -d "$STAGE/glb/$name" ]; then
+    gcloud storage rsync --recursive --checksums-only "$STAGE/glb/$name" "$dest/$name" "${glb_meta[@]}"
+  elif [ -e "$STAGE/glb/$name" ]; then
+    gcloud storage cp "$STAGE/glb/$name" "$dest/" "${glb_meta[@]}"
+  fi
+  # a costume's split (export_astc_split.py) that the export no longer has: the viewers load it before _astc.glb, so
+  # a stale one in the bucket would show the old model
+  # (a folder: every split under it; an _astc.glb on its own: its split)
+  if [ -d "$src" ]; then
+    split_patterns=("$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb")
+  elif [[ "$rel" == *_astc.glb ]]; then
+    split_patterns=("$BUCKET/${rel%_astc.glb}_astc_lo.glb" "$BUCKET/${rel%_astc.glb}_astc_mip0.glb")
+  else
+    split_patterns=()
+  fi
+  if [ ${#split_patterns[@]} -gt 0 ]; then
+    { gcloud storage ls "${split_patterns[@]}" 2>/dev/null || true; } | while read -r obj; do
+      [ -e "$ROOT/${obj#"$BUCKET/"}" ] && continue
+      echo "    removing $obj (not in the export)"
+      gcloud storage rm "$obj" --quiet || echo "WARNING: couldn't remove $obj; remove it yourself" >&2
+    done
+  fi
+  if [ -e "$STAGE/rest/$name" ]; then
+    gcloud storage cp --recursive "$STAGE/rest/$name" "$dest/" \
+      --gzip-local=json \
+      --cache-control="$CACHE_CONTROL"
+  fi
+  # Python's mimetypes (used by gcloud) guesses video/webm for the voice/SE clips, which are audio-only
+  # Opus. (GLBs get theirs as they're uploaded, above.)
+  if [ -d "$src" ]; then
+    if gcloud storage ls "$BUCKET/$rel/**.webm" >/dev/null 2>&1; then
+      gcloud storage objects update "$BUCKET/$rel/**.webm" --content-type=audio/webm >/dev/null
     fi
-  done
+  elif [ "${rel##*.}" = "webm" ]; then
+    gcloud storage objects update "$BUCKET/$rel" --content-type=audio/webm >/dev/null
+  fi
   # Best effort: a failed copy mustn't stop the remaining uploads or the assetVersions refresh. Only
   # for the production bucket (a trial upload elsewhere shouldn't replace the store's copy). cp -c
   # clones on APFS (no extra disk) and -L copies a symlink's target, as gcloud uploaded it.

@@ -11,6 +11,7 @@ import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { hasDeferredMip0, loAstcGlbUrl, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
@@ -1556,12 +1557,66 @@ export class LiveStage {
   }
 
   /**
-   * A costume's model, ready to draw: the ASTC GLB where the GPU takes it (else, or on any failure, the
-   * plain one), with the game's toon materials when the export carries the Unity materials.
+   * A costume's model, ready to draw: the ASTC GLB where the GPU takes it (its lo GLB first, whose textures' top
+   * level comes once no costume is loading: deferredMip0.ts; else, or on any failure, the plain one), with the game's
+   * toon materials when the export carries the Unity materials.
    */
   private async loadModel(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
+    this.modelLoads++;
+    try {
+      return await this.loadModelFrom(costume);
+    } finally {
+      if (--this.modelLoads === 0) void this.drainTopMips();
+    }
+  }
+
+  /** Costume model loads in flight (loadModel) */
+  private modelLoads = 0;
+  /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
+  private topMipQueue: { gltf: UpgradableGltf; url: string; tries?: number }[] = [];
+  /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
+  private noLoGlb = new Set<string>();
+  private topMipsLoading = 0;
+
+  /**
+   * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first;
+   * it pauses while a costume is loading (loadModel starts it again) and skips a model unloaded meanwhile.
+   */
+  private async drainTopMips() {
+    if (this.topMipsLoading) return;
+    while (this.topMipQueue.length && !this.disposed && this.modelLoads === 0) {
+      const next = this.topMipQueue.shift()!;
+      const scene = next.gltf.scene;
+      this.topMipsLoading++;
+      try {
+        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded });
+        // (its GPU textures are the full chain now)
+        for (const m of this.members.values()) {
+          for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
+        }
+        this.invalidate();
+      } catch (e) {
+        // (logged) a dropped connection: once more at the back of the queue, twice at most; a missing file: half-size
+        if (!(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
+          this.topMipQueue.push({ ...next, tries: (next.tries ?? 0) + 1 });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      } finally {
+        this.topMipsLoading--;
+      }
+    }
+  }
+
+  /** Whether some costume's textures are still waiting for their top mip level (the thumbnail driver waits for them). */
+  topMipsPending(): boolean {
+    return this.topMipQueue.length > 0 || this.topMipsLoading > 0;
+  }
+
+  private async loadModelFrom(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
     const dir = `${this.costumeBase}/${costume}`;
-    const urls = [...(this.useAstc ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
+    const astcUrl = `${dir}/${costume}_astc.glb`;
+    const lo = this.noLoGlb.has(costume) ? [] : [loAstcGlbUrl(astcUrl)];
+    const urls = [...(this.useAstc ? [...lo, astcUrl] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
         const g = await this.loader.loadAsync(url);
@@ -1577,10 +1632,13 @@ export class LiveStage {
         const astc = g.scene.userData.textureRows === "unity";
         // the game's toon shading when the export carries the Unity materials, else MeshToon
         const game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;
+        // its top level once no costume is loading (only what the upgrade needs is kept, not the GLB's binary)
+        if (hasDeferredMip0(g)) this.topMipQueue.push({ gltf: upgradable(g), url });
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
-        if (!url.endsWith("_astc.glb") || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the plain GLB`, e);
+        if (url.endsWith("_astc_lo.glb")) this.noLoGlb.add(costume);
+        if (!/_astc(_lo)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
       }
     }
     return null;
@@ -1756,6 +1814,7 @@ export class LiveStage {
       subBones: createSubBoneController(built.model),
       cutouts: cutoutsOf(built.looks),
       free: () => {
+        built.model.userData.__unloaded = true; // (its top mip level, if queued, is dropped)
         built.cloth?.dispose();
         this.freeParts([built.model], built.looks);
       },
@@ -2935,6 +2994,7 @@ export class LiveStage {
   private unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
+    model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;

@@ -31,9 +31,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   streaming): ~22 MB of GPU memory per costume, against 100–200 MB for our PNG/WebP decoded to RGBA.
   `export_astc.py` writes `<id>_astc.glb` beside each `<id>.glb` with that data passed through as
   KTX2 (rows bottom-up as Unity stores them; the shaders compile with `UNITY_TEXTURE_ROWS` and fetch
-  at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC.
-  `export_costume.py` writes it after each costume (`--no-astc` skips);
-  upload it with the `.glb` (docs/asset-server.md).
+  at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC. Its split
+  (`export_astc_split.py`, #196) goes first: `<id>_astc_lo.glb` without the textures' top mip level, which the choreo
+  viewer puts back from `<id>_astc_mip0.glb` once no costume is loading (`deferredMip0.ts`; the same frame as the
+  whole `_astc.glb` then, checked pixel for pixel). `export_costume.py` writes all three after each costume
+  (`--no-astc` skips them); upload them with the `.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01

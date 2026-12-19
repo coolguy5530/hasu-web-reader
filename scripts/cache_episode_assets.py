@@ -32,8 +32,12 @@ import re
 import shutil
 import subprocess
 import urllib.error
+import sys
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from glb_brotli import decode_glb  # noqa: E402
 
 GCS_BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 HTTP_BASE = os.environ.get("HASU_ASSET_BASE_URL", "").rstrip("/")
@@ -84,6 +88,11 @@ def normalize_bgm_id(raw_bgm: str) -> str:
     return raw_bgm.lower()
 
 
+def unbrotli(data: bytes, rel_path: str) -> bytes:
+    """GLBs are stored Brotli-encoded (scripts/glb_brotli.py), which gcloud and urllib save as stored."""
+    return decode_glb(data) if rel_path.endswith(".glb") else data
+
+
 def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
     rel_display = str(dest.relative_to(ROOT_DIR))
     if dest.exists() and dest.stat().st_size > 0:
@@ -104,7 +113,11 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
                 check=False,
             )
             if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-                size = tmp.stat().st_size
+                raw = tmp.read_bytes()
+                data = unbrotli(raw, rel_path)
+                if data is not raw:
+                    tmp.write_bytes(data)
+                size = len(data)
                 tmp.replace(dest)
                 return (rel_display, True, f"downloaded ({size} B)")
             tmp.unlink(missing_ok=True)
@@ -120,7 +133,7 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
     req = urllib.request.Request(url, headers={"User-Agent": "hasu-web-reader-local-cacher/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            data = resp.read()
+            data = unbrotli(resp.read(), rel_path)
         tmp.write_bytes(data)
         tmp.replace(dest)
         return (rel_display, True, f"downloaded ({len(data)} B)")
