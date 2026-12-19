@@ -139,6 +139,15 @@ const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
  * screen's top and bottom, clear of the buttons over the stage and the play bar, and from each other (CSS px).
  */
 const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30, topPx: 90, bottomPx: 120, gapPx: 56 };
+/** The floor's height (m) and tilt (degrees: forward, the far side down, and to the side, the right down). */
+export interface Floor {
+  height: number;
+  pitch: number;
+  roll: number;
+}
+export const LEVEL_FLOOR: Floor = { height: 0, pitch: 0, roll: 0 };
+/** How far the floor goes: up or down (m) and tilted either way (degrees). */
+export const FLOOR_LIMITS = { height: 2, tilt: 30 };
 /** How far to the right of the rightmost member another one comes on (m), as Cleista's 0.62 m with room for skirts. */
 const MEMBER_SPACING = 0.7;
 /** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
@@ -309,6 +318,15 @@ export class CharacterStage {
   private picture = false;
   /** The selected member's outline, with others on the stage (made when first needed). */
   private outline: SelectionOutline | null = null;
+  /**
+   * The floor and all that stands on it (members, shadows, ring, handle, grid), raised or lowered and tilted to sit on
+   * a background picture's floor (setFloor); the picture and the lights stay. Places are in its frame, and the handles'
+   * and drags' sums are done in it (toGround).
+   */
+  private ground = new THREE.Group();
+  private floorSet: Floor = { ...LEVEL_FLOOR };
+  /** The grid shows for a moment after the floor is moved, to set it by (ms, performance.now()). */
+  private floorShownUntil = 0;
 
   onStatus: ((status: StageStatus) => void) | null = null;
   /** Called each frame the clock moved, and when the motion changes: the time, the clock's length, whether it's paused. */
@@ -359,14 +377,16 @@ export class CharacterStage {
     const sun = new THREE.DirectionalLight("#ffffff", 1.6);
     sun.position.set(3, 8, 6);
     this.scene.add(sun);
-    this.scene.add(this.sel.stand);
-    this.scene.add(this.sel.shadow); // placed under her hips in world space each frame
+    // everything that stands on the floor goes on the ground, which the floor's height and tilt move (setFloor)
+    this.scene.add(this.ground);
+    this.ground.add(this.sel.stand);
+    this.ground.add(this.sel.shadow); // placed under her hips each frame
     this.ring.visible = false;
     this.sel.stand.add(this.ring);
     this.lifter.visible = false; // shown with the ring, placed beside her each frame (draw)
-    this.scene.add(this.lifter);
-    this.floor.visible = false; // with the ring too, under her (placeLifter)
-    this.scene.add(this.floor);
+    this.ground.add(this.lifter);
+    this.floor.visible = false; // with the handle, or while the floor is set (draw)
+    this.ground.add(this.floor);
     // the backdrop rides on the camera, drawn first and behind everything
     this.backdrop.renderOrder = -1;
     this.backdrop.visible = false;
@@ -439,7 +459,7 @@ export class CharacterStage {
     a.current = null;
     for (const p of a.models.values()) void p.then((s) => s && this.free(s));
     a.models.clear();
-    this.scene.remove(a.stand, a.shadow);
+    this.ground.remove(a.stand, a.shadow);
     a.shadow.geometry.dispose();
     (a.shadow.material as THREE.MeshBasicMaterial).map?.dispose();
     (a.shadow.material as THREE.Material).dispose();
@@ -799,11 +819,13 @@ export class CharacterStage {
     this.framed = { shot, angle };
     const s = this.current;
     if (!s) return;
-    const box = this.shotBox(s, shot);
+    // worked out in the floor's frame and used as it is: the view is the one a level floor would have, and the
+    // floor's height and tilt move her in it, against the background picture
+    const box = this.shotBox(s, shot, true);
     let dir: THREE.Vector3;
     if (angle) {
       const { az, el } = ANGLES[angle];
-      const facing = this.facing(s);
+      const facing = this.facing(s, true);
       // the viewer's right as she faces them: her left
       const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), facing).normalize();
       const a = THREE.MathUtils.degToRad(az);
@@ -833,14 +855,14 @@ export class CharacterStage {
     this.controls.target.add(shift);
     this.camera.position.add(shift);
     this.controls.update();
-    const hips = boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3());
+    const hips = this.bonePoint(s, "Hips", true);
     this.follow = hips ? new THREE.Vector2(this.controls.target.x - hips.x, this.controls.target.z - hips.z) : null;
     this.dirty = true;
   }
 
   /** A shot on a dancing performer keeps her in it: the view slides across the floor after her hips. */
   private followHer(s: Shown, dt: number) {
-    const hips = boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3());
+    const hips = this.bonePoint(s, "Hips", true);
     if (!hips || !this.follow) return;
     const k = 1 - Math.exp(-dt / 0.3);
     const dx = (hips.x + this.follow.x - this.controls.target.x) * k;
@@ -978,9 +1000,10 @@ export class CharacterStage {
   }
 
   /** The box a shot fits: her height span with a little room, the width it needs, and its centre. */
-  private shotBox(s: Shown, shot: Shot): { center: THREE.Vector3; height: number; width: number } {
+  /** `ground`: in the floor's frame (frame: a shot frames her as on a level floor, so the floor's height and tilt show). */
+  private shotBox(s: Shown, shot: Shot, ground = false): { center: THREE.Vector3; height: number; width: number } {
     s.model.updateMatrixWorld(true);
-    const bone = (human: string) => boneNode(s, human)?.getWorldPosition(new THREE.Vector3()) ?? null;
+    const bone = (human: string) => this.bonePoint(s, human, ground);
     const hips = bone("Hips") ?? new THREE.Vector3(0, 0.85, 0);
     const head = bone("Head") ?? hips.clone().add(new THREE.Vector3(0, 0.6, 0));
     const neck = bone("Neck") ?? head.clone().add(new THREE.Vector3(0, -0.08, 0));
@@ -1008,9 +1031,15 @@ export class CharacterStage {
     return { center: new THREE.Vector3(hips.x, (bottom + top) / 2, hips.z), height: (top - bottom) * 1.1, width: 0.8 };
   }
 
+  /** A bone's point in the world, or in the floor's frame. */
+  private bonePoint(s: Shown, human: string, ground: boolean): THREE.Vector3 | null {
+    const p = boneNode(s, human)?.getWorldPosition(new THREE.Vector3()) ?? null;
+    return p && ground ? this.toGround(p) : p;
+  }
+
   /** The horizontal way she faces: from her right shoulder to her left, turned a quarter (+z at rest). */
-  private facing(s: Shown): THREE.Vector3 {
-    const at = (human: string) => boneNode(s, human)?.getWorldPosition(new THREE.Vector3()) ?? null;
+  private facing(s: Shown, ground = false): THREE.Vector3 {
+    const at = (human: string) => this.bonePoint(s, human, ground);
     const l = at("LeftUpperArm") ?? at("LeftUpperLeg");
     const r = at("RightUpperArm") ?? at("RightUpperLeg");
     if (!l || !r) return new THREE.Vector3(0, 0, 1);
@@ -1052,6 +1081,38 @@ export class CharacterStage {
 
   get place(): Place {
     return { ...this.placeAt };
+  }
+
+  /** The floor's height (m) and tilt (degrees, forward and to the side), to sit on a background picture's floor. */
+  get floorSetting(): Floor {
+    return { ...this.floorSet };
+  }
+
+  /** `show`: the grid shows for a moment, to set it by (not when a link or a scene puts it there). */
+  setFloor(f: Floor, show = true) {
+    this.floorSet = {
+      height: THREE.MathUtils.clamp(f.height, -FLOOR_LIMITS.height, FLOOR_LIMITS.height),
+      pitch: THREE.MathUtils.clamp(f.pitch, -FLOOR_LIMITS.tilt, FLOOR_LIMITS.tilt),
+      roll: THREE.MathUtils.clamp(f.roll, -FLOOR_LIMITS.tilt, FLOOR_LIMITS.tilt),
+    };
+    this.ground.position.y = this.floorSet.height;
+    this.ground.rotation.set(THREE.MathUtils.degToRad(this.floorSet.pitch), 0, THREE.MathUtils.degToRad(this.floorSet.roll));
+    this.ground.updateMatrixWorld(true);
+    if (show) {
+      this.floorShownUntil = performance.now() + 1500;
+      setTimeout(() => (this.dirty = true), 1600);
+    }
+    this.dirty = true;
+  }
+
+  /** A world point or direction in the ground's frame, and back. */
+  private toGround(v: THREE.Vector3, direction = false): THREE.Vector3 {
+    this.ground.updateMatrixWorld();
+    return direction ? v.applyQuaternion(this.ground.quaternion.clone().invert()) : this.ground.worldToLocal(v);
+  }
+  private fromGround(v: THREE.Vector3): THREE.Vector3 {
+    this.ground.updateMatrixWorld();
+    return this.ground.localToWorld(v);
   }
 
   /**
@@ -1112,7 +1173,7 @@ export class CharacterStage {
     if (!this.current) return false;
     const at = this.placeAt;
     this.camera.updateMatrixWorld();
-    const v = new THREE.Vector3(at.x, at.y, at.z).project(this.camera);
+    const v = this.fromGround(new THREE.Vector3(at.x, at.y, at.z)).project(this.camera);
     return v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1;
   }
 
@@ -1127,7 +1188,7 @@ export class CharacterStage {
 
   /** A step across the floor as the camera sees it (right, forward: -1, 0 or 1), as the arrow keys move her. */
   nudge(right: number, forward: number, big = false) {
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.toGround(this.camera.getWorldDirection(new THREE.Vector3()), true);
     let fx = look.x, fz = look.z;
     const n = Math.hypot(fx, fz) || 1;
     fx /= n;
@@ -1180,13 +1241,13 @@ export class CharacterStage {
    */
   private placeLifter() {
     const at = this.placeAt;
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const look = this.toGround(this.camera.getWorldDirection(new THREE.Vector3()), true);
     const n = Math.hypot(look.x, look.z);
     const right = n > 1e-4 ? new THREE.Vector3(-look.z / n, 0, look.x / n) : new THREE.Vector3(1, 0, 0);
     this.camera.updateMatrixWorld();
     const w = this.renderer.domElement.clientWidth || 1;
     const h = this.renderer.domElement.clientHeight || 1;
-    const project = (side: number, y: number) => new THREE.Vector3(at.x + right.x * side, y, at.z + right.z * side).project(this.camera);
+    const project = (side: number, y: number) => this.fromGround(new THREE.Vector3(at.x + right.x * side, y, at.z + right.z * side)).project(this.camera);
     const screenX = (side: number, y: number) => (project(side, y).x + 1) / 2 * w;
     const screenYAt = (side: number, y: number) => (1 - project(side, y).y) / 2 * h;
     /** The height on the pole that's `px` down the screen, between `lo` and `hi` (screenY falls as y rises). */
@@ -1229,9 +1290,8 @@ export class CharacterStage {
     const map = at.y <= 1e-4 ? knobs.up : at.y >= MAX_LIFT - 1e-4 ? knobs.down : knobs.both;
     const material = knob.material as THREE.SpriteMaterial;
     if (material.map !== map) material.map = map;
-    this.floor.position.set(at.x, 0.001, at.z);
     const size = (y: number) =>
-      (LIFT.px / h) * 2 * this.camera.position.distanceTo(new THREE.Vector3(kx, y, kz)) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+      (LIFT.px / h) * 2 * this.camera.position.distanceTo(this.fromGround(new THREE.Vector3(kx, y, kz))) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     knob.scale.setScalar(size(ky));
     slider.scale.setScalar(size(sy));
   }
@@ -1243,16 +1303,18 @@ export class CharacterStage {
     const caster = new THREE.Raycaster();
     this.camera.updateMatrixWorld();
     caster.setFromCamera(ndc, this.camera);
-    return caster.ray;
+    // in the ground's frame, where places, the floor and the handles are
+    this.ground.updateMatrixWorld();
+    return caster.ray.clone().applyMatrix4(this.ground.matrixWorld.clone().invert());
   }
 
-  /** Her body's box (from her bones, with room for hair, skirt and hands), for grabbing her. */
+  /** Her body's box in the ground's frame (from her bones, with room for hair, skirt and hands), for grabbing her. */
   private bodyBox(s: Shown, bones: readonly string[] = BODY_BONES): THREE.Box3 {
     s.model.updateMatrixWorld(true);
     const box = new THREE.Box3();
     for (const b of bones) {
       const node = boneNode(s, b);
-      if (node) box.expandByPoint(node.getWorldPosition(new THREE.Vector3()));
+      if (node) box.expandByPoint(this.toGround(node.getWorldPosition(new THREE.Vector3())));
     }
     if (box.isEmpty()) return box;
     box.expandByVector(new THREE.Vector3(0.12, 0.12, 0.12));
@@ -1278,7 +1340,7 @@ export class CharacterStage {
       // the slide knob: along the floor, as dragging her does, from where it was grabbed
       e.stopPropagation();
       e.preventDefault();
-      const plane = dragPlane(this.camera.getWorldPosition(new THREE.Vector3()), at);
+      const plane = dragPlane(this.toGround(this.camera.getWorldPosition(new THREE.Vector3())), at);
       const grab = this.floorAt(ray, plane, at) ?? { x: at.x, z: at.z };
       this.dragging = { id: e.pointerId, kind: "move", from: { ...at }, plane, grab: { x: grab.x - at.x, y: 0, z: grab.z - at.z }, angle: 0 };
       return;
@@ -1287,8 +1349,8 @@ export class CharacterStage {
       // the lift handle: up and down on an upright plane through the knob, square to the view
       e.stopPropagation();
       e.preventDefault();
-      const top = (this.lifter.userData.knob as THREE.Sprite).getWorldPosition(new THREE.Vector3());
-      const look = this.camera.getWorldDirection(new THREE.Vector3()).setY(0);
+      const top = this.toGround((this.lifter.userData.knob as THREE.Sprite).getWorldPosition(new THREE.Vector3()));
+      const look = this.toGround(this.camera.getWorldDirection(new THREE.Vector3()), true).setY(0);
       if (look.lengthSq() < 1e-8) look.set(0, 0, -1);
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(look.normalize(), top);
       const grab = ray.intersectPlane(plane, new THREE.Vector3()) ?? top;
@@ -1313,7 +1375,7 @@ export class CharacterStage {
       this.pick(her);
       at = this.placeAt;
     }
-    const plane = dragPlane(this.camera.getWorldPosition(new THREE.Vector3()), at);
+    const plane = dragPlane(this.toGround(this.camera.getWorldPosition(new THREE.Vector3())), at);
     const grab = this.floorAt(ray, plane, at) ?? { x: at.x, z: at.z };
     this.dragging = {
       id: e.pointerId, kind: onRing ? "turn" : "move", from: { ...at }, plane,
@@ -1417,7 +1479,7 @@ export class CharacterStage {
     const a = new Actor(nextActorId());
     const right = this.actors.reduce((r, b) => (b.place.x > r.place.x ? b : r), this.actors[0]);
     this.actors.push(a);
-    this.scene.add(a.stand, a.shadow);
+    this.ground.add(a.stand, a.shadow);
     this.placeActor(a, { x: right.place.x + MEMBER_SPACING, z: right.place.z, yaw: 0, y: 0 });
     this.select(a.id);
     return a.id;
@@ -1777,7 +1839,7 @@ export class CharacterStage {
       // the contact shadow under her hips
       const hips = boneNode(m, "Hips");
       if (hips) {
-        const p = hips.getWorldPosition(new THREE.Vector3());
+        const p = this.toGround(hips.getWorldPosition(new THREE.Vector3()));
         a.shadow.position.set(p.x, 0.002, p.z);
       }
       // it stays on the floor when she's lifted, fainter the higher she is
@@ -1786,7 +1848,9 @@ export class CharacterStage {
     // the ring at her feet (off the screen where they are), the handle with Move on (pictures hide both)
     this.ring.visible = !this.picture;
     this.lifter.visible = this.moveMode && this.ring.visible && !!s;
-    this.floor.visible = this.lifter.visible && this.floorGrid;
+    // the grid: with the handle (unless turned off), and for a moment after the floor is moved
+    this.floor.visible = !this.picture && !!s && ((this.lifter.visible && this.floorGrid) || performance.now() < this.floorShownUntil);
+    if (this.floor.visible) this.floor.position.set(this.placeAt.x, 0.001, this.placeAt.z);
     if (this.lifter.visible) this.placeLifter();
     const backdrop = this.backdrop.visible;
     if (this.matte) {

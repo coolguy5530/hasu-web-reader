@@ -14,7 +14,7 @@ import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
-import { CharacterStage, DEFAULT_FOV, type Angle, type Place, type Shot, type StageStatus } from "./characterStage";
+import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
@@ -271,6 +271,8 @@ export default function CharacterViewer() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [expression, setExpression] = useState<string | null>(initial.expression);
   const [background, setBackground] = useState<string | null>(initial.background);
+  /** The floor's height and tilt, to sit the members on the background picture's floor. */
+  const [floor, setFloor] = useState<Floor>(initial.floor);
   const [blink, setBlink] = useState(initial.blink);
   const [status, setStatus] = useState<StageStatus>("loading");
   const [expressions, setExpressions] = useState<{ key: string; label: string }[]>([]);
@@ -626,6 +628,13 @@ export default function CharacterViewer() {
   }, [stage, worn]);
 
   useEffect(() => stage?.setBackground(background), [stage, background]);
+  // (the grid shows for a moment when it's moved, not when a link or a scene puts it there)
+  const floorSetOnce = useRef(false);
+  useEffect(() => {
+    if (!stage) return;
+    stage.setFloor(floor, floorSetOnce.current);
+    floorSetOnce.current = true;
+  }, [stage, floor]);
   useEffect(() => {
     stage?.setTint(colour);
     stage?.setFaceColor(colour);
@@ -654,6 +663,7 @@ export default function CharacterViewer() {
     place: stage?.place ?? null,
     expression,
     background,
+    floor,
     blink,
     time: stage?.time ?? null,
     paused: stage?.paused ?? false,
@@ -717,7 +727,7 @@ export default function CharacterViewer() {
     // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
     if (url === buildLink(initial, false)) return;
     if (url !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  }, [stage, worn, motion, expression, background, perfChoice, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, worn, motion, expression, background, floor, perfChoice, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!toast) return;
@@ -1008,8 +1018,8 @@ export default function CharacterViewer() {
             )}
             {panel === "view" && (
               <ViewPanel
-                framing={framing} fov={fov} background={background} floorGrid={floorGrid}
-                onFrame={frame} onFov={applyFov} onBackground={setBackground} onReset={resetView}
+                framing={framing} fov={fov} background={background} floorGrid={floorGrid} floor={floor}
+                onFrame={frame} onFov={applyFov} onBackground={setBackground} onReset={resetView} onFloor={setFloor}
                 onFloorGrid={setFloorGrid}
                 onResetPlace={() => stage?.setPlace({ x: 0, z: 0, yaw: 0, y: 0 })}
               />
@@ -1854,11 +1864,13 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, floorGrid, onFrame, onFov, onBackground, onReset, onFloorGrid, onResetPlace }: {
+function ViewPanel({ framing, fov, background, floorGrid, floor, onFrame, onFov, onBackground, onReset, onFloorGrid, onResetPlace, onFloor }: {
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   background: string | null;
   floorGrid: boolean;
+  floor: Floor;
+  onFloor: (f: Floor) => void;
   onFrame: (shot: Shot | null, angle: Angle | null) => void;
   onFov: (fov: number) => void;
   onBackground: (id: string | null) => void;
@@ -1941,8 +1953,45 @@ function ViewPanel({ framing, fov, background, floorGrid, onFrame, onFov, onBack
           </button>
         )}
       </div>
+      <FloorControls floor={floor} onFloor={onFloor} />
       <button onClick={onReset} className={`flex min-h-[44px] items-center gap-2 text-sm ${SOFT_TEXT} hover:text-[#1b2230]`}>
         <RotateCcw size={15} /> Reset view
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The floor's height and tilt, to stand the members on the background picture's floor (a staircase's steps, a
+ * picture shot from above): everything on the floor moves with it, the picture stays. The grid shows while it moves.
+ */
+function FloorControls({ floor, onFloor }: { floor: Floor; onFloor: (f: Floor) => void }) {
+  const row = (label: string, key: keyof Floor, max: number, step: number, unit: string) => (
+    <label className="block">
+      <span className="flex justify-between text-sm">
+        <span>{label}</span>
+        <span className={`tabular-nums ${SOFT_TEXT}`}>{floor[key].toFixed(unit === "m" ? 2 : 1)} {unit}</span>
+      </span>
+      <input
+        type="range"
+        min={-max}
+        max={max}
+        step={step}
+        value={floor[key]}
+        onChange={(e) => onFloor({ ...floor, [key]: Number(e.target.value) })}
+        className="h-11 w-full accent-game-accent"
+      />
+    </label>
+  );
+  const level = !floor.height && !floor.pitch && !floor.roll;
+  return (
+    <div>
+      <h3 className="mb-1.5 text-xs font-semibold">Floor</h3>
+      {row("Height", "height", FLOOR_LIMITS.height, 0.01, "m")}
+      {row("Tilt forward", "pitch", FLOOR_LIMITS.tilt, 0.5, "°")}
+      {row("Tilt sideways", "roll", FLOOR_LIMITS.tilt, 0.5, "°")}
+      <button onClick={() => onFloor({ ...LEVEL_FLOOR })} disabled={level} className="min-h-[44px] w-full rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale disabled:opacity-50">
+        Level the floor
       </button>
     </div>
   );

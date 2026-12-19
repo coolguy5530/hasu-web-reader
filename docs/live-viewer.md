@@ -1984,7 +1984,18 @@ copy a link. Linked from the front page's footer.
   picker shows the 24 the scripts show most and, on "All 470", every one (all 470 are in the scripts), most shown
   first (`src/characters/backgrounds.ts`); its tiles are 256 x 144 thumbnails (`story/backgrounds/thumbs/`, about 5 KB
   each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). She opens in front of
-  `story_bg_image_015` (the club room's door, 7188 lines). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
+  `story_bg_image_015` (the club room's door, 7188 lines).
+- **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a
+  picture shot from above): Height (±2 m), Tilt forward and Tilt sideways (±30°) move the floor and all that stands on
+  it, members, shadows, ring, handle and grid, as one group (`CharacterStage.setFloor`, its `ground`); the picture and
+  the lights stay. That's a camera match by eye: tilting the floor is the picture's camera looking down at another
+  angle than ours. Shots are worked out in the floor's frame (a level floor's view), so a refit (a resize, another
+  member chosen) keeps the floor's setting showing rather than following her down; places, drags and the handles work
+  in its frame too. The grid shows for 1.5 s after the floor moves. Links carry it as `fl=height,pitch,roll`. Checked
+  the same day: Cleista's viewer has no floor height or tilt (show the floor, a grid floor, a floor shadow), Unity's
+  scene grid moves to the selection and switches plane but doesn't tilt freely, and Blender's viewport floor stays at
+  zero, photos being matched with the camera instead (the fSpy add-on); a match from the picture's floor lines is the
+  bigger option the user put after this one. None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
