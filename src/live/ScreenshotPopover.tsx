@@ -130,7 +130,7 @@ export default function ScreenshotPopover({
             className="absolute right-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-slate-700 bg-slate-950/95 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur-md"
           >
             <div className="mb-2 flex items-center justify-between">
-              <span className="font-semibold text-slate-100">Screenshot</span>
+              <span className="font-medium text-slate-100">Screenshot</span>
               <button type="button" onClick={() => setOpen(false)} className="rounded p-1 text-slate-400 hover:text-white" aria-label="Close">
                 <X size={13} />
               </button>
@@ -183,7 +183,7 @@ export default function ScreenshotPopover({
                 <button
                   type="button"
                   onClick={() => void runCapture(null, false)}
-                  className="flex items-center justify-center gap-1 rounded bg-action-gradient px-2 py-2 font-semibold text-white hover:brightness-110 sm:py-1.5"
+                  className="flex items-center justify-center gap-1 rounded bg-action-gradient px-2 py-2 font-medium text-white hover:brightness-110 sm:py-1.5"
                 >
                   <Download size={12} /> Whole view
                 </button>

@@ -262,7 +262,7 @@ export default function VideoExportDialog({
       <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
         <div className="mb-3 flex items-center gap-2">
           <Film size={15} className="text-action" />
-          <h3 className="mr-auto text-sm font-semibold text-white">Export video (MP4)</h3>
+          <h3 className="mr-auto text-sm font-medium text-white">Export video (MP4)</h3>
           <button
             type="button"
             onClick={() => (running ? abortRef.current?.abort() : onClose())}
@@ -506,7 +506,7 @@ export default function VideoExportDialog({
               type="button"
               onClick={() => void startExport()}
               disabled={!canStart}
-              className="flex items-center gap-1.5 rounded bg-action-gradient px-3.5 py-2 font-semibold text-white hover:brightness-110 disabled:opacity-40 sm:py-1.5"
+              className="flex items-center gap-1.5 rounded bg-action-gradient px-3.5 py-2 font-medium text-white hover:brightness-110 disabled:opacity-40 sm:py-1.5"
             >
               <Download size={13} /> Export MP4
             </button>

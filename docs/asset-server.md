@@ -24,7 +24,7 @@ Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBl
    │ 302 Location: https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&Signature=…  (Cloud CDN, below;
    │               unversioned requests: https://storage.googleapis.com/hasu-archive-assets/…?X-Goog-Signature=…)
    ▼
-the CDN (or GCS) serves the bytes (CORS GET/HEAD from *, gzip Content-Encoding for GLB/JSON)
+the CDN (or GCS) serves the bytes (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
 ```
 
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
@@ -59,7 +59,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 
 | Prefix | Objects | Size | Served? |
 | --- | ---: | ---: | --- |
-| `3d/` (costume, ppadv, motions, emotions, tears, animations, metadata) | 4,143 | 5.1 GB | yes |
+| `3d/` (costume, ppadv, motions, emotions, tears, animations, metadata) | 8,541 (2026-12-19) | 6.3 GB (2026-12-19; `3d/costume` 4.7 GB: 1,900 Brotli GLBs with the split files, #196) | yes |
 | `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes |
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.1 GB (51 Opus at 96 kbps since 2026-12-17, #196; 0.2 GB before) | yes |
@@ -88,6 +88,8 @@ has to be added there and redeployed.
     <costumeId>.glb                 body + face model (scripts/export_costume.py)
     <costumeId>_astc.glb            the same model with the game's ASTC 6x6 textures as KTX2
                                     (export_astc.py), loaded where WebGL has ASTC
+    <costumeId>_astc_lo.glb         _astc.glb without its textures' top mip level, loaded first
+    <costumeId>_astc_mip0.glb       that level, fetched after (export_astc_split.py, #196)
     <costumeId>_materials.json      UberToon material values (export_costume.py)
     <costumeId>_avatar.json         the humanoid Avatar, for the choreo viewer (export_live_avatar.py;
                                     467: not the NPCs')
@@ -138,6 +140,8 @@ live/
   fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
   wm-<yyyymmdd>/           145 With×MEETS streams: 84 ALST (2025-05-29 on) and 61 MRS (2023-11 to 2025-05-19)
                            (withmeets_batch.py; -2 would be a second stream that day)
+  sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
+                           uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
     audio.m4a                the stream's audio, the viewer's clock
     motion/chunk_NNNN.bin    body motion        ┐
@@ -250,9 +254,12 @@ The viewer URL is `live.html?live=<folder>` (e.g. `live=fes-20251031`). Costumes
 any costumes not already there. Where WebGL has `WEBGL_compressed_texture_astc` (iPhones, Android,
 Apple Silicon Macs) both viewers load `<costumeId>_astc.glb` (~22 MB of GPU textures instead of
 100-200 MB decoded) and fall back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one
-(astcSupport.ts). `export_costume.py` writes the `_astc.glb` next to each costume it exports
-(`--no-astc` skips it), so upload both files; for a `.glb` exported some other way, run
-`export_astc.py <costumeId> --src <dir with <id>/<id>.glb>`.
+(astcSupport.ts). Of the ASTC model they load `<costumeId>_astc_lo.glb` first (its textures from mip level 1, about
+40% of the download) and put level 0 back from `<costumeId>_astc_mip0.glb` afterwards (deferredMip0.ts): the story
+reader for a line's members once its stage is in, the choreo viewer once no costume is loading; a 404 falls back to
+`_astc.glb`. `export_costume.py` writes the `_astc.glb` and its split next to each costume it exports (`--no-astc`
+skips them and removes older ones), so upload all four files; for a `.glb` exported some other way, run
+`export_astc.py <costumeId> --src <dir with <id>/<id>.glb>` (it writes the split too).
 The cast editor (pick any costume or character for a member) lists costumes from the committed
 `public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
 have an avatar, a face and a thumbnail here): re-run it after exporting costumes or rendering thumbnails.
@@ -265,9 +272,8 @@ Bloom Garden Party (`fes-20260330`) has extra files from older work
 reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp opens it). Public since
 2026-12-13; it was dev-key only before. Each model folder has `<id>.glb` and, since 2026-12-15, `<id>_avatar.json`
 (its Unity-built humanoid Avatar, `scripts/export_pjsk_avatars.py`), which the live viewer's stand-ins solve the stream
-on. Upload a single file with `gcloud storage cp <file> gs://…/<same path> --gzip-local=json --cache-control="public,
-max-age=604800"` rather than `upload_assets_gcs.sh pjsk/3d/model`, which re-uploads every GLB (new gzip timestamps:
-new versions, re-downloads), then run `update_asset_versions.py`.
+on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
+`pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
 ### Gacha simulator (`gacha/`)
 
@@ -362,8 +368,13 @@ gcloud storage cp -r gs://hasu-archive-assets/live/fes-20251031 public/assets/li
 gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/
 ```
 
-GLB/JSON objects are stored with `Content-Encoding: gzip`; `gcloud storage cp` decompresses them
-on download, and browsers do too.
+GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; every `3d/costume` GLB since
+2026-12-19, uploaded from the owner's Terminal with the split files: 1,900 files, 4.69 GB; other folders' GLBs switch
+as they're next uploaded, so the bucket holds both) and JSON with `Content-Encoding: gzip`. Browsers decompress both. `gcloud storage cp` decompresses
+only gzip: a GLB comes down as Brotli bytes, so run `uv run scripts/glb_brotli.py decode <files>` on it
+(`cache_episode_assets.py` does). The costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
+(iOS 27 simulator): a Brotli test object came back with `Content-Encoding: br` and decoded to the exact GLB on all of
+them.
 
 ## Uploading
 
@@ -379,7 +390,11 @@ scripts/update_store_manifest.sh
 `upload_assets_gcs.sh`:
 - mirrors `public/assets/<rel>` to `gs://hasu-archive-assets/<rel>` (`gcloud storage cp
   --recursive`);
-- gzip-encodes `.glb` and `.json` (`--gzip-local=glb,json`; GLBs shrink to about 60%);
+- Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
+  `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
+  than as gzip, a plain one 8%) and gzip-encodes `.json` (`--gzip-local=json`);
+- removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
+  (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
   because asset URLs are versioned and versioned signed links stay identical for 6 days (see "Asset
   versions and caching"). Every object under the six public prefixes was set to this on 2026-12-09;
@@ -401,8 +416,8 @@ scripts/update_store_manifest.sh
 **After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or viewers
 can keep getting the old files for up to 7 days (the CDN's copy for that version, which every viewer shares; or
 purge it, "Cloud CDN" below). Upload only what changed:
-re-uploading unchanged GLB/JSON still bumps their directory's version (gcloud's gzip header holds a
-timestamp), and returning users then re-download that whole directory. Uploads made some other way (a direct
+re-uploading unchanged JSON still bumps its directory's version (gcloud's gzip header holds a
+timestamp; Brotli GLBs don't, so an unchanged GLB keeps its MD5), and returning users then re-download that whole directory. Uploads made some other way (a direct
 `gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
 `uv run scripts/update_asset_versions.py` yourself. They don't copy into the local store either:
 copy the files you uploaded to the same path under the main checkout's `public/assets/`.
@@ -463,8 +478,8 @@ Paths in the bucket aren't versioned, so the URLs are:
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
   (10 minutes).
 
-Re-uploading GLB/JSON that didn't change still changes its directory's hash, because gzip writes a
-timestamp into the file. That only costs one extra download.
+Re-uploading JSON that didn't change still changes its directory's hash, because gzip writes a
+timestamp into the file (Brotli GLBs come out the same). That only costs one extra download.
 
 How long browsers keep a file:
 - **Versioned requests** (`?v=`, everything under the public prefixes): the signer signs `v` into the

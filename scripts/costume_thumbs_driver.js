@@ -46,8 +46,8 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
   for (const id of todo) {
     stage.setCast(new Map([[slot, { costume: id }]]));
     const start = performance.now();
-    // the model, and a frame drawn with it (its textures uploaded)
-    while ((stage.pendingStageModels(t).length || stage.rigsLoading()) && performance.now() - start < 90000) {
+    // the model, its textures' top mip level (a lo GLB's: deferredMip0.ts), and a frame drawn with it (textures uploaded)
+    while ((stage.pendingStageModels(t).length || stage.rigsLoading() || stage.topMipsPending?.()) && performance.now() - start < 90000) {
       stage.update(t);
       await new Promise((r) => setTimeout(r, 250));
     }
