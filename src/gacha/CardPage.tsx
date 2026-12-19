@@ -247,9 +247,9 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 value={media}
                 options={[
                   { value: "art" as const, label: p.art },
-                  ...(card.home?.length ? [{ value: "home" as const, label: p.home, icon: <Sparkles size={12} aria-hidden /> }] : []),
-                  ...(card.movie ? [{ value: "get" as const, label: p.get, icon: <Play size={12} className="fill-current" aria-hidden /> }] : []),
-                  ...(detail?.training ? [{ value: "training" as const, label: p.training, icon: <Play size={12} className="fill-current" aria-hidden /> }] : []),
+                  ...(card.home?.length ? [{ value: "home" as const, label: p.home, icon: <Sparkles size={12} className="shrink-0" aria-hidden /> }] : []),
+                  ...(card.movie ? [{ value: "get" as const, label: p.get, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
+                  ...(detail?.training ? [{ value: "training" as const, label: p.training, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
                 ]}
                 onChange={(kind) => {
                   if (kind === "get") gachaSound.unlock(); // a tap: browsers start sound only from one
