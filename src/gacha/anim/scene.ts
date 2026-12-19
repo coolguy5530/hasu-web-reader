@@ -1,6 +1,22 @@
 import * as THREE from "three";
 import { assetUrl } from "../../remoteAssets";
+import { hash, STEP, SystemSim, type CameraBasis, type SystemJson } from "../../live/particles";
+import { cachedTexture, SystemDraw } from "../../live/timelineEffects";
 import type { Pose, SceneJson, SceneNode } from "./timeline";
+
+/** gacha/anim/particles.json: the scene's ParticleSystems in particles.ts's form, keyed by their path id */
+export interface ParticlesJson {
+  systems: Record<string, SystemJson & { node: number; playOnAwake?: boolean; rendererEnabled?: boolean; sorting?: { layerValue: number; order: number } }>;
+  meshes: Record<string, { position: number[]; uv: number[]; index: number[] }>;
+}
+
+interface Playing {
+  sim: SystemSim;
+  draw: SystemDraw;
+  holder: THREE.Group;
+  /** simulation time not stepped yet */
+  acc: number;
+}
 
 /**
  * The GetCardAnimation scene (gacha/anim/scene.json) in three.js: each GameObject an Object3D, each SpriteRenderer a
@@ -52,6 +68,10 @@ export class GachaScene {
   readonly objects = new Map<number, THREE.Object3D>();
   private sprites = new Map<number, SpriteSlot>();
   private byPath = new Map<string, number>();
+  private particles: ParticlesJson | null = null;
+  private playing = new Map<string, Playing>();
+  private particleTextures = new Map<string, THREE.Texture>();
+  private particleLoader = new THREE.TextureLoader();
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -194,6 +214,71 @@ export class GachaScene {
     for (const slot of this.sprites.values()) slot.mesh.visible = !!slot.mesh.material.map;
   }
 
+  /** The scene's particle systems (particles.ts, drawn as the live viewer draws them: SystemDraw). */
+  setParticles(p: ParticlesJson) {
+    this.particles = p;
+  }
+
+  /**
+   * Play the particle systems: each starts when its GameObject is on in the hierarchy (playOnAwake) and stops when it
+   * goes off, stepped at particles.ts's fixed step. A system simulates in its own space and draws under its node, so
+   * the node's animated transform carries it (exact for Local simulation space, which most use). The camera doesn't
+   * move: its axes go to each system in the node's frame, for the billboards.
+   */
+  updateParticles(dt: number) {
+    const p = this.particles;
+    if (!p) return;
+    this.scene.updateMatrixWorld();
+    const seen = new Set<string>();
+    for (const [key, sys] of Object.entries(p.systems)) {
+      const o = this.objects.get(sys.node);
+      if (!o || sys.rendererEnabled === false || sys.playOnAwake === false || !shown(o, this.scene)) continue;
+      seen.add(key);
+      let pl = this.playing.get(key);
+      if (!pl) {
+        // its own space: the node carries its place, rotation and scale
+        const local: SystemJson = { ...sys, pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [1, 1, 1] };
+        const draw = new SystemDraw(local, p.meshes, (name) => cachedTexture(this.particleTextures, this.particleLoader, assetUrl(`/assets/gacha/anim/textures/${name}.webp`), name, () => {}), 0);
+        const mat = draw.mesh.material as THREE.ShaderMaterial;
+        mat.depthTest = false;
+        draw.mesh.renderOrder = (sys.sorting?.layerValue ?? 0) * 100000 + (sys.sorting?.order ?? 0) * 10 + 5;
+        // SystemDraw writes Unity space with x mirrored; this frame is the node's, with z mirrored
+        const holder = new THREE.Group();
+        holder.scale.set(-1, 1, -1);
+        holder.add(draw.mesh);
+        o.add(holder);
+        pl = { sim: new SystemSim(local, hash(key)), draw, holder, acc: 0 };
+        this.playing.set(key, pl);
+      }
+      pl.acc += dt;
+      while (pl.acc >= STEP) {
+        pl.sim.step(STEP);
+        pl.acc -= STEP;
+      }
+      pl.draw.fill(pl.sim, this.basisIn(o));
+    }
+    for (const [key, pl] of this.playing) {
+      if (seen.has(key)) continue;
+      pl.holder.removeFromParent();
+      pl.draw.dispose();
+      this.playing.delete(key);
+    }
+  }
+
+  /** The camera's position and axes in a node's frame, in Unity's handedness (z flipped back). */
+  private basisIn(o: THREE.Object3D): CameraBasis {
+    const inv = new THREE.Matrix4().copy(o.matrixWorld).invert();
+    const pos = this.camera.position.clone().applyMatrix4(inv);
+    const dir = (v: THREE.Vector3) => v.transformDirection(inv);
+    const right = dir(new THREE.Vector3(1, 0, 0));
+    const up = dir(new THREE.Vector3(0, 1, 0));
+    const fwd = dir(new THREE.Vector3(0, 0, -1));
+    return {
+      pos: [pos.x, pos.y, -pos.z], right: [right.x, right.y, -right.z], up: [up.x, up.y, -up.z], fwd: [fwd.x, fwd.y, -fwd.z],
+      tanHalfFov: Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)),
+    };
+  }
+
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
     // Unity keeps the vertical fov at any aspect
@@ -206,10 +291,19 @@ export class GachaScene {
   }
 
   dispose() {
+    for (const pl of this.playing.values()) pl.draw.dispose();
+    this.playing.clear();
+    for (const t of this.particleTextures.values()) t.dispose();
     for (const slot of this.sprites.values()) {
       slot.mesh.geometry.dispose();
       slot.mesh.material.dispose();
     }
     this.renderer.dispose();
   }
+}
+
+/** Whether an object and every parent up to the scene are on. */
+function shown(o: THREE.Object3D, scene: THREE.Scene): boolean {
+  for (let x: THREE.Object3D | null = o; x && x !== scene; x = x.parent) if (!x.visible) return false;
+  return true;
 }

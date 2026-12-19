@@ -4,7 +4,7 @@ import type { GachaIndex } from "../catalog";
 import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
-import { GachaScene } from "./scene";
+import { GachaScene, type ParticlesJson } from "./scene";
 import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type SceneJson, type Timeline } from "./timeline";
 
 /**
@@ -18,8 +18,14 @@ import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, 
  *    In turns the card, a tap in Loop ends it; UR / LR In → Out (the 20 s cut-in; a card you already had can be tapped
  *    through after 1.5 s) → Start (the get movie's intro, the timeline held on it) → Loop (the movie's loop) → a tap
  *  - Skip (once): ends the pack or the card on screen; after it, cards you already had below UR aren't shown.
- * Particles and sound aren't played yet.
+ * The particle systems play when their objects come on (scene.ts); the sound isn't played yet.
  */
+
+let particlesPromise: Promise<ParticlesJson | null> | null = null;
+function loadParticles(): Promise<ParticlesJson | null> {
+  particlesPromise ??= fetch(assetUrl("/assets/gacha/anim/particles.json")).then((r) => (r.ok ? r.json() : null), () => null);
+  return particlesPromise;
+}
 
 let scenePromise: Promise<SceneJson> | null = null;
 function loadScene(): Promise<SceneJson> {
@@ -92,6 +98,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
       (data) => {
         if (cancelled) return;
         scene = new GachaScene(canvas, data, [PACK, CARD]);
+        void loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj));
         scene.resize(1080 * u, 1920 * u);
         const pack = data.timelines.PackTimelineOneGradeUp as Timeline;
         const cardTl = data.timelines.CardTimeline as Timeline;
@@ -143,6 +150,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         };
 
         const pose = emptyPose();
+        let frameDt = 0;
         const draw = (tl: Timeline, t: number, muted: (g: string | null) => boolean, root: "pack" | "card") => {
           pose.props.clear();
           pose.active.clear();
@@ -153,6 +161,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           const cardRoot = scene!.objects.get(4);
           if (packRoot) packRoot.visible = root === "pack";
           if (cardRoot) cardRoot.visible = root === "card";
+          scene!.updateParticles(frameDt);
           scene!.render();
         };
 
@@ -161,6 +170,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         const frame = (now: number) => {
           // a frame's step, capped as Unity caps it (Time.maximumDeltaTime, 1/3 s by default)
           const dt = Math.min(1 / 3, (now - last) / 1000);
+          frameDt = dt;
           last = now;
           const p = phaseRef.current;
           const tap = tapRef.current;

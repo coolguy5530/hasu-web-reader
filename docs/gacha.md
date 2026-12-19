@@ -149,5 +149,7 @@ the skip button at Open for a 1-pull, at the first card for a 10-pull), then eac
 a tap in In turns it, a tap in Loop ends it; UR / LR: the 20 s cut-in, which a card you already had can be tapped
 through after 1.5 s, the get movie's intro with the timeline held on it, then its loop), Skip dropping cards you
 already had below UR. The card face is the card's middle-vertical art (the game crops its full art through a
-card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). Not played yet: the particles and
-the sound.
+card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
+(`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
+comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
+node, so the node's animated transform carries it (exact for Local simulation space). Not played yet: the sound.
