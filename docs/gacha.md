@@ -199,6 +199,26 @@ SR's 18; LR streamers, pattern and backdrop textures), their own card-open burst
 `out_lr`), card back in the pack's ring (`card_set_back_sprite_lr`) and frames (`image_card_frame_small_07_*`), and get
 movies for all 9.
 
+**The home menu's gacha button** (researched 2026-12-19; the front page's "Gacha" section, `src/home/gacha.tsx`, beta
+only for now). The game's gacha entry wasn't on the home screen itself (level16's `HomeTopPanel` has an inactive
+`Banners` carousel no code points at) but in the menu that opens from the footer (`HeadFootCanvas > SafeArea > Footer
+(CommonFooter) > HomeMenu`, at 95 %): `HomeMenuPanel` (964 × 1590, a 9-sliced `ui_homemenu_contentwindow_kado60`)
+stacks スクールアイドルコネクト (y 1330), 活動記録 (1052), the **GachaButton** (777, 882 × 218), the stage / show widget (496)
+and the icons. Its `GachaBanner` image shows one picture per period, `launcher_<ImageId:D4>` (942 × 278: the button
+and a 30 px glow each side; the running gacha's title plate and a large crop of a featured card), chosen by
+`HomeMenu.InitAfterMasterLoad` (0x4B179A4) and `LauncherBannerImage.SetRecordOnTime` (0x3F14DE4): of the
+`launcherbanners.tsv` rows (`LauncherBannersRecord`: Id, DisplayPosition, ImageId, StartTime, EndTime; UTC) with
+DisplayPosition 3 running at the server time, the highest Id; none running shows `launcher_3_0` (CLOSED; `_3_1` when
+the menu item isn't released). 113 rows, from 2024-01-20 (3001–3055, 3101–3158; ImageId = Id); the table names no
+gacha, so `build_gacha_catalog.py` matches each by its start time (identical to a gachaseries StartTime on every row)
+and `LAUNCHER_GACHA` where several gachas start together (checked by eye against the pictures, which carry the
+titles). The last rows' placeholder 2035 ends are cut at the service's end, 2026-06-30 12:00 JST (03:00 UTC, as
+announced). Under that rule 3101 and 3131 (the half-year STANDARD pictures) never showed. The front page runs the
+rule on today's date and Japan time of day in each year the game was open, newest first, each picture opening its
+gacha (`public/data/gacha_launcher.json`, 13 KB, so the page doesn't load the catalog); 1–19 January has no 2024
+picture. Unused in 5.1.0 (no call sites): `launcher_gacha_size2_*` and `launcher_gacha_filter_*`, probably the menu
+before 2024-01-20. The NEW / PARTY badges on the button come from server flags no dump has, so they're left out.
+
 **Loading** (`src/gacha/anim/assets.ts`), after Project SEKAI's client (7.2.0, `~/.cache/sekai-re`; notes in
 `.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
