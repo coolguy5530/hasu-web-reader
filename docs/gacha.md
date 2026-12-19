@@ -71,7 +71,7 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
   middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
   picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
-  次へ to the gift bonus (the item names: the gift icons aren't exported), and OK / もう1回引く. The cards fade in
+  次へ to the gift bonus, and OK / もう1回引く. The gift bonus (2026-12-19) is the game's: one icon per card where its card was (GroupGachaBonusItemMultiple, 180-unit cells, x −390 … 390, y +300 / −100; a single pull's 188 cell at the centre), each the item's `icon_item_<id>` inset 6.25 % in its rarity's `icon_itemframe_item_<r>`, its rank's `ui_gacha_icon_giftbonus_<1–6>` badge (1等–6等) over the top edge and its ×N in the sliced `ui_itemlist_base_blue` pill (GachaGiftBonusIcon.Initialize 0x4BBF68C). The items are `items.tsv` rows matched by name (47); the rank comes from the rates. The icons are read by name from the newer of the dump's two `item` atlases (the bundle index keeps the older). The cards fade in
   (the `Result_In` clip isn't exported yet).
 - **On a phone** (narrower than 4:5; `src/gacha/PhoneTop.tsx`) it's the game's own top screen, as asked on
   2026-12-18 after the strip over the full-screen banner "looks terrible" there. In canvas units, scaled by height:

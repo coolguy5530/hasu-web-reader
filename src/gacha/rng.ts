@@ -41,12 +41,15 @@ export function drawCard(tier: GachaTier, int: IntSource = cryptoInt): number {
   return tier.cards[tier.cards.length - 1][0];
 }
 
+/** A gift bonus item: [name, quantity, rank (1等–6等), item id, item rarity]; saves from before 2026-12-19 hold only the first two */
+export type GiftItem = [string, number, number?, number?, number?];
+
 /** One gift bonus draw (the game drew one per card on a gift bonus gacha); null where the odds leave nothing. */
-export function drawItem(tier: GachaTier, int: IntSource = cryptoInt): [string, number] | null {
+export function drawItem(tier: GachaTier, int: IntSource = cryptoInt): GiftItem | null {
   if (!tier.items.length) return null;
   let r = int(ODDS_TOTAL);
-  for (const [name, quantity, odds] of tier.items) {
-    if (r < odds) return [name, quantity];
+  for (const [name, quantity, odds, rank, id, rarity] of tier.items) {
+    if (r < odds) return [name, quantity, rank, id, rarity];
     r -= odds;
   }
   return null;
@@ -56,7 +59,7 @@ export interface Drawn {
   series: number;
   /** the slot it was drawn for (1–10) */
   slot: number;
-  item: [string, number] | null;
+  item: GiftItem | null;
 }
 
 /** A purchase of `count` cards: card i is slot i. */

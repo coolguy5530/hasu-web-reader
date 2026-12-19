@@ -1,6 +1,6 @@
 import { assetUrl } from "../../remoteAssets";
 import type { GachaIndex } from "../catalog";
-import { loadSoundJson } from "../sound";
+import { bgmPath, gachaSound, loadSoundJson } from "../sound";
 import type { PulledCard } from "../state";
 import type { ParticlesJson } from "./scene";
 import type { SceneJson } from "./timeline";
@@ -78,6 +78,8 @@ export function prefetchAnimation(): void {
     void loadParticles();
     void loadArtGeo();
     void loadSoundJson();
+    // the BGMs, so the music comes with the screen instead of after it (sound.ts shows a bar while one is still loading)
+    if (gachaSound.on) gachaSound.preload(["bgm_gacha_home_0001", "bgm_gacha_start_0001", "bgm_gacha_result_0001"].map(bgmPath));
     warmImages([animArt("image_gacha_card_back"), "/assets/gacha/ui/ui_gacha_btn_skip.webp"]);
   };
   const idle = (window as unknown as { requestIdleCallback?: (fn: () => void, o?: { timeout: number }) => number }).requestIdleCallback;

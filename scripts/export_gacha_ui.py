@@ -76,6 +76,7 @@ SPRITES = {
     "ui_common_obi_white_h40": "the result cell's 解放Pt. strip (sliced)",
     "ui_common_icon_jewel": "SIsCa",
     "ui_common_title_bg": "the scene title bar (sliced)",
+    "ui_itemlist_base_blue": "an item icon's count pill (CommonItemIcon's Default label, sliced): the gift bonus",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",

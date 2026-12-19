@@ -89,6 +89,24 @@ LAUNCHER_GACHA = {
 }
 
 
+_ITEMS: dict[str, tuple[int, int]] | None = None
+
+
+def item_of(name: str) -> tuple[int, int]:
+    """A gift bonus item's id and rarity by its name (items.tsv, ItemsRecord: Id, Name, NameFurigana, ItemType,
+    ItemCategory, Rarity, …; the gift items are 2003011–2003115, ItemType 1, ItemCategory 2): the rates carry only the
+    name, and each of their 47 names is one row. Its icon is icon_item_<id:D7>, its frame icon_itemframe_item_<rarity:D2>."""
+    global _ITEMS
+    if _ITEMS is None:
+        _ITEMS = {}
+        for r in tsv("items.tsv"):
+            if r[3] == "1" and r[4] == "2":
+                _ITEMS.setdefault(r[1], (int(r[0]), int(r[5])))
+    if name not in _ITEMS:
+        sys.exit(f"gift item {name!r}: not in items.tsv")
+    return _ITEMS[name]
+
+
 def launchers(banners: list[dict]) -> list[list]:
     """The home menu's gacha button (HomeMenu's GachaButton: LauncherBannerImage, eDisplayPosition 3): which
     launcher_<ImageId:D4> it showed when (launcherbanners.tsv, LauncherBannersRecord: Id, DisplayPosition, ImageId,
@@ -253,7 +271,8 @@ def main() -> None:
                 "min": t["min"], "max": t["max"],
                 "rarities": [[x["name"], x["odds"]] for x in t["rarities"]],
                 "cards": [[card_id(c), c["odds"]] + ([1] if c["pickup"] else []) for c in t["cards"]],
-                "items": [[x["name"], x["quantity"], x["odds"]] for x in t.get("items", [])],
+                # [name, quantity, odds, rank (the result's 1等–6等 badge), item id, item rarity (its icon's frame)]
+                "items": [[x["name"], x["quantity"], x["odds"], x.get("rank", 0), *item_of(x["name"])] for x in t.get("items", [])],
             })
         notice = json.loads(d["notice"]) if d["notice"] else {}
         pool = sorted({s for t in tiers for s, *_ in t["cards"]})

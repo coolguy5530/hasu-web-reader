@@ -103,8 +103,8 @@ export interface GachaTier {
   rarities: [string, number][];
   /** [card series, odds in 1/10,000,000, 1 if a rate-up card] */
   cards: [number, number, 1?][];
-  /** gift bonus: [item name, quantity, odds] */
-  items: [string, number, number][];
+  /** gift bonus: [item name, quantity, odds, rank (the result's 1等–6等), item id (icon_item_<id>), item rarity (its frame)] */
+  items: [string, number, number, number, number, number][];
 }
 
 export interface GachaNotice {
