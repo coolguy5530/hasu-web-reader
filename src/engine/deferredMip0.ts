@@ -28,6 +28,7 @@ export const loAstcGlbUrl = (astcUrl: string, slow = false) =>
  */
 export function loGlbUrls(astcUrl: string): string[] {
   const half = loAstcGlbUrl(astcUrl), small = loAstcGlbUrl(astcUrl, true);
+  if (noTopLevels.has(small)) return [half]; // (its top levels are missing: it would stay at 256 px)
   if (storedCopy(small)) return [small, half];
   if (storedCopy(half)) return [half];
   return slowConnection() ? [small, half] : [half];
@@ -84,6 +85,9 @@ const nextFrame = () =>
 /** Level 0 that isn't there (404): not asked for again. */
 export class NoMip0 extends Error {}
 
+/** Lo GLBs whose top-levels file is missing (a 404): the costume's next loads take another (loGlbUrls). */
+const noTopLevels = new Set<string>();
+
 /** Upgrades running (their download or their uploads): captures and the video export wait for none on screen. */
 let running = 0;
 export const mip0Pending = () => running;
@@ -120,7 +124,10 @@ export function upgradeDeferredMip0(
   // (a declaration: hoisted above its use in p)
   async function upgrade() {
     const res = await fetch(sibling(url, info.uri), { signal });
-    if (res.status === 404) throw new NoMip0(`404 ${info.uri}`);
+    if (res.status === 404) {
+      noTopLevels.add(url);
+      throw new NoMip0(`404 ${info.uri}`);
+    }
     if (!res.ok) throw new Error(`${res.status} ${info.uri}`);
     let top: any = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
     const entries: Mip0Entry[] = top.parser.json.extras?.mip0 ?? [];

@@ -350,7 +350,9 @@ go-ahead (a worker architecture).
      `bufferViews` in its entries), and the viewers take it when `slowConnection()` (`src/engine/slowLink.ts`: under
      2 MB/s by the page's own downloads, the reader's existing `slowLink`, or data saver / 2g / 3g) says so, unless the
      site kept a copy of the other pair (`assetCache.ts storedCopy`, so a revisit doesn't download the costume again).
-     Either pair is the whole costume's bytes; the bucket holds both. A top-level download in flight is aborted when its
+     Either pair is the whole costume's bytes; the bucket holds both (uploaded 2026-12-19: 475 costumes, both pairs; one
+     `_astc_top256.glb` didn't arrive in the first transfer and was uploaded again). A lo GLB whose top-levels file 404s
+     stays at its cut-down levels, so that costume's next loads take the half-size pair instead. A top-level download in flight is aborted when its
      costume is freed (a part change, a costume unloaded while seeking: checked with "Next part" mid-download, which
      plain #257 left downloading). BGP 47:32 on the throttled phone (`scripts/live_load.mjs`, production builds, two
      runs each, identical to 0.03 s): all 11 members drawn at 45.0 s with the half-size files, 31.1 s with 256 px (81 s
