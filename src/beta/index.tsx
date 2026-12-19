@@ -115,7 +115,7 @@ function BetaFeedback() {
     setState("idle");
     setError("");
     setOpen(true);
-    if (!me) fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((d) => d?.email && setMe(d.email)).catch(() => {});
+    if (!me) fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((d) => d?.name && setMe(d.name)).catch(() => {});
   }
 
   useEffect(() => {
@@ -135,7 +135,7 @@ function BetaFeedback() {
         body: JSON.stringify({ text, screenshot: withShot ? shot : null, context: context() }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(res.status === 401 ? "You're signed out. Reload the page to sign in again." : data.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(res.status === 401 ? "You're signed out. Open your invite link again." : data.error || `HTTP ${res.status}`);
       setState("sent");
       setText("");
       closeTimer.current = window.setTimeout(() => setOpen(false), 1200);
@@ -179,7 +179,7 @@ function BetaFeedback() {
             />
             {shot ? (
               <label className="mt-3 flex cursor-pointer items-start gap-3">
-                <input type="checkbox" checked={withShot} onChange={(e) => setWithShot(e.target.checked)} className="mt-1 h-4 w-4 accent-action" />
+                <input type="checkbox" checked={withShot} onChange={(e) => setWithShot(e.target.checked)} className="mt-1 h-4 w-4 game-check" />
                 <span className="min-w-0 flex-1">
                   <span className="block">Include this picture</span>
                   <img src={shot} alt="The 3D view when you tapped Beta" className={`mt-2 max-h-28 rounded-lg border border-line ${withShot ? "" : "opacity-40"}`} />
@@ -200,7 +200,7 @@ function BetaFeedback() {
                 type="button"
                 onClick={send}
                 disabled={!canSend}
-                className={`min-h-11 rounded-md bg-action px-4 font-semibold text-ink disabled:opacity-40 ${FOCUS}`}
+                className={`min-h-11 rounded-md bg-action-gradient px-4 font-semibold text-white disabled:opacity-40 ${FOCUS}`}
               >
                 {state === "sending" ? "Sending…" : state === "sent" ? "Thanks!" : "Send"}
               </button>

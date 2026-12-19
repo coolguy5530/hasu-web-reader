@@ -41,7 +41,10 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
   scrolling (stale screenshots).
 - `?debug=1` on either viewer opens the diagnostics panel (device, frame timings, texture memory);
   in the story reader also G, or Performance & diagnostics in the settings.
-- Headless Chromium / Playwright works for scripted checks of the real page.
+- Headless Chromium / Playwright works for scripted checks of the real page. Playwright's own browsers weren't downloaded on
+  this Mac (2026-12-18): the scripts launch the installed Chrome (`executablePath`, sandbox off). CI's smoke test runs here
+  with `SMOKE_CHROME=1 node scripts/smoke.mjs <baseUrl>` (a `vite preview`, a dev server or the deployed site; sandbox off)
+  before a PR. That's stable Chrome, a close stand-in for CI's pinned Chromium, not the same browser: CI still decides.
 - What a story part downloads before its first line on a throttled phone: `scripts/story_load.mjs --url <link> [--net
   4g|slow4g|none] [--override substr=file]`, then `--table run.json ...` (story-reader.md, "What a part downloads before
   its first line"). Against a branch, measure a production build (`npm run build`, `npx vite preview`), not `npm run dev`.
@@ -159,7 +162,8 @@ be there (`npm run cache-assets -- <scriptId>`).
 - Chrome: `node scripts/story_audio_slow.mjs --dist .inspect-tmp/slow-network/dist --story 103-ep3-part1 --kbps 1600
   --rtt 150 --cpu 4 --secs 150 --name slow` (auto mode; `--manual` presses Next after each voice), then
   `uv run scripts/story_audio_report.py .inspect-tmp/slow-network/slow-page.jsonl`: voices heard twice, when the BGM
-  started, SEs, stalls mid-play, audio-thread underruns, main-thread stalls. The page probe
+  started, when line 1's stage was in and the BGM's file, the GLBs, SEs, stalls mid-play, audio-thread underruns,
+  main-thread stalls. The page probe
   (`scripts/slow_network_probe.js`) and `requests.jsonl` (every response's time, bytes, range) have the rest.
 - Safari: run the server alone with `--probe`, trust its certificate once (`xcrun simctl keychain <udid> add-root-cert
   .inspect-tmp/slow-network/cert.pem`), `xcrun simctl openurl <udid> https://127.0.0.1:5293/?story=<slug>`; the page posts

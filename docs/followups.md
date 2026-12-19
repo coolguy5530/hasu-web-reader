@@ -19,16 +19,21 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
-  Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17; `docs/live-viewer.md`, "Fes×LIVE
-  karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
+  Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
+  lineup-matched performances 2026-12-18; `docs/live-viewer.md`, "Fes×LIVE karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
   切り拓く (fes-20250430 1830, fes-20251031 4500: ZuraMaru's video has the studio sing the whole line in the 4 s
   before the 6 s break, but the aligner still squeezes ひらく into its last 0.3 s; what does the live hold?);
   Fanfare!!!'s skit in fes-20241028, where all three react with their mouths open, so Rurino's 「ひーひめっち！…」
   (836 s) and Hime's 「ミラパのアクスタ…」 (844 s) show as the group; the "la la la" outros of Dream Believers and
   KEY of Like! (no lines by design); 69 lines with runs of 0.04 s morae in fast parts (BLAST!!, 37.5℃ no Fantasy,
-  Do! Do! Do!: rap speed or misaligned?); 39 lines whose readings still disagree with the wiki's romaji (月・火・水…).
-  ZuraMaru's channel (837 videos) has lyric videos of more of the lives' songs than the 13 captured
-  (`scripts/karaoke_zuramaru.py` takes more; `.inspect-tmp/k139/zuramaru/videos.txt` lists them).
+  Do! Do! Do!: rap speed or misaligned?); 15 lines whose readings still differ from the wiki's romaji (2026-12-18; 21 more
+  fixed by `READING_FIXES`, 3 by kana fixes: デュ, a split りゃ, っ before a pause): On your mark's いこう/いく, which the
+  wiki romanizes yukou/yuku (which is sung?); 〇 and ✕ with no reading (Pleasure Feather, WAWO!); the wiki's own slips
+  (Retrofuture's 讃頌, Sparkly Spot's shifted romaji lines); and long vowels and っ that make no audible difference.
+  The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 21
+  performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
+  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii (no video),
+  Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
 - **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
   "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
@@ -135,14 +140,6 @@ Other sessions have these. Check before starting something that overlaps.
   for the pools can differ from the viewer's alpha-tested single-sample depth (how URP 14's copy-depth resolves
   MSAA samples, and whether a depth prepass runs instead, is still to be read). The decal oracle took its depth from Unity's own render, so whether it ran with MSAA 2x and
   that pass decides whether it covered this.
-- **Costume thumbnails go stale silently** (#148) (2026-12-15, #52): `live/costume-thumb/` holds pictures of the viewer
-  as it drew each costume on 2026-12-09 to 12-11, and nothing re-renders one when a viewer change moves or redraws
-  a costume (the hips fix #37 left Tsuzuri's 3018102201 floating in the picker until #52). After such a change,
-  re-render the costumes it touches (`scripts/render_costume_thumbs.mjs --ids`, about 20 s each, 2.5 h for all 467)
-  and diff against the bucket's copies before uploading **(ask)**. Not built: an automatic check (e.g. rendering a
-  handful in CI and diffing), since CI has no GPU and the costumes come through the signer. Comparing a thumbnail's
-  bucket time with its costume's doesn't work: all 467 costumes were re-uploaded after their thumbnails (most about an
-  hour later on 2026-12-10) without changing the picture, and a viewer change like #37 touches no costume file.
 - **Light pools under the members too dim (check)** (#143) (2026-12-15): in 竜胆祭 (`fes-20251031`) the archive shows bright
   floor pools where the viewer's are faint: under the member pairs in Dream Believers (707.6–710.7 s, spots 12–18,
   cue "8.0 break", `global_GoboIntensity` −0.82), and はじまりの羽音's tiled blue pools at 5895.8 s (washes 110–120,
@@ -171,9 +168,6 @@ Other sessions have these. Check before starting something that overlaps.
   last track always decides. The same frames show something else the viewer draws dark: the two dodecahedrons
   (`Densyoku2510/Densyoku_9`, `_10`, `RS_DensyokuLight_2510`), drawn with the 2508 program and no noise texture.
   #233 fixes that; it isn't the pools. Grid: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue143-ryudosai-708-5896.png`.
-- **103期3月度's crowd, what's left** (#145) (2026-12-15; Sachi's cyan is in since #70, 抱きしめる花びら's green/pink finale
-  since #75): Sayaka's blue is rare in the broadcast (about 2% of the sticks counted, against about 14% for one entry
-  in seven).
 - **Yellow and orange penlights in wide shots (check)** (#144) (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
   (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).
@@ -214,8 +208,10 @@ Other sessions have these. Check before starting something that overlaps.
   `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
   black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
-- **Performance** (#140): the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
-  batching the track-driven venue renderers, H, I and the rest of J).
+- **Performance** (#140, closed 2026-12-18): N done (#254); the track-driven batches, H, J's program sharing measured
+  and left out; J's split view gone, WebGPU not attempted. Left of `docs/choreo-viewer-performance.md`'s "Suggested
+  order": I, smaller assets (#196). The largest phone cost is now the members' cloth (12 ms of a phone-class frame's
+  37 ms of CPU at BGP 47:32); stepping it in workers is written up under H there and needs the user's go-ahead.
 - **Lives with only video.** (#150) The broadcast camera is known for the recorded lives (switcher cuts and
   camera poses, checked against the video at Bloom Garden Party 2000 s), which makes fitting member poses
   to archive video a well-posed problem, with Bloom Garden Party (video, motion and camera) as the
@@ -307,13 +303,10 @@ Other sessions have these. Check before starting something that overlaps.
   reproduced: Safari in the simulator renders it clean (0 dropouts in its own recording, even with the Mac's cores busy),
   and WebKit ignores `latencyHint`. Next: the user's screen recording with sound, and whether turning the 3D stage off
   makes it go away (load on the phone vs. the audio path).
-- **BGM still late on a very slow link** (#213) **(ask)** (2026-12-17; docs/story-reader.md "Slow networks"): at 1.6 Mbps the
-  first line's gate times out before its BGM (1.8 MB) is in, so it starts 44 s after the first voice (51 s before
-  #193's fix). The BGM is Opus at 192–231 kbps; re-encoding the 51 `.webm` at ~112 kbps would about halve it (the
-  bucket's `bgm/` is 201 MB with the 7 MP3s, ~95 MB to re-upload). Or fetch the line's audio ahead of the stage's GLBs.
-- **Cast editor: head & hair** (#198) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
-  hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
-  as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.
+- **The slow-link test for the BGM-first hold, on a phone** (#213) (2026-12-18; docs/story-reader.md "Slow networks"):
+  `StageCanvas.slowLink` reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
+  link has no TCP slow start or loss, so whether a fast phone link with long round trips reads as slow (and pays about
+  two round trips on line 1) isn't known. Check on a real iPhone (Safari's Resource Timing) on Wi-Fi and cellular.
 
 - **105-ep5-part7's school gate, a shade off** (2026-12-18, after #131): with the paraffin on Ceras since #131 (the novel
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
@@ -329,6 +322,10 @@ Other sessions have these. Check before starting something that overlaps.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
   doesn't change it: the subtitles stay over the fade layer, as the game's message is over its fades.
+- **Subtitles stay up after the voice ends (the user's call, don't change without asking)** (#248) (2026-12-18,
+  undoing #228's auto-mode hide): the game empties a voiced line's text when its voice ends (90% of voiced lines, a median 0.93 s before
+  the next; "Message text" in `docs/story-reader.md`), so over a fade to black after a line the reader keeps text the
+  game has cleared (#124). Hiding it blinked the subtitles out at almost every line in auto mode.
 - **Checked only in emulators so far** (#120): the opening movie's audio unlock on a real iPhone (#92, headless Chrome only), and
   the CRI reverbs on Android Chrome (#115: desktop Chrome and the iPhone simulator matched).
 - **Line snapshots after a manual read** (2026-12-18, after #132): a line's snapshot holds the build's (auto mode's) values
@@ -356,7 +353,9 @@ Other sessions have these. Check before starting something that overlaps.
   0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
-  line 1 does since #126), and a jump that keeps the same motion running leaves it where it was.
+  line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same
+  motion running leaves it where it was. A jump back (Prev, the slider) seeks too in the game (`SetMotionImmediately`
+  with `isBackward`).
 - **One costume pipeline.** (#121) `export_costume.py` is the one costume exporter (2026-12-16: it took
   `meshCategory`, the glTF alpha hints, sparse morphs and `_materials.json` from `export_live_costume.py`,
   which is gone), and the choreo viewer loads `3d/costume/` like the story reader; the 475 re-exports were
@@ -389,14 +388,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
-- **The rest of the redesign** (#154) (asked for 2026-12-16, "whole site chrome"; the front page is #88, the direction and
-  tokens in `docs/ui.md`). Same features, the new look, one PR each, each reviewed by the user before it merges: the
-  archive list and the credits page are done (`docs/ui.md` "Archive list", "Credits page"). The story picker keeps its
-  look and so do the reader's header and popovers and the players (fixes only: `docs/ui.md` "Story picker and the
-  reader", "The players"). The accent is the game's periwinkle `action` (`#9db8ff`) across the whole site (the user,
-  2026-12-17). Still to do: the photo studio (`PhotoStudio.tsx`) still uses the old amber accent; switch it to
-  `action` once #172, which reworks it, is in. The user rejected restyling what is close to the game's own assets
-  twice on 2026-12-16 (the archive filter popup, the story picker's colours and fonts): ask before changing those.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
@@ -460,12 +451,12 @@ Other sessions have these. Check before starting something that overlaps.
   cutover, propose (don't do): removing the GCS signing path (unversioned requests still use it), tuning the $50 budget
   and the 500 GiB/day alert. The old project's bucket copy is the separate item above.
 - **Beta for testers, then a wide release** (#206) (2026-12-17): decided and built, `docs/beta.md`: a standing `beta`
-  branch served by `hasu-beta` behind Google sign-in, testers on the admin's Testers tab, an in-app feedback button
-  into the admin's Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Waiting on
-  the user: the first `hasu-beta` deploy and the signer/admin redeploys, the OAuth client's new origins (by hand), and
-  either publishing the OAuth app or adding each tester as a test user (in Testing, Google refuses anyone else). Then
-  the character viewer (#161, PR #172; its four review
-  leftovers were fixed on the branch on 2026-12-17) is the first feature into `beta`.
+  branch served by `hasu-beta`, testers on the admin's Testers tab, an in-app feedback button into the admin's
+  Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Deployed 2026-12-17 behind
+  Google sign-in; the character viewer (#161) and My camera (#187) are in it. 2026-12-18: per-tester invite links
+  instead of Google sign-in (a friend's suggestion: no Google account or OAuth test user per tester, and Google
+  blocks sign-in in the embedded webviews some chat apps open links in), #246, merged and deployed with the
+  user's go-ahead.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

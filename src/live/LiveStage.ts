@@ -147,7 +147,7 @@ interface Rig {
   loading: boolean;
   nodes: (THREE.Object3D | null)[];
   /**
-   * The game's FaceBonesCopier (createFaceBonesCopier, CostumeKit's faceBonePairs): the face rig's spine takes the
+   * The game's FaceBonesCopier (createFaceBonesCopier, sanitizedPairs): the face rig's spine takes the
    * body's UpperChest world pose, its neck, head and eyes the body's local rotations. null without a
    * face rig to copy onto (or without the pairs the export records).
    */
@@ -398,6 +398,8 @@ export class LiveStage {
   private venueRequested = false;
   /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
   private venueMeshes: THREE.Mesh[] = [];
+  /** The last updateWorld skipped the hidden venue: its world matrices may be older than that frame. */
+  private venueWorldStale = false;
   private venueSources = new WeakMap<THREE.Material, THREE.Material>();
   /** The venue's per-renderer copies by glTF material (one per Unity material: GLTFLoader may clone one for meshes
    *  with other attributes), for the timelines' shared tracks (stageLighting.ts RendererTrack.shared). */
@@ -1004,7 +1006,7 @@ export class LiveStage {
       } finally {
         this.scene.scale.x = 1;
         lightPos.x = -lightPos.x;
-        this.updateWorld(); // posing next frame reads world matrices
+        this.updateWorld(true); // posing next frame reads world matrices, hidden ones' included
       }
     } finally {
       if (savedLightPos) lightPos.copy(savedLightPos);
@@ -1014,14 +1016,23 @@ export class LiveStage {
   }
 
   /**
-   * Work out the world matrices while render() has turned the renderer's own update off. The flag also
-   * keeps updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale), so lift it:
-   * inside render(), update the scene through this, never scene.updateMatrixWorld() directly.
+   * Work out the world matrices while render() has turned the renderer's own update off. That flag also
+   * keeps scene.updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale): inside
+   * render(), update the scene through this, never scene.updateMatrixWorld() directly.
+   *
+   * Hidden top-level objects aren't drawn, so their subtrees are skipped unless `all`: the costumes a member isn't
+   * wearing, members off stage or out of view, the venue while it's off (3,601 of 9,092 nodes at BGP 47:32,
+   * docs/choreo-viewer-performance.md, N). Their matrices are then as old as the last frame they were shown in:
+   * whatever poses them works out the matrices it reads itself (the cloth, the items, getWorldQuaternion's chain
+   * walks), and captureProbes refreshes the venue's.
    */
-  private updateWorld() {
-    this.scene.matrixWorldAutoUpdate = true;
-    this.scene.updateMatrixWorld();
-    this.scene.matrixWorldAutoUpdate = false;
+  private updateWorld(all = false) {
+    const scene = this.scene;
+    scene.updateMatrix();
+    scene.matrixWorld.copy(scene.matrix);
+    scene.matrixWorldNeedsUpdate = false;
+    for (const c of scene.children) if (all || c.visible) c.updateMatrixWorld(true);
+    if (this.venue) this.venueWorldStale = !all && !this.venue.visible;
   }
 
   /**
@@ -2025,7 +2036,12 @@ export class LiveStage {
       this.dirty = true;
       return;
     }
-    // world matrices are current after posing; don't let each of the six renders recompute them
+    // world matrices are current after posing (the venue's unless it was hidden in the last frame, which updateWorld
+    // skips); don't let each of the six renders recompute them
+    if (this.venueWorldStale) {
+      this.venue.updateMatrixWorld(true);
+      this.venueWorldStale = false;
+    }
     const auto = this.scene.matrixWorldAutoUpdate;
     this.scene.matrixWorldAutoUpdate = false;
     for (const r of this.realtimeProbes) r.capture(this.renderer, this.scene, this.venue);
@@ -2448,7 +2464,8 @@ export class LiveStage {
    * Write a solved pose into the rig's bones (local transforms) and copy the body's spine, neck, head and
    * eyes onto the face rig (FaceBonesCopier). It leaves the model's world matrices for render() to work out (once per frame), so
    * code that reads a bone's matrixWorld before then updates that bone's chain itself (placeItems,
-   * placeShadow, memberBounds).
+   * placeShadow, memberBounds). That also covers a rig render() skipped while hidden (updateWorld): a costume just
+   * switched in or a member back in view has matrices from the last frame she was drawn in, or from loading.
    */
   private applyPose(rig: Rig, pose: Pose) {
     writePose(rig, pose);

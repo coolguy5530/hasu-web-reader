@@ -305,6 +305,8 @@ export interface JpTokenMatch {
 export interface JpToken {
   t: string;
   m?: JpTokenMatch[];
+  /** the reading over this word's kanji when it's one piece of a name a line breaks (広 ひろ in 「大道広、実」) */
+  rt?: string;
 }
 
 export interface LexSense {

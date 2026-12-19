@@ -4,7 +4,6 @@
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
 body {
   margin: 0;
   min-height: 100dvh;
@@ -28,14 +27,3 @@ main { width: min(100%, 22rem); text-align: center; }
 }
 h1 { font-size: 1.4rem; margin: 0.6rem 0 0.4rem; }
 p { color: #a9adbd; margin: 0 0 1.2rem; }
-#gsi { display: flex; justify-content: center; min-height: 44px; }
-.error { color: #ff8a8a; margin-top: 1rem; }
-button {
-  font: inherit;
-  color: var(--accent);
-  background: none;
-  border: 1px solid #343a4c;
-  border-radius: 999px;
-  padding: 0.5rem 1.1rem;
-  cursor: pointer;
-}

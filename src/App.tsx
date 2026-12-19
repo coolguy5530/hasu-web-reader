@@ -50,6 +50,7 @@ import { StorySelector } from "./components/StorySelector";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
+import { GameRange } from "./components/GameRange";
 import { HomeLink } from "./components/HomeLink";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
@@ -294,12 +295,6 @@ export default function App() {
 
   // Playback state: a line is "finished" once its voice (or reading time) is done.
   const [lineFinished, setLineFinished] = useState(false);
-  // The line's voice recording has played to its end. The game empties the message then: MessageCommand.DoExecute
-  // passes StoryUIManager.DoHideMessage as PlayVoice's onFinish (5.1.0 RVAs 0x413B78C, 0x413BC5C), called when the
-  // clip's length has played (StorySoundManager.RefreshPlaybackCallBack, 0x4163D58). In auto mode the subtitles hide
-  // then, as in the game (the screen goes black after 103 Episode 1 Part 5's last line with no text, #124), until the
-  // next line, Voice, Next on the last line or the Auto button.
-  const [voiceEnded, setVoiceEnded] = useState(false);
   const lineStartRef = useRef(performance.now());
   const navKindRef = useRef<"advance" | "seek">("seek");
   const lastTurnNavKindRef = useRef<"advance" | "seek">("seek");
@@ -629,11 +624,14 @@ export default function App() {
   // the page cleared, fades, a new picture), from the stage on screen.
   const [openingPlaying, setOpeningPlaying] = useState(false);
   // A movie ([動画表示]) is up: no text shows over it (in the game no message can start while it plays, and the line
-  // before's has been emptied by its voice's end; the movie itself is under the message window, docs/story-reader.md)
+  // before's was emptied by its voice's end, which the reader doesn't copy otherwise: this hides it; the movie itself is
+  // under the message window, docs/story-reader.md)
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
   const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
+  // the line came on by auto mode, not a tap (the stage seeks a cut-short line's motions only on a tap, as the game's)
+  const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
@@ -721,7 +719,6 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     } else {
       setAutoPlay(false);
-      setVoiceEnded(false); // Next on the part's last line: its text comes back
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
@@ -807,8 +804,8 @@ export default function App() {
     const kind = navKindRef.current;
     lastTurnNavKindRef.current = kind;
     navKindRef.current = "seek";
+    autoAdvanceRef.current = false; // (StageCanvas, a child, read it in its own turn effect, which runs first)
     setLineFinished(false);
-    setVoiceEnded(false);
     if (readingTimerRef.current.id !== null) {
       window.clearTimeout(readingTimerRef.current.id);
       readingTimerRef.current.id = null;
@@ -901,13 +898,7 @@ export default function App() {
           startSec: currentTurn.voiceStartSec || 0,
           endSec: currentTurn.voiceEndSec ?? null,
           autoContinue: autoPlayRef.current && sharesVoiceWithNext(currentTurn),
-          onEnded: () => {
-            // (an earlier part of a split recording ends where the next line's text replaces it; a novel text isn't
-            // a message, and the game's page keeps it; auto mode turns itself off on the part's last line once it's
-            // finished, so the mode is read here, at the end)
-            if (currentTurn.voiceEndSec === null && currentTurn.type !== "novel" && autoPlayRef.current) setVoiceEnded(true);
-            finish();
-          },
+          onEnded: finish,
           onError: () => {
             startStage();
             finishAfterReading();
@@ -981,6 +972,7 @@ export default function App() {
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
       navKindRef.current = "advance";
+      autoAdvanceRef.current = true;
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
@@ -995,9 +987,6 @@ export default function App() {
     const next = !autoPlay;
     autoJustEnabledRef.current = next && lineFinished;
     setAutoPlay(next);
-    // either way the line's text comes back: stopped to read, or started again on the part's last line, which auto
-    // mode leaves at once
-    setVoiceEnded(false);
   };
 
   // Typewriter text reveal animation: resets to 0 on a new turn (before paint) and holds until
@@ -1387,7 +1376,7 @@ export default function App() {
         type="checkbox"
         checked={settings.cameraMode === "orbit"}
         onChange={(e) => setSettings((s) => ({ ...s, cameraMode: e.target.checked ? "orbit" : "adv" }))}
-        className="accent-[#58a6ff] h-4 w-4 rounded"
+        className="game-check h-4 w-4 rounded"
       />
       <span>Free camera (drag to look around)</span>
     </label>
@@ -1546,15 +1535,14 @@ export default function App() {
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                     </button>
 
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Volume"
                       min={0}
                       max={1}
                       step={0.01}
                       value={masterVol}
                       onChange={(e) => setMasterVol(parseFloat(e.target.value))}
-                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1"
                     />
 
                     <span className="w-9 text-right text-xs font-mono text-slate-300 tabular-nums">
@@ -1599,8 +1587,7 @@ export default function App() {
                       )}
                     </button>
 
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Seek"
                       min={0}
                       max={Math.max(1, bgmTime.duration)}
@@ -1611,7 +1598,7 @@ export default function App() {
                         AudioMixer.seekBgm(t);
                         setBgmTime((prev) => ({ ...prev, currentTime: t }));
                       }}
-                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1"
                     />
 
                     <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
@@ -1633,15 +1620,14 @@ export default function App() {
                     <div className="pt-2.5 border-t border-slate-800/90 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">Voice</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="Voice volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={voiceVol}
                           onChange={(e) => setVoiceVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(voiceVol * 100)}%
@@ -1649,15 +1635,14 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">BGM</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="BGM volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={bgmVol}
                           onChange={(e) => setBgmVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(bgmVol * 100)}%
@@ -1665,15 +1650,14 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">SE</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="SE volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={seVol}
                           onChange={(e) => setSeVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(seVol * 100)}%
@@ -2018,11 +2002,9 @@ export default function App() {
                     }`
               }`}
             >
-              {/* Wherever the picture is letterboxed (full screen on an upright screen) the black bars advance like the picture (in the scripted camera, as StageCanvas
-                  does), on a layer of their own behind it; elsewhere the picture covers it */}
-              {settings.cameraMode === "adv" && (
-                <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
-              )}
+              {/* Wherever the picture is letterboxed (full screen on an upright screen) the black bars advance like the picture,
+                  on a layer of their own behind it; elsewhere the picture covers it */}
+              <div aria-hidden="true" onClick={handleStageOrKeyAdvance} className="absolute inset-0 cursor-pointer" />
               {/* Three.js 3D WebGL Stage: in full screen on an upright screen (a phone) the 16:9 picture between
                   black bars, as Cleista shows it (index.css .cleista-stage-picture); filling the screen kept the
                   scripted camera's 10° vertical view and showed a narrow slice of the scene */}
@@ -2039,6 +2021,7 @@ export default function App() {
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
                 lineStartSignal={lineStartSignalRef}
+                autoAdvanceRef={autoAdvanceRef}
                 onLoadProgress={setStageLoadProgress}
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
@@ -2162,7 +2145,7 @@ export default function App() {
                     setCastStripOpen((o) => !o);
                   }}
                   className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                    castStripOpen ? "bg-action text-ink" : "bg-white/95 hover:bg-white text-slate-900"
+                    castStripOpen ? "bg-action-gradient text-white" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Cast (X)"
                 >
@@ -2181,10 +2164,10 @@ export default function App() {
                       }));
                     }}
                     // phones: in the settings (the row above)
-                    // on: the same periwinkle as the bookmark beside it
+                    // on: the game's gradient, as the bookmark beside it
                     className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
                       settings.cameraMode === "orbit"
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Camera"
@@ -2205,7 +2188,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       lineBookmarked
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -2255,7 +2238,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       autoPlay
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Autoplay"
@@ -2299,7 +2282,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       stageSettingsOpen
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Reader settings"
@@ -2403,8 +2386,7 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Text speed:</span>
-                      <input
-                        type="range"
+                      <GameRange
                         aria-label="Text reveal speed (1x to 5x)"
                         min={1}
                         max={5}
@@ -2416,7 +2398,7 @@ export default function App() {
                             textSpeed: parseInt(e.target.value, 10),
                           }))
                         }
-                        className="w-24 accent-[#58a6ff]"
+                        className="w-24"
                       />
                       <span className="font-semibold text-white w-6">{settings.textSpeed}x</span>
                     </div>
@@ -2470,7 +2452,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, showSubtitles: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>Show subtitles</span>
                     </label>
@@ -2482,7 +2464,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, showFurigana: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>Show Furigana</span>
                     </label>
@@ -2494,7 +2476,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, enable3DStage: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>3D characters</span>
                     </label>
@@ -2586,18 +2568,16 @@ export default function App() {
                       onClick={handleStageOrKeyAdvance}
                       style={{
                         visibility:
-                          !firstTurnReady ||
-                          openingPlaying ||
-                          movieShown ||
-                          voiceEnded ||
-                          (!stageReady && lastTurnNavKindRef.current === "seek")
+                          !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
                             ? "hidden"
                             : "visible",
                         ["--sub-scale" as string]: subScale,
                       }}
-                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent cursor-pointer ${
-                        subFit.noRuby ? "subs-no-ruby" : ""
-                      }`}
+                      // in orbit view a drag on the subtitles turns the camera, as on the rest of the picture (they
+                      // cover most of a phone's); a tap goes through to the picture, which advances (#183)
+                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent ${
+                        settings.cameraMode === "orbit" ? "orbit-passthrough" : "cursor-pointer"
+                      } ${subFit.noRuby ? "subs-no-ruby" : ""}`}
                     >
                       {subtitleGrid(revealedChars)}
                     </div>
@@ -2618,7 +2598,8 @@ export default function App() {
 
             {/* 2. Cleista Middle Transport Bar */}
             <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
+              {/* tighter below 375 px, so Prev, Next, Auto and Voice stay on one row of a 320 px phone in Poppins */}
+              <div className="flex items-center gap-1.5 xs:gap-2 flex-wrap">
                 <button
                   type="button"
                   aria-label="Previous line"
@@ -2639,7 +2620,7 @@ export default function App() {
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
-                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-ink shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action-gradient hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
                   <span className="hidden sm:inline">Next</span>
@@ -2649,7 +2630,7 @@ export default function App() {
                   type="button"
                   onClick={toggleAutoPlay}
                   aria-pressed={autoPlay}
-                  className={`relative inline-flex items-center gap-2 rounded-full border px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${TAP_MIN_44} ${
+                  className={`relative inline-flex items-center gap-2 rounded-full border px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${TAP_MIN_44} ${
                     autoPlay
                       ? "border-action bg-action/20 text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/30"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
@@ -2668,12 +2649,11 @@ export default function App() {
                   onClick={() => {
                     if (currentTurn.voiceUrl) {
                       AudioMixer.replayVoice();
-                      setVoiceEnded(false); // the line's text is back while its voice is heard again
                     } else if (lineScriptVoice)
                       AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
                   }}
                   disabled={!currentTurn.voiceUrl && !lineScriptVoice}
-                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                   title="Replay current character voice line"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Voice
@@ -2727,14 +2707,13 @@ export default function App() {
 
               {/* Story Progress Slider + Stacked Line Counter & Remaining Time + Reading Settings Toggle */}
               <div className="flex-1 min-w-[200px] flex items-center justify-end gap-3.5">
-                <input
-                  type="range"
+                <GameRange
                   aria-label="Story progress (drag to jump to line)"
                   min={0}
                   max={scenario.turns.length - 1}
                   value={currentTurnIndex}
                   onChange={(e) => goToTurn(parseInt(e.target.value, 10))}
-                  className="flex-1 max-w-xs accent-[#58a6ff] cursor-pointer"
+                  className="flex-1 max-w-xs"
                 />
 
                 <div className="text-right leading-tight shrink-0 tabular-nums">
@@ -2776,8 +2755,7 @@ export default function App() {
                     title="How fast dialogue text types out. 1x matches the game, higher is faster."
                   >
                     <span className="text-slate-400">Text speed:</span>
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Text reveal speed (1x to 5x)"
                       min={1}
                       max={5}
@@ -2789,7 +2767,7 @@ export default function App() {
                           textSpeed: parseInt(e.target.value, 10),
                         }))
                       }
-                      className="w-28 accent-[#58a6ff]"
+                      className="w-28"
                     />
                     <span className="font-semibold text-slate-200 w-6">
                       {settings.textSpeed}x
@@ -2846,7 +2824,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showSubtitles: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Show subtitles on stage</span>
                   </label>
@@ -2858,7 +2836,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showFurigana: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Show Furigana (Ruby)</span>
                   </label>
@@ -2873,7 +2851,7 @@ export default function App() {
                           hidePrimaryWhenTranslated: e.target.checked,
                         }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Hide Second Language on stage</span>
                   </label>
@@ -2922,7 +2900,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, enable3DStage: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>3D characters</span>
                   </label>
@@ -2974,7 +2952,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, pauseWhenHidden: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Pause when tab hidden</span>
                   </label>
@@ -2989,7 +2967,7 @@ export default function App() {
                           removeRoundedCorners: e.target.checked,
                         }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Remove rounded corners</span>
                   </label>
@@ -3004,15 +2982,14 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showDebugInfo: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Debug info</span>
                   </label>
 
                   <div className="flex items-center gap-2">
                     <span className="text-slate-400">Auto pause:</span>
-                    <input
-                      type="range"
+                    <GameRange
                       min={0.2}
                       max={3}
                       step={0.1}
@@ -3023,7 +3000,7 @@ export default function App() {
                           autoPlayDelaySec: parseFloat(e.target.value),
                         }))
                       }
-                      className="w-20 accent-[#58a6ff]"
+                      className="w-20"
                     />
                     <span className="font-mono text-slate-200">
                       {settings.autoPlayDelaySec.toFixed(1)}s

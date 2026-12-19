@@ -596,22 +596,32 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   can't time that quiet English line (it crushed two of them into 0.5 s of a 1.4–1.5 s voice), so `spread` lays each
   mora over the vocal stem's voice inside the window (its longest voiced run, between the neighbouring
   lines), by its CTC tokens; with too little voice there, or no vocal stem, the aligner's timing stays. 浮世 in On your mark is sung
-  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`).
-- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17):
+  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`). Where the dictionary's
+  reading isn't what's sung and another difference in the line keeps the wiki's romaji from replacing it,
+  `READING_FIXES` gives the word its sung kana (21 lines in 10 songs, checked by ear 2026-12-18: 月・火・水・木 げつ・か・すい・もく,
+  何百回 なんびゃっかい, 一等賞 いっとうしょう, 永遠 とわ in Hanamusubi, 1+1=100 いちたすいちわひゃく…).
+- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17/18):
   ZuraMaru (youtube.com/@ZuraMaru_5) makes colour-coded lyric videos that write each member's name over their portrait
   while they sing, so a video says who sings when on the studio recording's clock, hand-offs inside a line included.
-  13 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
-  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s). A
+  63 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
+  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s; one
+  run of the browser tool lasted about 70 minutes on 2026-12-18, so about 11 videos to a run). A
   name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
   1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
-  the one that best correlates its names with the members' `lip/` mouths (0.61–0.88 for the 19 performances, the next
-  best more than 3 s away 0.15–0.66). `karaoke_align.py` then takes a line's (or clause's) singers from the video
+  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 71 performances with a video,
+  70 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
+  as `rival`; a song can start a minute into its timeline after an MC, so the search runs from
+  30 s before to 150 s after its start). `karaoke_align.py` then takes a line's (or clause's) singers from the video
   unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
   video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
-  Of the 19 performances' 1,001 lines, 88 changed singers on 2026-12-17; the QC page flags a line where `lip/`
-  overruled the video ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
+  The videos were picked per performance by lineup (2026-12-18): 70 performances of 58 songs in 18 lives use one; the
+  rest of the 91 have none whose lineup is theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT,
+  Identity, Do! Do! Do! and others; Yup! Yup! Yup!, Legato and Aishii have no video; Runway is a solo). Of those 70
+  performances' 3,258 lines, 331 changed singers (88 on 2026-12-17, 243 on 2026-12-18; Mira-Creation's quick exchanges
+  most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules the video on 81 lines; the QC page flags them
+  ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
   The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
   Sakura Vers. one (0.846 against 0.750). A song that took singers from a video names it (`singersVideo` in
   `karaoke.json`), and the file's `source.singers` credits ZuraMaru when any song does. The lineup check compares the
@@ -1437,11 +1447,18 @@ rest of the quality). RVAs are 5.1.0.
   character's parent. The penlight objects under the hands, with their own offsets, play no part: using them
   pointed every stick sideways and hid them behind the heads. The colour is a hash of the seat index (its place
   among its area's seats of its base) + the hand's salt into the area's colour list (the clip's, or the venue's
-  default; weights ignored, at most 20) × the emission texture × 2. The salt is the only difference between the two
+  default; at most 20) × the emission texture × 2. The salt is the only difference between the two
   programs: `AudiencePenlightLeft` 0xc8a (3210), `AudiencePenlightRight` 0x4d2 (1234), and
   `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
   seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
   hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
+  Every entry gets the same share whatever its weight: `SetNextPenlightColorIfNeeded` (0x501F6BC) resizes a
+  `NativeList<Color>` to the list's length, copies each `ColorWithWeight`'s colour (offset 0x10; the weight at 0x20
+  is never read) and hands `ToArray()` to `PenlightColorsBufferData.SetValue` (re-checked 2026-12-18, #145). The
+  weights only feed `AudiencePenlightClip.GetColor` (0x4FE4DFC, its `LotteryWithWeight`), which
+  `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348; the call at 0x4FE54C4) uses to pick a shared material
+  for each `MeshRenderer` penlight it registered (`RegisterAudience`), not for the indirect crowd. So a live's mix is
+  its list: a member listed once has one entry's share.
   The vertex program is the plain seat × relative-matrix transform (no widening of distant sticks), and every
   `audienceLods` entry names the same two penlight meshes. The emission texture (`AudiencePenlight_Emit`, 256²,
   ASTC 6×6) has 9 mips, filter Bilinear (nearest mip), and is flagged sRGB, so Unity filtered its mips in linear
@@ -1492,14 +1509,42 @@ rest of the quality). RVAs are 5.1.0.
   no `penlight_sachi` stamp; the archive keeps 3 chat messages). `LIVE_EXTRA_PENLIGHTS` adds her after the six at
   Izumi's value (0.15, 1.50, 1.23), the dump colour that reproduces the cyan (mid-stick (0.12, 1.0, 0.98)), to the
   live's list and every whole-roster clip (a song the whole roster sings takes the whole list: here every segment).
+  #145 (2026-12-18) found the 103rd-era broadcasts show Sayaka's sticks this cyan (below); the entry stays by the
+  user's call. In the viewer it gets 9.1% of the sticks, against the broadcast's ~16%.
+- **Sayaka's blue in 103期3月度 is commoner than in the broadcast** (#145, 2026-12-18, left as is by the user's call):
+  the broadcast crowd shows about 2% blue sticks; in the viewer Sayaka's entry gets 18.6%. The seven entries get
+  18.6 / 13.7 / 13.3 / 16.7 / 16.1 / 12.6 / 9.1% (Sayaka first, Sachi last), computed with the viewer's port of the
+  Metal hash (not checked in Unity): the index restarts for each area and base, so stage 26's 1,819 seats have only
+  101 distinct indexes (28 groups of 17–101 seats), and the low ones repeat in every group; with about 200 draws
+  (two hands) a spread of ±3–5 points around 1/7 is expected. The game's code
+  gives every entry the same share (above), so only the list could differ, and the 103rd's lists (2023-24) are in no
+  source. The 103rd-era broadcasts show Sayaka's sticks cyan, not blue: in the songs she sings with one other member
+  the crowd splits about half and half between cyan and the other singer's colour (KNOT, `fes-20231129` 1040 s: 15
+  cyan (median (0.17, 0.89, 0.92)), 27 red (Tsuzuri), 2 blue; 青とシャボン, `fes-20240131` 780 s: 37 cyan (0.21, 0.92,
+  0.95), 36 red, 9 blue or violet with stage light), while BGP's own clips, which list her blue, show blue sticks
+  (`fes-20260330` 1880–3300 s). Read that way the cyan above would be hers, not Sachi's. The user decided Sayaka keeps
+  her colour (the dump's blue: the hall list (0, 0.38, 2.0), BGP's, her `penlight_sayaka` stamp (0.19, 0.49, 0.85))
+  in every live, so the list stays as above.
 - **抱きしめる花びら's finale in 103期3月度** (2026-12-15, approved by the user): the broadcast crowd turns all green,
   then all pink, near the song's end, one-colour clips like The Buds' 雪舞う空 white section (looked at: multicoloured
   at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median (0.22, 0.88,
   0.44), Kozue's colour; about half pink at 1643 s, mostly pink at 1644 s, median (0.93, 0.22, 0.95), Rurino's; no
-  crowd in shot 1639.5–1642.5 s or after 1656 s before the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
+  crowd in shot 1639.5–1642.5 s or 1661–1667 s; back, all pink, at 1669–1671 s, checked every 2 s on
+  2026-12-18; the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
   song's derived clips: Kozue's colour from 1620.5 s and Rurino's from 1640.5 s, 200-frame changes (by rate³: 22% /
   73% / 100% green at 1622.5 / 1623.5 / 1625 s, 42% / 100% pink at 1643 / 1644 s), the second until the song ends. In the viewer:
-  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The per-section colours of the 103rd and 104th lives (each MC's and
+  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The green reads as a nod to Sachi (the
+  user, 2026-12-18): the song is the one the second-years made for her graduation, and she has no penlight colour in
+  the game data (`characters.tsv`'s `#77805e` is a grey olive; no stamp). The clip keeps Kozue's value, which
+  the green measures as. The pink after
+  it reads as sakura (the user, 2026-12-18: the song's petals, at her graduation). It stays Rurino's value, which is
+  what the broadcast shows: a vivid magenta-pink, not a pale cherry-blossom pink. Measured per stick (2026-12-18):
+  the finale's 215 sticks at 1645–1671 s have median (0.91, 0.27, 0.92), hue 298–300°. Rurino's own sticks measure
+  the same in the broadcasts: in ミルク (`fes-20240131`, Megumi and Rurino) (0.88, 0.24, 0.89), and in this live's
+  mixed crowd (抱きしめる花びら before the finale, Legato) (0.90, 0.17–0.25, 0.92), both at hue 295–300°. No other
+  stick colour sits there. In the viewer her value comes out at (1.0, 0.16, 0.90), hue 303–307°: a few degrees off and
+  more saturated, as every stick is next to the compressed, bloomed video. Whose colours the game's clips meant is
+  in no data, and no section of the song turns the crowd cyan (checked every 2 s, 1373–1676 s, #145). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
@@ -1709,7 +1754,22 @@ work, and the traps:
   FaceBonesCopier pairs are the donor's face bones with the outfit's body bones. Placement and
   humanScale follow the outfit body; the face JSON and expression remap follow the head
   (`Rig.faceCostume`). Anything baked into the outfit's `Cos` mesh (hats, hair ornaments modelled on the
-  costume) stays, and nothing of the donor's `Cos` comes along.
+  costume) stays, and nothing of the donor's `Cos` comes along. The scene-graph part is
+  `src/engine/headGraft.ts` since 2026-12-18 (#198), shared with the story reader (docs/story-reader.md "Cast
+  editor"); LiveStage keeps the looks and avatar-track slots.
+  - **The face rig takes the outfit body's neck and head lengths** (since 2026-12-18). The copier turns the face
+    rig's neck and head as the body's but left their offsets the donor's, so the face sat on the donor's neck
+    while the hair hung from the outfit's head: measured face-to-body head gaps of 2.8 mm (Kozue's head on
+    Kaho's uniform) to 14.7 mm (Ginko's head on Ceras's uniform), where the bangs covered Ginko's brows. With the
+    outfit body's offsets the gap is 0 and face and hair sit as on the donor.
+  - **The donor's hair cloth** (since 2026-12-18): before, the rig built only the outfit's cloth, so its own
+    (dropped) hair bones were simulated and the grafted hair hung stiff. `HeadGraft.cloth` builds the outfit's
+    cloth without the parts on bones only its dropped hair was weighted to, plus the donor's parts on the hair it
+    brought (MagicaCloth bone cloths by their roots, UTJ springs by bone; no costume has a mesh cloth on its hair),
+    with only the colliders those use. The donor's cloth nodes and colliders that aren't on the hair (the
+    `Extension_MagicaCloth_*` nodes under the hips, head and shoulder colliders) are grafted onto the outfit at
+    their rest offsets from the nearest driven bone, like the hair; the file's paths resolve against the donor as
+    loaded (`buildCostumePathResolver` before anything moves), so names both costumes share don't collide.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
@@ -1728,11 +1788,44 @@ work, and the traps:
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
   `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
-  driver in headless Chrome (about 20 s a costume). Upload with `upload_assets_gcs.sh live/costume-thumb`, or
-  just the changed files with `gcloud storage cp` and `update_asset_versions.py`. They're pictures of the viewer
-  at the time: nothing re-renders them when the viewer's posing or a costume's export changes. The 467 were
-  rendered 2026-12-09 to 12-11; `3d_costume_3018102201` again on 2026-12-15 after the hips fix above (it showed
-  her 0.85 m up, #52). A re-render of 8 others then matched the old pictures (mean difference 2/255).
+  driver in headless Chrome (all 467 in 17 minutes on 2026-12-18 against a local dev server serving the local
+  store, `VITE_ASSET_BASE_URL` unset; renders are byte-identical run to run). Upload with
+  `upload_assets_gcs.sh live/costume-thumb`, or just the changed files with `gcloud storage cp` and
+  `update_asset_versions.py`. The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
+  step (so the page's automatic quality or data saver can't change them) and plays the 2 s before t so the cloth has
+  settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
+  They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`
+  again on 2026-12-15 after the hips fix above (it showed her 0.85 m up, #52). On 2026-12-18 (#148) a re-render of all
+  467 differed visibly from 34 (`scripts/diff_costume_thumbs.py`'s thresholds below): capes, drapes and sleeves
+  hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
+  instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
+  900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching. The 34 were uploaded on 2026-12-18 (the
+  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`).
+- **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
+  so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
+  pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is
+  drawn by (`LiveStage.ts` and the modules it imports, followed automatically so a new import counts, minus a
+  listed set that can't reach a thumbnail: the venue, camera modes, the stand-ins; plus the driver, its runner and
+  three's version; `--files` lists them) and the asset folders it reads (`src/assetVersions.ts`: the costume's
+  `3d/costume/<id>/`, `live/cloth`, `live/face`, the hand item and fes-20251031's top folder and motion, lip and
+  sub chunks). CI fails when a PR changes an input of a checked picture, and when the recorded MD5s aren't the
+  bucket's (it recomputes `live/costume-thumb`'s version from them, as `update_asset_versions.py` does). Pictures
+  known to differ from a re-render but not uploaded yet only warn. When it fails:
+  1. Re-render into a folder of your own, not the store: `uv run scripts/costume_thumbs_receiver.py --out <dir>`,
+     a dev server on the local store, `node scripts/render_costume_thumbs.mjs --site <dev server>` (all of them
+     for a code change, `--ids` for costumes re-exported).
+  2. `uv run --with pillow --with numpy python -I scripts/diff_costume_thumbs.py --new <dir> --out <report dir>`:
+     what changed and a before/after sheet. A pixel counts as redrawn when nothing within 1 px of it in the other
+     picture is within 48/255; changed means more than 0.4% of the picture redrawn in patches (redrawn pixels whose
+     3×3 neighbours are too) or 2% at all, set by eye on the 2026-12-18 re-render: above it a cape, a drape or a coat
+     hem visibly hangs elsewhere; below it a hair strand or a hem a few pixels over, seen only side by side.
+  3. `node scripts/check_costume_thumbs.mjs --record <report dir>/report.json`: the ones that matched are recorded
+     with today's inputs, the changed ones as stale (CI warns about them).
+  4. Upload the changed ones (bucket write: ask first), regenerate `src/assetVersions.ts`, copy them into the store,
+     and record again: the uploaded pictures then count as checked.
+  Each picture is keyed on whole folders: re-uploading every cloth JSON (a new `live/cloth` version) flags all 467,
+  and so does any new file in `live/fes-20251031/` (karaoke, effects). A change outside the hashed files that still
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client

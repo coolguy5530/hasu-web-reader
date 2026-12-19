@@ -160,6 +160,10 @@ export class StoryTears {
     this.apply();
   }
 
+  /** The prefab's own Neck and Head positions, and on a grafted head the face rig's they take (attach). */
+  private ownChain: (THREE.Vector3 | null)[] | null = null;
+  private onHead: (readonly [THREE.Object3D, THREE.Vector3])[] = [];
+
   private find(path: string): THREE.Object3D | null {
     let node: THREE.Object3D | undefined = this.root;
     for (const name of path.split("/")) {
@@ -182,6 +186,18 @@ export class StoryTears {
     // FaceBonesCopier.Start finds the costume Animator's UpperChest, Neck and Head: the body bones the costume's own
     // face copier names
     const body = recordedPairs(costume);
+    // a grafted head's face rig has the outfit body's neck and head offsets (headGraft.ts): its tears take them too,
+    // to stay on its face; the prefab's own otherwise
+    const chain = (["Neck", "Head"] as const).map((n) => this.root.getObjectByName(n) ?? null);
+    this.ownChain ??= chain.map((n) => n?.position.clone() ?? null);
+    const faceRig = body?.neck && body.head ? [costume.getObjectByName(body.neck[0]), costume.getObjectByName(body.head[0])] : [];
+    const grafted = faceRig.some((n) => {
+      for (let p: THREE.Object3D | null | undefined = n; p; p = p.parent) if (p.userData.grafted) return true;
+      return false;
+    });
+    chain.forEach((n, i) => n && this.ownChain![i] && n.position.copy(this.ownChain![i]!));
+    this.onHead = grafted ? chain.flatMap((n, i) => (n && faceRig[i] ? [[n, faceRig[i]!.position] as const] : [])) : [];
+    this.apply();
     this.copyBones =
       body?.spine03 && body.neck && body.head
         ? createFaceBonesCopier(
@@ -321,8 +337,13 @@ export class StoryTears {
     this.updateParticles(dt, true);
   }
 
-  /** The Animator's values onto the GLB (Unity -> glTF: x mirrored). */
+  /** The Animator's values onto the GLB (Unity -> glTF: x mirrored), then a grafted head's neck and head (attach). */
   private apply() {
+    this.applyAnimator();
+    for (const [n, p] of this.onHead) n.position.copy(p);
+  }
+
+  private applyAnimator() {
     const vals = this.anim.values;
     const defaults = this.data.defaults;
     for (const [t, prop, key] of this.keys) {

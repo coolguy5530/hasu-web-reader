@@ -13,6 +13,7 @@ import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGl
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
+import { graftHead, isFaceRoot, isHairMesh, type GraftAvatar, type HeadGraft } from "../engine/headGraft";
 import { createSubBoneController } from "../engine/subBoneController";
 import {
   createCostumeCloth,
@@ -39,7 +40,7 @@ import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
 import type { PreviewModel } from "../live/LiveStage";
 import { isTouch } from "../live/touch";
 import { setStoryPreviewSource } from "../storyPreview";
-import { costumeGlb, costumeInstance, dressed, emotionDataUrl, wornAsset } from "../storyWardrobe";
+import { costumeGlb, costumeInstance, dressed, emotionDataUrl, headOf, outfitFace, wornAsset } from "../storyWardrobe";
 import { findItemParent, prepareRawProp, releaseGlbBinary, setUnityLocalTransform } from "../engine/storyItems";
 import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
@@ -78,6 +79,11 @@ const STORY_CAMERA_FOV = 10;
  */
 const LEGACY_BG_SIZE: [number, number] = [19.2, 10.8];
 const LEGACY_CAMERA_FOV = 10.5;
+/** The orbit view turns about a member's chest this high above her feet, or this far ahead with no one in the shot (m) */
+const ORBIT_PIVOT_HEIGHT_M = 1.2;
+const ORBIT_PIVOT_FALLBACK_M = 5;
+/** A press that moves further than this (CSS px) is a drag, not a tap */
+const TAP_SLOP_PX = 8;
 
 /**
  * A camera or background move's identity across lines: the copy a later line resumes it with (build_scenarios.py
@@ -142,6 +148,8 @@ interface StageCanvasProps {
   onOpeningChange?: (playing: boolean, skipped: boolean) => void;
   /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
+  /** True while a turn change came from auto mode (App), which plays the line before out rather than skipping it. */
+  autoAdvanceRef?: React.MutableRefObject<boolean>;
   /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
   fadeRef: React.RefObject<HTMLDivElement | null>;
   /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
@@ -376,6 +384,71 @@ export function openingSeconds(turn: DialogueTurn): number {
   return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
 }
 
+/** A motion command's start fields, from a snapshot (`motionImmediate`) or a char_motion event (`immediate`). */
+interface MotionStartSource {
+  motionPlayType?: number | null;
+  motionImmediate?: boolean;
+  immediate?: boolean;
+  motionNormalizedTime?: number | null;
+  motionBreathing?: number | null;
+  motionElapsedSec?: number;
+}
+
+/** A motion a skip seeks a character to: its command, `motionElapsedSec` its time at the message. */
+interface SkipSeek {
+  motionId: string;
+  motionUrl: string;
+  startKey: string;
+  start: MotionStartSource;
+}
+
+/** How far short of its end a line read in order must be left for Next to count as the game's skip (clock jitter). */
+const SKIP_SEEK_MIN_SEC = 0.25;
+
+/**
+ * Where the game's tap during `prev` leaves each character's motion at `next`'s message: SkipLine runs prev's remaining
+ * commands without playing a motion (CharaMotionCommand.DoExecute with skip), then sets every character to her last
+ * motion command at or before the message, as far in as it would have got (StorySystem.SetSkipLine → SetMotionImmediately
+ * → OnSkipAnimationCorrector.GetMotionState; docs/story-reader.md, "Story motions"). Only the motions prev's own commands
+ * started, at its message or later: an older one has run since before prev, in its loop, and is left as it is, as are a
+ * 即時再生 and a newly shown character's default pose at prev's message (held poses, already on screen; the snapshot
+ * doesn't tell the two apart). A 即時再生 in prev's timeline, which the tap may have cut off, is sought like any command:
+ * from the start of its state, its normalized time aside, as GetMotionState does.
+ */
+function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek> {
+  const at = Number(next.timestampSec);
+  const seeks = new Map<string, SkipSeek>();
+  for (const c of Object.values(prev.stateBefore.characters)) {
+    if (c.motionStartTurn !== prev.index || c.motionImmediate || !c.motionUrl) continue;
+    seeks.set(c.name, {
+      motionId: c.motionId,
+      motionUrl: c.motionUrl,
+      startKey: c.motionCmd ?? c.motionId,
+      start: {
+        motionPlayType: c.motionPlayType,
+        motionBreathing: c.motionBreathing,
+        motionElapsedSec: at - Number(prev.timestampSec) + (c.motionElapsedSec ?? 0),
+      },
+    });
+  }
+  for (const ev of prev.intraEvents) {
+    if (ev.type !== "char_motion" || !ev.character || !ev.motionUrl) continue;
+    seeks.set(ev.character, {
+      motionId: ev.motionId,
+      motionUrl: ev.motionUrl,
+      startKey: ev.motionCmd ?? ev.motionId,
+      start: {
+        motionPlayType: ev.motionPlayType,
+        immediate: ev.immediate,
+        motionNormalizedTime: ev.motionNormalizedTime,
+        motionBreathing: ev.motionBreathing,
+        motionElapsedSec: at - Number(ev.timestampSec),
+      },
+    });
+  }
+  return seeks;
+}
+
 /**
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
@@ -410,11 +483,118 @@ async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   }
 }
 
+/** A costume's avatar JSON (`<id>_avatar.json`: its humanoid bones and sub-bones), for a head graft; null if missing. */
+function loadAvatarCached(costume: string): Promise<GraftAvatar | null> {
+  let p = avatarCache.get(costume);
+  if (!p) {
+    p = fetch(assetUrl(`/assets/3d/costume/${costume}/${costume}_avatar.json`))
+      .then((r) => (r.ok ? (r.json() as Promise<GraftAvatar>) : null))
+      .catch(() => {
+        avatarCache.delete(costume); // asked for again by the next copy's graft
+        return null;
+      });
+    avatarCache.set(costume, p);
+  }
+  return p;
+}
+const avatarCache = new Map<string, Promise<GraftAvatar | null>>();
+/** Her copies of an outfit with a head grafted on (`url#instance`): their donor isn't loaded again. */
+const graftedCopies = new Set<string>();
+/** Worn rig keys whose head couldn't be grafted: she shows her outfit's own face, with its data (outfitFace). */
+const headless = new Set<string>();
+
+/** The textures a loaded glTF made (not the shared defaults its game materials also use). */
+async function gltfTextures(gltf: any): Promise<Set<THREE.Texture>> {
+  const count = gltf.parser.json.textures?.length ?? 0;
+  const textures = await Promise.all(
+    Array.from({ length: count }, (_, i) => (gltf.parser.cache.get(`texture:${i}`) as Promise<THREE.Texture> | undefined)?.catch(() => null))
+  );
+  return new Set(textures.filter((t): t is THREE.Texture => !!t));
+}
+
 /**
- * Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures.
- * `inUse`: geometry, materials and textures something else still draws (a prop's copies share its geometry), kept.
+ * Put the head and hair of the costume a worn rig key names (`outfit+head`) on her prepared outfit, a copy of her own
+ * (costumeInstance), once per copy: the choreo viewer's graft (headGraft.ts, LiveStage.graftHead), with the donor
+ * loaded as a copy of its own (`donor`, when its load was started ahead) and prepared as the stage prepares a costume.
+ * The face rig and hair move over; what's left of the donor is freed, and the textures that came with them are freed
+ * with the outfit (disposeGltf). The rest pose is taken again, and the graft's cloth builder (HeadGraft.cloth, holding
+ * what it needs of the donor until the cloth is built) waits on the scene as `__graftCloth`. True if grafted; a head
+ * that fails to load or graft leaves her own.
+ * `exported`: filled with the donor's exported materials before the game's replace them (the preview's cut-outs).
+ */
+function graftHeadOnce(
+  gltf: any,
+  key: string,
+  texLoader: THREE.TextureLoader,
+  exported?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>,
+  donor?: Promise<any>
+): Promise<boolean> {
+  const scene = gltf.scene as THREE.Object3D;
+  if (scene.userData.__graft) {
+    void donor?.then((g) => disposeGltf(g), () => {}); // (grafted already)
+    return scene.userData.__graft;
+  }
+  scene.userData.__graft = (async (): Promise<boolean> => {
+    const outfit = outfitOf(key);
+    const head = headOf(key)!;
+    const donorUrl = costumeGlb(head);
+    let donorGltf: any = null;
+    try {
+      const [loaded, av, donorAv, toonParams] = await Promise.all([
+        donor ?? loadCostumeGltfOnce(donorUrl), loadAvatarCached(outfit), loadAvatarCached(head), loadToonParamsCached(donorUrl),
+      ]);
+      donorGltf = loaded;
+      if (!av || !donorAv) throw new Error("no avatar JSON");
+      donorGltf.scene.traverse((o: THREE.Object3D) => {
+        if ((o as THREE.Mesh).isMesh) exported?.set(o as THREE.Mesh, (o as THREE.Mesh).material);
+      });
+      const donorScene = await prepareCostumeScene(donorGltf, null, toonParams, texLoader);
+      // the cloth files name nodes by their prefab paths, from the names before GLTFLoader's
+      tagGltfOrigNames(gltf);
+      tagGltfOrigNames(donorGltf);
+      const shown = (o: THREE.Object3D) => {
+        for (let p: THREE.Object3D | null = o; p && p !== donorScene; p = p.parent) if (!p.visible) return false;
+        return true;
+      };
+      const hair: THREE.Mesh[] = [];
+      donorScene.traverse((o) => {
+        if ((o as THREE.SkinnedMesh).isSkinnedMesh && isHairMesh(o) && shown(o)) hair.push(o as THREE.Mesh);
+      });
+      const drop: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (isFaceRoot(o) || isHairMesh(o)) drop.push(o);
+      });
+      const graft = graftHead({ model: scene, av, donor: donorScene, donorAv, hair, drop });
+      if (!graft) throw new Error("can't be grafted");
+      // what came over (the hair, the face rig) is the outfit's now; the rest of the donor goes
+      const own = await gltfTextures(donorGltf);
+      const textures = new Set<THREE.Texture>();
+      for (const root of [graft.faceRoot, ...hair]) {
+        root.traverse((o) => {
+          for (const m of objectMaterials(o)) for (const t of materialTextures(m)) if (own.has(t)) textures.add(t);
+        });
+      }
+      scene.userData.__graftTextures = textures;
+      void disposeGltf(donorGltf, textures as Set<unknown>);
+      scene.userData.__restPose = snapshotPose(scene);
+      scene.userData.__graftCloth = graft.cloth;
+      return true;
+    } catch (e) {
+      console.warn(`[StageCanvas] head ${head} on ${outfit}: keeping her own`, e);
+      if (donorGltf) void disposeGltf(donorGltf);
+      return false;
+    }
+  })();
+  return scene.userData.__graft;
+}
+
+/**
+ * Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures (with a
+ * grafted head's, graftHeadOnce). `inUse`: geometry, materials and textures something else still draws (a prop's
+ * copies share its geometry), kept.
  */
 async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
+  for (const t of (gltf.scene.userData.__graftTextures as Set<THREE.Texture> | undefined) ?? []) if (!inUse.has(t)) t.dispose();
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
     const mesh = o as THREE.Mesh;
@@ -462,7 +642,7 @@ function partAssetUrls(part: ScenarioData): Set<string> {
  */
 function evictUnusedAssets(
   keep: Set<string>,
-  /** the members of the new part: a costume copy of a member's own (`url#name`, costumeInstance) goes with her */
+  /** the costume copies the new part's members wear now (`url#<instance>`, costumeInstance): other copies go */
   cast: Set<string>,
   /** the scene's objects, geometry, materials and textures (what's still drawn isn't disposed) */
   inUse: Set<unknown>,
@@ -474,6 +654,7 @@ function evictUnusedAssets(
     const at = key.indexOf("#");
     if (at < 0 ? kept(key) : kept(key.slice(0, at)) && cast.has(key.slice(at + 1))) continue;
     gltfCache.delete(key);
+    if (at >= 0) graftedCopies.delete(`${plainGlbUrl(key.slice(0, at))}${key.slice(at)}`);
     p.then(
       (gltf) => {
         if (!inUse.has(gltf.scene)) void settled(gltf.scene).then(() => disposeGltf(gltf, inUse));
@@ -662,16 +843,59 @@ function applyPose(pose: PoseSnapshot) {
  * exactly, so the mixer's last written values stay true. The cloth takes the pose it's built in as its
  * initial pose, and it's shared by every later use of the cached scene.
  */
-function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, json: CostumeClothJson): CostumeCloth | null {
+function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, build: () => CostumeCloth | null): CostumeCloth | null {
   const now = snapshotPose(model);
   applyPose(rest);
   model.updateMatrixWorld(true);
   try {
-    return createCostumeCloth(model, json);
+    return build();
   } finally {
     applyPose(now);
     model.updateMatrixWorld(true);
   }
+}
+
+/**
+ * While the line's music downloads, GLB loads wait for it (#213): sharing a slow link with the stage's GLBs (13 MB for
+ * 103-ep3-part1's line 1), its BGM came in after line 1's gate gave up (15 s), so the scene played without music for
+ * its first 18 s at 1.6 Mbps. The gate waits for both, so on a link they share the stage is in at about the same time
+ * either way. At most GLB_HOLD_MAX_MS: past it the link is too slow for the gate to get both, and the cast comes first.
+ * Only on a link slow enough for the stage's downloads to be what the gate waits for (slowLink): on a fast one the gate
+ * waits for the GLBs' parsing, and holding them cost line 1 the music's time to its first byte and then theirs (0.7 s
+ * at 150 ms a round trip).
+ */
+let glbHold: Promise<void> | null = null;
+const GLB_HOLD_MAX_MS = 10_000;
+/** Under this (16 Mbps), line 1's ~13 MB of GLBs take longer to come than to parse on a phone (4 s with the CPU 4x slowed) */
+const SLOW_LINK_BYTES_PER_SEC = 2e6;
+/**
+ * Whether the page's downloads so far came slower than SLOW_LINK_BYTES_PER_SEC: the fastest same-origin file of 64 KB or
+ * more (the build's JS, the part's JSON), its bytes over the time from its first byte to its last (Resource Timing, so
+ * the wait for the first byte doesn't count; the bucket's files have no sizes there). Not known (all from the HTTP
+ * cache: the same part opened again within Pages' 10 minutes, whose BGM and GLBs are in assetCache's copies by then):
+ * slow, as a phone may be.
+ */
+function slowLink(): boolean {
+  let fastest = 0;
+  for (const e of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
+    // (downloads only: a cache hit's transferSize is 0, a 304's its headers alone, under the body's size)
+    if (e.transferSize <= e.encodedBodySize || e.encodedBodySize < 64_000 || !e.responseStart) continue;
+    fastest = Math.max(fastest, e.encodedBodySize / Math.max((e.responseEnd - e.responseStart) / 1000, 0.001));
+  }
+  return fastest < SLOW_LINK_BYTES_PER_SEC;
+}
+/** Hold new GLB loads until `until` settles (or GLB_HOLD_MAX_MS, or the returned release). */
+function holdGlbs(until: Promise<unknown>): () => void {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  const timer = window.setTimeout(release, GLB_HOLD_MAX_MS);
+  void until.finally(release);
+  glbHold = hold;
+  void hold.then(() => {
+    window.clearTimeout(timer);
+    if (glbHold === hold) glbHold = null;
+  });
+  return release;
 }
 
 /** One load (and one scene) per URL, or per URL and `instance` for a separate copy. */
@@ -679,10 +903,12 @@ function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise
   const key = instance ? `${url}#${instance}` : url;
   let p = gltfCache.get(key);
   if (!p) {
-    gltfInflight++;
-    p = new Promise((resolve, reject) => {
-      loader.load(url, resolve, undefined, reject);
-    }).then((gltf: any) => {
+    const load = () =>
+      new Promise((resolve, reject) => {
+        gltfInflight++; // (a held load isn't downloading yet)
+        loader.load(url, resolve, undefined, reject);
+      });
+    p = (glbHold ? glbHold.then(load) : load()).then((gltf: any) => {
       // without textures (a motion) nothing is loaded from it later
       if (!gltf.parser.json.textures?.length) releaseGlbBinary(gltf);
       return gltf;
@@ -1211,6 +1437,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpening = false,
   onOpeningChange,
   openingSkipRef,
+  autoAdvanceRef,
   fadeRef,
   onMovieChange,
   renderNovelPage,
@@ -1292,6 +1519,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const loadingCharsRef = useRef(new Set<string>());
   // Index of the turn shown before this one, to tell reading in order from a jump.
   const prevTurnIndexRef = useRef<number | null>(null);
+  // The line playing and the stage clock when it started (its timeline runs on that clock, held with the line), and
+  // whether any of its timed events were still waiting when it went, so Next can tell a line cut short (the game's
+  // skip) from one played out
+  const lineClockRef = useRef<{ index: number; startedAt: number; eventsPending?: boolean } | null>(null);
   // キャラ移動 with a duration: characters walking to a new spot (Three.js coordinates)
   const charMovesRef = useRef(
     new Map<string, { from: THREE.Vector3; to: THREE.Vector3; start: number; dur: number }>()
@@ -1309,6 +1540,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // (`move`: the moveId of the カメラ移動 / カメラ回転 the tween plays, "" for a cut or a snapshot)
   const camPosTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
   const camRotTweenRef = useRef({ start: 0, dur: 0, ease: 0, move: "" });
+  // Where the story camera is now. It runs under the orbit view too (#183): the user's view stays theirs across
+  // lines, jumps and parts, and leaving orbit view goes back to the shot the script has reached.
+  const storyCamPosRef = useRef(new THREE.Vector3(0, 0.1, 7.2));
+  const storyCamQuatRef = useRef(new THREE.Quaternion());
+  const storyCamFovRef = useRef(STORY_CAMERA_FOV);
   const storyDofRef = useRef<StoryDof | null>(null);
   const storyPostRef = useRef<StoryPost | null>(null);
   const cameraEffectRef = useRef<StoryCameraEffect | null>(null);
@@ -1328,6 +1564,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   const activeSpeakerJpRef = useRef<string>("");
   const cameraModeRef = useRef<"adv" | "orbit">(cameraMode);
+  // where the pointer went down on the stage, to tell a tap from an orbit view's drag
+  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
   cameraModeRef.current = cameraMode;
   activeSpeakerJpRef.current = turn.speakerJp;
 
@@ -1440,19 +1678,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // [カメラズーム] field-of-view tween
       const fovTween = camFovRef.current;
-      if (camera.fov !== fovTween.to) {
+      if (storyCamFovRef.current !== fovTween.to) {
         const k = fovTween.dur <= 0.001 ? 1 : Math.min(1, (now - fovTween.start) / fovTween.dur);
         const eased = fovTween.linear ? k : 1 - (1 - k) * (1 - k); // DOTween OutQuad
-        camera.fov = k >= 1 ? fovTween.to : fovTween.from + (fovTween.to - fovTween.from) * eased;
-        camera.updateProjectionMatrix();
+        storyCamFovRef.current = k >= 1 ? fovTween.to : fovTween.from + (fovTween.to - fovTween.from) * eased;
       }
 
-      // Update camera interpolation in ADV mode
+      // The story camera's moves, always; the picture is drawn from it in ADV mode, from the user's camera in orbit view
+      const progress = (tw: { start: number; dur: number; ease: number }) =>
+        tw.dur <= 0.001 ? 1 : storyEase(Math.min(1, (now - tw.start) / tw.dur), tw.ease);
+      storyCamPosRef.current.lerpVectors(camFromPosRef.current, camToPosRef.current, progress(camPosTweenRef.current));
+      storyCamQuatRef.current.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, progress(camRotTweenRef.current));
       if (cameraModeRef.current === "adv") {
-        const progress = (tw: { start: number; dur: number; ease: number }) =>
-          tw.dur <= 0.001 ? 1 : storyEase(Math.min(1, (now - tw.start) / tw.dur), tw.ease);
-        camera.position.lerpVectors(camFromPosRef.current, camToPosRef.current, progress(camPosTweenRef.current));
-        camera.quaternion.slerpQuaternions(camFromQuatRef.current, camToQuatRef.current, progress(camRotTweenRef.current));
+        camera.position.copy(storyCamPosRef.current);
+        camera.quaternion.copy(storyCamQuatRef.current);
+        if (camera.fov !== storyCamFovRef.current) {
+          camera.fov = storyCamFovRef.current;
+          camera.updateProjectionMatrix();
+        }
       } else if (controlsRef.current) {
         controlsRef.current.update();
       }
@@ -1826,17 +2069,51 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     ).then(() => redrawRef.current?.());
   }, [castState]);
 
+  /**
+   * Start the orbit view at the story camera's shot, turning about what it looks at: a point on its line of sight as far
+   * away as the member in the frame nearest its centre (her chest), or ORBIT_PIVOT_FALLBACK_M with no one in it. (Level:
+   * OrbitControls keeps the camera's up, so a tilted shot's roll goes.)
+   */
+  const seatOrbit = () => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    // a drag's momentum still to come (damping) would carry the view off the shot
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
+    camera.position.copy(storyCamPosRef.current);
+    camera.quaternion.copy(storyCamQuatRef.current);
+    camera.fov = storyCamFovRef.current;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const chest = new THREE.Vector3();
+    let depth = ORBIT_PIVOT_FALLBACK_M;
+    let nearest = Infinity;
+    for (const c of charactersRef.current.values()) {
+      if (!c.rootGroup.visible) continue;
+      c.rootGroup.getWorldPosition(chest);
+      chest.y += ORBIT_PIVOT_HEIGHT_M;
+      const d = chest.clone().sub(camera.position).dot(forward);
+      const ndc = chest.project(camera);
+      if (d <= camera.near || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) continue;
+      const offCentre = ndc.x * ndc.x + ndc.y * ndc.y;
+      if (offCentre < nearest) {
+        nearest = offCentre;
+        depth = d;
+      }
+    }
+    controls.target.copy(camera.position).addScaledVector(forward, depth);
+    controls.update();
+  };
+
   // Toggle OrbitControls when cameraMode changes
   useEffect(() => {
     if (!controlsRef.current || !cameraRef.current) return;
     controlsRef.current.enabled = cameraMode === "orbit";
     if (cameraMode === "orbit") {
-      controlsRef.current.target.set(
-        camToPosRef.current.x,
-        camToPosRef.current.y,
-        2.0
-      );
-      controlsRef.current.update();
+      seatOrbit();
     } else if (novelFrozenRef.current) {
       redrawRef.current?.(); // back on the scripted camera: the novel picture from it, not the orbit view's
     }
@@ -1844,17 +2121,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // How a motion starts, from its command (snapshot or event): `startsNow` = the command runs on
   // screen now; otherwise the motion was already running (a jump) and resumes in its loop.
-  const motionStartFor = (
-    src: {
-      motionPlayType?: number | null;
-      motionImmediate?: boolean;
-      immediate?: boolean;
-      motionNormalizedTime?: number | null;
-      motionBreathing?: number | null;
-      motionElapsedSec?: number;
-    },
-    startsNow: boolean
-  ): StoryMotionStart => {
+  const motionStartFor = (src: MotionStartSource, startsNow: boolean): StoryMotionStart => {
     const breathing = src.motionBreathing ?? DEFAULT_BREATHING_WEIGHT;
     if (!startsNow) return { state: "loop", blend: true, breathing };
     const immediate = Boolean(src.motionImmediate ?? src.immediate);
@@ -1868,15 +2135,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   };
 
   // Apply a motion to a loaded character. `startKey` names the script command that started it
-  // (`motionCmd`), so the same motion started again is told apart from one still running.
+  // (`motionCmd`), so the same motion started again is told apart from one still running. `poseNow`: put its first
+  // frame on the bones at once, for a motion that starts blending in before the next frame (a skip's seek).
+  // Resolves false when a newer motion was requested while this one loaded.
   const applyCharacterMotion = async (
     char: LoadedCharacter,
     motionId: string,
     motionUrl: string | null,
     startKey: string,
-    start: StoryMotionStart
-  ) => {
-    if (!motionUrl || char.requestedMotion === startKey) return;
+    start: StoryMotionStart,
+    poseNow = false
+  ): Promise<boolean> => {
+    if (!motionUrl || char.requestedMotion === startKey) return true;
     char.requestedMotion = startKey;
     try {
       let clipsPromise = char.motionClips.get(motionId);
@@ -1887,10 +2157,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         char.motionClips.set(motionId, clipsPromise);
       }
       const clips = await clipsPromise;
-      if (char.requestedMotion !== startKey) return; // a newer motion was requested meanwhile
+      if (char.requestedMotion !== startKey) return false; // a newer motion was requested meanwhile
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
+      if (poseNow) {
+        updateStoryMotion(char, 0);
+        char.lookAt.savePose(); // (the next switch's restore() would put last frame's pose back)
+      }
       // the first motion snaps her out of the rest pose (nothing to blend from): the cloth starts there
       if (char.appliedMotion === null) char.clothReset = true;
       char.appliedMotion = startKey;
@@ -1900,6 +2174,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (char.requestedMotion === startKey) char.requestedMotion = char.appliedMotion;
       console.warn(`[StageCanvas] Motion load failed for ${motionId}:`, e);
     }
+    return true;
   };
 
   // [キャラ表情変更]: `transitionSec` from the command (-1 = the data's TransitionTime); a
@@ -1928,38 +2203,33 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     durationSec: number,
     opts: { only?: "position" | "rotation"; elapsedSec?: number; easing?: number; from?: [number, number, number]; move?: string } = {}
   ) => {
-    const camera = cameraRef.current;
-    if (!camera) return;
+    // (the story camera's pose: renderFrame draws from it in ADV view; in orbit view the user's camera stays theirs)
     const tween = { start: stageNowSecRef.current - (opts.elapsedSec ?? 0), dur: durationSec, ease: opts.easing ?? 0, move: opts.move ?? "" };
     if (opts.only !== "rotation") {
       if (opts.from && opts.only === "position") unityCamPos(opts.from, camFromPosRef.current);
-      else camFromPosRef.current.copy(camera.position);
+      else camFromPosRef.current.copy(storyCamPosRef.current);
       unityCamPos(pos, camToPosRef.current);
       camPosTweenRef.current = tween;
-      if (durationSec <= 0.001) camera.position.copy(camToPosRef.current);
+      if (durationSec <= 0.001) storyCamPosRef.current.copy(camToPosRef.current);
     }
     if (opts.only !== "position") {
       if (opts.from && opts.only === "rotation") unityCamQuat(opts.from, camFromQuatRef.current);
-      else camFromQuatRef.current.copy(camera.quaternion);
+      else camFromQuatRef.current.copy(storyCamQuatRef.current);
       unityCamQuat(rot, camToQuatRef.current);
       camRotTweenRef.current = { ...tween };
-      if (durationSec <= 0.001) camera.quaternion.copy(camToQuatRef.current);
+      if (durationSec <= 0.001) storyCamQuatRef.current.copy(camToQuatRef.current);
     }
   };
 
   // Set the story camera's field of view, at once or over `durationSec` ([カメラズーム]: OutQuad
   // unless the command asks for linear)
   const applyCameraFov = (fov: number, durationSec: number, ease?: string) => {
-    const camera = cameraRef.current;
-    if (!camera) return;
     const t = camFovRef.current;
     // a line's snapshot already holds the zoom's target: let a zoom still running finish
     if (durationSec <= 0.001 && t.to === fov && stageNowSecRef.current < t.start + t.dur) return;
-    camFovRef.current = { from: camera.fov, to: fov, start: stageNowSecRef.current, dur: durationSec, linear: ease === "linear" };
-    if (durationSec <= 0.001 && camera.fov !== fov) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-    }
+    camFovRef.current = { from: storyCamFovRef.current, to: fov, start: stageNowSecRef.current, dur: durationSec, linear: ease === "linear" };
+    // (renderFrame puts it on the camera in ADV view; the orbit view keeps the field of view it was entered with)
+    if (durationSec <= 0.001) storyCamFovRef.current = fov;
   };
 
   // Show or clear the fade overlay (暗転 = black, ブラックアウト, 円 wipes drawn as plain fades).
@@ -2033,23 +2303,28 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   /**
    * A costume for the picker's preview: its own copy, prepared as the stage prepares a character's (prepareCostumeScene),
-   * smiling and blinking with her character's EmotionData. `free` disposes the copy.
+   * with the head it grafts on (`outfit+head`, graftHeadOnce), smiling and blinking with her face's EmotionData. `free`
+   * disposes the copy.
    */
   const buildPreviewModel = async (key: string): Promise<PreviewModel | null> => {
-    const id = outfitOf(key); // (the story has no grafted heads)
+    const id = outfitOf(key);
+    const head = headOf(key);
     const glbUrl = costumeGlb(id);
-    const emotionUrl = emotionDataUrl(characterOf(id));
-    const [gltf, emotionData, toonParams] = await Promise.all([
-      loadCostumeGltfOnce(glbUrl),
-      emotionUrl ? loadEmotionDataCached(emotionUrl) : null,
-      loadToonParamsCached(glbUrl),
-    ]);
+    // her face's (the head's, unless it can't be grafted), asked for meanwhile
+    const emotionOf = (costume: string) => {
+      const url = emotionDataUrl(characterOf(costume));
+      return url ? loadEmotionDataCached(url) : Promise.resolve(null);
+    };
+    void emotionOf(head ?? id);
+    const [gltf, toonParams] = await Promise.all([loadCostumeGltfOnce(glbUrl), loadToonParamsCached(glbUrl)]);
     // the exported materials, for the silhouette's cut-outs (texture alpha), before the game's replace them
     const exported = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     gltf.scene.traverse((o: THREE.Object3D) => {
       if ((o as THREE.Mesh).isMesh) exported.set(o as THREE.Mesh, (o as THREE.Mesh).material);
     });
     const model = await prepareCostumeScene(gltf, null, toonParams, texLoaderRef.current);
+    const grafted = head ? await graftHeadOnce(gltf, key, texLoaderRef.current, exported) : false;
+    delete model.userData.__graftCloth; // (the preview has no cloth)
     const cutouts: PreviewModel["cutouts"] = [];
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -2058,13 +2333,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       cutouts.push({ mesh, src: src ? (Array.isArray(src) ? src : [src]) : [], array: Array.isArray(src) });
     });
     // programs compiled and textures uploaded now, not in the first preview frame that draws her (a freeze on phones)
-    await prepareGpu(model);
+    const [emotionData] = await Promise.all([emotionOf(grafted ? head! : id), prepareGpu(model)]);
     const emotion = new StoryEmotion(model, emotionData ?? NO_EMOTION_DATA);
     emotion.play(PREVIEW_EMOTION, false);
     return {
       model,
       face: null,
-      faceCostume: id,
+      faceCostume: grafted ? head! : id,
       copyFaceBones: createFaceBonesCopier(model),
       subBones: createSubBoneController(model),
       cutouts,
@@ -2145,12 +2420,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     turnIndex: number,
     arrivedInOrder: boolean,
     keepRunningMove = false,
-    seekMotion = false
+    seekMotion = false,
+    skipTo?: SkipSeek
   ) => {
     if (!sceneRef.current) return;
     lastCharStateRef.current.set(scripted.name, { state: scripted, turnIndex });
     // in the outfit the cast editor gave her (storyWardrobe.ts); `costumeId` is then the worn rig key
-    const { state: cState, instance } = dressed(scripted);
+    const worn = dressed(scripted);
+    const instance = worn.instance;
+    let cState = headless.has(worn.state.costumeId) ? outfitFace(scripted, worn.state) : worn.state;
     const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
     charSyncGenRef.current.set(cState.name, gen);
     let loaded = charactersRef.current.get(cState.name);
@@ -2166,8 +2444,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       loadingCharsRef.current.add(cState.name);
       // her motion downloads with the model, not after it (applyCharacterMotion takes it from the cache)
       if (cState.motionUrl) loadGltfCached(gltfLoaderRef.current, cState.motionUrl).catch(() => {});
+      // a grafted head (`outfit+head`): its costume loads beside her outfit, unless her copy has it grafted already
+      const head = headOf(cState.costumeId);
+      const copy = `${cState.glbUrl}#${instance}`;
+      let donor = head && !graftedCopies.has(copy) ? loadCostumeGltfOnce(costumeGlb(head)) : undefined;
       try {
-        const clothJson = loadClothJsonCached(outfitOf(cState.costumeId)); // small: usually there before the model
+        const outfit = outfitOf(cState.costumeId);
+        // small: usually there before the model (the head's hair brings its own)
+        const clothJson = Promise.all([loadClothJsonCached(outfit), head ? loadClothJsonCached(head) : null]);
         const [gltf, emotionData, toonParams] = await Promise.all([
           loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
           loadEmotionDataCached(cState.emotionDataUrl),
@@ -2175,20 +2459,42 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         ]);
 
         const modelScene = await prepareCostumeScene(gltf, cState.eyeHighlightUrl, toonParams, texLoaderRef.current);
+        // (her own copy: costumeInstance)
+        let face = emotionData;
+        if (head) {
+          const grafted = await graftHeadOnce(gltf, cState.costumeId, texLoaderRef.current, undefined, donor);
+          donor = undefined; // (graftHeadOnce's now)
+          if (grafted) graftedCopies.add(copy);
+          // without it, her outfit's own face with its own data (headless); a copy grafted since, the head's again
+          if (grafted ? headless.delete(cState.costumeId) : !headless.has(cState.costumeId)) {
+            if (!grafted) headless.add(cState.costumeId);
+            cState = grafted ? worn.state : outfitFace(scripted, cState);
+            face = await loadEmotionDataCached(cState.emotionDataUrl);
+          }
+        }
 
         // The cloth, built once on the shared scene (after prepareGameCostume's outline twins, which then share
         // the skirt's deformed geometry) and always from the rest pose. The frame loop reads it from the scene,
         // so a file that arrives after the wait reaches every character on this costume; one that failed is
-        // fetched again by the costume's next load.
+        // fetched again by the costume's next load. A grafted head's (graftHeadOnce) is the graft's: the outfit's
+        // without its own hair, and the head's hair.
         const needsCloth = () => Boolean(modelScene.userData.__toonReady) && modelScene.userData.__cloth === undefined;
-        const buildCloth = (json: CostumeClothJson) => {
+        const buildCloth = ([json, headJson]: (CostumeClothJson | null)[]) => {
+          const graftCloth = modelScene.userData.__graftCloth as HeadGraft["cloth"] | undefined;
+          // (a file that failed to load isn't in the cache: not built until the next load has it)
+          if (!clothJsonCache.has(outfit) || (graftCloth && !clothJsonCache.has(head!))) return;
           try {
             tagGltfOrigNames(gltf);
-            modelScene.userData.__cloth = buildClothAtRest(modelScene, modelScene.userData.__restPose, json);
+            if (json || (graftCloth && headJson)) {
+              modelScene.userData.__cloth = buildClothAtRest(modelScene, modelScene.userData.__restPose, () =>
+                graftCloth ? graftCloth(json, headJson) : createCostumeCloth(modelScene, json!)
+              );
+            }
           } catch (e) {
             console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
             modelScene.userData.__cloth = null;
           }
+          delete modelScene.userData.__graftCloth; // (and its hold on the donor's nodes)
         };
         if (needsCloth()) {
           const json = await Promise.race([
@@ -2200,7 +2506,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             // late: put it on when it arrives (one wait per scene, whatever happens to this sync)
             modelScene.userData.__clothLate = clothJson.then((late) => {
               modelScene.userData.__clothLate = undefined;
-              if (late && needsCloth()) buildCloth(late);
+              if (needsCloth()) buildCloth(late);
             });
           }
         }
@@ -2226,7 +2532,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           rootGroup,
           modelScene,
           mixer: new THREE.AnimationMixer(modelScene),
-          emotion: new StoryEmotion(modelScene, emotionData ?? NO_EMOTION_DATA),
+          emotion: new StoryEmotion(modelScene, face ?? NO_EMOTION_DATA),
           flush: new FaceFlush(modelScene),
           lookAt: new StoryLookAt(rootGroup, modelScene),
           currentBlush: null,
@@ -2250,6 +2556,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         charactersRef.current.set(cState.name, loaded);
       } catch (err) {
         console.warn(`[StageCanvas] Character load failed for ${cState.name}:`, err);
+        void donor?.then((g) => disposeGltf(g), () => {}); // (never grafted)
         return;
       } finally {
         // (a newer sync's load is still going)
@@ -2298,6 +2605,22 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // `seekMotion` (a jump to line 1, or its opening cut short): the motion the opening started goes to where the game's
     // skip seeks it (motionElapsedSec at the message), even while it's still running from the opening or a later line
     if (seekMotion && startsHere && cState.motionElapsedSec) loaded.requestedMotion = null;
+    // `skipTo` (Next before the line before played out: the game's skip): first where the line before, played through,
+    // leaves her motion at this message, even the same command still running (skipSeeks); the line's own motion, if it
+    // starts one, then blends from that pose, not from where the cut-short line had got to. The game's
+    // ModelHandler.SetMotionImmediately resets her cloth (MagicaClothController.ResetClothes).
+    const others = Promise.all([syncCharacterItems(loaded, cState.items ?? {}), syncTears(loaded, cState, arrivedInOrder)]);
+    if (skipTo) {
+      if (cState.motionUrl) loadGltfCached(gltfLoaderRef.current, cState.motionUrl).catch(() => {}); // (meanwhile)
+      loaded.requestedMotion = null;
+      const current = await applyCharacterMotion(
+        loaded, skipTo.motionId, skipTo.motionUrl, skipTo.startKey, motionStartFor(skipTo.start, true), true
+      );
+      if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
+      loaded.clothReset = true;
+      // (the line's timeline, started by a gate timeout, asked for a later motion meanwhile: that one stands)
+      if (!current) return void (await others);
+    }
     await Promise.all([
       applyCharacterMotion(
         loaded,
@@ -2306,8 +2629,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         cState.motionCmd ?? cState.motionId,
         motionStartFor(cState, startsHere)
       ),
-      syncCharacterItems(loaded, cState.items ?? {}),
-      syncTears(loaded, cState, arrivedInOrder),
+      others,
     ]);
   };
 
@@ -2549,12 +2871,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // held 2.6 GB (scripts/story_memory.mjs) and iPhone Safari killed the tab and reloaded it.
   const partRef = useRef<ScenarioData | null>(null);
   const partGenRef = useRef(0);
+  // an orbit view entered before the part's stage was in (the first part's) or of the last part's set: started again at
+  // the part's first shot once its stage is in
+  const reseatOrbitRef = useRef(true);
   useEffect(() => {
     if (!part || partRef.current === part) return;
     const previous = partRef.current;
     partRef.current = part;
     if (!previous) return;
     partGenRef.current++; // (a prop of the last part still loading stays off: syncProps)
+    reseatOrbitRef.current = true;
     // (a move of the last part isn't one this part's lines carry on: moveId is per part)
     camPosTweenRef.current.move = camRotTweenRef.current.move = bgMoveRef.current = "";
     const scene = sceneRef.current;
@@ -2613,7 +2939,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const t of materialTextures(m)) inUse.add(t);
       }
     });
-    evictUnusedAssets(keep, new Set(members.map((c) => c.name)), inUse, settled);
+    evictUnusedAssets(keep, new Set(members.map((c) => costumeInstance(c, wornAsset(c, wardrobe)))), inUse, settled);
   }, [part]);
 
   // Apply turn snapshot and schedule intra-turn choreography events
@@ -2692,6 +3018,20 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // from the stage on screen, and with the stage commands left to the line's snapshot, which is loaded behind the
     // frozen picture and shown when the lead-in captures it ([ノベル背景更新]); fades, sound and the page play out.
     const leadIn = playsOpening && turn.index > 0;
+    // Next before the line before has played out is the game's tap, a skip to this line's message (its story runs as
+    // one timeline, so only a tap gets there early): the characters' motions go to where the line before, played
+    // through, leaves them (skipSeeks). Read to its end, the stage is there already. (Not into a lead-in, which plays
+    // the commands up to the message itself.)
+    // Auto mode plays it out (it waits the line's durationSec, on a clock of its own).
+    const prevTurn = arrivedInOrder && !leadIn && !autoAdvanceRef?.current ? part?.turns[turn.index - 1] : undefined;
+    // (this visit's clock only: a line left before it started counts as not played at all)
+    const prevClock = lineClockRef.current?.index === turn.index - 1 ? lineClockRef.current : null;
+    lineClockRef.current = null;
+    const cutShort = (prev: DialogueTurn) =>
+      !prevClock ||
+      Boolean(prevClock.eventsPending) ||
+      Number(prev.durationSec) - (stageNowSecRef.current - prevClock.startedAt) > SKIP_SEEK_MIN_SEC;
+    const skipTo = prevTurn && cutShort(prevTurn) ? skipSeeks(prevTurn, turn) : new Map<string, SkipSeek>();
     // when each character's motion, expression or gaze last changes in the lead-in (charHoldUntilRef): a motion started
     // after an expression change still starts on time, the expression's transition then running late, frozen anyway
     const leadInCharStart = new Map<string, number>();
@@ -2734,6 +3074,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         .filter((u): u is string => Boolean(u))
     );
     for (const url of bgmUrls) addLoad("music", audioMixer.prefetchBgm(url));
+    // and on a slow link its file comes before the stage's GLBs (holdGlbs)
+    const bgmDownloads = [...bgmUrls].map((url) => audioMixer.bgmDownload(url)).filter((p): p is Promise<void> => p !== null);
+    const releaseGlbs = enable3D && bgmDownloads.length && slowLink() ? holdGlbs(Promise.all(bgmDownloads)) : null;
 
     // The line's state at once (its first frame; again when an opening is cut short). `afterOpening`: the opening has
     // played up to line 1's message, so this brings in what runs with it (in order: expression blends, look-at
@@ -2827,7 +3170,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           }
         }
         const label = assetBasename(worn.glbUrl, worn.costumeId || worn.name);
-        track(label, syncCharacter(cState, turn.index, inOrder, afterOpening, seekMotions && !afterOpening));
+        track(
+          label,
+          syncCharacter(cState, turn.index, inOrder, afterOpening, seekMotions && !afterOpening, afterOpening ? undefined : skipTo.get(cState.name))
+        );
       }
       // Hide characters not present in snapshot
       for (const [name, loaded] of charactersRef.current.entries()) {
@@ -2913,7 +3259,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let hiddenQueue = Promise.resolve();
     const loadHidden = (c: CharacterState, inOrder: boolean) => {
       hiddenQueue = hiddenQueue
-        .then(() => (cancelled ? undefined : syncCharacter(c, turn.index, inOrder)))
+        .then(() => (cancelled ? undefined : syncCharacter(c, turn.index, inOrder, false, false, inOrder ? skipTo.get(c.name) : undefined)))
         .catch((err) => console.warn(`[StageCanvas] Character load failed for ${c.name}:`, err));
       pendingSpawns.set(c.name, hiddenQueue);
     };
@@ -3206,6 +3552,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const beginLine = () => {
       if (cancelled || lineStarted) return;
       lineStarted = true;
+      lineClockRef.current = { index: turn.index, startedAt: stageNowSecRef.current };
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       if (initialFadeDur > 0.001) {
         applyFade(snap.fade, initialFadeDur);
@@ -3310,6 +3657,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (cancelled || gateSettled) return;
       gateSettled = true;
       firstGateDoneRef.current = true;
+      releaseGlbs?.(); // (the hold is for the gate: in by now, or it gave up)
+      // (before its opening: the part's set from line 1's shot, which the opening's walk-ons come into)
+      if (reseatOrbitRef.current) {
+        reseatOrbitRef.current = false;
+        if (cameraModeRef.current === "orbit") seatOrbit();
+      }
       for (const c of hiddenLoads) loadHidden(c, arrivedInOrder);
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
@@ -3337,6 +3690,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
@@ -3346,6 +3700,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         onOpeningChangeRef.current?.(false, false);
       }
       window.clearTimeout(gateSafetyTimer);
+      // (a timer hold, a movie buffering, stops the events but not the stage clock)
+      if (lineClockRef.current?.index === turn.index) {
+        lineClockRef.current.eventsPending = intraTimersRef.current.some((task) => !task.done);
+      }
       for (const task of intraTimersRef.current) {
         if (task.id !== null) window.clearTimeout(task.id);
       }
@@ -3357,18 +3715,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   return (
     <div
       className="relative w-full h-full select-none cursor-pointer overflow-hidden"
+      onPointerDown={(e) => {
+        // (a second finger: a pinch, not a tap)
+        tapStartRef.current = e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+      }}
       onClick={(e) => {
-        if (cameraMode === "adv") {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const id = Date.now() + Math.random();
-          const x = e.clientX - rect.left;
-          const y = e.clientY - rect.top;
-          setRipples((prev) => [...prev.slice(-4), { id, x, y }]);
-          window.setTimeout(() => {
-            setRipples((prev) => prev.filter((r) => r.id !== id));
-          }, 550);
-          onAdvance();
-        }
+        // in orbit view a drag turns the camera: only a tap advances
+        const start = tapStartRef.current;
+        if (cameraMode === "orbit" && (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX)) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const id = Date.now() + Math.random();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        setRipples((prev) => [...prev.slice(-4), { id, x, y }]);
+        window.setTimeout(() => {
+          setRipples((prev) => prev.filter((r) => r.id !== id));
+        }, 550);
+        onAdvance();
       }}
     >
       <div ref={mountRef} className="w-full h-full" />

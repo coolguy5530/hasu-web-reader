@@ -2,7 +2,7 @@
 // What a story part downloads before its first line plays, on a phone (#196; docs/story-reader.md, "What a part
 // downloads before its first line"):
 //   node scripts/story_load.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep6-part5" \
-//     [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=localfile" ...]
+//     [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=localfile" ...] [--override-encoding br]
 //     [--warm <url> [--warm-wait 30] [--drop-http-cache 1]]
 //   node scripts/story_load.mjs --table run1.json run2.json ...     (a Markdown table of runs, by kind)
 // Headless Chrome through Playwright (--no-sandbox, ANGLE/Metal, the session's HTTPS_PROXY; as story_capture.mjs) in a
@@ -20,9 +20,12 @@
 // The table's cells are MB (requests) before the stage is ready → before the voice plays. "Before ready" counts what
 // arrived by then and what started more than 0.15 s before and was still coming (a gate that timed out), not the
 // downloads the stage starts as its gate settles (the cast the line doesn't show, the preloader).
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve as resolvePath } from "node:path";
 import { createServer } from "node:http";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, gzipSync, constants as zlibConstants } from "node:zlib";
 
 const args = { override: [] };
 const argv = process.argv.slice(2);
@@ -42,6 +45,7 @@ for (let i = 0; i < argv.length; i += 2) {
 if (!args.url) {
   console.error(
     'usage: story_load.mjs --url <reader ?story=…> [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=file"]\n' +
+      "       [--override-encoding gzip|br]\n" +
       "       [--warm <url> [--warm-wait 30] [--drop-http-cache 1]]\n" +
       "       story_load.mjs --table run.json ..."
   );
@@ -59,11 +63,36 @@ if (net === undefined) {
   process.exit(1);
 }
 const cpu = Number(args.cpu ?? 4);
-// overrides are served gzip-encoded (as the bucket stores GLB/JSON) from a local server the matching requests are
-// redirected to, so they go through the throttle and their bytes are counted like the bucket's
+// overrides are served gzip-encoded (as the bucket stores GLB/JSON; `--override-encoding br` for Brotli) from a local
+// server the matching requests are redirected to, so they go through the throttle and their bytes are counted like the
+// bucket's. Encoded bodies are kept in the temp dir by path, size and mtime (Brotli q11 takes seconds per costume).
+const encoding = args["override-encoding"] ?? "gzip";
+if (!["gzip", "br"].includes(encoding)) {
+  console.error("--override-encoding: gzip or br");
+  process.exit(1);
+}
+const encode = (buf) =>
+  encoding === "br"
+    ? brotliCompressSync(buf, {
+        params: {
+          [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+          [zlibConstants.BROTLI_PARAM_LGWIN]: 24,
+          [zlibConstants.BROTLI_PARAM_SIZE_HINT]: buf.length,
+        },
+      })
+    : gzipSync(buf, { level: 9 });
+const encoded = (file) => {
+  const st = statSync(file);
+  const key = createHash("sha1").update(`${resolvePath(file)}\0${st.size}\0${st.mtimeMs}\0${encoding}`).digest("hex");
+  const cached = join(tmpdir(), `story_load-${key}.${encoding}`);
+  if (existsSync(cached)) return readFileSync(cached);
+  const body = encode(readFileSync(file));
+  writeFileSync(cached, body);
+  return body;
+};
 const overrides = args.override.map((o, i) => {
   const at = o.indexOf("=");
-  return { substr: o.slice(0, at), path: `/${i}`, body: gzipSync(readFileSync(o.slice(at + 1)), { level: 9 }) };
+  return { substr: o.slice(0, at), file: o.slice(at + 1), path: `/${i}`, body: encoded(o.slice(at + 1)) };
 });
 let overrideBase = null;
 const overridden = []; // the URLs redirected to an override, by the redirect's ?n=
@@ -73,7 +102,7 @@ if (overrides.length) {
     if (!o) return res.writeHead(404).end();
     res.writeHead(200, {
       "Content-Type": "application/octet-stream",
-      "Content-Encoding": "gzip",
+      "Content-Encoding": encoding,
       "Access-Control-Allow-Origin": "*",
       "Cache-Control": "no-store",
     });
@@ -236,7 +265,15 @@ const astcGpu = await page.evaluate(() =>
 );
 await browser.close();
 
-const run = { url: args.url, net: args.net ?? "4g", cpu, astcGpu, milestones: ms, requests: log };
+const run = {
+  url: args.url,
+  net: args.net ?? "4g",
+  cpu,
+  astcGpu,
+  ...(overrides.length && { overrides: overrides.map((o) => `${o.substr}=${o.file}`), overrideEncoding: encoding }),
+  milestones: ms,
+  requests: log,
+};
 writeFileSync(args.out ?? "story_load.json", JSON.stringify(run, null, 1));
 const [ready, byVoice] = totals(run);
 console.log(

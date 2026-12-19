@@ -41,6 +41,10 @@ jobs:
       - name: Karaoke timing tests
         run: node --experimental-strip-types --test src/live/karaoke.test.mjs
 
+      # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
+      - name: Costume thumbnails
+        run: node scripts/check_costume_thumbs.mjs
+
       - name: Typecheck and build
         env:
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app

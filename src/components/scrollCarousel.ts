@@ -13,7 +13,7 @@ export function scrollCarouselTo(row: HTMLElement, card: HTMLElement, align: "st
 }
 
 /**
- * A front-page row's paging for a mouse, which can't swipe (home/story.tsx, home/members.tsx): `row` goes on the
+ * A front-page row's paging for a mouse, which can't swipe (home/members.tsx): `row` goes on the
  * scrolling element, `measure` on its scroll (and after its content changes), `ends` says whether there's more to
  * either side (for the arrows' disabled state), and `page(±1)` scrolls by most of a width.
  */

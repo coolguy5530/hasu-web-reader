@@ -185,7 +185,10 @@ live/
   costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer
                                  (scripts/costume_thumbs_driver.js + costume_thumbs_receiver.py,
                                  headless: render_costume_thumbs.mjs); a
-                                 folder of their own so adding them doesn't re-version 3d/costume/<id>/
+                                 folder of their own so adding them doesn't re-version 3d/costume/<id>/.
+                                 Their MD5s are recorded in data_cache/costume_thumbs.json, which CI checks
+                                 against this folder's version (check_costume_thumbs.mjs): after uploading
+                                 any, record them again (docs/live-viewer.md, "Keeping thumbnails current")
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   shadow/3d_texture_crossshadow.png the Fes×LIVE foot shadow's texture (export_live_shadow.py, from the client APK)
   cloth/<costumeId>_cloth.json   secondary physics parameters for all 467 costumes (export_live_cloth.py:
@@ -542,6 +545,15 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
 - **Timestamped link copy** (`src/live/ShareButton.tsx`): copies `?live=<id>&t=<s>&cast=…` with no server upload.
 - **Hide UI, PNG Screenshot & Photo Studio** (`src/live/screenshot.ts`, `src/live/ScreenshotPopover.tsx`, `src/live/PhotoStudio.tsx`): tiled 1×/2×/4× resolution + 2×/4× supersampled PNG save/copy, drag-select crop, framing guides, lighting/lens/gaze controls, camera bookmarks, and 6-expression contact sheets.
 - **Offline MP4 Export** (`src/live/videoExport.ts`, `src/live/VideoExportDialog.tsx`): renders offline frame-by-frame with WebCodecs + `mediabunny` (720p–4K, 30/60/120 fps, H.264/HEVC/AV1), decodes & muxes `audio.m4a` locally via `OfflineAudioContext`, supports burned-in subtitles and File System Access API streaming.
+  Exports estimated over 400 MB (`STREAM_ABOVE_BYTES`) stream to a `showSaveFilePicker` file; smaller ones are
+  buffered and downloaded. mediabunny 1.66.6's `StreamTarget` locks the stream it's given and closes it (saving the
+  file) on finalize and on cancel alike, so it gets a pass-through and `videoExport.ts` keeps the file's writer:
+  close after a finished export, abort after a failed or canceled one (nothing partial is saved; the empty file the
+  picker created stays). Closing the stream ourselves after mediabunny threw "Cannot close a locked stream" on every
+  streamed export, and a cancel saved a truncated MP4, until #261 (2026-12-18). VS Code's browser (Electron) refuses `createWritable` on picked files, so
+  test the streamed path there with `showSaveFilePicker` stubbed to an OPFS handle (same stream class), or the
+  same stub in headless Chrome launched with the session's proxy as `scripts/headless_live.mjs` does (it has the
+  AAC decoder the VS Code browser lacks, so the export gets its audio).
 
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
 `services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run
