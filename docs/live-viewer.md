@@ -1754,7 +1754,22 @@ work, and the traps:
   FaceBonesCopier pairs are the donor's face bones with the outfit's body bones. Placement and
   humanScale follow the outfit body; the face JSON and expression remap follow the head
   (`Rig.faceCostume`). Anything baked into the outfit's `Cos` mesh (hats, hair ornaments modelled on the
-  costume) stays, and nothing of the donor's `Cos` comes along.
+  costume) stays, and nothing of the donor's `Cos` comes along. The scene-graph part is
+  `src/engine/headGraft.ts` since 2026-12-18 (#198), shared with the story reader (docs/story-reader.md "Cast
+  editor"); LiveStage keeps the looks and avatar-track slots.
+  - **The face rig takes the outfit body's neck and head lengths** (since 2026-12-18). The copier turns the face
+    rig's neck and head as the body's but left their offsets the donor's, so the face sat on the donor's neck
+    while the hair hung from the outfit's head: measured face-to-body head gaps of 2.8 mm (Kozue's head on
+    Kaho's uniform) to 14.7 mm (Ginko's head on Ceras's uniform), where the bangs covered Ginko's brows. With the
+    outfit body's offsets the gap is 0 and face and hair sit as on the donor.
+  - **The donor's hair cloth** (since 2026-12-18): before, the rig built only the outfit's cloth, so its own
+    (dropped) hair bones were simulated and the grafted hair hung stiff. `HeadGraft.cloth` builds the outfit's
+    cloth without the parts on bones only its dropped hair was weighted to, plus the donor's parts on the hair it
+    brought (MagicaCloth bone cloths by their roots, UTJ springs by bone; no costume has a mesh cloth on its hair),
+    with only the colliders those use. The donor's cloth nodes and colliders that aren't on the hair (the
+    `Extension_MagicaCloth_*` nodes under the hips, head and shoulder colliders) are grafted onto the outfit at
+    their rest offsets from the nearest driven bone, like the hair; the file's paths resolve against the donor as
+    loaded (`buildCostumePathResolver` before anything moves), so names both costumes share don't collide.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,

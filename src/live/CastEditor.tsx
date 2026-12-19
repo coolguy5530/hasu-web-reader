@@ -206,8 +206,6 @@ interface PickerProps {
   onChange: (o: CastOverride) => void;
   /** The story reader: its words ("in this story"), no motion choice. */
   story?: boolean;
-  /** Offer the head & hair tab (LiveStage.graftHead; the story reader's StageCanvas). */
-  heads?: boolean;
   /** Project Sekai stand-ins, as another "character" in the grid (the story reader). */
   pjsk?: PjskChoice;
 }
@@ -258,7 +256,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
  */
 export function CostumePickerDialog({
   slot, name, override, members, recorded, recordedNow = null, liveId, catalog, stage, onChange, onClose,
-  story = false, heads = true, pjsk,
+  story = false, pjsk,
 }: PickerProps & {
   /** The costume her slot wears at the moment (LiveStage.recordedCostume), for the preview. */
   recordedNow?: string | null;
@@ -338,7 +336,7 @@ export function CostumePickerDialog({
     if (c && catalog) return `${characterOf(c.id) !== slot ? `${nameOf(characterOf(c.id))}'s ` : ""}${costumeName(c, catalog).name}`;
     return tab === "head" ? "The outfit's own" : words.asRecorded;
   })();
-  const showHeads = heads && character !== PJSK;
+  const showHeads = character !== PJSK;
   const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
   const on = "ring-2 ring-action shadow-[0_0_0_4px_var(--tw-shadow-color)] shadow-action/15";
   const off = "ring-white/10 hover:ring-white/40";

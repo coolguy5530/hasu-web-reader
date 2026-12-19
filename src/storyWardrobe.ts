@@ -1,5 +1,5 @@
 import { getCastState, type Outfit } from "./castSwapStore";
-import { characterOf, rigKey } from "./live/wardrobe";
+import { characterOf, faceOf, rigKey } from "./live/wardrobe";
 import { assetUrl } from "./remoteAssets";
 import type { CharacterState, ManifestCharacterAsset } from "./types/scenario";
 
@@ -82,17 +82,33 @@ export function wornAsset(c: ManifestCharacterAsset, wardrobe: Record<string, Ou
   return { ...c, costumeId, glbUrl, eyeHighlightUrl, emotionDataUrl };
 }
 
+/** The costume whose head and hair a worn rig key grafts on (`outfit+head`, wardrobe.ts rigKey), or null. */
+export const headOf = (key: string) => (key.includes("+") ? faceOf(key) : null);
+
 /**
  * The cache key a worn costume's model loads under (StageCanvas loadCostumeGltfCached): a costume the cast put on her is
  * her own copy, keyed by her name. A loaded costume scene is one object, so two characters in the same costume (Kozue's
- * on Kaho while Kozue is on stage too) can't share it; the script never dresses two characters alike.
+ * on Kaho while Kozue is on stage too) can't share it; the script never dresses two characters alike. A grafted head
+ * changes the copy (StageCanvas graftHeadOnce), so a copy with one is keyed by the head too (`Kaho+3d_costume_…`).
  */
 export function costumeInstance(scripted: { name: string; costumeId: string }, worn: { costumeId: string }): string {
-  return worn.costumeId === scripted.costumeId ? "" : scripted.name;
+  if (worn.costumeId === scripted.costumeId) return "";
+  const head = headOf(worn.costumeId);
+  return head ? `${scripted.name}+${head}` : scripted.name;
 }
 
 /** A character's state as the cast dresses her now, and the instance her model loads as. */
 export function dressed(scripted: CharacterState): { state: CharacterState; instance: string } {
   const state = wornState(scripted, getCastState().wardrobe[String(scripted.characterId)]);
   return { state, instance: costumeInstance(scripted, state) };
+}
+
+/**
+ * Her state as worn (`worn`, wornState) but with her outfit's own face's data (EmotionData, tears): a head that
+ * couldn't be grafted (StageCanvas graftHeadOnce) leaves the outfit's face on her.
+ */
+export function outfitFace(scripted: CharacterState, worn: CharacterState): CharacterState {
+  const o = getCastState().wardrobe[String(scripted.characterId)];
+  const own = wornState(scripted, o?.costume ? { costume: o.costume } : undefined);
+  return { ...worn, emotionDataUrl: own.emotionDataUrl, emotionController: own.emotionController, tears: own.tears };
 }

@@ -264,9 +264,6 @@ Other sessions have these. Check before starting something that overlaps.
   `StageCanvas.slowLink` reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
   link has no TCP slow start or loss, so whether a fast phone link with long round trips reads as slow (and pays about
   two round trips on line 1) isn't known. Check on a real iPhone (Safari's Resource Timing) on Wi-Fi and cellular.
-- **Cast editor: head & hair** (#198) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
-  hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
-  as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.
 
 - **105-ep5-part7's school gate, a shade off** (2026-12-18, after #131): with the paraffin on Ceras since #131 (the novel
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against

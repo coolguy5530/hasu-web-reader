@@ -1269,9 +1269,10 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   portalled to the page (the stage is its own stacking context, so the reader's sticky header covered its top on phones)
   or into the full-screen element.
 - **Links:** the address bar carries the cast in `?cast=`: `1031:101a1` (a costume code, as the choreo viewer's,
-  wardrobe.ts) or `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code). A
-  link's cast, and changes made to it in that visit, aren't saved, unless it names the saved cast (the reader's own
-  address bar, reloaded). A head code (`+301d1`) is ignored until the story can graft heads.
+  wardrobe.ts), `1031:101a1+101g1` (with another costume's head and hair; `1031:+101g1` keeps the script's outfit) or
+  `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code). A link's cast, and
+  changes made to it in that visit, aren't saved, unless it names the saved cast (the reader's own address bar,
+  reloaded).
 - **Loading:** `wornState` swaps the script's costume model for the chosen one (the costumes are the choreo viewer's,
   #176, and story motions retarget onto any of them). With another member's face, her `emotion_<name>.json` and tears
   prefab (`3d_tears_<id>`, where one exists) replace the script's: every member's EmotionData has the same emotion keys
@@ -1285,9 +1286,23 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   the line's light back) and builds each costume as a copy of its own with `prepareCostumeScene`, the stage's own
   preparation; `free` disposes the copy. Her face is the story's EmotionHandler (`StoryEmotion`): 微笑み
   (`NORMAL_HOHOEMI`) and its blinks. A Project SEKAI pick shows a card (its models have no preview yet).
-- **Not yet:** head & hair grafts (`LiveStage.graftHead`) in the story (the tab is hidden there: the story's costume scenes
-  are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the motion source (the story plays
-  script motions, not a recording).
+- **Head & hair** (#198, 2026-12-18): the picker's second tab, as in the choreo viewer: another costume's face rig and
+  hair on her outfit (the rig key `outfit+head`), by the choreo viewer's own graft (`src/engine/headGraft.ts`, which
+  `LiveStage.graftHead` uses too; docs/live-viewer.md "Cast editor"). `graftHeadOnce` (StageCanvas) loads the donor as a
+  copy of its own, prepares it as the stage prepares a costume, grafts it onto her copy of the outfit (keyed by the head
+  too: `Kaho+3d_costume_…`, costumeInstance) and frees the rest of the donor; the donor's textures go when the outfit is
+  freed (disposeGltf). Hidden hair (a `_FesOnly` mesh the prefab has inactive) stays behind. The rest pose is taken
+  again after the graft, for the cloth. Her face is the head's: its EmotionData and tears prefab (wornState, as for
+  another member's costume), and the grafted face rig's FaceBonesCopier pairs, recorded on it as the export records
+  them, so the face copier and the tears (`recordedPairs`) put it on the outfit's UpperChest, neck and head. StoryEmotion,
+  FaceFlush and StoryLookAt find the donor's face (the outfit's is gone) and the outfit's body bones. The cloth is the
+  outfit's without the parts on its own hair, plus the donor's hair parts on the grafted bones (the outfit's and the
+  head's `live/cloth/` JSONs). The picker's preview (`buildPreviewModel`) grafts its copy the same way. Checked
+  2026-12-18 on 103-ep1-part4 (Kaho with Kozue's head, Kozue with Kaho's UTJ-sprung hair, Sayaka in Ceras's uniform with
+  Ginko's head) and 103-ep15-part6 (Kaho crying under Kozue's head): blinks (2 in 16 s at ADV_Cool's 7 s interval), lip
+  sync, expressions and the 向き指定 head turn on the grafted face (its head within 0.02° of the body's), the tears on it
+  (0 mm from its head), the donor's hair bones swinging 5–17° with their cloth and the outfit's own hair bones still.
+- **Not yet:** the motion source (the story plays script motions, not a recording).
 
 ## What a part downloads before its first line (#196)
 
