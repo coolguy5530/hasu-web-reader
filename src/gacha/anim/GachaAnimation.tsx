@@ -5,8 +5,9 @@ import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
 import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
-import { GachaScene, type ParticlesJson } from "./scene";
-import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type SceneJson, type Timeline } from "./timeline";
+import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
+import { GachaScene } from "./scene";
+import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type Timeline } from "./timeline";
 
 /**
  * The pull animation (#156, docs/gacha.md): the game's GetCardAnimationSceneController, its pack then its cards, played
@@ -24,31 +25,6 @@ import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, 
  * voices (sound.ts), switch IsSelfSkip (whether a tap counts) and bring up the card info; a new UR's cut-in ends when
  * its start voice does (SkipVoiceAfter), timed from the voices' durations so it holds with the sound off.
  */
-
-let particlesPromise: Promise<ParticlesJson | null> | null = null;
-function loadParticles(): Promise<ParticlesJson | null> {
-  particlesPromise ??= fetch(assetUrl("/assets/gacha/anim/particles.json")).then((r) => (r.ok ? r.json() : null), () => null);
-  return particlesPromise;
-}
-
-/** the run-time sprites' sizes, pivots and pixels per unit (export_gacha_art.py: anim-art/anim-art.json) */
-let artGeoPromise: Promise<Record<string, [number, number, number, number, number]>> | null = null;
-function loadArtGeo() {
-  artGeoPromise ??= fetch(assetUrl("/assets/gacha/anim-art/anim-art.json")).then((r) => (r.ok ? r.json() : {}), () => ({}));
-  return artGeoPromise;
-}
-
-let scenePromise: Promise<SceneJson> | null = null;
-function loadScene(): Promise<SceneJson> {
-  if (!scenePromise) {
-    scenePromise = fetch(assetUrl("/assets/gacha/anim/scene.json")).then((r) => {
-      if (!r.ok) throw new Error(`scene.json: HTTP ${r.status}`);
-      return r.json();
-    });
-    scenePromise.catch(() => (scenePromise = null));
-  }
-  return scenePromise;
-}
 
 const PACK = "AnimationRoot/PackPlayable";
 const CARD = "AnimationRoot/CardPlayable";
@@ -160,6 +136,8 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
       ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)]),
     ]);
     gachaSound.playBgm("bgm_gacha_start_0001");
+    // every pulled card's art and movie intro while the pack plays (assets.ts)
+    prefetchPull(cards, index);
     Promise.all([loadScene(), loadArtGeo(), loadSoundJson()]).then(
       ([data, artGeo, sound]) => {
         if (cancelled) return;
@@ -183,9 +161,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         const stateAt = (states: typeof packStates, t: number) => states.find((x) => t >= x.start && t < x.end) ?? states[states.length - 1];
 
         // SetPackSprites: the banner's pack, at its sprites' sizes and pivots (pack/<id>/pack.json)
-        void fetch(assetUrl(`/assets/gacha/pack/${bannerId}/pack.json`))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((geo: Record<string, [number, number, number, number, number]> | null) => {
+        void loadPackGeo(bannerId).then((geo) => {
             if (!geo || cancelled || !scene) return;
             const art = (k: string) => {
               const [w, h, px, py, ppu] = geo[k];
@@ -215,15 +191,15 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         };
         const art = (name: string) => {
           const [w, h, px, py, ppu] = artGeo[name] ?? [720, 990, 0.5, 0.5, 100];
-          return { url: `/assets/gacha/anim-art/${name}.webp`, w, h, pivot: [px, py] as [number, number], ppu };
+          return { url: animArt(name), w, h, pivot: [px, py] as [number, number], ppu };
         };
         const setupCard = (i: number) => {
           const c = index.cards[cards[i].series];
           scene!.setSprite(CARD_BACK, art("image_gacha_card_back"));
           // the card's face (the game crops its full art through a card-shaped mask: CardFullFocusView3d; here its
           // middle-vertical art, the game's own portrait crop at the same aspect)
-          scene!.setSprite(CARD_FRONT, { url: `/assets/gacha/card/${cards[i].series}.webp`, w: 720, h: 990 });
-          if (c.ebg) scene!.setSprite(UR_CUT_IN, art(`image_gacha_effect_bg_${String(c.ebg).padStart(5, "0")}`));
+          scene!.setSprite(CARD_FRONT, { url: cardFace(cards[i].series), w: 720, h: 990 });
+          if (c.ebg) scene!.setSprite(UR_CUT_IN, art(effectBgName(c.ebg)));
           if (c.unit) scene!.setSprite(UR_LOGO, art(`image_gacha_unit_logo_${c.unit}`));
         };
 
@@ -474,6 +450,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      releasePull();
       scene?.dispose();
     };
     // the pull is fixed for the component's life
@@ -485,7 +462,9 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
 
   const card = phase.kind === "card" ? cards[phase.i] : null;
   const info = card ? index.cards[card.series] : null;
-  const movieUrl = card && phase.kind === "card" && phase.movie ? assetUrl(`/assets/gacha/ur-get/${card.series}_${phase.movie}.mp4`) : null;
+  const [movieFailed, setMovieFailed] = useState<string | null>(null);
+  const movieUrl = card && phase.kind === "card" && phase.movie ? assetUrl(urMovie(card.series, phase.movie)) : null;
+  const showMovie = movieUrl && movieUrl !== movieFailed;
 
   return (
     <div
@@ -500,14 +479,14 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     >
       {wide && <canvas ref={ambientRef} width={36} height={64} aria-hidden className="absolute inset-0 h-full w-full scale-110 opacity-70 blur-2xl" />}
       <canvas ref={canvasRef} className="absolute inset-y-0 h-full" style={{ left: `calc(50% - ${colW / 2}px)`, width: colW }} />
-      {movieUrl && info?.ebg ? (
+      {showMovie && info?.ebg ? (
         // behind the movie, beyond its column: the card's cut-in background
-        <img src={assetUrl(`/assets/gacha/anim-art/image_gacha_effect_bg_${String(info.ebg).padStart(5, "0")}.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
-      ) : movieUrl ? (
+        <img src={assetUrl(animArt(effectBgName(info.ebg)))} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      ) : showMovie ? (
         <div className="absolute inset-0 bg-black" />
       ) : null}
       <div className="pointer-events-none absolute inset-y-0" style={{ left: `calc(50% - ${colW / 2}px)`, width: colW }}>
-        {movieUrl && (
+        {showMovie && (
           // UrVideoSet: the intro, then the loop, the column's width (720 × 1280, 9:16)
           <video
             key={movieUrl}
@@ -517,6 +496,11 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             playsInline
             loop={phase.kind === "card" && phase.movie === "loop"}
             onEnded={() => movieEndedRef.current()}
+            onError={() => {
+              // a movie that won't load: an intro counts as ended, a loop leaves the scene showing
+              if (phase.kind === "card" && phase.movie === "in") movieEndedRef.current();
+              else setMovieFailed(movieUrl);
+            }}
             className="absolute inset-x-0 top-1/2 w-full -translate-y-1/2"
             style={{ height: (colW * 1920) / 1080 }}
           />
@@ -524,7 +508,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         {/* GachaCardInfo: bottom left (72, 110), the plate image_gacha_cardinfo_<chara>_<rarity> and the card's name */}
         {phase.kind === "card" && phase.info > 0 && info && (
           <div className="absolute" style={{ left: 72 * u, bottom: `calc(env(safe-area-inset-bottom) + ${110 * u}px)`, opacity: phase.info }}>
-            <img src={assetUrl(`/assets/gacha/anim-art/image_gacha_cardinfo_${info.ch}_${info.f.slice(0, 2)}.webp`)} alt="" style={{ width: 544 * u, height: 128 * u }} onError={(e) => (e.currentTarget.style.display = "none")} />
+            <img src={assetUrl(animArt(cardInfoName(info.ch, info.f)))} alt="" style={{ width: 544 * u, height: 128 * u }} onError={(e) => (e.currentTarget.style.display = "none")} />
             <div className="font-jp font-bold text-white drop-shadow" style={{ fontSize: 40 * u, marginTop: 8 * u }}>
               {info.name}
             </div>

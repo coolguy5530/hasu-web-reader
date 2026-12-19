@@ -199,6 +199,17 @@ SR's 18; LR streamers, pattern and backdrop textures), their own card-open burst
 `out_lr`), card back in the pack's ring (`card_set_back_sprite_lr`) and frames (`image_card_frame_small_07_*`), and get
 movies for all 9.
 
+**Loading** (`src/gacha/anim/assets.ts`), after Project SEKAI's client (7.2.0, `~/.cache/sekai-re`; notes in
+`.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the
+result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
+particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
+banner's pack sprites when its confirm opens; every pulled card's art and info plate, and a UR / LR card's cut-in
+background, unit logo and get-movie intro (a detached `<video preload="auto">`), right after the roll, while the pack's
+entry and tap wait play. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
+doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
+silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
+files 35 ms after it, a UR intro 53 ms after it.
+
 **Sound** (`scripts/export_gacha_sound.py` → `gacha/sound/`, `gacha/voice/`, `gacha/sound.json`; `src/gacha/sound.ts`),
 exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:
 - The BGMs, looped at their waves' loop points: `bgm_gacha_home_0001` on the top screen, `bgm_gacha_start_0001` for the

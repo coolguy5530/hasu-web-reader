@@ -17,6 +17,7 @@ import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings
 import { GameResult } from "./GameResult";
 import { PhoneTop } from "./PhoneTop";
 import { gachaSound, useSoundOn } from "./sound";
+import { prefetchAnimation, prefetchPack } from "./anim/assets";
 
 // the pull animation (three.js), loaded at the first pull
 const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
@@ -238,6 +239,15 @@ export default function GachaPage() {
     },
     [index, banner, detail, save],
   );
+
+  // the pull animation's shared files once the page is up; the banner's pack when its confirm opens (anim/assets.ts)
+  useEffect(() => {
+    if (index) prefetchAnimation();
+  }, [index]);
+  const confirmBanner = dialog?.kind === "confirm" ? banner?.id : undefined;
+  useEffect(() => {
+    if (confirmBanner) prefetchPack(confirmBanner);
+  }, [confirmBanner]);
 
   // BgmPlayManager: the top screen's BGM, the result's, and during the animation its own (GachaAnimation). Browsers
   // start sound only from a tap, so it begins with the first one (gachaSound.unlock).
