@@ -8,6 +8,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
                                                                       export_gacha_movies.py)
   pack     image_gacha_pack_{full,01,turn_00..18}_<id> -> gacha/pack/<id>/   the pack the pull opens, and the 19 strips
            it tears into; their sizes and pivots go to gacha/pack/packs.json ({id: {name: [w, h, pivotX, pivotY, ppu]}})
+  anim     image_gacha_card_back, image_gacha_effect_bg_<id>, image_gacha_unit_logo_<unit>, image_gacha_cardinfo_<chara>_<r>
+           -> gacha/anim-art/   what the pull animation's code sets at run time
   pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
   frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
   full     image_card_full_<card id> -> gacha/card-full/<card id>.webp (1280 wide)   every card series' first and last
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -45,6 +48,19 @@ CARDS = ROOT / "public" / "data" / "cards.json"
 FULL_WIDTH = 1280
 
 
+def anim_art(index_path: Path) -> set[str]:
+    """Every image_gacha_card_back / effect_bg / unit_logo / cardinfo sprite in the bundle index."""
+    pat = re.compile(r"image_gacha_(card_back|effect_bg_\d+|unit_logo_\d+|cardinfo_\d+_\d+)")
+    out = set()
+    with index_path.open() as fh:
+        for line in fh:
+            out.update(c for c in json.loads(line)["containers"] if pat.fullmatch(c))
+    return out
+
+
+ANIM_ART: set[str] = set()
+
+
 def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
     """Each set's (bundle container, output path under gacha/)."""
     ids = [b["id"] for b in catalog["banners"]]
@@ -54,6 +70,10 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         # the pack the pull opens (PackAnimationPlayer.SetPackSprites): the whole pack, its front, and the 19 strips it
         # tears into (_packSplitSpriteRenderers[i] = image_gacha_pack_turn_<i:D2>; GachaTurnSpriteFrameSize 19)
         "pack": [(f"image_gacha_pack_{k}_{g}", f"pack/{g}/{k}.webp") for g in ids for k in ["full", "01", *[f"turn_{i:02d}" for i in range(19)]]],
+        # what the pull animation's code sets at run time (CardAnimationPlayer): the card's back, the UR cut-in's
+        # background (CardGetMovieSettingsRecord.UrCardEffectBackgroundId → image_gacha_effect_bg_<id:D5>) and unit
+        # logo (image_gacha_unit_logo_<unit:D3>), and GachaCardInfo's plate (image_gacha_cardinfo_<chara:D4>_<rarity:D2>)
+        "anim": [(n, f"anim-art/{n}.webp") for n in sorted(ANIM_ART)],
         # the select buttons' pops (image_gacha_pop_<id:D3>) and the paid-only gachas' button pictures
         "pop": [(f"image_gacha_pop_{n}", f"pop/{n}.webp") for n in (101, 201, 301)]
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
@@ -75,6 +95,7 @@ def main() -> None:
     args = ap.parse_args()
 
     catalog = json.loads(CATALOG.read_text())
+    ANIM_ART.update(anim_art(Path(args.index)))
     index = UA.BundleIndex(args.index)
     out = Path(args.out)
     failed, total = [], 0

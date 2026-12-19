@@ -20,6 +20,12 @@ export interface GachaCard {
   lt: LimitedType | null;
   /** 解放Pt. a copy you already have turns into (limitbreakmaterialrate) */
   lb: number;
+  /** CharactersId (a duo or trio card has its group's: 1020, 1030, 1044, 1053) */
+  ch: number;
+  /** UR cut-in background (image_gacha_effect_bg_<ebg:D5>) */
+  ebg?: number;
+  /** the unit whose logo the UR cut-in shows (image_gacha_unit_logo_<unit:D3>) */
+  unit?: number;
 }
 
 export type LimitedType = "spring" | "summer" | "autumn" | "winter" | "graduation" | "birthday" | "party" | "gp" | "collab";

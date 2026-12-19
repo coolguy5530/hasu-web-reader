@@ -119,3 +119,35 @@ whether it has a UR get movie, its home movies, and the banners that featured it
   (names in Japanese and English), member, rarity and limited-type filters and "pulled in the gacha"; `?c=<series>`
   opens one, and the filters are in the address too. The viewer: the art before / after training, the home movies,
   the get movie, whether you've pulled it, and the banners as links into the gacha.
+
+## The pull animation
+
+`scripts/export_gacha_anim.py` exports the client's `GetCardAnimation` scene (`level51`, with clips from
+`sharedassets51/45`) to `gacha/anim/`: `scene.json` (760 nodes with transforms, sprite renderers, components and
+serialized fields; 12 sprites; 34 clips, 776 curves as Unity keyframes, checked against the stored curves to
+1.4e-4; 15 timelines with groups, tracks, clips and markers), `particles.json` (583 systems in `particles.ts`'s format)
+and their textures, 4.4 MB. The camera is perspective (vertical fov 60° at z −15), not orthographic. Its README lists
+what's unresolved: two `set_to_open_card_*` curves on an object that isn't in the scene (Unity skips them), 64 particle
+renderers without a material (they draw nothing), and `FadeOutEffect`, whose renderer has no sprite (so `FadeScreen`
+draws nothing).
+
+`export_gacha_art.py` adds what the code sets at run time: each banner's pack (`pack/<id>/`: `full`, `01` and the 19
+turn frames `turn_00..18`, 870 × 1058 when padded to their rects; `PackAnimationPlayer.SetPackSprites`; pivots in
+`pack/packs.json`; about 0.7 MB a banner) and `anim-art/`: the card back (`image_gacha_card_back`, 720 × 990 = the
+card renderer's 7.2 × 9.9 units), the UR cut-in backgrounds (`image_gacha_effect_bg_<id:D5>`, 144, from
+`cardgetmoviesettings.UrCardEffectBackgroundId`), the unit logos (`image_gacha_unit_logo_<unit>`: the card member's
+`unitcharacters` unit other than 100, the whole club, which has no logo) and the card-info plates
+(`image_gacha_cardinfo_<chara:D4>_<rarity:D2>`).
+
+`src/gacha/anim/`: `timeline.ts` evaluates a timeline (Unity's Hermite keys with stepped keys; clip windows, time scale
+and clip-in; extrapolation only filling the gaps between a track's clips, as Timeline does; activation, control and
+oneshot activation tracks, the effect sub-timelines those start; markers), tested in `timeline.test.mjs`. `scene.ts`
+builds the scene in three.js (z and the x / y rotations flipped for the handedness, Unity's ZXY euler order, sprites
+as quads in sorting-layer / order, additive or normal blending). `GachaAnimation.tsx` plays a pull with the 5.1.0
+code's state machines: the pack (group Single or Multi; the tap wait on EntryLoop; Upgrade always jumped over to OpenIn;
+the skip button at Open for a 1-pull, at the first card for a 10-pull), then each card in its rarity's group (R / SR:
+a tap in In turns it, a tap in Loop ends it; UR / LR: the 20 s cut-in, which a card you already had can be tapped
+through after 1.5 s, the get movie's intro with the timeline held on it, then its loop), Skip dropping cards you
+already had below UR. The card face is the card's middle-vertical art (the game crops its full art through a
+card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). Not played yet: the particles and
+the sound.

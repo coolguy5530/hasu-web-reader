@@ -7,7 +7,15 @@
 
 export type V3 = [number, number, number];
 
+export interface Director {
+  timeline: string;
+  playOnAwake: boolean;
+  /** DirectorWrapMode: 0 Hold, 1 Loop, 2 None */
+  wrapMode: number;
+}
+
 export interface SceneNode {
+  director?: Director | null;
   id: number;
   path: string;
   name: string;
@@ -78,6 +86,9 @@ export interface Track {
   binding: number | null;
   clips: TimelineClip[];
   markers: Marker[];
+  /** AnimationTrack: m_InfiniteClip ({clip}: a recorded clip the track plays over the whole timeline) and its
+   * m_InfiniteClipPre/PostExtrapolation */
+  fields?: { m_InfiniteClip?: { clip: string } | null; m_InfiniteClipPreExtrapolation?: number; m_InfiniteClipPostExtrapolation?: number };
 }
 
 export interface Timeline {
@@ -163,6 +174,21 @@ export function clipWeight(c: TimelineClip, t: number): number {
   return w;
 }
 
+/**
+ * The clips of one track that apply at t: those playing (several where they overlap and blend); else, in a gap,
+ * only the clip before it holding past its end (post-extrapolation fills the gap up to the next clip), or before the
+ * first clip that one's pre-extrapolation. (Timeline keeps an extrapolation per clip, but it only ever covers a gap.)
+ */
+export function applying(clips: TimelineClip[], t: number): TimelineClip[] {
+  const sorted = [...clips].sort((a, b) => a.start - b.start);
+  const playing = sorted.filter((c) => t >= c.start && t < c.start + c.duration);
+  if (playing.length) return playing;
+  if (!sorted.length) return [];
+  if (t < sorted[0].start) return (sorted[0].preExtrapolation ?? 0) ? [sorted[0]] : [];
+  const before = sorted.filter((c) => c.start + c.duration <= t).pop();
+  return before && (before.postExtrapolation ?? 0) ? [before] : [];
+}
+
 /** What a frame sets: per node, property → value; and which nodes the activation tracks turn on or off. */
 export interface Pose {
   props: Map<number, Map<string, number>>;
@@ -193,8 +219,32 @@ export function evaluate(scene: SceneJson, tl: Timeline, t: number, pose: Pose, 
       if (track.type === "ActivationTrack" || on) pose.active.set(track.binding, on);
       continue;
     }
+    if (track.type === "ControlTrack") {
+      // ControlPlayableAsset: its source object is on while the clip plays
+      for (const c of track.clips) {
+        const src = (c.fields?.sourceGameObject as { node?: number } | undefined)?.node;
+        if (src !== undefined && t >= c.start && t < c.start + c.duration) pose.active.set(src, true);
+      }
+      continue;
+    }
     if (track.type !== "AnimationTrack") continue;
-    for (const c of track.clips) {
+    const infinite = track.fields?.m_InfiniteClip?.clip;
+    if (infinite && !track.clips.length) {
+      const clip = scene.clips[infinite];
+      if (clip) {
+        // an infinite clip runs on timeline time; Hold (1) past its ends
+        const local = Math.max(0, Math.min(t, clip.length));
+        for (const curve of clip.curves) {
+          const node = curve.node ?? track.binding;
+          if (node === null) continue;
+          const v = evalCurve(curve.keys, local, curve.type !== "float");
+          if (curve.prop === "m_IsActive") pose.active.set(node, v >= 0.5);
+          else setProp(pose, node, curve.prop, v, 1);
+        }
+      }
+      continue;
+    }
+    for (const c of applying(track.clips, t)) {
       const clip = scene.clips[c.asset];
       if (!clip) continue;
       const local = clipTime(c, t, clip.length);
@@ -226,6 +276,29 @@ export function sequenceStates(tl: Timeline, trackType: string, muted: (group: s
   const track = tl.tracks.find((tr) => tr.type === trackType && !tr.muted && !muted(tr.group));
   if (!track) return [];
   return track.clips
-    .map((c) => ({ state: Number(c.fields?.state ?? c.fields?.State ?? -1), start: c.start, end: c.start + c.duration, clip: c }))
+    .map((c) => ({ state: Number(c.fields?._state ?? -1), start: c.start, end: c.start + c.duration, clip: c }))
     .sort((a, b) => a.start - b.start);
+}
+
+/**
+ * The effect sub-timelines a timeline starts (OneshotActivationTrack: it switches an object on, whose PlayableDirector
+ * plays its own timeline on awake), evaluated at their own time into `pose`. Wrap mode None: a sub-timeline stops at
+ * its end (the object stays on).
+ */
+export function evaluateOneshots(scene: SceneJson, tl: Timeline, t: number, pose: Pose, muted: (group: string | null) => boolean, depth = 0) {
+  if (depth > 3) return;
+  const nodes = new Map(scene.nodes.map((n) => [n.id, n]));
+  for (const track of tl.tracks) {
+    if (track.type !== "OneshotActivationTrack" || track.muted || muted(track.group) || track.binding === null) continue;
+    const started = track.clips.filter((c) => t >= c.start).pop();
+    if (!started) continue;
+    const dir = nodes.get(track.binding)?.director;
+    const sub = dir && scene.timelines[dir.timeline];
+    if (!sub) continue;
+    const local = t - started.start;
+    if (dir.wrapMode === 2 && local > sub.duration) continue;
+    const lt = dir.wrapMode === 1 && sub.duration > 0 ? local % sub.duration : Math.min(local, sub.duration);
+    evaluate(scene, sub, lt, pose, () => false);
+    evaluateOneshots(scene, sub, lt, pose, () => false, depth + 1);
+  }
 }

@@ -172,6 +172,14 @@ def main() -> None:
         sys.exit(f"gacha_details and gachaseries differ: {sorted(details.keys() ^ series_rows.keys())}")
 
     cards: dict[int, dict] = {}
+    # for the pull animation's UR cut-in: its background (CardGetMovieSettingsRecord.UrCardEffectBackgroundId, keyed by
+    # the carddatas id) and the unit logo (UnitCharactersRecord.UnitsId of the card's character; unit 100, the whole
+    # club, has no image_gacha_unit_logo, so the member's other unit)
+    effect_bg = {int(r[0]): int(r[3]) for r in tsv("cardgetmoviesettings.tsv")}
+    unit_of: dict[int, int] = {}
+    for r in tsv("unitcharacters.tsv"):
+        if r[1] != "100":
+            unit_of.setdefault(int(r[2]), int(r[1]))
 
     def card_id(c: dict) -> int:
         found = by_key.get((norm(c["name"]), norm(c["description"]), c["rarity"]), set())
@@ -181,7 +189,11 @@ def main() -> None:
         if s not in cards:
             name, desc, cid, rarity = series_info[s]
             cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
-                        "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0)}
+                        "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
+            if first_card[s] in effect_bg:
+                cards[s]["ebg"] = effect_bg[first_card[s]]
+            if cid in unit_of:
+                cards[s]["unit"] = unit_of[cid]
         return s
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)

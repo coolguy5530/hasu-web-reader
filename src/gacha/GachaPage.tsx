@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
@@ -15,6 +15,9 @@ import { drawPurchase } from "./rng";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
+
+// the pull animation (three.js), loaded at the first pull
+const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
 import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
 import { HeaderPill, PointsRow, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
@@ -51,6 +54,7 @@ type Dialog =
   | { kind: "filter"; draft: ListState }
   | { kind: "confirm"; button: PullButton }
   | { kind: "result"; button: PullButton; cards: PulledCard[]; reached: number | null; points: [number, number] | null }
+  | { kind: "anim"; button: PullButton; cards: PulledCard[]; reached: number | null; points: [number, number] | null; ownedBefore: Set<number> }
   | { kind: "rates" }
   | { kind: "history" }
   | { kind: "exchange" }
@@ -218,7 +222,9 @@ export default function GachaPage() {
       const notice = banner.exchange?.[1] ?? 0;
       const after = pointsOf(r.save, banner);
       const reached = notice > 0 && after >= (Math.floor(before / notice) + 1) * notice ? Math.floor(after / notice) * notice : null;
-      setDialog({ kind: "result", button, cards: r.cards, reached, points: banner.exchange ? [before, after] : null });
+      // the pull animation first (three.js loads then), then the result
+      const ownedBefore = new Set(Object.keys(save.owned).map(Number));
+      setDialog({ kind: "anim", button, cards: r.cards, reached, points: banner.exchange ? [before, after] : null, ownedBefore });
     },
     [index, banner, detail, save],
   );
@@ -389,6 +395,18 @@ export default function GachaPage() {
             {t.spent}: {save.sisca.toLocaleString()} → {(save.sisca + (dialog.button.cost[0] === "ticket" ? 0 : dialog.button.cost[1])).toLocaleString()}
           </p>
         </GameDialog>
+      )}
+      {dialog?.kind === "anim" && banner && index && (
+        <Suspense fallback={<div className="absolute inset-0 z-30 bg-black" />}>
+          <GachaAnimation
+            bannerId={banner.id}
+            cards={dialog.cards}
+            index={index}
+            ownedBefore={dialog.ownedBefore}
+            t={t}
+            onDone={() => setDialog({ kind: "result", button: dialog.button, cards: dialog.cards, reached: dialog.reached, points: dialog.points })}
+          />
+        </Suspense>
       )}
       {dialog?.kind === "result" && banner && index && (
         <GameResult
