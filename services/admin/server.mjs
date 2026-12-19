@@ -235,6 +235,93 @@ export function summarizeReading(entries) {
   };
 }
 
+/** the gacha report's histogram bounds (ms), as services/asset-signer/loadReport.mjs GACHA_BUCKETS */
+const GACHA_BUCKETS = [100, 250, 500, 1000, 2000, 5000, 10000];
+
+/** A percentile from a merged histogram: linear within the bin it falls in (the last bin, open-ended, reads its floor). */
+export function histPercentile(h, p) {
+  const total = h.reduce((a, b) => a + b, 0);
+  if (!total) return null;
+  const target = (p / 100) * total;
+  let seen = 0;
+  for (let i = 0; i < h.length; i++) {
+    if (seen + h[i] >= target && h[i]) {
+      const lo = i === 0 ? 0 : GACHA_BUCKETS[i - 1];
+      const hi = GACHA_BUCKETS[i] ?? lo;
+      return Math.round(lo + (hi - lo) * ((target - seen) / h[i]));
+    }
+    seen += h[i];
+  }
+  return GACHA_BUCKETS.at(-1);
+}
+
+/**
+ * The signer's gacha-report events (#156, src/gacha/telemetry.ts) -> per site (the page's host: the site, the beta):
+ * page loads (one per tag `s`: its last, cumulative report), pulls and cards; per load kind (BGM, voices, the
+ * animation's data and textures, card art, movies, …) how many, how many failed or were cut off, the bytes, and the
+ * time at p50 / p95 (from the merged histograms); per wait the loading pill covered, how many, how often it showed
+ * (over 200 ms), how many were left mid-way, and the time at p50 / p95; and both by device.
+ */
+export function summarizeGacha(entries) {
+  const last = new Map();
+  for (const e of entries) {
+    const r = e.jsonPayload;
+    if (r?.event !== "gacha-report" || !r.s) continue;
+    const key = `${r.site ?? ""}\t${r.s}`;
+    const prev = last.get(key);
+    if (!prev || (r.n ?? 0) > (prev.n ?? 0)) last.set(key, r);
+  }
+  const bins = () => Array(GACHA_BUCKETS.length + 1).fill(0);
+  const add = (into, h) => h?.forEach((v, i) => (into[i] += v || 0));
+  const sites = {};
+  for (const r of last.values()) {
+    const site = (sites[r.site ?? "unknown"] ??= { visits: 0, pulls: 0, cards: 0, devices: {}, loads: {}, waits: {} });
+    site.visits++;
+    site.pulls += r.pulls ?? 0;
+    site.cards += r.cards ?? 0;
+    site.devices[r.device ?? "desktop"] = (site.devices[r.device ?? "desktop"] ?? 0) + 1;
+    for (const [k, l] of Object.entries(r.loads ?? {})) {
+      const t = (site.loads[k] ??= { n: 0, ok: 0, err: 0, ab: 0, bytes: 0, h: bins() });
+      t.n += l.n ?? 0;
+      t.ok += l.ok ?? 0;
+      t.err += l.err ?? 0;
+      t.ab += l.ab ?? 0;
+      t.bytes += l.bytes ?? 0;
+      add(t.h, l.h);
+    }
+    for (const [k, w] of Object.entries(r.waits ?? {})) {
+      const t = (site.waits[`${k}\t${r.device ?? "desktop"}`] ??= { n: 0, shown: 0, ab: 0, h: bins() });
+      const all = (site.waits[`${k}\tall`] ??= { n: 0, shown: 0, ab: 0, h: bins() });
+      for (const x of [t, all]) {
+        x.n += w.n ?? 0;
+        x.shown += w.shown ?? 0;
+        x.ab += w.ab ?? 0;
+        add(x.h, w.h);
+      }
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(sites).map(([site, v]) => [
+      site,
+      {
+        visits: v.visits,
+        pulls: v.pulls,
+        cards: v.cards,
+        devices: v.devices,
+        loads: Object.entries(v.loads)
+          .map(([kind, t]) => ({ kind, n: t.n, ok: t.ok, err: t.err, ab: t.ab, bytes: t.bytes, p50: histPercentile(t.h, 50), p95: histPercentile(t.h, 95) }))
+          .sort((a, b) => b.bytes - a.bytes || b.n - a.n),
+        waits: Object.entries(v.waits)
+          .map(([key, t]) => {
+            const [wait, device] = key.split("\t");
+            return { wait, device, n: t.n, shown: t.shown, ab: t.ab, p50: histPercentile(t.h, 50), p95: histPercentile(t.h, 95) };
+          })
+          .sort((a, b) => (a.wait === b.wait ? (a.device === "all" ? -1 : b.device === "all" ? 1 : a.device.localeCompare(b.device)) : a.wait.localeCompare(b.wait))),
+      },
+    ])
+  );
+}
+
 /**
  * The repo's pull requests merged into main since `sinceMs`, newest first ({ number, title, url, mergedAt }), from GitHub's
  * public API (the repo is public: no token; 60 requests an hour per IP, so callers cache it).
@@ -372,11 +459,16 @@ export function createAdminHandler({
     return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, ...summarizeReading(entries) };
   });
 
+  const gacha = cached(120_000, async (days) => {
+    const entries = await logEntries(`${signerLogs} AND jsonPayload.event="gacha-report" AND timestamp>="${since(days)}"`, { max: LOADS_MAX });
+    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, sites: summarizeGacha(entries) };
+  });
+
   const events = cached(30_000, async (hours, minSeverity) => {
     // Signer logs at minSeverity and up (excluding per-request access logs and the load and read reports, the Loads and Reading tabs'), plus admin sign-in/error audit logs
     const entries = await logEntries(
       `resource.type="cloud_run_revision" AND timestamp>="${since(hours / 24)}" AND (` +
-        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND severity>=${minSeverity}) OR ` +
+        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND NOT jsonPayload.event="gacha-report" AND severity>=${minSeverity}) OR ` +
         `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-") OR ` +
         `(resource.labels.service_name="hasu-beta" AND jsonPayload.event:"beta-"))`,
       { max: 300 }
@@ -449,6 +541,10 @@ export function createAdminHandler({
       if (req.method === "GET" && path === "/api/reading") {
         const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
         return send(res, 200, await reading(`d${days}`, days));
+      }
+      if (req.method === "GET" && path === "/api/gacha") {
+        const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
+        return send(res, 200, await gacha(`d${days}`, days));
       }
       if (req.method === "GET" && path === "/api/events") {
         const hours = Math.min(24 * 30, Math.max(1, Number(url.searchParams.get("hours")) || 72));

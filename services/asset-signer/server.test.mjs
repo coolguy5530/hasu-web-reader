@@ -14,7 +14,7 @@ import {
   signCdnUrl,
   stableWindow,
 } from "./server.mjs";
-import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
+import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeGachaReport, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {}, body: reqBody } = {}) {
   let statusCode = 200;
@@ -423,6 +423,21 @@ assert.equal(sanitizeReadReport({ ...read, max: 500 }).max, 120);
 assert.equal(sanitizeReadReport({ ...read, s: "persistent-user-id" }), null);
 assert.equal(sanitizeReadReport({ ...read, part: "../x" }), null);
 assert.equal(sanitizeReadReport({ ...read, lines: 0 }), null);
+
+// gacha reports (#156): loads and waits by kind, unknown kinds and fields dropped, histograms of the right length only
+const gacha = {
+  v: 1, page: "gacha", s: "z9y8x7w6", n: 1, secs: 95, pulls: 2, cards: 11, device: "phone", os: "android", browser: "chrome", net: "4g", ua: "dropped",
+  loads: { bgm: { n: 3, ok: 3, bytes: 2_500_000, h: [0, 1, 1, 1, 0, 0, 0, 0] }, card: { n: 11, ok: 10, err: 1, h: [1, 2] }, bogus: { n: 9 } },
+  waits: { pull: { n: 2, shown: 1, h: [1, 0, 0, 0, 1, 0, 0, 0] }, nope: { n: 1 } },
+};
+assert.deepEqual(sanitizeGachaReport(gacha), {
+  page: "gacha", s: "z9y8x7w6", n: 1, secs: 95, pulls: 2, cards: 11,
+  loads: { bgm: { n: 3, ok: 3, bytes: 2_500_000, h: [0, 1, 1, 1, 0, 0, 0, 0] }, card: { n: 11, ok: 10, err: 1 } },
+  waits: { pull: { n: 2, shown: 1, h: [1, 0, 0, 0, 1, 0, 0, 0] } },
+  device: "phone", os: "android", browser: "chrome", net: "4g",
+});
+assert.equal(sanitizeGachaReport({ ...gacha, s: "not-a-tag" }), null);
+assert.equal(sanitizeGachaReport({ ...gacha, page: "story" }), null);
 const readLogged = [];
 const readHandler = createSignerHandler({
   signUrl,
