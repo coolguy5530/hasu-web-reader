@@ -131,15 +131,17 @@ export const MAX_LIFT = 3;
 /** The bones her body's box for grabbing her is drawn round (bodyBox; the motion thumbnails pass their own). */
 const BODY_BONES = ["Hips", "Spine", "Chest", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"];
 /**
- * The mouse's cursor over the ring, which turns her: a circling arrow (CSS has no turning cursor; drawn as Figma's and
- * Photoshop's are), dark on a white edge to read on any background, its middle the hotspot; a grab hand where a
- * browser won't draw it.
+ * The mouse's cursor over the ring, which turns her: two arrows curving down to meet (the user's pick, as turntables
+ * are drawn turning; CSS has no turning cursor), dark on a white edge to read on any background, its middle the
+ * hotspot; a grab hand where a browser won't draw it.
  */
 const ROTATE_CURSOR = (() => {
-  const arrow = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">`
-    + `<path d="${arrow}" stroke="#fff" stroke-width="5"/><path d="${arrow}" stroke="#1b2230" stroke-width="2.2"/></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, grab`;
+  const arcs = "M3.5 7.5Q6 15.5 12 16.6M28.5 7.5Q26 15.5 20 16.6";
+  const heads = "M14.8 16.8L10.6 13.2L11 20.2ZM17.2 16.8L21.4 13.2L21 20.2Z";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24" viewBox="0 0 32 24" stroke-linecap="round" stroke-linejoin="round">`
+    + `<path d="${arcs}" fill="none" stroke="#fff" stroke-width="5.4"/><path d="${heads}" fill="#fff" stroke="#fff" stroke-width="3"/>`
+    + `<path d="${arcs}" fill="none" stroke="#1b2230" stroke-width="2.4"/><path d="${heads}" fill="#1b2230" stroke="#1b2230" stroke-width="0.8"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 12, grab`;
 })();
 /** The ring at her feet (Move on): its inner and outer radius and how far out it can still be grabbed (m). */
 const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
