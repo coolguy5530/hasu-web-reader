@@ -7,14 +7,11 @@ kachagain.com/linklike/cards.php has one table per card (367 on 2026-12-19): its
 skill, skill and passive, each with its icon file (icon_skill_<SkillIcon>, the game's CardSkillSeriesRecord.SkillIcon),
 an English name and a text whose numbers are written as Lv.1..Lv.14 ranges ("by 20..50%").
 
-Each skill is matched to the card's skills by kind and icon, and its ranges are checked against the game's own text:
-the n-th range has to run from the n-th $…$ number at Lv.1 to the n-th at Lv.14 of the Japanese text (numbers that
-don't change with the level are written plainly in both). A skill whose ranges match (template()) is kept as a template, the
-text with each range as {0}, {1}, … for the page to fill with the game's numbers at the chosen level; one that doesn't
-(the game changed the skill after kachagain wrote it up) is left out, so the page shows the game's Japanese for it.
-Rhythm-game skills aren't on kachagain.
-
-Writes data_cache/kachagain_skills_en.json: {series: {"name": str, "skills": {skill series id: {"n": str, "t": template}}}}. Run before scripts/build_gacha_catalog.py, which puts each card's entry into its page file.
+Writes them as they are, keyed by the game's ids, to data_cache/kachagain_skills_en.json: {series: {"name": str,
+"skills": [[slot (0 special, 1 skill, 2 passive), icon, name, text], …]}}. scripts/card_details.py (the catalog build)
+matches each to the card's skills by slot and icon and keeps it only where template() says it describes the game's
+5.1.0 effect; the page fills its ranges with the game's numbers at the chosen level. Rhythm-game skills aren't on
+kachagain.
 
 Usage:
   uv run python -I scripts/import_kachagain_skills.py [--html saved/cards.php.html]
@@ -32,7 +29,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 URL = "https://kachagain.com/linklike/cards.php"
 OUT = ROOT / "data_cache" / "kachagain_skills_en.json"
-CARDS = ROOT / "public" / "data" / "cards"
 KINDS = {"Special skill": 0, "Skill": 1, "Passive skill": 2}  # the card page's School Idol Stage order
 NUM = r"[+-]?\d+(?:\.\d+)?"
 
@@ -88,42 +84,24 @@ def main() -> None:
         page = urllib.request.urlopen(req, timeout=120).read().decode("utf-8")
 
     out: dict[str, dict] = {}
-    stats = {"cards": 0, "skills": 0, "matched": 0, "unmatched": 0}
     for block in re.split(r"<div class='card-table'", page)[1:]:
         art = re.search(r"image_card_full_(\d{8})", block)
         title = re.search(r"<span class='cardfulltitle'>(.*?)</span>", block)
         if not art or not title:
             continue
-        series = int(art[1]) // 10
-        page_file = CARDS / f"{series}.json"
-        if not page_file.exists():
-            continue
-        card = json.loads(page_file.read_text(encoding="utf-8"))
         # the title is "<card name> <member first name(s)> <rarity>"; the name is what's before the member
         name = html.unescape(title[1]).strip()
         name = re.sub(r"\s+(?:[A-Z][a-z]+(?:\s*(?:&|and|＆)\s*[A-Z][a-z]+)*)\s+m?(?:UR|SR|R|BR|LR|DR)$", "", name)
-        skills: dict[str, dict] = {}
-        for kind, icon, sname, text in re.findall(
+        skills = [
+            [KINDS[kind], int(icon), html.unescape(sname).strip(), re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", text))).strip()]
+            for kind, icon, sname, text in re.findall(
                 r"<th width='126'>(Special skill|Skill|Passive skill)(?:<br>[^<]*)?</th><td class='skill'[^>]*icon_skill_(\d+)\.png[^>]*>"
-                r"<b>(.*?)</b><br>(.*?)</td>", block):
-            slot = KINDS[kind]
-            ids = {st["sis"][slot] for st in card["stages"] if st["sis"][slot]}
-            ids = [i for i in ids if card["skills"][i].get("i") == int(icon)]
-            if not ids:
-                stats["unmatched"] += 1
-                continue
-            en = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", text))).strip()
-            for sid in ids:
-                stats["skills"] += 1
-                if tpl := template(en, card["skills"][sid]["t"]):
-                    skills[sid] = {"n": html.unescape(sname).strip(), "t": tpl}
-                    stats["matched"] += 1
-        out[str(series)] = {"name": name, "skills": skills}
-        stats["cards"] += 1
+                r"<b>(.*?)</b><br>(.*?)</td>", block)
+        ]
+        out[str(int(art[1]) // 10)] = {"name": name, "skills": skills}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(dict(sorted(out.items())), ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
-    print(f"{stats['cards']} cards, {stats['skills']} skills, {stats['matched']} matching the game's 5.1.0 text, "
-          f"{stats['unmatched']} with no skill of that kind and icon -> {OUT.relative_to(ROOT)}")
+    print(f"{len(out)} cards, {sum(len(c['skills']) for c in out.values())} skills -> {OUT.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

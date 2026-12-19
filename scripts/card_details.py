@@ -19,6 +19,7 @@ from functools import cache
 from pathlib import Path
 
 from build_live_index import DATA
+from import_kachagain_skills import template
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
@@ -117,10 +118,15 @@ class CardDetails:
         labels = {r[0] for r in con.execute("select label from record")}
         self.training_movie = {int(m[1]) for l in labels if (m := re.fullmatch(r"picture_ur_training_(\d{7})_in\.usm", l))}
         self.voice_banks = {int(m[1]) for l in labels if (m := re.fullmatch(r"vo_card_(\d{7})\.acb", l))}
-        # the cues each bank holds, from scripts/export_card_voices.py's run (public/assets/gacha/card-voice/voices.json)
-        voices_json = ROOT / "public" / "assets" / "gacha" / "card-voice" / "voices.json"  # local: run where the store is
-        self.voices = json.loads(voices_json.read_text(encoding="utf-8")) if voices_json.exists() else {}
-        self.skills_en = json.loads(SKILLS_EN.read_text(encoding="utf-8")) if SKILLS_EN.exists() else {}
+        # the cues each bank holds, from scripts/export_card_voices.py's run, and kachagain's English: without them every
+        # card file would quietly lose its voices or English, so a checkout without them stops here
+        voices_json = ROOT / "public" / "assets" / "gacha" / "card-voice" / "voices.json"
+        for need, how in ((voices_json, "scripts/export_card_voices.py, or the bucket's gacha/card-voice/voices.json"),
+                          (SKILLS_EN, "scripts/import_kachagain_skills.py")):
+            if not need.exists():
+                raise SystemExit(f"{need.relative_to(ROOT)} is missing (from {how}); the card files need it")
+        self.voices = json.loads(voices_json.read_text(encoding="utf-8"))
+        self.skills_en = json.loads(SKILLS_EN.read_text(encoding="utf-8"))
 
         # GP prize exchange (gpprizeexchanges: a card, ProductItemType 2, for MaterialItemNum GP coins from StartTime)
         self.gp: dict[int, list[dict]] = defaultdict(list)
@@ -176,6 +182,20 @@ class CardDetails:
         skills.setdefault(key, {"n": rows[0]["CenterAttributeName"], "t": [rows[0]["Description"]]})
         return key
 
+    def _english(self, series: int, stages: list[dict], skills: dict[str, dict]) -> dict:
+        """kachagain's name and skills for the card: each skill matched to the card's skill of that slot and icon (the
+        special appeal's series changes with training, so one entry can fit several), kept where template() finds it
+        describes the game's 5.1.0 text."""
+        raw = self.skills_en.get(str(series))
+        if not raw:
+            return {}
+        out: dict[str, dict] = {}
+        for slot, icon, name, text in raw["skills"]:
+            for sid in {st["sis"][slot] for st in stages if st["sis"][slot]}:
+                if skills[sid].get("i") == icon and (tpl := template(text, skills[sid]["t"])):
+                    out[sid] = {"n": name, "t": tpl}
+        return {"en": {"name": raw["name"], "skills": dict(sorted(out.items()))}}
+
     def write(self, series: int, entry: dict) -> dict:
         rows = self.datas[series]
         rarity = self.rarity[int(rows[0]["Rarity"])]
@@ -219,7 +239,7 @@ class CardDetails:
             **({"gp": self.gp[series]} if series in self.gp else {}),
             **({"tickets": self.tickets[series]} if series in self.tickets else {}),
             **({"firstGacha": gacha_dates[0][:10]} if gacha_dates else {}),
-            **({"en": self.skills_en[str(series)]} if str(series) in self.skills_en else {}),
+            **self._english(series, stages, skills),
         }
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / f"{series}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

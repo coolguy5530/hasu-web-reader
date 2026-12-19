@@ -34,7 +34,6 @@ import { STRINGS, type Lang } from "./strings";
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
-const MEMBERS_WITH_SYMBOL = new Set([1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]);
 
 export const PAGE_TEXT = {
   ja: {
@@ -134,6 +133,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   useEffect(() => {
     setAfter(false);
     setMedia({ kind: "art" });
+    setZoom(false);
     setStageIdx(-1);
     setLevel(0);
     setSkillLv(0);
@@ -146,9 +146,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || (e.target as HTMLElement)?.closest("input, textarea, [role=slider]")) return;
+      if (zoom) {
+        if (e.key === "Escape") setZoom(false);
+        return;
+      }
       if (e.key === "ArrowLeft" && prev) onOpen(prev);
       else if (e.key === "ArrowRight" && next) onOpen(next);
-      else if (e.key === "Escape" && zoom) setZoom(false);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -162,7 +165,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const memberCards = useMemo(() => {
     if (!card) return [];
     return Object.entries(cards.cards)
-      .filter(([, c]) => c.m[0] === card.m[0])
+      .filter(([, c]) => c.m.includes(card.m[0]))
       .sort(([a, ca], [b, cb]) => RARITY_ORDER.indexOf(ca.r) - RARITY_ORDER.indexOf(cb.r) || Number(a) - Number(b))
       .map(([s]) => Number(s));
   }, [cards, card]);
@@ -255,7 +258,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             {card.m.map((m) => (
               <button key={m} type="button" onClick={() => onMember(m)} className={`flex min-h-8 items-center gap-1.5 rounded-md font-jp text-sm text-fg/90 hover:text-action ${FOCUS}`}>
-                {MEMBERS_WITH_SYMBOL.has(m) ? <img src={assetUrl(memberSymbol(m))} alt="" className="h-5 w-5" /> : <MemberBadge characterId={m} size={20} decorative />}
+                <MemberSymbol chara={m} />
                 {memberName(m)}
               </button>
             ))}
@@ -473,6 +476,14 @@ function MediaChip({ on, onClick, children }: { on: boolean; onClick: () => void
   );
 }
 
+/** The member's symbol as the game's card detail draws it (icon_charasymbol), or her badge where the game has none
+ * (Sachi; scripts/export_card_icons.py exports the rest). */
+function MemberSymbol({ chara }: { chara: number }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [chara]);
+  return failed ? <MemberBadge characterId={chara} size={20} decorative /> : <img src={assetUrl(memberSymbol(chara))} alt="" onError={() => setFailed(true)} className="h-5 w-5" />;
+}
+
 function Tag({ icon, children }: { icon?: string; children: ReactNode }) {
   return (
     <span className={`inline-flex h-8 items-center gap-1.5 rounded-full border border-line pr-3 font-jp text-xs text-fg/90 ${icon ? "pl-1.5" : "pl-3"}`}>
@@ -566,7 +577,8 @@ function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: 
     const a = new Audio(assetUrl(voiceUrl(series, v)));
     a.volume = 0.7;
     a.onended = () => setPlaying((cur) => (cur === v[0] ? null : cur));
-    a.play().catch(() => setPlaying(null));
+    // a line stopped before it started (another tapped) rejects with AbortError: only this line's own failure clears it
+    a.play().catch(() => audio.current === a && setPlaying(null));
     audio.current = a;
     setPlaying(v[0]);
   };

@@ -8,8 +8,10 @@ import react from "@vitejs/plugin-react";
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 /** public/'s folders that ship when the assets are remote: the scenario data, and pjsk/'s redirect page for old links */
 const PUBLIC_DIRS = ["data", "pjsk"];
-/** the deployed site, for the card pages' og:url */
-const SITE_ORIGIN = "https://coolguy5530.github.io";
+/** the GitHub Pages site (base /hasu-web-reader/), for the card pages' og:url and canonical link; another build (the beta
+ * lane's, base /) sets VITE_SITE_ORIGIN or goes without them */
+const PAGES_ORIGIN = "https://coolguy5530.github.io";
+const PAGES_BASE = "/hasu-web-reader/";
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -42,21 +44,24 @@ function cardPages(basePath: string, assetBaseUrl: string) {
         cards: Record<string, { name: string; r: string; m: number[] }>;
       };
       const version = /"gacha\/og": "([0-9a-f]+)"/.exec(readFileSync(resolve(ROOT, "src", "assetVersions.ts"), "utf8"))?.[1];
-      const imageBase = assetBaseUrl.trim() ? assetBaseUrl.replace(/\/+$/, "") : `${SITE_ORIGIN}${basePath.replace(/\/$/, "")}/assets`;
+      const siteOrigin = (process.env.VITE_SITE_ORIGIN ?? (basePath === PAGES_BASE ? PAGES_ORIGIN : "")).replace(/\/+$/, "");
+      const imageBase = assetBaseUrl.trim() ? assetBaseUrl.replace(/\/+$/, "") : `${siteOrigin}${basePath.replace(/\/$/, "")}/assets`;
       mkdirSync(resolve(outDir, "card"), { recursive: true });
       for (const [series, c] of Object.entries(cards)) {
         const who = c.m.map((m) => (members[m] ?? "").replace(/\s+/g, "")).join("・");
         const title = escapeHtml(`${c.name} (${c.r} ${who})`);
         const desc = escapeHtml(`${c.r} ${who}「${c.name}」のイラスト、ステータス、スキル、ボイス`);
         const image = `${imageBase}/gacha/og/${series}.jpg${version ? `?v=${version}` : ""}`;
-        const url = `${SITE_ORIGIN}${basePath}card/${series}.html`;
+        const url = siteOrigin && `${siteOrigin}${basePath}card/${series}.html`;
+        const link = url ? `\n    <meta property="og:url" content="${url}" />\n    <link rel="canonical" href="${url}" />` : "";
+        // replacer functions: a name's "$&" or "$'" would be a replacement pattern in a string
         const page = html
-          .replace(/<title>[^<]*<\/title>/, `<title>${title} — Hasunosora Archive</title>`)
-          .replace(/(<meta name="description" content=")[^"]*/, `$1${desc}`)
-          .replace(/(<meta property="og:title" content=")[^"]*/, `$1${title}`)
-          .replace(/(<meta property="og:description" content=")[^"]*/, `$1${desc}`)
-          .replace(/(<meta property="og:image" content=")[^"]*"\s*\/>/, `$1${image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:url" content="${url}" />\n    <link rel="canonical" href="${url}" />`)
-          .replace(/(<meta name="twitter:card" content=")[^"]*/, "$1summary_large_image");
+          .replace(/<title>[^<]*<\/title>/, () => `<title>${title} — Hasunosora Archive</title>`)
+          .replace(/(<meta name="description" content=")[^"]*/, (_m, a: string) => a + desc)
+          .replace(/(<meta property="og:title" content=")[^"]*/, (_m, a: string) => a + title)
+          .replace(/(<meta property="og:description" content=")[^"]*/, (_m, a: string) => a + desc)
+          .replace(/(<meta property="og:image" content=")[^"]*"\s*\/>/, (_m, a: string) => `${a}${image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />${link}`)
+          .replace(/(<meta name="twitter:card" content=")[^"]*/, (_m, a: string) => `${a}summary_large_image`);
         writeFileSync(resolve(outDir, "card", `${series}.html`), page);
       }
     },

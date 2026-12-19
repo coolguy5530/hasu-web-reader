@@ -59,6 +59,7 @@ page says the data doesn't have it).
 
 **English skill text** (the user's pick, 2026-12-19): kachagain's card list (`kachagain.com/linklike/cards.php`,
 367 cards, School Idol Stage skills only), credited and linked under the skills. `scripts/import_kachagain_skills.py`
+saves their entries as they are (`data_cache/kachagain_skills_en.json`); the catalog build (`card_details.py`)
 matches each of their skills by kind and icon file (their `icon_skill_<id>` is the game's `SkillIcon`) and keeps it
 only where it describes the game's 5.1.0 effect: as many "a..b" ranges as numbers that change with the level, each
 within rounding (max(0.5, 10 %)) of the game's Lv.1 and Lv.14 values. 1,634 of 1,756 match; the rest (effects the game

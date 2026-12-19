@@ -34,7 +34,8 @@ CARDS = ROOT / "public" / "data" / "cards"
 # this checkout's store (a worktree links the main checkout's folders into its own public/assets)
 OUT = ROOT / "public" / "assets" / "gacha" / "icon"
 INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
-# every member with a card (1011 Sachi has no icon_charasymbol in the bundles: the page draws her MemberBadge instead)
+# every member with a card (1011 Sachi has no icon_charasymbol in the bundles: the page's MemberSymbol falls back to her
+# MemberBadge when the file isn't there)
 MEMBERS = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]
 MAX_SIDE = 144
 
@@ -71,7 +72,7 @@ def main() -> None:
             missing.append(name)
             continue
         env = index.load_env(name)
-        sprite = next((o.read() for o in env.objects if o.type.name == "Sprite" and o.read().m_Name == name), None)
+        sprite = next((d for o in env.objects if o.type.name == "Sprite" and (d := o.read()).m_Name == name), None)
         if sprite is None:
             missing.append(name)
             continue
