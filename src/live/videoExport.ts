@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { StreamTargetChunk } from "mediabunny";
 import type { LiveStage } from "./LiveStage";
 import { MEMBER_COLORS } from "./memberColors";
 import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
@@ -317,9 +318,8 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     cam: stage.getCameraSnapshot(),
   };
 
-  let writable: FileSystemWritableFileStream | null = null;
+  let fileWriter: WritableStreamDefaultWriter<FileSystemWriteChunkType> | null = null;
   let output: InstanceType<typeof mb.Output> | null = null;
-  let canceled = false;
 
   try {
     renderer.setPixelRatio(1);
@@ -346,8 +346,14 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
 
     let target: InstanceType<typeof mb.BufferTarget> | InstanceType<typeof mb.StreamTarget>;
     if (opts.fileHandle) {
-      writable = await opts.fileHandle.createWritable();
-      target = new mb.StreamTarget(writable as unknown as WritableStream, { chunked: true });
+      // mediabunny locks the stream it's given and closes it (which saves the file) on finalize and on cancel
+      // alike, so it gets a pass-through: we close the file after a finished export and abort it (no partial
+      // file left behind) after a failed or canceled one
+      const writer = (await opts.fileHandle.createWritable()).getWriter();
+      fileWriter = writer;
+      target = new mb.StreamTarget(new WritableStream<StreamTargetChunk>({ write: (chunk) => writer.write(chunk) }), {
+        chunked: true,
+      });
     } else {
       target = new mb.BufferTarget();
     }
@@ -447,9 +453,9 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     await output.finalize();
     output = null;
 
-    if (writable) {
-      await writable.close();
-      writable = null;
+    if (fileWriter) {
+      await fileWriter.close();
+      fileWriter = null;
       return {
         blob: null,
         streamed: true,
@@ -477,12 +483,10 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
       totalMs: performance.now() - tStart,
     };
   } catch (e) {
-    canceled = true;
     if (output) await output.cancel().catch(() => {});
-    if (writable) await writable.abort().catch(() => {});
+    if (fileWriter) await fileWriter.abort().catch(() => {});
     throw e;
   } finally {
-    if (!canceled && writable) await writable.close().catch(() => {});
     renderer.setPixelRatio(saved.dpr);
     renderer.setSize(saved.size.x, saved.size.y, false);
     camera.aspect = saved.aspect;
