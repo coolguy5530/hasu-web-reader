@@ -120,7 +120,7 @@ export function ThisWeek({ lives, cal, clips, skip, today, className, style }: {
   const poster = (id: string) => clips.find((c) => c.live === id && !c.portrait);
   return (
     <section className={className} style={style}>
-      <h2 className="text-lg font-semibold">This week</h2>
+      <h2 className="text-lg font-medium">This week</h2>
       <ul className="mt-3 space-y-4">
         {birthdays.map((b) => (
           <li key={b.c} className="flex items-start gap-3">

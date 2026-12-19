@@ -440,7 +440,7 @@ export function CostumePickerDialog({
                       className={`${card} ${selected ? on : off}`}
                     >
                       <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
-                        <span className="px-2.5 pb-2 text-sm font-semibold leading-tight text-white">{m.name}</span>
+                        <span className="px-2.5 pb-2 text-sm font-medium leading-tight text-white">{m.name}</span>
                         {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action-gradient px-1 text-[10px] font-medium uppercase tracking-wide text-white">wearing</span>}
                       </div>
                       <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">Project SEKAI</div>
@@ -598,7 +598,7 @@ export function CostumePickerDialog({
           )}
           <button
             onClick={() => wear()}
-            className="shrink-0 rounded-full bg-action-gradient px-5 py-1.5 font-semibold text-white hover:brightness-110 sideways:min-h-11"
+            className="shrink-0 rounded-full bg-action-gradient px-5 py-1.5 font-medium text-white hover:brightness-110 sideways:min-h-11"
             title={changed ? "Wear what the preview shows" : "Close"}
           >
             {changed ? "Wear" : "Done"}
@@ -633,7 +633,7 @@ function StillPreview({ catalog, outfit, head, pjsk, overlay }: {
     >
       {pjsk ? (
         <div className="text-center">
-          <div className="text-xl font-semibold text-white">{pjsk.name}</div>
+          <div className="text-xl font-medium text-white">{pjsk.name}</div>
           <div className="mt-1 text-xs text-slate-400">Project SEKAI</div>
         </div>
       ) : has(outfit) ? (

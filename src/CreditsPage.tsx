@@ -20,7 +20,7 @@ export default function CreditsPage() {
         >
           <ArrowLeft size={15} aria-hidden="true" /> Home
         </a>
-        <h1 className="mt-3 text-2xl font-bold tracking-tight md:text-3xl">Credits</h1>
+        <h1 className="mt-3 text-2xl font-medium tracking-tight md:text-3xl">Credits</h1>
         <p className="mt-1 text-sm text-muted">
           Hasunosora Archive · If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
         </p>
@@ -29,7 +29,7 @@ export default function CreditsPage() {
       <main className="mx-auto max-w-3xl space-y-10 px-5 pb-12">
         {CREDITS.map((group) => (
           <section key={group.title} aria-labelledby={groupId(group.title)}>
-            <h2 id={groupId(group.title)} className="text-lg font-semibold">
+            <h2 id={groupId(group.title)} className="text-lg font-medium">
               {group.title}
             </h2>
             <p className="mt-0.5 text-sm text-muted">{group.blurb}</p>

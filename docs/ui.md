@@ -75,9 +75,29 @@ Type: **Poppins** for Latin text everywhere (`font-sans`), the game's own Latin 
 Poppins-Regular/Medium/Light SDF and its uGUI texts Poppins-Regular (the 5.1.0 APK's `ActivityRecord.unity`, read
 2026-12-18). Kana and kanji fall through to Noto Sans JP, the game's Japanese face (NotoSansJP-Medium SDF), also
 `font-jp`. The user asked for the game's English font across the site on 2026-12-18; it replaced Inter. Both load from
-Google Fonts in `index.html` and `live.html` (Poppins 400, 500, 600 and 700, and 900 for the live viewer's karaoke canvas, which draws its lines at 900, and the story drawer's one `font-black`; the karaoke drops its cached line bitmaps when a web font finishes loading, `src/live/karaokeCanvas.ts`). Until Poppins arrives, "Poppins Fallback" (Arial sized to Poppins' metrics, `src/index.css`) keeps the reflow small. Poppins is wider than
+Google Fonts in `index.html` and `live.html` (Poppins 400 and 500; the live viewer's karaoke adds Inter 600, below). Until Poppins arrives, "Poppins Fallback" (Arial sized to Poppins' metrics, `src/index.css`) keeps the reflow small. Poppins is wider than
 Inter: in the 2026-12-18 audit (320, 390 and 1280 px; front page, archive list, live viewer, reader and drawer, credits) nothing overflowed or clipped, but at 320 px the reader's Prev / Next / Auto / Voice row needed tighter padding below 375 px to stay on one line.
-The novel mode keeps its Klee One (`src/index.css`).
+Weights: Regular (400) and Medium (500) only, as the game's UI (no SemiBold or Bold in its data; even its screen titles,
+like the 活動記録 title bar, are Noto Sans JP Medium): emphasis is size and colour, not weight. Since 2026-12-18 every
+`font-semibold`, `font-bold` and `font-black` is `font-medium` (107 classes in 22 files; the user chose it from a side-by-side
+comparison), the theme offers only `font-normal` and `font-medium` (`tailwind.config.js`, so a heavier class can't come back
+and render as a synthesized bold), and `b` / `strong`, furigana (`ruby > rt`) and the subtitles burned into an exported MP4
+(`src/live/videoExport.ts`) are 500 too. Google Fonts loads Poppins 400 and 500 and Noto Sans JP 400 and 500 (and 600 in
+`live.html`, for the karaoke). What's left above 500, on purpose: the karaoke canvas's 600 (lyrics drawn over the video,
+below), the novel text's
+600 (Klee One, its own face), and two labels in the system font, not Poppins (the Photo Studio screenshot's caption at 600,
+`src/live/screenshot.ts`, and the live viewer's small SVG badge text at 700, `src/live/LiveViewer.tsx`). The novel mode keeps its
+Klee One (`src/index.css`).
+
+The live viewer's karaoke keeps **Inter**, at weight 600, for romaji (and draws kana and furigana at 600 in Noto Sans JP),
+not the site's Poppins. #260 had moved it to Poppins Black (900), whose counters (a, e, o) close up under the karaoke's
+thick outline; before #260 it drew Inter 700 (it asked for 900, but `live.html` loaded Inter only to 700). The user
+picked Inter 600 from a comparison of Poppins 900 and Inter 700/600/500 in the viewer on 2026-12-19
+([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/karaoke-font-sheet-zoom.png)). `live.html`
+loads Inter 600 only, and Noto Sans JP 600 for the kana (the site uses 400 and 500). Nothing in the DOM uses Inter 600 or Noto Sans JP 600, so the canvas asks for its mode's face on
+its first draw, drops its cached line bitmaps when a web font finishes loading and repaints, paused too, so lines drawn
+in the fallback are redrawn; the MP4 export waits for the face (and kana's glyph slices) before its first frame
+(`src/live/karaokeCanvas.ts`, `loadKaraokeFonts`).
 
 ## Front page (`src/Home.tsx`)
 
@@ -90,14 +110,17 @@ untitled cards the user found gave no context; 2026-12-18, redone as the game's 
 the user's request ("more interesting", then "like the original game"). Its layout comes from the 5.1.0 APK's
 `ActivityRecord.unity` (`level24` of `data.unity3d`, read with UnityPy and the game's IL2CPP type trees): a year band
 with the school years in white Poppins on a line with a diamond under each, three across, the selected one full size and the
-others at 85% (the game's ActivityRecordYearCellScroll), triangles to the oldest and latest, and the two special chapters
+others at 85% (the game's ActivityRecordYearCellScroll), triangles a year back and on, and the two special chapters
 as a last cell, "Specials"; centred cards, neighbours at 60% (ActivityRecordCellScroll), each under its month in #73a1ff
 Poppins on a line with the game's state mark, the parts read out of all (`{0} / {1}`, the game's format) on the centred card,
 and the title and synopsis in white Noto Sans JP Medium over a black gradient on the card (English synopsis by Hasu-KO where
 there is one). A tap on a side card centres it and the centred one opens, as in the game; "→ NOW" centres the latest chapter
 (105期 March) as the game's does (ScrollToLatestSeries; the user chose that over "your chapter", 2026-12-18) and the chapter
 being read is marked "Reading" on its card; More adds the Japanese and the parts as the game's part thumbnails. The game's screen is light (#f7f8f8, band
-#bccffc); here it's dark like the site (`surface`, band #263551; the user asked for dark). Tried and dropped on the way:
+#bccffc, text #73a1ff); a dark copy of its colours still looked out of place, so the row uses the front page's tokens
+(`ink` behind it, the band `surface`, lines `line`, the periwinkle `action`, secondary text `muted`; the user, 2026-12-18).
+The band's triangles step one year (the user: not to the end), the year follows the row while it scrolls, and a mouse can drag
+the row (a drag never opens a card). Tried and dropped on the way:
 plain underlined tabs ("boring"), the newcomers' face icons on each term (a term's cast is more than its newcomers), "Chapter"
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
 after the last chapter, with a pause button; it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus

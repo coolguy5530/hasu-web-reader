@@ -76,14 +76,14 @@ function Named({ cues, mode, lift }: { cues: SubCue[]; mode: SubMode; lift: numb
         {cues.map((c, i) => {
           const name = c.c !== null ? MEMBER_NAMES_EN[c.c] : undefined;
           const tag = name && (
-            <span className="mr-[0.4em] font-bold" style={{ color: MEMBER_COLORS[c.c as number] }}>
+            <span className="mr-[0.4em] font-medium" style={{ color: MEMBER_COLORS[c.c as number] }}>
               {name}
             </span>
           );
           const showEn = mode !== "ja" && c.en;
           const showJa = mode !== "en" && c.ja;
           return (
-            <div key={i} className="cleista-stroke max-w-full text-center font-semibold leading-snug text-white">
+            <div key={i} className="cleista-stroke max-w-full text-center font-medium leading-snug text-white">
               {showEn && (
                 <div className="whitespace-pre-line text-[clamp(14px,4.2cqmin,40px)]">
                   {tag}
@@ -109,7 +109,7 @@ function Line({ cue, text, ja, small, style }: { cue: SubCue; text: string; ja?:
   const size = small ? "text-[clamp(11px,2.8cqmin,28px)]" : "text-[clamp(13px,3.4cqmin,34px)]";
   const color = cue.c !== null ? MEMBER_COLORS[cue.c] : undefined;
   const lang = ja ? "ja" : undefined;
-  const font = `whitespace-pre-line font-semibold leading-snug ${ja ? "font-jp" : ""} ${size}`;
+  const font = `whitespace-pre-line font-medium leading-snug ${ja ? "font-jp" : ""} ${size}`;
   if (style === "box") {
     // one continuous box per line of dialogue, its wrapped lines inside it (YouTube's caption block has no
     // gaps between rows; boxing each row on its own can't be made to touch for every font)

@@ -305,6 +305,11 @@ const WRAP: Record<string, THREE.Wrapping> = {
  * materials share keeps its own. One copy per texture and state, shared by every pass.
  */
 const samplerCopies = new WeakMap<THREE.Texture, Map<string, THREE.Texture>>();
+/** The copies withSamplerStates made of a texture (its own sampler state, the same data). */
+export function samplerCopiesOf(tex: THREE.Texture): Iterable<THREE.Texture> {
+  return samplerCopies.get(tex)?.values() ?? [];
+}
+
 function withSamplerStates(textures: Map<string, THREE.Texture>, states: SamplerStates): Map<string, THREE.Texture> {
   const out = new Map(textures);
   for (const [slot, s] of Object.entries(states)) {

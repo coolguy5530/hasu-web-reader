@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { drawKaraoke } from "./karaokeCanvas";
+import { drawKaraoke, onKaraokeFontsLoaded } from "./karaokeCanvas";
 import type { KaraokeFile, KaraokeMode } from "./karaoke";
 
 export interface KaraokeHandle {
@@ -101,6 +101,11 @@ export const LiveKaraoke = forwardRef<
     const ro = new ResizeObserver(syncSize);
     ro.observe(wrap);
     return () => ro.disconnect();
+  }, [active]);
+
+  // Redraw lines drawn in a fallback once the karaoke's web font arrives (even while paused)
+  useEffect(() => {
+    if (active) return onKaraokeFontsLoaded(() => paint(lastTimeRef.current, true));
   }, [active]);
 
   // Redraw immediately when mode, lift, or karaoke data changes (even while paused)

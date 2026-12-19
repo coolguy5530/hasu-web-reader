@@ -8,6 +8,7 @@ dependencies = [
     "lz4>=4.4.5",
     "numpy>=2",        # curve decoding / pose math in the exporters
     "pygltflib>=1.16", # writing GLBs (scripts/export_costume.py)
+    "brotli>=1.1",     # GLBs are stored Brotli-encoded in the bucket (scripts/glb_brotli.py)
 ]
 
 [dependency-groups]
@@ -21,10 +22,6 @@ data = [
 ]
 docs = [
     "matplotlib>=3.11.2",
-]
-# costume_bytes.py: Brotli sizes of the costume GLBs (#196).
-assets = [
-    "brotli>=1.1",
 ]
 # withmeets_subs.py: voice fingerprints (sherpa-onnx speaker models) and the classifier on them.
 subs = [

@@ -119,7 +119,7 @@ export default function ShareButton({
           className="absolute right-0 top-full z-40 mt-2 w-[min(22rem,calc(100vw-1.5rem))] rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur"
         >
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-semibold text-slate-100">Share link</span>
+            <span className="font-medium text-slate-100">Share link</span>
             <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-white" aria-label="Close">
               <X size={13} />
             </button>
@@ -136,7 +136,7 @@ export default function ShareButton({
             <button
               type="button"
               onClick={() => void copy()}
-              className="flex shrink-0 items-center gap-1 rounded bg-action-gradient px-2.5 py-1.5 font-semibold text-white hover:brightness-110"
+              className="flex shrink-0 items-center gap-1 rounded bg-action-gradient px-2.5 py-1.5 font-medium text-white hover:brightness-110"
             >
               {copied ? <Check size={12} /> : <Copy size={12} />}
               {copied ? "Copied" : "Copy"}

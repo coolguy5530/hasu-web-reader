@@ -645,6 +645,12 @@ export class LiveStage {
         if (face !== undefined) this.faceReady.set(costume, face);
         this.invalidate();
       },
+      onTopMip: (scene) => {
+        for (const m of this.members.values()) {
+          for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
+        }
+        this.invalidate();
+      },
     });
     this.bloomSupported = InspixBloom.supported(this.renderer);
     this.bloomTarget = this.bloomSupported ? InspixBloom.target(this.renderer) : { samples: 0, noAlpha: false }; // once, while the context is new
@@ -1540,6 +1546,7 @@ export class LiveStage {
       subBones: createSubBoneController(built.model),
       cutouts: cutoutsOf(built.looks),
       free: () => {
+        built.model.userData.__unloaded = true; // (its top mip level, if queued, is dropped)
         built.cloth?.dispose();
         this.freeParts([built.model], built.looks);
       },
@@ -2392,6 +2399,11 @@ export class LiveStage {
   }
 
   /** Costumes whose model is still downloading or being set up (Auto quality waits these out). */
+  /** Whether some costume's textures are still waiting for their top mip level (the thumbnail driver waits for them). */
+  topMipsPending(): boolean {
+    return this.kit.topMipsPending();
+  }
+
   rigsLoading(): number {
     let n = 0;
     for (const m of this.members.values()) for (const r of m.ready.values()) if (r.loading) n++;
@@ -2547,6 +2559,7 @@ export class LiveStage {
   private unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
+    model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;

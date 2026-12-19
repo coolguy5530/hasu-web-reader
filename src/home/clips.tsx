@@ -209,7 +209,7 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
         <div className="flex items-start gap-3">
           <a href={clipLink(clip)} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
             {clip.song && (
-              <span className="block truncate font-jp text-base font-semibold text-fg">
+              <span className="block truncate font-jp text-base font-medium text-fg">
                 {clip.song.ja}
                 {clip.song.en !== clip.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip.song.en}</span>}
               </span>
