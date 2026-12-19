@@ -410,7 +410,7 @@ const STATUS_ICON: Record<LiveStatus, typeof Play> = { viewer: Play, motion: Act
 function StatusLabel({ status, current, notes, t }: { status: LiveStatus; current: boolean; notes?: DataNote[]; t: Strings }) {
   const Icon = STATUS_ICON[status];
   return (
-    <span className={`inline-flex items-center gap-1 font-jp font-semibold ${current ? "text-action" : status === "viewer" ? "text-fg" : "text-muted"}`}>
+    <span className={`inline-flex items-center gap-1 font-jp font-medium ${current ? "text-action" : status === "viewer" ? "text-fg" : "text-muted"}`}>
       {!current && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
       {current ? t.nowViewing : t.badge[status]}
       {status === "viewer" && !!notes?.length && <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />}
@@ -478,7 +478,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
       <MarqueeText
         text={live.name}
         // pb: room for the hover underline inside the clipping box
-        className={`mt-2 pb-0.5 font-jp text-[13px] font-semibold leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
+        className={`mt-2 pb-0.5 font-jp text-[13px] font-medium leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
         textClassName={available ? "underline-offset-2 group-hover:underline" : ""}
       />
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
@@ -487,7 +487,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
         {live.hasAfter && (
           // the cell's アフター icon (LiveArchiveItemModel.GetAfterType; the game's watch/no-watch split is
           // the player's own admission, so only "has one" is shown)
-          <span title={t.afterBadgeTip} className="ml-auto rounded-sm border border-line px-1 text-[10px] font-semibold leading-[14px] tracking-wide">
+          <span title={t.afterBadgeTip} className="ml-auto rounded-sm border border-line px-1 text-[10px] font-medium leading-[14px] tracking-wide">
             AFTER
           </span>
         )}
@@ -674,7 +674,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
           {standalone && <HomeLink size={18} className={ICON_BUTTON} />}
           {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
-          <Title className={`font-jp text-base font-bold ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
+          <Title className={`font-jp text-base font-medium ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
           <span className="hidden min-w-0 truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>
           <div className="ml-auto flex items-center gap-1">
             <button
@@ -711,12 +711,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                   onClick={() => applyFilter(withLiveType(filter, liveType))}
                   // sized by their labels (With×MEETS is the longest), so the three fit a 320 px phone on one line
                   className={`relative flex h-12 flex-auto items-center justify-center gap-1 whitespace-nowrap px-1 font-jp text-sm transition-colors sm:gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-action sm:flex-none sm:px-4 ${
-                    active ? "font-semibold text-fg" : "text-muted hover:text-fg"
+                    active ? "font-medium text-fg" : "text-muted hover:text-fg"
                   }`}
                 >
                   {LIVE_TYPE_NAMES[liveType] || t.tabAll}
                   {index && <span className="text-xs font-normal tabular-nums text-muted">{typeCounts[i]}</span>}
-                  {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-action" />}
+                  {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-action-gradient" />}
                 </button>
               );
             })}
@@ -731,7 +731,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 disabled={!index}
                 // the game swaps the button's background while a filter is set (FilterBackgroundImage); here the outline
                 // and the icon fill in `action`
-                className={`${CONTROL} ${filtering ? "border-action font-semibold text-action" : "border-line text-fg enabled:hover:border-muted"}`}
+                className={`${CONTROL} ${filtering ? "border-action font-medium text-action" : "border-line text-fg enabled:hover:border-muted"}`}
               >
                 <Filter size={14} fill={filtering ? "currentColor" : "none"} aria-hidden />
                 {t.filter}

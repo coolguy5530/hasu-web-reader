@@ -295,11 +295,27 @@ simulator on the same link (`docs/dev-environment.md`, "A slow phone network"), 
   the splits fall in speech (the split times are rounded, 3.5 s, 4.0 s), so a hold can stop mid-word, as manual reading
   always has at the split. Not covered: a voice that runs past the line's own part before the hold (a main-thread stall
   longer than the part) is still sought back.
-- **The BGM arriving late** (improved): it plays from a whole decoded file (BGM loops, below), 1.8 MB for this part's
-  first track, sharing the link with the stage. The gate now holds the line for its BGM's decode too (`StageCanvas`, like
-  the reverb): at 5 Mbps from +2.3 / +3.1 s after the first voice to −0.5 / −0.2 s (in before it); at 1.6 Mbps from
-  +51.3 s to +43.8 s, since the first line's gate times out (15 s) first. The part's opening is skipped then (its stage
-  isn't in), so its ambience never plays (no SE in any run at 1.6 or 5 Mbps).
+- **The BGM arriving late** (fixed, #213): it plays from a whole decoded file (BGM loops, below), 1.8 MB for this
+  part's first track then, sharing the link with the stage. The gate holds the line for its BGM's decode too
+  (`StageCanvas`, like the reverb): at 5 Mbps from +2.3 / +3.1 s after the first voice to −0.5 / −0.2 s (in before it);
+  at 1.6 Mbps from +51.3 s to +43.8 s, since the first line's gate times out (15 s) first. The part's opening is skipped
+  then (its stage isn't in), so its ambience never plays (no SE in any run at 1.6 or 5 Mbps).
+  - 2026-12-18, after #221 (BGM at 96 kbps: this track 948 KB) and #216: +18.2 / +18.1 s at 1.6 Mbps. Line 1's GLBs
+    (13 MB: two ASTC costumes of 5.0 and 4.6 MB, the clubroom's 3.5 MB, motions) download 7 at a time beside it, so it
+    came in 32 s after its request, 19 s after line 1 (shown at 20.5 s, the gate timing out).
+  - So on a slow link the line's BGM now downloads before the stage's GLBs (`holdGlbs`: new GLB loads wait until its
+    file is in, at most 10 s; the gate waits for both, so on a link they share it ends at about the same time). 1.6 Mbps:
+    the BGM in at 12.9 / 12.6 s, playing 1.3 / 1.4 s before the first voice; line 1 at 21.1 / 20.8 s (20.5 / 20.4 s
+    on `main`: its gate times out either way); 103-ep1-part1's gate 9.1 s against 10.8 s (its music last before). 5 Mbps: 103-ep1-part1's gate 3.3 s
+    against 3.9 s; 103-ep3-part1 unchanged (15 s, the BGM in before the voice either way).
+  - Only on a slow link: holding the GLBs on a fast one cost line 1 its music's time to the first byte and then theirs,
+    0.7 s at 150 ms a round trip (103-ep3-part1's gate, median 5.1 s against 4.4 s), with line 1 waiting on the GLBs'
+    parsing, not their download. "Slow" is under 16 Mbps (`SLOW_LINK_BYTES_PER_SEC`), from the fastest same-origin file
+    of 64 KB or more the page has downloaded (the build's JS, the part's JSON), its bytes over its first-to-last-byte
+    time in Resource Timing (the bucket's files have no sizes there); with only HTTP cache hits to go on it counts as
+    slow. Unthrottled (with and without 150 ms round trips) the GLBs start with the BGM, as before, in every run. The
+    estimate isn't checked on a real phone: TCP's slow start may make a fast link with long round trips read as slow
+    (the local link has none), which costs that line 1 about two round trips.
 - **The crackle isn't reproduced** (open, #193). Safari's AudioContext plays in the simulator once a tap lands while the
   page is idle (`ctx-state running` in the probe's log; a tap during a long task leaves it `interrupted`). The probe
   records what the graph renders (every node connected to the destination also feeds a recording worklet;
@@ -1253,9 +1269,10 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   portalled to the page (the stage is its own stacking context, so the reader's sticky header covered its top on phones)
   or into the full-screen element.
 - **Links:** the address bar carries the cast in `?cast=`: `1031:101a1` (a costume code, as the choreo viewer's,
-  wardrobe.ts) or `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code). A
-  link's cast, and changes made to it in that visit, aren't saved, unless it names the saved cast (the reader's own
-  address bar, reloaded). A head code (`+301d1`) is ignored until the story can graft heads.
+  wardrobe.ts), `1031:101a1+101g1` (with another costume's head and hair; `1031:+101g1` keeps the script's outfit) or
+  `1031:07airi` (a PJSK model). Links from before keep working (a model id never parses as a code). A link's cast, and
+  changes made to it in that visit, aren't saved, unless it names the saved cast (the reader's own address bar,
+  reloaded).
 - **Loading:** `wornState` swaps the script's costume model for the chosen one (the costumes are the choreo viewer's,
   #176, and story motions retarget onto any of them). With another member's face, her `emotion_<name>.json` and tears
   prefab (`3d_tears_<id>`, where one exists) replace the script's: every member's EmotionData has the same emotion keys
@@ -1269,9 +1286,23 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   the line's light back) and builds each costume as a copy of its own with `prepareCostumeScene`, the stage's own
   preparation; `free` disposes the copy. Her face is the story's EmotionHandler (`StoryEmotion`): 微笑み
   (`NORMAL_HOHOEMI`) and its blinks. A Project SEKAI pick shows a card (its models have no preview yet).
-- **Not yet:** head & hair grafts (`LiveStage.graftHead`) in the story (the tab is hidden there: the story's costume scenes
-  are cached and shared, so a graft needs its own copy, and the donor's hair cloth); the motion source (the story plays
-  script motions, not a recording).
+- **Head & hair** (#198, 2026-12-18): the picker's second tab, as in the choreo viewer: another costume's face rig and
+  hair on her outfit (the rig key `outfit+head`), by the choreo viewer's own graft (`src/engine/headGraft.ts`, which
+  `LiveStage.graftHead` uses too; docs/live-viewer.md "Cast editor"). `graftHeadOnce` (StageCanvas) loads the donor as a
+  copy of its own, prepares it as the stage prepares a costume, grafts it onto her copy of the outfit (keyed by the head
+  too: `Kaho+3d_costume_…`, costumeInstance) and frees the rest of the donor; the donor's textures go when the outfit is
+  freed (disposeGltf). Hidden hair (a `_FesOnly` mesh the prefab has inactive) stays behind. The rest pose is taken
+  again after the graft, for the cloth. Her face is the head's: its EmotionData and tears prefab (wornState, as for
+  another member's costume), and the grafted face rig's FaceBonesCopier pairs, recorded on it as the export records
+  them, so the face copier and the tears (`recordedPairs`) put it on the outfit's UpperChest, neck and head. StoryEmotion,
+  FaceFlush and StoryLookAt find the donor's face (the outfit's is gone) and the outfit's body bones. The cloth is the
+  outfit's without the parts on its own hair, plus the donor's hair parts on the grafted bones (the outfit's and the
+  head's `live/cloth/` JSONs). The picker's preview (`buildPreviewModel`) grafts its copy the same way. Checked
+  2026-12-18 on 103-ep1-part4 (Kaho with Kozue's head, Kozue with Kaho's UTJ-sprung hair, Sayaka in Ceras's uniform with
+  Ginko's head) and 103-ep15-part6 (Kaho crying under Kozue's head): blinks (2 in 16 s at ADV_Cool's 7 s interval), lip
+  sync, expressions and the 向き指定 head turn on the grafted face (its head within 0.02° of the body's), the tears on it
+  (0 mm from its head), the donor's hair bones swinging 5–17° with their cloth and the outfit's own hair bones still.
+- **Not yet:** the motion source (the story plays script motions, not a recording).
 
 ## What a part downloads before its first line (#196)
 
@@ -1317,6 +1348,42 @@ and was ready at **9.2 s** with its opening played (was 49.9 MB, 17.8 s and time
 (was 50.0); 103-ep17-part1 had 12.5 MB at 13.1 s (16.5 MB, 19.1 s), its BGM (2.1 MB) among them. 104-ep3-part3 shows three
 members on line 1 (12.9 MB of ASTC costumes) and still timed out.
 For parts like that, only smaller costume files help ("Smaller, faster assets" in choreo-viewer-performance.md).
+
+Re-measured on 2026-12-18 (the deployed site, same phone and throttle), costumes before line 1's stage was ready and by
+its voice, and their share of all bytes:
+
+| | 103-ep17-part1 | 104-ep3-part3 | 105-ep6-part5 |
+| --- | --- | --- | --- |
+| costumes before ready, ASTC (`astc=0`) | 4.18 MB, 36% (2.50) | 12.89 MB, 57% (6.99) | 4.42 MB, 55% (3.09) |
+| … textures / geometry / morphs / skin | 3.17 / 0.73 / 0.20 / 0.03 | 9.58 / 2.43 / 0.58 / 0.10 | 3.15 / 0.95 / 0.20 / 0.06 |
+| costumes by line 1's voice, ASTC | 8.83 MB, 46% | 12.89 MB, 57% | 23.64 MB, 80% |
+| total before ready, ASTC (`astc=0`) | 11.51 MB, 12.7 s (9.83, 11.7 s) | 22.81 MB, 19.1 s, timed out (17.18) | 8.05 MB, 9.3 s (6.72) |
+
+The same costumes served Brotli-encoded instead of gzip (`story_load.mjs --override … --override-encoding br`): 104-ep3-part3
+had 19.99 MB before ready instead of 23.25 and its three costumes were in at 20.1 s instead of 24.7, but the gate
+still timed out at 17.2 s (it would need about 14 MB at Fast 4G); 103-ep17-part1 had 10.61 MB instead of 11.56, and its
+costume was in at 11.2 s instead of 12.2, but the stage was ready at 12.6 s either way, after its set
+(`ppadv251_rurinoroom.glb`, 3.1 MB, in at 11.0 s) and a second of CPU work.
+
+**Costumes' top mip level after the stage** (#196, built 2026-12-18): the reader loads a costume's `_astc_lo.glb` (its
+textures from mip level 1) and, once a line's gate settles, fetches `_astc_mip0.glb` for the members in the line's
+snapshot and puts level 0 back (`src/engine/deferredMip0.ts`; members the line doesn't have get theirs at a line that
+does; the costume picker's preview at once). Until then the members show their half-size mips: in close-ups at desktop
+size, lashes, irises and seams a little softer; at phone size no difference seen. With Brotli lo files and their level 0
+(a local build, the throttled phone), 104-ep3-part3 was ready at 16.6 s with its opening played (19.9 s and timed out
+with today's gzip `_astc.glb`), its members' level 0 in 9–10 s later; 103-ep17-part1 at 11.0 s (12.2 s).
+
+With the uploaded files (2026-12-19: every costume Brotli-encoded with its split; a local production build of #257 on the
+bucket, no overrides; same phone and throttle), against the deployed site on 2026-12-18:
+
+| | costumes before line 1's stage | everything before it | stage ready |
+| --- | --- | --- | --- |
+| 104-ep3-part3 | 12.89 → 5.22 MB | 22.81 → 15.39 MB | 19.1 s, timed out → 16.9 s, opening played |
+| 103-ep17-part1 | 4.18 → 1.72 MB | 11.51 → 9.04 MB | 12.7 → 12.0 s |
+| 105-ep6-part5 | 4.42 → 1.92 MB | 8.05 → 5.52 MB | 9.3 → 8.1 s |
+
+Level 0 was in by 32.1 s in 104-ep3-part3 (four members, the one hidden on line 1 included; line 1's voice at 29.3 s),
+18.0 s in 103-ep17-part1 (voice 16.4 s), 19.1 s in 105-ep6-part5 (voice 19.5 s).
 
 **Kept between visits** (#165, 2026-12-17): the game read a part from files already on the phone (its asset bundles,
 downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps

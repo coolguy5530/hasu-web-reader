@@ -87,7 +87,8 @@ async function run(browser, check) {
   const requestedAt = new Map();
   /** The .glb that didn't load, by file name (no signature); a pending one with how long it's been waiting. */
   const glbProblem = () => {
-    const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
+    // (a costume without a lo GLB answers 404 and the viewers load its whole _astc.glb: deferredMip0.ts)
+    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && /_astc_lo\.glb(\?|$)/.test(u)));
     const why = (u, s) => (s === "pending" ? `pending ${((Date.now() - requestedAt.get(u)) / 1000).toFixed(1)} s` : s);
     return bad.length ? `.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${why(u, s)})`).join(", ")}` : null;
   };

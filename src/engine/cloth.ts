@@ -3435,13 +3435,14 @@ class RotationConstraints {
 
 /**
  * Create a costume physics controller (live viewer, story reader) from a freshly loaded/cloned costume at rest pose
- * and its exported `_cloth.json` (`system: "utj"` or `system: "magica2"`).
+ * and its exported `_cloth.json` (`system: "utj"` or `system: "magica2"`). `resolve` finds the nodes the file names
+ * (a grafted head's cloth names the donor's: headGraft.ts).
  */
 export function createCostumeCloth(
   model: THREE.Object3D,
   json: CostumeClothJson,
+  resolve: (path: string) => THREE.Object3D | null = buildCostumePathResolver(model),
 ): CostumeCloth | null {
-  const resolve = buildCostumePathResolver(model);
   const rc = json.rotationConstraints?.length ? new RotationConstraints(json.rotationConstraints, resolve) : null;
   const constraints = rc && rc.count > 0 ? rc : null;
 

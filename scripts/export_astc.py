@@ -28,8 +28,8 @@ Usage (main checkout's uv environment):
   uv run --with pygltflib python -I scripts/export_astc.py <costume ids ...> --src <dir> [--out <dir>] [--check]
   uv run --with pygltflib python -I scripts/export_astc.py --all --src <dir>
 
-<dir> holds <id>/<id>.glb as in the bucket's 3d/costume/ (gcloud storage cp -r them
-there first).
+<dir> holds <id>/<id>.glb as in the bucket's 3d/costume/ (the local store has them; downloaded with
+`gcloud storage cp -r`, run `uv run scripts/glb_brotli.py decode` on them: the bucket stores GLBs Brotli-encoded).
 The dump is untrusted input: always run with `python -I`.
 """
 from __future__ import annotations
@@ -49,6 +49,8 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import pygltflib as G  # noqa: E402
+
+import export_astc_split  # noqa: E402
 
 ASTC_6x6 = 50  # Unity TextureFormat
 LINEAR_MIPMAP_LINEAR, LINEAR = 9987, 9729
@@ -180,16 +182,27 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
     g.set_binary_blob(bytes(new))
     dest = out / cid / f"{cid}_astc.glb"
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # the old split goes first: if splitting the new file fails, the viewers mustn't load the old model from it
+    export_astc_split.remove_split(dest.parent, cid)
     g.save_binary(str(dest))
+    # and its split: a first download without the textures' top mip level, and that level (#196). Without it the viewers
+    # load the whole _astc.glb, so a failed split leaves that and no split files.
+    try:
+        split = export_astc_split.split(cid, out, out)
+    except Exception as ex:  # noqa: BLE001
+        export_astc_split.remove_split(dest.parent, cid)
+        print(f"  {cid}_astc_lo.glb / _astc_mip0.glb FAILED: {ex} (the viewers load {dest.name} instead)")
+        split = None
     rgba = sum(int(r["size"].split("x")[0]) * int(r["size"].split("x")[1]) * 4 * 4 // 3 for r in report)
     return {"costume": cid, "out": str(dest), "bytes": dest.stat().st_size, "was_bytes": glb_path.stat().st_size,
-            "gpu": sum(r["gpu"] for r in report), "rgba": rgba, "textures": report, "missing": sorted(missing)}
+            "gpu": sum(r["gpu"] for r in report), "rgba": rgba, "textures": report, "missing": sorted(missing),
+            "split": split}
 
 
 def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
-    """For the costume exporters, after they write <out>/<cid>/<cid>.glb: write its _astc.glb. If that's
-    skipped (--no-astc) or fails, remove an older _astc.glb instead: the readers prefer it, so it would
-    keep the previous model on ASTC devices."""
+    """For the costume exporters, after they write <out>/<cid>/<cid>.glb: write its _astc.glb (and its split,
+    _astc_lo.glb + _astc_mip0.glb). If that's skipped (--no-astc) or fails, remove the older ones instead: the
+    readers prefer them, so they would keep the previous model on ASTC devices."""
     stale = out / cid / f"{cid}_astc.glb"
     if not skip:
         try:
@@ -198,9 +211,12 @@ def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
             return
         except Exception as ex:  # noqa: BLE001  (the .glb is written; report and go on)
             print(f"  {stale.name} FAILED: {ex} (it needs node and this checkout's node_modules: npm install)")
-    if stale.exists():
-        stale.unlink()
-        print(f"  removed the old {stale.name}; delete it from the bucket too, or ASTC devices keep the old model")
+    old = [p for p in (stale, out / cid / f"{cid}_astc_lo.glb", out / cid / f"{cid}_astc_mip0.glb") if p.exists()]
+    for p in old:
+        p.unlink()
+    if old:
+        names = ", ".join(p.name for p in old)
+        print(f"  removed the old {names}; delete them from the bucket too, or ASTC devices keep the old model")
 
 
 def main():

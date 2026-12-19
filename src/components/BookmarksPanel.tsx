@@ -45,7 +45,7 @@ const BookmarkRow: React.FC<{ bookmark: Bookmark; readable: boolean; onOpen: () 
           className="min-w-0 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50"
         >
           <div className="flex items-baseline gap-2 text-xs">
-            <span className="font-bold text-slate-200">{b.speakerEn || b.speakerJp || "Narration"}</span>
+            <span className="font-medium text-slate-200">{b.speakerEn || b.speakerJp || "Narration"}</span>
             <span className="font-mono text-[11px] text-slate-500">#{b.lineNumber}</span>
           </div>
           <p className="mt-0.5 text-sm text-slate-300 group-hover:text-white">{b.excerptEn || b.textJp}</p>
@@ -136,7 +136,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
       >
         <div className="flex items-start justify-between gap-3 p-5 pb-3">
           <div>
-            <h2 className="text-base font-semibold text-white">Bookmarks</h2>
+            <h2 className="text-base font-medium text-white">Bookmarks</h2>
             <p className="mt-0.5 text-xs text-slate-400">
               Saved in this browser.{" "}
               <span className="touch:hidden">Press <Keycap k="B" className="-my-1" /> to bookmark the current line. </span>
@@ -157,7 +157,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
           {resume && resumeEp && (
             <section>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">Continue reading</h3>
+              <h3 className="text-[11px] font-medium uppercase tracking-wider text-action">Continue reading</h3>
               <button
                 type="button"
                 onClick={() => onOpen(resume)}
@@ -165,11 +165,11 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
               >
                 <Play className="h-4 w-4 shrink-0 text-action" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold text-white">{partTitle(resume.scriptId, resumeEp)}</div>
+                  <div className="truncate font-medium text-white">{partTitle(resume.scriptId, resumeEp)}</div>
                   <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
                     <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-800">
                       <span
-                        className="block h-full rounded-full bg-action"
+                        className="block h-full rounded-full bg-action-gradient"
                         style={{ width: `${(100 * resume.lineNumber) / Math.max(1, resume.totalTurns)}%` }}
                       />
                     </span>
@@ -193,7 +193,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
               const list = [...groups.get(scriptId)!].sort((a, b) => a.lineNumber - b.lineNumber);
               return (
                 <section key={scriptId} className="mt-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">
+                  <h3 className="text-[11px] font-medium uppercase tracking-wider text-action">
                     {episodePartLabel(scriptId)}
                     {ep && <span className="ml-2 normal-case tracking-normal text-slate-400">{partTitle(scriptId, ep)}</span>}
                   </h3>

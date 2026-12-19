@@ -50,6 +50,7 @@ import { StorySelector } from "./components/StorySelector";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
+import { GameRange } from "./components/GameRange";
 import { HomeLink } from "./components/HomeLink";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
@@ -1375,7 +1376,7 @@ export default function App() {
         type="checkbox"
         checked={settings.cameraMode === "orbit"}
         onChange={(e) => setSettings((s) => ({ ...s, cameraMode: e.target.checked ? "orbit" : "adv" }))}
-        className="accent-[#58a6ff] h-4 w-4 rounded"
+        className="game-check h-4 w-4 rounded"
       />
       <span>Free camera (drag to look around)</span>
     </label>
@@ -1394,7 +1395,7 @@ export default function App() {
       <div>
         {(activeTranslation.speaker || currentTurn.speakerEn) && (
           <div>
-            <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
+            <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
               {activeTranslation.speaker || currentTurn.speakerEn}
             </span>
             <div
@@ -1405,7 +1406,7 @@ export default function App() {
             />
           </div>
         )}
-        <p className="cleista-line-text font-semibold text-white whitespace-pre-wrap cleista-stroke">
+        <p className="cleista-line-text font-medium text-white whitespace-pre-wrap cleista-stroke">
           {activeTranslation.text.slice(0, chars)}
         </p>
       </div>
@@ -1415,7 +1416,7 @@ export default function App() {
         <div className="font-jp">
           {currentTurn.speakerJp && (
             <div>
-              <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
+              <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
                 {currentTurn.speakerJp}
               </span>
               <div
@@ -1433,7 +1434,7 @@ export default function App() {
             tags={scenario.lexTags ?? {}}
             showFurigana={settings.showFurigana}
             maxChars={chars}
-            className="cleista-line-text block font-semibold text-white cleista-stroke"
+            className="cleista-line-text block font-medium text-white cleista-stroke"
           />
         </div>
       )}
@@ -1534,15 +1535,14 @@ export default function App() {
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                     </button>
 
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Volume"
                       min={0}
                       max={1}
                       step={0.01}
                       value={masterVol}
                       onChange={(e) => setMasterVol(parseFloat(e.target.value))}
-                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1"
                     />
 
                     <span className="w-9 text-right text-xs font-mono text-slate-300 tabular-nums">
@@ -1587,8 +1587,7 @@ export default function App() {
                       )}
                     </button>
 
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Seek"
                       min={0}
                       max={Math.max(1, bgmTime.duration)}
@@ -1599,7 +1598,7 @@ export default function App() {
                         AudioMixer.seekBgm(t);
                         setBgmTime((prev) => ({ ...prev, currentTime: t }));
                       }}
-                      className="w-0 min-w-0 flex-1 accent-[#58a6ff] cursor-pointer"
+                      className="w-0 min-w-0 flex-1"
                     />
 
                     <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
@@ -1621,15 +1620,14 @@ export default function App() {
                     <div className="pt-2.5 border-t border-slate-800/90 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">Voice</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="Voice volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={voiceVol}
                           onChange={(e) => setVoiceVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(voiceVol * 100)}%
@@ -1637,15 +1635,14 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">BGM</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="BGM volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={bgmVol}
                           onChange={(e) => setBgmVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(bgmVol * 100)}%
@@ -1653,15 +1650,14 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-400 w-16">SE</span>
-                        <input
-                          type="range"
+                        <GameRange
                           aria-label="SE volume"
                           min={0}
                           max={1}
                           step={0.01}
                           value={seVol}
                           onChange={(e) => setSeVol(parseFloat(e.target.value))}
-                          className="w-0 min-w-0 flex-1 accent-[#58a6ff]"
+                          className="w-0 min-w-0 flex-1"
                         />
                         <span className="w-9 text-right font-mono text-slate-300">
                           {Math.round(seVol * 100)}%
@@ -1684,7 +1680,7 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <BookOpen className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
@@ -1847,7 +1843,7 @@ export default function App() {
               <BookmarkIcon className="w-3.5 h-3.5 text-action" />
               <span className="hidden sm:inline">Bookmarks</span>
               {library.bookmarks.length > 0 && (
-                <span className="rounded-full bg-action/20 px-1.5 text-[10px] font-bold text-action tabular-nums">
+                <span className="rounded-full bg-action/20 px-1.5 text-[10px] font-medium text-action tabular-nums">
                   {library.bookmarks.length}
                 </span>
               )}
@@ -1951,16 +1947,16 @@ export default function App() {
               type="button"
               aria-expanded={sidebarOpen}
               onClick={toggleSidebar}
-              className={`relative font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition ${TAP_MIN_44}`}
+              className={`relative font-medium text-slate-200 hover:text-white inline-flex items-center gap-1 transition ${TAP_MIN_44}`}
             >
               ← Back
             </button>
             <span className="text-slate-600">·</span>
-            <span className="font-semibold text-slate-100">
+            <span className="font-medium text-slate-100">
               {scenario.episode.seriesTitleEn}
             </span>
             <span className="text-slate-600">·</span>
-            <span className="font-semibold text-slate-200">
+            <span className="font-medium text-slate-200">
               {scenario.episode.partTitleEn}
             </span>
           </div>
@@ -2149,7 +2145,7 @@ export default function App() {
                     setCastStripOpen((o) => !o);
                   }}
                   className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                    castStripOpen ? "bg-action text-ink" : "bg-white/95 hover:bg-white text-slate-900"
+                    castStripOpen ? "bg-action-gradient text-white" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Cast (X)"
                 >
@@ -2168,10 +2164,10 @@ export default function App() {
                       }));
                     }}
                     // phones: in the settings (the row above)
-                    // on: the same periwinkle as the bookmark beside it
-                    className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
+                    // on: the game's gradient, as the bookmark beside it
+                    className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
                       settings.cameraMode === "orbit"
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Camera"
@@ -2192,7 +2188,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       lineBookmarked
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -2242,7 +2238,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       autoPlay
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Autoplay"
@@ -2286,7 +2282,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       stageSettingsOpen
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Reader settings"
@@ -2362,7 +2358,7 @@ export default function App() {
                   className="absolute top-[3.375rem] right-3 sm:top-14 sm:right-4 z-30 flex flex-col max-w-[min(540px,calc(100%-1.5rem))] max-h-[calc(100%-3.875rem)] sm:max-h-[calc(100%-4.5rem)] overflow-hidden rounded-2xl border border-white/20 bg-black/75 backdrop-blur-xl text-xs text-slate-200 shadow-2xl"
                 >
                   <div className="flex shrink-0 items-center justify-between border-b border-white/15 py-1 pl-4 pr-1">
-                    <span className="text-[13px] font-semibold text-white">Settings</span>
+                    <span className="text-[13px] font-medium text-white">Settings</span>
                     <button
                       type="button"
                       aria-label="Close"
@@ -2379,7 +2375,7 @@ export default function App() {
                     type="button"
                     aria-pressed={muted}
                     onClick={() => setMuted((m) => !m)}
-                    className={`sm:hidden self-start h-9 shrink-0 rounded-full border px-4 inline-flex items-center gap-2 text-[13px] font-semibold transition ${TAP_44} ${
+                    className={`sm:hidden self-start h-9 shrink-0 rounded-full border px-4 inline-flex items-center gap-2 text-[13px] font-medium transition ${TAP_44} ${
                       muted ? "border-rose-400/60 bg-rose-400/15 text-rose-200" : "border-white/20 bg-white/10 text-slate-100"
                     }`}
                   >
@@ -2390,8 +2386,7 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Text speed:</span>
-                      <input
-                        type="range"
+                      <GameRange
                         aria-label="Text reveal speed (1x to 5x)"
                         min={1}
                         max={5}
@@ -2403,9 +2398,9 @@ export default function App() {
                             textSpeed: parseInt(e.target.value, 10),
                           }))
                         }
-                        className="w-24 accent-[#58a6ff]"
+                        className="w-24"
                       />
-                      <span className="font-semibold text-white w-6">{settings.textSpeed}x</span>
+                      <span className="font-medium text-white w-6">{settings.textSpeed}x</span>
                     </div>
 
                     {/* full screen only, as Cleista's stage-settings-fs-only rows: outside it they're in the panel under the
@@ -2457,7 +2452,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, showSubtitles: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>Show subtitles</span>
                     </label>
@@ -2469,7 +2464,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, showFurigana: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>Show Furigana</span>
                     </label>
@@ -2481,7 +2476,7 @@ export default function App() {
                         onChange={(e) =>
                           setSettings((s) => ({ ...s, enable3DStage: e.target.checked }))
                         }
-                        className="accent-[#58a6ff] h-4 w-4 rounded"
+                        className="game-check h-4 w-4 rounded"
                       />
                       <span>3D characters</span>
                     </label>
@@ -2603,14 +2598,15 @@ export default function App() {
 
             {/* 2. Cleista Middle Transport Bar */}
             <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
+              {/* tighter below 375 px, so Prev, Next, Auto and Voice stay on one row of a 320 px phone in Poppins */}
+              <div className="flex items-center gap-1.5 xs:gap-2 flex-wrap">
                 <button
                   type="button"
                   aria-label="Previous line"
                   onClick={handlePrev}
                   disabled={currentTurnIndex === 0}
                   title="Previous line"
-                  className={`relative inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-medium text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span className="hidden sm:inline">Prev</span>
@@ -2624,7 +2620,7 @@ export default function App() {
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
-                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-ink shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action-gradient hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-medium text-white shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
                   <span className="hidden sm:inline">Next</span>
@@ -2634,7 +2630,7 @@ export default function App() {
                   type="button"
                   onClick={toggleAutoPlay}
                   aria-pressed={autoPlay}
-                  className={`relative inline-flex items-center gap-2 rounded-full border px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${TAP_MIN_44} ${
+                  className={`relative inline-flex items-center gap-2 rounded-full border px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium transition ${TAP_MIN_44} ${
                     autoPlay
                       ? "border-action bg-action/20 text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/30"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
@@ -2657,7 +2653,7 @@ export default function App() {
                       AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
                   }}
                   disabled={!currentTurn.voiceUrl && !lineScriptVoice}
-                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                   title="Replay current character voice line"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Voice
@@ -2668,7 +2664,7 @@ export default function App() {
                   aria-pressed={lineBookmarked}
                   onClick={() => toggleBookmark(currentTurn)}
                   // phones: the stage's bookmark button (one row here, as Cleista's)
-                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
+                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-medium transition ${
                     lineBookmarked
                       ? "border-action bg-action/20 text-action"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
@@ -2689,7 +2685,7 @@ export default function App() {
                   aria-pressed={settings.showSubtitles}
                   onClick={toggleSubtitles}
                   // phones: in the settings
-                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
+                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-medium transition ${
                     settings.showSubtitles
                       ? "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
                       : "border-amber-400/60 bg-amber-400/15 text-amber-200" // subtitles off: a warning, as above
@@ -2711,18 +2707,17 @@ export default function App() {
 
               {/* Story Progress Slider + Stacked Line Counter & Remaining Time + Reading Settings Toggle */}
               <div className="flex-1 min-w-[200px] flex items-center justify-end gap-3.5">
-                <input
-                  type="range"
+                <GameRange
                   aria-label="Story progress (drag to jump to line)"
                   min={0}
                   max={scenario.turns.length - 1}
                   value={currentTurnIndex}
                   onChange={(e) => goToTurn(parseInt(e.target.value, 10))}
-                  className="flex-1 max-w-xs accent-[#58a6ff] cursor-pointer"
+                  className="flex-1 max-w-xs"
                 />
 
                 <div className="text-right leading-tight shrink-0 tabular-nums">
-                  <div className="text-xs sm:text-sm font-bold text-slate-100">
+                  <div className="text-xs sm:text-sm font-medium text-slate-100">
                     {currentTurn.lineNumber} / {scenario.totalTurns}
                   </div>
                   <div className="text-[11px] text-slate-400">
@@ -2760,8 +2755,7 @@ export default function App() {
                     title="How fast dialogue text types out. 1x matches the game, higher is faster."
                   >
                     <span className="text-slate-400">Text speed:</span>
-                    <input
-                      type="range"
+                    <GameRange
                       aria-label="Text reveal speed (1x to 5x)"
                       min={1}
                       max={5}
@@ -2773,9 +2767,9 @@ export default function App() {
                           textSpeed: parseInt(e.target.value, 10),
                         }))
                       }
-                      className="w-28 accent-[#58a6ff]"
+                      className="w-28"
                     />
-                    <span className="font-semibold text-slate-200 w-6">
+                    <span className="font-medium text-slate-200 w-6">
                       {settings.textSpeed}x
                     </span>
                   </div>
@@ -2830,7 +2824,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showSubtitles: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Show subtitles on stage</span>
                   </label>
@@ -2842,7 +2836,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showFurigana: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Show Furigana (Ruby)</span>
                   </label>
@@ -2857,7 +2851,7 @@ export default function App() {
                           hidePrimaryWhenTranslated: e.target.checked,
                         }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Hide Second Language on stage</span>
                   </label>
@@ -2906,7 +2900,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, enable3DStage: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>3D characters</span>
                   </label>
@@ -2958,7 +2952,7 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, pauseWhenHidden: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Pause when tab hidden</span>
                   </label>
@@ -2973,7 +2967,7 @@ export default function App() {
                           removeRoundedCorners: e.target.checked,
                         }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Remove rounded corners</span>
                   </label>
@@ -2988,15 +2982,14 @@ export default function App() {
                       onChange={(e) =>
                         setSettings((s) => ({ ...s, showDebugInfo: e.target.checked }))
                       }
-                      className="accent-[#58a6ff] h-4 w-4 rounded"
+                      className="game-check h-4 w-4 rounded"
                     />
                     <span>Debug info</span>
                   </label>
 
                   <div className="flex items-center gap-2">
                     <span className="text-slate-400">Auto pause:</span>
-                    <input
-                      type="range"
+                    <GameRange
                       min={0.2}
                       max={3}
                       step={0.1}
@@ -3007,7 +3000,7 @@ export default function App() {
                           autoPlayDelaySec: parseFloat(e.target.value),
                         }))
                       }
-                      className="w-20 accent-[#58a6ff]"
+                      className="w-20"
                     />
                     <span className="font-mono text-slate-200">
                       {settings.autoPlayDelaySec.toFixed(1)}s
@@ -3067,11 +3060,11 @@ export default function App() {
             {/* Cleista Script Header Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-3">
-                <h2 className="text-lg font-bold text-white tracking-tight">Script</h2>
+                <h2 className="text-lg font-medium text-white tracking-tight">Script</h2>
                 <button
                   type="button"
                   onClick={() => setCreditsOpen(true)}
-                  className="rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 py-1.5 text-xs font-semibold text-slate-200 transition"
+                  className="rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 py-1.5 text-xs font-medium text-slate-200 transition"
                 >
                   Credits & Sources
                 </button>
@@ -3191,7 +3184,7 @@ export default function App() {
                             className="w-10 h-10 rounded-full object-cover border border-slate-700/80 bg-slate-800"
                           />
                         ) : (
-                          <div className="w-10 h-10 rounded-full bg-slate-800/80 border border-slate-700 flex items-center justify-center text-xs font-bold text-slate-400">
+                          <div className="w-10 h-10 rounded-full bg-slate-800/80 border border-slate-700 flex items-center justify-center text-xs font-medium text-slate-400">
                             #{t.lineNumber}
                           </div>
                         )}
@@ -3207,7 +3200,7 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                             <span
-                              className="text-xs font-bold"
+                              className="text-xs font-medium"
                               style={{ color: t.characterColor || "#94a3b8" }}
                             >
                               {tl.speaker || t.speakerEn || "Narration"}
@@ -3236,7 +3229,7 @@ export default function App() {
                         <div className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span
-                              className="text-xs font-bold"
+                              className="text-xs font-medium"
                               style={{ color: t.characterColor || "#94a3b8" }}
                             >
                               {t.speakerJp || "ナレーション"}
@@ -3297,7 +3290,7 @@ export default function App() {
                       className="rounded-xl border border-slate-700/80 bg-[#131f33] hover:bg-[#1a2942] px-4 py-2.5 text-left text-xs transition"
                     >
                       <div className="text-slate-400">← Previous Part</div>
-                      <div className="font-semibold text-slate-100 mt-0.5">
+                      <div className="font-medium text-slate-100 mt-0.5">
                         {prevEpisode.seriesTitleEn} · {prevEpisode.partTitleEn}
                       </div>
                     </button>
@@ -3311,7 +3304,7 @@ export default function App() {
                       className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition ml-auto"
                     >
                       <div className="text-action">Next Part →</div>
-                      <div className="font-semibold text-white mt-0.5">
+                      <div className="font-medium text-white mt-0.5">
                         {nextEpisode.seriesTitleEn} · {nextEpisode.partTitleEn}
                       </div>
                     </button>

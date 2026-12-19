@@ -10,9 +10,11 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
+import { hasDeferredMip0, loAstcGlbUrl, upgradeDeferredMip0 } from "../engine/deferredMip0";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
+import { graftHead, isFaceRoot, isHairMesh, type GraftAvatar, type HeadGraft } from "../engine/headGraft";
 import { createSubBoneController } from "../engine/subBoneController";
 import {
   createCostumeCloth,
@@ -39,7 +41,7 @@ import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
 import type { PreviewModel } from "../live/LiveStage";
 import { isTouch } from "../live/touch";
 import { setStoryPreviewSource } from "../storyPreview";
-import { costumeGlb, costumeInstance, dressed, emotionDataUrl, wornAsset } from "../storyWardrobe";
+import { costumeGlb, costumeInstance, dressed, emotionDataUrl, headOf, outfitFace, wornAsset } from "../storyWardrobe";
 import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
@@ -516,43 +518,183 @@ function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek
 
 /**
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
- * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
+ * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
+ * version, its lo GLB first (`<id>_astc_lo.glb`, its textures' top level after: deferredMip0.ts), where there is one.
  * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
  */
 /** A costume GLB's ASTC version: same directory, so the same ?v= */
 const astcGlbUrl = (glbUrl: string) => glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
-/** The plain GLB an ASTC version is of (itself for any other URL). */
-const plainGlbUrl = (url: string) => url.replace(/_astc\.glb(\?|$)/, ".glb$1");
+/** The plain GLB an ASTC version (or its lo GLB) is of (itself for any other URL). */
+const plainGlbUrl = (url: string) => url.replace(/_astc(_lo)?\.glb(\?|$)/, ".glb$2");
 
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
   loader.setKTX2Loader(costumeKtx2Loader());
   const astcUrl = astcGlbUrl(glbUrl);
-  return loadGltfCached(loader, astcUrl, instance).catch((e) => {
-    noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
-    if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
-    return loadGltfCached(loader, glbUrl, instance);
-  });
+  const astc = () =>
+    loadGltfCached(loader, astcUrl, instance).catch((e) => {
+      noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
+      if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
+      return loadGltfCached(loader, glbUrl, instance);
+    });
+  if (noLoVersion.has(glbUrl)) return astc();
+  // the lo GLB first (deferredMip0.ts): its textures' top level comes once the line's stage is in (onGateReady)
+  const loUrl = loAstcGlbUrl(astcUrl);
+  return loadGltfCached(loader, loUrl, instance).then(
+    (gltf) => {
+      if (hasDeferredMip0(gltf)) {
+        gltf.userData.__loUrl = loUrl;
+        gltf.scene.userData.__upgradeMip0 ??= () => upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed });
+      }
+      return gltf;
+    },
+    (e) => {
+      noLoVersion.add(glbUrl);
+      if (!String(e).includes("404")) console.warn(`[stage] ${loUrl} failed, using the whole ASTC GLB`, e);
+      return astc();
+    }
+  );
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
 const noAstcVersion = new Set<string>();
+/** Costume GLBs without a lo GLB (or whose lo GLB failed). */
+const noLoVersion = new Set<string>();
 
 let previewSeq = 0;
 /** A costume GLB loaded as a copy of its own and not kept: the costume picker's preview frees it when it's done. */
 async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   const instance = `preview-${++previewSeq}`;
   try {
-    return await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
+    const gltf = await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
+    gltf.scene.userData.__upgradeMip0WhenReady = true; // (one big figure: its top mip level once prepared)
+    return gltf;
   } finally {
     for (const key of [...gltfCache.keys()]) if (key.endsWith(`#${instance}`)) gltfCache.delete(key);
   }
 }
 
+/** A costume's avatar JSON (`<id>_avatar.json`: its humanoid bones and sub-bones), for a head graft; null if missing. */
+function loadAvatarCached(costume: string): Promise<GraftAvatar | null> {
+  let p = avatarCache.get(costume);
+  if (!p) {
+    p = fetch(assetUrl(`/assets/3d/costume/${costume}/${costume}_avatar.json`))
+      .then((r) => (r.ok ? (r.json() as Promise<GraftAvatar>) : null))
+      .catch(() => {
+        avatarCache.delete(costume); // asked for again by the next copy's graft
+        return null;
+      });
+    avatarCache.set(costume, p);
+  }
+  return p;
+}
+const avatarCache = new Map<string, Promise<GraftAvatar | null>>();
+/** Her copies of an outfit with a head grafted on (`url#instance`): their donor isn't loaded again. */
+const graftedCopies = new Set<string>();
+/** Worn rig keys whose head couldn't be grafted: she shows her outfit's own face, with its data (outfitFace). */
+const headless = new Set<string>();
+
+/** The textures a loaded glTF made (not the shared defaults its game materials also use). */
+async function gltfTextures(gltf: any): Promise<Set<THREE.Texture>> {
+  const count = gltf.parser.json.textures?.length ?? 0;
+  const textures = await Promise.all(
+    Array.from({ length: count }, (_, i) => (gltf.parser.cache.get(`texture:${i}`) as Promise<THREE.Texture> | undefined)?.catch(() => null))
+  );
+  return new Set(textures.filter((t): t is THREE.Texture => !!t));
+}
+
 /**
- * Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures.
- * `inUse`: geometry, materials and textures something else still draws (a prop's copies share its geometry), kept.
+ * Put the head and hair of the costume a worn rig key names (`outfit+head`) on her prepared outfit, a copy of her own
+ * (costumeInstance), once per copy: the choreo viewer's graft (headGraft.ts, LiveStage.graftHead), with the donor
+ * loaded as a copy of its own (`donor`, when its load was started ahead) and prepared as the stage prepares a costume.
+ * The face rig and hair move over; what's left of the donor is freed, and the textures that came with them are freed
+ * with the outfit (disposeGltf). The rest pose is taken again, and the graft's cloth builder (HeadGraft.cloth, holding
+ * what it needs of the donor until the cloth is built) waits on the scene as `__graftCloth`. True if grafted; a head
+ * that fails to load or graft leaves her own.
+ * `exported`: filled with the donor's exported materials before the game's replace them (the preview's cut-outs).
+ */
+function graftHeadOnce(
+  gltf: any,
+  key: string,
+  texLoader: THREE.TextureLoader,
+  exported?: Map<THREE.Mesh, THREE.Material | THREE.Material[]>,
+  donor?: Promise<any>
+): Promise<boolean> {
+  const scene = gltf.scene as THREE.Object3D;
+  if (scene.userData.__graft) {
+    void donor?.then((g) => disposeGltf(g), () => {}); // (grafted already)
+    return scene.userData.__graft;
+  }
+  scene.userData.__graft = (async (): Promise<boolean> => {
+    const outfit = outfitOf(key);
+    const head = headOf(key)!;
+    const donorUrl = costumeGlb(head);
+    let donorGltf: any = null;
+    try {
+      const [loaded, av, donorAv, toonParams] = await Promise.all([
+        donor ?? loadCostumeGltfOnce(donorUrl), loadAvatarCached(outfit), loadAvatarCached(head), loadToonParamsCached(donorUrl),
+      ]);
+      donorGltf = loaded;
+      delete donorGltf.scene.userData.__upgradeMip0WhenReady; // (its top mip level goes with the outfit's, below)
+      if (!av || !donorAv) throw new Error("no avatar JSON");
+      donorGltf.scene.traverse((o: THREE.Object3D) => {
+        if ((o as THREE.Mesh).isMesh) exported?.set(o as THREE.Mesh, (o as THREE.Mesh).material);
+      });
+      const donorScene = await prepareCostumeScene(donorGltf, null, toonParams, texLoader);
+      // the cloth files name nodes by their prefab paths, from the names before GLTFLoader's
+      tagGltfOrigNames(gltf);
+      tagGltfOrigNames(donorGltf);
+      const shown = (o: THREE.Object3D) => {
+        for (let p: THREE.Object3D | null = o; p && p !== donorScene; p = p.parent) if (!p.visible) return false;
+        return true;
+      };
+      const hair: THREE.Mesh[] = [];
+      donorScene.traverse((o) => {
+        if ((o as THREE.SkinnedMesh).isSkinnedMesh && isHairMesh(o) && shown(o)) hair.push(o as THREE.Mesh);
+      });
+      const drop: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (isFaceRoot(o) || isHairMesh(o)) drop.push(o);
+      });
+      const graft = graftHead({ model: scene, av, donor: donorScene, donorAv, hair, drop });
+      if (!graft) throw new Error("can't be grafted");
+      // what came over (the hair, the face rig) is the outfit's now; the rest of the donor goes
+      const own = await gltfTextures(donorGltf);
+      const textures = new Set<THREE.Texture>();
+      for (const root of [graft.faceRoot, ...hair]) {
+        root.traverse((o) => {
+          for (const m of objectMaterials(o)) for (const t of materialTextures(m)) if (own.has(t)) textures.add(t);
+        });
+      }
+      scene.userData.__graftTextures = textures;
+      // the head's top mip level (a lo GLB's: deferredMip0.ts) comes with the outfit's, for as long as the outfit lives
+      const donorLo = donorGltf.userData.__loUrl as string | undefined;
+      if (donorLo) {
+        const donor = donorGltf;
+        const outfitUpgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
+        scene.userData.__upgradeMip0 = () =>
+          Promise.all([outfitUpgrade?.(), upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed })]).then(() => {});
+      }
+      void disposeGltf(donorGltf, textures as Set<unknown>);
+      scene.userData.__restPose = snapshotPose(scene);
+      scene.userData.__graftCloth = graft.cloth;
+      return true;
+    } catch (e) {
+      console.warn(`[StageCanvas] head ${head} on ${outfit}: keeping her own`, e);
+      if (donorGltf) void disposeGltf(donorGltf);
+      return false;
+    }
+  })();
+  return scene.userData.__graft;
+}
+
+/**
+ * Free a loaded glTF's GPU resources (a copy no one else draws): geometry, materials, skeletons and textures (with a
+ * grafted head's, graftHeadOnce). `inUse`: geometry, materials and textures something else still draws (a prop's
+ * copies share its geometry), kept.
  */
 async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
+  gltf.userData.__disposed = true; // (a top mip level still downloading for it is dropped: deferredMip0.ts)
+  for (const t of (gltf.scene.userData.__graftTextures as Set<THREE.Texture> | undefined) ?? []) if (!inUse.has(t)) t.dispose();
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
     const mesh = o as THREE.Mesh;
@@ -616,7 +758,7 @@ function partAssetUrls(part: ScenarioData): Set<string> {
  */
 function evictUnusedAssets(
   keep: Set<string>,
-  /** the members of the new part: a costume copy of a member's own (`url#name`, costumeInstance) goes with her */
+  /** the costume copies the new part's members wear now (`url#<instance>`, costumeInstance): other copies go */
   cast: Set<string>,
   /** the scene's objects, geometry, materials and textures (what's still drawn isn't disposed) */
   inUse: Set<unknown>,
@@ -628,6 +770,7 @@ function evictUnusedAssets(
     const at = key.indexOf("#");
     if (at < 0 ? kept(key) : kept(key.slice(0, at)) && cast.has(key.slice(at + 1))) continue;
     gltfCache.delete(key);
+    if (at >= 0) graftedCopies.delete(`${plainGlbUrl(key.slice(0, at))}${key.slice(at)}`);
     p.then(
       (gltf) => {
         if (!inUse.has(gltf.scene)) void settled(gltf.scene).then(() => disposeGltf(gltf, inUse));
@@ -674,6 +817,8 @@ async function prepareCostumeScene(
     ).finally(() => releaseGlbBinary(gltf)); // (its textures are all in now)
   }
   await modelScene.userData.__toonReady;
+  // the costume picker's preview: its textures are all loaded now (prepareGameCostume), so level 0 can go in
+  if (modelScene.userData.__upgradeMip0WhenReady) void modelScene.userData.__upgradeMip0?.().catch(() => {});
   if (!modelScene.userData.__toonProcessed) {
     modelScene.userData.__toonProcessed = true;
     // Record the hips' rest height before any motion moves them (retargeting scales by it).
@@ -816,16 +961,59 @@ function applyPose(pose: PoseSnapshot) {
  * exactly, so the mixer's last written values stay true. The cloth takes the pose it's built in as its
  * initial pose, and it's shared by every later use of the cached scene.
  */
-function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, json: CostumeClothJson): CostumeCloth | null {
+function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, build: () => CostumeCloth | null): CostumeCloth | null {
   const now = snapshotPose(model);
   applyPose(rest);
   model.updateMatrixWorld(true);
   try {
-    return createCostumeCloth(model, json);
+    return build();
   } finally {
     applyPose(now);
     model.updateMatrixWorld(true);
   }
+}
+
+/**
+ * While the line's music downloads, GLB loads wait for it (#213): sharing a slow link with the stage's GLBs (13 MB for
+ * 103-ep3-part1's line 1), its BGM came in after line 1's gate gave up (15 s), so the scene played without music for
+ * its first 18 s at 1.6 Mbps. The gate waits for both, so on a link they share the stage is in at about the same time
+ * either way. At most GLB_HOLD_MAX_MS: past it the link is too slow for the gate to get both, and the cast comes first.
+ * Only on a link slow enough for the stage's downloads to be what the gate waits for (slowLink): on a fast one the gate
+ * waits for the GLBs' parsing, and holding them cost line 1 the music's time to its first byte and then theirs (0.7 s
+ * at 150 ms a round trip).
+ */
+let glbHold: Promise<void> | null = null;
+const GLB_HOLD_MAX_MS = 10_000;
+/** Under this (16 Mbps), line 1's ~13 MB of GLBs take longer to come than to parse on a phone (4 s with the CPU 4x slowed) */
+const SLOW_LINK_BYTES_PER_SEC = 2e6;
+/**
+ * Whether the page's downloads so far came slower than SLOW_LINK_BYTES_PER_SEC: the fastest same-origin file of 64 KB or
+ * more (the build's JS, the part's JSON), its bytes over the time from its first byte to its last (Resource Timing, so
+ * the wait for the first byte doesn't count; the bucket's files have no sizes there). Not known (all from the HTTP
+ * cache: the same part opened again within Pages' 10 minutes, whose BGM and GLBs are in assetCache's copies by then):
+ * slow, as a phone may be.
+ */
+function slowLink(): boolean {
+  let fastest = 0;
+  for (const e of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
+    // (downloads only: a cache hit's transferSize is 0, a 304's its headers alone, under the body's size)
+    if (e.transferSize <= e.encodedBodySize || e.encodedBodySize < 64_000 || !e.responseStart) continue;
+    fastest = Math.max(fastest, e.encodedBodySize / Math.max((e.responseEnd - e.responseStart) / 1000, 0.001));
+  }
+  return fastest < SLOW_LINK_BYTES_PER_SEC;
+}
+/** Hold new GLB loads until `until` settles (or GLB_HOLD_MAX_MS, or the returned release). */
+function holdGlbs(until: Promise<unknown>): () => void {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  const timer = window.setTimeout(release, GLB_HOLD_MAX_MS);
+  void until.finally(release);
+  glbHold = hold;
+  void hold.then(() => {
+    window.clearTimeout(timer);
+    if (glbHold === hold) glbHold = null;
+  });
+  return release;
 }
 
 /** One load (and one scene) per URL, or per URL and `instance` for a separate copy. */
@@ -833,10 +1021,12 @@ function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise
   const key = instance ? `${url}#${instance}` : url;
   let p = gltfCache.get(key);
   if (!p) {
-    gltfInflight++;
-    p = new Promise((resolve, reject) => {
-      loader.load(url, resolve, undefined, reject);
-    }).then((gltf: any) => {
+    const load = () =>
+      new Promise((resolve, reject) => {
+        gltfInflight++; // (a held load isn't downloading yet)
+        loader.load(url, resolve, undefined, reject);
+      });
+    p = (glbHold ? glbHold.then(load) : load()).then((gltf: any) => {
       // without textures (a motion) nothing is loaded from it later
       if (!gltf.parser.json.textures?.length) releaseGlbBinary(gltf);
       return gltf;
@@ -1408,6 +1598,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // Why the line's timers are on hold: the stage is paused ("stage"), a movie is buffering ("movie")
   const timerHoldsRef = useRef(new Set<string>());
   const firstGateDoneRef = useRef(false);
+  // whether a model that arrives now fetches its textures' top mip level (deferredMip0.ts): once a line's stage is in
+  const topMipsOpenRef = useRef(false);
   // Novel mode: NovelView.ShowAsync renders the story camera once and disables it (5.1.0 RVA 0x43F02C4) and only
   // [ノベル背景更新] renders it again (UpdateBackground, 0x43F06F4), so the picture stays still (no blinks, no lip flap)
   // under the novel view. The scripted camera only: a free orbit view keeps drawing.
@@ -2231,23 +2423,28 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   /**
    * A costume for the picker's preview: its own copy, prepared as the stage prepares a character's (prepareCostumeScene),
-   * smiling and blinking with her character's EmotionData. `free` disposes the copy.
+   * with the head it grafts on (`outfit+head`, graftHeadOnce), smiling and blinking with her face's EmotionData. `free`
+   * disposes the copy.
    */
   const buildPreviewModel = async (key: string): Promise<PreviewModel | null> => {
-    const id = outfitOf(key); // (the story has no grafted heads)
+    const id = outfitOf(key);
+    const head = headOf(key);
     const glbUrl = costumeGlb(id);
-    const emotionUrl = emotionDataUrl(characterOf(id));
-    const [gltf, emotionData, toonParams] = await Promise.all([
-      loadCostumeGltfOnce(glbUrl),
-      emotionUrl ? loadEmotionDataCached(emotionUrl) : null,
-      loadToonParamsCached(glbUrl),
-    ]);
+    // her face's (the head's, unless it can't be grafted), asked for meanwhile
+    const emotionOf = (costume: string) => {
+      const url = emotionDataUrl(characterOf(costume));
+      return url ? loadEmotionDataCached(url) : Promise.resolve(null);
+    };
+    void emotionOf(head ?? id);
+    const [gltf, toonParams] = await Promise.all([loadCostumeGltfOnce(glbUrl), loadToonParamsCached(glbUrl)]);
     // the exported materials, for the silhouette's cut-outs (texture alpha), before the game's replace them
     const exported = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     gltf.scene.traverse((o: THREE.Object3D) => {
       if ((o as THREE.Mesh).isMesh) exported.set(o as THREE.Mesh, (o as THREE.Mesh).material);
     });
     const model = await prepareCostumeScene(gltf, null, toonParams, texLoaderRef.current);
+    const grafted = head ? await graftHeadOnce(gltf, key, texLoaderRef.current, exported) : false;
+    delete model.userData.__graftCloth; // (the preview has no cloth)
     const cutouts: PreviewModel["cutouts"] = [];
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -2256,13 +2453,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       cutouts.push({ mesh, src: src ? (Array.isArray(src) ? src : [src]) : [], array: Array.isArray(src) });
     });
     // programs compiled and textures uploaded now, not in the first preview frame that draws her (a freeze on phones)
-    await prepareGpu(model);
+    const [emotionData] = await Promise.all([emotionOf(grafted ? head! : id), prepareGpu(model)]);
     const emotion = new StoryEmotion(model, emotionData ?? NO_EMOTION_DATA);
     emotion.play(PREVIEW_EMOTION, false);
     return {
       model,
       face: null,
-      faceCostume: id,
+      faceCostume: grafted ? head! : id,
       copyFaceBones: createFaceBonesCopier(model),
       subBones: createSubBoneController(model),
       cutouts,
@@ -2349,7 +2546,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (!sceneRef.current) return;
     lastCharStateRef.current.set(scripted.name, { state: scripted, turnIndex });
     // in the outfit the cast editor gave her (storyWardrobe.ts); `costumeId` is then the worn rig key
-    const { state: cState, instance } = dressed(scripted);
+    const worn = dressed(scripted);
+    const instance = worn.instance;
+    let cState = headless.has(worn.state.costumeId) ? outfitFace(scripted, worn.state) : worn.state;
     const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
     charSyncGenRef.current.set(cState.name, gen);
     let loaded = charactersRef.current.get(cState.name);
@@ -2365,8 +2564,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       loadingCharsRef.current.add(cState.name);
       // her motion downloads with the model, not after it (applyCharacterMotion takes it from the cache)
       if (cState.motionUrl) loadGltfCached(gltfLoaderRef.current, cState.motionUrl).catch(() => {});
+      // a grafted head (`outfit+head`): its costume loads beside her outfit, unless her copy has it grafted already
+      const head = headOf(cState.costumeId);
+      const copy = `${cState.glbUrl}#${instance}`;
+      let donor = head && !graftedCopies.has(copy) ? loadCostumeGltfOnce(costumeGlb(head)) : undefined;
       try {
-        const clothJson = loadClothJsonCached(outfitOf(cState.costumeId)); // small: usually there before the model
+        const outfit = outfitOf(cState.costumeId);
+        // small: usually there before the model (the head's hair brings its own)
+        const clothJson = Promise.all([loadClothJsonCached(outfit), head ? loadClothJsonCached(head) : null]);
         const [gltf, emotionData, toonParams] = await Promise.all([
           loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
           loadEmotionDataCached(cState.emotionDataUrl),
@@ -2374,20 +2579,42 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         ]);
 
         const modelScene = await prepareCostumeScene(gltf, cState.eyeHighlightUrl, toonParams, texLoaderRef.current);
+        // (her own copy: costumeInstance)
+        let face = emotionData;
+        if (head) {
+          const grafted = await graftHeadOnce(gltf, cState.costumeId, texLoaderRef.current, undefined, donor);
+          donor = undefined; // (graftHeadOnce's now)
+          if (grafted) graftedCopies.add(copy);
+          // without it, her outfit's own face with its own data (headless); a copy grafted since, the head's again
+          if (grafted ? headless.delete(cState.costumeId) : !headless.has(cState.costumeId)) {
+            if (!grafted) headless.add(cState.costumeId);
+            cState = grafted ? worn.state : outfitFace(scripted, cState);
+            face = await loadEmotionDataCached(cState.emotionDataUrl);
+          }
+        }
 
         // The cloth, built once on the shared scene (after prepareGameCostume's outline twins, which then share
         // the skirt's deformed geometry) and always from the rest pose. The frame loop reads it from the scene,
         // so a file that arrives after the wait reaches every character on this costume; one that failed is
-        // fetched again by the costume's next load.
+        // fetched again by the costume's next load. A grafted head's (graftHeadOnce) is the graft's: the outfit's
+        // without its own hair, and the head's hair.
         const needsCloth = () => Boolean(modelScene.userData.__toonReady) && modelScene.userData.__cloth === undefined;
-        const buildCloth = (json: CostumeClothJson) => {
+        const buildCloth = ([json, headJson]: (CostumeClothJson | null)[]) => {
+          const graftCloth = modelScene.userData.__graftCloth as HeadGraft["cloth"] | undefined;
+          // (a file that failed to load isn't in the cache: not built until the next load has it)
+          if (!clothJsonCache.has(outfit) || (graftCloth && !clothJsonCache.has(head!))) return;
           try {
             tagGltfOrigNames(gltf);
-            modelScene.userData.__cloth = buildClothAtRest(modelScene, modelScene.userData.__restPose, json);
+            if (json || (graftCloth && headJson)) {
+              modelScene.userData.__cloth = buildClothAtRest(modelScene, modelScene.userData.__restPose, () =>
+                graftCloth ? graftCloth(json, headJson) : createCostumeCloth(modelScene, json!)
+              );
+            }
           } catch (e) {
             console.warn(`[StageCanvas] Cloth setup failed for ${cState.costumeId}:`, e);
             modelScene.userData.__cloth = null;
           }
+          delete modelScene.userData.__graftCloth; // (and its hold on the donor's nodes)
         };
         if (needsCloth()) {
           const json = await Promise.race([
@@ -2399,7 +2626,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             // late: put it on when it arrives (one wait per scene, whatever happens to this sync)
             modelScene.userData.__clothLate = clothJson.then((late) => {
               modelScene.userData.__clothLate = undefined;
-              if (late && needsCloth()) buildCloth(late);
+              if (needsCloth()) buildCloth(late);
             });
           }
         }
@@ -2425,7 +2652,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           rootGroup,
           modelScene,
           mixer: new THREE.AnimationMixer(modelScene),
-          emotion: new StoryEmotion(modelScene, emotionData ?? NO_EMOTION_DATA),
+          emotion: new StoryEmotion(modelScene, face ?? NO_EMOTION_DATA),
           flush: new FaceFlush(modelScene),
           lookAt: new StoryLookAt(rootGroup, modelScene),
           currentBlush: null,
@@ -2447,8 +2674,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           syncSeq: 0,
         };
         charactersRef.current.set(cState.name, loaded);
+        // a member who arrives once the line's stage is in (a hidden load, a late walk-on) gets her top mip level now
+        if (topMipsOpenRef.current) void modelScene.userData.__upgradeMip0?.().catch(() => {});
       } catch (err) {
         console.warn(`[StageCanvas] Character load failed for ${cState.name}:`, err);
+        void donor?.then((g) => disposeGltf(g), () => {}); // (never grafted)
         return;
       } finally {
         // (a newer sync's load is still going)
@@ -2848,7 +3078,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         for (const t of materialTextures(m)) inUse.add(t);
       }
     });
-    evictUnusedAssets(keep, new Set(members.map((c) => c.name)), inUse, settled);
+    evictUnusedAssets(keep, new Set(members.map((c) => costumeInstance(c, wornAsset(c, wardrobe)))), inUse, settled);
   }, [part]);
 
   // Apply turn snapshot and schedule intra-turn choreography events
@@ -2969,6 +3199,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
     // holds the line (voice, typewriter, timeline, Next) until the stage is ready.
     const trackedTasks: Array<{ name: string; promise: Promise<unknown> }> = [];
+    topMipsOpenRef.current = false; // (until this line's stage is in: its loads come first)
     const addLoad = (name: string, promise: Promise<unknown>) => {
       trackedTasks.push({ name, promise });
     };
@@ -2983,6 +3214,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         .filter((u): u is string => Boolean(u))
     );
     for (const url of bgmUrls) addLoad("music", audioMixer.prefetchBgm(url));
+    // and on a slow link its file comes before the stage's GLBs (holdGlbs)
+    const bgmDownloads = [...bgmUrls].map((url) => audioMixer.bgmDownload(url)).filter((p): p is Promise<void> => p !== null);
+    const releaseGlbs = enable3D && bgmDownloads.length && slowLink() ? holdGlbs(Promise.all(bgmDownloads)) : null;
 
     // The line's state at once (its first frame; again when an opening is cut short). `afterOpening`: the opening has
     // played up to line 1's message, so this brings in what runs with it (in order: expression blends, look-at
@@ -3563,12 +3797,19 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (cancelled || gateSettled) return;
       gateSettled = true;
       firstGateDoneRef.current = true;
+      releaseGlbs?.(); // (the hold is for the gate: in by now, or it gave up)
       // (before its opening: the part's set from line 1's shot, which the opening's walk-ons come into)
       if (reseatOrbitRef.current) {
         reseatOrbitRef.current = false;
         if (cameraModeRef.current === "orbit") seatOrbit();
       }
       for (const c of hiddenLoads) loadHidden(c, arrivedInOrder);
+      // the line's members' textures get their top mip level now (a lo GLB's: deferredMip0.ts); members whose model is
+      // still coming (a timed-out gate, the hidden loads) get theirs as they arrive (syncCharacter, topMipsOpenRef)
+      topMipsOpenRef.current = true;
+      for (const name of Object.keys(snap.characters)) {
+        void charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0?.().catch(() => {});
+      }
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);
@@ -3595,6 +3836,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)

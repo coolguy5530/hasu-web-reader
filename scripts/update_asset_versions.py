@@ -7,9 +7,9 @@ get the new files at once, instead of old copies for up to 6 days (a versioned s
 same for a 6-day window, and the objects are cached for 7).
 
 A directory's hash covers the names and MD5s (CRC32C or generation for objects without one) of the
-files directly in it. GLB/JSON uploaded with --gzip-local get a new MD5 even when unchanged (gcloud's
-gzip header holds a timestamp), so re-uploading unchanged files makes returning users re-download
-that directory: upload only what changed. Per directory, not per file: 1.5k entries instead of 50k
+files directly in it. JSON uploaded with --gzip-local gets a new MD5 even when unchanged (gcloud's
+gzip header holds a timestamp; GLBs, stored Brotli-encoded since #196, don't), so re-uploading unchanged
+files makes returning users re-download that directory: upload only what changed. Per directory, not per file: 1.5k entries instead of 50k
 (a changed file also re-keys its neighbours, a cost directories with real changes pay anyway). Only the prefixes the signer serves publicly are listed, so the bundle doesn't name anything
 in the private dumps.
 

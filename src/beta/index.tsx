@@ -91,7 +91,7 @@ function EdgeTab({ onOpen }: { onOpen: () => void }) {
       className={`fixed left-0 z-[950] flex h-14 w-7 -translate-y-1/2 touch-none select-none flex-col items-center justify-center gap-1 rounded-r-md border border-l-0 border-line bg-surface/80 text-action opacity-80 backdrop-blur-sm hover:opacity-100 ${FOCUS}`}
     >
       <MessageSquareText className="h-3.5 w-3.5" />
-      <span className="text-[9px] font-semibold uppercase tracking-wider [writing-mode:vertical-rl]">Beta</span>
+      <span className="text-[9px] font-medium uppercase tracking-wider [writing-mode:vertical-rl]">Beta</span>
     </button>
   );
 }
@@ -163,7 +163,7 @@ function BetaFeedback() {
             className="max-h-[90dvh] w-full overflow-y-auto rounded-t-xl border border-line bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-fg shadow-2xl sm:max-w-md sm:rounded-xl"
           >
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold">Send feedback</h2>
+              <h2 className="text-base font-medium">Send feedback</h2>
               <button type="button" onClick={() => setOpen(false)} aria-label="Close" className={`rounded-md p-2.5 text-muted hover:text-fg ${FOCUS}`}>
                 <X className="h-4 w-4" />
               </button>
@@ -179,7 +179,7 @@ function BetaFeedback() {
             />
             {shot ? (
               <label className="mt-3 flex cursor-pointer items-start gap-3">
-                <input type="checkbox" checked={withShot} onChange={(e) => setWithShot(e.target.checked)} className="mt-1 h-4 w-4 accent-action" />
+                <input type="checkbox" checked={withShot} onChange={(e) => setWithShot(e.target.checked)} className="mt-1 h-4 w-4 game-check" />
                 <span className="min-w-0 flex-1">
                   <span className="block">Include this picture</span>
                   <img src={shot} alt="The 3D view when you tapped Beta" className={`mt-2 max-h-28 rounded-lg border border-line ${withShot ? "" : "opacity-40"}`} />
@@ -200,7 +200,7 @@ function BetaFeedback() {
                 type="button"
                 onClick={send}
                 disabled={!canSend}
-                className={`min-h-11 rounded-md bg-action px-4 font-semibold text-ink disabled:opacity-40 ${FOCUS}`}
+                className={`min-h-11 rounded-md bg-action-gradient px-4 font-medium text-white disabled:opacity-40 ${FOCUS}`}
               >
                 {state === "sending" ? "Sending…" : state === "sent" ? "Thanks!" : "Send"}
               </button>

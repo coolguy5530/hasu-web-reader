@@ -4,14 +4,14 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
  * The game's filter popup (`ArchiveFilterPopup`, the archive list's; the gacha list's filter uses it too), look and
  * all: kept when the rest of the lists was redone (docs/ui.md).
  *
- * Every GradientColor in the game's archive list and its popups runs left #65defc to right #938aff. Only the popup
- * keeps it (header, OK button, the radio buttons' dot); the lists around it use the site's periwinkle `action`.
+ * Every GradientColor in the game's archive list and its popups runs left #65defc to right #938aff: the site's
+ * `action-gradient` (tailwind.config.js), on the filled controls site-wide.
  */
-export const GAME_GRADIENT = "bg-gradient-to-r from-[#65defc] to-[#938aff]";
+export const GAME_GRADIENT = "bg-action-gradient";
 
 /** The popup's section labels (スクコネ, 出演者): a #73a1ff pill with white text. */
 export function SectionLabel({ children }: { children: ReactNode }) {
-  return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-bold text-white first:mt-1">{children}</div>;
+  return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-medium text-white first:mt-1">{children}</div>;
 }
 
 /**
@@ -101,7 +101,7 @@ export function Popup({
           <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
           <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
           <span aria-hidden className="absolute left-14 -top-7 h-12 w-12 rotate-45 bg-white/[0.07]" />
-          <span className="relative font-jp text-sm font-bold text-white drop-shadow-sm">{title}</span>
+          <span className="relative font-jp text-sm font-medium text-white drop-shadow-sm">{title}</span>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-2">{children}</div>
         <div className="grid grid-cols-3 gap-2 border-t border-slate-800 px-4 py-2.5 font-jp text-xs">
@@ -112,7 +112,7 @@ export function Popup({
           <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
             {labels.reset}
           </button>
-          <button type="button" onClick={onOk} className={`rounded-full py-1.5 font-bold text-white shadow hover:brightness-110 ${GAME_GRADIENT}`}>
+          <button type="button" onClick={onOk} className={`rounded-full py-1.5 font-medium text-white shadow hover:brightness-110 ${GAME_GRADIENT}`}>
             {labels.ok}
           </button>
         </div>
