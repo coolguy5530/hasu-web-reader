@@ -25,7 +25,7 @@ import {
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
-  AvatarTrackWriter, bindAvatarTrack, useLiveLighting,
+  AvatarTrackWriter, bindAvatarTrack, concertFaceShadow, useLiveLighting,
   type AvatarBinding,
   type MemberMaterialSlot,
 } from "./memberToon";
@@ -59,7 +59,7 @@ import { AvatarGobos } from "./avatarGobos";
 import { MEMBER_COLORS } from "./memberColors";
 import { writePose } from "./writePose";
 import { TEXTURE_CAP_PX } from "./textureCap";
-import { CostumeKit, cutoutsOf, materialList, type LookMesh, type MaterialSlot, type PreviewModel } from "./costumeKit";
+import { CostumeKit, cutoutsOf, materialList, type BuiltModel, type LookMesh, type MaterialSlot, type PreviewModel } from "./costumeKit";
 import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS, warmUp } from "../engine/gpuWarmup";
 import { characterOf, expressionRemap, outfitOf, rigKey, type Cast } from "./wardrobe";
@@ -1426,6 +1426,16 @@ export class LiveStage {
     return m ? (this.entryAt(m.costumes, this.time) ?? m.costumes[0])?.costume ?? null : null;
   }
 
+  /**
+   * A worn key's model from the kit (CostumeKit.buildModel), with a concert's faces as its timelines'
+   * ShadowFather_Face sets them (memberToon.ts concertFaceShadow): the stage's rigs and the costume picker's previews.
+   */
+  private async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string): Promise<BuiltModel | null> {
+    const built = await this.kit.buildModel(key, av, who, fallbackColor);
+    if (built && this.index.timelines?.length) concertFaceShadow(built.slots);
+    return built;
+  }
+
   private costumeAt(m: Member, t: number): string | null {
     return this.costumeEntryAt(m, t)?.costume ?? null;
   }
@@ -1473,7 +1483,7 @@ export class LiveStage {
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        const built = await this.kit.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff");
+        const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff");
         if (this.disposed) {
           rig.loading = false;
           return rig;
@@ -1538,7 +1548,7 @@ export class LiveStage {
       if (rig?.model && !rig.loading) return this.cloneRig(rig);
     }
     const av = await this.avatar(outfitOf(key));
-    const built = await this.kit.buildModel(key, av, "preview", "#ffffff");
+    const built = await this.buildModel(key, av, "preview", "#ffffff");
     if (!built) return null;
     this.applyLook(built.looks, false);
     return {
