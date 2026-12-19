@@ -57,9 +57,46 @@ interface Slot {
   face: FaceDriver | null;
   motionTrack: MvTrack | null;
   faceTrack: MvTrack | null;
+  /** the formation's Position and PositionOffset this frame (glTF axes), for effects bound to them */
+  frames?: { position: THREE.Object3D; offset: THREE.Object3D };
+  /** her humanoid bones' rest rotations in her model, for effects bound to a bone */
+  restQ?: Map<string, THREE.Quaternion>;
+  /**
+   * the scale of an effect on her bones: PJSK's CharacterModel.Setup scales the one-unit body (hips at 0.592) by the
+   * dancer's height below PositionOffset, so a bone's effects grow with her; ours, her rest hip height / 0.592
+   */
+  effectScale?: number;
 }
 
 const _m = new Float32Array(95);
+
+/**
+ * An effect's PJSK body node (LiveEffectClip.parentNodeName on a Character<n> track) -> the Hasu member's humanoid bone
+ * (RetargetBake.cs's table: Waist is the Spine, Spine the Chest, Chest the UpperChest; fingers and attach points go to
+ * the hand, the toe's CharacterCrossShadow to the toe), and the PJSK node's rest rotation in its model (glTF axes; the
+ * ladies_m body, Unity (x, y, z, w) -> (x, −y, −z, w)): the effect turns with the member's bone from her rest pose on
+ * top of the PJSK rest, as if the bone were the PJSK one.
+ */
+const PJSK_NODE: Record<string, [string, [number, number, number, number]]> = (() => {
+  const q90z: [number, number, number, number] = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+  const out: Record<string, [string, [number, number, number, number]]> = {
+    Hip: ["Hips", q90z], Waist: ["Spine", q90z], Spine: ["Chest", [-0.07, 0.07, 0.704, 0.704]],
+    Chest: ["UpperChest", [-0.021, 0.021, 0.707, 0.707]], Chest_const: ["UpperChest", [0, 0, -Math.SQRT1_2, Math.SQRT1_2]],
+    Neck: ["Neck", q90z], Head: ["Head", q90z],
+  };
+  for (const [side, sign] of [["Left", -1], ["Right", 1]] as const) {
+    out[`${side}_Toe`] = [`${side}Toes`, [0.5 * sign, 0.5 * sign, -0.5, 0.5]];
+    out[`${side}_Ankle`] = [`${side}Foot`, [0, 0, 0, 1]];
+    out[`${side}_Wrist`] = [`${side}Hand`, [0, 0, 0, 1]];
+    out[`${side}_Hand_Attach`] = [`${side}Hand`, [0, 0, 0, 1]];
+    out[`${side}_Elbow`] = [`${side}LowerArm`, [0, 0, 0, 1]];
+    out[`CL_${side}_ElbowCapsuleCollider`] = [`${side}LowerArm`, [0, 0, 0, 1]];
+    for (const f of ["Thumb", "Index", "Middle", "Ring", "Pinky"])
+      for (const k of ["01", "02", "03"]) out[`${side}_${f}_${k}`] = [`${side}Hand`, [0.998, 0.028 * sign, -0.051 * sign, -0.001]];
+  }
+  return out;
+})();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3();
 
 export class MvStage implements PreviewSource {
   readonly renderer: THREE.WebGLRenderer;
@@ -214,12 +251,15 @@ export class MvStage implements PreviewSource {
   }
 
   /**
-   * An effect's parent: a stage node (binding "StageDecoration0" and the node's name). Effects on a dancer's bone
-   * (Character<n>) aren't shown: the dancers are Hasu members, whose bones aren't the MV dancer's.
+   * An effect's parent: a stage node (binding "StageDecoration0" and the node's name), or a dancer's (Character<n>, n
+   * her position): the formation's Position / PositionOffset, or a PJSK body node stood in for by her humanoid bone
+   * (PJSK_NODE), at the bone and turned as the PJSK bone would be.
    */
   private effectParent(binding: string, name: string): THREE.Object3D | null {
+    const ch = /^Character(\d+)$/.exec(binding);
+    if (ch) return this.dancerAnchor(Number(ch[1]), name);
     const env = this.env;
-    if (!env || /^Character\d/.test(binding)) return null;
+    if (!env) return null;
     const key = `${binding}|${name}`;
     if (!this.effectParents.has(key)) {
       let found: THREE.Object3D | null = null;
@@ -230,6 +270,35 @@ export class MvStage implements PreviewSource {
       this.effectParents.set(key, found);
     }
     return this.effectParents.get(key) ?? null;
+  }
+
+  private anchors = new Map<string, THREE.Object3D>();
+
+  private dancerAnchor(position: number, name: string): THREE.Object3D | null {
+    const s = this.slots.find((x) => x.position === position);
+    const p = s?.performer, rig = s?.rig;
+    if (!s || !p || !rig || !p.model.visible) return null;
+    if (!name) return p.model;
+    if (name === "Position" || name === "PositionOffset") return s.frames ? (name === "Position" ? s.frames.position : s.frames.offset) : null;
+    const node = name.split("/").reverse().map((n) => PJSK_NODE[n]).find(Boolean);
+    const bone = name.split("/").map((n) => PJSK_NODE[n]?.[0]).find(Boolean);
+    const i = bone ? rig.solver.av.bones[bone] : undefined;
+    const target = i !== undefined ? rig.nodes[i] : null;
+    const rest = bone ? s.restQ?.get(bone) : undefined;
+    if (!target || !rest) return null;
+    const key = `${position}|${name}`;
+    let a = this.anchors.get(key);
+    if (!a) this.anchors.set(key, (a = new THREE.Object3D()));
+    // world = model · (bone now in her model · her rest⁻¹) · PJSK rest; at the bone's position
+    p.model.updateWorldMatrix(true, false);
+    target.updateWorldMatrix(true, false);
+    const modelQ = p.model.getWorldQuaternion(_q2);
+    const boneQ = target.getWorldQuaternion(_q).premultiply(modelQ.clone().invert());
+    a.quaternion.copy(modelQ).multiply(boneQ).multiply(rest.clone().invert()).multiply(_q.fromArray(node![1]));
+    target.getWorldPosition(a.position);
+    a.scale.setScalar(s.effectScale ?? 1);
+    a.updateMatrixWorld(true);
+    return a;
   }
 
   setShowStage(on: boolean) {
@@ -266,6 +335,15 @@ export class MvStage implements PreviewSource {
       const byName = (n: string) => p.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
       s.performer = p;
       s.rig = { solver: new HumanoidSolver(av, true), nodes: av.nodes.map((n) => byName(n.name)), model: p.model };
+      p.model.updateMatrixWorld(true);
+      const modelInv = p.model.getWorldQuaternion(new THREE.Quaternion()).invert();
+      s.restQ = new Map(Object.entries(av.bones).flatMap(([human, i]) => {
+        const bone = byName(av.nodes[i].name);
+        return bone ? [[human, bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(modelInv)] as [string, THREE.Quaternion]] : [];
+      }));
+      const hips = byName(av.nodes[av.hips].name);
+      const modelY = p.model.getWorldPosition(new THREE.Vector3()).y;
+      s.effectScale = hips ? Math.max(0.1, (hips.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.592) : 1;
       s.face = new FaceDriver(p);
       p.setLight(null);
       this.scene.add(p.model);
@@ -399,6 +477,15 @@ export class MvStage implements PreviewSource {
     const mid = qrot(formR, [offP[0] + inner[0], offP[1] + inner[1], offP[2] + inner[2]]);
     const rootT: Vec3 = [formP[0] + mid[0], formP[1] + mid[1], formP[2] + mid[2]];
     const rootQ = qmul(qmul(formR, offR), bodyRot);
+    if (!s.frames) s.frames = { position: new THREE.Object3D(), offset: new THREE.Object3D() };
+    // Unity -> glTF axes: x negated, quaternions (x, −y, −z, w)
+    const P = s.frames.position, O = s.frames.offset;
+    P.position.set(-formP[0], formP[1], formP[2]);
+    P.quaternion.set(formR[0], -formR[1], -formR[2], formR[3]);
+    O.position.copy(_v.set(-offP[0], offP[1], offP[2]).applyQuaternion(P.quaternion).add(P.position));
+    O.quaternion.copy(P.quaternion).multiply(_q.set(offR[0], -offR[1], -offR[2], offR[3]));
+    P.updateMatrixWorld(true);
+    O.updateMatrixWorld(true);
     const pose = rig.solver.solve(_m, rootT, rootQ);
     applyHumanoidPose(rig, pose);
     const fe = s.faceTrack ? activeClip(s.faceTrack.clips, t) : null;

@@ -347,6 +347,20 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   on every system of the prefab, so `seedPolicy` is `liveEffectReset` (the player's seed 0), as pjsk-hasu had it.
 - **Animations:** the clip's paths are relative to the prefab's Animator (KILLER's `eff_0474_gr` has it on the child
   `root`), sampled at 30 fps; a channel that never changes is one value.
+- **Renderers on while playing:** `LiveEffectBehaviour.OnPlayableCreate` collects the prefab's renderers
+  (`GetComponentsInChildren<Renderer>`) and `PlayParticle` (RVA 0x4C21DDC) activates the object and calls
+  `set_enabled(true)` on each, so a renderer off in the prefab draws while its clip plays (0431's roses: all four
+  systems of `eff_0431_07a_haruka` are off in the prefab). The exporter writes every renderer enabled.
+- **On a dancer** (`Character<n>` tracks; 308 clips in about 40 MVs, 2026-12-19 survey): `parentNodeName` is a PJSK body
+  node: bones (`Hip` 56, `Head` 31, `Waist`, `Chest_const`, fingers), attach points (`Right_Hand_Attach`,
+  `Left_Toe/CharacterCrossShadow` 92, 0539's ripples) and the formation (`Position`, `PositionOffset`). MvStage puts
+  the effect at the Hasu member's humanoid bone (RetargetBake.cs's table; fingers and attach points on the hand, the
+  cross shadow on the toe), turned by her bone's change from her rest pose on top of the PJSK node's rest rotation
+  (the ladies_m body: the spine bones lie along −x, turned −90° about z), and scaled by her rest hip height / 0.592
+  (CharacterModel.Setup scales the one-unit PJSK body by the dancer's height below PositionOffset, so a bone's effects
+  grow with her; the formation stays in metres). `Position` / `PositionOffset` are the formation's frames that pose()
+  computes. Checked on 0431 (video = timeline − 9.00 s): the roses on each dancer's Hip at 10 s and 16.8 s land near
+  the official ones (`.inspect-tmp/pjsk-mv/align0431/v3/grid.jpg`), a little low.
 - **KILLER:** 37 entries (5 muted), 17 prefabs, 272 particle systems; effects.json 5 MB, 90 KB gzipped.
   `eff_0474_moni` builds the equaliser, hearts and chat bubbles at the sub camera (x = 50 m), so `main_monitor_01` shows
   them at 50 s and 95 s as the official video does (`.inspect-tmp/pjsk-mv/align0474/v5/grid.jpg`).

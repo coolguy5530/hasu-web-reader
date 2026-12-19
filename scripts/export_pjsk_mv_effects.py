@@ -208,7 +208,9 @@ class EffectsExporter(MvStageExporter):
             mats = list(psr_o.read().m_Materials)
             slots = self.slots(mats)
             rd = pruned({k: v for k, v in rt.items() if k in RENDERER_FIELDS})
-            rd.update({"enabled": bool(rt.get("m_Enabled", 1)), "renderMode": rt.get("m_RenderMode", 0),
+            # LiveEffectBehaviour.PlayParticle (RVA 0x4C21DDC) turns on every renderer OnPlayableCreate collected
+            # (GetComponentsInChildren<Renderer>): a renderer off in the prefab draws while the clip plays
+            rd.update({"enabled": True, "renderMode": rt.get("m_RenderMode", 0),
                        "sortMode": rt.get("m_SortMode", 0), "materials": [s["material"] for s in slots],
                        "materialSlots": slots})
             if rt.get("m_RenderMode") == 4:
@@ -259,9 +261,7 @@ class EffectsExporter(MvStageExporter):
             mr_o, mf_o = comp.get("MeshRenderer"), comp.get("MeshFilter")
             if mr_o is not None and mf_o is not None:
                 self.renderer(mr_o, mf_o, node, here, set(), [])
-                rt = mr_o.read_typetree()
-                if not rt.get("m_Enabled", 1):
-                    nd["rendererEnabled"] = False
+                rt = mr_o.read_typetree()  # (enabled while playing, as the particles' renderers)
                 slots = self.slots(list(mr_o.read().m_Materials))
                 nd["rendererMaterials"] = [{"rendererType": RENDERER, "materials": [s["material"] for s in slots],
                                             "materialSlots": slots, "sorting": {"m_SortingOrder": rt.get("m_SortingOrder", 0)}}]
