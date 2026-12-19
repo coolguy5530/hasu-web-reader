@@ -687,7 +687,10 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
 The audience MIX, 口上 and calls fans shout at real lives, shown over the Fes×LIVE karaoke songs as a call guide to
 practise with. The placements come from fan guides written for **real lives**, not from these broadcasts (in-game
 virtual lives, whose audience is the game's): the UI says "From fan guides for real lives", never that this audience
-did it. View → Calls: Off (default) / Calls / All calls, remembered as `live-viewer:mix-mode`; works with lyrics off.
+did it. View → Calls: Off (default) / Calls (what's shouted during the singing: placements on the `call` layer) /
+Calls + MIX (also the chants in the instrumental gaps, the `mix` layer, with their lead-ins and previews), remembered as
+`live-viewer:mix-mode` (the first beta's "on" / "all" read as Calls + MIX); works with lyrics off. The user picked these
+two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
 
 - **Sources** (`MIX_SOURCES`, linked in the View panel; downloaded 2026-12-19): hasu_mix's notes on Dream Believers,
   ド！ド！ド！ and 全方位キュン♡ (interwoven with lyric cues: the best anchors); 高卒's 蓮ノ空 mix一覧 (27 songs, one
@@ -696,11 +699,11 @@ did it. View → Calls: Off (default) / Calls / All calls, remembered as `live-v
   (hamproductions) is credited for the codex shape (paired kana/romaji rows); none of its data is copied (no licence).
 - **Tiers.** mainstream: what call guides that skip MIX keep (ズッキュン/バッキュン, Dream Believers' la-la and
   interlude claps); established: the standard MIX and 口上 forms a guide places (スタンダード, 日本語, 混沌, ビスマルク,
-  ガチ恋…); hardcore, only with "All calls": joke MIX (総武快速 and 半蔵門線, 富士急, パン; ド！ド！ド！'s
+  ガチ恋…); hardcore, kept in the data but in neither view since 2026-12-19 (`MixFilter.hardcore`): joke MIX (総武快速 and 半蔵門線, 富士急, パン; ド！ド！ド！'s
   Hogwarts MIX stays established: two guides place it), calls a guide says not to do (ド！ド！ド！'s ラスサビ2), and single-guide calls a mainstream
-  guide calls disputed (Dream Believers' オーイング, オレモー). A `slot` holds alternatives: the most hardcore allowed
+  guide calls disputed (Dream Believers' オーイング, オレモー). A `slot` holds alternatives: the highest tier allowed
   wins, then the first listed.
-- **Left out entirely**, not even behind All calls: vulgar chants (several みらくらぱーく！ spots, the マン毛エターナル
+- **Left out entirely**, not even in the data: vulgar chants (several みらくらぱーく！ spots, the マン毛エターナル
   tails), and chants naming real people (菅叶和mix in Dream Believers' interlude, パンmix's 松たか子 row). A comment
   in mixData.ts marks each spot. Dream Believers' fufu / fuwa / 大高コール (hasu_mix only, 賛否両論 per lovelivecall)
   aren't in yet.
@@ -716,9 +719,21 @@ did it. View → Calls: Off (default) / Calls / All calls, remembered as `live-v
   `s`/`e` often runs on into the next line (gap 0.00 in Dream Believers SAKURA, where the morae give the 11.4 s 1in
   gap, about 8 bars at 168 BPM). Placements sharing a gap play in order (a fixed `dur` first, the rest by token count,
   later ones saying their lead-in inside the gap, never past its end). A short call (stretched to 0.9 s or given a `dur`)
-  stops where the next placement starts. A row's tokens wipe evenly across its share: no beat grid, since the
-  rhythm-game charts that carry the BPM (`ChartBpmUnit`) don't decode yet. A lone chant's lead-in (うりゃおい×4 👏
-  しゃー行くぞ, 萌え萌えキュン×3) shows in the 3.2 s before it (inside its window when the previous placement leaves
+  stops where the next placement starts. **Counted in beats** (the user, 2026-12-19): スタンダード, 日本語 and アイヌ語
+  ゼンキョウ carry beats per token, and so do their lead-ins: うりゃおい×4 two bars, four claps a bar, しゃー行くぞ a
+  bar, then the MIX's 16 beats (20 with ファイボ ワイパー), ending on the beat nearest the next sung line's start; its
+  lead-in takes the 16 beats before, over the end of the line before if need be (never over another placement), and
+  the gap's other placements fit before that. After the last line it's counted forward (lead-in from the first beat
+  after the line). The tempo is the song's `bpm`, from the game's rhythm-game charts (`rhythmgame_chart_<musicId>_<n>`:
+  after the usual decryption a raw-deflate JSON with `Bpms` / `Beats` / `Offset` / `Notes`, `ChartResolver.ToBuildData`
+  0x4AF1984); songs with no chart in the final catalog, from their heart score (`musicscore_<musicId>.csv`: in every
+  charted song checked, one heart every 4 beats from beat 8). As of 2026-12-19: Dream Believers 162 (chart 105101),
+  ド！ド！ド！ 197, 全方位キュン♡ 190, アイデンティティ 104期NEW 202 (chart 204101), ハッピー至上主義！ 173 (chart 103119);
+  ファンファーレ！！！ changes tempo (168, then 220 from 5.7 s) and has no counted chant. The beats fall on the song's
+  start + k × 60/bpm: each chart has one 4/4 entry at 0, the karaoke's song start is the timeline's, and folding the
+  sung syllables onto that grid clusters them (8th-note R 0.28–0.36 for Dream Believers and アイデンティティ, 0.1–0.2 for
+  the rest, against 0.01–0.09 at ±1–2 %), within about ±0.1 s. Other rows wipe evenly (their tokens one share each).
+  A lone uncounted chant's lead-in shows in the 3.2 s before it (inside its window when the previous placement leaves
   under 1.2 s, as 全方位キュン♡'s ending after its I love you), and the next MIX is previewed (dimmed, with its name)
   up to 7 s ahead. Outro chants carry a `dur` (12–24 s): a song's `end` can run on into the MC (162 s after Dream
   Believers in `fes-20250126-2`), and an outro can name a line it needs (`after`), so a performance cut short gets none.

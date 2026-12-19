@@ -31,7 +31,7 @@ import {
   KARAOKE_LAST_STORAGE_KEY, KARAOKE_MODES, KARAOKE_MODE_STORAGE_KEY, lastKaraokeMode, loadKaraoke,
   type KaraokeFile, type KaraokeMode,
 } from "./karaoke";
-import { MIX_MODES, MIX_MODE_STORAGE_KEY, type MixMode } from "./mix";
+import { MIX_MODES, MIX_MODE_STORAGE_KEY, parseMixMode, type MixMode } from "./mix";
 import { MIXDEX, MIX_SOURCES } from "./mixData";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
@@ -1084,10 +1084,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   };
   const toggleKaraoke = () => setKaraokeMode(karaokeMode === "off" ? lastKaraokeMode() : "off");
   // the audience calls over the karaoke songs (mix.ts), off until turned on, then persisted device-wide
-  const [mixMode, setMixModeState] = useState<MixMode>(() => {
-    const saved = localStorage.getItem(MIX_MODE_STORAGE_KEY);
-    return saved === "on" || saved === "all" ? saved : "off";
-  });
+  const [mixMode, setMixModeState] = useState<MixMode>(() => parseMixMode(localStorage.getItem(MIX_MODE_STORAGE_KEY)));
   const setMixMode = (m: MixMode) => {
     setMixModeState(m);
     save(MIX_MODE_STORAGE_KEY, m);
@@ -3104,8 +3101,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <>
               <LabeledSelect
                 label="Calls"
-                title="The audience's MIX and calls, from fan guides"
-                help="The MIX and calls fans shout at real lives, from fan guides. Not what this stream's audience did."
+                title="What fans shout at real lives: calls during the singing, and MIX in the gaps"
+                help="Calls: what fans shout during the singing. Calls + MIX: also the chants in the instrumental gaps. From fan guides for real lives, not what this stream's audience did."
                 value={mixMode}
                 options={MIX_MODES}
                 onChange={setMixMode}

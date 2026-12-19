@@ -54,10 +54,12 @@ for (const live of readdirSync(root).filter((d) => d.startsWith("fes-")).sort())
       continue;
     }
     if (sm.state !== "placements" || (sm.version && !song.titleJa.includes(sm.version))) continue;
-    for (const hardcore of [false, true]) {
+    // the viewer's two views, then everything (hardcore too: no view shows it, but keep it resolving)
+    for (const [label, filter] of [["mix", { mix: true }], ["calls", { mix: false }], ["all", { mix: true, hardcore: true }]]) {
+      const hardcore = label !== "mix";
       const misses = [];
-      const res = resolveSongMix(MIX_DATA, song, hardcore, misses);
-      if (!PARTIAL.has(`${live} ${song.songId} #${nth.get(song.songId)}`)) for (const p of misses) note(`${live} ${song.titleJa} ${p.section}${hardcore ? " (all)" : ""}: lyric not found`);
+      const res = resolveSongMix(MIX_DATA, song, filter, misses);
+      if (!PARTIAL.has(`${live} ${song.songId} #${nth.get(song.songId)}`)) for (const p of misses) note(`${live} ${song.titleJa} ${p.section}${hardcore ? ` (${label})` : ""}: lyric not found`);
       for (const m of res) {
         const len = m.end - m.start;
         if (m.placement.layer === "mix" && len < 1.5) note(`${live} ${song.titleJa} ${m.placement.section} ${m.nameJa}: only ${len.toFixed(2)} s`);

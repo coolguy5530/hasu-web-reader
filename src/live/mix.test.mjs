@@ -62,7 +62,7 @@ const SONG = {
 const FILE = { version: 1, source: {}, songs: [SONG, { songId: 2, titleJa: "静か", titleEn: "", start: 200, end: 260, lines: [line("しずか", 205, 210)] }] };
 
 test("gaps come from the sung syllables, not the lines' padded windows", () => {
-  const res = resolveSongMix(DATA, SONG, false);
+  const res = resolveSongMix(DATA, SONG, { mix: true });
   const wao = res.find((m) => m.placement.section === "2in" && m.nameJa === "ワオ");
   // the gap after the 2nd あいう line: its last syllable ends at 124, the next lead line (not the harmony) starts at 130
   assert.ok(Math.abs(wao.start - 124.15) < 1e-6);
@@ -70,7 +70,7 @@ test("gaps come from the sung syllables, not the lines' padded windows", () => {
 });
 
 test("placements sharing a gap play in order: fixed seconds first, the rest by tokens, later lead-ins inline", () => {
-  const res = resolveSongMix(DATA, SONG, false);
+  const res = resolveSongMix(DATA, SONG, { mix: true });
   const sq = res.find((m) => m.placement.section === "0in");
   const std = res.find((m) => m.placement.section === "1in");
   // intro [100, 112] less margins, shared 2 : 4+2 (the second placement says its lead-in inside the gap)
@@ -86,7 +86,7 @@ test("placements sharing a gap play in order: fixed seconds first, the rest by t
 });
 
 test("a word anchor lands on every sung occurrence", () => {
-  const kaki = resolveSongMix(DATA, SONG, false).filter((m) => m.placement.section === "サビ");
+  const kaki = resolveSongMix(DATA, SONG, { mix: true }).filter((m) => m.placement.section === "サビ");
   assert.equal(kaki.length, 2);
   assert.ok(Math.abs(kaki[0].start - 116.5) < 1e-6);
   // short calls get at least 0.9 s
@@ -94,42 +94,42 @@ test("a word anchor lands on every sung occurrence", () => {
   assert.ok(Math.abs(kaki[1].start - 132) < 1e-6);
 });
 
-test("slots pick the most hardcore alternative allowed; hardcore stays out by default", () => {
-  const plain = resolveSongMix(DATA, SONG, false).filter((m) => m.placement.slot === "end");
+test("slots pick the highest tier allowed; hardcore only when asked for", () => {
+  const plain = resolveSongMix(DATA, SONG, { mix: true }).filter((m) => m.placement.slot === "end");
   assert.deepEqual(plain.map((m) => m.rows[0].row.ja), ["ラ ラ"]);
-  const all = resolveSongMix(DATA, SONG, true).filter((m) => m.placement.slot === "end");
+  const all = resolveSongMix(DATA, SONG, { mix: true, hardcore: true }).filter((m) => m.placement.slot === "end");
   assert.deepEqual(all.map((m) => m.rows[0].row.ja), ["ジョーク"]);
 });
 
 test("a cue the performance doesn't have (a shortened song) is reported, not drawn", () => {
   const misses = [];
-  const res = resolveSongMix(DATA, SONG, false, misses);
+  const res = resolveSongMix(DATA, SONG, { mix: true }, misses);
   assert.deepEqual(misses.map((p) => p.section), ["late"]);
   assert.ok(!res.some((m) => m.placement.section === "late"));
 });
 
 test("version-limited songs skip other versions", () => {
   const old = { ...SONG, songId: 3, titleJa: "版" };
-  assert.equal(resolveSongMix(DATA, old, false).length, 0);
+  assert.equal(resolveSongMix(DATA, old, { mix: true }).length, 0);
   assert.equal(resolveSongMix(DATA, { ...old, titleJa: "版（NEW）" }, false).length, 1);
 });
 
 test("activeMix: chant rows wipe in turn, a lead-in before a lone chant, notes for quiet songs", () => {
   assert.equal(activeMix(DATA, FILE, 105, "off"), null);
-  const sq = activeMix(DATA, FILE, 101, "on");
+  const sq = activeMix(DATA, FILE, 101, "mix");
   assert.equal(sq.kind, "chant");
   assert.equal(sq.nameJa, "広場");
-  const later = activeMix(DATA, FILE, 111, "on");
+  const later = activeMix(DATA, FILE, 111, "mix");
   assert.equal(later.row.ja, "タ イ ガ ー");
   // coming up: the next MIX is previewed (calls aren't), then the call plays
-  const before = activeMix(DATA, FILE, 123.5, "on");
+  const before = activeMix(DATA, FILE, 123.5, "mix");
   assert.equal(before.kind, "preview");
   assert.equal(before.nameJa, "スタンダードMIX");
-  assert.equal(activeMix(DATA, FILE, 124.5, "on").nameJa, "ワオ");
-  const quiet = activeMix(DATA, FILE, 202, "on");
+  assert.equal(activeMix(DATA, FILE, 124.5, "mix").nameJa, "ワオ");
+  const quiet = activeMix(DATA, FILE, 202, "mix");
   assert.equal(quiet.kind, "note");
   assert.equal(mixText(quiet, "romaji"), "Just listen: No calls");
-  assert.equal(activeMix(DATA, FILE, 230, "on"), null);
+  assert.equal(activeMix(DATA, FILE, 230, "mix"), null);
 });
 
 test("a chant alone in its window says its lead-in in the seconds before, and is previewed before that", () => {
@@ -137,13 +137,13 @@ test("a chant alone in its window says its lead-in in the seconds before, and is
     defs: DATA.defs,
     songs: { 1: { ...DATA.songs[1], placements: [{ section: "2in", anchor: { gapAfter: "あいう", nth: 2 }, mix: "std", layer: "mix", tier: "established", sources: ["x"] }] } },
   };
-  const [m] = resolveSongMix(data, SONG, false);
+  const [m] = resolveSongMix(data, SONG, { mix: true });
   assert.ok(Math.abs(m.leadIn.end - m.start) < 1e-9);
   assert.ok(Math.abs(m.leadIn.start - (m.start - 3.2)) < 1e-9);
-  const lead = activeMix(data, FILE, m.start - 1, "on");
+  const lead = activeMix(data, FILE, m.start - 1, "mix");
   assert.equal(lead.kind, "leadIn");
   assert.equal(lead.row.ja, "うりゃおい しゃー");
-  const preview = activeMix(data, FILE, m.start - 5, "on");
+  const preview = activeMix(data, FILE, m.start - 5, "mix");
   assert.equal(preview.kind, "preview");
   assert.equal(preview.nameEn, "Standard MIX");
 });
@@ -171,9 +171,9 @@ test("an outro with `after` skips a performance cut short before that line", () 
     defs: DATA.defs,
     songs: { 1: { titleJa: "テスト", state: "placements", placements: [{ section: "end", anchor: { outro: true, after: "たちつ" }, rows: [r("ラ", "la")], layer: "call", tier: "mainstream", sources: ["x"] }] } },
   };
-  assert.equal(resolveSongMix(data, SONG, false).length, 1);
+  assert.equal(resolveSongMix(data, SONG, { mix: true }).length, 1);
   const cut = { ...SONG, lines: SONG.lines.slice(0, 3) };
-  assert.equal(resolveSongMix(data, cut, false).length, 0);
+  assert.equal(resolveSongMix(data, cut, { mix: true }).length, 0);
 });
 
 test("with no room before it, a chant says its lead-in inside its window", () => {
@@ -190,7 +190,7 @@ test("with no room before it, a chant says its lead-in inside its window", () =>
       },
     },
   };
-  const m = resolveSongMix(data, SONG, false).find((x) => x.placement.section === "b");
+  const m = resolveSongMix(data, SONG, { mix: true }).find((x) => x.placement.section === "b");
   assert.equal(m.leadIn, undefined);
   assert.equal(m.rows[0].row.ja, "うりゃおい しゃー");
 });
@@ -209,14 +209,60 @@ test("a short call stops where the next placement starts", () => {
       },
     },
   };
-  const [a, b] = resolveSongMix(data, SONG, false);
+  const [a, b] = resolveSongMix(data, SONG, { mix: true });
   assert.ok(Math.abs(a.end - b.start) < 1e-9);
 });
 
 test("a song's offset moves the calls with its lyrics", () => {
   // karaoke.ts evaluates morae at t - offset: with offset -2, the かき sung at 132 shows at 130
   const file = { version: 1, source: {}, songs: [{ ...SONG, offset: -2 }] };
-  const d = activeMix(DATA, file, 130.3, "on");
+  const d = activeMix(DATA, file, 130.3, "mix");
   assert.equal(d.row.ja, "かき！");
   assert.ok(Math.abs(d.start - 130) < 1e-9);
+});
+
+test("Calls leaves out the MIX layer (chants, their lead-ins and previews); Calls + MIX has both", () => {
+  const calls = resolveSongMix(DATA, SONG, { mix: false });
+  assert.ok(calls.length > 0 && calls.every((m) => m.placement.layer === "call"));
+  assert.equal(activeMix(DATA, FILE, 101, "calls"), null);
+  assert.equal(activeMix(DATA, FILE, 117, "calls").row.ja, "かき！");
+});
+
+test("with the song's bpm, a beat-counted MIX ends as the next line starts and its lead-in takes the beats before", () => {
+  const rb = (ja, romaji, beats) => ({ ja, romaji, beats });
+  const data = {
+    defs: {
+      std: {
+        nameJa: "スタンダードMIX",
+        nameEn: "Standard MIX",
+        leadIn: rb("うりゃおい×4 👏👏👏👏 しゃー行くぞ", "uryaoi×4 👏👏👏👏 shaa-ikuzo", [8, 4, 4]),
+        rows: [rb("タ イ ガ ー", "ta i ga a", [2, 2, 2, 2]), rb("ダ バ ジャ", "da ba ja", [2, 2, 4])],
+      },
+    },
+    songs: { 1: { titleJa: "テスト", state: "placements", bpm: 120, placements: [{ section: "2in", anchor: { gapAfter: "あいう", nth: 2 }, mix: "std", layer: "mix", tier: "established", sources: ["x"] }] } },
+  };
+  const [m] = resolveSongMix(data, SONG, { mix: true });
+  // 120 bpm: 0.5 s a beat; the next line starts at 130, so the 16-beat chant is [122, 130] (starting before the gap at
+  // 124: counted from the verse, not the gap) and its 16-beat lead-in [114, 122], over the singing before it
+  assert.ok(Math.abs(m.end - 130) < 1e-9);
+  assert.ok(Math.abs(m.start - 122) < 1e-9);
+  assert.deepEqual(m.rows[1].marks.map((x) => +x.toFixed(3)), [126, 127, 128, 130]);
+  assert.deepEqual(m.leadIn.marks.map((x) => +x.toFixed(3)), [114, 118, 120, 122]);
+  const lead = activeMix(data, FILE, 120.5, "mix");
+  assert.equal(lead.kind, "leadIn");
+  assert.deepEqual(lead.marks.map((x) => +x.toFixed(3)), [114, 118, 120, 122]);
+});
+
+test("after the last line a counted chant goes forward: lead-in from the next beat, then the chant", () => {
+  const rb = (ja, romaji, beats) => ({ ja, romaji, beats });
+  const data = {
+    defs: { z: { nameJa: "ゼンキョウ", nameEn: "Zenkyou", leadIn: rb("う 👏 しゃ", "u 👏 sha", [8, 4, 4]), rows: [rb("チャ ペ", "cha pe", [8, 8])] } },
+    songs: { 1: { titleJa: "テスト", state: "placements", bpm: 120, placements: [{ section: "end", anchor: { outro: true }, mix: "z", layer: "mix", tier: "established", sources: ["x"] }] } },
+  };
+  const [m] = resolveSongMix(data, SONG, { mix: true });
+  // the last line ends at 138, on a beat of the grid from the song's start (100, 0.5 s a beat): lead-in [138, 146],
+  // chant [146, 154]
+  assert.ok(Math.abs(m.leadIn.start - 138) < 1e-9);
+  assert.ok(Math.abs(m.start - 146) < 1e-9);
+  assert.ok(Math.abs(m.end - 154) < 1e-9);
 });

@@ -17,6 +17,9 @@ export type MixLayer = "mix" | "call";
 export interface MixRow {
   ja: string;
   romaji: string;
+  /** Beats per token. A chant whose rows (and lead-in) all have them is counted back from the next sung line in a song
+   *  with a `bpm`: it ends as that line starts, its lead-in just before it. */
+  beats?: number[];
 }
 
 /** A chant fans use in many songs (MIXDEX's codex is the model: paired kana/romaji rows). */
@@ -65,7 +68,7 @@ export interface MixPlacement {
   leadIn?: MixRow | null;
   layer: MixLayer;
   tier: MixTier;
-  /** Placements sharing a slot are alternatives: the most hardcore one the viewer allows wins (then the first). */
+  /** Placements sharing a slot are alternatives: the highest tier allowed wins (then the first listed). */
   slot?: string;
   /** Only in performances whose title contains this (104期NEW…). */
   version?: string;
@@ -80,6 +83,9 @@ export interface SongMix {
   state: "placements" | "no-call" | "ura-only" | "unknown";
   /** Placements apply only to performances whose title contains this. */
   version?: string;
+  /** Tempo from the game's rhythm-game chart (`rhythmgame_chart_<musicId>`'s `Bpms`), for chants counted in beats; its
+   *  beats fall on song start + k × 60/bpm (each chart has one 4/4 entry at 0, and the song starts at the timeline's start). */
+  bpm?: number;
   placements?: MixPlacement[];
 }
 
@@ -88,13 +94,25 @@ export interface MixData {
   songs: Record<number, SongMix>;
 }
 
-export type MixMode = "off" | "on" | "all";
+/** calls: what's shouted during the singing (layer "call"); mix: those and the chants in the gaps (layer "mix"). */
+export type MixMode = "off" | "calls" | "mix";
 
 export const MIX_MODES: { value: MixMode; label: string }[] = [
   { value: "off", label: "Off" },
-  { value: "on", label: "Calls" },
-  { value: "all", label: "All calls" },
+  { value: "calls", label: "Calls" },
+  { value: "mix", label: "Calls + MIX" },
 ];
+
+/** A stored mode; "on" / "all" (the first beta's Calls / All calls, both with MIX) read as "mix". */
+export function parseMixMode(saved: string | null): MixMode {
+  return saved === "calls" ? "calls" : saved === "mix" || saved === "on" || saved === "all" ? "mix" : "off";
+}
+
+/** Which placements a view gets: the MIX layer or not, and the hardcore tier (no view offers it since 2026-12-19). */
+export interface MixFilter {
+  mix: boolean;
+  hardcore?: boolean;
+}
 
 export const MIX_MODE_STORAGE_KEY = "live-viewer:mix-mode";
 
@@ -102,6 +120,8 @@ export interface TimedRow {
   row: MixRow;
   start: number;
   end: number;
+  /** When each token starts, and the row's end (tokens + 1 times). */
+  marks: number[];
 }
 
 export interface ResolvedMix {
@@ -258,16 +278,36 @@ function placementRows(data: MixData, p: MixPlacement): { rows: MixRow[]; leadIn
   return { rows, leadIn, nameJa: p.nameJa ?? def?.nameJa ?? "", nameEn: p.nameEn ?? def?.nameEn ?? "" };
 }
 
+/** A row's token weights: its beats, else one each. */
+function tokenWeights(row: MixRow): number[] {
+  const n = tokenCount(row);
+  return row.beats?.length === n ? row.beats : Array(n).fill(1);
+}
+
+const isBeatTimed = (rows: MixRow[]) => rows.every((r) => r.beats?.length === tokenCount(r));
+
+/** Rows across [start, end], each token's share by its weight (beats, or one each). */
 function timeRows(rows: MixRow[], start: number, end: number): TimedRow[] {
-  const total = rows.reduce((n, r) => n + tokenCount(r), 0);
+  const total = rows.reduce((n, r) => n + tokenWeights(r).reduce((a, b) => a + b, 0), 0);
+  const per = (end - start) / total;
   const out: TimedRow[] = [];
   let t = start;
   for (const row of rows) {
-    const d = ((end - start) * tokenCount(row)) / total;
-    out.push({ row, start: t, end: t + d });
-    t += d;
+    const marks = [t];
+    for (const w of tokenWeights(row)) marks.push((t += w * per));
+    out.push({ row, start: marks[0], end: t, marks });
   }
   return out;
+}
+
+/** A beat-counted row ending at `end` (a lead-in): tokens `beats` long, any before `from` cut to start there. */
+function timeRowBack(row: MixRow, end: number, beat: number, from: number): TimedRow {
+  const ws = tokenWeights(row);
+  let t = end - ws.reduce((a, b) => a + b, 0) * beat;
+  const marks = [t];
+  for (const w of ws) marks.push((t += w * beat));
+  const clamped = marks.map((m) => Math.max(m, from));
+  return { row, start: clamped[0], end, marks: clamped };
 }
 
 /** The placements a song's performance gets, with their windows on its morae's clock (playback time less the song's
@@ -275,7 +315,7 @@ function timeRows(rows: MixRow[], start: number, end: number): TimedRow[] {
 export function resolveSongMix(
   data: MixData,
   song: KaraokeSong,
-  hardcore: boolean,
+  filter: MixFilter,
   misses?: MixPlacement[],
 ): ResolvedMix[] {
   const sm = song.songId !== undefined ? data.songs[song.songId] : undefined;
@@ -285,9 +325,12 @@ export function resolveSongMix(
   const off = song.offset ?? 0;
   const bounds: Bounds = { start: song.start - off, end: song.end - off };
 
-  // tiers and versions, then one placement per slot (the most hardcore allowed, then the first listed)
+  // layers, tiers and versions, then one placement per slot (the highest tier allowed, then the first listed)
   const allowed = sm.placements.filter(
-    (p) => (hardcore || p.tier !== "hardcore") && (!p.version || song.titleJa.includes(p.version)),
+    (p) =>
+      (filter.mix || p.layer === "call") &&
+      (filter.hardcore || p.tier !== "hardcore") &&
+      (!p.version || song.titleJa.includes(p.version)),
   );
   const bySlot = new Map<string, MixPlacement>();
   for (const p of allowed) {
@@ -306,6 +349,8 @@ export function resolveSongMix(
     inline: boolean;
     /** Stretched to MIN_WINDOW_S or given a `dur`: may stop early for the next placement. */
     short?: boolean;
+    /** Counted in beats back from the gap's end (its lead-in before it). */
+    beat?: boolean;
   }
   const items: Item[] = [];
   for (const p of chosen) {
@@ -318,8 +363,12 @@ export function resolveSongMix(
     for (const [s, e, gap] of wins) items.push({ p, r, start: s, end: e, gap, inline: false });
   }
 
-  // placements sharing one gap play one after another, in the order listed: a fixed `dur` first takes its seconds, the
-  // rest share what's left by their token count (and say their lead-in inside the gap)
+  // a chant counted in beats (with the song's bpm) ends on the beat nearest the next line's start, its lead-in the beats
+  // before it, and the other placements in its gap fit before that lead-in; after the last line (an outro) it's counted
+  // forward instead: lead-in from the first beat after the line, then the chant
+  const beat = sm.bpm ? 60 / sm.bpm : 0;
+  const onBeat = (t: number, round: (x: number) => number) => bounds.start + round((t - bounds.start) / beat) * beat;
+  const leadBeats = (r: Item["r"]) => (r.leadIn ? tokenWeights(r.leadIn).reduce((a, b) => a + b, 0) : 0);
   const groups = new Map<string, Item[]>();
   for (const it of items) {
     if (!it.gap) continue;
@@ -328,7 +377,28 @@ export function resolveSongMix(
   }
   for (const g of groups.values()) {
     const s0 = g[0].start + GAP_MARGIN_S;
-    const e0 = g[0].end - GAP_MARGIN_S;
+    let e0 = g[0].end - GAP_MARGIN_S;
+    const counted = beat ? g.filter((it) => isBeatTimed(it.r.rows) && (!it.r.leadIn || isBeatTimed([it.r.leadIn]))) : [];
+    const last = counted[counted.length - 1];
+    if (last) {
+      const mainBeats = last.r.rows.reduce((n, r) => n + tokenWeights(r).reduce((a, b) => a + b, 0), 0);
+      if ("outro" in last.p.anchor) {
+        last.start = onBeat(g[0].start, Math.ceil) + leadBeats(last.r) * beat;
+        last.end = last.start + mainBeats * beat;
+      } else {
+        last.end = onBeat(g[0].end, Math.round);
+        last.start = last.end - mainBeats * beat;
+        e0 = Math.min(e0, last.start - leadBeats(last.r) * beat);
+      }
+      last.beat = true;
+      g.splice(g.indexOf(last), 1);
+      if (!g.length) continue;
+    }
+    if (e0 <= s0) {
+      // no room left before the counted chant's lead-in
+      for (const it of g) it.end = it.start = e0;
+      continue;
+    }
     if (g.length === 1) {
       g[0].start = s0;
       g[0].end = g[0].p.dur ? Math.min(e0, s0 + g[0].p.dur) : e0;
@@ -351,6 +421,7 @@ export function resolveSongMix(
   }
 
   for (const it of items) {
+    if (it.beat) continue;
     if (!it.gap && it.p.dur) it.end = it.start + it.p.dur;
     it.short = !!it.p.dur;
     if (it.end - it.start < MIN_WINDOW_S) {
@@ -359,7 +430,7 @@ export function resolveSongMix(
     }
     it.end = Math.min(it.end, bounds.end);
   }
-  const kept = items.filter((it) => it.start < bounds.end).sort((a, b) => a.start - b.start);
+  const kept = items.filter((it) => it.start < bounds.end && it.end > it.start).sort((a, b) => a.start - b.start);
 
   // a short call stops where the next placement starts (イエッタイガー off 投げKiss, then ズッキュン)
   for (let i = 0; i + 1 < kept.length; i++) {
@@ -375,9 +446,12 @@ export function resolveSongMix(
     // the chant's window if it's long enough, as a later chant in a shared gap says it
     let leadIn: TimedRow | undefined;
     let inline = it.inline;
-    if (!inline && it.r.leadIn) {
+    if (it.beat && it.r.leadIn) {
+      // counted: its beats before the chant, over the end of the line before if need be, never over a placement
+      leadIn = timeRowBack(it.r.leadIn, it.start, beat, Math.max(prevEnd, bounds.start));
+    } else if (!inline && it.r.leadIn) {
       const s = Math.max(it.start - LEAD_IN_S, prevEnd);
-      if (it.start - s >= MIN_LEAD_IN_S) leadIn = { row: it.r.leadIn, start: s, end: it.start };
+      if (it.start - s >= MIN_LEAD_IN_S) leadIn = timeRows([it.r.leadIn], s, it.start)[0];
       else inline = it.end - it.start >= MIN_INLINE_LEAD_IN_WINDOW_S;
     }
     const rows = inline && it.r.leadIn ? [it.r.leadIn, ...it.r.rows] : it.r.rows;
@@ -392,6 +466,8 @@ export interface MixDisplay {
   /** Seconds the row wipes across (its tokens in turn); a preview doesn't wipe. */
   start: number;
   end: number;
+  /** When each token starts, and the row's end (playback time); a note and a preview have none. */
+  marks?: number[];
   kind: "chant" | "leadIn" | "preview" | "note";
   nameJa: string;
   nameEn: string;
@@ -404,24 +480,25 @@ const NOTES: Record<"no-call" | "ura-only", MixRow & { nameJa: string; nameEn: s
   "ura-only": { ja: "裏打ち 👏", romaji: "Offbeat 👏", nameJa: "クラップだけ", nameEn: "Claps only" },
 };
 
-const resolvedCache = new WeakMap<MixData, WeakMap<KaraokeSong, Map<boolean, ResolvedMix[]>>>();
+const resolvedCache = new WeakMap<MixData, WeakMap<KaraokeSong, Map<string, ResolvedMix[]>>>();
 const warned = new WeakSet<MixPlacement>();
 
-function cachedMix(data: MixData, song: KaraokeSong, hardcore: boolean): ResolvedMix[] {
+function cachedMix(data: MixData, song: KaraokeSong, filter: MixFilter): ResolvedMix[] {
   let bySong = resolvedCache.get(data);
   if (!bySong) resolvedCache.set(data, (bySong = new WeakMap()));
   let byTier = bySong.get(song);
   if (!byTier) bySong.set(song, (byTier = new Map()));
-  let r = byTier.get(hardcore);
+  const key = `${filter.mix}|${!!filter.hardcore}`;
+  let r = byTier.get(key);
   if (!r) {
     const misses: MixPlacement[] = [];
-    r = resolveSongMix(data, song, hardcore, misses);
+    r = resolveSongMix(data, song, filter, misses);
     for (const p of misses) {
       if (warned.has(p)) continue;
       warned.add(p);
       console.warn(`calls: ${song.titleJa} ${p.section} didn't find its lyric`);
     }
-    byTier.set(hardcore, r);
+    byTier.set(key, r);
   }
   return r;
 }
@@ -457,7 +534,7 @@ export function activeMix(data: MixData, file: KaraokeFile, playT: number, mode:
   const off = song.offset ?? 0;
   const t = playT - off;
   const songStart = song.start - off;
-  const mixes = cachedMix(data, song, mode === "all");
+  const mixes = cachedMix(data, song, { mix: mode === "mix" });
   let cur: ResolvedMix | null = null;
   for (const m of mixes) {
     if (m.start <= t && t < m.end && (!cur || m.start >= cur.start)) cur = m;
@@ -465,7 +542,7 @@ export function activeMix(data: MixData, file: KaraokeFile, playT: number, mode:
   if (cur) {
     const r = cur.rows.find((x) => t < x.end) ?? cur.rows[cur.rows.length - 1];
     const base = { nameJa: cur.nameJa, nameEn: cur.nameEn, tier: cur.placement.tier };
-    return { ...base, row: r.row, start: r.start + off, end: r.end + off, kind: "chant", opacity: fade(t, cur.start, cur.end) };
+    return { ...base, row: r.row, start: r.start + off, end: r.end + off, marks: r.marks.map((m) => m + off), kind: "chant", opacity: fade(t, cur.start, cur.end) };
   }
   // the next MIX: its lead-in being shouted, or a dim look at its first row while it's coming up
   for (const m of mixes) {
@@ -473,7 +550,7 @@ export function activeMix(data: MixData, file: KaraokeFile, playT: number, mode:
     if (m.start - t > NEXT_AHEAD_S) break;
     const base = { nameJa: m.nameJa, nameEn: m.nameEn, tier: m.placement.tier };
     if (m.leadIn && t >= m.leadIn.start) {
-      return { ...base, row: m.leadIn.row, start: m.leadIn.start + off, end: m.leadIn.end + off, kind: "leadIn", opacity: 1 };
+      return { ...base, row: m.leadIn.row, start: m.leadIn.start + off, end: m.leadIn.end + off, marks: m.leadIn.marks.map((x) => x + off), kind: "leadIn", opacity: 1 };
     }
     const until = m.leadIn ? m.leadIn.start : m.start;
     const prevEnd = Math.max(songStart, ...mixes.filter((o) => o.end <= t).map((o) => o.end));
