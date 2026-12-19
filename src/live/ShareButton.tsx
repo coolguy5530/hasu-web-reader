@@ -147,7 +147,7 @@ export default function ShareButton({
               type="checkbox"
               checked={withTime}
               onChange={(e) => setWithTime(e.target.checked)}
-              className="accent-action"
+              className="game-check"
             />
             Start at <span className="font-mono text-action">{fmtSec(at)}</span>
           </label>

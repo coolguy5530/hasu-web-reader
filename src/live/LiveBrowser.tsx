@@ -828,7 +828,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 >
                   {LIVE_TYPE_NAMES[liveType] || t.tabAll}
                   {index && <span className="text-xs font-normal tabular-nums text-muted">{typeCounts[i]}</span>}
-                  {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-action" />}
+                  {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-action-gradient" />}
                 </button>
               );
             })}

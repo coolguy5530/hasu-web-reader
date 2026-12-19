@@ -156,7 +156,7 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
         return (
           <span
             key={`${s.start}`}
-            className={`absolute inset-y-0 ${current ? "bg-action" : "bg-muted/40"}`}
+            className={`absolute inset-y-0 ${current ? "bg-action-gradient" : "bg-muted/40"}`}
             style={{ left: at(s.start), width: `calc(${at(s.end)} - ${at(s.start)})` }}
           />
         );
