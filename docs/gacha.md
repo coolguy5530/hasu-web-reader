@@ -166,7 +166,15 @@ is on, which the timeline's SelfSkipActiveMaker markers switch (R / SR: on at 0.
 LR: off for the cut-in of a card you didn't have, on for one you did, on again at Start). Only the markers on tracks
 bound to the player reach it (`GetCardMarkerTrack`): the 1-pull pack's `se_gacha_start_0002` sits on an activation
 track bound to `FadeOutEffect`, which has no receiver, so it never plays. A jump forward (a tap's GoTo) still fires
-the markers it crosses, all `_emitOnce`. The card face is the card's middle-vertical art (the game crops its full art through a
+the markers it crosses, all `_emitOnce`. **On screen** (asked for 2026-12-18): the scene and its overlays sit in a portrait column at the
+game's 1080 × 1920, the whole screen on a phone (scaled by width, as the animation canvas is; the camera keeps its 60°
+vertical fov, so a phone taller than 9:16 sees a little less at the sides) and the screen's height on a wider one. The
+backgrounds are portrait particle effects that end at the column's edges, so on a wide screen a blurred copy of each
+frame (36 × 64, drawn after the render) fills the sides. Skip sits top right and the card info bottom left of the
+column, inside the safe area; the UR movie (720 × 1280) takes the column's width, centred, with the card's cut-in
+background (`image_gacha_effect_bg`, black where it has none) filling the rest. The result's sky fills the screen,
+the cards centred in a 1080-unit column (fitted by width on a phone, by height on a wider screen) and the ten-pull's
+buttons at the bottom of the screen. The card face is the card's middle-vertical art (the game crops its full art through a
 card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
