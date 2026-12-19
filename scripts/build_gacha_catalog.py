@@ -236,6 +236,9 @@ def main() -> None:
     effect_bg = {int(r[0]): int(r[3]) for r in movie_rows}
     info_ms = {int(r[0]): int(r[2]) for r in movie_rows}
     chara_color = {int(r[0]): r[9] for r in tsv("characters.tsv") if re.fullmatch(r"#[0-9a-fA-F]{6}", r[9])}
+    carddata_row = {int(r[0]): r for r in tsv("carddatas.tsv")}
+    skill_icon = {int(r[0]): int(r[2]) for r in tsv("cardskillseries.tsv")}
+    skill_cost = {int(r[1]): int(r[3]) for r in tsv("cardskills.tsv") if r[2] == "1"}
     unit_of: dict[int, int] = {}
     for r in tsv("unitcharacters.tsv"):
         if r[1] != "100":
@@ -250,6 +253,15 @@ def main() -> None:
             name, desc, cid, rarity = series_info[s]
             cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
+            # CardView's top-left corner (GachaCardResultCell.Initialize -> CardView.Initialize): the skill's icon
+            # (CardSkillSeriesRecord.SkillIcon: icon_skill_<id:D8>), its AP cost at skill level 1 (CardSkillsRecord.SkillCost,
+            # as OnGachaExecute fills GachaCardResultData.SkillCost) in the card's mood's digits
+            # (spriteasset_card_view_num_card_ap_<Mood>); carddatas: Mood column 9, SkillSeriesId column 21
+            row = carddata_row[first_card[s]]
+            ssid = int(row[21])
+            cards[s]["sk"] = skill_icon[ssid]
+            cards[s]["md"] = int(row[9])
+            cards[s]["ap"] = skill_cost[ssid]
             # the card info's name colour (GachaCardInfo.SetInfo: the character's CharactersRecord colour)
             if cid in chara_color:
                 cards[s]["col"] = chara_color[cid]

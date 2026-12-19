@@ -24,6 +24,10 @@ export interface GachaCard {
   ch: number;
   /** UR cut-in background (image_gacha_effect_bg_<ebg:D5>) */
   ebg?: number;
+  /** CardView's corner: the skill icon (icon_skill_<sk:D8>), the card's mood (its AP digits' colour), the skill's AP cost */
+  sk?: number;
+  md?: number;
+  ap?: number;
   /** its character's colour (characters.tsv), the card info's name colour */
   col?: string;
   /** ms after the get movie starts that its card info comes up (CardGetMovieSettingsRecord.CardInfoDisplayStartTimeSeconds) */

@@ -4,6 +4,8 @@ export const MEMBER_COLORS: Record<number, string> = {
   1031: "#f8b500", 1032: "#5383c3", 1033: "#e7609e",
   1041: "#a2d7dd", 1042: "#fad764", 1043: "#9d8de2",
   1051: "#1ebecd", 1052: "#f08a5d",
+  // Sachi (characters.tsv's colour)
+  1011: "#77805e",
   // the 106th term, by their costumes' character ids (9012 = masterdata 1054, 9013 = 1055); the masterdata has
   // only a placeholder grey, these are the official site's member icons' (its Izumi icon is 1051's colour exactly)
   9012: "#ff9300", 9013: "#cfed7d",
