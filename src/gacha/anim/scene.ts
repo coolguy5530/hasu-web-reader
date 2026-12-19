@@ -129,15 +129,16 @@ export class GachaScene {
   }
 
   /** A sprite the code sets (SpriteRenderer.sprite = …), drawn at its own size (px / ppu) about its pivot; a sliced or
-   * tiled renderer (drawMode 1, 2) keeps its own size. */
-  setSprite(id: number, s: RuntimeSprite | null) {
+   * tiled renderer (drawMode 1, 2) keeps its own size. Settles once its texture is on (or failed to load), so the
+   * players can wait for what a step shows. */
+  setSprite(id: number, s: RuntimeSprite | null): Promise<void> {
     const slot = this.sprites.get(id);
-    if (!slot) return;
+    if (!slot) return Promise.resolve();
     if (!s) {
       slot.mesh.material.map = null;
       slot.geom = null;
       slot.mesh.visible = false;
-      return;
+      return Promise.resolve();
     }
     const n = slot.node as SceneNode & { drawMode?: number; size?: [number, number] };
     const ppu = s.ppu ?? 100;
@@ -146,12 +147,15 @@ export class GachaScene {
     slot.geom = [w, h, px, py];
     slot.mesh.scale.set(w, h, 1);
     slot.mesh.position.set((0.5 - px) * w, (0.5 - py) * h, 0);
-    void texture(s.url).then((t) => {
-      if (slot.geom && slot.geom[0] === w && slot.geom[1] === h) {
-        slot.mesh.material.map = t;
-        slot.mesh.material.needsUpdate = true;
-      }
-    });
+    return texture(s.url).then(
+      (t) => {
+        if (slot.geom && slot.geom[0] === w && slot.geom[1] === h) {
+          slot.mesh.material.map = t;
+          slot.mesh.material.needsUpdate = true;
+        }
+      },
+      () => {},
+    );
   }
 
   /** Every node back to the scene's stored state. */

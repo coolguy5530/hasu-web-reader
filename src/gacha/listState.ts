@@ -71,7 +71,7 @@ export function toSearch(s: ListState, g: number | null): string {
 /** For search: NFKC (full-width letters, half-width kana), lower case, no spaces. */
 const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
-export function kindOf(b: GachaBanner): Exclude<Kind, ""> {
+export function kindOf(b: Pick<GachaBanner, "kinds">): Exclude<Kind, ""> {
   if (b.kinds.includes("ticket")) return "ticket";
   if (b.kinds.includes("paid")) return "paid";
   if (b.kinds.includes("standard")) return "standard";
@@ -94,8 +94,11 @@ export function searchText(b: GachaBanner, index: GachaIndex): string {
   return fold([b.title, b.short, ...names, ...cards].join("\u0000"));
 }
 
+/** The fields the filters read (the calendar's banners, gacha_calendar.json, have these and not the rest). */
+export type FilterableBanner = Pick<GachaBanner, "kinds" | "limited" | "rarities" | "guaranteed" | "fm" | "members">;
+
 /** Every word of the search has to be in the banner's search text. */
-export function matches(b: GachaBanner, s: ListState, haystack: string): boolean {
+export function matches(b: FilterableBanner, s: ListState, haystack: string): boolean {
   if (s.kind && kindOf(b) !== s.kind) return false;
   if (s.limited && !b.limited.includes(s.limited)) return false;
   if (s.top && !b.rarities.includes(s.top)) return false;

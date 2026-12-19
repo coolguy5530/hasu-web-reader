@@ -47,6 +47,9 @@ jobs:
       - name: Calls (MIX) timing tests
         run: node --experimental-strip-types --test src/live/mix.test.mjs
 
+      - name: Calendar tests
+        run: node --experimental-strip-types --test src/calendar/model.test.mjs
+
       # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
       - name: Costume thumbnails
         run: node scripts/check_costume_thumbs.mjs
@@ -62,6 +65,8 @@ jobs:
           npm run build
           test -f dist/data/catalog.json
           test -f dist/pjsk/index.html
+          test -f dist/calendar.html
+          test -f dist/data/gacha_calendar.json
 
       - name: Headless render
         run: |

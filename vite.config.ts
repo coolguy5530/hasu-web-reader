@@ -96,6 +96,7 @@ export default defineConfig(({ command, mode }) => {
           characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
           gacha: fileURLToPath(new URL("./gacha.html", import.meta.url)),
           cards: fileURLToPath(new URL("./cards.html", import.meta.url)),
+          calendar: fileURLToPath(new URL("./calendar.html", import.meta.url)),
         },
       },
     },

@@ -28,6 +28,35 @@ export const voicePath = (series: number, k: 1 | 2) => `/assets/gacha/voice/${se
 
 const STORE = "gacha:sound";
 
+/** A download's bytes, reporting progress as they arrive (from Content-Length, readable cross-origin). */
+export async function fetchWithProgress(url: string, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer | null> {
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const total = Number(r.headers.get("content-length")) || 0;
+  if (!r.body || !total) {
+    const b = await r.arrayBuffer();
+    onProgress(b.byteLength, b.byteLength);
+    return b;
+  }
+  const reader = r.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.length;
+    onProgress(Math.min(loaded, total), total);
+  }
+  const all = new Uint8Array(loaded);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.length;
+  }
+  return all.buffer;
+}
+
 class GachaSound {
   on = (() => {
     try {
@@ -80,7 +109,7 @@ class GachaSound {
       this.stopVoice();
       this.stopSe();
     }
-    this.listeners.forEach((fn) => fn());
+    this.notify();
   }
 
   /** Fetch files ahead (decoded once the context exists). */
@@ -91,10 +120,29 @@ class GachaSound {
   private fetchBytes(path: string): Promise<ArrayBuffer | null> {
     let b = this.bytes.get(path);
     if (!b) {
-      b = fetch(assetUrl(path)).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
+      b = fetchWithProgress(assetUrl(path), (loaded, total) => {
+        this.progress.set(path, total ? loaded / total : 0);
+        if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
+      }).catch(() => null);
       this.bytes.set(path, b);
     }
     return b;
+  }
+
+  /** Download progress (0..1) by path */
+  private progress = new Map<string, number>();
+
+  private notify() {
+    this.listeners.forEach((fn) => fn());
+  }
+
+  /**
+   * The BGM the screen wants, while it isn't playing yet (downloading, then decoding): its download's progress, 0..1,
+   * or -1 when nothing is waiting (no BGM wanted, it's playing, or the sound is off or not started yet).
+   */
+  bgmLoading(): number {
+    if (!this.on || !this.ctx || !this.wantBgm || this.bgm) return -1;
+    return Math.round((this.progress.get(bgmPath(this.wantBgm)) ?? 0) * 100) / 100;
   }
 
   private buffer(path: string): Promise<AudioBuffer | null> {
@@ -121,7 +169,9 @@ class GachaSound {
       if (!buf || this.wantBgm !== id || this.bgm || !this.on) return;
       this.bgm = { id, loop: new BgmLoop(ctx, out, buf, json?.bgm[id]?.loop ?? null) };
       this.bgm.loop.play();
+      this.notify();
     });
+    this.notify();
   }
 
   /** keepWanted: the BGM comes back when the sound is turned on again */
@@ -183,5 +233,13 @@ export function useSoundOn(): boolean {
   return useSyncExternalStore(
     (fn) => gachaSound.subscribe(fn),
     () => gachaSound.on,
+  );
+}
+
+/** The wanted BGM's download progress while it isn't playing yet (gachaSound.bgmLoading), or -1. */
+export function useBgmLoading(): number {
+  return useSyncExternalStore(
+    (fn) => gachaSound.subscribe(fn),
+    () => gachaSound.bgmLoading(),
   );
 }

@@ -256,3 +256,51 @@ is the link out (the name's `::after`, which also draws the focus ring round the
 as plain text links. No icons (they were decoration), and the `icon` field is gone from `src/credits.ts`. Kept: every
 entry, its link (26 open in a new tab), the licenses, the tagline, the Home link (44 px tall) and the disclaimer. The
 page is shorter: 3,515 px at 390 px wide, from 4,190.
+
+## Calendar (`calendar.html`, `src/calendar/`)
+
+Built 2026-12-19 for #156 ("a calendar view with gachas and With×MEETS"), in the beta while the gacha simulator is
+(front page link beside This week behind `__BETA__`; the gacha page's banner panel links its opening day). A month at
+a time: the gacha banners, Fes×LIVE and With×MEETS, the members' birthdays. The user's choices (2026-12-19): weeks
+start on Sunday; standard banners and the ones that never closed (Welcome, the UR card-pack tickets, PARTY! for You,
+the last three DREAM INTERLUDE) stay out of the grid, listed on one "Always on" line, unless the filter asks for them;
+the school years are the game's own (`generations.tsv`: 104期 from 2024-04-13 21:00 JST, 105期 from 2025-04-10 21:00
+JST; the table has no 106期, so April–June 2026 carry no 期); lives not in the viewer are greyed and aren't links, with
+the archive list's status label; a month view first (a week view and a whole-期 overview later).
+
+- **Japan's days in every browser.** `src/calendar/model.ts` works in Japan day numbers (`floor((time + 9 h) / day)`)
+  and Date's UTC methods only. A banner covers the Japan day it opened to the day it closed (closes are 11:59:59 or
+  20:59:59 JST, during that day); a never-closed one runs to the end of service, 2026-06-30 12:00 JST, as announced
+  (the masterdata has 2035 placeholders). A live is on the day of the archive's room-open time (`liveStart`, about
+  9 minutes before a With×MEETS aired), and shows that time. Checked with CDP time-zone overrides (Los Angeles, Tokyo,
+  Kiritimati): the same labels; `scripts/smoke.mjs` checks December 2025 on Los Angeles time.
+- **Birthdays** come from the game's member profiles (`home_calendar.json`) and show every year from the day the member
+  was in the game: `characters.tsv`'s `ShowSeasonFanLvStartTime` (Rurino 2023-07-26, Megumi 2023-08-25, the 104th
+  2024-04-13, the 105th 2025-04-10 JST; `gacha_calendar.json` `joined`), so December 2023 has no Izumi. They go on after
+  a member graduated: Kozue's, Tsuzuri's and Megumi's birthday banners ran in 105期 too.
+- **Rows for banners.** Lanes are packed for the month (by the day a banner shows from, longer first) and then laid
+  out per week in that order, banners carried over from the week before first, each in the lowest free row. Packing
+  for the month alone left rows empty: on 10 December 2025 three autumn banners had their last day as seven others
+  opened, so the seven took lanes 3–9 and kept them for weeks with "+7" under empty rows. A bar's ends are rounded only
+  where the banner really opens or closes. Phones draw three rows of 5 px bars (not tap targets: days are), from md up
+  four rows of the banner's own art at 22 px and its name, each a link, with a popover (art, title, dates) and the
+  banner outlined across weeks on hover; "+N" / "+N more" counts the rest. The selected day's banners turn `action`.
+- **The day.** On a phone the month follows the grid as a list, day by day (birthdays, lives with 112 px thumbnails
+  and "With×MEETS · 20:20", banners opening with their art up to 360 px and "10 Dec 12:00 – 20 Feb 11:59", "Last day"
+  lines, the day a 期 began); tapping a day scrolls to it in the list with "Running that day (N)". From lg the grid
+  sits beside a sticky 340 px panel, the selected day or the month's list.
+- **The address.** `?d=2025-12` (a month) or `?d=2025-12-20` (a day), and the filters: `kind=` and `lt=` as the gacha
+  list's, `m=` any of these members (in the live, featured on the banner, her birthday; the gacha list's `m=` wants
+  each one featured), `show=` (g gacha, a always-on banners in the grid, f Fes×LIVE, w With×MEETS, b birthdays, l lives
+  not in the viewer; absent = all but `a`). A month change replaces the history entry; opening a day adds one, so Back
+  closes it. No `?d=`: "today" is this month and day in the latest year the calendar has it (19 December 2026 opens
+  December 2025).
+- **Moving around.** ‹ › (and ← → on a desktop), Today, and the month title, which opens the months by 期, April
+  first (a month goes to the 期 holding most of it: April 2024 is 104期's); months with no banner or live are off.
+  The grid is a `role="grid"` of day buttons (arrows, Home / End, Page Up / Down), each labelled like "20 December
+  2025: 1 With×MEETS, 7 banners, Megumi’s birthday". A horizontal swipe changes month. Filters are the archive list's
+  game popup. Cells are 45 px at 320 px (the grid runs edge to edge below `sm`), 123 px at 1280.
+- **Downloads.** `public/data/gacha_calendar.json` (`scripts/build_gacha_catalog.py` `write_calendar`: dates, kinds,
+  members, the 期 table; 64 KB, 5.5 KB gzipped), `live_index.json` and `home_calendar.json` as the front page has
+  them, the calendar's code (~30 KB gzipped past the site's shared chunk). December 2025 on a 390 px phone at 9 Mbps /
+  150 ms: 10 live thumbnails (290 KB) and 8 banner pictures (71 KB) on the first screen, the rest lazily.

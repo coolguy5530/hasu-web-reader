@@ -71,7 +71,7 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
   middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
   picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
-  次へ to the gift bonus (the item names: the gift icons aren't exported), and OK / もう1回引く. The cards fade in
+  次へ to the gift bonus, and OK / もう1回引く. The gift bonus (2026-12-19) is the game's: one icon per card where its card was (GroupGachaBonusItemMultiple, 180-unit cells, x −390 … 390, y +300 / −100; a single pull's 188 cell at the centre), each the item's `icon_item_<id>` inset 6.25 % in its rarity's `icon_itemframe_item_<r>`, its rank's `ui_gacha_icon_giftbonus_<1–6>` badge (1等–6等) over the top edge and its ×N in the sliced `ui_itemlist_base_blue` pill (GachaGiftBonusIcon.Initialize 0x4BBF68C). The items are `items.tsv` rows matched by name (47); the rank comes from the rates. The icons are read by name from the newer of the dump's two `item` atlases (the bundle index keeps the older). The cards fade in
   (the `Result_In` clip isn't exported yet).
 - **On a phone** (narrower than 4:5; `src/gacha/PhoneTop.tsx`) it's the game's own top screen, as asked on
   2026-12-18 after the strip over the full-screen banner "looks terrible" there. In canvas units, scaled by height:
@@ -154,7 +154,7 @@ card renderer's 7.2 × 9.9 units), the UR cut-in backgrounds (`image_gacha_effec
 
 `src/gacha/anim/`: `timeline.ts` evaluates a timeline (Unity's Hermite keys with stepped keys; clip windows, time scale
 and clip-in; extrapolation only filling the gaps between a track's clips, as Timeline does; activation, control and
-oneshot activation tracks, the effect sub-timelines those start; markers), tested in `timeline.test.mjs`. `scene.ts`
+oneshot activation tracks, the effect sub-timelines those start; markers; a property the playing clip doesn't animate keeps the value an earlier clip on the same track left it at, as the footage shows for the pack's tap wait, where `pack_entry_loop` has no alpha curve and the sprite's stored alpha is 0), tested in `timeline.test.mjs`. `scene.ts`
 builds the scene in three.js (z and the x / y rotations flipped for the handedness, Unity's ZXY euler order, sprites
 as quads in sorting-layer / order, additive or normal blending). `GachaAnimation.tsx` plays a pull with the 5.1.0
 code's state machines: the pack (group Single or Multi; the tap wait on EntryLoop; Upgrade always jumped over to OpenIn;
@@ -219,6 +219,12 @@ gacha (`public/data/gacha_launcher.json`, 13 KB, so the page doesn't load the ca
 picture. Unused in 5.1.0 (no call sites): `launcher_gacha_size2_*` and `launcher_gacha_filter_*`, probably the menu
 before 2024-01-20. The NEW / PARTY badges on the button come from server flags no dump has, so they're left out.
 
+**The calendar** (`calendar.html`, 2026-12-19; docs/ui.md "Calendar") shows every dated banner on its days, with a link
+into the simulator, and the simulator's wide info panel links a banner's opening day there. Its data is
+`public/data/gacha_calendar.json` (`write_calendar` in `build_gacha_catalog.py`): the banners' dates, kinds, limited
+types and members without the prices and cards, and the school years from `generations.tsv` (the game's own switch
+times, unlike the strip's April-to-March dividers).
+
 **Loading** (`src/gacha/anim/assets.ts`), after Project SEKAI's client (7.2.0, `~/.cache/sekai-re`; notes in
 `.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
@@ -229,6 +235,20 @@ entry and tap wait play. The SEs and the pulled cards' voices are fetched at the
 doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.
+
+**Waiting** (`src/gacha/loading.tsx`, asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
+gacha"). Project SEKAI 7.2.0 has two: `ScreenLayerNetworkIndicator`, a small spinner in the bottom-right corner while
+something loads, and `ScreenLayerLoading`, a full screen with a gauge filled by (files done + the current file's
+fraction) / count, never going down, shown when a batch must arrive before a screen (research in
+`.inspect-tmp/gacha156/pjsk-loading-ui/`). Link! Like!'s own loading art is a Spine chibi prefab (`chara_loading_*`) and
+download-screen posters (`image_download_os_*`), so the site keeps PJSK's placement with the game's gradient: one
+pill in the bottom-right corner, "Now Loading" with a bar and percent (a sliding bar where nothing reports progress),
+shown after 200 ms (so cached loads don't flash; PJSK's loads are local and it shows at once) and kept 400 ms. It
+reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; the animation and result BGMs are fetched
+ahead with the shared files), the top screen's movie or still, the pull's files before it starts (over a white screen,
+as the game whites out while it loads: `NodeWhiteOutLoading`; the pull waits for the particles, the pack, the card
+backs and the first card), a card or UR movie still loading mid-pull (the card holds at its start), and the result's
+card art.
 
 **Sound** (`scripts/export_gacha_sound.py` → `gacha/sound/`, `gacha/voice/`, `gacha/sound.json`; `src/gacha/sound.ts`),
 exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:

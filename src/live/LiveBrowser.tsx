@@ -392,9 +392,9 @@ function MarqueeText({ text, className, textClassName = "" }: { text: string; cl
  * not exported yet; only the stream video; nothing. "unknown" when the index has no `video` field
  * (the build couldn't list the bucket), so no claim is made about the video either way.
  */
-type LiveStatus = "viewer" | "motion" | "video" | "none" | "unknown";
+export type LiveStatus = "viewer" | "motion" | "video" | "none" | "unknown";
 
-function liveStatus(live: LiveIndexEntry): LiveStatus {
+export function liveStatus(live: LiveIndexEntry): LiveStatus {
   if (live.viewer) return "viewer";
   if (live.recording) return "motion";
   if (live.video === undefined) return "unknown";
@@ -417,6 +417,12 @@ function StatusLabel({ status, current, notes, t }: { status: LiveStatus; curren
     </span>
   );
 }
+
+/** The status label and its tip in English, for lives listed elsewhere (the calendar page). */
+export function LiveStatusLabel({ live }: { live: LiveIndexEntry }) {
+  return <StatusLabel status={liveStatus(live)} current={false} notes={live.viewer?.notes} t={STRINGS.en} />;
+}
+export const liveStatusTip = (live: LiveIndexEntry) => statusTip(live, liveStatus(live), STRINGS.en);
 
 /** The site's focus ring (docs/ui.md: `action`). */
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
