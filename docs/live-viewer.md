@@ -1106,6 +1106,18 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   RenderSettings ambient setters are stripped from the build, and `Renderer.set_lightProbeUsage` is only
   called by VLB and Spine renderers (`LightProbes` not at all), so members take the ambient probe. The
   viewer used the stored probe until 2026-12-13 (#139), lighting dimmed members to about half.
+- **Concert faces** (2026-12-19, the user's go-ahead): every `ShadowFather_Face` / `ShadowFather_Face_unit` track in the
+  dump (82 over the 6 lives with `renderers.json`, read that day) sets `_1stShadowFather` 0, `_2ndShadowFather` 0 and
+  `_1stShadowStep` −1 on the Face slots (category 0) for its whole segment, so a face's own shadow step (−0.8 on the
+  costumes' materials) never shows in a concert. `concertFaceShadow` (memberToon.ts) sets those on a concert's
+  members (a live that lists timelines) when their model is built (`buildModel`: stage rigs and the costume picker's
+  previews), so the 14 concerts without lighting files, segments a
+  partial one lacks, and the plain floor view (where tracks don't apply) look as the rest; where a track exists it
+  writes the same values. An inference for the lives the dump lacks, approved on seeing it: without it, Kozue in Trick &
+  Cute (fes-20231030, 905–907 s, arms raised over a tipped-back head) had a hard painted shadow across her mouth and
+  under her bangs ([before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/live-concert-face-shadow-2026-12-19.png);
+  the broadcast has the curtain closed there, and no close-ups once it opens). Body,
+  skin and hair tracks vary by song and aren't inferred. With×MEETS rooms (no timelines) keep the materials' values.
 - **Avatar tracks** (CharacterLighting): `AvatarRendererTrack.useAvatarPartsSelector` picks either
   every material slot of the character's renderers in `modelPartCategoryIndexes`
   (`Inspix.CharacterMeshCategory` 0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye, from the prefab's

@@ -26,7 +26,7 @@ import {
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
-  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, prepareLiveCostume, useLiveLighting,
+  AvatarTrackWriter, bindAvatarTrack, concertFaceShadow, hasUnityMaterials, prepareLiveCostume, useLiveLighting,
   type AvatarBinding,
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
@@ -1793,6 +1793,9 @@ export class LiveStage {
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
     built.cloth = graft ? graft.cloth(outfitCloth, donorCloth) : outfitCloth ? createCostumeCloth(model, outfitCloth) : null;
+    // a concert's faces as its timelines' ShadowFather_Face sets them (memberToon.ts): the stage's rigs and the
+    // costume picker's previews alike
+    if (this.index.timelines?.length) concertFaceShadow(built.slots);
     return built;
   }
 
