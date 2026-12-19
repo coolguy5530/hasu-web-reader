@@ -2,7 +2,8 @@
 // link the admin site makes (testers.json in the beta bucket): any address with ?invite=<their token> sets a session
 // cookie and redirects to the same address without it, so an invite added to a deep link lands on that page. With
 // the cookie, every path is a file of the built `beta` branch under site/ in the bucket; without it, pages say to
-// open the invite link. POST /api/feedback stores the in-app feedback button's reports (src/beta/).
+// open the invite link, carrying the page's own link-preview tags (chat apps' crawlers have no cookie). POST
+// /api/feedback stores the in-app feedback button's reports (src/beta/).
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -19,6 +20,9 @@ export const BETA_COOKIE = "hasu_beta";
 /** How long an invite lets a browser in: a beta's length, so a tester taps their link once per browser. */
 export const BETA_SESSION_SECONDS = 90 * 24 * 3600;
 const TESTERS_TTL_MS = 60_000;
+/** How long a page's preview tags are kept (a deploy-site.sh shows within it), and how many pages' at most. */
+const PREVIEW_TTL_MS = 5 * 60_000;
+const PREVIEW_MAX = 1000;
 const FEEDBACK_MAX_BODY = 4_000_000; // JSON with a base64 JPEG (the page sends at most 1600 px, about 300 KB)
 const SCREENSHOT_MAX_BYTES = 2_500_000;
 const PER_TESTER_PER_DAY = 30;
@@ -36,6 +40,16 @@ const INVITE_PAGE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   ...COMMON,
 };
+/**
+ * What a link preview reads, copied from the built page's head into the signed-out page: chat apps' crawlers never
+ * have a session, so a shared gacha banner or card (their own pages, gacha/<id>.html and card/<series>.html, written by
+ * the build: vite.config.ts) shows the banner or card there rather than nothing (docs/beta.md, "Link previews").
+ */
+const PREVIEW_TAG = /<title>[^<]*<\/title>|<meta (?:property="og:[\w:]+"|name="(?:description|twitter:[\w:]+)") content="[^"]*"\s*\/?>/g;
+/** The pages whose query names one item with a page of its own: the first version's links (gacha.html?g=<id>). */
+const SHARE_PAGES = { "/gacha.html": ["g", "gacha"], "/cards.html": ["c", "card"] };
+/** The share pages (and their first version's addresses), which crawlers that honour robots.txt may read for a preview. */
+const ROBOTS = "User-agent: *\nAllow: /gacha/\nAllow: /card/\nAllow: /gacha.html\nAllow: /cards.html\nDisallow: /\n";
 const MESSAGES = {
   signedOut: "This is the testers' copy. Open the invite link you were sent; after that, any beta link works in this browser.",
   badInvite: "That invite link doesn't work anymore. Ask for a new one.",
@@ -77,6 +91,13 @@ export function siteObject(path) {
   }
   if (!p.startsWith("/") || p.includes("..") || p.includes("\\") || p.includes("\0") || p.includes("//")) return null;
   return SITE_PREFIX + (p.endsWith("/") ? `${p.slice(1)}index.html` : p.slice(1));
+}
+
+/** The page whose preview a signed-out request gets: gacha.html?g=<id> -> /gacha/<id>.html, else the path itself. */
+export function previewPath(path, params) {
+  const share = SHARE_PAGES[path];
+  const id = share && params.get(share[0]);
+  return id && /^\d{1,10}$/.test(id) ? `/${share[1]}/${id}.html` : path;
 }
 
 /** Vite's content-hashed files (its assetsDir, static/) never change; the rest can, at the next deploy-site.sh. */
@@ -137,8 +158,11 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
 
   const caps = createCaps({ clock });
 
-  async function invitePage(req, res, message, status = 200) {
-    const body = (await readFile(join(PUBLIC_DIR, "invite.html"), "utf8")).replace("%MESSAGE%", message);
+  async function invitePage(req, res, message, status = 200, head = "") {
+    // a replacer function: a title's "$&" would be a replacement pattern in a string
+    const body = (await readFile(join(PUBLIC_DIR, "invite.html"), "utf8"))
+      .replace("%MESSAGE%", message)
+      .replace("%HEAD%", () => (head.includes("<title>") ? head : `<title>Hasunosora Archive · Beta</title>${head ? `\n${head}` : ""}`));
     res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...INVITE_PAGE_HEADERS });
     res.end(req.method === "HEAD" ? undefined : body);
   }
@@ -175,6 +199,31 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
       ...COMMON,
     });
     res.end();
+  }
+
+  // each page's tags (null: no such page), kept a while: signed-out requests are anyone's, so they don't each read the
+  // bucket
+  const previews = new Map();
+  async function pageTags(object) {
+    const hit = previews.get(object);
+    if (hit && clock() < hit.until) return hit.tags;
+    const got = await storage.get(object).catch(() => undefined);
+    // a bucket error: no tags this time, and not kept
+    if (got === undefined) return null;
+    const tags = got ? ((await got.text()).split("</head>")[0].match(PREVIEW_TAG) ?? []).join("\n") : null;
+    if (previews.size >= PREVIEW_MAX) previews.clear();
+    previews.set(object, { tags, until: clock() + PREVIEW_TTL_MS });
+    return tags;
+  }
+
+  /** The link-preview tags of the page a signed-out request names (its item's own page if it has one), or "". */
+  async function previewTags(path, params) {
+    for (const p of new Set([previewPath(path, params), path])) {
+      const object = siteObject(p);
+      const tags = object?.endsWith(".html") ? await pageTags(object) : null;
+      if (tags !== null) return tags;
+    }
+    return "";
   }
 
   async function serveSite(req, res, path) {
@@ -221,7 +270,7 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
     const url = new URL(req.url || "/", "http://x");
     const path = url.pathname;
     try {
-      if (req.method === "GET" && path === "/robots.txt") return send(res, 200, "User-agent: *\nDisallow: /\n");
+      if (req.method === "GET" && path === "/robots.txt") return send(res, 200, ROBOTS);
       if (req.method === "GET" && path === "/_beta/invite.css") {
         res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache", ...COMMON });
         return res.end(await readFile(join(PUBLIC_DIR, "invite.css")));
@@ -243,9 +292,11 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
 
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "Method not allowed");
       if (tester || PUBLIC_FILE.test(path)) return await serveSite(req, res, path);
-      // signed out: pages say to open the invite link; files get a 401
+      // signed out: pages say to open the invite link, with their link preview; files get a 401
       const isPage = path.endsWith("/") || path.endsWith(".html") || !/\.[a-z0-9]+$/i.test(path);
-      return isPage ? await invitePage(req, res, MESSAGES.signedOut) : send(res, 401, "Open your invite link first", COMMON);
+      if (!isPage) return send(res, 401, "Open your invite link first", COMMON);
+      const tags = req.method === "GET" ? await previewTags(path, url.searchParams) : "";
+      return await invitePage(req, res, MESSAGES.signedOut, 200, tags);
     } catch (e) {
       if (!e.status) log("ERROR", `beta request failed: ${e.message}`, { event: "beta-error", path, error: e.message, stack: e.stack });
       if (!res.headersSent) send(res, e.status || 502, { error: e.status ? e.message : "upstream failed" });

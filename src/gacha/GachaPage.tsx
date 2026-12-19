@@ -12,6 +12,7 @@ import {
   EMPTY, filterAndSort, fromUrl, isFiltering, KINDS, LIMITED, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
 } from "./listState";
 import { drawPurchase } from "./rng";
+import { bannerFromPath, sharePath } from "./share";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
@@ -118,7 +119,7 @@ export default function GachaPage() {
   const [attempt, setAttempt] = useState(0);
   const initial = useMemo(() => fromUrl(location.search), []);
   const [state, setState] = useState<ListState>(initial.state);
-  const [selected, setSelected] = useState<number | null>(initial.g);
+  const [selected, setSelected] = useState<number | null>(bannerFromPath(location.pathname) ?? initial.g);
   const [lang, setLang] = useState<Lang>(loadLang);
   const t = STRINGS[lang];
   const [stripOpen, setStripOpen] = useState(loadStripOpen);
@@ -168,9 +169,10 @@ export default function GachaPage() {
     };
   }, [banner]);
 
-  // the address follows (replaced, not pushed: Back leaves the page rather than stepping through banners)
+  // the address follows (replaced, not pushed: Back leaves the page rather than stepping through banners), the banner
+  // as its own page, gacha/<id>.html, whose link preview shows it
   useEffect(() => {
-    const url = `${location.pathname}${toSearch(state, banner?.id ?? selected)}${location.hash}`;
+    const url = `${sharePath(import.meta.env.BASE_URL, banner?.id ?? selected)}${toSearch(state, null)}${location.hash}`;
     if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", url);
   }, [state, banner, selected]);
 
