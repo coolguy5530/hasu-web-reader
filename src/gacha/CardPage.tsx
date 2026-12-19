@@ -40,7 +40,7 @@ export const PAGE_TEXT = {
   ja: {
     back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる",
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", homeAfter: "ホーム 特訓後", get: "獲得演出", training: "特訓演出",
-    stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
+    stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stageLong: (e: number) => (e === 0 ? "特訓前" : `特訓${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
     stat: ["スマイル", "ピュア", "クール", "メンタル"],
     styles: ["", "パフォーマー", "ムードメーカー", "チアリーダー", "トリックスター"],
     moods: ["", "ハッピー", "ニュートラル", "メロウ"],
@@ -59,7 +59,7 @@ export const PAGE_TEXT = {
   en: {
     back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close",
     before: "Before training", after: "After training", art: "Art", home: "Home", homeAfter: "Home, trained", get: "Get movie", training: "Training movie",
-    stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
+    stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stageLong: (e: number) => (e === 0 ? "Untrained" : `Trained ×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
     stat: ["Smile", "Pure", "Cool", "Mental"],
     styles: ["", "Performer", "Moodmaker", "Cheerleader", "Trickstar"],
     moods: ["", "Happy", "Neutral", "Mellow"],
@@ -331,7 +331,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                     <span className="w-12 shrink-0 text-right font-sans text-sm text-fg tabular-nums">{sLv}</span>
                   </label>
                 )}
-                <div className="mt-1 text-[11px] text-muted">{p.stage(stage.e)}</div>
+                <div className="mt-1 font-jp text-[11px] text-muted">{p.stageLong(stage.e)}</div>
                 <ul>
                   {keys.map((k, i) => {
                     const s = k ? detail!.skills[k] : undefined;
