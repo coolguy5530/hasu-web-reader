@@ -845,12 +845,14 @@ const SLOW_LINK_BYTES_PER_SEC = 2e6;
  * Whether the page's downloads so far came slower than SLOW_LINK_BYTES_PER_SEC: the fastest same-origin file of 64 KB or
  * more (the build's JS, the part's JSON), its bytes over the time from its first byte to its last (Resource Timing, so
  * the wait for the first byte doesn't count; the bucket's files have no sizes there). Not known (all from the HTTP
- * cache): slow, as a phone may be.
+ * cache: the same part opened again within Pages' 10 minutes, whose BGM and GLBs are in assetCache's copies by then):
+ * slow, as a phone may be.
  */
 function slowLink(): boolean {
   let fastest = 0;
   for (const e of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
-    if (!e.transferSize || e.encodedBodySize < 64_000 || !e.responseStart) continue;
+    // (downloads only: a cache hit's transferSize is 0, a 304's its headers alone, under the body's size)
+    if (e.transferSize <= e.encodedBodySize || e.encodedBodySize < 64_000 || !e.responseStart) continue;
     fastest = Math.max(fastest, e.encodedBodySize / Math.max((e.responseEnd - e.responseStart) / 1000, 0.001));
   }
   return fastest < SLOW_LINK_BYTES_PER_SEC;
@@ -874,9 +876,9 @@ function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise
   const key = instance ? `${url}#${instance}` : url;
   let p = gltfCache.get(key);
   if (!p) {
-    gltfInflight++;
     const load = () =>
       new Promise((resolve, reject) => {
+        gltfInflight++; // (a held load isn't downloading yet)
         loader.load(url, resolve, undefined, reject);
       });
     p = (glbHold ? glbHold.then(load) : load()).then((gltf: any) => {
@@ -3609,6 +3611,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (cancelled || gateSettled) return;
       gateSettled = true;
       firstGateDoneRef.current = true;
+      releaseGlbs?.(); // (the hold is for the gate: in by now, or it gave up)
       // (before its opening: the part's set from line 1's shot, which the opening's walk-ons come into)
       if (reseatOrbitRef.current) {
         reseatOrbitRef.current = false;

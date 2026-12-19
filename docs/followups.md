@@ -261,6 +261,10 @@ Other sessions have these. Check before starting something that overlaps.
   reproduced: Safari in the simulator renders it clean (0 dropouts in its own recording, even with the Mac's cores busy),
   and WebKit ignores `latencyHint`. Next: the user's screen recording with sound, and whether turning the 3D stage off
   makes it go away (load on the phone vs. the audio path).
+- **The slow-link test for the BGM-first hold, on a phone** (#213) (2026-12-18; docs/story-reader.md "Slow networks"):
+  `StageCanvas.slowLink` reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
+  link has no TCP slow start or loss, so whether a fast phone link with long round trips reads as slow (and pays about
+  two round trips on line 1) isn't known. Check on a real iPhone (Safari's Resource Timing) on Wi-Fi and cellular.
 - **Cast editor: head & hair** (#198) (2026-12-17; docs/story-reader.md "Cast editor"): the story's picker hides the head &
   hair tab (a graft needs its own copy of the cached, shared costume scene, the donor's face rig pairs and its hair cloth,
   as `LiveStage.graftHead` does). The 3D preview is in since 2026-12-17.
