@@ -258,7 +258,19 @@ exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices
   every 50 ms, its first tick playing the marker's SE once per card (`_cardInfoSEActed`, shared with the tap to the
   loop, which shows it at once). R / SR: a tap that turns the card drops the timer, and Loop shows the info.
 - Voices and SEs stop when a tap ends a card (`SoundManager.Stop` Voice 3 and SE 1; the BGM, 2, plays on); the voice
-  stops at each new card. The volume is the settings' default, 0.7 (`SoundManager.DEFAULT_SETTING_VOLUME`).
+  stops at each new card.
+- **The mix** (measured 2026-12-19 on the game's own CRI runtime, `libcri_ware_unity.so` with `School_Sound.acf` on the
+  LLLL_alfa emulator: it plays each cue as the vgmstream decode times a fixed gain; tools in
+  `.inspect-tmp/gacha156/sound-mix/`): the default volume setting 0.7 is a bus volume of 1.0
+  (`SoundManager.ConvertSettingToBus` 0x418E9AC: s < 0.7 → s × 1.442, else (s − 0.7) × 1.667 + 1); each BGM plays at its
+  cue sheet's `AcbVolume` (0.25 on the gacha's three; vgmstream ignores it: `scripts/cri_acb.py` reads it into
+  `sound.json`); SEs at 1.0; a mono voice is panned to the centre at equal power (0.707 a channel); and the ACF's
+  ReactTable ducks the BGM under a voice by the voice's category (`BGM_system_ducking_01`: ×0.7 under VO_system, 345 of
+  the 424 cards; ×0.6 under VO_adv, 4; VO_other and none don't duck), down over 0.3 s, back 0.1 s after the voice ends
+  over 0.3 s. Before, everything went through 0.7: the BGM was 8.9 dB too loud and the voices sat under it.
+- **SEs at 160 kbps** (2026-12-19): at 64 kbps the Opus encode kept each band's energy but chopped the stereo side
+  channel above 5 kHz into on/off blocks, a stuttering "missing samples" sound; at 160 the image is within 1 dB of the
+  HCA's (536 KB for the 10).
 - The timings use `sound.json`'s durations, so the cut-in ends at the same time with the sound off. A speaker button
   in the header turns it off (saved on the device); browsers start sound only from a tap, so the top screen's BGM
   starts with the first one.

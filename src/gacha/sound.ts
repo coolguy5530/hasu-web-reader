@@ -11,9 +11,11 @@ import { assetUrl } from "../remoteAssets";
 
 export interface SoundJson {
   se: Record<string, number>;
-  bgm: Record<string, { duration: number; loop: [number, number] | null }>;
+  bgm: Record<string, { duration: number; loop: [number, number] | null; vol?: number }>;
   /** card series → [start voice (vo_card_<series>_gacha_0001), get voice (_0002)] durations in seconds */
   voice: Record<string, [number, number]>;
+  /** card series → how far its voices duck the BGM (0.7 VO_system, 0.6 VO_adv); absent: no ducking */
+  duck?: Record<string, number>;
 }
 
 let jsonPromise: Promise<SoundJson | null> | null = null;
@@ -31,6 +33,9 @@ const STORE = "gacha:sound";
 const MOMENT_BGM = "bgm_gacha_start_0001";
 const FADE_S = 0.4;
 const VOICE_DELAY_S = 5;
+/** the BGM's ducking under a voice: its ramps, and the wait after the voice ends before it comes back */
+const DUCK_S = 0.3;
+const DUCK_DELAY_S = 0.1;
 
 /** A download's bytes, reporting progress as they arrive (from Content-Length, readable cross-origin). */
 export async function fetchWithProgress(url: string, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer | null> {
@@ -71,9 +76,12 @@ class GachaSound {
   })();
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
+  private bgmBus: GainNode | null = null;
+  private seBus: GainNode | null = null;
+  private voiceBus: GainNode | null = null;
   private bytes = new Map<string, Promise<ArrayBuffer | null>>();
   private decoded = new Map<string, Promise<AudioBuffer | null>>();
-  private bgm: { id: string; loop: BgmLoop } | null = null;
+  private bgm: { id: string; loop: BgmLoop; vol: number } | null = null;
   private wantBgm: string | null = null;
   private voice: AudioBufferSourceNode | null = null;
   private voiceToken = 0;
@@ -92,9 +100,19 @@ class GachaSound {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;
       this.ctx = new Ctx();
+      // the game's mix, measured on its own CRI runtime (docs/gacha.md "Sound"): the default setting 0.7 is a bus volume
+      // of 1.0 (SoundManager.ConvertSettingToBus); each BGM at its sheet's AcbVolume (0.25 on the gacha's); SEs as
+      // decoded; a mono voice panned to the centre at equal power (0.707 a channel; Web Audio would send it at 1.0); and
+      // the BGM ducked under a voice by its category (the ACF's ReactTable: ×0.7 under VO_system, ×0.6 under VO_adv)
       this.out = this.ctx.createGain();
-      this.out.gain.value = 0.7; // SoundManager.DEFAULT_SETTING_VOLUME, the volume settings' default
       this.out.connect(this.ctx.destination);
+      this.bgmBus = this.ctx.createGain();
+      this.bgmBus.connect(this.out);
+      this.seBus = this.ctx.createGain();
+      this.seBus.connect(this.out);
+      this.voiceBus = this.ctx.createGain();
+      this.voiceBus.gain.value = Math.SQRT1_2;
+      this.voiceBus.connect(this.out);
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
     if (this.wantBgm && !this.bgm) this.playBgm(this.wantBgm);
@@ -168,12 +186,14 @@ class GachaSound {
     this.wantBgm = id;
     if (this.bgm) return;
     const ctx = this.ctx;
-    const out = this.out;
-    if (!this.on || !ctx || !out) return;
+    const bus = this.bgmBus;
+    if (!this.on || !ctx || !bus) return;
     void Promise.all([this.buffer(bgmPath(id)), loadSoundJson()]).then(([buf, json]) => {
       if (!buf || this.wantBgm !== id || this.bgm || !this.on) return;
-      this.bgm = { id, loop: new BgmLoop(ctx, out, buf, json?.bgm[id]?.loop ?? null) };
-      this.bgm.loop.play();
+      const loop = new BgmLoop(ctx, bus, buf, json?.bgm[id]?.loop ?? null);
+      loop.volume = json?.bgm[id]?.vol ?? 1;
+      this.bgm = { id, loop, vol: json?.bgm[id]?.vol ?? 1 };
+      loop.play();
       this.notify();
     });
     this.notify();
@@ -186,14 +206,30 @@ class GachaSound {
     if (!keepWanted) this.wantBgm = null;
   }
 
-  private start(buf: AudioBuffer): AudioBufferSourceNode | null {
-    if (!this.ctx || !this.out) return null;
+  private start(buf: AudioBuffer, bus: GainNode | null): AudioBufferSourceNode | null {
+    if (!this.ctx || !bus) return null;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
-    src.connect(this.out);
+    src.connect(bus);
     src.start();
     return src;
   }
+
+  /** The BGM under a voice: down to `level` over 0.3 s, back 0.1 s after the voice ends, over 0.3 s (the ACF's
+   * ducking curve, as measured). */
+  private duck(level: number): void {
+    const g = this.bgmBus?.gain;
+    if (!g || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    if (level < 1) g.linearRampToValueAtTime(level, now + DUCK_S);
+    else {
+      g.setValueAtTime(g.value, now + DUCK_DELAY_S);
+      g.linearRampToValueAtTime(1, now + DUCK_DELAY_S + DUCK_S);
+    }
+  }
+
 
   /** The card viewer's get movie: its own BGM and the card's get voice, the screen's BGM faded under it. */
   private moment: { series: number; loop: BgmLoop | null; timers: number[]; token: number; started?: boolean } | null = null;
@@ -207,8 +243,8 @@ class GachaSound {
   startMoment(series: number): void {
     this.endMoment();
     const ctx = this.ctx;
-    const out = this.out;
-    if (!this.on || !ctx || !out) return;
+    const bus = this.bgmBus;
+    if (!this.on || !ctx || !bus) return;
     const token = ++this.momentToken;
     this.moment = { series, loop: null, timers: [], token };
     if (this.bgm) {
@@ -218,10 +254,10 @@ class GachaSound {
     }
     void Promise.all([this.buffer(bgmPath(MOMENT_BGM)), loadSoundJson()]).then(([buf, json]) => {
       if (!buf || this.moment?.token !== token) return;
-      const loop = new BgmLoop(ctx, out, buf, json?.bgm[MOMENT_BGM]?.loop ?? null);
+      const loop = new BgmLoop(ctx, bus, buf, json?.bgm[MOMENT_BGM]?.loop ?? null);
       loop.volume = 0;
       loop.play();
-      loop.fadeTo(1, FADE_S);
+      loop.fadeTo(json?.bgm[MOMENT_BGM]?.vol ?? 1, FADE_S);
       this.moment.loop = loop;
     });
   }
@@ -258,7 +294,7 @@ class GachaSound {
         screen.volume = 0;
         screen.play();
       }
-      screen.fadeTo(1, FADE_S);
+      screen.fadeTo(this.bgm.vol, FADE_S);
     }
   }
 
@@ -266,7 +302,7 @@ class GachaSound {
   playSe(key: string): void {
     if (!this.on || !this.ctx) return;
     void this.buffer(sePath(key)).then((buf) => {
-      const src = buf && this.on ? this.start(buf) : null;
+      const src = buf && this.on ? this.start(buf, this.seBus) : null;
       if (!src) return;
       this.ses.add(src);
       src.onended = () => this.ses.delete(src);
@@ -283,16 +319,31 @@ class GachaSound {
     this.stopVoice();
     if (!this.on || !this.ctx) return;
     const token = this.voiceToken;
-    void this.buffer(voicePath(series, k)).then((buf) => {
+    void Promise.all([this.buffer(voicePath(series, k)), loadSoundJson()]).then(([buf, json]) => {
       if (!buf || token !== this.voiceToken || !this.on) return;
-      this.voice = this.start(buf);
+      const src = this.start(buf, this.voiceBus);
+      if (!src) return;
+      this.voice = src;
+      const level = json?.duck?.[String(series)] ?? 1;
+      if (level < 1) this.duck(level);
+      src.onended = () => {
+        if (this.voice === src) {
+          this.voice = null;
+          this.duck(1);
+        }
+      };
     });
   }
 
   stopVoice(): void {
     this.voiceToken++;
-    this.voice?.stop();
+    const v = this.voice;
     this.voice = null;
+    if (v) {
+      v.onended = null;
+      v.stop();
+      this.duck(1);
+    }
   }
 }
 
