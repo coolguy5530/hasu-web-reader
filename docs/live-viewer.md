@@ -347,6 +347,42 @@ speed peak 0.30–0.33 s apart, the same as its cuts were before the shift). Mat
 mouths 0.3–0.4 s ahead of the voices, so the viewer stays on the audio and `compare_archive.py --picture-lead` takes
 the video frame earlier instead.
 
+### After a seek or Play (`src/live/clock.ts`)
+
+The picture holds after a seek or Play until the audio really plays. Chrome doesn't say when that is. Measured
+2026-12-18 (Bloom Garden Party 47:32, headless system Chrome on a Mac with audio output on, `audio.currentTime` read
+every frame), it fires `seeking`, `seeked`, `canplay` and `playing` within a millisecond of a seek (readyState 4).
+`currentTime` then runs on by one output buffer, holds there while the output starts, and only then runs, in all 25
+traces:
+
+| Output | Buffer's run | Then holds | Real start after the key |
+|---|---|---|---|
+| Built-in speakers (default buffer) | 17–20 ms | 49–67 ms | 95–115 ms |
+| `--audio-buffer-size=8192` (a high-latency output) | 155–170 ms, sometimes a 14 ms step and ~90 ms more | 180–270 ms | 460–590 ms |
+
+The viewer used to end the hold on those events. With the large buffer that ran the picture 240–290 ms ahead of
+the sound, and `sync()` then snapped it back 260–290 ms in one frame, after every skip and every Play: the "jumps
+twice" the user saw. With the default buffer it eased back 5–40 ms over a few frames. Early in the day the default
+output gave 150–225 ms leads and steps of −43, −27, −17, −8 ms, so the output device sets how bad it gets.
+
+Now `sync()` ends the hold off `currentTime`. In Chromium, that's once it moves 20 ms (`RESUME_S`) past a value that
+stood still beyond where the hold put it. "Stood still" means 40 ms (`STALL_MS`) of frames, or the first time, the
+audio having fallen 40 ms behind the wall clock since it first moved: frames before readyState 3 hide part of the
+default buffer's hold. With no such pause, the hold ends after 300 ms of movement. A jump of over 0.1 s during a hold
+is taken as the audio's real position: Chrome can drop the seek `play()` makes after a pause and play on from where it
+was. A picture that is ahead of the audio waits for it instead of stepping back. Measured the same way after the
+change, over skips, Play after 1–30 s pauses and skips back past the start point, the picture starts 112–188 ms after
+the key with the default buffer and 504–705 ms with the large one. In both it is never ahead of the audio and never
+steps back, and steady playback is unchanged (300 frames, none still or backwards, 9 ms behind the audio as before).
+[Video, before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/seek-stutter-before-after.mp4)
+(the large buffer). Safari, iOS browsers and Firefox weren't measured (Playwright's WebKit is killed at launch on this
+Mac): there the hold ends once `currentTime` has moved 20 ms. `--mute-audio` runs can't show any of this: muted, the
+audio's clock runs at once.
+
+On a link opened at `t` the audio before `t` hasn't been downloaded, so the first skip back past `t` waits for a range
+request. Before the change that held the picture ~200 ms on a 10 Mbps / 150 ms link, against ~15 ms for a skip into
+audio already played; the user's recording shows 1.5 s (`docs/followups.md`).
+
 ## With×MEETS (`withmeets_batch.py`)
 
 The With×MEETS streams (archive list `live_type` 2, 369 of them) were broadcast like the concerts,

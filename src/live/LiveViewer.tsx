@@ -74,8 +74,12 @@ const LOOK_TIP_MS = 5000;
 /** OrbitControls' gesture states (its _STATE) in which a pointer's moves turn the view. */
 const ORBIT_ROTATE = 0;
 const ORBIT_TOUCH_ROTATE = 3;
-/** Show "Loading audio" only once the clock has waited this long (the hold after a seek usually ends sooner). */
-const AUDIO_WAIT_GRACE_MS = 250;
+/**
+ * Show "Loading audio" only once the clock has waited this long. The hold after a seek or Play lasts until the
+ * sound really starts: 110–190 ms in Chrome on a Mac's speakers, 500–710 ms with a high-latency output (an
+ * 8192-frame buffer; 2026-12-18).
+ */
+const AUDIO_WAIT_GRACE_MS = 800;
 /** tailwind.config's `wide`: the side-by-side layout. */
 const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
 const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
@@ -1184,7 +1188,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           setPlaying(!clock.paused);
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
-          // a short grace, as video players have: the hold after every seek usually ends within a few frames
+          // a grace, as video players have: the hold after every seek lasts until the sound starts (up to ~0.7 s)
           setAudioWait(clock.slowStart ? "slow" : clock.waitedMs > AUDIO_WAIT_GRACE_MS ? "wait" : null);
           const loaded = stage.loadedModels();
           setModels(loaded);
