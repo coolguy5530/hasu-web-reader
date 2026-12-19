@@ -10,6 +10,7 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
+import { hasDeferredMip0, loAstcGlbUrl, upgradeDeferredMip0 } from "../engine/deferredMip0";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
@@ -517,33 +518,55 @@ function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek
 
 /**
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
- * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
+ * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
+ * version, its lo GLB first (`<id>_astc_lo.glb`, its textures' top level after: deferredMip0.ts), where there is one.
  * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
  */
 /** A costume GLB's ASTC version: same directory, so the same ?v= */
 const astcGlbUrl = (glbUrl: string) => glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
-/** The plain GLB an ASTC version is of (itself for any other URL). */
-const plainGlbUrl = (url: string) => url.replace(/_astc\.glb(\?|$)/, ".glb$1");
+/** The plain GLB an ASTC version (or its lo GLB) is of (itself for any other URL). */
+const plainGlbUrl = (url: string) => url.replace(/_astc(_lo)?\.glb(\?|$)/, ".glb$2");
 
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
   loader.setKTX2Loader(costumeKtx2Loader());
   const astcUrl = astcGlbUrl(glbUrl);
-  return loadGltfCached(loader, astcUrl, instance).catch((e) => {
-    noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
-    if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
-    return loadGltfCached(loader, glbUrl, instance);
-  });
+  const astc = () =>
+    loadGltfCached(loader, astcUrl, instance).catch((e) => {
+      noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
+      if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
+      return loadGltfCached(loader, glbUrl, instance);
+    });
+  if (noLoVersion.has(glbUrl)) return astc();
+  // the lo GLB first (deferredMip0.ts): its textures' top level comes once the line's stage is in (onGateReady)
+  const loUrl = loAstcGlbUrl(astcUrl);
+  return loadGltfCached(loader, loUrl, instance).then(
+    (gltf) => {
+      if (hasDeferredMip0(gltf)) {
+        gltf.scene.userData.__upgradeMip0 ??= (init?: (tex: THREE.Texture) => void) => upgradeDeferredMip0(gltf, loUrl, { init });
+      }
+      return gltf;
+    },
+    (e) => {
+      noLoVersion.add(glbUrl);
+      if (!String(e).includes("404")) console.warn(`[stage] ${loUrl} failed, using the whole ASTC GLB`, e);
+      return astc();
+    }
+  );
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
 const noAstcVersion = new Set<string>();
+/** Costume GLBs without a lo GLB (or whose lo GLB failed). */
+const noLoVersion = new Set<string>();
 
 let previewSeq = 0;
 /** A costume GLB loaded as a copy of its own and not kept: the costume picker's preview frees it when it's done. */
 async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   const instance = `preview-${++previewSeq}`;
   try {
-    return await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
+    const gltf = await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
+    void gltf.scene.userData.__upgradeMip0?.().catch(() => {}); // (one big figure: its top mip level at once)
+    return gltf;
   } finally {
     for (const key of [...gltfCache.keys()]) if (key.endsWith(`#${instance}`)) gltfCache.delete(key);
   }
@@ -3763,6 +3786,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (cameraModeRef.current === "orbit") seatOrbit();
       }
       for (const c of hiddenLoads) loadHidden(c, arrivedInOrder);
+      // the line's members' textures get their top mip level now (a lo GLB's: deferredMip0.ts), uploaded as it arrives
+      const renderer = rendererRef.current;
+      for (const name of Object.keys(snap.characters)) {
+        const upgrade = charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0;
+        if (upgrade) void upgrade(renderer ? (tex: THREE.Texture) => renderer.initTexture(tex) : undefined).catch(() => {});
+      }
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);

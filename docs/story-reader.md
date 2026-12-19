@@ -1365,6 +1365,14 @@ still timed out at 17.2 s (it would need about 14 MB at Fast 4G); 103-ep17-part1
 costume was in at 11.2 s instead of 12.2, but the stage was ready at 12.6 s either way, after its set
 (`ppadv251_rurinoroom.glb`, 3.1 MB, in at 11.0 s) and a second of CPU work.
 
+**Costumes' top mip level after the stage** (#196, built 2026-12-18): the reader loads a costume's `_astc_lo.glb` (its
+textures from mip level 1) and, once a line's gate settles, fetches `_astc_mip0.glb` for the members in the line's
+snapshot and puts level 0 back (`src/engine/deferredMip0.ts`; members the line doesn't have get theirs at a line that
+does; the costume picker's preview at once). Until then the members show their half-size mips: in close-ups at desktop
+size, lashes, irises and seams a little softer; at phone size no difference seen. With Brotli lo files and their level 0
+(a local build, the throttled phone), 104-ep3-part3 was ready at 16.6 s with its opening played (19.9 s and timed out
+with today's gzip `_astc.glb`), its members' level 0 in 9–10 s later; 103-ep17-part1 at 11.0 s (12.2 s).
+
 **Kept between visits** (#165, 2026-12-17): the game read a part from files already on the phone (its asset bundles,
 downloaded ahead; `StorySystem.Analysis` loads every command's resources before the part plays). The reader now keeps
 the costumes, motions, props, their JSON and BGM it downloads in the Cache API (`src/assetCache.ts`; docs/asset-server.md,

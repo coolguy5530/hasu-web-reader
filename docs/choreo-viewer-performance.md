@@ -330,7 +330,14 @@ go-ahead (a worker architecture).
      104-ep3-part3's costumes were in at 14.2 s instead of 27.2, its gate no longer timed out (ready at 16.3 s, 15.41 MB)
      and its 12 s opening played; 103-ep17-part1 was ready at 10.5 s (9.05 MB). In the reader at desktop size (2×)
      dropping level 0 changes 1.6–4.5% of a close-up's pixels, at phone size (390×844, 3×) 0.1–2.1%, almost all slightly.
-     Awaiting the user's review.
+     **Built 2026-12-18 (the user approved the look):** `scripts/export_astc_split.py` (run by `export_astc.py`) writes
+     `<id>_astc_lo.glb` and `<id>_astc_mip0.glb`; `src/engine/deferredMip0.ts` puts level 0 back in place (each texture
+     sharing the data disposed, given the full chain in a new Source, uploaded again). Checked: the split rebuilds every
+     KTX2 of `_astc.glb` byte for byte (seven costumes), and with the page clock frozen the reader with lo GLBs and their
+     level 0 draws the same frame as with `_astc.glb`, 0 of 2.17 M pixels different (104-ep3-part3 line 1), as does the
+     choreo viewer (fes-20260330 at 21:11, 22 costumes, 0 of 4.6 M). On the throttled phone (a local build, costumes
+     served as Brotli lo + level 0) 104-ep3-part3 was ready at 16.6 s with its opening played, and its three members'
+     level 0 came 9–10 s after the stage, by the opening's end; 103-ep17-part1 was ready at 11.0 s.
   3. **The prefab's inactive meshes** (hidden by every viewer; `Hair_Ponytail_FesOnly`, `Loafer`, `EyeLens`): −0.1 to −7%
      under gzip, but only −0.1 to −1.7% under Brotli, whose window already finds the FesOnly ponytail in the normal one.
   4. **TEXCOORD_1** (the costume shaders feed `in_TEXCOORD1` zeros): −1.3 to −2.4% (gzip), −1.5 to −2% (Brotli).

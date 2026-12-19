@@ -87,6 +87,8 @@ has to be added there and redeployed.
     <costumeId>.glb                 body + face model (scripts/export_costume.py)
     <costumeId>_astc.glb            the same model with the game's ASTC 6x6 textures as KTX2
                                     (export_astc.py), loaded where WebGL has ASTC
+    <costumeId>_astc_lo.glb         _astc.glb without its textures' top mip level, loaded first
+    <costumeId>_astc_mip0.glb       that level, fetched after (export_astc_split.py, #196)
     <costumeId>_materials.json      UberToon material values (export_costume.py)
     <costumeId>_avatar.json         the humanoid Avatar, for the choreo viewer (export_live_avatar.py;
                                     467: not the NPCs')
@@ -238,9 +240,12 @@ The viewer URL is `live.html?live=<folder>` (e.g. `live=fes-20251031`). Costumes
 any costumes not already there. Where WebGL has `WEBGL_compressed_texture_astc` (iPhones, Android,
 Apple Silicon Macs) both viewers load `<costumeId>_astc.glb` (~22 MB of GPU textures instead of
 100-200 MB decoded) and fall back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one
-(astcSupport.ts). `export_costume.py` writes the `_astc.glb` next to each costume it exports
-(`--no-astc` skips it), so upload both files; for a `.glb` exported some other way, run
-`export_astc.py <costumeId> --src <dir with <id>/<id>.glb>`.
+(astcSupport.ts). Of the ASTC model they load `<costumeId>_astc_lo.glb` first (its textures from mip level 1, about
+40% of the download) and put level 0 back from `<costumeId>_astc_mip0.glb` afterwards (deferredMip0.ts): the story
+reader for a line's members once its stage is in, the choreo viewer once no costume is loading; a 404 falls back to
+`_astc.glb`. `export_costume.py` writes the `_astc.glb` and its split next to each costume it exports (`--no-astc`
+skips them and removes older ones), so upload all four files; for a `.glb` exported some other way, run
+`export_astc.py <costumeId> --src <dir with <id>/<id>.glb>` (it writes the split too).
 The cast editor (pick any costume or character for a member) lists costumes from the committed
 `public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
 have an avatar, a face and a thumbnail here): re-run it after exporting costumes or rendering thumbnails.
