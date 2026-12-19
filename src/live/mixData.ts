@@ -31,25 +31,30 @@ export const WOTA_DATABASE = { name: "Wota Database (Midnight Aerie, Ashes, Drac
 
 const r = (ja: string, romaji: string): MixRow => ({ ja, romaji });
 
-const b = (row: MixRow, beats: NonNullable<MixRow["beats"]>): MixRow => ({ ...row, beats });
+const b = (row: MixRow, beats: NonNullable<MixRow["beats"]>, rest?: number): MixRow => ({ ...row, beats, ...(rest ? { rest } : {}) });
 
-// counted in beats (the user, 2026-12-19): うりゃおい×4 two bars, four claps a bar, しゃー行くぞ a bar, then the MIX's 16
+// counted in beats (the user, 2026-12-19): うりゃおい×4 two bars, five claps a bar, しゃー行くぞ a bar, then the MIX's 16
 // beats, ending as the next verse starts. Its words fall on beats 2 and 4 (a beat's rest first), two beats each, and the
 // last one starts on the last bar's 2nd beat with its second half held to the verse (ジャー|ジャー, 化|繊)
-const URYAOI = b(r("うりゃおい×4 👏👏👏👏 しゃー行くぞ", "Uryaoi×4 👏👏👏👏 Shā-ikuzo!"), [8, 4, 4]);
+const URYAOI = b(r("うりゃおい×4 👏👏👏👏👏 しゃー行くぞ", "Uryaoi×4 👏👏👏👏👏 Shā-ikuzo!"), [8, 4, 4]);
 const MOE = b(r("萌え萌えキュン×3 しゃー行くぞ", "Moemoe-kyun×3 Shā-ikuzo!"), [12, 4]);
 
 const STANDARD_ROWS = [
-  b(r("タイガー ファイヤー サイバー ファイバー", "Taigā! Faiyā! Saibā! Faibā!"), [2, 2, 2, 2]),
+  b(r("タイガー ファイヤー サイバー ファイバー", "Taigā! Faiyā! Saibā! Faibā!"), [2, 2, 2, 2], 1),
   b(r("ダイバー バイバー ジャージャー", "Daibā! Baibā! Jyā-Jyā!"), [2, 2, [1, 2]]),
 ];
-const JAPANESE_ROWS = [b(r("虎 火 人造 繊維", "Tora! Hi! Jinzō! Seni!"), [2, 2, 2, 2]), b(r("海女 振動 化繊", "Ama! Shindou! Kasen!"), [2, 2, [1, 2]])];
+const JAPANESE_ROWS = [b(r("虎 火 人造 繊維", "Tora! Hi! Jinzō! Seni!"), [2, 2, 2, 2], 1), b(r("海女 振動 化繊", "Ama! Shindou! Kasen!"), [2, 2, [1, 2]])];
+// 混沌MIX in bars of four (the user, 2026-12-19), counted back from the end of its window: 諸行 木暮 時雨 神楽 a beat each
+// on beats 2 and 4; 金剛山 翔襲叉 from the
+// next bar's 2nd beat, a beat a syllable and しゃ two; 黒雲 無常 世界混沌 the last two bars, 世界混沌's せ a half-beat pickup
+// into the last (かい, こん a beat each, とん two). Before all that, four bars: わ！×6 two beats each on the downbeats,
+// then ワールドカオス the 4th bar.
 const CHAOS_ROWS = [
-  r("わ！ わ！ わ！ わ！ わ！ わ！ ワールドカオス", "Wā! Wā! Wā! Wā! Wā! Wā! Wārudokaosu!"),
-  r("諸行 木暮 時雨 神楽", "Shogyou! Kogure! Shigure! Kagura!"),
-  r("金剛山 翔襲叉", "Kongousan! Shoushuusha!"),
+  b(r("わ！ わ！ わ！ わ！ わ！ わ！ ワールドカオス", "Wā! Wā! Wā! Wā! Wā! Wā! Wārudokaosu!"), [2, 2, 2, 2, 2, 2, 4]),
+  b(r("諸行 木暮 時雨 神楽", "Shogyou! Kogure! Shigure! Kagura!"), [[1, -1], [1, -1], [1, -1], 1], 1),
+  b(r("金剛山 翔襲叉", "Kongousan! Shoushuusha!"), [[1, 1, 1], [1, 1, 2]], 1),
 ];
-const CHAOS_END = r("黒雲 無常 世界混沌", "Kokūn! Mujō! Sekai-konton!");
+const CHAOS_END = b(r("黒雲 無常 世界混沌", "Kokūn! Mujō! Sekai-konton!"), [2, 1.5, [0.5, 1, 1, 2]]);
 
 /** 言いたいことがあるんだよ…: `name` for the guide's ○○, `you` for its second ○○ (some guides say お前). */
 function gachikoi(name: [string, string], you: [string, string] = name, tail = true): MixRow[] {
@@ -69,22 +74,20 @@ function gachikoi(name: [string, string], you: [string, string] = name, tail = t
 const MIRAPA: [string, string] = ["みらぱ", "Mirapa"];
 
 export const MIX_DEFS: Record<string, MixDef> = {
-  standard: { nameJa: "スタンダードMIX", nameEn: "Standard MIX", leadIn: URYAOI, rows: STANDARD_ROWS, rest: 1 },
+  standard: { nameJa: "スタンダードMIX", nameEn: "Standard MIX", leadIn: URYAOI, rows: STANDARD_ROWS },
   "standard-fw": {
     nameJa: "スタンダードMIX",
     nameEn: "Standard MIX (Extended)",
     leadIn: URYAOI,
     // ファイボ ワイパー adds a bar: 20 beats
     rows: [STANDARD_ROWS[0], b(r("ダイバー バイバー ジャージャー", "Daibā! Baibā! Jyā-Jyā!"), [2, 2, 2]), b(r("ファイボ ワイパー", "Faibō! Waipā!"), [2, [1, 2]])],
-    rest: 1,
   },
-  japanese: { nameJa: "日本語MIX", nameEn: "Japanese MIX", leadIn: URYAOI, rows: JAPANESE_ROWS, rest: 1 },
+  japanese: { nameJa: "日本語MIX", nameEn: "Japanese MIX", leadIn: URYAOI, rows: JAPANESE_ROWS },
   "ainu-zenkyou": {
     nameJa: "アイヌ語MIX ゼンキョウ",
     nameEn: "Ainu MIX (Short Version)",
     leadIn: URYAOI,
-    rows: [b(r("チャペ アペ カラ キナ", "Chape! Ape! Kara! Kina!"), [2, 2, 2, 2]), b(r("ララ トゥスケ ミョーホントゥスケ", "Rara! Tusuke! Myōhontusuke!"), [2, 2, [1, 2]])],
-    rest: 1,
+    rows: [b(r("チャペ アペ カラ キナ", "Chape! Ape! Kara! Kina!"), [2, 2, 2, 2], 1), b(r("ララ トゥスケ ミョーホントゥスケ", "Rara! Tusuke! Myōhontusuke!"), [2, 2, [1, 2]])],
   },
   "myohon-square": {
     nameJa: "ミョーホントゥスケ広場",
@@ -644,7 +647,7 @@ export const MIX_SONGS: Record<number, SongMix> = {
       {
         section: "Ending",
         anchor: { gapAfter: "聞こえてくる" },
-        leadIn: r("うりゃおい×4 👏👏👏👏", "Uryaoi×4 👏👏👏👏"),
+        leadIn: r("うりゃおい×4 👏👏👏👏👏", "Uryaoi×4 👏👏👏👏👏"),
         rows: [
           r("バーモス", "Vamos!"),
           r("ティグレ フェゴ シベル フィブラ", "Tigre! Fuego! Shiberu! Fibra!"),
@@ -684,7 +687,7 @@ export const MIX_SONGS: Record<number, SongMix> = {
       {
         section: "1in",
         anchor: { gapAfter: "霊長類" },
-        leadIn: r("うりゃ！おい！×4 👏👏👏👏 しゃー行くぞ！", "Urya!Oi!×4 👏👏👏👏 Shā-ikuzo!"),
+        leadIn: r("うりゃ！おい！×4 👏👏👏👏👏 しゃー行くぞ！", "Urya!Oi!×4 👏👏👏👏👏 Shā-ikuzo!"),
         rows: [r("千葉 稲毛 津田沼 船橋", "Chiba! Inage! Tsudanuma! Funabashi!"), r("市川 新小岩 錦糸町", "Ichikawa! Shin-Koiwa! Kinshichō!")],
         nameJa: "総武快速MIX",
         nameEn: "Sōbu Rapid MIX",
