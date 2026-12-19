@@ -360,7 +360,7 @@ export default function PhotoStudio({
               type="button"
               onClick={toggleCompare}
               aria-pressed={comparing}
-              className={`rounded px-2.5 py-1.5 text-[11px] sm:px-2 sm:py-1 ${comparing ? "bg-action-gradient text-white font-semibold" : "bg-slate-800 hover:bg-slate-700"}`}
+              className={`rounded px-2.5 py-1.5 text-[11px] sm:px-2 sm:py-1 ${comparing ? "bg-action-gradient text-white font-medium" : "bg-slate-800 hover:bg-slate-700"}`}
             >
               {comparing ? "Back to edit" : "Before"}
             </button>
@@ -524,7 +524,7 @@ export default function PhotoStudio({
                 type="button"
                 onClick={() => void saveFramedPng()}
                 disabled={busy}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-action-gradient py-2 font-semibold text-white enabled:hover:brightness-110 disabled:opacity-50 sm:py-1.5"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-action-gradient py-2 font-medium text-white enabled:hover:brightness-110 disabled:opacity-50 sm:py-1.5"
               >
                 <Download size={12} /> {busy ? "Rendering…" : "Save PNG"}
               </button>
@@ -585,7 +585,7 @@ export default function PhotoStudio({
               <button
                 type="button"
                 onClick={() => void saveCanvas(buildContactSheet(tiles), "expressions")}
-                className="flex items-center justify-center gap-1.5 rounded bg-action-gradient px-3.5 py-2 font-semibold text-white hover:brightness-110 sm:py-1.5"
+                className="flex items-center justify-center gap-1.5 rounded bg-action-gradient px-3.5 py-2 font-medium text-white hover:brightness-110 sm:py-1.5"
               >
                 <Download size={13} /> Save sheet
               </button>

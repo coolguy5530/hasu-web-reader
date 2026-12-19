@@ -1395,7 +1395,7 @@ export default function App() {
       <div>
         {(activeTranslation.speaker || currentTurn.speakerEn) && (
           <div>
-            <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
+            <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
               {activeTranslation.speaker || currentTurn.speakerEn}
             </span>
             <div
@@ -1406,7 +1406,7 @@ export default function App() {
             />
           </div>
         )}
-        <p className="cleista-line-text font-semibold text-white whitespace-pre-wrap cleista-stroke">
+        <p className="cleista-line-text font-medium text-white whitespace-pre-wrap cleista-stroke">
           {activeTranslation.text.slice(0, chars)}
         </p>
       </div>
@@ -1416,7 +1416,7 @@ export default function App() {
         <div className="font-jp">
           {currentTurn.speakerJp && (
             <div>
-              <span className="cleista-speaker-text inline-block font-bold text-white cleista-speaker-stroke">
+              <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
                 {currentTurn.speakerJp}
               </span>
               <div
@@ -1434,7 +1434,7 @@ export default function App() {
             tags={scenario.lexTags ?? {}}
             showFurigana={settings.showFurigana}
             maxChars={chars}
-            className="cleista-line-text block font-semibold text-white cleista-stroke"
+            className="cleista-line-text block font-medium text-white cleista-stroke"
           />
         </div>
       )}
@@ -1680,7 +1680,7 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <BookOpen className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
@@ -1843,7 +1843,7 @@ export default function App() {
               <BookmarkIcon className="w-3.5 h-3.5 text-action" />
               <span className="hidden sm:inline">Bookmarks</span>
               {library.bookmarks.length > 0 && (
-                <span className="rounded-full bg-action/20 px-1.5 text-[10px] font-bold text-action tabular-nums">
+                <span className="rounded-full bg-action/20 px-1.5 text-[10px] font-medium text-action tabular-nums">
                   {library.bookmarks.length}
                 </span>
               )}
@@ -1947,16 +1947,16 @@ export default function App() {
               type="button"
               aria-expanded={sidebarOpen}
               onClick={toggleSidebar}
-              className={`relative font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition ${TAP_MIN_44}`}
+              className={`relative font-medium text-slate-200 hover:text-white inline-flex items-center gap-1 transition ${TAP_MIN_44}`}
             >
               ← Back
             </button>
             <span className="text-slate-600">·</span>
-            <span className="font-semibold text-slate-100">
+            <span className="font-medium text-slate-100">
               {scenario.episode.seriesTitleEn}
             </span>
             <span className="text-slate-600">·</span>
-            <span className="font-semibold text-slate-200">
+            <span className="font-medium text-slate-200">
               {scenario.episode.partTitleEn}
             </span>
           </div>
@@ -2165,7 +2165,7 @@ export default function App() {
                     }}
                     // phones: in the settings (the row above)
                     // on: the game's gradient, as the bookmark beside it
-                    className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
+                    className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
                       settings.cameraMode === "orbit"
                         ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
@@ -2358,7 +2358,7 @@ export default function App() {
                   className="absolute top-[3.375rem] right-3 sm:top-14 sm:right-4 z-30 flex flex-col max-w-[min(540px,calc(100%-1.5rem))] max-h-[calc(100%-3.875rem)] sm:max-h-[calc(100%-4.5rem)] overflow-hidden rounded-2xl border border-white/20 bg-black/75 backdrop-blur-xl text-xs text-slate-200 shadow-2xl"
                 >
                   <div className="flex shrink-0 items-center justify-between border-b border-white/15 py-1 pl-4 pr-1">
-                    <span className="text-[13px] font-semibold text-white">Settings</span>
+                    <span className="text-[13px] font-medium text-white">Settings</span>
                     <button
                       type="button"
                       aria-label="Close"
@@ -2375,7 +2375,7 @@ export default function App() {
                     type="button"
                     aria-pressed={muted}
                     onClick={() => setMuted((m) => !m)}
-                    className={`sm:hidden self-start h-9 shrink-0 rounded-full border px-4 inline-flex items-center gap-2 text-[13px] font-semibold transition ${TAP_44} ${
+                    className={`sm:hidden self-start h-9 shrink-0 rounded-full border px-4 inline-flex items-center gap-2 text-[13px] font-medium transition ${TAP_44} ${
                       muted ? "border-rose-400/60 bg-rose-400/15 text-rose-200" : "border-white/20 bg-white/10 text-slate-100"
                     }`}
                   >
@@ -2400,7 +2400,7 @@ export default function App() {
                         }
                         className="w-24"
                       />
-                      <span className="font-semibold text-white w-6">{settings.textSpeed}x</span>
+                      <span className="font-medium text-white w-6">{settings.textSpeed}x</span>
                     </div>
 
                     {/* full screen only, as Cleista's stage-settings-fs-only rows: outside it they're in the panel under the
@@ -2606,7 +2606,7 @@ export default function App() {
                   onClick={handlePrev}
                   disabled={currentTurnIndex === 0}
                   title="Previous line"
-                  className={`relative inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 sm:px-5 py-2 text-xs sm:text-sm font-medium text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span className="hidden sm:inline">Prev</span>
@@ -2620,7 +2620,7 @@ export default function App() {
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
-                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action-gradient hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action-gradient hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-medium text-white shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
                   <span className="hidden sm:inline">Next</span>
@@ -2630,7 +2630,7 @@ export default function App() {
                   type="button"
                   onClick={toggleAutoPlay}
                   aria-pressed={autoPlay}
-                  className={`relative inline-flex items-center gap-2 rounded-full border px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold transition ${TAP_MIN_44} ${
+                  className={`relative inline-flex items-center gap-2 rounded-full border px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium transition ${TAP_MIN_44} ${
                     autoPlay
                       ? "border-action bg-action/20 text-action shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/30"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
@@ -2653,7 +2653,7 @@ export default function App() {
                       AudioMixer.playScriptVoice(lineScriptVoice.voiceId, lineScriptVoice.voiceUrl, lineScriptVoice.volume ?? 1);
                   }}
                   disabled={!currentTurn.voiceUrl && !lineScriptVoice}
-                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-3 xs:px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium text-slate-200 disabled:opacity-40 transition ${TAP_MIN_44}`}
                   title="Replay current character voice line"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Voice
@@ -2664,7 +2664,7 @@ export default function App() {
                   aria-pressed={lineBookmarked}
                   onClick={() => toggleBookmark(currentTurn)}
                   // phones: the stage's bookmark button (one row here, as Cleista's)
-                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
+                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-medium transition ${
                     lineBookmarked
                       ? "border-action bg-action/20 text-action"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
@@ -2685,7 +2685,7 @@ export default function App() {
                   aria-pressed={settings.showSubtitles}
                   onClick={toggleSubtitles}
                   // phones: in the settings
-                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
+                  className={`hidden sm:inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-medium transition ${
                     settings.showSubtitles
                       ? "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
                       : "border-amber-400/60 bg-amber-400/15 text-amber-200" // subtitles off: a warning, as above
@@ -2717,7 +2717,7 @@ export default function App() {
                 />
 
                 <div className="text-right leading-tight shrink-0 tabular-nums">
-                  <div className="text-xs sm:text-sm font-bold text-slate-100">
+                  <div className="text-xs sm:text-sm font-medium text-slate-100">
                     {currentTurn.lineNumber} / {scenario.totalTurns}
                   </div>
                   <div className="text-[11px] text-slate-400">
@@ -2769,7 +2769,7 @@ export default function App() {
                       }
                       className="w-28"
                     />
-                    <span className="font-semibold text-slate-200 w-6">
+                    <span className="font-medium text-slate-200 w-6">
                       {settings.textSpeed}x
                     </span>
                   </div>
@@ -3060,11 +3060,11 @@ export default function App() {
             {/* Cleista Script Header Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-3">
-                <h2 className="text-lg font-bold text-white tracking-tight">Script</h2>
+                <h2 className="text-lg font-medium text-white tracking-tight">Script</h2>
                 <button
                   type="button"
                   onClick={() => setCreditsOpen(true)}
-                  className="rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 py-1.5 text-xs font-semibold text-slate-200 transition"
+                  className="rounded-full border border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] px-4 py-1.5 text-xs font-medium text-slate-200 transition"
                 >
                   Credits & Sources
                 </button>
@@ -3184,7 +3184,7 @@ export default function App() {
                             className="w-10 h-10 rounded-full object-cover border border-slate-700/80 bg-slate-800"
                           />
                         ) : (
-                          <div className="w-10 h-10 rounded-full bg-slate-800/80 border border-slate-700 flex items-center justify-center text-xs font-bold text-slate-400">
+                          <div className="w-10 h-10 rounded-full bg-slate-800/80 border border-slate-700 flex items-center justify-center text-xs font-medium text-slate-400">
                             #{t.lineNumber}
                           </div>
                         )}
@@ -3200,7 +3200,7 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                             <span
-                              className="text-xs font-bold"
+                              className="text-xs font-medium"
                               style={{ color: t.characterColor || "#94a3b8" }}
                             >
                               {tl.speaker || t.speakerEn || "Narration"}
@@ -3229,7 +3229,7 @@ export default function App() {
                         <div className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span
-                              className="text-xs font-bold"
+                              className="text-xs font-medium"
                               style={{ color: t.characterColor || "#94a3b8" }}
                             >
                               {t.speakerJp || "ナレーション"}
@@ -3290,7 +3290,7 @@ export default function App() {
                       className="rounded-xl border border-slate-700/80 bg-[#131f33] hover:bg-[#1a2942] px-4 py-2.5 text-left text-xs transition"
                     >
                       <div className="text-slate-400">← Previous Part</div>
-                      <div className="font-semibold text-slate-100 mt-0.5">
+                      <div className="font-medium text-slate-100 mt-0.5">
                         {prevEpisode.seriesTitleEn} · {prevEpisode.partTitleEn}
                       </div>
                     </button>
@@ -3304,7 +3304,7 @@ export default function App() {
                       className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition ml-auto"
                     >
                       <div className="text-action">Next Part →</div>
-                      <div className="font-semibold text-white mt-0.5">
+                      <div className="font-medium text-white mt-0.5">
                         {nextEpisode.seriesTitleEn} · {nextEpisode.partTitleEn}
                       </div>
                     </button>

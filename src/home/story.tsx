@@ -202,7 +202,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
       <div className="flex items-end gap-2">
         <a href={`${BASE}?menu=1`} className="group min-w-0 flex-1">
           <h2 className="flex items-baseline gap-2">
-            <span className="text-lg font-semibold group-hover:underline group-hover:underline-offset-4">Story</span>
+            <span className="text-lg font-medium group-hover:underline group-hover:underline-offset-4">Story</span>
             <span className="font-jp text-sm text-muted">活動記録</span>
           </h2>
           <span className="mt-0.5 block text-sm text-muted">{summary}</span>
@@ -418,7 +418,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
 /** The game's state mark (ui_activityrecord_icon_pochi: a dot ringed in its periwinkle, here `action`), filled with a check once read. */
 function StateMark({ done }: { done: boolean }) {
   return done ? (
-    <span role="img" aria-label="all parts read" className="relative flex h-[max(14px,3.7cqw)] w-[max(14px,3.7cqw)] items-center justify-center rounded-full bg-action text-[max(8px,2cqw)] font-bold leading-none text-ink">
+    <span role="img" aria-label="all parts read" className="relative flex h-[max(14px,3.7cqw)] w-[max(14px,3.7cqw)] items-center justify-center rounded-full bg-action text-[max(8px,2cqw)] font-medium leading-none text-ink">
       ✓
     </span>
   ) : (

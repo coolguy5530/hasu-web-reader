@@ -65,15 +65,15 @@ export const EpisodeTimeline: React.FC<{
               <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/70 to-slate-950/30" />
               <div className="relative flex items-baseline gap-3">
                 <div className="shrink-0 text-action leading-tight">
-                  <div className="text-[11px] font-semibold">{s.yearText}</div>
-                  <div className="text-base font-bold">{s.monthText}</div>
+                  <div className="text-[11px] font-medium">{s.yearText}</div>
+                  <div className="text-base font-medium">{s.monthText}</div>
                 </div>
                 <div className="min-w-0">
                   {/* English title and synopsis from Hasu-KO where it has them (scripts/hasuko_series_en.py) */}
-                  <div className="text-sm font-bold text-white">
+                  <div className="text-sm font-medium text-white">
                     {s.title}
                     {(s.titleEn ?? firstEp?.seriesTitleEn) && (
-                      <span className="ml-2 font-semibold text-slate-300">{s.titleEn ?? firstEp?.seriesTitleEn}</span>
+                      <span className="ml-2 font-medium text-slate-300">{s.titleEn ?? firstEp?.seriesTitleEn}</span>
                     )}
                   </div>
                   <div className="mt-0.5 text-xs text-slate-400 line-clamp-2" lang={s.descriptionEn ? "en" : "ja"}>
@@ -164,7 +164,7 @@ export const PartTimeline: React.FC<{
                 )}
                 {bookmarks > 0 && (
                   <span
-                    className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-action"
+                    className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-action"
                     title={`${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}`}
                   >
                     <Bookmark className="h-2.5 w-2.5 fill-current" />
@@ -202,7 +202,7 @@ export const PartTimeline: React.FC<{
                 {finished && <Check className="h-2.5 w-2.5 stroke-[3.5]" />}
               </span>
               </span>
-              <span className={`mt-1 font-bold ${ep ? "text-action" : "text-slate-500"}`}>
+              <span className={`mt-1 font-medium ${ep ? "text-action" : "text-slate-500"}`}>
                 {isPartN ? (
                   <>
                     <span className="text-[10px] tracking-wider">PART</span>

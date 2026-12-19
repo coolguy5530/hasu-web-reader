@@ -1942,7 +1942,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
           }}
         />
-        <span className="hidden shrink-0 font-semibold text-action wide:inline">Fes×LIVE Choreo Viewer</span>
+        <span className="hidden shrink-0 font-medium text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
             clockRef.current?.pause();
@@ -2131,7 +2131,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <div
                 key={seekFlash.n} // pops in again on every tap
-                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
+                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-medium text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
               >
                 {seekFlash.amount < 0 && <ChevronLeft size={16} strokeWidth={2.5} />}
                 {seekFlash.amount < 0 ? `−${Math.round(-seekFlash.amount)}` : `+${Math.round(seekFlash.amount)}`}
@@ -3012,7 +3012,7 @@ function SkipButton({ seconds, onClick, large = false }: { seconds: number; onCl
     >
       <span key={n} className={`relative flex items-center justify-center ${changed.current ? "animate-skip-pop" : ""}`}>
         <Icon size={large ? 30 : 24} strokeWidth={1.75} />
-        <span className={`absolute pt-px font-bold leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
+        <span className={`absolute pt-px font-medium leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
       </span>
     </button>
   );
@@ -3213,7 +3213,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
         <button onClick={() => at(i - 1)} disabled={i === 0} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Slower">
           <Minus size={14} />
         </button>
-        <span className="font-mono text-lg font-semibold text-slate-100">{RATES[i]}×</span>
+        <span className="font-mono text-lg font-medium text-slate-100">{RATES[i]}×</span>
         <button onClick={() => at(i + 1)} disabled={i === RATES.length - 1} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Faster">
           <Plus size={14} />
         </button>
@@ -3244,7 +3244,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
           <button
             key={r}
             onClick={() => at(k)}
-            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-action" : ""}`}
+            className={`absolute -translate-x-1/2 ${k === i ? "font-medium text-action" : ""}`}
             style={{ left: notch(k) }}
             tabIndex={-1}
           >

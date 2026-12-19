@@ -206,7 +206,7 @@ export default function Home() {
             className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
-          <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-bold text-white motion-safe:animate-intro-rise" style={{ animationDelay: `${TITLE_AT_MS}ms` }}>
+          <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-medium text-white motion-safe:animate-intro-rise" style={{ animationDelay: `${TITLE_AT_MS}ms` }}>
             Hasunosora Archive
           </p>
         </div>
@@ -214,7 +214,7 @@ export default function Home() {
 
       <div className="mx-auto max-w-5xl md:px-6">
         <header className={`px-5 pb-4 pt-6 md:px-0 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
-          <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Hasunosora Archive</h1>
+          <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
           {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
           <p className="mt-1 max-w-2xl text-[15px] leading-snug">
             If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
@@ -275,7 +275,7 @@ export default function Home() {
 
             {featured && (
               <section className={rise(4).className} style={rise(4).style}>
-                <h2 className="mb-3 text-lg font-semibold">With×MEETS</h2>
+                <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
                 <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
               </section>
             )}
@@ -289,7 +289,7 @@ export default function Home() {
             {concerts.length > 0 && (
               <>
                 <h2 className="flex items-baseline gap-2">
-                  <span className="text-lg font-semibold">Fes×LIVE</span>
+                  <span className="text-lg font-medium">Fes×LIVE</span>
                   <span className="text-sm text-muted">in 3D</span>
                 </h2>
                 <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
