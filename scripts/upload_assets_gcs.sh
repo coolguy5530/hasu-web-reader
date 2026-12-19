@@ -68,9 +68,19 @@ for rel in "$@"; do
   fi
   # a costume's split (export_astc_split.py) that the export no longer has: the viewers load it before _astc.glb, so
   # a stale one in the bucket would show the old model
+  # (a folder: every split under it; an _astc.glb on its own: its split)
   if [ -d "$src" ]; then
-    { gcloud storage ls "$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb" 2>/dev/null || true; } | while read -r obj; do
-      [ -e "$src/${obj#"$BUCKET/$rel/"}" ] || { echo "    removing $obj (not in the export)"; gcloud storage rm "$obj" --quiet; }
+    split_patterns=("$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb")
+  elif [[ "$rel" == *_astc.glb ]]; then
+    split_patterns=("$BUCKET/${rel%_astc.glb}_astc_lo.glb" "$BUCKET/${rel%_astc.glb}_astc_mip0.glb")
+  else
+    split_patterns=()
+  fi
+  if [ ${#split_patterns[@]} -gt 0 ]; then
+    { gcloud storage ls "${split_patterns[@]}" 2>/dev/null || true; } | while read -r obj; do
+      [ -e "$ROOT/${obj#"$BUCKET/"}" ] && continue
+      echo "    removing $obj (not in the export)"
+      gcloud storage rm "$obj" --quiet || echo "WARNING: couldn't remove $obj; remove it yourself" >&2
     done
   fi
   if [ -e "$STAGE/rest/$name" ]; then

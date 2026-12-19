@@ -11,7 +11,7 @@ import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
-import { hasDeferredMip0, loAstcGlbUrl, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
+import { hasDeferredMip0, loAstcGlbUrl, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
@@ -1573,7 +1573,7 @@ export class LiveStage {
   /** Costume model loads in flight (loadModel) */
   private modelLoads = 0;
   /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
-  private topMipQueue: { gltf: UpgradableGltf; url: string }[] = [];
+  private topMipQueue: { gltf: UpgradableGltf; url: string; tries?: number }[] = [];
   /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
   private noLoGlb = new Set<string>();
   private topMipsLoading = 0;
@@ -1595,8 +1595,12 @@ export class LiveStage {
           for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
         }
         this.invalidate();
-      } catch {
-        // (logged: the half-size levels stay)
+      } catch (e) {
+        // (logged) a dropped connection: once more at the back of the queue, twice at most; a missing file: half-size
+        if (!(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
+          this.topMipQueue.push({ ...next, tries: (next.tries ?? 0) + 1 });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
       } finally {
         this.topMipsLoading--;
       }

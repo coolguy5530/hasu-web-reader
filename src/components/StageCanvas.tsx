@@ -566,7 +566,7 @@ async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   const instance = `preview-${++previewSeq}`;
   try {
     const gltf = await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
-    void gltf.scene.userData.__upgradeMip0?.().catch(() => {}); // (one big figure: its top mip level at once)
+    gltf.scene.userData.__upgradeMip0WhenReady = true; // (one big figure: its top mip level once prepared)
     return gltf;
   } finally {
     for (const key of [...gltfCache.keys()]) if (key.endsWith(`#${instance}`)) gltfCache.delete(key);
@@ -817,6 +817,8 @@ async function prepareCostumeScene(
     ).finally(() => releaseGlbBinary(gltf)); // (its textures are all in now)
   }
   await modelScene.userData.__toonReady;
+  // the costume picker's preview: its textures are all loaded now (prepareGameCostume), so level 0 can go in
+  if (modelScene.userData.__upgradeMip0WhenReady) void modelScene.userData.__upgradeMip0?.().catch(() => {});
   if (!modelScene.userData.__toonProcessed) {
     modelScene.userData.__toonProcessed = true;
     // Record the hips' rest height before any motion moves them (retargeting scales by it).

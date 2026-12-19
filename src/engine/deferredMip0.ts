@@ -52,10 +52,15 @@ export function hasDeferredMip0(gltf: Gltf): boolean {
   return !!gltf.parser?.json?.scenes?.[0]?.extras?.deferredMip0?.uri;
 }
 
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+/** The next animation frame, or 100 ms on where a hidden tab runs none */
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+    setTimeout(resolve, 100);
+  });
 
 /** Level 0 that isn't there (404): not asked for again. */
-class NoMip0 extends Error {}
+export class NoMip0 extends Error {}
 
 /**
  * Fetch `gltf`'s level 0 (`url`: the URL the lo GLB was loaded from) and put it back in its textures: each of the GLB's
@@ -76,8 +81,13 @@ export function upgradeDeferredMip0(gltf: Gltf, url: string, { alive = () => tru
     const res = await fetch(sibling(url, info.uri));
     if (res.status === 404) throw new NoMip0(`404 ${info.uri}`);
     if (!res.ok) throw new Error(`${res.status} ${info.uri}`);
-    const top = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
+    let top: any = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
     const entries: Mip0Entry[] = top.parser.json.extras?.mip0 ?? [];
+    // each texture's level 0 out of the container, then the container let go (its binary and the parser's copies)
+    const level0s = await Promise.all(
+      entries.map(async (e) => new Uint8Array((await top.parser.getDependency("bufferView", e.bufferView)) as ArrayBuffer))
+    );
+    top = null;
     const json = gltf.parser.json;
     // the textures on the GLB's meshes, by their data (material clones copy a texture and keep its Source)
     const bySource = new Map<THREE.Source, Set<THREE.Texture>>();
@@ -90,28 +100,30 @@ export function upgradeDeferredMip0(gltf: Gltf, url: string, { alive = () => tru
         })
       )
     );
-    for (const e of entries) {
-      if (!alive()) return;
-      const level0 = new Uint8Array((await top.parser.getDependency("bufferView", e.bufferView)) as ArrayBuffer);
-      const textureIndices = (json.textures ?? []).flatMap((t: any, i: number) =>
-        (t.extensions?.KHR_texture_basisu?.source ?? t.source) === e.image ? [i] : []
-      );
-      for (const i of textureIndices) {
+    for (const [k, e] of entries.entries()) {
+      // every texture of this image (the GLB's textures using it, their sampler copies, copies on its meshes), still at
+      // its lower levels, gets the one full chain
+      const owns: THREE.CompressedTexture[] = [];
+      for (const [i, t] of (json.textures ?? []).entries()) {
+        if ((t.extensions?.KHR_texture_basisu?.source ?? t.source) !== e.image) continue;
         const own = (await gltf.parser.cache.get(`texture:${i}`)?.catch(() => null)) as THREE.CompressedTexture | null;
-        const lower = own?.isCompressedTexture ? own.mipmaps : undefined;
-        if (!own || !lower?.length || lower[0].width >= e.width) continue; // (not split, or done)
-        const mipmaps = [{ data: level0, width: e.width, height: e.height }, ...lower] as THREE.CompressedTexture["mipmaps"];
-        const source = new THREE.Source({ width: e.width, height: e.height });
-        if (!alive()) return;
-        const all = new Set<THREE.Texture>([own, ...samplerCopiesOf(own), ...(bySource.get(own.source) ?? [])]);
-        for (const t of all as Set<THREE.CompressedTexture>) {
-          t.dispose();
-          t.source = source;
-          t.mipmaps = mipmaps;
-          t.needsUpdate = true;
-        }
-        await nextFrame();
+        if (own?.isCompressedTexture && own.mipmaps?.length) owns.push(own);
       }
+      const lower = owns.find((t) => t.mipmaps![0].width < e.width)?.mipmaps;
+      if (!lower) continue; // (not split, or done)
+      if (!alive()) return;
+      const all = new Set<THREE.Texture>();
+      for (const own of owns) [own, ...samplerCopiesOf(own), ...(bySource.get(own.source) ?? [])].forEach((t) => all.add(t));
+      const mipmaps = [{ data: level0s[k], width: e.width, height: e.height }, ...lower] as THREE.CompressedTexture["mipmaps"];
+      const source = new THREE.Source({ width: e.width, height: e.height });
+      for (const t of all as Set<THREE.CompressedTexture>) {
+        if (t.mipmaps?.[0]?.width === e.width) continue;
+        t.dispose();
+        t.source = source;
+        t.mipmaps = mipmaps;
+        t.needsUpdate = true;
+      }
+      await nextFrame();
     }
   })();
   gltf.userData.__mip0 = p;
