@@ -2092,3 +2092,27 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   with every axis; with some left alone, Unity sometimes reads the other Euler solution at large angles, which the game's
   skirt groups don't reach. They run after the animation and before the cloth reads its pose, every frame even with the
   cloth switched off.
+
+## SIFAS dances in the viewer (`sifas_export.py`, experimental, beta only)
+
+`scripts/sifas_export.py <music id> public/assets/live/sifas-so<id>` turns a SIFAS (School Idol Festival ALL
+STARS) MV into a live folder that Hasu costumes perform (motion chunks, the MV's camera work as `camera.json`
+for the On air view, the MV's lip-sync as lip/ chunks, an empty sub/ chunk, `audio.m4a`; no venue, eyes or
+expressions). `--members` picks who dances which
+part (centre first). A side quest: it's in the beta lane (`docs/beta.md`), not on `main`. Since 2026-12-19
+`live/sifas-so1060` is in the bucket so testers can open `live.html?live=sifas-so1060` (the user's call; before
+that SIFAS data stayed local, since the signer serves `live/` to anyone). Nothing on `main` links to it. The
+sources and every format detail are in the script's docstring:
+- Data: archive.org `ll-sifas-cdn-data` (decrypted JP masterdata, 51 MB: `masterdata.db`, `asset_a_ja.db`) and
+  `love-live-all-stars` (the CDN packs one by one; a song's are ~25 MB). Cache in `.inspect-tmp/sifas/`. Never
+  the 20 GB asset tars without asking.
+- The member clips are **Transform curves on a generic rig, not humanoid muscle clips** (an earlier note said
+  otherwise), so they're retargeted by world rotation onto each costume's Avatar and solved to muscles with
+  `mrs_smd.HumanPoseSolver`. The formation is each skeleton's `Move` node, in metres.
+- The MV's main timeline (`m_live_3d_asset.timeline`) holds one camera clip per shot (position, euler, fov; the
+  camera looks down the animated object's **-z**) and a `Member<n>` group per position whose LipSync track's
+  clips are `MemberLipSyncClip {index, weight}` (index 1-5 A/I/U/E/O, 6 N closed, 13 E2, 7/8 Smile/Laugh). The
+  live costumes' face rigs play them (no expressions.json: the normal face). Eye, gaze and cheek aren't read yet. Some
+  stretches have the legs keyed only every 0.82 s while members travel (1:26-1:31 in so1060: they glide); the
+  MV's close-up shots there keep the legs out of frame.
+- Song audio is a plain CRI ACB/AWB inside a metapack (no encryption, no HCA key).
