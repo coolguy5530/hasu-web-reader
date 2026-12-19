@@ -4,136 +4,20 @@ import { cardArt, cardFrame, type GachaBanner, type GachaCard, type GachaDetail,
 import { cardHover } from "./CardViewer";
 import type { GachaSave } from "./state";
 import type { Strings } from "./strings";
+import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
 
 /**
  * The game's point exchange (docs/gacha.md, "The exchange"): TPopupGachaExchangeList (1062 × 1722) with a
  * GachaExchangeListItem (924 × 274) per card, TPopupGachaExchangeConfirm (1062 × 1250) over it, and
  * TPopupGachaExchangeReach (1062 × 862) from the result. Layout from their prefab trees
  * (.inspect-tmp/gacha156/phase0/prefab_trees/TPopupGachaExchange*.txt, GachaExchangeListItem.txt), in the game's canvas
- * units (1080 × 1920; `u` is CSS px per unit), drawn with its own sprites (scripts/export_gacha_ui.py → gacha/ui/).
- * Texts are the client's built-in ones (TextManager..cctor, 5.1.0 RVA 0x419E1A8). Rects below are from each popup's top
- * left, y down.
+ * units (TPopup.tsx), drawn with its own sprites (scripts/export_gacha_ui.py → gacha/ui/). Texts are the client's
+ * built-in ones (TextManager..cctor, 5.1.0 RVA 0x419E1A8). Rects below are from each popup's top left, y down.
  */
 
-const INK = "#5E6C75";
-const ui = (name: string) => assetUrl(`/assets/gacha/ui/${name}.webp`);
 const styleIcon = (style: number) => assetUrl(`/assets/gacha/icon/style/${style}.webp`);
-const JP: CSSProperties = { fontFamily: '"Noto Sans JP", sans-serif', fontWeight: 500, color: INK };
-const NUM: CSSProperties = { fontFamily: "Poppins, sans-serif", fontWeight: 500, color: INK };
 /** FOT-RODINPRO-EB (the small buttons' TMP font) isn't a web font: Noto Sans JP Bold stands in */
 const RODIN: CSSProperties = { fontFamily: '"Noto Sans JP", sans-serif', fontWeight: 700, color: "#F7F8F8" };
-const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#73A1FF]";
-
-/** The canvas unit for a popup: the 1080 × 1920 canvas fitted to the window. */
-export function useCanvasUnit(): number {
-  const [u, setU] = useState(() => Math.min(innerWidth / 1080, innerHeight / 1920));
-  useEffect(() => {
-    const on = () => setU(Math.min(innerWidth / 1080, innerHeight / 1920));
-    addEventListener("resize", on);
-    return () => removeEventListener("resize", on);
-  }, []);
-  return u;
-}
-
-/** A RectTransform from its parent's top left: `x`, `y`, `w`, `h` in units. */
-function rect(u: number, x: number, y: number, w: number, h: number): CSSProperties {
-  return { position: "absolute", left: x * u, top: y * u, width: w * u, height: h * u };
-}
-
-/** A 9-sliced sprite (Image type 1) filling its box; `l t r b` are the sprite's borders (ui.json). */
-function sliced(u: number, name: string, l: number, t: number, r: number, b: number): CSSProperties {
-  return {
-    borderStyle: "solid",
-    borderWidth: `${t * u}px ${r * u}px ${b * u}px ${l * u}px`,
-    borderImage: `url("${ui(name)}") ${t} ${r} ${b} ${l} fill / ${t * u}px ${r * u}px ${b * u}px ${l * u}px stretch`,
-  };
-}
-
-/** Unity Text's best fit, roughly: the size at which `text` fits `width` (CJK about 1 em, Latin about 0.6 em). */
-function fit(text: string, max: number, min: number, width: number): number {
-  let ems = 0;
-  for (const ch of text) ems += ch.charCodeAt(0) < 0x2000 ? 0.6 : 1;
-  return Math.max(min, Math.min(max, width / Math.max(ems, 1)));
-}
-
-/** Centred text in a box (TMP / Text alignment middle-centre unless `align` says otherwise). */
-function Label({ style, align = "center", children }: { style: CSSProperties; align?: "left" | "center" | "right"; children: ReactNode }) {
-  const justify = align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
-  return (
-    <span style={{ ...style, display: "flex", alignItems: "center", justifyContent: justify, whiteSpace: "nowrap", lineHeight: 1 }}>
-      {children}
-    </span>
-  );
-}
-
-/**
- * A white TPopup: the dimmed screen, the popup's sprite sliced to `w × h` (ui_common_popup_l / _m: the blue title band
- * and the drop shadow are in the sprite) and its title in the band. PopupScaleAnimation (the list and reached popups;
- * the confirm has none): alpha 0 → 1 in 0.1 s and scale 0.2 → 1 in 0.2 s, DOTween Ease 12 (OutQuart; 0x45128E8, its
- * fields from the ctor's constants at 0x1AFFE60).
- */
-function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack, children }: {
-  u: number;
-  w: number;
-  h: number;
-  sprite: "l" | "m";
-  title: string;
-  /** the title's centre from the top (TextTitle in ImageTitleBackground) */
-  titleY: number;
-  animate: boolean;
-  label: string;
-  onBack: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 100 });
-    el.animate([{ transform: "scale(0.2)" }, { transform: "scale(1)" }], { duration: 200, easing: "cubic-bezier(0.25, 1, 0.5, 1)" });
-  }, [animate]);
-  // ui_common_popup_l: 1062 × 282, borders L64 B88 R240 T136; _m: 1002 × 282, L0 B88 R0 T136 (it stretches across)
-  const frame = sprite === "l" ? sliced(u, "ui_common_popup_l", 64, 136, 240, 88) : sliced(u, "ui_common_popup_m", 0, 136, 0, 88);
-  return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60" onClick={onBack}>
-      <div
-        ref={ref}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        onClick={(e) => e.stopPropagation()}
-        className="relative shrink-0 outline-none"
-        style={{ width: w * u, height: h * u }}
-      >
-        <div className="pointer-events-none absolute inset-0" style={{ ...frame, boxSizing: "border-box" }} />
-        <Label style={{ ...JP, ...rect(u, 22, titleY - 32, w - 44, 64), color: "#fff", fontSize: 42 * u }}>{title}</Label>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** ui_common_btn_negative (sliced 56) or ui_common_btn_390x120_positive (simple, 428 × 158), 428 × 158 by default. */
-function BigButton({ u, x, y, w = 428, positive, onClick, children }: { u: number; x: number; y: number; w?: number; positive?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`transition active:scale-95 ${FOCUS}`}
-      style={{
-        ...rect(u, x, y, w, 158),
-        ...(positive
-          ? { background: `url("${ui("ui_common_btn_390x120_positive")}") center / 100% 100% no-repeat` }
-          : { ...sliced(u, "ui_common_btn_negative", 56, 56, 56, 56), boxSizing: "border-box" }),
-      }}
-    >
-      <Label style={{ ...JP, position: "absolute", inset: 0, color: positive ? "#fff" : "#5E6D75", fontSize: 36 * u }}>{children}</Label>
-    </button>
-  );
-}
 
 /** ButtonDetailsView / ButtonExchangeOn / Off: 150 × 80, ui_common_btn_140x80_positive (simple) or _gray (sliced 40). */
 function SmallButton({ u, cx, cy, on, onClick, children }: { u: number; cx: number; cy: number; on: boolean; onClick?: () => void; children: ReactNode }) {

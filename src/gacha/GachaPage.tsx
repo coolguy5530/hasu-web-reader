@@ -16,6 +16,7 @@ import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, s
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
+import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
 import { gachaSound, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
@@ -87,13 +88,6 @@ function buttonsOf(b: GachaBanner): PullButton[] {
   if (p.multi) out.push({ key: "ten", count: p.multi[1], cost: ["sisca", p.multi[0]] });
   if (p.ticket) out.push({ key: "ticket", count: p.ticket[2], cost: ["ticket", p.ticket[1], p.ticket[0]] });
   return out;
-}
-
-function costText(cost: HistoryEntry["cost"], t: Strings): string {
-  const [kind, n] = cost;
-  if (kind === "ticket") return `${t.ticket}×${n}`;
-  if (kind === "exchange") return t.points(n);
-  return `${kind === "paid" ? t.paidOnly : t.sisca} ${n.toLocaleString()}`;
 }
 
 /** "2023.05.20 – 06.01", Japan time (the year again only when it changes). */
@@ -443,21 +437,14 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "confirm" && banner && (
-        <GameDialog title={t.confirmTitle} onClose={() => setDialog(null)} t={t}
-          footer={
-            <>
-              <GameButton onClick={() => setDialog(null)}>{t.cancel}</GameButton>
-              <GameButton primary onClick={() => pull(dialog.button)} disabled={!detail}>
-                {t.pull}
-              </GameButton>
-            </>
-          }
-        >
-          <p className="whitespace-pre-line py-4 text-center font-jp text-sm leading-relaxed">{t.confirmText(costText(dialog.button.cost, t), dialog.button.count)}</p>
-          <p className="pb-2 text-center font-jp text-xs text-white/60">
-            {t.spent}: {save.sisca.toLocaleString()} → {(save.sisca + (dialog.button.cost[0] === "ticket" ? 0 : dialog.button.cost[1])).toLocaleString()}
-          </p>
-        </GameDialog>
+        <PullConfirm
+          cost={dialog.button.cost}
+          count={dialog.button.count}
+          points={banner.exchange ? pointsOf(save, banner) : null}
+          t={t}
+          onCancel={() => setDialog(null)}
+          onPull={() => detail && pull(dialog.button)}
+        />
       )}
       {dialog?.kind === "anim" && banner && index && (
         <Suspense fallback={<AnimationLoading />}>

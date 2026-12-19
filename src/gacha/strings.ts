@@ -68,7 +68,6 @@ export const STRINGS = {
     rates: "提供割合",
     history: "ガチャ履歴",
     exchange: "引き換え",
-    points: (n: number) => `引き換えPt. ${n.toLocaleString()}`,
     one: "1回",
     ten: (n: number) => `${n}回`,
     paidOnly: "有償SIsCa限定",
@@ -91,10 +90,12 @@ export const STRINGS = {
     resetSave: "記録をリセット",
     resetConfirm: "引いたカード・SIsCa・履歴をすべて消しますか？",
     switchLang: "English",
-    // confirm (TPopupGachaJewelConfirm)
-    confirmTitle: "確認",
-    confirmText: (cost: string, count: number) => `${cost}を使用して\nガチャを${count}回引きますか？`,
-    pull: "引く",
+    // confirm (TPopupGachaJewelConfirm; the game's texts: gacha_payment_confirm, gacha_popup_confirm_text_message_*)
+    confirmTitle: "ガチャ確認",
+    confirmSisca: (n: number, count: number, paid: boolean) =>
+      [`${n.toLocaleString()}SIsCaを消費して`, `ガチャを${count}回引きますか？`, ...(paid ? [] : ["※無償SIsCaから先に消費されます。"])],
+    confirmTicket: (count: number) => ["チケットを消費して", `ガチャを${count}回引きますか？`],
+    pull: "ガチャを引く",
     // result (GachaResultNewUI)
     resultTitle: "ガチャ結果",
     retry1: "もう1回引く",
@@ -175,7 +176,6 @@ export const STRINGS = {
     rates: "Rates",
     history: "History",
     exchange: "Exchange",
-    points: (n: number) => `${n.toLocaleString()} pt`,
     one: "×1",
     ten: (n: number) => `×${n}`,
     paidOnly: "Paid SIsCa only",
@@ -198,8 +198,10 @@ export const STRINGS = {
     resetSave: "Reset everything",
     resetConfirm: "Clear the cards you've pulled, the SIsCa spent and the history?",
     switchLang: "日本語",
-    confirmTitle: "Confirm",
-    confirmText: (cost: string, count: number) => `Use ${cost}\nto pull ${count === 1 ? "once" : `${count} times`}?`,
+    confirmTitle: "Confirm pull",
+    confirmSisca: (n: number, count: number, paid: boolean) =>
+      [`Spend ${n.toLocaleString()} SIsCa`, `to pull ${count === 1 ? "once" : `${count} times`}?`, ...(paid ? [] : ["Free SIsCa is spent first."])],
+    confirmTicket: (count: number) => ["Use tickets", `to pull ${count === 1 ? "once" : `${count} times`}?`],
     pull: "Pull",
     resultTitle: "Results",
     retry1: "Again",

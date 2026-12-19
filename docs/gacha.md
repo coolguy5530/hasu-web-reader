@@ -86,7 +86,9 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   the time; the dots (`ui_common_carousel_on/off`) show a window of 9 around the banner on screen, as 215 dots wouldn't
   fit. The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
   closes it. A phone on its side gets the wide layout, the header scaled down with the frame.
-- **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result, and the reached popup when the points cross the
+- **A pull:** the confirm (`TPopupGachaJewelConfirm`, `src/gacha/GameConfirm.tsx`, since 2026-12-19 the game's white popup
+  like the exchange's below: 「ガチャ確認」, the game's message with the jewel, カード引き換えPt. before → after the pull, and
+  ガチャを引く; its 特定商取引法に基づく表示 link and the not-enough-SIsCa warning are left out), the draw, the result, and the reached popup when the points cross the
   next multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
   exchange list (below). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
   which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
