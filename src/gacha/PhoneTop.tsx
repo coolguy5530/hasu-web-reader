@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { bannerArt, topMedia, type GachaBanner, type GachaDetail } from "./catalog";
 import { HeaderPill, PointsRow, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 import { gachaSound, useSoundOn } from "./sound";
+import { NOW_LOADING, useLoadingTask } from "./loading";
 import { pointsOf, type GachaSave, type HistoryEntry } from "./state";
 import type { Strings } from "./strings";
 
@@ -51,6 +52,7 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
   const media = topMedia(banner);
   const src = assetUrl(media.url);
   const [ready, setReady] = useState<string | null>(null);
+  useLoadingTask("top", ready !== src, null, NOW_LOADING);
   const bg = `absolute transition-opacity duration-500 ${ready === src ? "opacity-100" : "opacity-0"}`;
   const bgBox: CSSProperties = { left: "50%", top: `calc(50% + ${70 * u}px)`, width: 1440 * u, height: 2020 * u, transform: "translate(-50%, -50%)", objectFit: "cover" };
   return (

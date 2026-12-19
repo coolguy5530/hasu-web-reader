@@ -335,6 +335,12 @@ ruby > rt {
   to { opacity: 1; transform: none; }
 }
 
+/* the gacha's loading pill, when nothing reports progress (src/gacha/loading.tsx) */
+@keyframes gachaLoadSlide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
 /* The game's checkbox and slider (docs/ui.md, Tokens): the game draws its checkmarks and slider fills in its
    #65defc→#938aff GradientColor, which `accent-color` (one colour) can't. In the components layer, so a control's
    own size utilities (h-4 w-4, touch:h-6) still win. */
