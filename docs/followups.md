@@ -17,6 +17,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Head & hair graft: a donor's rigid hair pieces, and slots linked to looks** (2026-12-19, #273). `graftHead` drops
+  every hair mesh of the outfit but takes only the donor's skinned ones, so a non-skinned hair piece outside the
+  donor's `3d_face_*` would be lost (check first that one exists). And since #272 a slot follows the look whose
+  materials it holds; storing the slot on its `GameMesh` (memberToon.ts) would make that exact by construction.
 - **The first skip back on a shared link waits for the network** (2026-12-18). The audio element downloads from
   the link's `t` on, so the first ← behind `t` makes a range request, and the picture holds until the sound comes
   (`docs/live-viewer.md`, "After a seek or Play"): ~200 ms on a 10 Mbps / 150 ms link, 1.5 s in the user's
