@@ -30,6 +30,14 @@ Other sessions have these. Check before starting something that overlaps.
   the audio waits for it there too, but none of this was measured in those engines. Playwright's WebKit is killed at launch on this Mac. To measure it, log `audio.currentTime` per frame on an
   iPhone or in the simulator's Safari after a skip and a Play, and see whether it also runs on, holds, then runs.
 
+- **Calls (MIX), pass 2** (2026-12-19, beta only: `docs/live-viewer.md`, "Calls (MIX)"): the single-guide MIX songs
+  (高卒 only: ノンフィクションヒーローショー, ハナムスビ, みらくりえーしょん, アイドゥーミー！, BLAST!!, 37.5℃のファンタジー,
+  ブルウモーメント, Very! Very! COCO夏っ, ガランドFlash, バイタルサイン; 音質派 only: 夏めきペイン; hasu_mix only: AURORA
+  FLOWER); the call-table songs (ハスソラコネクト's image tables: On your mark, Link to the FUTURE, 永遠のEuphoria, Yup!
+  Yup! Yup!, Sparkly Spot, レディバグ); the English guide on r/LoveLive (u/oupas327, 2026-11-27, said to cover every
+  song, unread); X image guides ("<song> mix" / "<song> コール表"); Dream Believers' fufu / fuwa calls; a beat grid
+  once the rhythm charts decode. Testers' feedback on tiers and the phone layout (the row sits above one lyric row on a
+  portrait phone's 16:9 stage).
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70

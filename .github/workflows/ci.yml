@@ -44,6 +44,9 @@ jobs:
       - name: Gacha draw tests
         run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs
 
+      - name: Calls (MIX) timing tests
+        run: node --experimental-strip-types --test src/live/mix.test.mjs
+
       # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
       - name: Costume thumbnails
         run: node scripts/check_costume_thumbs.mjs

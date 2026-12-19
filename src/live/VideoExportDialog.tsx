@@ -5,6 +5,7 @@ import { fmtSec , parseTimeInput } from "./format";
 import { downloadBlob } from "./screenshot";
 import { lastSubMode, type SubMode, type Subtitles } from "./subtitles";
 import { lastKaraokeMode, type KaraokeFile, type KaraokeMode } from "./karaoke";
+import type { MixMode } from "./mix";
 import {
   defaultBitrate,
   exportLiveVideo,
@@ -51,6 +52,7 @@ export default function VideoExportDialog({
   subMode,
   karaoke,
   karaokeMode,
+  mixMode,
   fileName,
   ready,
   onBeginExport,
@@ -75,6 +77,7 @@ export default function VideoExportDialog({
   subMode: SubMode;
   karaoke?: KaraokeFile | null;
   karaokeMode?: KaraokeMode;
+  mixMode?: MixMode;
   fileName: (from: number, to: number) => string;
   ready: (t: number) => boolean;
   onBeginExport: () => void;
@@ -98,6 +101,7 @@ export default function VideoExportDialog({
   const [includeAudio, setIncludeAudio] = useState(true);
   const [burnSubs, setBurnSubs] = useState(false);
   const [burnKaraoke, setBurnKaraoke] = useState(false);
+  const [burnMix, setBurnMix] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<VideoExportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -113,6 +117,7 @@ export default function VideoExportDialog({
     setProgress(null);
     setBurnSubs(!!subs && subMode !== "off");
     setBurnKaraoke(!!karaoke && !!karaokeMode && karaokeMode !== "off");
+    setBurnMix(!!karaoke && !!mixMode && mixMode !== "off");
     const maxEnd = duration > 0 ? duration : currentTime + 15;
     if (loopA !== null && loopB !== null && loopB > loopA) {
       setStartText(formatTimeInput(loopA));
@@ -125,7 +130,7 @@ export default function VideoExportDialog({
       setStartText(formatTimeInput(s));
       setEndText(formatTimeInput(Math.min(maxEnd, s + 15)));
     }
-  }, [open, loopA, loopB, currentSong, currentTime, duration, subs, subMode, karaoke, karaokeMode]);
+  }, [open, loopA, loopB, currentSong, currentTime, duration, subs, subMode, karaoke, karaokeMode, mixMode]);
 
   const [width, height] = sizes[Math.min(sizeIdx, sizes.length - 1)];
 
@@ -214,6 +219,8 @@ export default function VideoExportDialog({
         subMode: burnSubs ? (subMode !== "off" ? subMode : lastSubMode()) : "off",
         karaoke,
         karaokeMode: burnKaraoke ? (karaokeMode && karaokeMode !== "off" ? karaokeMode : lastKaraokeMode()) : "off",
+        // calls off on screen: the plain "Calls"
+        mixMode: burnMix ? (mixMode && mixMode !== "off" ? mixMode : "on") : "off",
         ready,
         previewCanvas: () => previewRef.current,
         fileHandle,
@@ -442,6 +449,17 @@ export default function VideoExportDialog({
                     className="game-check"
                   />
                   Burn lyrics
+                </label>
+              )}
+              {karaoke && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={burnMix}
+                    onChange={(e) => setBurnMix(e.target.checked)}
+                    className="game-check"
+                  />
+                  Burn calls
                 </label>
               )}
             </div>
