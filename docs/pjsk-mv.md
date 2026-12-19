@@ -235,12 +235,61 @@ position.
   commonest of the MVs' few lenses (37.8° 35 mm, 27.0° 50 mm, 22.6° 60 mm, 17.1° 80 mm, 11.4° 120 mm on a 24 mm-high
   sensor). MVs exported before 2026-12-18 have no sub camera samples; it matters only where the main camera is parked
   (these two).
-- Not yet: the MV's stage, props (the guitar positions hold nothing, the sitting one sits on air), effects and post
-  effects (phase 4); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
+- Not yet: props (the guitar positions hold nothing, the sitting one sits on air), most of the stage's effects and
+  post effects (phase 4, "The stage"); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
   the export doesn't sample yet); cut-ins inside their parent MV; heel offsets.
 - Checked on 2026-12-18: all five of MV 0002's positions dance, with faces and cloth, under the MV camera and in free
   view; the costume picker's preview and Wear; a phone at 390 × 844 (headless Chrome, as the VS Code browser drops the
   size override); and the official video (below).
+
+## The stage (phase 4, `scripts/export_pjsk_mv_stage.py`)
+
+The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player reads (`pjsk-3d-stage/1`, ported as
+`src/mv/stage/`), built from the game's bundles. Cleista's exports aren't used.
+- **Run:** `uv run --group pjsk --with pygltflib --with lz4 python -I scripts/export_pjsk_mv_stage.py --bundles
+  <data-inspect/pjsk/bundles> --mv 474 --out <public/assets/pjsk/mv/0474/stage>`. It stops if the stage or decoration
+  bundles aren't fetched (`pjsk_fetch.py get live_pv/model/stage/<id> …`).
+- **Prefabs** (`MusicVideoData`):
+  - `stageInfo.id` gives the stage, `live_pv/model/stage/<id>`; its root is `stage`, as the bundle also holds `stage_vr`.
+  - `stageDecorationInfos` give the decorations, `live_pv/model/stage_decoration/<id>`, with the root `decoration`.
+  - The camera decoration is `live_pv/model/camera_decoration/<mv>`, when `cameraInfo.hasCameraDecoration`.
+  - `stage_override_texture/<mv>` replaces textures by name.
+  - Each prefab goes under a node named after the timeline track that's bound to it: `Stage`, `StageDecoration<n>`,
+    `CameraDecoration`.
+- **Timelines** (`live_pv/timeline/<mv>/stage` and `/light`, 2026-12-18): each AnimationTrack's clips go to
+  `tracks` / `lightTracks`, one entry per clip and property.
+  - Each entry has the TimelineClip's schedule (start, duration, clipIn, timeScale, extrapolation modes and windows,
+    ease and blend) and the AnimationClip's curves.
+  - The curves are the streamed clip's own cubic segments, so they aren't resampled. The leading −FLT_MAX key is
+    dropped, and a flat segment is written as null.
+  - Axes: positions negate x and quaternions negate y and z. Euler curves stay in Unity degrees with `eulerOrder` 4 (ZXY).
+  - KILLER's tracks: clips 94–108 s long, laid 180.8 s long on the timeline and held after their end.
+- **What the bindings resolve to:**
+  - A stage binding's path is the CRC32 of the GameObject's path under the prefab's root. Every path in 0474 and 0002
+    resolves.
+  - `m_IsActive` gives `active`; Transform attributes 1–4 give position, quaternion (Euler too) and scale; a
+    renderer's `m_Enabled` gives `rendererEnabled`.
+  - A material property (`CRC32(name) & 0x0FFFFFFF | component << 28`) is matched against the renderer's materials
+    and gives `material.<name>.<channel>`.
+  - Light tracks target the track's own name. Their components' fields are named from the game's code (`LIGHT_FIELDS`,
+    7.2.0 dump: `SekaiAmbientLight`, `SekaiDirectionalLight`, `SekaiCharacterAmbientLight`, `SekaiCharacterRimLight`,
+    `SekaiCharacterDirectionalLight`). All 30 attribute hashes in KILLER's light timeline resolve.
+- **Sizes:** KILLER has 207 tracks and 139 light tracks (stage.json 0.7 MB). ROKI has 2,200 tracks (3.1 MB, 134 KB
+  gzipped, which is how the bucket serves JSON).
+- **Camera decoration:** its materials are URP Lit, with the picture in `_BaseMap`. They blend One / OneMinusSrcAlpha
+  with Preserve Specular, so the program premultiplies by alpha. The player reads `_BaseMap` where there's no
+  `_MainTex` and premultiplies these materials. KILLER's black intro card and its "ご視聴ありがとうございました！" end card,
+  with blinking chibis, draw over the camera.
+- **Checked** against the official ROKI video (2026-12-18, `.inspect-tmp/pjsk-mv/stage4b/0002/grid.jpg`, 6 times):
+  the room, its light and the animated floating ロックンロール text match at every time.
+- **Not yet:**
+  - SkinnedMeshRenderers and their tracks (4 in KILLER's decoration, 15 in ROKI's).
+  - The monitors' settings: KILLER's `main_monitor_01` draws white at 50 s and 95 s, presumably where the game shows
+    the sub camera or its `tex_moni_anime` sheets.
+  - The light controllers, particle effects, height fog, lens flares, post effects and props, and the effect and
+    penlight timelines.
+  - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
+    keeps the player's default.
 
 ## Rendering an MV (`scripts/render_mv.mjs`)
 
@@ -261,7 +310,7 @@ node scripts/render_mv.mjs --mv 474 [--vocal sekai|<assetbundle>] [--cast <token
   `public/assets` first. Run it with the sandbox off.
 - **Defaults:** the player's vocal (the unit's) and cast, the whole timeline. The output is
   `.inspect-tmp/pjsk-mv/renders/<id>-<vocal>[-<from>-<to>].mp4`.
-- **Same as the player:** no stage, props or lighting before phase 4.
+- **Same as the player:** the stage as far as phase 4 has got ("The stage").
 
 ## Checked against the official video (MV 0002, 2026-12-18)
 
