@@ -544,7 +544,8 @@ function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""
     (gltf) => {
       if (hasDeferredMip0(gltf)) {
         gltf.userData.__loUrl = loUrl;
-        gltf.scene.userData.__upgradeMip0 ??= () => upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed });
+        gltf.scene.userData.__upgradeMip0 ??= () =>
+          upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed, signal: mip0Signal(gltf) });
       }
       return gltf;
     },
@@ -557,6 +558,10 @@ function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
 const noAstcVersion = new Set<string>();
+/** Aborts a loaded GLB's top-mip downloads (its own, and a grafted head's) when it's freed (disposeGltf). */
+function mip0Signal(gltf: any): AbortSignal {
+  return ((gltf.userData.__mip0Abort as AbortController | undefined) ??= new AbortController()).signal;
+}
 /** Costume GLBs without a lo GLB (or whose lo GLB failed). */
 const noLoVersion = new Set<string>();
 
@@ -672,7 +677,10 @@ function graftHeadOnce(
         const donor = donorGltf;
         const outfitUpgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
         scene.userData.__upgradeMip0 = () =>
-          Promise.all([outfitUpgrade?.(), upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed })]).then(() => {});
+          Promise.all([
+            outfitUpgrade?.(),
+            upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed, signal: mip0Signal(gltf) }),
+          ]).then(() => {});
       }
       void disposeGltf(donorGltf, textures as Set<unknown>);
       scene.userData.__restPose = snapshotPose(scene);
@@ -694,6 +702,7 @@ function graftHeadOnce(
  */
 async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
   gltf.userData.__disposed = true; // (a top mip level still downloading for it is dropped: deferredMip0.ts)
+  (gltf.userData.__mip0Abort as AbortController | undefined)?.abort(); // (and its download stopped)
   for (const t of (gltf.scene.userData.__graftTextures as Set<THREE.Texture> | undefined) ?? []) if (!inUse.has(t)) t.dispose();
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {

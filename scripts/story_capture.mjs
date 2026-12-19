@@ -74,13 +74,22 @@ let failed = false;
 
 const next = (page) => page.getByRole("button", { name: "Next line" }).first();
 
-/** the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most) */
+/**
+ * the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most), and
+ * its members' textures at full size (their top mip level, src/engine/deferredMip0.ts, asked for as the stage settles;
+ * 60 s at most)
+ */
 async function waitForStage(page) {
-  for (let i = 0; i < 1800; i++) {
-    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") return true;
+  for (let i = 0; ; i++) {
+    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") break;
+    if (i >= 1800) return false;
     await page.waitForTimeout(50);
   }
-  return false;
+  for (let i = 0; i < 1200; i++) {
+    if ((await page.evaluate(() => window.__topMips?.pending() ?? 0).catch(() => 0)) === 0) break;
+    await page.waitForTimeout(50);
+  }
+  return true;
 }
 
 const pageNow = (page) => page.evaluate(() => performance.now());

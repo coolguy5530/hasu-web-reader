@@ -1577,19 +1577,27 @@ export class LiveStage {
   /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
   private noLoGlb = new Set<string>();
   private topMipsLoading = 0;
+  /** The top mip level downloading now, to abort if its model is unloaded meanwhile (seeking around). */
+  private topMipDownload: { scene: THREE.Object3D; ac: AbortController } | null = null;
 
   /**
-   * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first;
+   * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, those on stage first;
    * it pauses while a costume is loading (loadModel starts it again) and skips a model unloaded meanwhile.
    */
   private async drainTopMips() {
     if (this.topMipsLoading) return;
     while (this.topMipQueue.length && !this.disposed && this.modelLoads === 0) {
-      const next = this.topMipQueue.shift()!;
+      // costumes on stage first, then in the order they loaded
+      const worn = new Set<THREE.Object3D>();
+      for (const m of this.members.values()) if (m.present && m.active?.model) worn.add(m.active.model);
+      const at = Math.max(0, this.topMipQueue.findIndex((q) => worn.has(q.gltf.scene)));
+      const next = this.topMipQueue.splice(at, 1)[0];
       const scene = next.gltf.scene;
       this.topMipsLoading++;
+      const ac = new AbortController();
+      this.topMipDownload = { scene, ac };
       try {
-        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded });
+        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded, signal: ac.signal });
         // (its GPU textures are the full chain now)
         for (const m of this.members.values()) {
           for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
@@ -1597,12 +1605,13 @@ export class LiveStage {
         this.invalidate();
       } catch (e) {
         // (logged) a dropped connection: once more at the back of the queue, twice at most; a missing file: half-size
-        if (!(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
+        if (!ac.signal.aborted && !(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
           this.topMipQueue.push({ ...next, tries: (next.tries ?? 0) + 1 });
           await new Promise((r) => setTimeout(r, 2000));
         }
       } finally {
         this.topMipsLoading--;
+        this.topMipDownload = null;
       }
     }
   }
@@ -3005,6 +3014,7 @@ export class LiveStage {
     const model = rig.model;
     if (!model) return;
     model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
+    if (this.topMipDownload?.scene === model) this.topMipDownload.ac.abort();
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;
@@ -3189,9 +3199,19 @@ export class LiveStage {
     this.dirty = true;
   }
 
-  /** The lips and helper bones at t have arrived (or don't exist): what an offline render waits for besides motion. */
+  /**
+   * The lips and helper bones at t have arrived (or don't exist), and the costumes on stage have their textures' top
+   * mip level (deferredMip0.ts): what an offline render (Export MP4, live_capture.mjs) waits for besides motion.
+   */
   timedReady(t: number): boolean {
-    return this.lips.ready(t) && (!this.subBones || this.subs.ready(t));
+    return this.lips.ready(t) && (!this.subBones || this.subs.ready(t)) && !this.topMipsOnStage();
+  }
+
+  /** Whether a costume worn on stage still waits for its textures' top mip level (deferredMip0.ts). */
+  private topMipsOnStage(): boolean {
+    const worn = new Set<THREE.Object3D>();
+    for (const m of this.members.values()) if (m.present && m.active?.model) worn.add(m.active.model);
+    return this.topMipQueue.some((q) => worn.has(q.gltf.scene)) || (!!this.topMipDownload && worn.has(this.topMipDownload.scene));
   }
 
   /** Whether update(t) would draw a different frame from the last one (see `dirty`). */

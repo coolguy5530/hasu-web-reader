@@ -62,6 +62,11 @@ const nextFrame = () =>
 /** Level 0 that isn't there (404): not asked for again. */
 export class NoMip0 extends Error {}
 
+/** Upgrades running (their download or their uploads): captures and the video export wait for none on screen. */
+let running = 0;
+export const mip0Pending = () => running;
+(window as unknown as { __topMips?: { pending: () => number } }).__topMips = { pending: mip0Pending };
+
 /**
  * Fetch `gltf`'s level 0 (`url`: the URL the lo GLB was loaded from) and put it back in its textures: each of the GLB's
  * textures, the copies made of it with other sampler states (gameToonMaterial, wherever their materials are) and any
@@ -69,16 +74,30 @@ export class NoMip0 extends Error {}
  * texture), given the full level chain in a new Source, and uploaded again where it's next drawn; one texture per
  * animation frame, so the uploads spread out. Nothing is done once `alive` says the model is gone (it was freed while
  * level 0 downloaded), and a freed texture is never drawn, so never uploaded again. Once per GLB; a network failure
- * leaves the half-size levels and lets a later call try again, a missing file (404) doesn't.
+ * leaves the half-size levels and lets a later call try again, a missing file (404) doesn't. `signal` aborts the download
+ * (the model was freed: skipping around doesn't leave them downloading); an aborted one can be asked for again.
  */
-export function upgradeDeferredMip0(gltf: Gltf, url: string, { alive = () => true }: { alive?: () => boolean } = {}): Promise<void> {
+export function upgradeDeferredMip0(
+  gltf: Gltf,
+  url: string,
+  { alive = () => true, signal }: { alive?: () => boolean; signal?: AbortSignal } = {}
+): Promise<void> {
   const info = gltf.parser?.json?.scenes?.[0]?.extras?.deferredMip0;
   if (!info?.uri) return Promise.resolve();
   const memo = gltf.userData.__mip0 as Promise<void> | undefined;
   if (memo) return memo;
   const p = (async () => {
-    if (!alive()) return;
-    const res = await fetch(sibling(url, info.uri));
+    if (!alive() || signal?.aborted) return;
+    running++;
+    try {
+      await upgrade();
+    } finally {
+      running--;
+    }
+  })();
+  // (a declaration: hoisted above its use in p)
+  async function upgrade() {
+    const res = await fetch(sibling(url, info.uri), { signal });
     if (res.status === 404) throw new NoMip0(`404 ${info.uri}`);
     if (!res.ok) throw new Error(`${res.status} ${info.uri}`);
     let top: any = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
@@ -125,10 +144,11 @@ export function upgradeDeferredMip0(gltf: Gltf, url: string, { alive = () => tru
       }
       await nextFrame();
     }
-  })();
+  }
   gltf.userData.__mip0 = p;
   p.catch((e) => {
-    console.warn(`[costume] level 0 for ${url} failed; keeping the half-size textures`, e);
+    const aborted = signal?.aborted;
+    if (!aborted) console.warn(`[costume] level 0 for ${url} failed; keeping the half-size textures`, e);
     if (!(e instanceof NoMip0) && gltf.userData.__mip0 === p) delete gltf.userData.__mip0;
   });
   return p;
