@@ -137,6 +137,8 @@ choreo viewer, `live.html`), the way the game showed them.
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
   animation played from the game's timelines, its sound and loading.
+- `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
+  skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.

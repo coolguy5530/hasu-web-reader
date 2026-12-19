@@ -11,7 +11,7 @@ import type { Lang } from "./strings";
  * A card's art and animation (#156): the hover preview (the full art before training beside its home movie, the art
  * animated as the game's home screen loops it) wherever a card is listed, and the card viewer (art before / after
  * training, the home movie, the UR get movie, its banners), opened by a click in the gacha page as a popup, so a
- * result stays behind it; it links to the card's own page (cards.html?c=<series>, CardPage).
+ * result stays behind it; it links to the card's own page (card/<series>.html, CardPage).
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
@@ -212,8 +212,8 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
               </div>
             </div>
           </div>
-          {/* the card's own page: stats, skills, voices (cards.html?c=) */}
-          <a href={`${import.meta.env.BASE_URL}cards.html?c=${series}`} className={`flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-gradient font-jp text-xs font-medium text-white ${FOCUS}`}>
+          {/* the card's own page: stats, skills, voices (card/<series>.html) */}
+          <a href={`${import.meta.env.BASE_URL}card/${series}.html`} className={`flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-gradient font-jp text-xs font-medium text-white ${FOCUS}`}>
             {v.page}
             <ArrowUpRight size={14} aria-hidden />
           </a>

@@ -181,14 +181,16 @@ class CardDetails:
         rarity = self.rarity[int(rows[0]["Rarity"])]
         skills: dict[str, dict] = {}
         stages = []
-        prev_top = None
         for r in rows:
             e = int(r["EvolveTimes"])
             top = int(rarity[f"Evolution{e}_MaxLevel"])
             # UserOwnCard.GetLevelBoundaries (5.1.0 RVA 0x46F5B64): a stage runs from the previous stage's top level to
-            # its own, the first from 1; CalculateParam (0x46F5A30) interpolates the stats between them
+            # its own; from 1 at EvolveTimes 0, and at 1 for DR, BR and mBR (Rarity 8, 9, 99), whose cards start there
+            # (an LR, which starts at 1 too, still counts from Evolution0_MaxLevel, 0); CalculateParam (0x46F5A30)
+            # interpolates the stats between them
+            first = e == 0 or (e == 1 and int(rows[0]["Rarity"]) in (8, 9, 99))
             stage = {
-                "e": e, "lv": [1 if prev_top is None else prev_top, top],
+                "e": e, "lv": [1 if first else int(rarity[f"Evolution{e - 1}_MaxLevel"]), top],
                 "s0": [int(r[f"Initial{k}"]) for k in ("Smile", "Pure", "Cool", "Mental")],
                 "s1": [int(r[f"Max{k}"]) for k in ("Smile", "Pure", "Cool", "Mental")],
                 # School Idol Stage: スペシャルアピール, スキル, 特性; rhythm game: センタースキル, スキル, センター特性
@@ -197,7 +199,6 @@ class CardDetails:
                 "rg": [self._center(r["CenterSkillSeriesId"], skills), self._rhythm(r["RhythmGameSkillSeriesId"], skills),
                        self._attr(r["CenterAttributeSeriesId"], skills)],
             }
-            prev_top = top
             stages.append(stage)
 
         # [cue, stylevoices' name, 1 where the file is the gacha's own gacha/voice/<series>_<1|2>.webm]

@@ -17,8 +17,8 @@ import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
  * 「？？？」 placeholders without art left out), with search (card, member and skill names), the game's card-list
  * filters (rarity, style, mood, skill AP, limited type: FilterList*) plus member, how it was given out and "pulled in
  * the gacha", and its sorts (CardSortModel.SortType: rarity, the four stats, AP; here also the first gacha). By member
- * when unsorted. `?c=<series>` is a card's own page (CardPage), over the same list: prev / next step through it, and
- * the list's state rides in the address too, so a shared link opens the same list and card.
+ * when unsorted. card/<series>.html is a card's own page (CardPage), over the same list: prev / next step through it,
+ * and the list's state rides in the address too, so a shared link opens the same list and card.
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
@@ -47,14 +47,18 @@ interface Filters {
 
 const EMPTY: Filters = { q: "", member: null, rarity: "", limited: "", style: 0, mood: 0, ap: 0, source: "", own: false, sort: "", asc: false };
 
-function fromUrl(search: string): { f: Filters; card: number | null } {
+const BASE = import.meta.env.BASE_URL;
+
+/** The list's state and the card from the address: a card is card/<series>.html (its own page, with its link preview;
+ * cards.html?c=<series>, the first version's links, still opens it), the list's state rides in the query. */
+function fromUrl(pathname: string, search: string): { f: Filters; card: number | null } {
   const p = new URLSearchParams(search);
   const num = (k: string, ok: (n: number) => boolean) => (ok(Number(p.get(k))) ? Number(p.get(k)) : 0);
   const sort = p.get("sort") as Sort;
   const source = p.get("src") as Source;
   const limited = p.get("lt") as LimitedType;
   return {
-    card: Number(p.get("c")) || null,
+    card: Number(/\/card\/(\d{7})\.html$/.exec(pathname)?.[1]) || Number(p.get("c")) || null,
     f: {
       q: p.get("q") ?? "",
       member: MEMBER_ORDER.includes(Number(p.get("m"))) ? Number(p.get("m")) : null,
@@ -73,7 +77,6 @@ function fromUrl(search: string): { f: Filters; card: number | null } {
 
 function toUrl(f: Filters, card: number | null): string {
   const s = new URLSearchParams();
-  if (card) s.set("c", String(card));
   if (f.q) s.set("q", f.q);
   if (f.member) s.set("m", String(f.member));
   if (f.rarity) s.set("r", f.rarity);
@@ -85,7 +88,7 @@ function toUrl(f: Filters, card: number | null): string {
   if (f.own) s.set("own", "1");
   if (f.sort) s.set("sort", f.sort);
   if (f.sort && f.asc) s.set("dir", "asc");
-  return `${location.pathname}${s.toString() ? `?${s}` : ""}`;
+  return `${BASE}${card ? `card/${card}.html` : "cards.html"}${s.toString() ? `?${s}` : ""}`;
 }
 
 const LIST_TEXT = {
@@ -124,7 +127,7 @@ const SORT_KEY: Record<Exclude<Sort, "">, (c: CardEntry) => number> = {
 };
 
 export default function CardsPage() {
-  const initial = useMemo(() => fromUrl(location.search), []);
+  const initial = useMemo(() => fromUrl(location.pathname, location.search), []);
   const [lang, setLang] = useState<Lang>(loadLang);
   const t = LIST_TEXT[lang];
   const s = STRINGS[lang];
@@ -147,7 +150,7 @@ export default function CardsPage() {
   }, [f, card]);
   useEffect(() => {
     const onPop = () => {
-      const u = fromUrl(location.search);
+      const u = fromUrl(location.pathname, location.search);
       setF(u.f);
       setCard(u.card);
     };

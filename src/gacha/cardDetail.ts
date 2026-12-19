@@ -9,7 +9,8 @@ import { dataUrl } from "../remoteAssets";
 export interface CardStage {
   /** EvolveTimes: 0 before training, 1–4 after each */
   e: number;
-  /** the stage's level range: the previous stage's top level (1 for the first) to its own */
+  /** the stage's level range as the game interpolates over it (GetLevelBoundaries): the previous stage's top level to
+   * its own (1 for a card's first stage; 0 for an LR's, from its Evolution0_MaxLevel) */
   lv: [number, number];
   /** スマイル, ピュア, クール, メンタル at the bottom of the range and at the top */
   s0: number[];

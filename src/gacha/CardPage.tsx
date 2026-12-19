@@ -39,7 +39,7 @@ const MEMBERS_WITH_SYMBOL = new Set([1021, 1022, 1023, 1031, 1032, 1033, 1041, 1
 export const PAGE_TEXT = {
   ja: {
     back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる",
-    before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", get: "獲得演出", training: "特訓演出",
+    before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", homeAfter: "ホーム 特訓後", get: "獲得演出", training: "特訓演出",
     stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
     stat: ["スマイル", "ピュア", "クール", "メンタル"],
     styles: ["", "パフォーマー", "ムードメーカー", "チアリーダー", "トリックスター"],
@@ -58,7 +58,7 @@ export const PAGE_TEXT = {
   },
   en: {
     back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close",
-    before: "Before training", after: "After training", art: "Art", home: "Home", get: "Get movie", training: "Training movie",
+    before: "Before training", after: "After training", art: "Art", home: "Home", homeAfter: "Home, trained", get: "Get movie", training: "Training movie",
     stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
     stat: ["Smile", "Pure", "Cool", "Mental"],
     styles: ["", "Performer", "Moodmaker", "Cheerleader", "Trickstar"],
@@ -173,6 +173,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const stages = detail?.stages ?? [];
   const stage = stages[stageIdx < 0 ? stages.length - 1 : stageIdx];
   const lv = stage ? (level && level >= stage.lv[0] && level <= stage.lv[1] ? level : stage.lv[1]) : 0;
+  // (an LR's first stage counts from level 0, GetLevelBoundaries; a card's lowest level is 1)
   const memberName = (m: number) => (lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, ""));
   const keys = stage ? (mode === "sis" ? stage.sis : stage.rg) : [];
   const shownSkills = keys.map((k) => (k ? detail?.skills[k] : undefined));
@@ -225,7 +226,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
               <img src={assetUrl(fullArt(artId))} alt="" className="h-full w-full object-cover" />
             </Thumb>
             {card.home?.map((id, i) => (
-              <Thumb key={id} on={media.kind === "home" && media.id === id} label={card.home!.length > 1 ? `${p.home} ${i ? p.after : p.before}` : p.home} onClick={() => setMedia({ kind: "home", id })}>
+              <Thumb key={id} on={media.kind === "home" && media.id === id} label={card.home!.length > 1 && i ? p.homeAfter : p.home} onClick={() => setMedia({ kind: "home", id })}>
                 <img src={assetUrl(fullArt(card.art[i === 0 ? 0 : card.art.length - 1]))} alt="" className="h-full w-full object-cover" />
                 <Sparkles size={14} className="absolute bottom-1 left-1/2 -translate-x-1/2 text-white drop-shadow" aria-hidden />
               </Thumb>
@@ -294,7 +295,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 </div>
                 <label className="mt-3 flex items-center gap-3 font-jp text-xs text-muted">
                   <span className="shrink-0">{p.level}</span>
-                  <GameRange min={stage.lv[0]} max={stage.lv[1]} value={lv} onChange={(e) => setLevel(Number(e.target.value))} className="min-w-0 flex-1" aria-label={p.level} />
+                  <GameRange min={Math.max(1, stage.lv[0])} max={stage.lv[1]} value={lv} onChange={(e) => setLevel(Number(e.target.value))} className="min-w-0 flex-1" aria-label={p.level} />
                   <span className="w-12 shrink-0 text-right font-sans text-sm text-fg tabular-nums">{lv}</span>
                 </label>
                 <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3">
@@ -460,7 +461,7 @@ function Stage({ card, series, media, artId, prev, next, onOpen, children }: {
 
 function Thumb({ on, label, onClick, children }: { on: boolean; label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={on} className={`w-[68px] shrink-0 text-center font-jp text-[11px] leading-tight ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS}`}>
+    <button type="button" onClick={onClick} aria-pressed={on} className={`flex w-[68px] shrink-0 flex-col items-stretch justify-start text-center font-jp text-[11px] leading-tight ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS}`}>
       <span className={`relative mb-1 block h-[88px] overflow-hidden rounded-lg bg-surface ring-2 ${on ? "ring-action" : "ring-transparent"}`}>{children}</span>
       {label}
     </button>

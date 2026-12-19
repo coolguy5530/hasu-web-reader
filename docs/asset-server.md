@@ -278,6 +278,16 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders) | 1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
 
+The card pages (#156, docs/card-viewer.md) add four folders, exported 2026-12-19 and **not uploaded yet** (they wait
+for the user's OK; sizes measured locally):
+
+| Folder | What | Size |
+| --- | --- | ---: |
+| `icon/` | `skill/<SkillIcon>` (1,596, 144 px, WebP q90), `style/`, `mood/`, `member/` (lossless) — `scripts/export_card_icons.py` | 13 MB |
+| `card-voice/` | every card voice line but the gacha's two (`<series>/<cue>.webm`, Opus 48 kb/s, 538 banks, 4,225 cues) and `voices.json` — `scripts/export_card_voices.py` | 450 MB |
+| `ur-training/` | the training movies, `<series>_in` / `_loop` (354 cards, H.264 CRF 30, 720 wide) — `export_gacha_movies.py --set urtraining` | 787 MB |
+| `og/` | each card's link-preview picture (`<series>.jpg`, 1200 × 630), the one prefix served to any origin (`PUBLIC_PREFIXES`, below) — `scripts/export_card_og.py` | 66 MB |
+
 ### Source material (not served)
 
 ```
@@ -534,7 +544,9 @@ Per request:
    (`coolguy5530.github.io,localhost,127.0.0.1`, plus the beta site `hasu-beta` under both of its Cloud Run URLs, added
    2026-12-17, `docs/beta.md`). No header → 403. So `curl` without
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
-   hotlinking: headers are easy to forge.
+   hotlinking: headers are easy to forge. The exception is `PUBLIC_PREFIXES` (`gacha/og/`, added for the card pages'
+   link previews, docs/card-viewer.md): chat apps' crawlers fetch an `og:image` with neither header, so a valid path
+   under it is signed for any origin. Not deployed yet (it goes with the `gacha/og/` upload).
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
    trailing `/`) and the prefix (403 `prefix not allowed`); a `PROTECTED_PREFIXES` path needs a valid key.
 5. Signs a GCS V4 URL without a key file: it gets a token from the metadata server and calls IAM
