@@ -133,7 +133,7 @@ draws nothing).
 
 `export_gacha_art.py` adds what the code sets at run time: each banner's pack (`pack/<id>/`: `full`, `01` and the 19
 turn frames `turn_00..18`, 870 × 1058 when padded to their rects; `PackAnimationPlayer.SetPackSprites`; pivots in
-`pack/packs.json`; about 0.7 MB a banner) and `anim-art/`: the card back (`image_gacha_card_back`, 720 × 990 = the
+`pack/<id>/pack.json`; about 0.7 MB a banner) and `anim-art/`: the card back (`image_gacha_card_back`, 720 × 990 = the
 card renderer's 7.2 × 9.9 units), the UR cut-in backgrounds (`image_gacha_effect_bg_<id:D5>`, 144, from
 `cardgetmoviesettings.UrCardEffectBackgroundId`), the unit logos (`image_gacha_unit_logo_<unit>`: the card member's
 `unitcharacters` unit other than 100, the whole club, which has no logo) and the card-info plates

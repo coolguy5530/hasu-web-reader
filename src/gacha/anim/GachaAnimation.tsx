@@ -101,11 +101,20 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         const packStates = sequenceStates(pack, "PackSequenceTrack", packMuted);
         const stateAt = (states: typeof packStates, t: number) => states.find((x) => t >= x.start && t < x.end) ?? states[states.length - 1];
 
-        // SetPackSprites / SetCardBackgrounds
-        const packArt = (k: string) => ({ url: `/assets/gacha/pack/${bannerId}/${k}.webp`, w: k === "full" || k === "01" ? 580 : 870, h: k === "full" || k === "01" ? 1080 : 1058 });
-        scene.setSprite(PACK_FULL, packArt("full"));
-        scene.setSprite(PACK_01, packArt("01"));
-        PACK_SPLIT.forEach((id, i) => scene!.setSprite(id, packArt(`turn_${String(i).padStart(2, "0")}`)));
+        // SetPackSprites: the banner's pack, at its sprites' sizes and pivots (pack/<id>/pack.json)
+        void fetch(assetUrl(`/assets/gacha/pack/${bannerId}/pack.json`))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((geo: Record<string, [number, number, number, number, number]> | null) => {
+            if (!geo || cancelled || !scene) return;
+            const art = (k: string) => {
+              const [w, h, px, py, ppu] = geo[k];
+              return { url: `/assets/gacha/pack/${bannerId}/${k}.webp`, w, h, pivot: [px, py] as [number, number], ppu };
+            };
+            if (geo.full) scene.setSprite(PACK_FULL, art("full"));
+            if (geo["01"]) scene.setSprite(PACK_01, art("01"));
+            PACK_SPLIT.forEach((id, i) => geo[`turn_${String(i).padStart(2, "0")}`] && scene!.setSprite(id, art(`turn_${String(i).padStart(2, "0")}`)));
+          });
+        // SetCardBackgrounds
         const back = (r: string) => {
           const g = animGroup(r);
           const name = g === "LR" ? "lr" : g === "UR" ? "ur" : g === "SR" ? "sr" : "r";

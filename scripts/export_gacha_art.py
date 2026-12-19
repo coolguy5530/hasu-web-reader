@@ -7,7 +7,7 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
                                                                       BgType is 1 (the rest play a movie:
                                                                       export_gacha_movies.py)
   pack     image_gacha_pack_{full,01,turn_00..18}_<id> -> gacha/pack/<id>/   the pack the pull opens, and the 19 strips
-           it tears into; their sizes and pivots go to gacha/pack/packs.json ({id: {name: [w, h, pivotX, pivotY, ppu]}})
+           it tears into; their sizes and pivots go to gacha/pack/<id>/pack.json ({name: [w, h, pivotX, pivotY, ppu]})
   anim     image_gacha_card_back, image_gacha_effect_bg_<id>, image_gacha_unit_logo_<unit>, image_gacha_cardinfo_<chara>_<r>
            -> gacha/anim-art/   what the pull animation's code sets at run time
   pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
@@ -132,11 +132,9 @@ def main() -> None:
             except Exception as e:  # noqa: BLE001 - report and carry on with the rest
                 failed.append(container)
                 print(f"[FAIL] {container}: {e!r}")
-    if geometry:
-        path = out / "pack" / "packs.json"
-        old = json.loads(path.read_text()) if path.exists() else {}
-        old.update(geometry)
-        path.write_text(json.dumps(old, separators=(",", ":")) + "\n")
+    # each banner's pack geometry beside its sprites (one file each, so several exports can run at once)
+    for g, geo in geometry.items():
+        (out / "pack" / g / "pack.json").write_text(json.dumps(geo, separators=(",", ":")) + "\n")
     print(f"{total / 1e6:.1f} MB written to {out}")
     if failed:
         print(f"[WARN] {len(failed)} failed: {' '.join(failed[:20])}")
