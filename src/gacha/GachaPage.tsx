@@ -14,6 +14,7 @@ import {
 import { drawPurchase } from "./rng";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
+import { HeaderPill, PointsRow, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
 /**
  * The gacha simulator (#156, docs/gacha.md), laid out like Project SEKAI's gacha screen (ScreenLayerGachaSelect in
@@ -218,6 +219,16 @@ export default function GachaPage() {
   );
 
   const update = (patch: Partial<ListState>) => setState((s) => ({ ...s, ...patch }));
+  // a phone: the canvas scaled to the screen's width or its height. 1000 units across: the points row and its button
+  // (600 + 371) are the widest thing (the game's 1080 canvas fits them beside its 150-unit padding)
+  const phoneU = Math.min(view.w / 1000, view.h / 1920);
+  const topProps: TopProps | null = banner
+    ? {
+        banner, detail, save, t, onStep: step,
+        onButton: (button) => setDialog({ kind: "confirm", button }),
+        onOpen: (kind) => setDialog({ kind } as Dialog),
+      }
+    : null;
   const listMembers = useMemo(() => (index ? MEMBER_ORDER.filter((m) => index.banners.some((b) => b.fm.includes(m))) : []), [index]);
 
   if (error) {
@@ -241,10 +252,16 @@ export default function GachaPage() {
       {/* the banner list, translucent down the left (Project SEKAI's left tab list) */}
       <aside
         aria-label={t.title}
-        className={`absolute inset-y-0 left-0 z-10 flex flex-col border-r border-white/10 bg-[#0b0e14]/55 backdrop-blur-[3px] transition-transform duration-300 ${
+        className={`absolute left-0 top-0 z-10 flex flex-col border-r border-white/10 bg-[#0b0e14]/55 backdrop-blur-[3px] transition-transform duration-300 ${
           stripOpen ? "" : "-translate-x-full"
         }`}
-        style={{ width: STRIP_W, paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)", paddingLeft: "env(safe-area-inset-left)" }}
+        style={{
+          width: STRIP_W,
+          paddingTop: "env(safe-area-inset-top)",
+          paddingLeft: "env(safe-area-inset-left)",
+          // on a phone the select buttons run the width of the screen: the strip stops above them
+          bottom: !wide && banner ? `calc(env(safe-area-inset-bottom) + ${bottomUnits(banner) * phoneU}px)` : 0,
+        }}
       >
         <div className="flex shrink-0 items-center gap-0.5 px-1 pt-1">
           <HomeLink size={17} className={`h-9 w-9 rounded-md text-white/80 hover:bg-white/10 hover:text-white touch:h-10 touch:w-10 ${FOCUS}`} />
@@ -323,38 +340,18 @@ export default function GachaPage() {
         {stripOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
       </button>
 
-      {banner && index && wide && (
+      {banner && index && topProps && wide && (
         <div className="absolute inset-y-0 right-0 flex justify-center gap-[clamp(16px,3vw,48px)] px-4 transition-[left] duration-300" style={{ left: stripOpen ? STRIP_W : "0px" }}>
-          {/* the game's portrait frame, at the height of the screen */}
+          {/* the game's portrait frame at the height of the screen, its parts in canvas units scaled by height (the gacha
+              canvas's CanvasScaler: 1080 × 1920, match height) */}
           <div className="relative h-full shrink-0 overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT), maxWidth: panel ? undefined : "100%" }}>
             <TopBackground banner={banner} />
-            {panel ? (
-              <div className="pointer-events-none absolute inset-0">
-                <StepButtons t={t} onStep={step} />
-              </div>
-            ) : (
-              <TopScreen banner={banner} detail={detail} save={save} left="0px" t={t} onStep={step}
-                onButton={(button) => setDialog({ kind: "confirm", button })} onOpen={(kind) => setDialog({ kind } as Dialog)} />
-            )}
+            <GameTopScreen {...topProps} u={Math.min(view.h / 1920, (view.w - stripPx - 32) / 1080)} />
           </div>
-          {panel && (
-            <InfoPanel banner={banner} index={index} detail={detail} save={save} t={t}
-              onButton={(button) => setDialog({ kind: "confirm", button })} onOpen={(kind) => setDialog({ kind } as Dialog)} />
-          )}
+          {panel && <InfoPanel banner={banner} index={index} t={t} />}
         </div>
       )}
-      {banner && index && !wide && (
-        <TopScreen
-          banner={banner}
-          detail={detail}
-          save={save}
-          left={stripOpen ? STRIP_W : "0px"}
-          t={t}
-          onStep={step}
-          onButton={(button) => setDialog({ kind: "confirm", button })}
-          onOpen={(kind) => setDialog({ kind } as Dialog)}
-        />
-      )}
+      {banner && index && topProps && !wide && <GameTopScreen {...topProps} u={phoneU} compact left={stripOpen ? STRIP_W : 0} />}
 
       {dialog?.kind === "filter" && index && (
         <FilterPopup
@@ -438,16 +435,6 @@ export default function GachaPage() {
         </GameDialog>
       )}
 
-      {/* top right: SIsCa spent (the game's header shows what you have; here what you've spent) and the menu */}
-      <div className="absolute right-2 top-2 z-20 flex items-center gap-1.5" style={{ marginTop: "env(safe-area-inset-top)", marginRight: "env(safe-area-inset-right)" }}>
-        <button type="button" onClick={() => setDialog({ kind: "menu" })} className={`flex h-9 items-center gap-1.5 rounded-full bg-black/45 pl-3 pr-3 font-jp text-xs text-white backdrop-blur-sm hover:bg-black/65 touch:h-10 ${FOCUS}`} title={t.spent}>
-          <span className="text-white/70">{t.sisca}</span>
-          <span className="font-semibold tabular-nums">{save.sisca.toLocaleString()}</span>
-        </button>
-        <button type="button" onClick={() => setDialog({ kind: "menu" })} className={ROUND} aria-label={t.menu} title={t.menu}>
-          <Menu size={18} />
-        </button>
-      </div>
     </div>
   );
 }
@@ -535,84 +522,73 @@ function TopBackground({ banner }: { banner: GachaBanner }) {
   );
 }
 
-/** GachaTopUI._buttonPrevBanner / _buttonNextBanner (here over the strip's order). */
-function StepButtons({ t, onStep }: { t: Strings; onStep: (d: number) => void }) {
-  return (
-    <>
-      <button type="button" onClick={() => onStep(-1)} aria-label={t.prev} title={t.prev} className={`pointer-events-auto absolute left-6 top-1/2 -translate-y-1/2 ${ROUND}`}>
-        <ChevronLeft size={20} />
-      </button>
-      <button type="button" onClick={() => onStep(1)} aria-label={t.next} title={t.next} className={`pointer-events-auto absolute right-2 top-1/2 -translate-y-1/2 ${ROUND}`}>
-        <ChevronRight size={20} />
-      </button>
-    </>
-  );
-}
-
 interface TopProps {
   banner: GachaBanner;
   detail: GachaDetail | null;
   save: GachaSave;
   t: Strings;
   onButton: (b: PullButton) => void;
-  onOpen: (kind: "rates" | "history" | "exchange") => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "menu") => void;
+  onStep: (d: number) => void;
 }
 
-/** The banner's name and period, the rates / history / exchange buttons and the select buttons. */
-function TopInfo({ banner, detail, save, t, onButton, onOpen, large }: TopProps & { large?: boolean }) {
+/** The bottom cluster's height in canvas units (the strip stops above it on a phone): the select buttons, the
+ * points row when the banner has an exchange, and the margins. */
+const bottomUnits = (b: GachaBanner) => 30 + 320 + (b.exchange ? 92 + 16 : 0) + 8;
+
+/**
+ * GachaTopUI over the background, in the game's canvas units (GameTop.tsx): the header's SIsCa pill and the menu at
+ * the top, ガチャ詳細 / ガチャ履歴 and the time pill under it (the time top left as in the game, or under the buttons
+ * when the strip covers the left: `compact`), prev / next at the sides, and at the bottom the points row and the
+ * select buttons with their pops.
+ */
+function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u, compact, left = 0 }: TopProps & { u: number; compact?: boolean; left?: number | string }) {
+  const p = banner.price;
+  const pull = buttonsOf(banner);
+  const buttons: SelectButtonProps[] = pull.map((b) => ({
+    kind: b.key,
+    count: b.count,
+    cost: b.cost,
+    pop: p.pops?.[b.key],
+    paidButton: b.key === "paid" && !p.single && !p.multi ? p.paidButton : undefined,
+  }));
   return (
-    <>
-      <h2 className={`font-jp font-bold leading-snug text-white drop-shadow ${large ? "text-lg" : "text-sm"}`}>{banner.title}</h2>
-      <div className={`mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-white/75 ${large ? "text-xs" : "text-[11px]"}`}>
-        <span className="font-mono tabular-nums">{period(banner, t)}</span>
-        {banner.fm.length > 0 && (
-          <span className="flex -space-x-1">
-            {banner.fm.map((m) => (
-              <MemberBadge key={m} characterId={m} size={large ? 20 : 16} decorative className="ring-1 ring-black/60" />
-            ))}
-          </span>
-        )}
+    <div className="pointer-events-none absolute inset-0">
+      {/* the header row (GachaHeader, 100 high): what you've spent (the game shows what you have) and the menu */}
+      <div className="pointer-events-auto absolute flex items-center justify-end gap-2" style={{ top: `calc(env(safe-area-inset-top) + ${30 * u}px)`, right: 30 * u }}>
+        <HeaderPill u={Math.max(u, 0.36)} label={t.spentShort} value={save.sisca} onClick={() => onOpen("menu")} />
+        <button type="button" onClick={() => onOpen("menu")} className={ROUND} aria-label={t.menu} title={t.menu}>
+          <Menu size={18} />
+        </button>
       </div>
-      {/* _buttonGachaRatio, _buttonGachaHistory, _groupExchangePoint */}
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        <Chip onClick={() => onOpen("rates")} disabled={!detail}>{t.rates}</Chip>
-        <Chip onClick={() => onOpen("history")}>{t.history}</Chip>
+      {/* Body/Top: ガチャ詳細 and ガチャ履歴 (top right); the time pill (30, −39 from the top left) */}
+      <div className="pointer-events-auto absolute flex flex-col items-end" style={{ top: `calc(env(safe-area-inset-top) + ${160 * u}px)`, right: 30 * u, gap: 14 * u }}>
+        <div className="flex" style={{ gap: 4 * u }}>
+          <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
+          <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+        </div>
+        {compact && <TimePill u={u} banner={banner} t={t} />}
+      </div>
+      {!compact && (
+        <div className="absolute" style={{ top: `calc(env(safe-area-inset-top) + ${169 * u}px)`, left: 30 * u }}>
+          <TimePill u={u} banner={banner} t={t} />
+        </div>
+      )}
+      <div className="absolute top-1/2 flex -translate-y-1/2 justify-between" style={{ left: compact && left ? `calc(${typeof left === "number" ? `${left}px` : left} + 20px)` : left, right: 0 }}>
+        <span className="pointer-events-auto"><SwipeButton u={u} dir="left" onClick={() => onStep(-1)} label={t.prev} /></span>
+        <span className="pointer-events-auto"><SwipeButton u={u} dir="right" onClick={() => onStep(1)} label={t.next} /></span>
+      </div>
+      {/* Body/Bottom: PointsRoot over the select buttons (GroupNormalGachaButtons, 880 wide) */}
+      <div className="absolute inset-x-0 flex flex-col items-center" style={{ bottom: `calc(env(safe-area-inset-bottom) + ${30 * u}px)`, gap: 16 * u }}>
         {banner.exchange && (
-          <Chip onClick={() => onOpen("exchange")} disabled={!detail}>
-            {t.exchange} <span className="tabular-nums text-white/70">{t.points(pointsOf(save, banner))}</span>
-          </Chip>
+          <div className="pointer-events-auto">
+            <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />
+          </div>
         )}
-      </div>
-      {/* GachaSelectButton: Limited (paid only), One, Ten, ticket */}
-      <div className="mt-2.5 grid auto-cols-fr grid-flow-col gap-2">
-        {buttonsOf(banner).map((b) => (
-          <button
-            key={b.key}
-            type="button"
-            onClick={() => onButton(b)}
-            disabled={!detail}
-            className={`flex flex-col items-center justify-center rounded-full px-2 py-1 font-jp text-white shadow-lg transition hover:brightness-110 disabled:opacity-50 ${FOCUS} ${large ? "min-h-14" : "min-h-12"} ${
-              b.key === "paid" ? "bg-gradient-to-r from-[#f7a3c8] to-[#c88cff]" : GAME_GRADIENT
-            }`}
-          >
-            <span className={`font-bold leading-tight ${large ? "text-base" : "text-sm"}`}>{b.key === "one" ? t.one : t.ten(b.count)}</span>
-            <span className="text-[10px] leading-tight opacity-90">{costText(b.cost, t)}</span>
-          </button>
-        ))}
-      </div>
-      {banner.guaranteed && <p className="mt-1.5 text-center font-jp text-[10px] text-white/70">{t.guaranteedNote(banner.guaranteed)}</p>}
-    </>
-  );
-}
-
-/** On a phone: the top screen's parts over the background, right of the strip. */
-function TopScreen({ left, onStep, ...props }: TopProps & { left: string; onStep: (d: number) => void }) {
-  return (
-    <div className="pointer-events-none absolute inset-y-0 right-0 transition-[left] duration-300" style={{ left }}>
-      <StepButtons t={props.t} onStep={onStep} />
-      <div className="pointer-events-auto absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pb-3 pt-16" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-        <div className="mx-auto max-w-md">
-          <TopInfo {...props} />
+        <div className="pointer-events-auto flex justify-center">
+          {buttons.map((b, i) => (
+            <SelectButton key={b.kind} u={u} b={b} t={t} disabled={!detail} onClick={() => onButton(pull[i])} />
+          ))}
         </div>
       </div>
     </div>
@@ -620,15 +596,21 @@ function TopScreen({ left, onStep, ...props }: TopProps & { left: string; onStep
 }
 
 /**
- * On a wide screen, beside the portrait frame: the banner (image_gacha_banner), its name and buttons, and the featured
+ * On a wide screen, beside the portrait frame: the banner (image_gacha_banner), its name and period, and the featured
  * cards in their image_card_middle_vertical art (what the game's top and pickup screens show of them;
- * PickUpCardSeriesId_1..6, in the game's order). Tap a card for its rates line.
+ * PickUpCardSeriesId_1..6, in the game's order).
  */
-function InfoPanel({ index, ...props }: TopProps & { index: GachaIndex }) {
-  const { banner, t } = props;
+function InfoPanel({ index, banner, t }: { index: GachaIndex; banner: GachaBanner; t: Strings }) {
   return (
     <div className="flex h-full w-[clamp(300px,26vw,420px)] shrink-0 flex-col justify-center gap-4 overflow-y-auto py-6 [scrollbar-width:none]">
       <img src={assetUrl(bannerArt(banner.id))} alt="" className="w-full drop-shadow-xl" style={{ aspectRatio: "480 / 168" }} />
+      <div>
+        <h2 className="font-jp text-lg font-bold leading-snug text-white drop-shadow">{banner.title}</h2>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-xs text-white/75">
+          <span className="font-mono tabular-nums">{period(banner, t)}</span>
+          {banner.guaranteed && <span>{t.guaranteedNote(banner.guaranteed)}</span>}
+        </div>
+      </div>
       {banner.featured.length > 0 && (
         <ul className="grid grid-cols-3 gap-2">
           {banner.featured.map((s) => {
@@ -646,9 +628,6 @@ function InfoPanel({ index, ...props }: TopProps & { index: GachaIndex }) {
           })}
         </ul>
       )}
-      <div>
-        <TopInfo {...props} large />
-      </div>
     </div>
   );
 }

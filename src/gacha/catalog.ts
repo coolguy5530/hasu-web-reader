@@ -35,6 +35,10 @@ export interface GachaPrice {
   paidLimit?: [number, number];
   /** [GachaTicketId, tickets, cards] */
   ticket?: [number, number, number];
+  /** each button's pop (image_gacha_pop_<id>) */
+  pops?: Partial<Record<"one" | "ten" | "paid" | "ticket", number>>;
+  /** LimitedPaidButtonDesignType: the paid-only button's picture (image_limited_paid_gacha_button_<n>) */
+  paidButton?: number;
 }
 
 export interface GachaBanner {

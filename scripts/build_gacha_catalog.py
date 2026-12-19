@@ -121,6 +121,13 @@ def main() -> None:
                 p["single"] = int(r[1])
             if int(r[3]):
                 p["multi"] = [int(r[3]), int(r[4])]
+            # each button's pop (GachaInfoData.GetGachaPopId: image_gacha_pop_<id:D3> over the button), and for the
+            # paid-only gachas the button's own picture (LimitedPaidButtonDesignType: image_limited_paid_gacha_button)
+            pops = {k: int(r[i]) for k, i in (("one", 2), ("ten", 5), ("paid", 10)) if int(r[i])}
+            if pops:
+                p["pops"] = pops
+            if int(r[13]):
+                p["paidButton"] = int(r[13])
             if int(r[6]):
                 p["paid"] = [int(r[7]), int(r[8])]
                 if int(r[11]):
@@ -129,7 +136,7 @@ def main() -> None:
             prices[int(r[0])] = p
     # Ticket-only gachas: Id, GachaTicketId, TicketNum, ConsectiveGachaTimes, …
     for r in tsv("ticketonlygachas.tsv"):
-        prices[int(r[0])] = {"gift": False, "ticket": [int(r[1]), int(r[2]), int(r[3])]}
+        prices[int(r[0])] = {"gift": False, "ticket": [int(r[1]), int(r[2]), int(r[3])], **({"pops": {"ticket": int(r[5])}} if int(r[5]) else {})}
 
     # ExchangePointRateRecord: Id, ExchangePointId, ExchangeItemType (2: a card), ExchangeItemId (a carddatas id),
     # ExchangeItemQuantity, ExchangePrice, LimitedCount, StartTime, EndTime, GachaSeriesId, BonusItemQuantity

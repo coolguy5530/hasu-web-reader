@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Export the gacha screens' sprites (#156, docs/gacha.md) from the client's built-in data, for src/gacha.
+
+They aren't in the asset bundles: the APK's data.unity3d holds the gacha scene (level4: GachaTopUI, GachaResultNewUI),
+its popups (resources.assets) and their sprites (the UiGacha atlas and loose sprites). Which sprite goes where comes
+from the prefab trees (.inspect-tmp/gacha156/phase0/prefab_trees, GachaTopUI_layout_full.md). Each is written at its
+full sprite rect as lossless WebP, so a 9-sliced one keeps the borders the game slices it by; the borders go to
+gacha/ui/ui.json ({name: [width, height, left, bottom, right, top]}) for CSS border-image.
+
+Writes <out>/<sprite>.webp and <out>/ui.json (the bucket's gacha/ui/, docs/asset-server.md).
+
+Usage:
+  uv run python -I scripts/export_gacha_ui.py [--apk .inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk]
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import UnityPy
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_live_index import DATA  # noqa: E402
+
+DEFAULT_APK = DATA / ".inspect-tmp" / "llll-alfa" / "dl" / "L4-5.1.0-localify-patched.apk"
+DEFAULT_OUT = DATA / "public" / "assets" / "gacha" / "ui"
+
+GRAY = "_gray"  # a button's ButtonOff state (GachaSelectButton): the same sprite greyed
+SPRITES = {
+    # GachaTopUI
+    "ui_gacha_main_button_base": "ガチャ詳細 / ガチャ履歴 / カード詳細 buttons (sliced)",
+    "ui_gacha_main_change_base": "the time pill, price pills, points row (sliced)",
+    "ui_gacha_main_change_point_base": "ポイントで引き換える button",
+    "ui_gacha_main_button_gatya_base": "the header's SIsCa / ticket pills",
+    "ui_gacha_main_swipe_left": "previous banner",
+    "ui_gacha_main_swipe_right": "next banner",
+    "ui_gacha_popup_ticket": "ticket icon",
+    # GachaSelectButton: One / Ten (sphere), Limited (money card), ticket-only
+    "ui_gacha_main_card_sphere_base": "One / Ten base",
+    "ui_gacha_main_money_card_base": "Limited (paid only) base",
+    "ui_gacha_main_money_card_icon": "One / Limited picture (ImageSd)",
+    "ui_gacha_main_card_10_image": "Ten picture",
+    "ui_gacha_main_money_text01": "One title",
+    "ui_gacha_main_money_text02": "Ten title",
+    "ui_gacha_main_money_text04": "shop title",
+    "ui_gacha_main_money_text05": "",
+    "ui_gacha_main_money_text06": "ticket One title",
+    "ui_gacha_main_money_text07": "ticket Ten title",
+    "ui_gacha_money_btn_1": "Limited title",
+    "ui_gacha_main_base_white": "select-ticket info box",
+    "ui_gacha_obi_gradation_h40": "select-ticket info band",
+    # GachaResultNewUI
+    "ui_gacha_result_bg_image": "result background",
+    "ui_gacha_result_card_base": "result card frame",
+    "ui_gacha_result10_continue_change_box": "result 10 continue box",
+    "ui_gacha_result_10_continue_arrow": "result 10 continue arrow",
+    "ui_gacha_cardinfo_kaihoupt": "解放Pt. icon",
+    "ui_gacha_limitbreak_icon": "limit break icon",
+    "ui_gacha_card_image_ur": "UR card frame",
+    "ui_gacha_icon_card_sisca": "SIsCa icon on cards",
+    # the pull animation
+    "ui_gacha_btn_skip": "Skip",
+    # shared
+    "ui_common_icon_jewel": "SIsCa",
+    "ui_common_title_bg": "the scene title bar (sliced)",
+}
+WITH_GRAY = {
+    "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",
+    "ui_gacha_main_card_10_image", "ui_gacha_main_money_text01", "ui_gacha_main_money_text02",
+    "ui_gacha_main_money_text05", "ui_gacha_main_money_text06", "ui_gacha_main_money_text07", "ui_gacha_money_btn_1",
+}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--apk", type=Path, default=DEFAULT_APK, help="the client APK, or its assets/bin/Data/data.unity3d")
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    args = ap.parse_args()
+    if args.apk.suffix == ".apk":
+        with zipfile.ZipFile(args.apk) as z:
+            env = UnityPy.load(z.read("assets/bin/Data/data.unity3d"))
+    else:
+        env = UnityPy.load(str(args.apk))
+    wanted = set(SPRITES) | {n + GRAY for n in WITH_GRAY}
+    args.out.mkdir(parents=True, exist_ok=True)
+    manifest: dict[str, list[float]] = {}
+    total = 0
+    for obj in env.objects:
+        if obj.type.name != "Sprite" or obj.peek_name() not in wanted or obj.peek_name() in manifest:
+            continue
+        sprite = obj.read()
+        name = sprite.m_Name
+        img = sprite.image
+        # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left)
+        w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
+        if img.size != (w, h):
+            off = sprite.m_RD.textureRectOffset
+            full = Image.new("RGBA", (w, h))
+            full.paste(img, (round(off.x), h - img.height - round(off.y)))
+            img = full
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", lossless=True, method=6)
+        (args.out / f"{name}.webp").write_bytes(buf.getvalue())
+        b = sprite.m_Border
+        manifest[name] = [w, h, b.x, b.y, b.z, b.w]
+        total += len(buf.getvalue())
+        print(f"{name}.webp {w}x{h}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
+    (args.out / "ui.json").write_text(json.dumps(dict(sorted(manifest.items())), indent=0) + "\n")
+    print(f"{len(manifest)} sprites, {total / 1e3:.0f} KB -> {args.out}")
+    missing = wanted - manifest.keys()
+    if missing:
+        print(f"[WARN] not found: {', '.join(sorted(missing))}")
+
+
+if __name__ == "__main__":
+    main()

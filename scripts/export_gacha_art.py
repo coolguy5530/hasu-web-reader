@@ -6,6 +6,7 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   top      image_gacha_top_<gacha id>     -> gacha/top/<id>.webp      the top screen's still, for the banners whose
                                                                       BgType is 1 (the rest play a movie:
                                                                       export_gacha_movies.py)
+  pop      image_gacha_pop_<id> / image_limited_paid_gacha_button_<n> -> gacha/pop/   the select buttons' pops
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card in the rates (432), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
@@ -41,6 +42,9 @@ def sets(catalog: dict) -> dict[str, list[tuple[str, str]]]:
     return {
         "banner": [(f"image_gacha_banner_{g}", f"banner/{g}.webp") for g in ids],
         "top": [(f"image_gacha_top_{b['id']}", f"top/{b['id']}.webp") for b in catalog["banners"] if b["bg"] == 1],
+        # the select buttons' pops (image_gacha_pop_<id:D3>) and the paid-only gachas' button pictures
+        "pop": [(f"image_gacha_pop_{n}", f"pop/{n}.webp") for n in (101, 201, 301)]
+        + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
         "card": [(f"image_card_middle_vertical_{c['c']}", f"card/{s}.webp") for s, c in catalog["cards"].items()],
     }
 
