@@ -34,8 +34,8 @@ import {
 
 const DEFAULT_JP_FONT = '"Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif';
 // Romaji in Inter, not the site's Poppins: Poppins' heavy weights close up a/e/o/n under the thick outline (the user,
-// 2026-12-19; docs/ui.md). live.html loads Inter at this weight only.
-const KARAOKE_LATIN_FONT = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+// 2026-12-19; docs/ui.md). live.html loads Inter at this weight only. Noto Sans JP after it for the lyrics' ー ♡ ♪.
+const KARAOKE_LATIN_FONT = 'Inter, "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif';
 const KARAOKE_WEIGHT = 600;
 const DARK_OUTLINE = "#0b0f18";
 /** Rich warm amber-gold for unit & full-group unison wipes (high contrast inside the `#ffffff` stroke). */
@@ -118,19 +118,40 @@ function makeOffscreen(w: number, h: number): HTMLCanvasElement | OffscreenCanva
   return new OffscreenCanvas(w, h);
 }
 
-let latinFontRequested = false;
+const fontsRequested = new Set<KaraokeMode>();
+const fontListeners = new Set<() => void>();
 
-// Inter is a face nothing in the page's DOM uses, so the browser only fetches it when asked: the first lines can draw
-// before it arrives, in a fallback. Ask for it with the first draw, and drop the cached bitmaps whenever a web font
-// finishes loading, so those lines are drawn again in the real face.
+// The lines draw in faces nothing in the page's DOM uses (Inter 600, Noto Sans JP 600), so the browser only fetches
+// them when asked: the first lines can draw before they arrive, in a fallback. Ask for a mode's face with its first
+// draw, and whenever a web font finishes loading drop the cached bitmaps and tell the listeners (LiveKaraoke repaints,
+// even paused), so those lines are drawn again in the real face.
 if (typeof document !== "undefined" && document.fonts) {
-  document.fonts.addEventListener("loadingdone", () => bitmapCache.clear());
+  document.fonts.addEventListener("loadingdone", () => {
+    bitmapCache.clear();
+    for (const l of fontListeners) l();
+  });
+}
+
+/** Calls `listener` after a web font finishes loading and the cached lines are dropped. -> unsubscribe */
+export function onKaraokeFontsLoaded(listener: () => void): () => void {
+  fontListeners.add(listener);
+  return () => fontListeners.delete(listener);
+}
+
+/** Fetches the face `mode` draws in (and the glyphs of `text`, for Noto Sans JP's per-script slices). */
+export function loadKaraokeFonts(mode: Exclude<KaraokeMode, "off">, text?: string): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return Promise.resolve();
+  const face = mode === "kana" ? '"Noto Sans JP"' : "Inter";
+  return document.fonts.load(`${KARAOKE_WEIGHT} 1em ${face}`, text).then(
+    () => {},
+    () => {},
+  );
 }
 
 function resolveFonts(mode: Exclude<KaraokeMode, "off">): { baseFont: string; furiFont: string } {
-  if (!latinFontRequested && typeof document !== "undefined") {
-    latinFontRequested = true;
-    document.fonts?.load(`${KARAOKE_WEIGHT} 1em Inter`).catch(() => {});
+  if (!fontsRequested.has(mode)) {
+    fontsRequested.add(mode);
+    void loadKaraokeFonts(mode);
   }
   const baseFont = mode === "kana" ? DEFAULT_JP_FONT : KARAOKE_LATIN_FONT;
   return { baseFont, furiFont: DEFAULT_JP_FONT };
