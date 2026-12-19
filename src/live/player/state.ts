@@ -1,6 +1,6 @@
 /**
  * The player's actions, physics and pose: idol-live-house-simulator.ai.studio's engine (`Vd` in
- * /tmp/idol-live-house/index.pretty.js: startJump … updatePlayer, updateCamera's smoothing), ported
+ * the site's index.pretty.js: startJump … updatePlayer, updateCamera's smoothing), ported
  * as plain math so it runs without a renderer (scripts/check_live_player.mjs steps it headlessly).
  * player.ts puts the pose on the rig and the camera in the venue.
  *
@@ -250,7 +250,8 @@ export class PlayerState {
 
   /** A hand pad: pushed forward while active, up01 from forward (0) to straight up (1). */
   setHand(side: "left" | "right", active: boolean, up01 = 0) {
-    if (this.playMode !== "tadou" || this.locked) return;
+    // a release always gets through: a hand let go mid super launch would stay out after the respawn
+    if (this.playMode !== "tadou" || (active && this.locked)) return;
     const up = clamp(up01, 0, 1);
     if (side === "left") {
       this.leftHandActive = active;

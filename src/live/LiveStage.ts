@@ -901,6 +901,7 @@ export class LiveStage {
 
   /** Recall a camera snapshot (hands control back to free orbit if onAir/fixed/fanCam/following were active). */
   setCameraSnapshot(snap: { position: [number, number, number]; target: [number, number, number]; fov: number }) {
+    this.leavePlayerView();
     if (this.onAir) this.setOnAir(false);
     if (this.fixedView) this.setFixedView(null);
     if (this.fanCamActive) this.fanCam(null);
@@ -1177,8 +1178,7 @@ export class LiveStage {
       this.player = new LivePlayer(this.scene);
       this.placePlayer();
     } else if (!on && this.player) {
-      this.player.state.setCameraMode(null);
-      this.playerViewChanged(false);
+      if (this.playerViewWas) this.exitPlayerView(true);
       this.player.dispose();
       this.player = null;
       this.playerDrag = null;
@@ -1221,6 +1221,17 @@ export class LiveStage {
       this.idolInput.enabled = false;
       return;
     }
+    this.exitPlayerView(true);
+  }
+
+  /**
+   * A player view gives the camera back: its camera mode off, the camera's fov, up and rotation order reset, and
+   * orbiting or the idol camera's input on for whichever camera has the view. `restore`: no other camera takes over
+   * (the HUD's Viewer button, the player turned off), so the view goes back to the last preset.
+   */
+  private exitPlayerView(restore: boolean) {
+    this.player?.state.setCameraMode(null);
+    this.playerViewWas = false;
     this.playerDrag = null;
     this.camera.fov = DEFAULT_FOV;
     this.camera.up.set(0, 1, 0);
@@ -1228,17 +1239,13 @@ export class LiveStage {
     this.camera.updateProjectionMatrix();
     this.controls.enabled = !this.fanCamActive && !this.onAir && !this.fixedView;
     this.idolInput.enabled = this.fanCamActive || this.fixedView !== null;
-    if (!this.fanCamActive && !this.onAir && !this.fixedView) this.setCamera(this.lastPreset);
+    if (restore && !this.fanCamActive && !this.onAir && !this.fixedView) this.setCamera(this.lastPreset);
     this.invalidate();
   }
 
   /** Another camera chosen while a player view had it: the player view gives way. */
   private leavePlayerView() {
-    if (!this.player?.cameraMode) return;
-    this.player.state.setCameraMode(null);
-    this.playerViewWas = false;
-    this.playerDrag = null;
-    this.camera.rotation.order = "XYZ";
+    if (this.player?.cameraMode || this.playerViewWas) this.exitPlayerView(false);
   }
 
   private onPlayerPointerDown = (e: PointerEvent) => {
@@ -1356,14 +1363,7 @@ export class LiveStage {
   }
 
   setCamera(preset: CameraPreset) {
-    if (this.player?.cameraMode) {
-      // a preset takes the view back from the player's camera
-      this.leavePlayerView();
-      this.controls.enabled = !this.fanCamActive && !this.onAir;
-      this.camera.fov = DEFAULT_FOV;
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-    }
+    this.leavePlayerView(); // a preset takes the view back from the player's camera
     if (this.fixedView) {
       // a preset takes the view back from the Arena / Stand camera
       this.fixedView = null;
@@ -3343,7 +3343,7 @@ export class LiveStage {
   private settingsKey(): string {
     return [
       this.plain, this.mirror, this.follow, this.fanCamActive,
-      this.subBones, this.cloth, this.movingLights, this.faces, this.bloom, this.cullMembers, !!this.player,
+      this.subBones, this.cloth, this.movingLights, this.faces, this.bloom, this.cullMembers,
       this.store.version, this.lips.version, this.subs.version,
     ].join();
   }
@@ -3581,8 +3581,8 @@ export class LiveStage {
       this.player.group.visible = !this.offline;
       if (!this.offline) this.player.update(dt, this.memberLightLevel());
       this.dirty = true; // it keeps moving (the beat, its eased values), paused or not
-      const pv = this.playerView && !this.offline;
-      if (pv !== this.playerViewWas) this.playerViewChanged(pv);
+      // an MP4 export keeps a player view's camera (the player itself is hidden and holds still meanwhile)
+      if (this.playerView !== this.playerViewWas) this.playerViewChanged(this.playerView);
     }
     if (this.follow !== null && !this.fanCamActive && !this.fixedView && !this.playerViewWas) {
       const m = this.members.get(this.follow);

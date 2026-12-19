@@ -38,6 +38,8 @@ export class LivePlayer {
   /** The camera mode last placed: a player view entered from the viewer's camera starts settled. */
   private placedMode: PlayerCamera | null = null;
   private hudClock = 0;
+  /** The last HUD state sent (emit). */
+  private hudKey = "";
   private listeners = new Set<(s: PlayerHudState) => void>();
   /** The song's light on the members (LiveStage.memberLightLevel), eased. */
   private light = 1;
@@ -117,6 +119,9 @@ export class LivePlayer {
     r.shadow.scale.setScalar(Math.max(0.45, 1 - s.y * 0.2));
     r.shadow.material.opacity = Math.max(0.18, 0.55 - s.y * 0.14);
     r.root.visible = s.cameraMode !== "first";
+    // the first-person arms only while that view has the camera (applyCamera shows them; the viewer's own
+    // camera doesn't call it)
+    if (s.cameraMode !== "first") this.fp.root.visible = false;
 
     // penlight glow (updatePlayer): brighter with 光害 (k) and UO (u)
     const k = s.kougai, u = s.uo;
@@ -156,9 +161,13 @@ export class LivePlayer {
     } else if ((this.hudClock += dt) >= HUD_INTERVAL) this.emit();
   }
 
+  /** The HUD's state to its listeners, when it changed (checked every HUD_INTERVAL, and on a state change). */
   private emit() {
     this.hudClock = 0;
     const h = this.state.hud();
+    const key = JSON.stringify(h);
+    if (key === this.hudKey) return;
+    this.hudKey = key;
     for (const fn of this.listeners) fn(h);
   }
 

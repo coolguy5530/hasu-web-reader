@@ -1,6 +1,6 @@
 /**
  * The player character's controls, over the stage: idol-live-house-simulator.ai.studio's HUD (`le` in
- * /tmp/idol-live-house/index.pretty.js) in the viewer's style. An action grid (clap, high clap, ai-ai, 横転,
+ * the site's index.pretty.js) in the viewer's style. An action grid (clap, high clap, ai-ai, 横転,
  * penlight, UO, 跳びポ, hands up, 光害), the hand pads and jump, the player views, settings (BPM and tap
  * tempo, penlight colour, sound) and the site's keyboard controls, moved where they'd take the viewer's
  * playback keys: Space, ← → and R stay play/pause, seek and record, so jump is J (the site's Space), the
@@ -83,12 +83,15 @@ export default function PlayerHud({ player, members, part, compact: compactProp 
   const collapsed = !!saved.collapsed;
 
   useEffect(() => player.subscribe(setHud), [player]);
-  // restore the saved settings onto a new player
+  // restore the saved settings onto a new player; read again, since a phone's other HUD (the controls under the
+  // stage) may have changed them after this one mounted
   useEffect(() => {
     if (!controls) return;
-    if (saved.bpm) player.state.setBpm(saved.bpm);
-    if (saved.penlight !== undefined) player.setPenlightColor(saved.penlight);
-    player.sfx.enabled = !!saved.sfx;
+    const fresh = loadSaved();
+    setSaved(fresh);
+    if (fresh.bpm) player.state.setBpm(fresh.bpm);
+    if (fresh.penlight !== undefined) player.setPenlightColor(fresh.penlight);
+    player.sfx.enabled = !!fresh.sfx;
     // only when the player changes: later changes go through the controls
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player, controls]);

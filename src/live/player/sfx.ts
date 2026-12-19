@@ -1,5 +1,5 @@
 /**
- * The site's synthesized sound effects (`gd` in /tmp/idol-live-house/index.pretty.js): short oscillator
+ * The site's synthesized sound effects (`gd` in the site's index.pretty.js): short oscillator
  * sweeps, no audio files. Its BGM sequencer is left out (the live has its own audio), and so is the
  * crowd bump (no crowd here). Off until enabled; the context starts on the first sound after a gesture.
  */

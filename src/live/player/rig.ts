@@ -1,7 +1,7 @@
 /**
- * The player's otaku, ported from idol-live-house-simulator.ai.studio (CLAUDE.md, "Inspecting the idol
- * live house simulator"): its primitive rig, built in code like the original (no model file). Names
- * below are the site's minified ones in /tmp/idol-live-house/index.pretty.js.
+ * The player's otaku, ported from idol-live-house-simulator.ai.studio (docs/live-viewer.md,
+ * "Otaku mode", which says where to keep a mirror of the site): its primitive rig, built in code like the
+ * original (no model file). Names below are the site's minified ones in its index.pretty.js.
  * - otakuRig (`Od`): a 1.62 m figure of cylinders, capsules, spheres and boxes on Group pivots, front
  *   facing -z (an arm pivot's rotation.x = 0 hangs the arm down, π/2 points it forward), with a penlight
  *   in each hand and the 光害 fan in the right one.

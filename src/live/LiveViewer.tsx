@@ -1357,8 +1357,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     // a player view took the camera (LiveStage gave way): the stream's camera, fan cam and fixed views are off
     if (!playerCam) return;
     setOnAirState(false);
+    if (fanCam) setFollow(null); // the stage stopped following her with the fan cam
     setFanCam(false);
     setFixedViewState(null);
+    // only when a player view takes over
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerCam]);
 
   // off: the view stops where the pointer lets go (each move is applied whole), for lining up a screenshot
