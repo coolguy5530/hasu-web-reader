@@ -64,8 +64,9 @@ others at 85% (the game's ActivityRecordYearCellScroll), triangles to the oldest
 as a last cell, "Specials"; centred cards, neighbours at 60% (ActivityRecordCellScroll), each under its month in #73a1ff
 Poppins on a line with the game's state mark, the parts read out of all (`{0} / {1}`, the game's format) on the centred card,
 and the title and synopsis in white Noto Sans JP Medium over a black gradient on the card (English synopsis by Hasu-KO where
-there is one). A tap on a side card centres it and the centred one opens, as in the game; "→ NOW" centres the chapter being
-read; More adds the Japanese and the parts as the game's part thumbnails. The game's screen is light (#f7f8f8, band
+there is one). A tap on a side card centres it and the centred one opens, as in the game; "→ NOW" centres the latest chapter
+(105期 March) as the game's does (ScrollToLatestSeries; the user chose that over "your chapter", 2026-12-18) and the chapter
+being read is marked "Reading" on its card; More adds the Japanese and the parts as the game's part thumbnails. The game's screen is light (#f7f8f8, band
 #bccffc); here it's dark like the site (`surface`, band #263551; the user asked for dark). Tried and dropped on the way:
 plain underlined tabs ("boring"), the newcomers' face icons on each term (a term's cast is more than its newcomers), "Chapter"
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping

@@ -36,8 +36,9 @@ const CENTRED_PX = 8;
  *    on the card's lower 400 units a black gradient (0 to 45%) with the title (Noto Sans JP Medium 29, centred) and
  *    the synopsis (26, left), in white.
  * As in the game, a tap on a card at the side centres it and a tap on the centred card opens it: the chapter's first
- * part in the reader, or ?resume=1 for the chapter being read; "→ NOW" (ui_activityrecord_btn_now, dark here) centres the
- * chapter being read, which is marked "Reading". The synopsis on the card is English where there's a translation (Hasu-KO; 102期 has none);
+ * part in the reader, or ?resume=1 for the chapter being read, which is marked "Reading"; "→ NOW"
+ * (ui_activityrecord_btn_now, dark here) centres the latest monthly chapter, 105期 March, as the game's does
+ * (ActivityRecordStorySegment1View's todayButton → ScrollToLatestSeries; the user chose the game's meaning, 2026-12-18). The synopsis on the card is English where there's a translation (Hasu-KO; 102期 has none);
  * "More" adds the game's Japanese and the parts as the game's own part thumbnails, each opening its part, and closes
  * when the chapter changes. The heading opens the reader's chapter menu.
  *
@@ -134,7 +135,8 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   // the latest school year (the Specials come after it)
   const latestYear = terms.reduce((last, t, i) => (t.key.startsWith("y") ? i : last), terms.length - 1);
   const readOf = (s: StoryIndexSeries) => s.parts.filter((p) => library.progress[p.scriptId]?.finished).length;
-  const readingSeries = reading != null ? series.find((s) => s.id === reading) : undefined;
+  // the game's "latest series": the last monthly chapter (the special chapters are its other screen)
+  const latest = series.reduce<StoryIndexSeries | undefined>((last, s) => (s.segment === 0 ? s : last), undefined);
   return (
     <section className={className} style={style}>
       <div className="flex items-end gap-2">
@@ -293,12 +295,12 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
               >
                 {view.more ? "Less" : "More"}
               </button>
-              {/* the game's NOW button: back to the chapter being read */}
-              {readingSeries && readingSeries.id !== shown.id && (
+              {/* the game's NOW button: to the latest chapter */}
+              {latest && latest.id !== shown.id && (
                 <button
                   type="button"
-                  onClick={() => goTo(readingSeries)}
-                  aria-label="Back to the chapter you're reading"
+                  onClick={() => goTo(latest)}
+                  aria-label="Go to the latest chapter"
                   className="flex h-11 items-center rounded-full bg-ink px-5 font-poppins text-base ring-1 ring-[#73a1ff]/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#73a1ff]"
                 >
                   <span className="bg-gradient-to-r from-[#6bddfc] to-[#9996ff] bg-clip-text text-transparent">→ NOW</span>
