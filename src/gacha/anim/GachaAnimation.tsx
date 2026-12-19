@@ -120,6 +120,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   sizeRef.current = size;
   const sceneRef = useRef<GachaScene | null>(null);
   const ambientRef = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const wide = size.w > colW + 1;
 
   useEffect(() => {
@@ -218,9 +219,11 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           if (cardRoot) cardRoot.visible = root === "card";
           scene!.updateParticles(frameDt);
           scene!.render();
-          // the ambient copy, read in the same task as the render (the drawing buffer isn't kept)
+          // the ambient copy, read in the same task as the render (the drawing buffer isn't kept); of the UR movie
+          // while one plays over the scene
           const amb = ambientRef.current;
-          if (amb) amb.getContext("2d")?.drawImage(canvas, 0, 0, amb.width, amb.height);
+          const video = videoRef.current;
+          if (amb) amb.getContext("2d")?.drawImage(video && video.readyState >= 2 ? video : canvas, 0, 0, amb.width, amb.height);
         };
 
         // real time since the pull began: the code's timers (voices, the card info) run on it, not on timeline time
@@ -482,13 +485,14 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
       {showMovie && info?.ebg ? (
         // behind the movie, beyond its column: the card's cut-in background
         <img src={assetUrl(animArt(effectBgName(info.ebg)))} alt="" className="absolute inset-0 h-full w-full object-cover" />
-      ) : showMovie ? (
+      ) : showMovie && !wide ? (
         <div className="absolute inset-0 bg-black" />
       ) : null}
       <div className="pointer-events-none absolute inset-y-0" style={{ left: `calc(50% - ${colW / 2}px)`, width: colW }}>
         {showMovie && (
           // UrVideoSet: the intro, then the loop, the column's width (720 × 1280, 9:16)
           <video
+            ref={videoRef}
             key={movieUrl}
             src={movieUrl}
             muted
