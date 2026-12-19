@@ -25,7 +25,8 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
  *
  * Like the montage above it (home/clips.tsx), the row moves on by itself: the next chapter every AUTO_MS, back to the
  * first after the last. Not with reduced motion (it starts paused), and it waits while it's off screen or the tab is
- * hidden, while a mouse is over it or focus is in it, and while More is open; a swipe or a term starts the count over.
+ * hidden, while a mouse is over it, a finger on it or keyboard focus in it, and while More is open; a swipe, a term or a
+ * card pointed at starts the count over.
  * The pause button stops it for good (the user asked for the movement, 2026-12-18; WCAG 2.2.2 asks for the button).
  */
 export function StoryCarousel({ series, reading, summary, className, style }: {
@@ -67,6 +68,8 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
     const el = row.current;
     if (!el) return;
     const inView = (li: HTMLElement) => li.offsetLeft >= el.scrollLeft - 1 && li.offsetLeft + li.offsetWidth <= el.scrollLeft + el.clientWidth + 1;
+    // the row was moved: the count starts over, whether or not the chapter changes
+    setKick((k) => k + 1);
     const here = shownId.current != null ? cardOf(shownId.current) : null;
     if (here && inView(here)) return;
     const first = [...el.querySelectorAll<HTMLElement>("[data-series]")].find(inView);
@@ -86,20 +89,25 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   }, [reading, series.length]);
   const page = (d: number) => {
     const el = row.current;
-    if (el) el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (el) el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia(REDUCED_MOTION).matches ? "auto" : "smooth" });
   };
-  // the row then settles with the term's first card in view, which the synopsis keeps
-  const toTerm = (first: StoryIndexSeries) => {
+  /**
+   * A chapter's card to the row's start, for the synopsis (a term's first, or the next one by itself); the row then
+   * settles with it in view, which the synopsis keeps.
+   */
+  const goTo = (s: StoryIndexSeries) => {
     const el = row.current;
-    const card = cardOf(first.id);
+    const card = cardOf(s.id);
     if (!el || !card) return;
     scrollCarouselTo(el, card, "start", true);
-    pick(first.id);
+    pick(s.id);
   };
   // moving on by itself: whether it's on (the pause button), and what it waits for
   const [auto, setAuto] = useState(() => !matchMedia(REDUCED_MOTION).matches);
   const [hover, setHover] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const [touching, setTouching] = useState(false);
+  // bumped when the row is moved by hand (and once it settles after moving by itself): the count starts over
+  const [kick, setKick] = useState(0);
   const [onScreen, setOnScreen] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
   useEffect(() => {
@@ -112,25 +120,23 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
       document.removeEventListener("visibilitychange", vis);
     };
   }, []);
-  const moving = auto && !hover && !focused && !view.more && onScreen && visible && series.length > 1;
-  // the next chapter after AUTO_MS, counted again whenever the chapter changes (by itself, a swipe, a term, a mouse)
+  const moving = auto && !hover && !touching && !view.more && onScreen && visible && series.length > 1;
+  // the next chapter after AUTO_MS, counted again whenever the chapter changes or the row is moved. Keyboard focus in
+  // the row is looked at when it's due (tracking it would miss a focused link removed with More): then it waits again
   useEffect(() => {
     if (!moving || !shown) return;
     const t = window.setTimeout(() => {
-      const el = row.current;
-      const next = series[(series.findIndex((s) => s.id === shown.id) + 1) % series.length];
-      const card = cardOf(next.id);
-      if (el && card) scrollCarouselTo(el, card, "start", true);
-      pick(next.id);
+      const active = document.activeElement;
+      if (active && box.current?.contains(active) && active.matches(":focus-visible")) return setKick((k) => k + 1);
+      goTo(series[(series.findIndex((s) => s.id === shown.id) + 1) % series.length]);
     }, AUTO_MS);
     return () => window.clearTimeout(t);
-  }, [moving, shown?.id, series]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [moving, shown?.id, series, kick]); // eslint-disable-line react-hooks/exhaustive-deps
   const arrow = "h-11 w-11 items-center justify-center rounded-md enabled:hover:text-fg disabled:opacity-30";
   const shownTerm = shown ? termKey(shown) : null;
   // the synopsis in English where there's a translation (102期 has none), the game's Japanese under it with More
   const en = shown?.descriptionEn || null;
   const lead = en ?? shown?.description;
-  const more = view.more;
   return (
     <section
       ref={box}
@@ -138,9 +144,10 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
       style={style}
       onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
       onPointerLeave={() => setHover(false)}
-      // focus anywhere in the row waits (a keyboard user reading a synopsis); a click's focus doesn't count
-      onFocus={(e) => e.target.matches(":focus-visible") && setFocused(true)}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocused(false)}
+      // touch events, not pointer ones: a pointer is cancelled as soon as the finger starts scrolling the row
+      onTouchStart={() => setTouching(true)}
+      onTouchEnd={() => setTouching(false)}
+      onTouchCancel={() => setTouching(false)}
     >
       <div className="flex items-end gap-2">
         <a href={`${BASE}?menu=1`} className="group min-w-0 flex-1">
@@ -177,7 +184,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
               <button
                 key={t.key}
                 type="button"
-                onClick={() => toTerm(t.first)}
+                onClick={() => goTo(t.first)}
                 aria-current={on ? "true" : undefined}
                 className={`group flex min-h-11 flex-col items-center rounded-md pt-1 pb-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${t.year ? "flex-1 basis-0" : "ml-1 flex-none px-0.5 xs:ml-2 xs:px-1"}`}
               >
@@ -248,10 +255,10 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
             {[shown.yearText, shown.monthText].filter(Boolean).join(" ")} · {shown.parts.length} {shown.parts.length === 1 ? "part" : "parts"}
           </p>
           {/* three lines while closed, kept at three so the page doesn't jump between chapters */}
-          <p lang={en ? "en" : "ja"} className={`mt-1 text-sm leading-snug ${en ? "" : "font-jp"} ${more ? "" : "line-clamp-3 min-h-[3lh]"}`}>
+          <p lang={en ? "en" : "ja"} className={`mt-1 text-sm leading-snug ${en ? "" : "font-jp"} ${view.more ? "" : "line-clamp-3 min-h-[3lh]"}`}>
             {lead}
           </p>
-          {more && (
+          {view.more && (
             <>
               {en && (
                 <p lang="ja" className="mt-2 font-jp text-sm leading-snug text-muted">
@@ -265,7 +272,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                       href={p.available ? `${BASE}?story=${p.slug}` : `${BASE}?menu=1`}
                       className="group block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
                     >
-                      <PartThumb part={p} className="aspect-[828/238] w-full rounded-md" />
+                      <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
                       <span className="mt-1 block truncate text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">{p.label}</span>
                     </a>
                   </li>
@@ -276,10 +283,10 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
           <button
             type="button"
             onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
-            aria-expanded={more}
+            aria-expanded={view.more}
             className="-ml-2 mt-1 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
           >
-            {more ? "Less" : "More"}
+            {view.more ? "Less" : "More"}
           </button>
         </div>
       )}
@@ -309,7 +316,7 @@ function termsOf(series: StoryIndexSeries[]) {
 }
 
 /** A part's thumbnail (the game's 828x238 frame from it), or a placeholder where the index has none. */
-export function PartThumb({ part, className }: { part: StoryIndexPart; className: string }) {
+export function PartThumb({ part, lazy = false, className }: { part: StoryIndexPart; lazy?: boolean; className: string }) {
   if (!part.thumbnail) return <span className={`block bg-surface ${className}`} />;
-  return <img src={assetUrl(part.thumbnail)} alt="" loading="lazy" className={`bg-surface object-cover ${className}`} />;
+  return <img src={assetUrl(part.thumbnail)} alt="" loading={lazy ? "lazy" : undefined} className={`bg-surface object-cover ${className}`} />;
 }
