@@ -8,7 +8,9 @@
  * height: against the official ROKI video (2026-12-18, docs/pjsk-mv.md) the height-scaled formation put the outer
  * dancers out of frame and the close-ups off their faces; unscaled, both match.
  *
- * After pjsk-hasu's MvStage.ts, without the MV's stage, effects, post effects and props (phase 4).
+ * The MV's stage (stage/MvEnvironment.ts, pjsk-hasu's, on our export: scripts/export_pjsk_mv_stage.py) loads beside
+ * the dancers; without one (not exported yet, or it failed) the plain floor stays. After pjsk-hasu's MvStage.ts; its
+ * effects, post effects and props are still to come (phase 4).
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -21,6 +23,8 @@ import { outfitOf } from "../live/wardrobe";
 import { clonePerformer, loadHasuPerformer, type HasuPerformer } from "./hasuPerformer";
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera } from "./mvCamera";
+import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./stage/MvEnvironment";
+import { assetUrl } from "../remoteAssets";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
 import type { MvSource } from "./source";
@@ -57,6 +61,12 @@ export class MvStage implements PreviewSource {
   private cameras = new Map<string, CameraClip>();
   private time = 0;
   private disposed = false;
+  /** the MV's stage, when it has one exported */
+  private env: MvEnvironment | null = null;
+  /** the plain floor and grid, hidden while the MV's stage shows */
+  private plainFloor: THREE.Object3D[] = [];
+  /** show the MV's stage (and its character light on the dancers) when it has one */
+  showStage = true;
   /** The costume picker's preview has the renderer (lendRenderer): the stage doesn't draw. */
   private lent = false;
   readonly lowMemory = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
@@ -77,10 +87,12 @@ export class MvStage implements PreviewSource {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshBasicMaterial({ color: "#1b2030" }));
     floor.rotation.x = -Math.PI / 2;
     this.scene.add(floor);
+    this.plainFloor.push(floor);
     const grid = new THREE.GridHelper(24, 24, "#3a4258", "#262c3c");
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.5;
     this.scene.add(grid);
+    this.plainFloor.push(grid);
     this.camera.position.set(0, 1.4, 7);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 1.0, 0);
@@ -131,8 +143,33 @@ export class MvStage implements PreviewSource {
         if (f) clips.push(this.source.face(c.clip, f.frames, f.fps, f.shapes).then((x) => this.faces.set(c.clip, x)));
       }
     }
-    await Promise.all([...clips, ...this.slots.map((s) => this.dress(s, cast[s.position] ?? null))]);
+    await Promise.all([...clips, ...this.slots.map((s) => this.dress(s, cast[s.position] ?? null)), this.loadStage()]);
     return meta;
+  }
+
+  /** The MV's stage (stage/stage.json + stage.glb), or none: an MV whose stage isn't exported keeps the plain floor. */
+  private async loadStage() {
+    try {
+      const env = await loadMvEnvironment(assetUrl(`${this.source.base}/stage`));
+      if (!env || this.disposed) return env?.dispose();
+      env.update(this.time);
+      this.env = env;
+      this.scene.add(env.root);
+      this.applyStageVisibility();
+    } catch (e) {
+      console.warn("[mv] stage:", e);
+    }
+  }
+
+  setShowStage(on: boolean) {
+    this.showStage = on;
+    this.applyStageVisibility();
+  }
+
+  private applyStageVisibility() {
+    const on = this.showStage && !!this.env;
+    if (this.env) this.env.root.visible = on;
+    for (const o of this.plainFloor) o.visible = !on;
   }
 
   /** Put costume `costume` (or nobody) on position n. */
@@ -181,6 +218,14 @@ export class MvStage implements PreviewSource {
     for (const s of this.slots) this.pose(s, t);
     if (this.cameraMode === "mv" && this.meta) applyMvCamera(this.camera, this.cameraTrack(t), this.cameras, t);
     else this.controls.update();
+    const env = this.env && this.showStage ? this.env : null;
+    if (env) {
+      const toLight = env.update(t, this.camera, this.cameraMode === "mv");
+      if (toLight) setToonLightDirection(toLight);
+    }
+    // each dancer under her Character<n> light (neutral without the stage)
+    for (const s of this.slots) s.performer?.setLight(env ? env.characterLight(s.position, t) : null);
+    env?.cameraPass(false);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -286,6 +331,7 @@ export class MvStage implements PreviewSource {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     for (const s of this.slots) s.performer?.dispose();
+    this.env?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

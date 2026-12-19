@@ -29,19 +29,7 @@ import { bindObjectSpace, objectSpaceOf, toonGlobals } from "../engine/gameToonM
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { EYE_VERT, UBER_EYE_VERT } from "../engine/shaders/uberToonGame";
 
-/**
- * The MV's character light on a dancer (PJSK's Character<n>AmbientLight, its rim and outline tracks). The stage's light
- * tracks drive it (phase 4, docs/pjsk-mv.md); until then every dancer is neutral (setLight(null)).
- */
-export interface CharacterLight {
-  ambient: readonly [number, number, number];
-  intensity: number;
-  rim?: {
-    color: readonly number[]; shadowColor: readonly number[]; useShadowColor: boolean; dir: THREE.Vector3;
-    range: number; lightInfluence: number; edgeSmoothness: number; shadowSharpness: number;
-  };
-  outline?: { color: readonly number[]; blending: number };
-}
+import type { CharacterLight } from "./stage/MvEnvironment";
 
 const loader = new GLTFLoader().setKTX2Loader(costumeKtx2Loader());
 
