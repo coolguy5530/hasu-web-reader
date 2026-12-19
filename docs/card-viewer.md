@@ -96,10 +96,10 @@ AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled.
 
 ## Assets
 
-Exported 2026-12-19 into this checkout's `public/assets/gacha/` (a worktree links the main checkout's folders into
-its own `public/assets/`; the main checkout's store isn't writable from the session): `icon/` (13 MB), `card-voice/`
-(242 MB, Opus 24 kb/s: the user's pick from samples at 48 / 32 / 24 / 16 kb/s; 48 was 450 MB), `ur-training/` (787 MB), `og/` (66 MB). Uploads wait for the user's OK (`docs/asset-server.md`); the signer's
-`PUBLIC_PREFIXES` (`gacha/og/`) goes out with the `og/` upload.
+Exported 2026-12-19 and uploaded the same day (by the user, from the worktree, which also copied them into the main
+checkout's store): `icon/` (13 MB), `card-voice/`
+(242 MB, Opus 24 kb/s: the user's pick from samples at 48 / 32 / 24 / 16 kb/s; 48 was 450 MB), `ur-training/` (787 MB), `og/` (66 MB). The signer's `PUBLIC_PREFIXES` (`gacha/og/`) is live since revision
+`hasu-asset-signer-00013-8dt` (`docs/asset-server.md`).
 
 Not done: the after-training middle-vertical art for the list (only the first card's is exported), and the card's
 special appeal cut-in (`special_appeal_effect_<card id>`, a Timeline).

@@ -278,8 +278,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders) | 1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
 
-The card pages (#156, docs/card-viewer.md) add four folders, exported 2026-12-19 and **not uploaded yet** (they wait
-for the user's OK; sizes measured locally):
+The card pages (#156, docs/card-viewer.md) add four folders, exported and uploaded 2026-12-19 (`upload_assets_gcs.sh`, run by the user):
 
 | Folder | What | Size |
 | --- | --- | ---: |
@@ -546,7 +545,9 @@ Per request:
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
    hotlinking: headers are easy to forge. The exception is `PUBLIC_PREFIXES` (`gacha/og/`, added for the card pages'
    link previews, docs/card-viewer.md): chat apps' crawlers fetch an `og:image` with neither header, so a valid path
-   under it is signed for any origin. Not deployed yet (it goes with the `gacha/og/` upload).
+   under it is signed for any origin. Live since signer revision `hasu-asset-signer-00013-8dt` (2026-12-19); checked
+   that day: `gacha/og/1032501.jpg` with no headers → 302 → the file, byte-identical; `gacha/card-full/` with no headers
+   → 403.
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
    trailing `/`) and the prefix (403 `prefix not allowed`); a `PROTECTED_PREFIXES` path needs a valid key.
 5. Signs a GCS V4 URL without a key file: it gets a token from the metadata server and calls IAM
