@@ -1154,8 +1154,8 @@ export class CharacterStage {
   }
 
   /**
-   * Move on: dragging her moves her and the ring at her feet turns her, and the handle beside her lifts and slides her.
-   * Without it she can still be dragged and turned while her feet are on the screen (draggable).
+   * Move on: dragging her moves her, the ring at her feet turns her, and the handle beside her lifts and slides her.
+   * Without it she can still be dragged while her feet are on the screen (draggable); the ring is Move's alone.
    */
   setMoveMode(on: boolean) {
     this.moveMode = on;
@@ -1164,7 +1164,7 @@ export class CharacterStage {
   }
 
   /**
-   * The selected member can be dragged and turned on the stage: Move on, or her feet (the ring) on the screen. Cleista's
+   * The selected member can be dragged on the stage: Move on, or her feet on the screen. Cleista's
    * viewer lets her be dragged whenever there are others on the stage; here she's dragged alone too (the user's ask),
    * and a close shot, which she fills, keeps its drags for turning the view.
    */
@@ -1360,7 +1360,7 @@ export class CharacterStage {
     const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y); // the floor she stands on, lifted with her
     const p = ray.intersectPlane(floor, new THREE.Vector3());
     const d = p ? Math.hypot(p.x - at.x, p.z - at.z) : Infinity;
-    const onRing = d >= RING.inner * 0.8 && d <= RING.grab;
+    const onRing = this.moveMode && d >= RING.inner * 0.8 && d <= RING.grab; // the ring shows with Move on only
     const her = onRing ? null : this.actorAt(ray, false);
     if (!onRing && !her) return; // a drag anywhere else turns the view
     if (her && her !== this.sel && !this.moveMode) {
@@ -1845,8 +1845,8 @@ export class CharacterStage {
       // it stays on the floor when she's lifted, fainter the higher she is
       (a.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - a.place.y / 2);
     }
-    // the ring at her feet (off the screen where they are), the handle with Move on (pictures hide both)
-    this.ring.visible = !this.picture;
+    // the ring at her feet and the handle with Move on (pictures hide both)
+    this.ring.visible = this.moveMode && !this.picture;
     this.lifter.visible = this.moveMode && this.ring.visible && !!s;
     // the grid: with the handle (unless turned off), and for a moment after the floor is moved
     this.floor.visible = !this.picture && !!s && ((this.lifter.visible && this.floorGrid) || performance.now() < this.floorShownUntil);
