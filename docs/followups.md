@@ -208,8 +208,10 @@ Other sessions have these. Check before starting something that overlaps.
   `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
   black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
-- **Performance** (#140): the open rows of `docs/choreo-viewer-performance.md`'s "Suggested order" (scrub LOD,
-  batching the track-driven venue renderers, H, I and the rest of J).
+- **Performance**: what's left of `docs/choreo-viewer-performance.md`'s "Suggested order" after #140 (2026-12-18:
+  N done; the track-driven batches, H and the rest of J measured and left out) is I, smaller assets (#196). The
+  largest phone cost is now the members' cloth (~12 ms of a 38 ms phone-class frame); stepping it in workers is
+  written up under H there and needs the user's go-ahead.
 - **Lives with only video.** (#150) The broadcast camera is known for the recorded lives (switcher cuts and
   camera poses, checked against the video at Bloom Garden Party 2000 s), which makes fitting member poses
   to archive video a well-posed problem, with Bloom Garden Party (video, motion and camera) as the
