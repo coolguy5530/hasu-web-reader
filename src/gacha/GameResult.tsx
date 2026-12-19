@@ -139,7 +139,9 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
     addEventListener("resize", on);
     return () => removeEventListener("resize", on);
   }, []);
-  // the canvas (1080 × 1920) fits the screen; Body is the canvas under the 100-unit header, its centre 50 lower
+  // the sky fills the screen; the canvas (1080 units across) is a full-height column, fitted by width on a phone and by
+  // height on a wider screen. Body is the column under the 100-unit header: the cards centred in it, the ten-card
+  // buttons at its bottom (so on a tall phone they sit at the bottom of the screen, as the game anchors them)
   const u = Math.min(size.h / 1920, size.w / 1080);
   const gifts = new Map<string, number>();
   for (const c of cards) if (c.item) gifts.set(c.item[0], (gifts.get(c.item[0]) ?? 0) + c.item[1]);
@@ -152,11 +154,10 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label={t.resultTitle}>
-      <img src={ui("ui_gacha_result_bg_image")} alt="" className="absolute inset-0 h-full w-full object-cover opacity-60 blur-md" />
-      <div className="relative overflow-hidden" style={{ width: 1080 * u, height: 1920 * u }}>
-        <img src={ui("ui_gacha_result_bg_image")} alt="" className="absolute inset-0 h-full w-full" />
-        {/* Body: the canvas below the header (100), centred 50 lower */}
-        <div className="absolute inset-x-0 bottom-0" style={{ top: 100 * u }}>
+      <img src={ui("ui_gacha_result_bg_image")} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <div className="relative h-full" style={{ width: 1080 * u }}>
+        {/* Body: the column below the header (100) */}
+        <div className="absolute inset-x-0" style={{ top: `calc(env(safe-area-inset-top) + ${100 * u}px)`, bottom: "env(safe-area-inset-bottom)" }}>
           {phase === "cards" &&
             (single ? (
               <Cell u={u} c={cards[0]} index={index} t={t} x={0} y={155} delay={0} onCard={onCard} />
@@ -192,8 +193,8 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
               className="absolute flex items-center"
               style={{
                 left: `calc(50% - ${400 * u}px)`,
-                // single: centre-anchored in Body (1820 high: its centre 910 up) at y −190; ten: bottom-anchored at y 220
-                bottom: (single ? 910 - 190 - 24 : 220 - 24) * u,
+                // single: centre-anchored in Body at y −190; ten: bottom-anchored at y 220
+                bottom: single ? `calc(50% - ${(190 + 24) * u}px)` : (220 - 24) * u,
                 width: 800 * u,
                 height: 48 * u,
                 borderStyle: "solid",
@@ -208,7 +209,7 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
             </div>
           )}
           {/* GroupMoreButtons (OK, もう1回引く) or GroupNextButton (次へ) */}
-          <div className="absolute inset-x-0 flex justify-center" style={{ bottom: (single ? 910 - 400 : 20) * u, gap: 30 * u }}>
+          <div className="absolute inset-x-0 flex justify-center" style={{ bottom: single ? `calc(50% - ${400 * u}px)` : 20 * u, gap: 30 * u }}>
             {done ? (
               <>
                 <GameButton u={u} onClick={onTop}>{t.toTop}</GameButton>

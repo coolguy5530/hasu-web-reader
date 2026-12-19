@@ -134,8 +134,17 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     addEventListener("resize", on);
     return () => removeEventListener("resize", on);
   }, []);
-  // the frame: the game's 1080 × 1920, fitted to the screen
-  const u = Math.min(size.h / 1920, size.w / 1080);
+  // A portrait column at the game's 1080 × 1920 holds the scene and the overlays (Skip, the card info, the UR movie):
+  // the whole screen on a phone (the camera keeps its vertical fov, so a taller phone sees a little less at the
+  // sides; the animation canvas scales by width), the screen's height on a wider one. The scene's backgrounds are
+  // portrait effects that end at the column's sides, so beyond it a blurred copy of each frame fills the screen.
+  const colW = Math.min(size.w, (size.h * 1080) / 1920);
+  const u = colW / 1080;
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const sceneRef = useRef<GachaScene | null>(null);
+  const ambientRef = useRef<HTMLCanvasElement>(null);
+  const wide = size.w > colW + 1;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -155,10 +164,11 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
       ([data, artGeo, sound]) => {
         if (cancelled) return;
         scene = new GachaScene(canvas, data, [PACK, CARD]);
+        sceneRef.current = scene;
         void loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj));
         // dev builds: the scene for inspection from the console
         if (import.meta.env.DEV) (window as unknown as { __gachaScene?: GachaScene }).__gachaScene = scene;
-        scene.resize(1080 * u, 1920 * u);
+        scene.resize(Math.min(sizeRef.current.w, (sizeRef.current.h * 1080) / 1920), sizeRef.current.h);
         const pack = data.timelines.PackTimelineOneGradeUp as Timeline;
         const cardTl = data.timelines.CardTimeline as Timeline;
         // systems the code plays, and those a GameParticleSystemTrack plays (the pack's background)
@@ -232,6 +242,9 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           if (cardRoot) cardRoot.visible = root === "card";
           scene!.updateParticles(frameDt);
           scene!.render();
+          // the ambient copy, read in the same task as the render (the drawing buffer isn't kept)
+          const amb = ambientRef.current;
+          if (amb) amb.getContext("2d")?.drawImage(canvas, 0, 0, amb.width, amb.height);
         };
 
         // real time since the pull began: the code's timers (voices, the card info) run on it, not on timeline time
@@ -467,10 +480,8 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   }, []);
 
   useEffect(() => {
-    // the canvas follows the frame
-    const c = canvasRef.current;
-    if (c) c.style.width = `${1080 * u}px`;
-  }, [u]);
+    sceneRef.current?.resize(colW, size.h);
+  }, [colW, size.h]);
 
   const card = phase.kind === "card" ? cards[phase.i] : null;
   const info = card ? index.cards[card.series] : null;
@@ -478,7 +489,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
 
   return (
     <div
-      className="absolute inset-0 z-30 flex items-center justify-center bg-black"
+      className="absolute inset-0 z-30 overflow-hidden bg-black"
       onPointerDown={() => {
         tapRef.current = true;
         gachaSound.unlock();
@@ -487,10 +498,17 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
       aria-modal="true"
       aria-label={s.resultTitle}
     >
-      <div className="relative overflow-hidden" style={{ width: 1080 * u, height: 1920 * u }}>
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+      {wide && <canvas ref={ambientRef} width={36} height={64} aria-hidden className="absolute inset-0 h-full w-full scale-110 opacity-70 blur-2xl" />}
+      <canvas ref={canvasRef} className="absolute inset-y-0 h-full" style={{ left: `calc(50% - ${colW / 2}px)`, width: colW }} />
+      {movieUrl && info?.ebg ? (
+        // behind the movie, beyond its column: the card's cut-in background
+        <img src={assetUrl(`/assets/gacha/anim-art/image_gacha_effect_bg_${String(info.ebg).padStart(5, "0")}.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      ) : movieUrl ? (
+        <div className="absolute inset-0 bg-black" />
+      ) : null}
+      <div className="pointer-events-none absolute inset-y-0" style={{ left: `calc(50% - ${colW / 2}px)`, width: colW }}>
         {movieUrl && (
-          // UrVideoSet: the intro, then the loop, over the scene
+          // UrVideoSet: the intro, then the loop, the column's width (720 × 1280, 9:16)
           <video
             key={movieUrl}
             src={movieUrl}
@@ -499,12 +517,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             playsInline
             loop={phase.kind === "card" && phase.movie === "loop"}
             onEnded={() => movieEndedRef.current()}
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-x-0 top-1/2 w-full -translate-y-1/2"
+            style={{ height: (colW * 1920) / 1080 }}
           />
         )}
         {/* GachaCardInfo: bottom left (72, 110), the plate image_gacha_cardinfo_<chara>_<rarity> and the card's name */}
         {phase.kind === "card" && phase.info > 0 && info && (
-          <div className="pointer-events-none absolute" style={{ left: 72 * u, bottom: 110 * u, opacity: phase.info }}>
+          <div className="absolute" style={{ left: 72 * u, bottom: `calc(env(safe-area-inset-bottom) + ${110 * u}px)`, opacity: phase.info }}>
             <img src={assetUrl(`/assets/gacha/anim-art/image_gacha_cardinfo_${info.ch}_${info.f.slice(0, 2)}.webp`)} alt="" style={{ width: 544 * u, height: 128 * u }} onError={(e) => (e.currentTarget.style.display = "none")} />
             <div className="font-jp font-bold text-white drop-shadow" style={{ fontSize: 40 * u, marginTop: 8 * u }}>
               {info.name}
@@ -522,8 +541,8 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             }}
             aria-label="Skip"
             title="Skip"
-            className="absolute focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-            style={{ right: 40 * u, top: 40 * u, width: 152 * u, height: 152 * u }}
+            className="pointer-events-auto absolute focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            style={{ right: 40 * u, top: `calc(env(safe-area-inset-top) + ${40 * u}px)`, width: 152 * u, height: 152 * u }}
           >
             <img src={assetUrl("/assets/gacha/ui/ui_gacha_btn_skip.webp")} alt="" className="h-full w-full" />
           </button>
