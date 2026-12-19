@@ -214,7 +214,7 @@ export const MIX_SONGS: Record<number, SongMix> = {
       {
         section: "Ending",
         slot: "ending",
-        anchor: { outro: true },
+        anchor: { outro: true, after: "いつでも夢見" },
         // the la-la outro, about 25 s (a song's end can run on into the MC)
         dur: 24,
         rows: [r("ラララ〜 （振りコピ）", "la-la-la~ (dance-along)")],
@@ -227,7 +227,7 @@ export const MIX_SONGS: Record<number, SongMix> = {
       {
         section: "Ending",
         slot: "ending",
-        anchor: { outro: true },
+        anchor: { outro: true, after: "いつでも夢見" },
         dur: 14,
         rows: [
           r("カールハインツシュナイダー", "kaaruhaintsu-shunaidaa"),

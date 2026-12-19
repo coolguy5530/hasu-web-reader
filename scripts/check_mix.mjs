@@ -28,8 +28,9 @@ for (const [id, sm] of Object.entries(MIX_DATA.songs)) {
   if (sm.state === "placements" && !sm.placements?.length) note(`${id} ${sm.titleJa}: placements state with none`);
 }
 
-// performances that stop partway: fes-20251031's first Dream Believers ends in verse 2 (docs/live-viewer.md, SONG_FIXES)
-const PARTIAL = new Set(["fes-20251031@660.71"]);
+// performances that stop partway (live, songId, which performance of it in that live): fes-20251031's first Dream
+// Believers ends in verse 2 (docs/live-viewer.md, SONG_FIXES)
+const PARTIAL = new Set(["fes-20251031 502 #1"]);
 
 const seen = new Set();
 let perfs = 0;
@@ -37,8 +38,10 @@ for (const live of readdirSync(root).filter((d) => d.startsWith("fes-")).sort())
   const f = join(root, live, "karaoke.json");
   if (!existsSync(f)) continue;
   const k = JSON.parse(readFileSync(f, "utf8"));
-  for (const song of k.songs) {
+  const nth = new Map();
+  for (const song of k.songs.sort((a, b) => a.start - b.start)) {
     song.lines.sort((a, b) => a.s - b.s);
+    nth.set(song.songId, (nth.get(song.songId) ?? 0) + 1);
     perfs++;
     if (song.songId === undefined) {
       note(`${live} ${song.titleJa}: no songId`);
@@ -54,10 +57,11 @@ for (const live of readdirSync(root).filter((d) => d.startsWith("fes-")).sort())
     for (const hardcore of [false, true]) {
       const misses = [];
       const res = resolveSongMix(MIX_DATA, song, hardcore, misses);
-      if (!PARTIAL.has(`${live}@${song.start}`)) for (const p of misses) note(`${live} ${song.titleJa} ${p.section}${hardcore ? " (all)" : ""}: lyric not found`);
+      if (!PARTIAL.has(`${live} ${song.songId} #${nth.get(song.songId)}`)) for (const p of misses) note(`${live} ${song.titleJa} ${p.section}${hardcore ? " (all)" : ""}: lyric not found`);
       for (const m of res) {
         const len = m.end - m.start;
         if (m.placement.layer === "mix" && len < 1.5) note(`${live} ${song.titleJa} ${m.placement.section} ${m.nameJa}: only ${len.toFixed(2)} s`);
+        if (m.placement.layer === "call" && len < 0.6) note(`${live} ${song.titleJa} ${m.placement.section} ${m.nameJa}: only ${len.toFixed(2)} s`);
         if (len > 40) note(`${live} ${song.titleJa} ${m.placement.section} ${m.nameJa}: ${len.toFixed(1)} s, suspiciously long`);
       }
       if (!hardcore) {

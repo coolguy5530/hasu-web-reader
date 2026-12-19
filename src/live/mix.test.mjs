@@ -165,3 +165,58 @@ test("mixData: rows pair kana and romaji token for token, slugs and sources exis
     }
   }
 });
+
+test("an outro with `after` skips a performance cut short before that line", () => {
+  const data = {
+    defs: DATA.defs,
+    songs: { 1: { titleJa: "テスト", state: "placements", placements: [{ section: "end", anchor: { outro: true, after: "たちつ" }, rows: [r("ラ", "la")], layer: "call", tier: "mainstream", sources: ["x"] }] } },
+  };
+  assert.equal(resolveSongMix(data, SONG, false).length, 1);
+  const cut = { ...SONG, lines: SONG.lines.slice(0, 3) };
+  assert.equal(resolveSongMix(data, cut, false).length, 0);
+});
+
+test("with no room before it, a chant says its lead-in inside its window", () => {
+  const data = {
+    defs: DATA.defs,
+    songs: {
+      1: {
+        titleJa: "テスト",
+        state: "placements",
+        placements: [
+          { section: "a", anchor: { at: { line: "あいうお", edge: "end" } }, dur: 5.5, mix: "wao", layer: "call", tier: "established", sources: ["x"] },
+          { section: "b", anchor: { gapAfter: "あいうお" }, mix: "std", layer: "mix", tier: "established", sources: ["x"] },
+        ],
+      },
+    },
+  };
+  const m = resolveSongMix(data, SONG, false).find((x) => x.placement.section === "b");
+  assert.equal(m.leadIn, undefined);
+  assert.equal(m.rows[0].row.ja, "うりゃおい しゃー");
+});
+
+test("a short call stops where the next placement starts", () => {
+  const data = {
+    defs: DATA.defs,
+    songs: {
+      1: {
+        titleJa: "テスト",
+        state: "placements",
+        placements: [
+          { section: "a", anchor: { at: { line: "あいうお", edge: "end" } }, dur: 7, mix: "wao", layer: "call", tier: "established", sources: ["x"] },
+          { section: "b", anchor: { word: "さし" }, rows: [r("さし", "sashi")], layer: "call", tier: "mainstream", sources: ["x"] },
+        ],
+      },
+    },
+  };
+  const [a, b] = resolveSongMix(data, SONG, false);
+  assert.ok(Math.abs(a.end - b.start) < 1e-9);
+});
+
+test("a song's offset moves the calls with its lyrics", () => {
+  // karaoke.ts evaluates morae at t - offset: with offset -2, the かき sung at 132 shows at 130
+  const file = { version: 1, source: {}, songs: [{ ...SONG, offset: -2 }] };
+  const d = activeMix(DATA, file, 130.3, "on");
+  assert.equal(d.row.ja, "かき！");
+  assert.ok(Math.abs(d.start - 130) < 1e-9);
+});

@@ -672,22 +672,26 @@ did it. View → Calls: Off (default) / Calls / All calls, remembered as `live-v
   `dur`, or `word` (every sung ズッキュン). Gaps come from the sung morae (first `m.t` to last `m.t + m.d`): a line's
   `s`/`e` often runs on into the next line (gap 0.00 in Dream Believers SAKURA, where the morae give the 11.4 s 1in
   gap, about 8 bars at 168 BPM). Placements sharing a gap play in order (a fixed `dur` first, the rest by token count,
-  later ones saying their lead-in inside the gap). A row's tokens wipe evenly across its share: no beat grid, since the
+  later ones saying their lead-in inside the gap, never past its end). A short call (stretched to 0.9 s or given a `dur`)
+  stops where the next placement starts. A row's tokens wipe evenly across its share: no beat grid, since the
   rhythm-game charts that carry the BPM (`ChartBpmUnit`) don't decode yet. A lone chant's lead-in (うりゃおい×4 👏
-  しゃー行くぞ, 萌え萌えキュン×3) shows in the 3.2 s before it, and the next MIX is previewed (dimmed, with its name)
+  しゃー行くぞ, 萌え萌えキュン×3) shows in the 3.2 s before it (inside its window when the previous placement leaves
+  under 1.2 s, as 全方位キュン♡'s ending after its I love you), and the next MIX is previewed (dimmed, with its name)
   up to 7 s ahead. Outro chants carry a `dur` (12–24 s): a song's `end` can run on into the MC (162 s after Dream
-  Believers in `fes-20250126-2`). The timing is only as good as the karaoke's alignment, which nobody has checked by
+  Believers in `fes-20250126-2`), and an outro can name a line it needs (`after`), so a performance cut short gets none.
+  Times follow the song's `offset` as the lyrics do. The timing is only as good as the karaoke's alignment, which nobody has checked by
   ear (ファンファーレ！！！'s first line stretches 盛り上 over 6 s, so its 倍速 MIX get under 2 s).
 - **Drawing** (`src/live/mixCanvas.ts`, also burned into an MP4 export with "Burn calls"): one row above the lyric
-  rows (at their place when lyrics are off), Noto Sans JP 600, a chip with the chant's name, dark outline and white
+  rows, rendered once into two bitmaps (unsung, sung) as the lyrics are (at their place when lyrics are off), Noto Sans JP 600, a chip with the chant's name, dark outline and white
   fill, wiped in the game's cyan `#65defc` (violet `#938aff` for hardcore). Romaji follows the lyrics' mode (the last
   one picked when lyrics are off). The sr-only mirror reads the chant before the lyric.
 - **Checking.** `node --experimental-strip-types --test src/live/mix.test.mjs` (CI) tests the engine on a synthetic
   song and the data's shape; `node --experimental-strip-types scripts/check_mix.mjs [live dir]` (local: CI has no
   karaoke data) resolves every placement in every performance of the main checkout's store, prints the windows and
   fails on a missing state, a lyric not found, a MIX window under 1.5 s, kana/romaji token counts that differ or a
-  missing source. `fes-20251031`'s first Dream Believers stops in verse 2 (`SONG_FIXES`): its later placements
-  simply never resolve.
+  missing source, and on a call window under 0.6 s. `fes-20251031`'s first Dream Believers stops in verse 2
+  (`SONG_FIXES`): its later placements and its outro (`after: "いつでも夢見"`) never resolve, and check_mix expects
+  that.
 - **Adding a song**: read the guide, write placements with cues from the song's karaoke lines (all its performances:
   check_mix lists them), put the source in `MIX_SOURCES`, run check_mix and look at it in the viewer.
 

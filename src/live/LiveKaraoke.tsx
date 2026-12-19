@@ -31,8 +31,10 @@ export const LiveKaraoke = forwardRef<
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sizeRef = useRef({ w: 0, h: 0, dpr: 1 });
-  const propsRef = useRef({ karaoke, mode, mixMode, lift });
-  propsRef.current = { karaoke, mode, mixMode, lift };
+  // the calls in the lyrics' script (romaji with romaji), the last one picked while lyrics are off
+  const mixScript = mode === "off" ? lastKaraokeMode() : mode;
+  const propsRef = useRef({ karaoke, mode, mixMode, mixScript, lift });
+  propsRef.current = { karaoke, mode, mixMode, mixScript, lift };
 
   const lastTimeRef = useRef(0);
   const lastDrawKeyRef = useRef("");
@@ -47,7 +49,7 @@ export const LiveKaraoke = forwardRef<
     const { w, h, dpr } = sizeRef.current;
     if (w <= 0 || h <= 0) return;
 
-    const { karaoke: k, mode: m, mixMode: mm, lift: l } = propsRef.current;
+    const { karaoke: k, mode: m, mixMode: mm, mixScript: ms, lift: l } = propsRef.current;
     // Quantize time to ~1 ms so paused/static frames skip canvas redraw completely
     const key = `${Math.round(t * 1000)}|${m}|${mm}|${l}|${w}x${h}@${dpr}`;
     if (!force && key === lastDrawKeyRef.current) return;
@@ -67,11 +69,9 @@ export const LiveKaraoke = forwardRef<
         : drawKaraoke(ctx, w, h, k, m, t, { lift: l, onIconLoad: onIconLoadRef.current! });
     let activeText = lyricText;
     if (mm !== "off") {
-      // the calls in the lyrics' script (romaji with romaji), the last one picked while lyrics are off
-      const script = m === "off" ? lastKaraokeMode() : m;
       const d = activeMix(MIX_DATA, k, t, mm);
-      drawMix(ctx, w, h, d, script, t, { lyrics: m !== "off", lift: l });
-      const said = mixText(d, script);
+      drawMix(ctx, w, h, d, ms, t, { lyrics: m !== "off", lift: l });
+      const said = mixText(d, ms);
       if (said) activeText = lyricText ? `${said} / ${lyricText}` : said;
     }
     if (activeText !== lastSrRef.current) {

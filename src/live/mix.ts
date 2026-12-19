@@ -41,8 +41,9 @@ export interface MixPoint {
 export type MixAnchor =
   /** From the song's start to the first sung line. */
   | { intro: true }
-  /** From the last sung line to the song's end. */
-  | { outro: true }
+  /** From the last sung line to the song's end; with `after`, only in a performance that sings a line containing it (one
+   *  cut short, as fes-20251031's first Dream Believers, gets no outro). */
+  | { outro: true; after?: string }
   /** The instrumental gap after the nth sung line containing the cue. */
   | { gapAfter: string; nth?: number }
   | { from: MixPoint; to: MixPoint }
@@ -123,6 +124,10 @@ interface Sung {
 
 const GAP_MARGIN_S = 0.15;
 const MIN_WINDOW_S = 0.9;
+/** A call stretched to MIN_WINDOW_S, or given a `dur`, stops where the next placement starts if that leaves this much. */
+const MIN_TRIMMED_S = 0.6;
+/** A chant with no room for its lead-in before it says it inside its window when that's at least this long. */
+const MIN_INLINE_LEAD_IN_WINDOW_S = 3;
 const LEAD_IN_S = 3.2;
 const MIN_LEAD_IN_S = 1.2;
 const NEXT_AHEAD_S = 7;
@@ -193,7 +198,13 @@ function findLine(lines: Sung[], cue: string, nth = 1): number {
   return -1;
 }
 
-function pointTime(song: KaraokeSong, lines: Sung[], p: MixPoint): number | null {
+/** A song's start and end on its morae's clock (karaoke.json's times less the song's `offset`). */
+interface Bounds {
+  start: number;
+  end: number;
+}
+
+function pointTime(song: Bounds, lines: Sung[], p: MixPoint): number | null {
   const i = findLine(lines, p.line, p.nth);
   if (i === -1) return null;
   const edge = p.edge ?? "start";
@@ -212,10 +223,13 @@ function pointTime(song: KaraokeSong, lines: Sung[], p: MixPoint): number | null
 }
 
 /** [start, end, isGap] windows for an anchor (a word anchor without nth gives one per occurrence). */
-function anchorWindows(song: KaraokeSong, lines: Sung[], a: MixAnchor): [number, number, boolean][] {
+function anchorWindows(song: Bounds, lines: Sung[], a: MixAnchor): [number, number, boolean][] {
   if (!lines.length) return [];
   if ("intro" in a) return [[song.start, lines[0].start, true]];
-  if ("outro" in a) return [[lines[lines.length - 1].end, song.end, true]];
+  if ("outro" in a) {
+    if (a.after && findLine(lines, a.after) === -1) return [];
+    return [[lines[lines.length - 1].end, song.end, true]];
+  }
   if ("gapAfter" in a) {
     const i = findLine(lines, a.gapAfter, a.nth);
     return i === -1 ? [] : [[lines[i].end, lines[i + 1]?.start ?? song.end, true]];
@@ -256,7 +270,8 @@ function timeRows(rows: MixRow[], start: number, end: number): TimedRow[] {
   return out;
 }
 
-/** The placements a song's performance gets, with their windows; `misses` collects placements that didn't resolve. */
+/** The placements a song's performance gets, with their windows on its morae's clock (playback time less the song's
+ *  `offset`, as karaoke.ts evaluates them); `misses` collects placements that didn't resolve. */
 export function resolveSongMix(
   data: MixData,
   song: KaraokeSong,
@@ -267,6 +282,8 @@ export function resolveSongMix(
   if (!sm || sm.state !== "placements" || !sm.placements) return [];
   if (sm.version && !song.titleJa.includes(sm.version)) return [];
   const lines = sungLines(song);
+  const off = song.offset ?? 0;
+  const bounds: Bounds = { start: song.start - off, end: song.end - off };
 
   // tiers and versions, then one placement per slot (the most hardcore allowed, then the first listed)
   const allowed = sm.placements.filter(
@@ -287,11 +304,13 @@ export function resolveSongMix(
     end: number;
     gap: boolean;
     inline: boolean;
+    /** Stretched to MIN_WINDOW_S or given a `dur`: may stop early for the next placement. */
+    short?: boolean;
   }
   const items: Item[] = [];
   for (const p of chosen) {
     const r = placementRows(data, p);
-    const wins = r ? anchorWindows(song, lines, p.anchor) : [];
+    const wins = r ? anchorWindows(bounds, lines, p.anchor) : [];
     if (!r || !wins.length) {
       misses?.push(p);
       continue;
@@ -323,33 +342,47 @@ export function resolveSongMix(
     let t = s0;
     g.forEach((it, i) => {
       const d = it.p.dur ?? (flexW > 0 ? (flexS * weight(it, i)) / flexW : 0);
-      it.start = t;
-      it.end = t + d;
+      // never past the gap, even when the fixed seconds add up to more than it
+      it.start = Math.min(t, e0);
+      it.end = Math.min(t + d, e0);
       it.inline = i > 0;
       t += d;
     });
   }
 
-  const out: ResolvedMix[] = [];
   for (const it of items) {
-    let { start, end } = it;
-    if (!it.gap && it.p.dur) end = start + it.p.dur;
-    if (end - start < MIN_WINDOW_S) end = start + MIN_WINDOW_S;
-    if (start >= song.end) continue;
-    end = Math.min(end, song.end);
-    const rows = it.inline && it.r.leadIn ? [it.r.leadIn, ...it.r.rows] : it.r.rows;
-    out.push({ placement: it.p, nameJa: it.r.nameJa, nameEn: it.r.nameEn, start, end, rows: timeRows(rows, start, end) });
+    if (!it.gap && it.p.dur) it.end = it.start + it.p.dur;
+    it.short = !!it.p.dur;
+    if (it.end - it.start < MIN_WINDOW_S) {
+      it.end = it.start + MIN_WINDOW_S;
+      it.short = true;
+    }
+    it.end = Math.min(it.end, bounds.end);
   }
-  out.sort((a, b) => a.start - b.start);
+  const kept = items.filter((it) => it.start < bounds.end).sort((a, b) => a.start - b.start);
 
-  // lead-ins in the seconds before their chant, never over the previous placement
-  for (let i = 0; i < out.length; i++) {
-    const m = out[i];
-    const it = items.find((x) => x.p === m.placement);
-    if (!it || it.inline || !it.r.leadIn) continue;
-    const prevEnd = i > 0 ? Math.max(...out.slice(0, i).map((o) => o.end)) : song.start;
-    const s = Math.max(m.start - LEAD_IN_S, prevEnd, song.start);
-    if (m.start - s >= MIN_LEAD_IN_S) m.leadIn = { row: it.r.leadIn, start: s, end: m.start };
+  // a short call stops where the next placement starts (イエッタイガー off 投げKiss, then ズッキュン)
+  for (let i = 0; i + 1 < kept.length; i++) {
+    const it = kept[i];
+    const next = kept[i + 1].start;
+    if (it.short && it.end > next && next - it.start >= MIN_TRIMMED_S) it.end = next;
+  }
+
+  const out: ResolvedMix[] = [];
+  let prevEnd = bounds.start;
+  for (const it of kept) {
+    // a lead-in goes in the seconds before its chant, never over the previous placement; with no room there, inside
+    // the chant's window if it's long enough, as a later chant in a shared gap says it
+    let leadIn: TimedRow | undefined;
+    let inline = it.inline;
+    if (!inline && it.r.leadIn) {
+      const s = Math.max(it.start - LEAD_IN_S, prevEnd);
+      if (it.start - s >= MIN_LEAD_IN_S) leadIn = { row: it.r.leadIn, start: s, end: it.start };
+      else inline = it.end - it.start >= MIN_INLINE_LEAD_IN_WINDOW_S;
+    }
+    const rows = inline && it.r.leadIn ? [it.r.leadIn, ...it.r.rows] : it.r.rows;
+    out.push({ placement: it.p, nameJa: it.r.nameJa, nameEn: it.r.nameEn, start: it.start, end: it.end, rows: timeRows(rows, it.start, it.end), leadIn });
+    prevEnd = Math.max(prevEnd, it.end);
   }
   return out;
 }
@@ -407,18 +440,23 @@ function songAt(songs: KaraokeSong[], t: number): KaraokeSong | null {
 }
 
 /** What the calls row shows at `t`: the chant being shouted, its lead-in, a preview of the next one, or a note. */
-export function activeMix(data: MixData, file: KaraokeFile, t: number, mode: MixMode): MixDisplay | null {
+export function activeMix(data: MixData, file: KaraokeFile, playT: number, mode: MixMode): MixDisplay | null {
   if (mode === "off") return null;
-  const song = songAt(file.songs, t);
+  const song = songAt(file.songs, playT);
   if (!song || song.songId === undefined) return null;
   const sm = data.songs[song.songId];
   if (!sm) return null;
   if (sm.state === "no-call" || sm.state === "ura-only") {
+    const t = playT;
     const n = NOTES[sm.state];
     const e = song.start + NOTE_S;
     if (t > e) return null;
     return { row: n, start: song.start, end: e, kind: "note", nameJa: n.nameJa, nameEn: n.nameEn, tier: "mainstream", opacity: fade(t, song.start, e) };
   }
+  // placements are on the morae's clock; the display's times go back to playback time (what drawMix gets)
+  const off = song.offset ?? 0;
+  const t = playT - off;
+  const songStart = song.start - off;
   const mixes = cachedMix(data, song, mode === "all");
   let cur: ResolvedMix | null = null;
   for (const m of mixes) {
@@ -427,7 +465,7 @@ export function activeMix(data: MixData, file: KaraokeFile, t: number, mode: Mix
   if (cur) {
     const r = cur.rows.find((x) => t < x.end) ?? cur.rows[cur.rows.length - 1];
     const base = { nameJa: cur.nameJa, nameEn: cur.nameEn, tier: cur.placement.tier };
-    return { ...base, row: r.row, start: r.start, end: r.end, kind: "chant", opacity: fade(t, cur.start, cur.end) };
+    return { ...base, row: r.row, start: r.start + off, end: r.end + off, kind: "chant", opacity: fade(t, cur.start, cur.end) };
   }
   // the next MIX: its lead-in being shouted, or a dim look at its first row while it's coming up
   for (const m of mixes) {
@@ -435,13 +473,32 @@ export function activeMix(data: MixData, file: KaraokeFile, t: number, mode: Mix
     if (m.start - t > NEXT_AHEAD_S) break;
     const base = { nameJa: m.nameJa, nameEn: m.nameEn, tier: m.placement.tier };
     if (m.leadIn && t >= m.leadIn.start) {
-      return { ...base, row: m.leadIn.row, start: m.leadIn.start, end: m.leadIn.end, kind: "leadIn", opacity: 1 };
+      return { ...base, row: m.leadIn.row, start: m.leadIn.start + off, end: m.leadIn.end + off, kind: "leadIn", opacity: 1 };
     }
     const until = m.leadIn ? m.leadIn.start : m.start;
-    const prevEnd = Math.max(song.start, ...mixes.filter((o) => o.end <= t).map((o) => o.end));
-    return { ...base, row: m.rows[0].row, start: m.start, end: m.start, kind: "preview", opacity: 0.55 * fade(t, Math.max(prevEnd, m.start - NEXT_AHEAD_S), until) };
+    const prevEnd = Math.max(songStart, ...mixes.filter((o) => o.end <= t).map((o) => o.end));
+    return { ...base, row: m.rows[0].row, start: m.start + off, end: m.start + off, kind: "preview", opacity: 0.55 * fade(t, Math.max(prevEnd, m.start - NEXT_AHEAD_S), until) };
   }
   return null;
+}
+
+/** Every kana and Latin character the calls can draw (the MP4 export loads their font slices before burning frames). */
+export function allMixText(data: MixData): string {
+  const rows: string[] = [...Object.values(NOTES).flatMap((n) => [n.ja, n.romaji, n.nameJa, n.nameEn])];
+  const add = (r?: MixRow | null) => r && rows.push(r.ja, r.romaji);
+  for (const d of Object.values(data.defs)) {
+    rows.push(d.nameJa, d.nameEn);
+    add(d.leadIn);
+    d.rows.forEach(add);
+  }
+  for (const sm of Object.values(data.songs)) {
+    for (const p of sm.placements ?? []) {
+      rows.push(p.nameJa ?? "", p.nameEn ?? "");
+      add(p.leadIn);
+      p.rows?.forEach(add);
+    }
+  }
+  return [...new Set(rows.join(""))].join("");
 }
 
 /** Plain text of what's shown (the sr-only mirror). */

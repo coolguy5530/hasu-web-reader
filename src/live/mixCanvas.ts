@@ -1,17 +1,18 @@
 /**
  * The calls row (mix.ts) on the karaoke canvas: one row above the lyric rows (at their place when lyrics are off), a
  * small chip naming the chant, and the row's tokens wiping in turn in the audience's colour. Shared by LiveKaraoke's
- * overlay and videoExport's burn-in, like karaokeCanvas.ts.
+ * overlay and videoExport's burn-in, like karaokeCanvas.ts, and drawn the same way: each row is rendered once into two
+ * bitmaps (unsung, sung), and a frame blits the unsung one and the sung one clipped to the wipe.
  */
 import type { KaraokeMode } from "./karaoke";
-import type { MixDisplay } from "./mix";
+import type { MixDisplay, MixTier } from "./mix";
 
 // Noto Sans JP 600 for kana and romaji alike: live.html loads it, and the chants mix kana, Latin and 👏
 const MIX_FONT = '"Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif';
 const MIX_WEIGHT = 600;
 const DARK_OUTLINE = "#0b0f18";
 // the game's gradient ends (#65defc → #938aff): cyan for the calls, violet for "All calls" extras
-const WIPE_FILL = { established: "#65defc", mainstream: "#65defc", hardcore: "#938aff" } as const;
+const WIPE_FILL: Record<MixTier, string> = { established: "#65defc", mainstream: "#65defc", hardcore: "#938aff" };
 
 let fontRequested = false;
 
@@ -22,6 +23,102 @@ export function loadMixFonts(text?: string): Promise<void> {
     () => {},
     () => {},
   );
+}
+
+interface RowBitmaps {
+  base: HTMLCanvasElement | OffscreenCanvas;
+  sung: HTMLCanvasElement | OffscreenCanvas;
+  /** Token left edges and widths, the row's width, and the bitmaps' padding, in CSS pixels at `size`. */
+  xs: number[];
+  widths: number[];
+  total: number;
+  padX: number;
+  ascent: number;
+  height: number;
+}
+
+const CACHE_MAX = 16;
+const cache = new Map<string, RowBitmaps>();
+
+// a row drawn before its web font arrived is drawn again in the real face
+if (typeof document !== "undefined" && document.fonts) {
+  document.fonts.addEventListener("loadingdone", () => cache.clear());
+}
+
+function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas {
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  return new OffscreenCanvas(w, h);
+}
+
+function rowBitmaps(text: string, name: string, tier: MixTier, size: number, dpr: number): RowBitmaps {
+  const key = `${text}|${name}|${tier}|${size}|${dpr}`;
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
+  const measure = makeCanvas(1, 1).getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  const font = `${MIX_WEIGHT} ${size}px ${MIX_FONT}`;
+  const chipSize = Math.max(10, Math.round(size * 0.44));
+  const chipFont = `${MIX_WEIGHT} ${chipSize}px ${MIX_FONT}`;
+  measure.font = font;
+  const tokens = text.trim().split(/\s+/);
+  const gap = measure.measureText(" ").width * 1.4;
+  const widths = tokens.map((tok) => measure.measureText(tok).width);
+  const xs: number[] = [];
+  let x = 0;
+  for (const w of widths) {
+    xs.push(x);
+    x += w + gap;
+  }
+  const total = x - gap;
+  measure.font = chipFont;
+  const chipW = measure.measureText(name).width + chipSize * 1.1;
+  const chipH = chipSize * 1.5;
+
+  const padX = Math.ceil(size * 0.3 + 4);
+  const chipTop = Math.ceil(size * 1.12 + chipH);
+  const ascent = chipTop + 4;
+  const height = ascent + Math.ceil(size * 0.4 + 4);
+  const width = Math.max(total, chipW) + padX * 2;
+  const pxW = Math.max(1, Math.ceil(width * dpr));
+  const pxH = Math.max(1, Math.ceil(height * dpr));
+
+  const draw = (sung: boolean) => {
+    const c = makeCanvas(pxW, pxH);
+    const g = c.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    g.setTransform(dpr, 0, 0, dpr, padX * dpr, ascent * dpr);
+    g.textBaseline = "alphabetic";
+    g.lineJoin = "round";
+    if (!sung) {
+      // the chip: the chant's name, above the row's left end
+      g.fillStyle = "rgba(15, 23, 42, 0.82)";
+      g.beginPath();
+      g.roundRect(0, -chipTop, chipW, chipH, chipH / 2);
+      g.fill();
+      g.font = chipFont;
+      g.fillStyle = WIPE_FILL[tier];
+      g.fillText(name, chipSize * 0.55, -chipTop + chipH * 0.72);
+    }
+    // every outline before every fill, so a thick outline never covers the next token
+    g.font = font;
+    g.strokeStyle = sung ? "#ffffff" : DARK_OUTLINE;
+    g.lineWidth = size * 0.24 + (sung ? 2 : 0);
+    tokens.forEach((tok, i) => g.strokeText(tok, xs[i], 0));
+    g.fillStyle = sung ? WIPE_FILL[tier] : "#ffffff";
+    tokens.forEach((tok, i) => g.fillText(tok, xs[i], 0));
+    return c;
+  };
+  const entry: RowBitmaps = { base: draw(false), sung: draw(true), xs, widths, total, padX, ascent, height };
+  cache.set(key, entry);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+  return entry;
 }
 
 export interface MixLayout {
@@ -57,69 +154,33 @@ export function drawMix(
   const bottomBaseline = height - bottomPad - lyricSize * 0.18;
   const lyricRows = !layout.lyrics ? 0 : height >= 280 ? 2 : 1;
   const baseline = bottomBaseline - rowPitch * lyricRows - (lyricRows ? size * 0.35 : 0);
+  // the caller's DPR, as drawKaraoke infers it (LiveKaraoke sets it; videoExport draws at 1)
+  const tf = ctx.getTransform();
+  const dpr = Math.round(Math.max(1, Math.min(2, Math.hypot(tf.a, tf.b) || 1)) * 100) / 100;
 
-  const text = mode === "romaji" ? d.row.romaji : d.row.ja;
-  const tokens = text.trim().split(/\s+/);
-  const name = mode === "romaji" ? d.nameEn : d.nameJa;
+  const tier = d.tier ?? "established";
+  const b = rowBitmaps(mode === "romaji" ? d.row.romaji : d.row.ja, mode === "romaji" ? d.nameEn : d.nameJa, tier, size, dpr);
+  const fit = Math.min(1, (width * 0.9) / Math.max(1, b.total));
+  const w = b.base.width / dpr;
+  const h = b.base.height / dpr;
 
   ctx.save();
   ctx.globalAlpha = d.opacity;
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-  ctx.lineJoin = "round";
-  ctx.font = `${MIX_WEIGHT} ${size}px ${MIX_FONT}`;
-  const gap = ctx.measureText(" ").width * 1.4;
-  const widths = tokens.map((tok) => ctx.measureText(tok).width);
-  const total = widths.reduce((a, b) => a + b, 0) + gap * (tokens.length - 1);
-  const maxW = width * 0.9;
-  const fit = Math.min(1, maxW / Math.max(1, total));
-
   ctx.translate(width / 2, baseline);
   ctx.scale(fit, fit);
-  ctx.translate(-total / 2, 0);
-
-  // the chip: the chant's name, above the row's left end
-  const chipSize = Math.max(10, Math.round(size * 0.44));
-  ctx.font = `${MIX_WEIGHT} ${chipSize}px ${MIX_FONT}`;
-  const chipW = ctx.measureText(name).width + chipSize * 1.1;
-  const chipH = chipSize * 1.5;
-  const chipY = -size * 1.12 - chipH;
-  ctx.fillStyle = d.kind === "preview" ? "rgba(15, 23, 42, 0.7)" : "rgba(15, 23, 42, 0.82)";
-  ctx.beginPath();
-  ctx.roundRect(0, chipY, chipW, chipH, chipH / 2);
-  ctx.fill();
-  ctx.fillStyle = WIPE_FILL[d.tier ?? "established"];
-  ctx.fillText(name, chipSize * 0.55, chipY + chipH * 0.72);
-
-  // the row: dark outline and white fill, then the wiped part in the audience colour under a white outline
-  ctx.font = `${MIX_WEIGHT} ${size}px ${MIX_FONT}`;
-  const xs: number[] = [];
-  let x = 0;
-  for (const w of widths) {
-    xs.push(x);
-    x += w + gap;
-  }
-  const paint = (stroke: string, fill: string, lw: number) => {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = lw;
-    tokens.forEach((tok, i) => ctx.strokeText(tok, xs[i], 0));
-    ctx.fillStyle = fill;
-    tokens.forEach((tok, i) => ctx.fillText(tok, xs[i], 0));
-  };
-  paint(DARK_OUTLINE, "#ffffff", size * 0.24);
-
+  ctx.translate(-b.total / 2, 0);
+  ctx.drawImage(b.base, -b.padX, -b.ascent, w, h);
   if (d.kind === "chant" || d.kind === "leadIn") {
     const p = d.end > d.start ? Math.max(0, Math.min(1, (t - d.start) / (d.end - d.start))) : 1;
-    const at = p * tokens.length;
-    const i = Math.min(tokens.length - 1, Math.floor(at));
-    const wipeX = p >= 1 ? total : xs[i] + widths[i] * (at - i);
+    const n = b.widths.length;
+    const at = p * n;
+    const i = Math.min(n - 1, Math.floor(at));
+    const wipeX = p >= 1 ? b.total + b.padX : b.xs[i] + b.widths[i] * (at - i);
     if (wipeX > 0) {
-      ctx.save();
       ctx.beginPath();
-      ctx.rect(-size, -size * 1.4, wipeX + size, size * 2);
+      ctx.rect(-b.padX, -b.ascent, wipeX + b.padX, h);
       ctx.clip();
-      paint("#ffffff", WIPE_FILL[d.tier ?? "established"], size * 0.24 + 2);
-      ctx.restore();
+      ctx.drawImage(b.sung, -b.padX, -b.ascent, w, h);
     }
   }
   ctx.restore();
