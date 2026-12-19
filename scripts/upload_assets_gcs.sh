@@ -58,11 +58,13 @@ for rel in "$@"; do
   rm -rf "$STAGE/glb" "$STAGE/rest"
   uv run "$(dirname "$0")/glb_brotli.py" stage "$src" "$STAGE/glb" "$STAGE/rest"
   name="$(basename "$src")"
-  if [ -e "$STAGE/glb/$name" ]; then
-    gcloud storage cp --recursive "$STAGE/glb/$name" "$dest/" \
-      --content-encoding=br \
-      --content-type=model/gltf-binary \
-      --cache-control="$CACHE_CONTROL, no-transform"
+  # (rsync --checksums-only for a folder: Brotli output is deterministic, so unchanged GLBs match the bucket's MD5
+  # and aren't sent again)
+  glb_meta=(--content-encoding=br --content-type=model/gltf-binary --cache-control="$CACHE_CONTROL, no-transform")
+  if [ -d "$STAGE/glb/$name" ]; then
+    gcloud storage rsync --recursive --checksums-only "$STAGE/glb/$name" "$dest/$name" "${glb_meta[@]}"
+  elif [ -e "$STAGE/glb/$name" ]; then
+    gcloud storage cp "$STAGE/glb/$name" "$dest/" "${glb_meta[@]}"
   fi
   if [ -e "$STAGE/rest/$name" ]; then
     gcloud storage cp --recursive "$STAGE/rest/$name" "$dest/" \
@@ -71,17 +73,13 @@ for rel in "$@"; do
   fi
   # Python's mimetypes (used by gcloud) guesses video/webm for the voice/SE clips, which are audio-only
   # Opus. (GLBs get theirs as they're uploaded, above.)
-  for ext_type in "webm:audio/webm"; do
-    ext="${ext_type%%:*}"
-    ctype="${ext_type#*:}"
-    if [ -d "$src" ]; then
-      if gcloud storage ls "$BUCKET/$rel/**.$ext" >/dev/null 2>&1; then
-        gcloud storage objects update "$BUCKET/$rel/**.$ext" --content-type="$ctype" >/dev/null
-      fi
-    elif [ "${rel##*.}" = "$ext" ]; then
-      gcloud storage objects update "$BUCKET/$rel" --content-type="$ctype" >/dev/null
+  if [ -d "$src" ]; then
+    if gcloud storage ls "$BUCKET/$rel/**.webm" >/dev/null 2>&1; then
+      gcloud storage objects update "$BUCKET/$rel/**.webm" --content-type=audio/webm >/dev/null
     fi
-  done
+  elif [ "${rel##*.}" = "webm" ]; then
+    gcloud storage objects update "$BUCKET/$rel" --content-type=audio/webm >/dev/null
+  fi
   # Best effort: a failed copy mustn't stop the remaining uploads or the assetVersions refresh. Only
   # for the production bucket (a trial upload elsewhere shouldn't replace the store's copy). cp -c
   # clones on APFS (no extra disk) and -L copies a symlink's target, as gcloud uploaded it.

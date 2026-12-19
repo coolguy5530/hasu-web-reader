@@ -332,8 +332,9 @@ gcloud storage cp -r gs://hasu-archive-assets/live/fes-20251031 public/assets/li
 gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/
 ```
 
-GLBs are stored with `Content-Encoding: br` (Brotli, since 2026-12-18, #196: the costumes then, other folders' GLBs as
-they're next uploaded) and JSON with `Content-Encoding: gzip`. Browsers decompress both. `gcloud storage cp` decompresses
+GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; on that day one costume,
+3d_costume_1001102101, with the rest of `3d/costume` staged for an upload from the owner's Terminal; other folders'
+GLBs switch as they're next uploaded, so the bucket holds both) and JSON with `Content-Encoding: gzip`. Browsers decompress both. `gcloud storage cp` decompresses
 only gzip: a GLB comes down as Brotli bytes, so run `uv run scripts/glb_brotli.py decode <files>` on it
 (`cache_episode_assets.py` does). The costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
 (iOS 27 simulator): a Brotli test object came back with `Content-Encoding: br` and decoded to the exact GLB on all of

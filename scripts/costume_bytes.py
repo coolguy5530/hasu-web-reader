@@ -4,8 +4,8 @@
     uv run scripts/costume_bytes.py <glb> [...] [--levers]
     uv run scripts/costume_bytes.py --sample 40 [--seed 196]   (random costumes from the local store)
 
-For each GLB: its size raw, as gzip -9 (what `gcloud storage cp --gzip-local` stores and the browser downloads) and as
-Brotli q11 with a 16 MB window, then the same three per kind of bytes: textures (WebP or KTX2 ASTC), geometry
+For each GLB: its size raw, as gzip -9 (what `gcloud storage cp --gzip-local` stored and the browser downloaded until
+#196) and as Brotli q11 with a 16 MB window (how GLBs are stored since: scripts/glb_brotli.py), then the same three per kind of bytes: textures (WebP or KTX2 ASTC), geometry
 (positions, normals, tangents, UVs, indices), skin (joints, weights, inverse bind matrices), morph targets, the JSON
 chunk. Each kind is compressed on its own, so the kinds don't add up to the whole file exactly.
 

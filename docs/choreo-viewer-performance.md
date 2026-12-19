@@ -65,8 +65,8 @@ frame: `cpu` until update returns, `frame` until a 1-pixel readback returns (the
 in turn within each run (`--variants`), because other sessions kept the machine at load average ~40 that day:
 compare the numbers within one table, not with the ones above. "Phone class" is the Light preset at a 390 × 844
 DPR 3 portrait page (a 573 × 322 canvas) with CDP's CPU throttle at 4×; nothing here throttles the GPU. The dev
-server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip-stored GLBs with their
-`Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
+server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip- or Brotli-stored GLBs with
+their `Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
 
 | per frame, median | desktop, Game (992 × 606) | phone class, Light |
 | --- | --- | --- |
@@ -318,8 +318,9 @@ go-ahead (a worker architecture).
      with a long window gets less (4.05 MB where Brotli gets 3.71 for 3d_costume_1001102101). Brotli output has no
      timestamp, so a re-upload of an unchanged file keeps its MD5 and directory version. **Adopted 2026-12-18:** GLBs are
      stored `Content-Encoding: br` (`upload_assets_gcs.sh`, `scripts/glb_brotli.py`; asset-server.md, "Downloading"),
-     checked first on GCS, the CDN, Chrome and iPhone Safari with a test object. All 950 costume GLBs re-encoded:
-     11.13 GB raw, 2.92 GB as Brotli. With Brotli costumes, 104-ep3-part3 had 19.99 MB before line 1's stage instead of
+     checked first on GCS, the CDN, Chrome and iPhone Safari with a test object. The 950 costume GLBs (11.13 GB raw)
+     are 2.92 GB as Brotli; one costume (3d_costume_1001102101) was uploaded that way on 2026-12-18, the other 949
+     wait for an upload from the owner's Terminal. With Brotli costumes, 104-ep3-part3 had 19.99 MB before line 1's stage instead of
      23.25 and was ready at 17.6 s instead of 19.9 (its gate still timed out); 103-ep17-part1 10.61 MB instead of 11.56,
      11.8 s instead of 12.2.
   2. **Mip level 0 of every texture deferred** (fetched after the first frame): −46 to −50% of the first download (six

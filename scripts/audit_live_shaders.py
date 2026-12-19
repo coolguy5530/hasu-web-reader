@@ -22,11 +22,14 @@ from __future__ import annotations
 
 import argparse
 import collections
-import gzip
 import json
 import re
 import struct
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from glb_brotli import decode_glb  # noqa: E402
 
 # keep in step with stageLighting.ts LIGHTBAKE_SHADER and LiveStage.prepareVenue
 LIGHTBAKE = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)")
@@ -40,9 +43,7 @@ PROP_PORTED = ("Ip0013/BG/unlit_lightmap_uv2_cull", "Universal Render Pipeline/U
 
 
 def load(p: Path) -> dict:
-    b = p.read_bytes()
-    if b[:2] == b"\x1f\x8b":
-        b = gzip.decompress(b)
+    b = decode_glb(p.read_bytes())  # stored Brotli- or gzip-encoded where gcloud kept it so
     n = struct.unpack("<I", b[12:16])[0]
     return json.loads(b[20:20 + n])
 

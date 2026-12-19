@@ -32,10 +32,12 @@ import re
 import shutil
 import subprocess
 import urllib.error
+import sys
 import urllib.request
 from pathlib import Path
 
-import brotli
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from glb_brotli import decode_glb  # noqa: E402
 
 GCS_BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 HTTP_BASE = os.environ.get("HASU_ASSET_BASE_URL", "").rstrip("/")
@@ -88,9 +90,7 @@ def normalize_bgm_id(raw_bgm: str) -> str:
 
 def unbrotli(data: bytes, rel_path: str) -> bytes:
     """GLBs are stored Brotli-encoded (scripts/glb_brotli.py), which gcloud and urllib save as stored."""
-    if rel_path.endswith(".glb") and data[:4] != b"glTF":
-        return brotli.decompress(data)
-    return data
+    return decode_glb(data) if rel_path.endswith(".glb") else data
 
 
 def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
