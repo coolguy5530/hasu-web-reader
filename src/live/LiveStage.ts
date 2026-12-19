@@ -1111,14 +1111,19 @@ export class LiveStage {
   }
 
   /**
-   * Work out the world matrices while render() has turned the renderer's own update off. The flag also
-   * keeps updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale), so lift it:
-   * inside render(), update the scene through this, never scene.updateMatrixWorld() directly.
+   * Work out the world matrices while render() has turned the renderer's own update off. That flag also
+   * keeps scene.updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale): inside
+   * render(), update the scene through this, never scene.updateMatrixWorld() directly.
    */
   private updateWorld() {
-    this.scene.matrixWorldAutoUpdate = true;
-    this.scene.updateMatrixWorld();
-    this.scene.matrixWorldAutoUpdate = false;
+    const scene = this.scene;
+    scene.updateMatrix();
+    scene.matrixWorld.copy(scene.matrix);
+    scene.matrixWorldNeedsUpdate = false;
+    // Hidden objects aren't drawn, so their subtrees are skipped: the costumes a member isn't wearing, members off
+    // stage or out of view, the venue while it's off (~40% of the nodes on a phone). Whatever poses them works out
+    // the matrices it reads itself (the cloth, the items, getWorldQuaternion's chain walks).
+    for (const c of scene.children) if (c.visible) c.updateMatrixWorld(true);
   }
 
   /**

@@ -322,6 +322,31 @@ the scene with the frame number stepped back by one. 105-ep5-part4 line 34, head
 M5 Max (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442, 0.65–0.69 → 0.46 ms at 1704×786 (as
 cheap as no mask), byte-identical frames.
 
+### N. Leave hidden subtrees out of the world matrices
+
+**Done (2026-12-18).** K's one update a frame still walked every node, and ~40% of them are hidden: the costumes a
+member isn't wearing (each member's rigs stay loaded), members off stage, members `cull` hides out of view, the venue
+while it's off. BGP 47:32 has 9,092 nodes, 3,601 of them under a hidden object. `LiveStage.updateWorld()` now updates
+only the scene's visible top-level children; what poses a hidden rig brings the matrices it reads up to date itself
+(the cloth updates its model, items and `getWorldQuaternion` walk their chains), and a rig shown again is updated in
+the same frame's pass. `updateWorld` per playback frame, timed inside `update(t)` with the two versions alternating every
+20 frames over 480 (a wrapper on `updateWorld` in the page; load average 20–40 that day):
+
+| | before | after |
+| --- | --- | --- |
+| phone class, Light | 7.0 ms (p95 8.6), frame cpu 48.6 ms | 5.0 ms (p95 6.3), frame cpu 46.0 ms |
+| desktop, Game | 1.6 ms (p95 2.2), frame cpu 16.7 ms | 1.2 ms (p95 1.7), frame cpu 16.4 ms |
+
+Whole frames through `live_perf.mjs` moved within the day's noise (±3 ms between runs). Pixel-identical: playback
+sequences rendered both ways in one page, compared every 10–20 frames: BGP 47:32 front, mirrored, fan cam (6 members
+culled), the stream's camera for 10 s (Light, cuts and culling), members leaving (60:55) and coming back (64:26), on
+Light and Game; 竜胆祭 69:45 playing and orbiting. 0 px everywhere (竜胆祭's first run of a page differs from its later
+ones by the same pixels with or without the change). The deployed site and the branch through `compare_archive.py`
+(BGP 2852, 2900, 3872, 4100 s): 0 px.
+
+The rest of `updateWorld` is the visible members (~300 nodes each), which the cloth's own `model.updateMatrixWorld(true)`
+has already worked out once that frame, and the static venue (2,422 nodes, none moving in Light; the moving heads in Game).
+
 ## 3. Minimal as the data saver on mobile data (decided 2026-12-08, built 2026-12-16 as Practice, #137)
 
 Data, not GPU, is the cost on cellular. Stored sizes for fes-20260330: costumes 153 MB (22 ×
@@ -395,6 +420,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 10 | ~~Lighting tracks (J)~~ **done for the avatar tracks (#76)**: 0.42 → 0.34 ms; the venue's renderer tracks are ~0.07 ms | low | low | none |
 | — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
 | 11 | H, I, rest of J | varies | varies | none |
+| 12 | ~~N. Hidden subtrees out of the world matrices~~ **done (2026-12-18)**: phone-class `updateWorld` 7.0 → 5.0 ms per frame | low–medium (every frame) | low | none |
 
 Ruled out: **half-resolution pool depth** (the game's `_LowResolutionDepthTex`). Measured no gain
 here (7.6 vs 7.8 ms per pass) because the pass is draw-call-bound, and it would add slight halos at
