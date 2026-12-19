@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { STENCIL_FUNC, STENCIL_OP, toonGlobals, toonLightEulerUnity } from "../gameToonMaterial";
+import { STENCIL_FUNC, STENCIL_OP, toonGlobals, toonLightEulerUnity, unityWorldMirror } from "../gameToonMaterial";
 import * as P from "../shaders/pjskToonGame";
 
 /**
@@ -17,7 +17,26 @@ interface Program {
   frag: string;
   uniforms: Record<string, [string, number | null]>;
 }
-const program = (vert: string, frag: string, uniforms: Program["uniforms"]): Program => ({ vert, frag, uniforms });
+/**
+ * The varyings, interpolated at the centroid of the samples a pixel covers (`centroid out` / `in`) rather than at the
+ * pixel centre. HLSLcc declares them without it, so under MSAA (4 samples, on the canvas and the depth of field's
+ * scene target alike) an edge pixel whose centre lies outside the triangle ran the shader on values extrapolated to
+ * that centre, and the game's maths there (the normals' inversesqrt, `exp2(log2(N·H) * 10 / _SpecularPower)` with the
+ * hair and face materials' _SpecularPower 0, Inf − Inf in the ambient overlay) gave NaN, ±Inf or values in the
+ * hundreds. The 8-bit canvas stores those as 0 or 1 per sample, so nothing showed; the depth of field's half-float
+ * target kept them and its bokeh spread each into a black or white disc (docs/pjsk-cast-swap.md, "Edge pixels under
+ * MSAA"). With centroid every sample is shaded with values from its own triangle, as without MSAA.
+ */
+function program(vert: string, frag: string, uniforms: Program["uniforms"]): Program {
+  const v = vert.replace(/^out (?=(?:highp|mediump|lowp) )/gm, "centroid out ");
+  const f = frag.replace(/^in (?=(?:highp|mediump|lowp) )/gm, "centroid in ");
+  // all varyings or none: GLSL ES 3.00 links an output to an input only if both or neither are centroid
+  if (/^\s*out\s/m.test(v) || /^\s*in\s/m.test(f)) {
+    console.warn("PJSK shader: varyings in an unexpected form, left without centroid");
+    return { vert, frag, uniforms };
+  }
+  return { vert: v, frag: f, uniforms };
+}
 const TOON = program(P.TOON_VERT, P.TOON_FRAG, P.TOON_UNIFORMS);
 const FACE = program(P.FACE_VERT, P.FACE_FRAG, P.FACE_UNIFORMS);
 const HAIR = program(P.HAIR_VERT, P.HAIR_FRAG, P.HAIR_UNIFORMS);
@@ -175,9 +194,10 @@ function flatDir(v: THREE.Vector3, sign: number): [number, number] {
 /** Unity's Quaternion.eulerAngles.y (Z, X, Y order, made positive) of a node's world rotation. */
 function unityEulerY(node: THREE.Object3D): number {
   node.getWorldQuaternion(_q);
-  // The reader's world is Unity's with z flipped, and glTF nodes are x-mirrored from Unity's, so
-  // Unity's rotation is S_z · R · S_x = (S_z R S_z) · Ry(180°).
-  _q.set(-_q.x, -_q.y, _q.z, _q.w).multiply(Y180);
+  // glTF nodes are x-mirrored from Unity's. The story reader's world is Unity's with z flipped, so Unity's
+  // rotation is S_z · R · S_x = (S_z R S_z) · Ry(180°); the live viewer's flips x, so it's S_x · R · S_x.
+  if (unityWorldMirror() === "x") _q.set(_q.x, -_q.y, -_q.z, _q.w);
+  else _q.set(-_q.x, -_q.y, _q.z, _q.w).multiply(Y180);
   _euler.setFromQuaternion(_q, "YXZ");
   return (THREE.MathUtils.radToDeg(_euler.y) + 360) % 360;
 }

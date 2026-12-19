@@ -19,10 +19,10 @@ npm run dev                                  # http://localhost:5173/?story=103-
 
 `public/assets/` is not in git. `cache-assets` downloads an episode's models (with their
 toon material files), motions, backgrounds, voice and sound effects from our asset bucket,
-`gs://hasu-web-reader-assets` (BGM is copied from `../hasu-dub/bgm` when available). Assets
+`gs://hasu-archive-assets` (BGM is copied from `../hasu-dub/bgm` when available). Assets
 that aren't in the bucket yet must be exported from the raw game data and uploaded first;
-the material files (`public/assets/3d/costume/*/*_materials.json`) come from
-`scripts/export_toon_materials.py`.
+the costume files (`public/assets/3d/costume/<id>/`: GLB, ASTC GLB, `_materials.json`) come from
+`scripts/export_costume.py`.
 
 ## Regenerating scenario data
 
@@ -42,15 +42,15 @@ downloads JMdict into `data_cache/jmdict/` (~165 MB, git-ignored).
 | `public/assets/` | cached game assets | `npm run cache-assets -- <scriptId>` |
 | `data_cache/jmdict/` | dictionary download | `npm run build-scenarios` |
 | `data-inspect/`, `.inspect-tmp/` | raw game asset dumps, scratch space | local only |
-| `data-inspect/story_main_txt/` | the game's story scripts | unzip `gs://hasu-web-reader-assets/dump/story_main_txt.zip` there |
+| `data-inspect/story_main_txt/` | the game's story scripts | unzip `gs://hasu-archive-assets/dump/story_main_txt.zip` there |
 
 ## Hosting & deployment
 
-Processed assets are stored in the `gs://hasu-web-reader-assets` bucket (project
-`future-name-201021`; private, CORS for GET/HEAD). Production builds on GitHub Pages
+Processed assets are stored in the `gs://hasu-archive-assets` bucket (project
+`hasu-archive`; private, CORS for GET/HEAD). Production builds on GitHub Pages
 (`https://coolguy5530.github.io/hasu-web-reader/`, deployed by `.github/workflows/deploy-pages.yml`)
 point `VITE_ASSET_BASE_URL` at the Cloud Run V4 signed-URL redirect service in
-`services/asset-signer/` (`https://hasu-asset-signer-278890546984.us-central1.run.app`);
+`services/asset-signer/` (`https://hasu-asset-signer-396219585185.us-central1.run.app`);
 local dev reads `public/assets/` unless overridden in `.env.local`.
 Upload a cached folder with paths mirrored:
 
@@ -61,7 +61,7 @@ scripts/upload_assets_gcs.sh 3d          # GLB/JSON stored gzip-encoded
 To test remote asset loading locally in `.env.local` (git-ignored):
 
 ```sh
-VITE_ASSET_BASE_URL=https://hasu-asset-signer-278890546984.us-central1.run.app
+VITE_ASSET_BASE_URL=https://hasu-asset-signer-396219585185.us-central1.run.app
 VITE_REMOTE_ASSET_PREFIXES=3d/           # empty = all assets
 ```
 

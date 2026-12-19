@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { ASSET_VERSIONS } from "./assetVersions";
+import { cachingFetch } from "./assetCache";
+import { dirVersion, requestMethod, requestSignal, requestUrl } from "./assetPaths";
 
 /**
- * Optional remote asset hosting (the hasu-web-reader-assets GCS bucket / Cloud Run signer)
+ * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
  * and subpath-aware URL resolution (e.g. `/hasu-web-reader/` on GitHub Pages).
  */
 const BASE = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
@@ -69,13 +70,7 @@ function versioned(path: string): string {
   // gets joined with file names, and those URLs are versioned when they come through here
   const slash = file.lastIndexOf("/");
   if (slash < 0 || !file.slice(slash + 1).includes(".") || /[?&]v=/.test(path)) return path;
-  let dir = file.slice(0, slash);
-  try {
-    dir = decodeURIComponent(dir);
-  } catch {
-    // keep it encoded
-  }
-  const v = ASSET_VERSIONS[dir];
+  const v = dirVersion(file);
   return v ? `${path}${q < 0 ? "?" : "&"}v=${v}` : path;
 }
 
@@ -121,8 +116,9 @@ export function rewriteAssetUrls<T>(data: T): T {
  * and the files are cached under them, and some loads ask for force-cache). JS can't
  * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
  * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
- * also replaces its cached copy for later visits. Three.js TextureLoader images and <audio> elements
- * don't go through fetch and aren't covered.
+ * also replaces its cached copy for later visits; the site's own copies (assetCache.ts) are emptied. Three.js
+ * TextureLoader images and <audio> elements don't go through fetch and aren't covered. It skips only the browser's
+ * cache: a versioned file still comes from the Cloud CDN's copy for that v (docs/asset-server.md, "Cloud CDN").
  */
 const REFRESH_FLAG = "hasu-reader.refreshAssets";
 const REFRESH_PARAM = "refreshAssets"; // the flag when sessionStorage isn't available
@@ -167,7 +163,7 @@ function installRefreshFetch() {
   const fresh = new Set<string>();
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const raw = requestUrl(input);
     let key: string;
     try {
       key = new URL(raw, window.location.href).href;
@@ -183,11 +179,52 @@ function installRefreshFetch() {
   console.info("[assets] reloading files from the network (Reload latest files)");
 }
 
-export function installRemoteAssets() {
+/**
+ * A dropped connection fails every request riding on it at once: on 2026-12-14 every download of a
+ * live in flight from storage.googleapis.com failed in the same instant (ERR_QUIC_PROTOCOL_ERROR,
+ * "Failed to fetch"), and the members stayed skeletons and the stage missing until a reload. So a GET
+ * or HEAD that fails at the network level (fetch rejects; an HTTP error status resolves and isn't
+ * retried, and the bucket's 404s for files a live lacks do resolve) is tried again after about 1 s and
+ * then 3 s (±25%, so the requests that failed together don't return together), unless the browser is
+ * offline or the request was aborted. A failure partway through a body isn't covered (none was seen),
+ * nor are TextureLoader images and <audio>, which don't use fetch.
+ */
+const RETRY_DELAYS_MS = [1000, 3000];
+
+function installFetchRetry() {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const method = requestMethod(input, init);
+    const signal = requestSignal(input, init);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await nativeFetch(input, init);
+      } catch (e) {
+        const retry = (method === "GET" || method === "HEAD") && attempt < RETRY_DELAYS_MS.length &&
+          e instanceof TypeError && !signal?.aborted && navigator.onLine !== false;
+        if (!retry) throw e;
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", done);
+            resolve(); // an abort meanwhile: the next fetch rejects with it at once
+          };
+          const timer = setTimeout(done, RETRY_DELAYS_MS[attempt] * (0.75 + Math.random() * 0.5));
+          signal?.addEventListener("abort", done, { once: true });
+        });
+      }
+    }
+  };
+}
+
+/** `keepCopies`: keep the story's files in the Cache API (assetCache.ts); the story reader's entry point asks for it. */
+export function installRemoteAssets(keepCopies = false) {
+  installFetchRetry(); // underneath everything below
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
-  const nativeFetch = window.fetch.bind(window);
+  // the site's own copies of the files it keeps (assetCache.ts), under the rewrite: they're keyed by final URLs
+  const nativeFetch = keepCopies ? cachingFetch(BASE, window.fetch.bind(window), refreshing) : window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
     nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
   if (BASE) {

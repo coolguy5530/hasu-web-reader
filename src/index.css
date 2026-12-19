@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+/* A stand-in sized like Poppins (the site's font, tailwind.config.js) while it downloads, so text doesn't reflow
+   much when it swaps in on a first visit: Poppins' metrics (1000 units, ascent 1050, descent 350, gap 100) over Arial's
+   widths, scaled 112.16% (the values next/font computes). */
+@font-face {
+  font-family: "Poppins Fallback";
+  src: local("Arial"), local("ArialMT"), local("Roboto");
+  size-adjust: 112.16%;
+  ascent-override: 93.62%;
+  descent-override: 31.21%;
+  line-gap-override: 8.92%;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -40,6 +52,12 @@
      0px    2px   6px rgba(0, 0, 0, 0.9);
 }
 
+/* preflight makes these bolder: Medium is the heaviest the site's text uses (docs/ui.md "Type") */
+b,
+strong {
+  font-weight: 500;
+}
+
 ruby {
   ruby-align: center;
 }
@@ -47,7 +65,8 @@ ruby {
 ruby > rt {
   font-size: 0.58em;
   line-height: 1;
-  font-weight: 600;
+  /* Medium like the text it annotates (the game's weights; docs/ui.md "Type") */
+  font-weight: 500;
   letter-spacing: 0.01em;
   color: #f1f5f9;
   user-select: none;
@@ -87,6 +106,14 @@ ruby > rt {
   right: 0;
   bottom: 0;
   padding: 2.5rem 7% 5%;
+}
+
+/* orbit view: drags go through the subtitles to the camera; the Japanese words still open their lookups */
+.cleista-dialogue-overlay.orbit-passthrough {
+  pointer-events: none;
+}
+.cleista-dialogue-overlay.orbit-passthrough [data-jp-lookable] {
+  pointer-events: auto;
 }
 
 .cleista-dialogue-grid {
@@ -132,8 +159,11 @@ ruby > rt {
   .cleista-dialogue-grid {
     gap: 0.35rem;
   }
-  /* --sub-scale: a long line is drawn smaller to stay under the top buttons (App.tsx subScale) */
+  /* --sub-scale: a long line is drawn smaller to stay under the top buttons (App.tsx subScale). A block, so the
+     name isn't in a line box of the page's 16 px text (24 px tall round a 12 px name) */
   .cleista-speaker-text {
+    display: block;
+    width: fit-content;
     font-size: calc(12px * var(--sub-scale, 1));
   }
   .cleista-speaker-underline {
@@ -149,12 +179,8 @@ ruby > rt {
   }
 }
 
-/* a line still too tall for a phone's stage at 85% (App.tsx subFit): without furigana, then without the
-   Japanese line (the script under the stage has both) */
+/* a line still too tall for a phone's stage at 85% (App.tsx subFit): without furigana, and smaller still */
 .subs-no-ruby rt {
-  display: none;
-}
-.subs-no-jp .font-jp {
   display: none;
 }
 
@@ -183,6 +209,53 @@ ruby > rt {
   .cleista-line-text {
     font-size: clamp(16px, 4.4cqw, 21px);
     min-height: 0;
+  }
+}
+
+/* The novel view (StageCanvas, src/components/NovelPage.tsx), from the client's NovelView prefab (resources.assets),
+   in units of its 1080-unit-high canvas (100cqh = the picture's height): the view is an Image of (0, 0, 0, 0.502); its
+   TextCanvas is inset 30 left and right, 100 from the top; ten TextMeshPro texts 1860 wide stacked without spacing,
+   62 units, Klee One's line height (ascender 1160 + descender 288 over 1000 units), white with the newest at alpha 1
+   and the earlier ones at 0.5 grey; the material's thin black outline (_OutlineWidth 0.2) is the shadow. */
+.novel-view {
+  container-type: size;
+  background: rgba(0, 0, 0, 0.502);
+}
+
+.novel-page {
+  position: absolute;
+  left: calc(100cqh * 30 / 1080);
+  /* at least clear of the stage's top buttons (14 px down, 36 px tall), which a small picture's 100 units aren't, and
+     small enough there for the longest page (10 rows) to stay on the picture */
+  --novel-top: max(calc(100cqh * 100 / 1080), 54px);
+  top: var(--novel-top);
+  width: min(calc(100cqh * 1860 / 1080), calc(100cqw - 100cqh * 60 / 1080));
+  font-family: "Klee One Novel", "Noto Sans JP", "Hiragino Sans", sans-serif;
+  font-weight: 600;
+  font-size: min(calc(100cqh * 62 / 1080), calc((100cqh - var(--novel-top) - 4px) / 14.5));
+  line-height: 1.448;
+  color: #fff;
+  text-shadow: 0 0 calc(100cqh * 2 / 1080) rgba(0, 0, 0, 0.9);
+  overflow-wrap: anywhere;
+}
+
+.novel-page p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.novel-page .is-old {
+  color: #808080;
+}
+
+.novel-page .novel-unseen {
+  visibility: hidden;
+}
+
+/* full screen on an upright screen: the buttons sit in the bar above the letterboxed picture, not on it */
+@container reader-stage (max-aspect-ratio: 1 / 1) {
+  .cleista-stage-picture.is-fullscreen .novel-page {
+    --novel-top: calc(100cqh * 100 / 1080);
   }
 }
 
@@ -255,3 +328,131 @@ ruby > rt {
   right: clamp(6px, 2.5cqw, 22px);
 }
 
+
+/* The game's checkbox and slider (docs/ui.md, Tokens): the game draws its checkmarks and slider fills in its
+   #65defc→#938aff GradientColor, which `accent-color` (one colour) can't. In the components layer, so a control's
+   own size utilities (h-4 w-4, touch:h-6) still win. */
+@layer components {
+  .game-check {
+    appearance: none;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 1.5px solid #64748b;
+    border-radius: 0.25rem;
+    background: transparent;
+    cursor: pointer;
+  }
+  .game-check:checked {
+    border-color: transparent;
+    /* white tick over the gradient, as the game's white text on it */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+      theme('backgroundImage.action-gradient');
+    background-origin: border-box;
+    background-position: center;
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+  }
+  .game-check:hover:not(:disabled):not(:checked) {
+    border-color: #94a3b8;
+  }
+  .game-check:checked:hover:not(:disabled) {
+    filter: brightness(1.1);
+  }
+  .game-check:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  .game-check:focus-visible {
+    outline: 2px solid theme('colors.action');
+    outline-offset: 2px;
+  }
+
+  /* --f (0..1) is set by GameRange from the value; the fill reaches the thumb's centre (7 px in from either end) */
+  .game-range {
+    --f: 0.5;
+    appearance: none;
+    height: 1rem;
+    background: transparent;
+    cursor: pointer;
+  }
+  .game-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background:
+      theme('backgroundImage.action-gradient') 0 0 / calc(7px + var(--f) * (100% - 14px)) 100% no-repeat,
+      #334155;
+  }
+  .game-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+  .game-range::-moz-range-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: #334155;
+  }
+  .game-range::-moz-range-progress {
+    height: 4px;
+    border-radius: 9999px;
+    background: theme('backgroundImage.action-gradient');
+  }
+  .game-range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+  .game-range:hover:not(:disabled)::-webkit-slider-thumb {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(255, 255, 255, 0.15);
+  }
+  .game-range:hover:not(:disabled)::-moz-range-thumb {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(255, 255, 255, 0.15);
+  }
+  .game-range:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  .game-range:focus-visible {
+    outline: 2px solid theme('colors.action');
+    outline-offset: 2px;
+    border-radius: 9999px;
+  }
+
+  @media (forced-colors: active) {
+    .game-check {
+      border-color: CanvasText;
+    }
+    .game-check:checked {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background-color: Highlight;
+    }
+    .game-range::-webkit-slider-runnable-track {
+      forced-color-adjust: none;
+      background: linear-gradient(Highlight, Highlight) 0 0 / calc(7px + var(--f) * (100% - 14px)) 100% no-repeat, GrayText;
+    }
+    .game-range::-moz-range-track {
+      background: GrayText;
+    }
+    .game-range::-moz-range-progress {
+      background: Highlight;
+    }
+    /* one rule each: a browser drops a whole rule with a pseudo-element it doesn't know */
+    .game-range::-webkit-slider-thumb {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+    .game-range::-moz-range-thumb {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+  }
+}

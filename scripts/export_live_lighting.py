@@ -25,6 +25,8 @@ Writes <out>/renderers.json:
   {"format": "live-renderers/1", "textures": {name: "renderers/<name>.png"},
    "timelines": {"3d_timeline_...": {"tracks": [
      {"name", "kind": "renderer" | "avatar", "targets": [scene paths] | "characters": [ids],
+      "shared": true (renderer tracks with useOriginalMaterial: they set the shared material, so every renderer
+      using it follows; absent otherwise),
       "parts": [category indexes] | "meshes": [{"name", "materialIndexes"}], "materialIndex",
       "colors": [property names], "floats": [...], "textures": [...], "vectors": [...] (optional),
       "clips": [[start, end, [[r, g, b, a], ...], [floats], [texture names], [[x, y, z, w], ...]]]}]}}}
@@ -52,6 +54,13 @@ the holds keep the first / last). mixIn / mixOut are the clip's blend (or ease) 
 with Timeline's default EaseInOut; before start (from holdFrom) the clip weighs EvaluateMixIn(start), after
 end (up to holdTo) EvaluateMixOut(end): 0 with a mix span, else 1. The viewer normalizes the weights like Timeline's AnimationOutputWeightProcessor
 (WeightUtility.NormalizeMixer) and gives what the clamped total leaves to the probe's own intensity.
+
+A timeline's "activations" are its ActivationTracks on venue objects, bound by name (the track name is the scene path:
+BGP's Curtain_Yaezaki/Sc_bg038_ShadowWall and Sc_bg039_props/Densyoku_Flower, The Buds' clouds, snow and fireworks):
+  "activations": [{"path", "clips": [[start, end]] (the object is active only inside them while the sub-timeline
+                   plays; none: off throughout), "post": m_PostPlaybackState (0 Active, 1 Inactive, 2 Revert,
+                   3 LeaveAsIs), "window": [start, end | null] (the span the sub-timeline plays in)}]
+The DMX fixtures' parts under such a path are also in dmx.json's activations (export_live_dmx.py).
 
 Usage (main checkout's uv environment):
   uv run python -I scripts/export_live_lighting.py public/assets/live/fes-20260330
@@ -185,6 +194,9 @@ class TimelineReader:
             track["vectors"] = vn
         if kind == "renderer":
             track["targets"] = [t["objectName"] for t in tt.get("targetObjects", [])]
+            # useOriginalMaterial: the track writes to the shared material, so every renderer using it follows
+            if tt.get("useOriginalMaterial"):
+                track["shared"] = True
         elif tt.get("useAvatarPartsSelector", 1):
             res = tt.get("materialSlotResolver", {})
             track["characters"] = list(res.get("characterIds", []))
@@ -341,12 +353,40 @@ def default_mix_curve(keys: list, mix_in: bool) -> bool:
                                   for k, (t, v) in zip(keys, want))
 
 
+def prefab_bound(env, rd: TimelineReader) -> set[int]:
+    """ActivationTrack pids bound to the timeline prefab's own objects (m_SceneBindings): its effects and screens,
+    which other exporters play. The rest are bound by name to venue objects (the track name is the scene path)."""
+    out = set()
+    for d in (o for o in env.objects if o.type.name == "PlayableDirector"):
+        for b in d.read_typetree().get("m_SceneBindings", []):
+            k, v = (b["key"], b["value"]) if isinstance(b, dict) else (b[0], b[1])
+            if rd.get(v) is not None:
+                out.add(k.get("m_PathID"))
+    return out
+
+
+def export_activation(tt: dict, offset: float, begin: float, end: float) -> dict:
+    """A Timeline ActivationTrack on a venue object. While its sub-timeline plays the object is active only inside
+    its clips (ActivationMixerPlayable.ProcessFrame: SetActive(hasInput)); a track without clips still gets a mixer
+    (ActivationTrack.CanCompileClips: !hasClips || ..., Timeline 1.7.7), so its object is off throughout. When the
+    timeline stops, m_PostPlaybackState: 0 Active, 1 Inactive, 2 Revert (its state before), 3 LeaveAsIs."""
+    clips = sorted([r6(max(offset + c["m_Start"], begin)), r6(min(offset + c["m_Start"] + c["m_Duration"], end))]
+                   for c in tt.get("m_Clips", []) if offset + c["m_Start"] < end)
+    return {"path": tt.get("m_Name", ""), "clips": [c for c in clips if c[1] > c[0]], "post": tt.get("m_PostPlaybackState", 3),
+            "window": [r6(begin), r6(end) if math.isfinite(end) else None]}
+
+
 def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> dict:
     env, _ = index.load_closure(container)
     rd = TimelineReader(env)
-    tracks, probes = [], []
+    tracks, probes, activations = [], [], []
+    bound = prefab_bound(env, rd)
     for (tl_tt, offset, end), begin in zip(rd.sub_timelines(), rd.begins):
         for o, tt in rd.tracks(tl_tt):
+            if rd.script(o) == "ActivationTrack":
+                if o.path_id not in bound and not tt.get("m_Name", "").startswith("Root/"):
+                    activations.append(export_activation(tt, offset, begin, end))
+                continue
             t = rd.export_track(o, tt, offset, end)
             if t:
                 tracks.append(t)
@@ -359,6 +399,8 @@ def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> di
     out = {"tracks": tracks}
     if probes:
         out["probes"] = probes
+    if activations:
+        out["activations"] = activations
     return out
 
 

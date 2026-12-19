@@ -9,7 +9,9 @@ Setup is in the README. This is what trips agents up on the user's Mac.
   `src/live/shareRender.ts`).
 - `npm run dev` reads assets through the signer when `.env.local` sets `VITE_ASSET_BASE_URL`
   (copy `.env.local` from the main checkout; `localhost` and `127.0.0.1` are allowed origins). Unset
-  it to serve `public/assets/` locally (`docs/asset-server.md`, "How the app uses it").
+  it to serve `public/assets/` locally (`docs/asset-server.md`, "How the app uses it"). It must name the
+  signer in `.github/workflows/deploy-pages.yml`: on 2026-12-15 the main checkout's still named the old
+  project's (`…278890546984…`), which serves the old bucket, so new uploads didn't show.
 - uv's managed Python 3.12 gets SIGKILLed on this Mac (seen running `withmeets_subs.py`); if a
   `uv run` dies that way, prefix it with
   `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.
@@ -21,6 +23,16 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 
 - The VS Code browser is the default: it stays visible, but has no Opus decoder, so voices, SEs and
   BGM are silent there (`BGM decode failed` warnings are expected).
+- Phone layouts: check them in the VS Code browser too, not on an emulator or simulator. Open the page, then set
+  the device through CDP in `runPlaywrightCode` (2026-12-16: held at 390×844, DPR 3, coarse pointer, and the
+  portrait reader's stage and subtitles rendered):
+  `const s = await page.context().newCDPSession(page); await s.send("Emulation.setDeviceMetricsOverride",
+  { width: 390, height: 844, deviceScaleFactor: 3, mobile: true }); await s.send("Emulation.setTouchEmulationEnabled",
+  { enabled: true, maxTouchPoints: 5 });` (`Emulation.clearDeviceMetricsOverride` undoes it). The iPhone simulator
+  is for Safari-only behaviour (audio unlock, `dvh`, fullscreen) when the user asks; the Android emulator only for
+  Android Chrome behaviour, not speed: its software GPU ran the reader at 0.5–2.3 fps (2026-12-16), so its frame
+  times measure the emulator. For GPU cost, time the passes with WebGL timer queries in headless Chrome at phone
+  canvas sizes.
 - A visible Chrome can't be launched from Claude Code on this machine (sandbox). For one, the user starts it
   with `--remote-debugging-port`; attach with `agent-browser --cdp <port>`. Headless Chrome does run from the
   session with the sandbox off and `--no-sandbox` (Chrome's own sandbox fails inside the session's), as
@@ -29,7 +41,19 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
   scrolling (stale screenshots).
 - `?debug=1` on either viewer opens the diagnostics panel (device, frame timings, texture memory);
   in the story reader also G, or Performance & diagnostics in the settings.
-- Headless Chromium / Playwright works for scripted checks of the real page.
+- Headless Chromium / Playwright works for scripted checks of the real page. Playwright's own browsers weren't downloaded on
+  this Mac (2026-12-18): the scripts launch the installed Chrome (`executablePath`, sandbox off). CI's smoke test runs here
+  with `SMOKE_CHROME=1 node scripts/smoke.mjs <baseUrl>` (a `vite preview`, a dev server or the deployed site; sandbox off)
+  before a PR. That's stable Chrome, a close stand-in for CI's pinned Chromium, not the same browser: CI still decides.
+- What a story part downloads before its first line on a throttled phone: `scripts/story_load.mjs --url <link> [--net
+  4g|slow4g|none] [--override substr=file]`, then `--table run.json ...` (story-reader.md, "What a part downloads before
+  its first line"). Against a branch, measure a production build (`npm run build`, `npx vite preview`), not `npm run dev`.
+- How much memory the story reader holds over a long read (parts read in one page, as a phone does): `scripts/story_memory.mjs
+  --url <link> [--parts 4] [--every 25]`, then `--table before.json after.json` (story-reader.md, "Memory on phones"). In
+  Safari, a page its tab reloaded after the process was killed reads `back_forward` as its navigation type; the story
+  diagnostics panel shows it, with the AudioContext's state.
+- Frame costs of the choreo viewer: `scripts/live_perf.mjs` (playback, a scrub and an orbit, CPU and GPU time per
+  frame, variants measured in turn, a CPU throttle for phone-class numbers); `docs/choreo-viewer-performance.md`.
 
 ## The choreo viewer next to the archive video
 
@@ -42,15 +66,28 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_arc
     --times 2900,4100,4104 [--picture-lead 0.31] [--view onair] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR]
 ```
 
+- The archive frames come from the main checkout's `public/assets/archive/hls/<stream>/` (git-ignored), never
+  from the bucket (its `archive/hls/` costs egress): a stream not there yet is downloaded once from the community
+  MEGA dump it was copied from (`scripts/fetch_archive_video.py`, which `Video` calls; `.inspect-tmp/tools/mega/
+  mega_folder.py`). Fetch ahead with `uv run scripts/fetch_archive_video.py <live>... | --fes | --all
+  [--dry-run]`: the highest-bandwidth video rendition and its audio, as the bucket kept them, 0.2–3.6 GB a stream;
+  `--fes` (20 concerts) 49 GB; `--all` takes every live in the local store (all 104 streams the bucket's lives use come
+  to 146 GB; 2026-12-14). MEGA ran at 8.5–23 MB/s from the session (2.9 GB in 128 s); when its transfer quota runs out (HTTP 509) the tool waits 10 minutes and
+  resumes. Files arrive as `.part` and are renamed once their size matches MEGA's listing; `.complete`, written
+  last, marks a whole stream, and a lock keeps two runs off the same one. `index.json` still comes from the bucket
+  (a few kB; a local copy can be stale).
 - Sandbox off (Chrome and gcloud). The viewer frames come from `scripts/live_capture.mjs`: headless Chrome
   (`--no-sandbox`, the GPU through ANGLE/Metal, the session's `HTTPS_PROXY`) loads the page once per time with
   `&t=`, waits for the motion, costumes and venue at that time (what the viewer's own loading waits for), then
   up to 30 s more for the lip and helper-bone chunks and the stream's camera data (it says what it captured
   without), settles 3 s and reads the canvas back through `window.__liveStage` (its TypeScript-private
   members: a rename there breaks the script at run time, not at type-check). `--site` points it at a dev server to
-  check a branch; the default is the deployed site.
+  check a branch; the default is the deployed site. A live without the broadcast's camera data (the MRS era, e.g.
+  the play-off arena `fes-20250126`: no `camera` or `timelineCameras` in its index.json) has no On air view and
+  falls back to the default camera at stage level, so its frames can't match the broadcast's framing; look at its
+  crowd with `--view stand` or `top` instead (2026-12-15).
 - The viewer's clock is its `audio.m4a`, remuxed from the archive's HLS audio, so viewer time is video time.
-  `--check-sync` measures it by cross-correlating 30 s of both (`audio.m4a` is downloaded once to
+  `--check-sync` measures it by cross-correlating 30 s of both (`audio.m4a` is the local store's when its MD5 matches the bucket's, else downloaded once to
   `.inspect-tmp/archive-compare/`, 35–90 MB): 0.000 s at correlation 1.00 for Bloom Garden Party and
   wm-20250911 (2026-12-13). Below correlation 0.8 (silence, an MC pause) it keeps no offset.
 - But the archive's picture runs ahead of its own audio, so the video shows each moment earlier than the viewer:
@@ -63,6 +100,82 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_arc
   first seconds.
 - Only the canvas is captured: the stream's cover stills and the subtitles are HTML over it, so a time
   where the archive shows a cover has the 3D view on the viewer's side.
+
+## The story reader next to the YouTube recordings
+
+`scripts/compare_story_youtube.py` does the same for the story reader: the official channel's 活動記録/ストーリー
+recordings (one playlist per year, 103期–105期) on the left, the reader on the right, at the same lines.
+
+```
+uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_youtube.py 105-ep4-part3 \
+    --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--scale 2] [--out DIR] [--sync-only]
+```
+
+- One video per episode, every part back to back (some with that month's Fes×LIVE after it, 103期's 第14話 with 第15話),
+  found by `第<n>話` in its year's playlist titles; when there are several, the longest that holds the part (at least
+  half the part's 40 s chunks agree on one offset). 38 of the reader's 103–105 episodes have one; 103-ep9 and
+  105-ep8 to 105-ep11 don't, and 105-ep7 has only its interlude (幕間) upload: the full episodes went up as watch
+  parties with no archive (2026-12-15). In the 2026-12-16 audit (313 parts) the audio placed 299; besides 105-ep7's
+  parts (its interlude upload agrees on 4–8% of chunks), 103-ep8-part5, 103-ep10-part7, 103-ep11-part91, 105-ep1-part10
+  and 105-ep12-part9 aren't in their episode's video. Each video is downloaded once with yt-dlp into the main checkout's
+  `public/assets/archive/youtube/<videoId>/` (`audio.m4a` 65–170 MB, then `video.mp4` at 720p, 0.2–1.3 GB; about
+  2 MB/s from the session) and reused; the playlist listings are cached in `playlists/`. Never upload them anywhere.
+- The audio places the part and each line: the part's voices (the local store's `story/voice/`, fetched once from the
+  signer when missing) at the scenario's turn times make a voice-only track, and its 10 ms loudness envelope is
+  cross-correlated with the video's, in 40 s chunks over the whole video (the offset most agree on places the part),
+  then ±20 s around each line. The game's pacing drifts from the reader's turn times (2.4 s over 105-ep4-part3's
+  12 minutes, 5 s within 104-ep2-part6), so each line gets its own offset, and one under correlation 0.5 is
+  interpolated from the lines around it. On nine parts across the three videos (2026-12-15) 67–100% of the chunks
+  agreed and most lines matched at 0.5–0.87.
+- `scripts/story_capture.mjs` takes the reader's frames: headless Chrome opens the line before, waits for its stage
+  (the Next button's `aria-busy`) and its voice to stop, clicks Next (line 1: "Click to start with sound" when the browser blocks autoplay, as headless Chrome did
+  on 2026-12-15: the stage stays paused behind it until a click), waits for the new line's stage (opened at line 1, a part
+  first plays its opening, which line 1 captures wait out and later lines skip with Next, the Next button carrying
+  `data-opening` while it plays), then for the line's voice to play (the scenario's `voiceUrl`; the reader starts the
+  line's motions, pans and timed events with it, story-reader.md; a line without one starts with its stage). `--delay`
+  after that on the page's clock it freezes the stage with the reader's hidden-tab pause (a screenshot takes 0.25–0.45 s
+  in headless Chrome, during which the canvas used to keep moving), hides the HTML over
+  the canvas (controls, subtitles; not the fade layer) and captures the canvas. A frame that fails or comes out
+  nearly empty (under 0.025 bytes per pixel: the stage still loading on a cold load, 2026-12-16) is captured once
+  more; one still nearly empty is a warning (a black fade, or a stage that never loaded). The video frame is the line's video
+  time plus the same delay. The game's text box stays in the video's frames.
+- The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.
+- `--scale` is the reader's device pixel ratio (default 1: a 982×552 canvas). The depth of field's blur is at most 14
+  drawing-buffer pixels, so at 1 it covers twice the share of the frame a 1080p recording's does; compare blur at
+  `--scale 2` (story-reader.md, "Depth of field").
+- Before 2026-12-16 the reader started a line's motions and pans ahead of its voice and the capture's screenshot ran on
+  0.25–0.45 s past its delay, so a fast motion looked 0.3–0.5 s ahead of the game (103-ep15-part3 line 28: the reader
+  at +1.0 s was the game at +1.4 s) and repeated captures differed. Since #117 the frame is at the delay ±0.02 s of
+  stage time after the voice, line 28 at +1.0 s matches the recording's pose, and four captures of it differ by a mean
+  absolute 5.0 per pixel (the reader before #117, captured the same way: 9.7; line 12's 9.2 is a blink and a smile,
+  which are random).
+
+## A slow phone network
+
+`scripts/slow_network_serve.mjs` serves a production build and a stand-in for the asset signer (302 to the file, the
+bucket's CORS, caching and gzip) over HTTP/2 + TLS, every response sharing one link of `--kbps` with `--rtt` ms before
+each first byte. It shapes the network for any browser, so the iPhone simulator's Safari gets the same link as Chrome
+(CDP's throttling only reaches Chrome). The assets come from the main checkout's `public/assets/`, so a part's files must
+be there (`npm run cache-assets -- <scriptId>`).
+
+- Build against it: `VITE_ASSET_BASE_URL=https://127.0.0.1:5293/a npx vite build --outDir .inspect-tmp/slow-network/dist`.
+- Chrome: `node scripts/story_audio_slow.mjs --dist .inspect-tmp/slow-network/dist --story 103-ep3-part1 --kbps 1600
+  --rtt 150 --cpu 4 --secs 150 --name slow` (auto mode; `--manual` presses Next after each voice), then
+  `uv run scripts/story_audio_report.py .inspect-tmp/slow-network/slow-page.jsonl`: voices heard twice, when the BGM
+  started, when line 1's stage was in and the BGM's file, the GLBs, SEs, stalls mid-play, audio-thread underruns,
+  main-thread stalls. The page probe
+  (`scripts/slow_network_probe.js`) and `requests.jsonl` (every response's time, bytes, range) have the rest.
+- Safari: run the server alone with `--probe`, trust its certificate once (`xcrun simctl keychain <udid> add-root-cert
+  .inspect-tmp/slow-network/cert.pem`), `xcrun simctl openurl <udid> https://127.0.0.1:5293/?story=<slug>`; the page posts
+  its log to the server (`page.jsonl`) and what its audio graph rendered (`pcm.raw`, 16-bit mono at the context's rate,
+  written at each chunk's frame). Clear Safari's caches between runs: terminate `com.apple.mobilesafari` and empty its
+  data container's `Library/Caches` and `tmp`. The simulator boots headless here (no Simulator.app in this Xcode,
+  2026-12-17); its AudioContext starts `interrupted` and runs after a tap that lands while the page is idle (the Auto
+  button once line 1 is up: `idb ui tap 175 508 --udid <udid>`, points), not one during a long task. Use a free simulator
+  (`xcrun simctl list devices`): a booted one may be another session's.
+- `uv run --with numpy scripts/story_audio_dropouts.py <name>.pcm` counts dropouts (exact digital silence inside a sound)
+  and writes `<name>.wav` to listen to; the Chrome runs keep theirs as `<name>.pcm` too.
+- Headless Chrome with `--mute-audio` runs its AudioContext at 24 kHz; without it, 48 kHz like the phones.
 
 ## Phones
 

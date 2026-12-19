@@ -1,8 +1,16 @@
+import defaultTheme from "tailwindcss/defaultTheme";
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   darkMode: "class",
   theme: {
+    // phones from 375 px up, roomier than a 320 px one; first, so its rules come before sm/md/lg in the CSS (an extended
+    // screen would come after them and win over sm:). Arbitrary min-[…] variants don't compile with the raw screens below
+    screens: { xs: "375px", ...defaultTheme.screens },
+    // the game's UI weights only, Regular and Medium (docs/ui.md "Type"): no font-semibold or font-bold to reach for, which
+    // would render as Poppins 900, the only heavier face loaded (for the karaoke canvas)
+    fontWeight: { normal: "400", medium: "500" },
     extend: {
       screens: {
         // the choreo viewer's side-by-side layout; narrower or shorter screens (phones, either way
@@ -10,6 +18,8 @@ export default {
         wide: { raw: "(min-width: 768px) and (min-height: 520px)" },
         // landscape phones: too short to pin the stage while the settings scroll under it
         short: { raw: "(max-height: 519px)" },
+        // a phone on its side, not just a short screen (a small phone upright can be under 520 px in a browser)
+        sideways: { raw: "(max-height: 519px) and (orientation: landscape)" },
         // touch screens: bigger targets, touch gestures instead of keyboard shortcuts
         touch: { raw: "(pointer: coarse)" },
         // below md (the raw screens above turn off Tailwind's max-* variants)
@@ -33,18 +43,10 @@ export default {
           "0%, 100%": { transform: "translate(-22px, -2px) rotate(-12deg)" },
           "50%": { transform: "translate(22px, -2px) rotate(12deg)" },
         },
-        // the front page's entrance: the wallpaper full screen, drifting out, its title rising in over it, then settling
-        // into the hero at the top (no end keyframe: it ends at the header's own height); then the rest rises in
-        "hero-settle": {
-          "0%, 62%": { height: "100vh" },
-        },
-        // the same on a phone, whose hero has a minimum height (its text can make it taller)
-        "hero-settle-min": {
-          "0%, 62%": { minHeight: "100vh" },
-        },
-        "hero-zoom": {
-          "0%": { transform: "scale(1.15)" },
-          "100%": { transform: "scale(1)" },
+        // the choreo viewer's "tap to show the controls" note after Hide UI: in, a moment on screen, out
+        "hint-fade": {
+          "0%, 100%": { opacity: "0" },
+          "10%, 75%": { opacity: "1" },
         },
         "intro-rise": {
           "0%": { transform: "translateY(28px)", opacity: "0" },
@@ -55,14 +57,35 @@ export default {
         "seek-pop": "seek-pop 0.15s ease-out",
         "skip-pop": "skip-pop 0.25s ease-out",
         "look-swipe": "look-swipe 1.8s ease-in-out infinite",
-        "hero-settle": "hero-settle 2.6s cubic-bezier(0.65, 0, 0.35, 1)",
-        "hero-settle-min": "hero-settle-min 2.6s cubic-bezier(0.65, 0, 0.35, 1)",
-        "hero-zoom": "hero-zoom 1.4s cubic-bezier(0.16, 1, 0.3, 1)",
+        "hint-fade": "hint-fade 2.5s ease-in-out forwards",
         "intro-rise": "intro-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards",
       },
+      // the site's colours (docs/ui.md): the page, raised surfaces (menus, dialogs), dividers, text, secondary text,
+      // and the one colour for actions and selection
+      colors: {
+        ink: "#0b0e14",
+        surface: "#131a26",
+        line: "#232c3b",
+        fg: "#edf0f5",
+        muted: "#98a2b3",
+        // the one accent across the site for text, outlines and selection (the user, 2026-12-17); the reader's periwinkle
+        // from the start: no UI object in the game's 5.1.0 data.unity3d uses it (its flat accent is #73a1ff, docs/ui.md)
+        action: "#9db8ff",
+      },
+      // the game's own fill for buttons, toggles and bars: 230 of the 395 GradientColors in its UI (data.unity3d, 5.1.0) run
+      // left #65defc to right #938aff, with white text on them (docs/ui.md)
+      backgroundImage: {
+        "action-gradient": "linear-gradient(to right, #65defc, #938aff)",
+      },
       fontFamily: {
-        sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],
+        // Poppins: the game's Latin face (its UI TMP fonts are Poppins-Regular/Medium/Light; Japanese is Noto Sans JP Medium,
+        // which the browser falls through to for kana and kanji). The user asked for it site-wide, 2026-12-18; docs/ui.md
+        // "Poppins Fallback": Arial sized like Poppins until it loads (src/index.css)
+        sans: ["Poppins", "Poppins Fallback", "Noto Sans JP", "system-ui", "sans-serif"],
         jp: ["Noto Sans JP", "Hiragino Sans", "Meiryo", "sans-serif"],
+        // the 活動記録 row's Latin text (src/home/story.tsx), where the game sets Poppins Regular: the same face as `sans`,
+        // without its Japanese fallback
+        poppins: ["Poppins", "Poppins Fallback", "system-ui", "sans-serif"],
       },
     },
   },

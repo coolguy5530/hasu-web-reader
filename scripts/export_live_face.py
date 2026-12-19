@@ -46,6 +46,7 @@ def _find_main() -> Path:
 
 MAIN = _find_main()
 sys.path.insert(0, str(MAIN / "scripts"))
+sys.path.insert(0, str(HERE))  # this checkout's unity_assets.py first: MAIN only supplies the bundle index
 import unity_assets as UA  # noqa: E402
 
 INDEX = MAIN / ".inspect-tmp" / "ios_index.jsonl"
@@ -105,9 +106,10 @@ def export(costume: str, out_dir: Path, index: UA.BundleIndex) -> Path:
     ctrl_name = next(c for d in deps if d for c in d["containers"] if c.endswith("expression_controller.controller"))
     character = ctrl_name.strip("_").split("_expression_controller")[0]
 
-    glb = next((out_dir / "costume").glob(f"*/{costume}.glb"), None)
+    costumes = out_dir.parent / "3d" / "costume"  # the costume GLBs beside live/ (export_costume.py)
+    glb = next(costumes.glob(f"*/{costume}.glb"), None)
     if glb is None:  # second-set costumes share the character's face model; use any of her GLBs
-        avatars = sorted((out_dir / "costume").glob("*/*_avatar.json"))
+        avatars = sorted(costumes.glob("*/*_avatar.json"))
         for a in avatars:
             if character[:3] in json.loads(a.read_text())["model"]:
                 cand = a.parent / f"{a.parent.name}.glb"

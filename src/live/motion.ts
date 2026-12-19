@@ -53,6 +53,8 @@ export interface LiveIndex {
   portrait?: boolean;
   /** The stream's full-screen stills (CoverImageReceiver): [[t, image name, "" = none]] (alst_export.py). */
   covers?: [number, string][];
+  /** The operator's crowd reactions (AudienceReactionReceiver): [[t, pattern id]] on the timelines' clock (alst_export.py). */
+  audienceReactions?: [number, number][];
   /** The stream's wall clock (live_datetime.py): ms since the epoch at video time 0, and its UTC offset. */
   dateTime?: { epochMsAtVideo0: number; utcOffsetMinutes: number };
   /** camera.json is written: the broadcast's switcher and camera tracks (alst_export.py). */
@@ -68,8 +70,10 @@ export interface LiveIndex {
   props?: number;
   /** [start, end] video seconds with no motion: segments missing from the recording (MRS exports). */
   gaps?: [number, number][];
-  /** Subtitles file in the live folder, "subs.json" (withmeets_subs.py; With×MEETS), absent when none. */
+  /** Subtitles file in the live folder, "subs.json" (withmeets_subs.py; the With×MEETS and fes-20260330), absent when none. */
   subs?: string;
+  /** Karaoke lyrics file in the live folder, "karaoke.json" (karaoke_align.py; Fes×LIVE), absent when none. */
+  karaoke?: string;
 }
 
 export interface MemberTrack {

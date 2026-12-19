@@ -18,7 +18,7 @@ view, from the same server) are the whole video frame while shown: --covers writ
 agreeing frames from every stream that shows a cover to public/assets/live/cover/<name>.webp, at the
 video's own aspect (the With×MEETS archives and their cards are portrait: 720×1280). See covers().
 
-Usage (from a worktree; frames come from the bucket's archive/hls/ via gcloud and ffmpeg):
+Usage (from a worktree; frames come from the local copy of archive/hls/, downloaded from MEGA once, via ffmpeg):
   uv run --with pygltflib --with numpy --with pillow python -I scripts/withmeets_tv_images.py wm-20250911 [...]
       [--frames 31] [--out public/assets/live/tv] [--force]
 """
@@ -36,9 +36,12 @@ import numpy as np
 import pygltflib
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
+from fetch_archive_video import COMPLETE, store  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "public" / "assets" / "live"
-BUCKET = "gs://hasu-web-reader-assets"
+BUCKET = "gs://hasu-archive-assets"
 VIDEO_W, VIDEO_H = 1920, 1080
 OUT_W = 1024
 
@@ -144,10 +147,18 @@ def screen_quads(glb: Path) -> tuple[list, tuple, tuple]:
 
 # -- frames ------------------------------------------------------------------------
 class Video:
-    """An archive stream's video rendition (or with audio=True its audio one: segments and byte ranges only)."""
+    """An archive stream's video rendition (or with audio=True its audio one: segments and byte ranges only), read
+    from the local store's archive/hls/<stream>/. A stream not there yet is downloaded once from the community MEGA
+    dump first (fetch_archive_video.py; reading the bucket's copy costs egress)."""
 
     def __init__(self, hls_dir: str, tmp: Path, audio: bool = False):
-        self.base = f"{BUCKET}/archive/hls/{hls_dir}"
+        self.local = store() / "archive" / "hls" / hls_dir
+        if not (self.local / COMPLETE).is_file():  # written last: a complete stream
+            print(f"  archive/hls/{hls_dir} isn't in the local store: downloading it from MEGA (once) …",
+                  file=sys.stderr, flush=True)
+            subprocess.run(["uv", "run", "--with", "pycryptodomex", "python", "-I",
+                            str(Path(__file__).resolve().parent / "fetch_archive_video.py"), "--stream", hls_dir],
+                           check=True)
         self.tmp = tmp
         self.cache: dict[float, Image.Image | None] = {}
         index = self.cat("index.m3u8")
@@ -172,11 +183,15 @@ class Video:
         self.init_bytes = self.range(*self.init)
 
     def cat(self, name: str) -> str:
-        return subprocess.run(["gcloud", "storage", "cat", f"{self.base}/{name}"], capture_output=True, text=True, check=True).stdout
+        return (self.local / name).read_text()
 
     def range(self, n: int, o: int) -> bytes:
-        return subprocess.run(["gcloud", "storage", "cat", "-r", f"{o}-{o + n - 1}", f"{self.base}/{self.file}"],
-                              capture_output=True, check=True).stdout
+        with open(self.local / self.file, "rb") as f:
+            f.seek(o)
+            data = f.read(n)
+        if len(data) != n:
+            raise IOError(f"{self.local / self.file}: {len(data)} of {n} bytes at {o} (delete it and run fetch_archive_video.py)")
+        return data
 
     def frame(self, t: float) -> Image.Image | None:
         """The frame at t (cached: every screen of a prop warps the same frames)."""
@@ -214,7 +229,7 @@ class Members:
         self.scale = {}
         for m in index["members"]:
             for c in m["costumes"]:
-                av = LIVE / "costume" / c["costume"] / f"{c['costume']}_avatar.json"
+                av = LIVE.parent / "3d" / "costume" / c["costume"] / f"{c['costume']}_avatar.json"
                 self.scale[c["costume"]] = json.loads(av.read_text())["scale"] if av.exists() else 1.0
 
     def chunk(self, i: int) -> dict:
@@ -415,7 +430,7 @@ def covers(a) -> None:
                     d = Path(tmp) / live
                     d.mkdir()
                     videos[live] = Video(hls, d)
-                except (KeyError, IndexError, subprocess.CalledProcessError, StopIteration) as e:
+                except (KeyError, IndexError, OSError, subprocess.CalledProcessError, StopIteration) as e:
                     print(f"{live}: no archive video ({type(e).__name__}); skipped for covers")
                     videos[live] = None
             return videos[live]
@@ -445,7 +460,7 @@ def covers(a) -> None:
                 for t in times:
                     try:
                         f = video.native_frame(t)
-                    except subprocess.CalledProcessError:
+                    except (OSError, subprocess.CalledProcessError):
                         f = None
                     if f is not None:
                         scale = COVER_LONG / max(f.size)

@@ -42,7 +42,7 @@ CHUNK = 50
 
 
 def script_text(script_id: str) -> str:
-    return (STORY_DIR / f"story_main_{script_id}.txt").read_text(encoding="utf-8")
+    return (STORY_DIR / f"story_main_{script_id}.txt").read_text(encoding="utf-8-sig")
 
 
 def se_ids(text: str) -> set[str]:

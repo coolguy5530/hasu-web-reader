@@ -3,7 +3,8 @@ import { Download, Film, X } from "lucide-react";
 import type { LiveStage } from "./LiveStage";
 import { fmtSec } from "./format";
 import { downloadBlob } from "./screenshot";
-import type { SubMode, Subtitles } from "./subtitles";
+import { lastSubMode, type SubMode, type Subtitles } from "./subtitles";
+import { lastKaraokeMode, type KaraokeFile, type KaraokeMode } from "./karaoke";
 import {
   defaultBitrate,
   exportLiveVideo,
@@ -57,6 +58,8 @@ export default function VideoExportDialog({
   audioUrl,
   subs,
   subMode,
+  karaoke,
+  karaokeMode,
   fileName,
   ready,
   onBeginExport,
@@ -76,6 +79,8 @@ export default function VideoExportDialog({
   audioUrl: string | null;
   subs: Subtitles | null;
   subMode: SubMode;
+  karaoke?: KaraokeFile | null;
+  karaokeMode?: KaraokeMode;
   fileName: (from: number, to: number) => string;
   ready: (t: number) => boolean;
   onBeginExport: () => void;
@@ -98,6 +103,7 @@ export default function VideoExportDialog({
   const [endText, setEndText] = useState("0:15");
   const [includeAudio, setIncludeAudio] = useState(true);
   const [burnSubs, setBurnSubs] = useState(false);
+  const [burnKaraoke, setBurnKaraoke] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<VideoExportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +118,7 @@ export default function VideoExportDialog({
     setError(null);
     setProgress(null);
     setBurnSubs(!!subs && subMode !== "off");
+    setBurnKaraoke(!!karaoke && !!karaokeMode && karaokeMode !== "off");
     const maxEnd = duration > 0 ? duration : currentTime + 15;
     if (loopA !== null && loopB !== null && loopB > loopA) {
       setStartText(formatTimeInput(loopA));
@@ -124,7 +131,7 @@ export default function VideoExportDialog({
       setStartText(formatTimeInput(s));
       setEndText(formatTimeInput(Math.min(maxEnd, s + 15)));
     }
-  }, [open, loopA, loopB, currentSong, currentTime, duration, subs, subMode]);
+  }, [open, loopA, loopB, currentSong, currentTime, duration, subs, subMode, karaoke, karaokeMode]);
 
   const [width, height] = sizes[Math.min(sizeIdx, sizes.length - 1)];
 
@@ -209,7 +216,10 @@ export default function VideoExportDialog({
         audioUrl,
         includeAudio,
         subs,
-        subMode: burnSubs ? (subMode === "off" ? "en" : subMode) : "off",
+        // subtitles off on screen: the language they come back in
+        subMode: burnSubs ? (subMode !== "off" ? subMode : lastSubMode()) : "off",
+        karaoke,
+        karaokeMode: burnKaraoke ? (karaokeMode && karaokeMode !== "off" ? karaokeMode : lastKaraokeMode()) : "off",
         ready,
         previewCanvas: () => previewRef.current,
         fileHandle,
@@ -257,8 +267,8 @@ export default function VideoExportDialog({
     >
       <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
         <div className="mb-3 flex items-center gap-2">
-          <Film size={15} className="text-amber-400" />
-          <h3 className="mr-auto text-sm font-semibold text-white">Export video (MP4)</h3>
+          <Film size={15} className="text-action" />
+          <h3 className="mr-auto text-sm font-medium text-white">Export video (MP4)</h3>
           <button
             type="button"
             onClick={() => (running ? abortRef.current?.abort() : onClose())}
@@ -376,7 +386,7 @@ export default function VideoExportDialog({
                     setStartText(formatTimeInput(currentSong.start));
                     setEndText(formatTimeInput(currentSong.end));
                   }}
-                  className="rounded bg-amber-500/15 px-2 py-1 text-[11px] text-amber-200 ring-1 ring-amber-400/40 hover:bg-amber-500/25"
+                  className="rounded bg-action/15 px-2 py-1 text-[11px] text-action ring-1 ring-action/40 hover:bg-action/25"
                 >
                   Current song · {currentSong.label}
                 </button>
@@ -401,7 +411,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={includeAudio}
                     onChange={(e) => setIncludeAudio(e.target.checked)}
-                    className="accent-amber-500"
+                    className="game-check"
                   />
                   Include audio
                 </label>
@@ -412,9 +422,20 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={burnSubs}
                     onChange={(e) => setBurnSubs(e.target.checked)}
-                    className="accent-amber-500"
+                    className="game-check"
                   />
                   Burn subtitles
+                </label>
+              )}
+              {karaoke && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={burnKaraoke}
+                    onChange={(e) => setBurnKaraoke(e.target.checked)}
+                    className="game-check"
+                  />
+                  Burn lyrics
                 </label>
               )}
             </div>
@@ -454,7 +475,7 @@ export default function VideoExportDialog({
             />
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
               <div
-                className="h-full rounded-full bg-amber-400 transition-[width] duration-150"
+                className="h-full rounded-full bg-action-gradient transition-[width] duration-150"
                 style={{ width: `${Math.round(progressRatio * 100)}%` }}
               />
             </div>
@@ -479,7 +500,7 @@ export default function VideoExportDialog({
               type="button"
               onClick={() => void startExport()}
               disabled={!canStart}
-              className="flex items-center gap-1.5 rounded bg-amber-500 px-3.5 py-2 font-semibold text-black hover:bg-amber-400 disabled:opacity-40 sm:py-1.5"
+              className="flex items-center gap-1.5 rounded bg-action-gradient px-3.5 py-2 font-medium text-white hover:brightness-110 disabled:opacity-40 sm:py-1.5"
             >
               <Download size={13} /> Export MP4
             </button>

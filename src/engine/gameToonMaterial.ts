@@ -77,6 +77,9 @@ const ALPHA_TO_MASK_AVAILABLE = 1;
 
 // Unity enums -> three.js
 const CULL = [THREE.DoubleSide, THREE.BackSide, THREE.FrontSide]; // CullMode Off, Front, Back
+/** Unity's CullMode value (a material's _Cull / _CullMode float) as a three.js side, `fallback` when unset */
+export const unityCullSide = (cull: number | undefined, fallback: THREE.Side): THREE.Side =>
+  (cull === undefined ? undefined : CULL[cull]) ?? fallback;
 const DEPTH_FUNC = [
   THREE.AlwaysDepth, // Disabled
   THREE.NeverDepth,
@@ -166,6 +169,9 @@ export function setToonTime(t: number) {
 let worldMirror: "x" | "z" = "z";
 export function setUnityWorldMirror(axis: "x" | "z") {
   worldMirror = axis;
+}
+export function unityWorldMirror(): "x" | "z" {
+  return worldMirror;
 }
 
 /** Unity world-space vector -> the page's world (see setUnityWorldMirror). */
@@ -299,6 +305,11 @@ const WRAP: Record<string, THREE.Wrapping> = {
  * materials share keeps its own. One copy per texture and state, shared by every pass.
  */
 const samplerCopies = new WeakMap<THREE.Texture, Map<string, THREE.Texture>>();
+/** The copies withSamplerStates made of a texture (its own sampler state, the same data). */
+export function samplerCopiesOf(tex: THREE.Texture): Iterable<THREE.Texture> {
+  return samplerCopies.get(tex)?.values() ?? [];
+}
+
 function withSamplerStates(textures: Map<string, THREE.Texture>, states: SamplerStates): Map<string, THREE.Texture> {
   const out = new Map(textures);
   for (const [slot, s] of Object.entries(states)) {
@@ -439,7 +450,7 @@ export async function createGameToonPasses(
       withSamplerStates(textures, programs.forward.samplers),
       defaults
     ),
-    side: CULL[num("_CullMode")] ?? THREE.FrontSide,
+    side: unityCullSide(num("_CullMode"), THREE.FrontSide),
     depthWrite: num("_ZWriteMode") !== 0,
     depthFunc: DEPTH_FUNC[num("_ZTestMode")] ?? THREE.LessEqualDepth,
     blending: THREE.NoBlending,
@@ -524,7 +535,7 @@ async function singlePassMaterial(
     vertexShader: program.vert,
     fragmentShader: program.frag,
     uniforms: uniformsFor(program.uniforms, unity, textures, defaults),
-    side: CULL[num("_CullMode")] ?? THREE.FrontSide,
+    side: unityCullSide(num("_CullMode"), THREE.FrontSide),
     depthWrite: num("_ZWriteMode") !== 0,
     depthFunc: DEPTH_FUNC[num("_ZTestMode")] ?? THREE.LessEqualDepth,
     blending: opaque ? THREE.NoBlending : THREE.CustomBlending,
@@ -633,6 +644,12 @@ export function bindObjectSpace(mesh: THREE.Mesh, rootBone: THREE.Object3D | nul
     const u = (material as THREE.ShaderMaterial).uniforms;
     if (!u?.uObjectToWorld) return; // drawn with another material (a scene's overrideMaterial)
     space.matrixWorld.decompose(_pos, _quat, _scale);
+    if (!Number.isFinite(_quat.x + _quat.y + _quat.z + _quat.w)) {
+      // a bone scaled to 0 (the tears' Animator hides joints so) has no rotation in its matrix; Unity keeps the
+      // Transform's own (the parents' rotations times the local ones)
+      _quat.identity();
+      for (let o: THREE.Object3D | null = space; o; o = o.parent) _quat.premultiply(o.quaternion);
+    }
     (u.uObjectToWorld.value as THREE.Matrix4).compose(_pos, _quat, _one);
     (u.uWorldToObject.value as THREE.Matrix4).copy(u.uObjectToWorld.value).invert();
   };

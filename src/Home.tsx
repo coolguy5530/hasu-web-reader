@@ -1,13 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, dataUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
-import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
+import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
+import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
+import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
+import { fmtClock, jstDate } from "./live/format";
+import { PartThumb, StoryCarousel } from "./home/story";
 
 /**
- * The site's front page: what it is, where to go (the story or the lives), the part left mid-way, and the concerts
- * in 3D.
- * Numbers come from public/data (story_index.json, live_index.json), so they follow the exports.
+ * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
+ * time: src/home/clips.tsx), the part left mid-way, the story, the With×MEETS whose anniversary is nearest, this week in
+ * earlier years with the members' birthdays (src/home/calendar.tsx), and the concerts. Numbers come from public/data
+ * (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports. docs/ui.md has
+ * the reasons for the layout.
  */
 const BASE = import.meta.env.BASE_URL;
 /** The front page's pictures from the game (and the easter egg's stamp). */
@@ -33,6 +39,8 @@ const PJSK_CAST = [
 /** When the entrance last played (localStorage, ms): at most once a day. */
 const INTRO_KEY = "home:intro-at";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
+/** Text links in running text (the footer, a section's "all" link). */
+const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
 
 /**
  * Whether the entrance plays: for an arrival from outside the site (a typed address, a shared link, a bookmark), at
@@ -49,34 +57,59 @@ function shouldPlayIntro(): boolean {
     return false; // storage or the APIs unavailable: no entrance
   }
 }
-/** The title, tagline and description rise in over the full-screen wallpaper (hero-settle holds it until 1.6 s)... */
-const TITLE_FROM_MS = 500;
-const TITLE_STEP_MS = 150;
-/** ...and the rest as it finishes settling into the hero (2.6 s). */
-const REST_FROM_MS = 2300;
-const REST_STEP_MS = 110;
+/**
+ * The entrance: the game's home wallpaper full screen, drifting in (1.4 s from when it arrives) with the title rising
+ * over it at 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise
+ * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 8th starting 0.77 s after the first).
+ */
+const TITLE_AT_MS = 500;
+const SETTLE_AT_MS = 1600;
+const SETTLE_MS = 1000;
+const FADE_MS = 200;
+const RISE_FROM_MS = 1900;
+const RISE_STEP_MS = 110;
+const RISES = 8;
+const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
-/** A data file, or null until it arrives (or if it doesn't: the page shows what it has). */
-function useData<T>(file: string): T | null {
-  const [data, setData] = useState<T | null>(null);
+/** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
+function useData<T>(file: string): T | null | "failed" {
+  const [data, setData] = useState<T | null | "failed">(null);
   useEffect(() => {
     let live = true;
     fetch(dataUrl(file))
       .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((d) => live && setData(d))
-      .catch((e) => console.warn(`${file}:`, e));
+      .catch((e) => {
+        console.warn(`${file}:`, e);
+        if (live) setData("failed");
+      });
     return () => {
       live = false;
     };
   }, [file]);
   return data;
 }
+const loaded = <T,>(d: T | null | "failed"): T | null => (d === "failed" ? null : d);
 
 export default function Home() {
-  const story = useData<StoryIndex>("story_index.json");
-  const lives = useData<{ lives: LiveIndexEntry[] }>("live_index.json")?.lives ?? null;
+  const storyData = useData<StoryIndex>("story_index.json");
+  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json");
+  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json");
+  const cal = loaded(useData<HomeCalendar>("home_calendar.json"));
+  const story = loaded(storyData);
+  const lives = loaded(liveData)?.lives ?? null;
+  const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   const [resume] = useState<PartProgress | null>(() => lastRead());
+  // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
+  const [today] = useState(jstToday);
+  // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first
   const [intro, setIntro] = useState(shouldPlayIntro);
+  const [curtain, setCurtain] = useState(intro);
+  // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
+  const [preview, setPreview] = useState<string | null>(null);
+  // the entrance's wallpaper, and the montage's frame it settles into
+  const curtainRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -85,25 +118,52 @@ export default function Home() {
       // storage blocked
     }
     // a tap, a key or a scroll skips to the finished page (dropping the animations, also those of a section that
-    // hasn't arrived yet)
+    // hasn't arrived yet). A tap on `click`, not pointerdown: the curtain must still be there to take the click, or it
+    // would land on the montage's link underneath
     const skip = () => {
       setIntro(false);
+      setCurtain(false);
       stop();
     };
-    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    const events = ["click", "keydown", "wheel", "touchmove"] as const;
     const stop = () => events.forEach((e) => window.removeEventListener(e, skip));
     events.forEach((e) => window.addEventListener(e, skip, { passive: true }));
-    // after the entrance, the listeners have nothing left to skip
-    const done = window.setTimeout(stop, 4000);
+    // the wallpaper closes in on the montage's frame (where it is now: the page may have scrolled or loaded above it),
+    // clipped rather than resized (no layout per frame: the low-end phones), its title fading, then fades as it lands
+    const settle = window.setTimeout(() => {
+      const el = curtainRef.current;
+      const frame = stageRef.current?.querySelector("[data-frame]");
+      if (!el || !frame) return;
+      const box = el.getBoundingClientRect();
+      const to = frame.getBoundingClientRect();
+      const round = getComputedStyle(frame).borderRadius;
+      const timing = { duration: SETTLE_MS, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "forwards" } as const;
+      el.animate(
+        [
+          { clipPath: "inset(0px 0px 0px 0px round 0px)" },
+          { clipPath: `inset(${to.top - box.top}px ${box.right - to.right}px ${box.bottom - to.bottom}px ${to.left - box.left}px round ${round})` },
+        ],
+        timing,
+      );
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, delay: SETTLE_MS, fill: "forwards" });
+      el.querySelector("p")?.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, duration: SETTLE_MS / 2 });
+    }, SETTLE_AT_MS);
+    const lifted = window.setTimeout(() => setCurtain(false), SETTLE_AT_MS + SETTLE_MS + FADE_MS);
+    // the items have risen: nothing is left to skip
+    const done = window.setTimeout(() => {
+      stop();
+      setIntro(false);
+    }, INTRO_MS);
     return () => {
+      window.clearTimeout(settle);
+      window.clearTimeout(lifted);
       window.clearTimeout(done);
       stop();
     };
   }, [intro]);
-  /** The i-th item's rise in the entrance: 0–2 the hero's text, then the page (motion-safe: nothing moves with reduced motion). */
-  const riseAt = (i: number) => (i < 3 ? TITLE_FROM_MS + i * TITLE_STEP_MS : REST_FROM_MS + (i - 3) * REST_STEP_MS);
+  /** The i-th item's rise in the entrance (motion-safe: nothing moves with reduced motion). */
   const rise = (i: number) =>
-    intro ? { className: "motion-safe:animate-intro-rise", style: { animationDelay: `${riseAt(i)}ms` } } : { className: "", style: undefined };
+    intro ? { className: "motion-safe:animate-intro-rise", style: { animationDelay: `${RISE_FROM_MS + i * RISE_STEP_MS}ms` } } : { className: "", style: undefined };
 
   const all = story?.series.flatMap((s) => s.parts.map((p) => ({ s, p }))) ?? [];
   const parts = all.filter(({ p }) => p.available);
@@ -112,120 +172,186 @@ export default function Home() {
   // an index from before With×MEETS were listed has no liveType: Fes×LIVE only (as in LiveBrowser)
   const concerts = inViewer.filter((l) => (l.liveType ?? 1) === 1).sort((a, b) => (b.liveStart ?? "").localeCompare(a.liveStart ?? ""));
   const streams = inViewer.filter((l) => l.liveType === 2);
-  // the Lives card's picture: an archive thumbnail of the stage (TWINKLE STAR FESTIVAL!!, eleven members under the
-  // lights); the archive's thumbnails from 2025-03 on are title cards
-  const cardLive = inViewer.find((l) => l.viewer?.id === "fes-20240731") ?? concerts[0];
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
-  // the main story's first part (the index starts with the 102nd term's side story)
-  const firstPart = (parts.find(({ s }) => s.id === 103001) ?? parts[0])?.p;
+  // the chapters for the Story row, as the 活動記録 screen orders them: the main story's monthly cards (the 102nd term's
+  // side story first), then the special chapters' wide ones
+  const chapters = useMemo(
+    () => story?.series.filter((s) => s.card && (s.cardShape === "portrait" || s.cardShape === "wide")).sort((a, b) => a.segment - b.segment) ?? [],
+    [story],
+  );
+  // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
+  // nearest is featured, with its line when it's one of those
+  const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
+  const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
+  const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
+  const posterOf = (id: string) => stageClips.find((c) => c.live === id);
+  const missing = [storyData, liveData].some((d) => d === "failed");
 
   return (
-    <div className="min-h-screen bg-[#0b0e14] pb-10 text-slate-100 supports-[height:100dvh]:min-h-dvh">
-      {/* the entrance: the wallpaper full screen, settling into this hero, then the items below rise in. On a phone the
-          hero is the art's whole portrait middle (the square's sides are white), darkening into the page under the title; on
-          a wider screen, where that would push everything down, a banner across the top */}
-      {/* a phone's hero is at least the art's height and grows with its text (a zoomed page wraps the title further) */}
-      <header
-        className={`relative flex min-h-[min(142.86vw,90vh)] flex-col justify-end md:block md:h-[clamp(280px,52vh,420px)] md:min-h-0 md:overflow-hidden ${intro ? "phone:motion-safe:animate-hero-settle-min md:motion-safe:animate-hero-settle" : ""}`}
-      >
-        <div className="absolute inset-0 overflow-hidden">
+    <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
+      {curtain && (
+        // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
+        // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
+        <div ref={curtainRef} className="fixed inset-0 z-50 overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
           <img
             src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)}
             alt=""
-            // a wide screen fades the art's white sides into the page
-            className={`absolute inset-0 h-full w-full object-cover md:object-[50%_42%] md:[mask-image:linear-gradient(to_right,transparent,black_30%,black_70%,transparent)] ${intro ? "motion-safe:animate-hero-zoom" : ""}`}
+            // it fades in and drifts in as it arrives (on a cold load that's well after the curtain went up)
+            onLoad={(e) => {
+              e.currentTarget.classList.replace("opacity-0", "opacity-100");
+              if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+                e.currentTarget.animate([{ transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: 1400, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+            }}
+            className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
           />
-          {/* the title sits on this, and it is the page's colour by the art's foot: no edge for the text to cross */}
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent from-45% via-[#0b0e14]/75 via-75% to-[#0b0e14] md:hidden" />
-        </div>
-        <div className="absolute inset-0 hidden bg-gradient-to-b from-transparent via-[#0b0e14]/20 to-[#0b0e14] md:block" />
-        <div className="relative px-5 pb-5 md:absolute md:inset-x-0 md:bottom-0 md:mx-auto md:max-w-3xl">
-          <h1 className={`text-3xl font-bold tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)] ${rise(0).className}`} style={rise(0).style}>
+          <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
+          <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-medium text-white motion-safe:animate-intro-rise" style={{ animationDelay: `${TITLE_AT_MS}ms` }}>
             Hasunosora Archive
-          </h1>
+          </p>
+        </div>
+      )}
+
+      <div className="mx-auto max-w-5xl md:px-6">
+        <header className={`px-5 pb-4 pt-6 md:px-0 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
+          <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
           {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
-          <p className={`mt-1.5 max-w-xl text-[15px] font-medium leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)] ${rise(1).className}`} style={rise(1).style}>
+          <p className="mt-1 max-w-2xl text-[15px] leading-snug">
             If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
           </p>
-          <p className={`mt-1 max-w-xl text-sm leading-snug text-slate-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)] ${rise(2).className}`} style={rise(2).style}>
-            The story in 3D with English beside the Japanese, and the lives as they were streamed.
-          </p>
-        </div>
-      </header>
+          <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
+        </header>
 
-      <main className="mx-auto max-w-3xl space-y-8 px-5 pt-2">
-        {/* not for a part the index no longer has */}
-        {resume && (!story || resumedPart) && (
-          // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
-          <a
-            href={`${BASE}?resume=1`}
-            className={`flex items-center gap-3 rounded-xl bg-slate-900/80 p-2.5 ring-1 ring-slate-800 transition hover:bg-slate-800/80 ${rise(3).className}`}
-            style={rise(3).style}
-          >
-            {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-slate-800" />}
-            <span className="min-w-0">
-              <span className="block text-xs text-slate-400">Continue reading</span>
-              <span className="block truncate font-medium">{resumedPart ? seriesTitle(resumedPart.s) : " "}</span>
-              <span className="block text-xs text-slate-400">
-                {resumedPart ? `${resumedPart.p.label} · ` : ""}line {resume.lineNumber} of {resume.totalTurns}
-              </span>
-            </span>
-          </a>
+        {missing && (
+          <p role="status" className="mx-5 mb-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
+            Part of the list didn’t load. Check your connection and{" "}
+            <button type="button" onClick={() => location.reload()} className={TEXT_LINK}>
+              reload the page
+            </button>
+            .
+          </p>
         )}
 
-        <section className="grid gap-3 sm:grid-cols-2">
-          <a href={`${BASE}?menu=1`} className={`group overflow-hidden rounded-xl bg-slate-900/80 ring-1 ring-slate-800 transition hover:ring-slate-600 ${rise(4).className}`} style={rise(4).style}>
-            {firstPart && <PartThumb part={firstPart} className="aspect-[828/238] w-full" />}
-            <span className="block p-3.5">
-              <span className="flex items-baseline gap-2">
-                <span className="text-lg font-semibold">Story</span>
-                <span className="font-jp text-sm text-slate-400">活動記録</span>
-              </span>
-              <span className="mt-0.5 block text-sm text-slate-400">
-                {story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
-              </span>
-            </span>
-          </a>
-          <a href={`${BASE}live.html`} className={`group overflow-hidden rounded-xl bg-slate-900/80 ring-1 ring-slate-800 transition hover:ring-slate-600 ${rise(5).className}`} style={rise(5).style}>
-            {cardLive?.thumbnail && (
-              <img src={assetUrl(`/assets/${cardLive.thumbnail}`)} alt="" className="aspect-[828/238] w-full object-cover object-[50%_45%]" />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
+          {/* not risen in the entrance: the wallpaper settles into it */}
+          <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
+            <ClipStage
+              clips={stageClips}
+              preview={preview}
+              fallback={
+                // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
+                <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
+                  <img src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_42%]" />
+                </div>
+              }
+            />
+          </div>
+
+          {/* on a phone these come first (the part you were reading, the story, the featured With×MEETS, this week); on a
+              wide screen they sit beside the concerts */}
+          <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
+            {/* not for a part the index no longer has */}
+            {resume && (!story || resumedPart) && (
+              // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
+              <a href={`${BASE}?resume=1`} className={`group flex items-center gap-3 ${rise(2).className}`} style={rise(2).style}>
+                {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface" />}
+                <span className="min-w-0">
+                  <span className="block text-xs text-muted">Continue reading</span>
+                  <span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : " "}</span>
+                  <span className="block text-xs text-muted">
+                    {resumedPart ? `${resumedPart.p.label} · ` : ""}line {resume.lineNumber} of {resume.totalTurns}
+                  </span>
+                </span>
+              </a>
             )}
-            <span className="block p-3.5">
-              <span className="flex items-baseline gap-2">
-                <span className="text-lg font-semibold">Lives</span>
-                <span className="font-jp text-sm text-slate-400">Fes×LIVE · With×MEETS</span>
-              </span>
-              <span className="mt-0.5 block text-sm text-slate-400">
-                {lives ? `${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings` : " "}
-              </span>
-            </span>
-          </a>
-        </section>
 
-        {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; hidden while empty */}
-        <section className={`empty:hidden ${rise(6).className}`} style={rise(6).style}>
-          {concerts.length > 0 && (
-            <>
-            <h2 className="mb-2 text-sm font-semibold text-slate-300">Fes×LIVE in 3D</h2>
-            <div className="-mx-5 flex snap-x gap-3 overflow-x-auto px-5 pb-2">
-              {concerts.map((l) => (
-                <a key={l.archiveId ?? l.name} href={`${BASE}live.html?live=${encodeURIComponent(l.viewer!.id)}`} className="w-48 shrink-0 snap-start">
-                  {l.thumbnail && <img src={assetUrl(`/assets/${l.thumbnail}`)} alt="" loading="lazy" className="aspect-video w-full rounded-lg object-cover" />}
-                  <span className="mt-1 line-clamp-2 block font-jp text-xs leading-snug text-slate-300">{l.name}</span>
-                </a>
-              ))}
-            </div>
-            </>
-          )}
-        </section>
+            <StoryCarousel
+              series={chapters}
+              reading={resumedPart?.s.id ?? null}
+              summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
+              className={rise(3).className}
+              style={rise(3).style}
+            />
 
-        <footer className={`flex items-start gap-4 border-t border-slate-800 pt-4 text-xs leading-relaxed text-slate-500 ${rise(7).className}`} style={rise(7).style}>
+            {featured && (
+              <section className={rise(4).className} style={rise(4).style}>
+                <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
+                <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
+              </section>
+            )}
+
+            <ThisWeek lives={inViewer} cal={cal} clips={clips} skip={featured?.viewer?.id ?? null} today={today} className={rise(5).className} style={rise(5).style} />
+          </aside>
+
+          {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
+              only once the concerts are in */}
+          <section className={`md:col-start-1 md:row-start-2 ${rise(6).className}`} style={rise(6).style} onPointerLeave={() => setPreview(null)}>
+            {concerts.length > 0 && (
+              <>
+                <h2 className="flex items-baseline gap-2">
+                  <span className="text-lg font-medium">Fes×LIVE</span>
+                  <span className="text-sm text-muted">in 3D</span>
+                </h2>
+                <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
+                <ol className="mt-3 divide-y divide-line border-y border-line">
+                  {concerts.map((l) => {
+                    const clip = posterOf(l.viewer!.id);
+                    // the stage shows what the list points at: a live's clip, or the montage again over a live without one.
+                    // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
+                    const id = clip ? l.viewer!.id : null;
+                    return (
+                      <li key={l.archiveId ?? l.name}>
+                        <a
+                          href={`${BASE}live.html?live=${encodeURIComponent(l.viewer!.id)}`}
+                          onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
+                          onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
+                          onBlur={() => setPreview(null)}
+                          className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                        >
+                          {clip || l.thumbnail ? (
+                            <img
+                              src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
+                              alt=""
+                              loading="lazy"
+                              className="aspect-video w-24 shrink-0 rounded-md bg-surface object-cover md:w-28"
+                            />
+                          ) : (
+                            // the archive has no thumbnail for it (the 2023 lives)
+                            <span className="aspect-video w-24 shrink-0 rounded-md bg-surface md:w-28" />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
+                            <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
+                          </span>
+                          <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
+                            {l.viewer!.songs ? `${l.viewer!.songs} songs` : ""}
+                            <span className="block">{l.playingTime ? fmtClock(l.playingTime, l.playingTime) : ""}</span>
+                          </span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            )}
+            {/* always there, so the lives stay reachable when the list doesn't load */}
+            <a href={`${BASE}live.html`} className={`mt-3 inline-block py-2 text-sm ${TEXT_LINK}`}>
+              {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
+            </a>
+          </section>
+        </div>
+
+        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(7).className}`} style={rise(7).style}>
           <p className="flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
-            <a href={`${BASE}?credits=1`} className="font-medium text-slate-300 underline decoration-slate-600 underline-offset-2 hover:text-white">
+            <a href={`${BASE}?credits=1`} className={TEXT_LINK}>
               Credits and the projects behind this site
+            </a>
+            {/* non-breaking before the dot, so a wrapped line never starts with it */}
+            {"\u00a0· "}
+            <a href="https://github.com/coolguy5530/hasu-web-reader" target="_blank" rel="noreferrer" className={TEXT_LINK}>
+              Source code on GitHub
             </a>
           </p>
           {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens the
@@ -235,17 +361,12 @@ export default function Home() {
             aria-label="Welcome to the SEKAI: the story with a Project SEKAI cast"
             className="w-16 shrink-0 rotate-6 opacity-70 transition duration-200 hover:rotate-0 hover:scale-110 hover:opacity-100 focus-visible:opacity-100"
           >
-            <img src={assetUrl(`${HOME_UI}/sekai_stamp0488.webp`)} alt="" draggable={false} className="w-full drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]" />
+            <img src={assetUrl(`${HOME_UI}/sekai_stamp0488.webp`)} alt="" draggable={false} className="w-full" />
           </a>
         </footer>
-      </main>
+      </div>
     </div>
   );
 }
 
 const seriesTitle = (s: StoryIndexSeries) => [s.yearText, s.titleEn ?? s.title].filter(Boolean).join(" ");
-
-function PartThumb({ part, className }: { part: StoryIndexPart; className: string }) {
-  if (!part.thumbnail) return <span className={`block bg-slate-800 ${className}`} />;
-  return <img src={assetUrl(part.thumbnail)} alt="" className={`object-cover ${className}`} />;
-}

@@ -1,3 +1,4 @@
+import type { StillState } from "../engine/storyStill";
 export interface TranslationSource {
   id: string;
   lang: string;
@@ -131,6 +132,8 @@ export interface CharacterState {
   motionBreathing?: number | null;
   /** 即時再生: normalized time within the start state to jump to */
   motionNormalizedTime?: number | null;
+  /** A part's first line: how long the opening's motion has been running at the message (a jump or skip seeks it) */
+  motionElapsedSec?: number;
   lookAt: {
     mode: string;
     value: number | [number, number, number] | string;
@@ -141,9 +144,25 @@ export interface CharacterState {
   blushFadeSec?: number;
   /** transition seconds of the [キャラ表情変更] that set `emotion` (null = the data's TransitionTime) */
   emotionTransitionSec?: number | null;
-  tears: boolean;
+  /**
+   * The costume's tears ([涙生成], which acts when the part loads: on the costumes shown above it in the script) and
+   * the character's TearsHandler levels ([涙再生] / [全涙停止] / [流涙停止]); false without tears.
+   */
+  tears: TearsState | false;
   /** Hand props parented to the character's bones, by the command's key */
   items?: Record<string, CharacterItemState>;
+}
+
+export interface TearsState {
+  /** 3d_tears_<charId>: `3d/tears/<id>/<id>.glb` and `.json` */
+  id: string;
+  /** nowLvStore: 0 none, 1 the first hold, 2 the second */
+  store: number;
+  /** nowLvFlow: 0, or 3-5 (the random flows) */
+  flow: number;
+  flowInterval: [number, number];
+  /** the character's latest expressions (up to 8, latest last): where a jump puts the tears' Expression_* floats */
+  emotions: string[];
 }
 
 /** A prop held by a character ([キャラ小物直接表示] / [キャラ小物表示]): parented to a bone with
@@ -200,12 +219,14 @@ export interface LightingState {
   rotation: [number, number, number];
   color: [number, number, number];
   postEffect: string | null;
+  /** URP DepthOfField (Bokeh): focus distance in metres, focal length in mm, aperture as an f-stop */
   dof: {
     enabled: boolean;
-    focalLength: number;
     focusDistance: number;
+    focalLength: number;
     aperture: number;
   };
+  /** [セピア開始] / [モノクロ開始] until their end: the story view's SepiaMonochromeMaterial (at most one is on) */
   sepia: boolean;
   monochrome: boolean;
 }
@@ -233,6 +254,9 @@ export interface AudioState {
   bgmFallbackUrl?: string | null;
   /** Looping ambience beds active at this point of the script */
   ambience: AmbienceBed[];
+  /** The CRI DSP bus snapshot in effect ([スナップショット設定 bathroom|smallhall|largehall]: reverb on voices and
+   * SEs; src/engine/busSnapshot.ts). Absent: none. */
+  busSnapshot?: string | null;
 }
 
 export interface StageSnapshot {
@@ -241,9 +265,22 @@ export interface StageSnapshot {
   lighting: LightingState;
   fade: FadeState;
   audio: AudioState;
+  /** The novel view is up ([ノベル開始] to [ノベル終了]): the 3D picture is frozen, background/camera/lighting/cast/props
+   * here are the stage as of its last capture ([ノベル背景更新]) */
   novelMode: boolean;
   characters: Record<string, CharacterState>;
   props: Record<string, PropState>;
+  /** the still picture on screen ([一枚絵口パク開始]), src/engine/storyStill.ts; absent or null when none */
+  still?: StillState | null;
+  /** the movie on screen ([動画表示]), src/engine/storyMovie.ts; absent or null when none */
+  video?: MovieState | null;
+}
+
+/** A movie the story plays full screen over the stage ([動画表示 <name>], scripts/export_story_movies.py) */
+export interface MovieState {
+  name: string;
+  url: string;
+  durationSec: number;
 }
 
 export interface IntraEvent {
@@ -268,6 +305,8 @@ export interface JpTokenMatch {
 export interface JpToken {
   t: string;
   m?: JpTokenMatch[];
+  /** the reading over this word's kanji when it's one piece of a name a line breaks (広 ひろ in 「大道広、実」) */
+  rt?: string;
 }
 
 export interface LexSense {
@@ -327,9 +366,18 @@ export interface DialogueTurn {
   /** Yomitan-style word segmentation of textJp (build-time, see scripts/jp_lexer.py) */
   tokensJp: JpToken[];
   translations: Record<string, TranslationEntry>;
+  /**
+   * Commands that run before the line's message when it's reached in order: turn 0's are the part's opening; a later
+   * line's are its lead-in after a novel text's tap (fades, waits, a new frozen picture), absent on other lines.
+   */
   preEvents: IntraEvent[];
   intraEvents: IntraEvent[];
   stateBefore: StageSnapshot;
+  /**
+   * A novel-mode line ([ノベルテキスト追加]): the page shows lines pageStart..this one (src/components/NovelPage.tsx),
+   * the newest typed out over revealSec (its voice's length, else 0.06 s a character: AddNovelTextCommand.GetDisplayTime)
+   */
+  novel?: { pageStart: number; revealSec: number };
 }
 
 export interface ScenarioData {

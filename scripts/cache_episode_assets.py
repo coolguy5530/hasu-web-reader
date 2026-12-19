@@ -13,9 +13,10 @@ Scans one or more raw ADV script files (story_main_<ScriptId>.txt), resolves all
   - Sound Effect WebMs (se_adv_*.webm)
   - Story BGM MP3s (copying from ../hasu-dub/bgm/ first, then the bucket)
   - Per-costume toon material files (<costume>_materials.json), when published
+  - Per-costume cloth physics (live/cloth/<costume>_cloth.json), when published
 
 Downloads everything once with a thread pool into `public/assets/` from our own asset
-bucket (`gs://hasu-web-reader-assets`, which mirrors the `public/assets/` layout) using
+bucket (`gs://hasu-archive-assets`, which mirrors the `public/assets/` layout) using
 authenticated `gcloud storage cp` so the web reader can run against local static files even
 while the bucket is private. Assets that aren't in the bucket yet have to be exported from
 the raw game data and uploaded with `scripts/upload_assets_gcs.sh` first.
@@ -31,10 +32,14 @@ import re
 import shutil
 import subprocess
 import urllib.error
+import sys
 import urllib.request
 from pathlib import Path
 
-GCS_BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-web-reader-assets").rstrip("/")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from glb_brotli import decode_glb  # noqa: E402
+
+GCS_BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 HTTP_BASE = os.environ.get("HASU_ASSET_BASE_URL", "").rstrip("/")
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_CACHE_DIR = ROOT_DIR / "data_cache"
@@ -83,6 +88,11 @@ def normalize_bgm_id(raw_bgm: str) -> str:
     return raw_bgm.lower()
 
 
+def unbrotli(data: bytes, rel_path: str) -> bytes:
+    """GLBs are stored Brotli-encoded (scripts/glb_brotli.py), which gcloud and urllib save as stored."""
+    return decode_glb(data) if rel_path.endswith(".glb") else data
+
+
 def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
     rel_display = str(dest.relative_to(ROOT_DIR))
     if dest.exists() and dest.stat().st_size > 0:
@@ -90,7 +100,7 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".tmp")
 
-    # Prefer authenticated `gcloud storage cp` against gs://hasu-web-reader-assets unless the
+    # Prefer authenticated `gcloud storage cp` against gs://hasu-archive-assets unless the
     # caller explicitly pointed HASU_ASSET_BASE_URL at an HTTP mirror.
     if not HTTP_BASE and shutil.which("gcloud"):
         gcs_uri = f"{GCS_BUCKET}/{rel_path}"
@@ -103,7 +113,11 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
                 check=False,
             )
             if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-                size = tmp.stat().st_size
+                raw = tmp.read_bytes()
+                data = unbrotli(raw, rel_path)
+                if data is not raw:
+                    tmp.write_bytes(data)
+                size = len(data)
                 tmp.replace(dest)
                 return (rel_display, True, f"downloaded ({size} B)")
             tmp.unlink(missing_ok=True)
@@ -114,12 +128,12 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
             tmp.unlink(missing_ok=True)
             return (rel_display, False, f"gcloud error {e} ({gcs_uri})")
 
-    base = HTTP_BASE or "https://storage.googleapis.com/hasu-web-reader-assets"
+    base = HTTP_BASE or "https://storage.googleapis.com/hasu-archive-assets"
     url = f"{base}/{rel_path}"
     req = urllib.request.Request(url, headers={"User-Agent": "hasu-web-reader-local-cacher/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            data = resp.read()
+            data = unbrotli(resp.read(), rel_path)
         tmp.write_bytes(data)
         tmp.replace(dest)
         return (rel_display, True, f"downloaded ({len(data)} B)")
@@ -147,7 +161,7 @@ def cache_scripts(script_ids: list[str]) -> None:
         txt_path = ROOT_DIR / "data-inspect" / "story_main_txt" / f"story_main_{sid}.txt"
         if not txt_path.exists():
             raise FileNotFoundError(f"Missing script file: {txt_path}")
-        text = txt_path.read_text(encoding="utf-8")
+        text = txt_path.read_text(encoding="utf-8-sig")
         costumes |= set(re.findall(r"3d_costume_\d+", text))
         emotions |= set(re.findall(r"\[キャラ表示\s+\S+\s+\S+\s+(emotion_[^\s\]]+)", text))
         props |= set(
@@ -174,7 +188,9 @@ def cache_scripts(script_ids: list[str]) -> None:
 
     # 2. Costumes & Props (GLB + extraGlbs + textures + textureMap)
     for model_id in sorted(costumes | props):
-        info = assets_by_id.get(model_id)
+        # every prop is our self-contained export (build_scenarios.py prop_model); hamproductions' index still
+        # names the old files of 10 of them (extra GLBs, textures, PpAdv004_Lumber.glb), unreferenced since 2026-12-15
+        info = assets_by_id.get(model_id) if model_id in costumes else None
         if not info:
             # exported from the raw data by scripts/export_costume.py, same layout as the index
             folder, category = ("costume", "costume") if model_id in costumes else ("ppadv", "ppadv")
@@ -190,6 +206,10 @@ def cache_scripts(script_ids: list[str]) -> None:
             astc_rel = f"{glb_rel[:-len('.glb')]}_astc.glb"
             tasks.append((astc_rel, PUBLIC_ASSETS_DIR / astc_rel))
             optional.add(PUBLIC_ASSETS_DIR / astc_rel)
+            # hair / ribbon / skirt physics (export_live_cloth.py, shared with the live viewer)
+            cloth_rel = f"live/cloth/{model_id}_cloth.json"
+            tasks.append((cloth_rel, PUBLIC_ASSETS_DIR / cloth_rel))
+            optional.add(PUBLIC_ASSETS_DIR / cloth_rel)
 
         for extra in info.get("extraGlbs") or []:
             extra_rel = f"3d/{extra}"

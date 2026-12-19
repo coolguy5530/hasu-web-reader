@@ -491,13 +491,13 @@ def write_lip_chunk(path: Path, members: dict[int, tuple[np.ndarray, np.ndarray]
 
 
 def costume_avatar(costume: str, cache: Path) -> dict:
-    """A live costume's <id>_avatar.json: public/assets if it's there, else the bucket (cached)."""
-    path = ROOT / "public" / "assets" / "live" / "costume" / costume / f"{costume}_avatar.json"
+    """A costume's <id>_avatar.json: public/assets if it's there, else the bucket (cached)."""
+    path = ROOT / "public" / "assets" / "3d" / "costume" / costume / f"{costume}_avatar.json"
     if not path.exists():
         path = cache / "avatars" / f"{costume}_avatar.json"
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["gcloud", "storage", "cp", "-q", f"gs://hasu-web-reader-assets/live/costume/{costume}/"
+            subprocess.run(["gcloud", "storage", "cp", "-q", f"gs://hasu-archive-assets/3d/costume/{costume}/"
                             f"{costume}_avatar.json", str(path)], check=True, capture_output=True)
     return json.loads(path.read_text())
 

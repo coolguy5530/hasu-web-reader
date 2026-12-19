@@ -1,12 +1,14 @@
 // Headless smoke test for CI: one story line and one live render with real assets.
 // Usage: node scripts/smoke.mjs [baseUrl]   (a `vite preview` or dev server; default http://localhost:4173)
+// CI uses Playwright's own Chromium. Locally, where it isn't downloaded, `SMOKE_CHROME=1` runs the installed Google Chrome
+// (or `SMOKE_CHROME=<path to a Chrome binary>`), through HTTPS_PROXY when it's set (the Claude session's proxy).
 // Passes when each page shows its content, every .glb it asked for loaded, the canvas itself (overlays
 // hidden) has an image rather than one flat colour, and the page logged no errors or failed loads.
 import { chromium } from "playwright";
 
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
 const TIMEOUT = 120_000;
-/** For every .glb to arrive: the live page loads ~50 models (cold on CI). */
+/** For every .glb to arrive: the live page loads 56 (22 costumes; 75–95 s cold on CI). */
 const SETTLE = 180_000;
 
 const checks = [
@@ -14,19 +16,40 @@ const checks = [
     name: "story 103-ep1-part1 line 12",
     url: `${base}/?story=103-ep1-part1&line=12`,
     ready: (page) => page.getByText(/^12 \/ \d+$/).first().waitFor({ timeout: TIMEOUT }),
+    // the fade layer covers the stage (inside its border), not the page: it covered the whole window until 2026-12-16
+    verify: (page) =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".cleista-stage");
+        const fade = document.querySelector(".story-fade");
+        if (!stage || !fade) return `no ${stage ? ".story-fade" : ".cleista-stage"} on the page`;
+        const s = stage.getBoundingClientRect();
+        const f = fade.getBoundingClientRect();
+        const want = [s.x + stage.clientLeft, s.y + stage.clientTop, stage.clientWidth, stage.clientHeight];
+        const got = [f.x, f.y, f.width, f.height];
+        return want.every((v, i) => Math.abs(v - got[i]) <= 1)
+          ? null
+          : `fade layer at ${got.map(Math.round)} instead of the stage's ${want.map(Math.round)}`;
+      }),
   },
   {
     name: "live fes-20260330 at 21:11",
     url: `${base}/live.html?live=fes-20260330&t=1271`,
+    // every costume the live wears loaded or failed, not just the ones on stage (LiveViewer's modelsLoading):
+    // LiveStage.preload fetches the rest two at a time, with seconds between one .glb and the next while a
+    // costume is set up, so a quiet network isn't a loaded page (CI settled with 3 of 22 costumes and failed on
+    // one requested 14 s later, #157)
     ready: (page) =>
       page.waitForFunction(
         () => {
-          const s = window.__liveStage;
-          return !!s && s.rigsLoading() === 0 && (window.__liveReport?.().stats?.rigs ?? 0) > 0;
+          const m = window.__liveStage?.loadedModels();
+          return !!m && m.total > 0 && m.loaded + m.missing === m.total;
         },
         null,
-        { timeout: TIMEOUT, polling: 500 },
+        { timeout: SETTLE, polling: 500 },
       ),
+    verify: (page) =>
+      page.evaluate(() => window.__liveStage.loadedModels()).then((m) => (m.missing ? `${m.missing} of ${m.total} costumes didn't load` : null)),
+    detail: (page) => page.evaluate(() => window.__liveStage.loadedModels()).then((m) => `${m.loaded}/${m.total} costumes`),
   },
 ];
 
@@ -60,10 +83,23 @@ async function run(browser, check) {
   const problems = [];
   /** Every .glb by full URL: "pending", its HTTP status, or why it failed (a failure is never overwritten). */
   const glbs = new Map();
+  /** When each .glb was first requested, to tell one that hung from one the page asked for just now. */
+  const requestedAt = new Map();
+  /** The .glb that didn't load, by file name (no signature); a pending one with how long it's been waiting. */
+  const glbProblem = () => {
+    // (a costume without a lo GLB answers 404 and the viewers load its whole _astc.glb: deferredMip0.ts)
+    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && /_astc_lo\.glb(\?|$)/.test(u)));
+    const why = (u, s) => (s === "pending" ? `pending ${((Date.now() - requestedAt.get(u)) / 1000).toFixed(1)} s` : s);
+    return bad.length ? `.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${why(u, s)})`).join(", ")}` : null;
+  };
   const isGlb = (u) => /\.glb(\?|$)/.test(u);
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => isAppFailure(m.type(), m.text()) && problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`));
-  page.on("request", (r) => isGlb(r.url()) && !glbs.has(r.url()) && glbs.set(r.url(), "pending"));
+  page.on("request", (r) => {
+    if (!isGlb(r.url()) || glbs.has(r.url())) return;
+    glbs.set(r.url(), "pending");
+    requestedAt.set(r.url(), Date.now());
+  });
   page.on("response", (r) => {
     if (!isGlb(r.url())) return;
     const prev = glbs.get(r.url());
@@ -85,6 +121,8 @@ async function run(browser, check) {
       await page.waitForTimeout(250);
     }
     await page.waitForTimeout(1000);
+    const checkProblem = await check.verify?.(page);
+    if (checkProblem) problems.push(checkProblem);
     // the canvas alone: subtitles, pills and panels drawn over it mustn't count as a picture
     await page.addStyleTag({ content: "* { visibility: hidden !important } canvas { visibility: visible !important }" });
     // the biggest canvas is the stage; a clip, not locator.screenshot, which waits for the element to sit still
@@ -94,21 +132,31 @@ async function run(browser, check) {
     });
     if (!clip?.width) throw new Error("no canvas on the page");
     const spread = await imageSpread(page, await page.screenshot({ clip, timeout: TIMEOUT }));
-    const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
     if (glbs.size === 0) problems.push("no .glb was requested");
-    if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop()} (${s})`).join(", ")}`);
+    const glb = glbProblem();
+    if (glb) problems.push(glb);
     if (!(spread >= 8)) problems.push(`canvas looks blank (luminance spread ${spread.toFixed(1)})`);
-    return { problems, timedOut, detail: `${glbs.size} .glb, spread ${spread.toFixed(1)}` };
+    const detail = [`${glbs.size} .glb`, await check.detail?.(page), `spread ${spread.toFixed(1)}`].filter(Boolean).join(", ");
+    return { problems, timedOut, detail };
   } catch (e) {
     timedOut = true;
     problems.unshift(String(e).split("\n")[0]);
+    const glb = glbProblem(); // which model it was waiting for
+    if (glb) problems.push(glb);
     return { problems, timedOut, detail: "" };
   } finally {
     await page.close();
   }
 }
 
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const chrome = process.env.SMOKE_CHROME;
+const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+const browser = await chromium.launch({
+  // (CI: SMOKE_CHROME unset, Playwright's Chromium and no proxy)
+  ...(chrome ? (/^(1|true|yes)$/i.test(chrome) ? { channel: "chrome" } : { executablePath: chrome }) : {}),
+  ...(chrome && proxy ? { proxy: { server: proxy, bypass: process.env.NO_PROXY || process.env.no_proxy } } : {}),
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+});
 let failed = 0;
 for (const check of checks) {
   let result = await run(browser, check);

@@ -23,8 +23,8 @@
  *   depth-tested GreaterEqual against the receivers (an exact cull of the volume's empty footprint),
  *   and the receivers' depth is redrawn only when a view's camera or size changes (they never move).
  *   Most receivers end up in venue batches (venueBatch.ts), so the depth pass is a few multi-draws.
- * - Densyoku string lights (Shader Graphs/RS_DensyokuLight_2508, ...SphereLight_2603): the setter's
- *   _BaseColor on their mesh.
+ * - Densyoku string lights and objects (Shader Graphs/RS_DensyokuLight, _2506, _2508, _2510,
+ *   RS_DensyokuSphereLight_2603: each version its own program, densyokuProgram): the setter's _BaseColor on their mesh.
  * Renderers are enabled while dim > minimumDim (strobe applied first, CalculateStrobeFade 0x4FC4B6C).
  */
 import * as THREE from "three";
@@ -217,13 +217,23 @@ uniform float _AlphaCoefficient;
 uniform float _SrcBlend;
 uniform float _DstBlend;
 uniform float global_GoboIntensity;
+#ifdef MIRROR_BALL
+uniform sampler2D uOccDepth;
+uniform float uStrobe;
+#endif
 varying vec3 vViewPos;
 void main() {
   // BeamDecal fragment program (the _IS_ANDROID variant: Fixture.UpdateDefaultOnlyValues, 0x4FAF3CC,
   // enables that keyword in this client). The scene position comes from the depth buffer as the game
   // reconstructs it from _LowResolutionDepthTex, then goes to Unity object space.
+  // MIRROR_BALL: Inspix/InGame/Light/MirrorBallDecal's, the same program but for the strobe its vertex stage
+  // passes (TEXCOORD0.z = uStrobe), no _IS_ANDROID dimming, and the members in the depth (it draws on them).
   vec2 suv = (gl_FragCoord.xy - uViewport.xy) / uViewport.zw;
+#ifdef MIRROR_BALL
+  float depth = min(texture2D(uDepth, suv).x, texture2D(uOccDepth, suv).x);
+#else
   float depth = texture2D(uDepth, suv).x;
+#endif
   float viewZ = perspectiveDepthToViewZ(depth, uNearFar.x, uNearFar.y);
   vec3 sceneView = vViewPos * (viewZ / vViewPos.z);
   vec3 o3 = (uWorldToObject * (uInvView * vec4(sceneView, 1.0))).xyz;
@@ -242,7 +252,11 @@ void main() {
   float atten = clamp((-dist * dist + lr2) / (-near * near + lr2), 0.0, 1.0);
   float a = clamp(tex.w * _AlphaRemap.x + _AlphaRemap.y, 0.0, 1.0) * _Color.w * _AlphaCoefficient;
   float k = (a - 1.0) * _MulAlphaToRGB + 1.0;
+#ifdef MIRROR_BALL
+  vec3 c = uStrobe * k * tex.xyz;
+#else
   vec3 c = k * tex.xyz;
+#endif
   // black texels: the game's normalize(0) is NaN, which its clamp turns into 0
   if (dot(c, c) <= 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, a); return; }
   vec3 s = 1.0 - c * inversesqrt(dot(c, c));
@@ -253,18 +267,29 @@ void main() {
   vec3 ov = vec3(q.x > 0.5 ? hi.x : lo.x, q.y > 0.5 ? hi.y : lo.y, q.z > 0.5 ? hi.z : lo.z);
   float f = max(global_GoboIntensity * _BaseMapFactor + _BaseMapFactor, 0.0);
   vec3 rgb = clamp(atten * f * ov, 0.0, 1.0);
+#ifndef MIRROR_BALL
   float both = (_SrcBlend >= 1.0 ? 1.0 : 0.0) * (_DstBlend >= 1.0 ? 1.0 : 0.0);
   rgb *= both * -0.100000024 + 1.0;
+#endif
   gl_FragColor = vec4(rgb * k, a);
 }`;
 
 const DENSYOKU_VERT = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorld;
+#if defined(BULB) || defined(GATHER)
+varying vec3 vNormalV;
+varying vec3 vViewPos;
+#endif
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorld = vec3(-w.x, w.y, w.z); // Unity world space
   vUv = uv;
+#if defined(BULB) || defined(GATHER)
+  // view space: the facing term only needs the normal and the direction to the camera in one frame
+  vNormalV = normalMatrix * normal;
+  vViewPos = (viewMatrix * w).xyz;
+#endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
@@ -276,16 +301,49 @@ uniform vec4 _BaseColor;
 uniform float uTime;
 varying vec2 vUv;
 varying vec3 vWorld;
+#if defined(BULB) || defined(GATHER)
+varying vec3 vNormalV;
+varying vec3 vViewPos;
+// 1 - (1 - saturate(dot(N, V)))^power, V towards the camera (its forward axis for an orthographic one). The powers
+// are constants in the compiled programs (0.51, 0.15): the materials' _FresnelPower isn't in their cbuffer. The normal
+// isn't flipped on back faces (the programs take no front-facing input), so a Cull Off bulb's back is unlit
+float facing(float power) {
+  vec3 v = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-vViewPos);
+  return 1.0 - pow(1.0 - clamp(dot(normalize(vNormalV), v), 0.0, 1.0), power);
+}
+#endif
 void main() {
-  // RS_DensyokuLight_2508 fragment program (SPHERE: RS_DensyokuSphereLight_2603)
+  // The Shader Graphs' fragment programs, by version: RS_DensyokuLight_2508 (the default), SPHERE
+  // RS_DensyokuSphereLight_2603, OBJECT RS_DensyokuLight_2510, BULB RS_DensyokuLight_2506, GATHER RS_DensyokuLight
   vec3 lin = _BaseColor.xyz;
   vec3 srgb = exp2(log2(abs(lin)) * 0.416666657) * 1.05499995 - 0.0549999997;
   srgb = vec3(lin.x <= 0.0031308 ? lin.x * 12.9232101 : srgb.x, lin.y <= 0.0031308 ? lin.y * 12.9232101 : srgb.y,
               lin.z <= 0.0031308 ? lin.z * 12.9232101 : srgb.z);
-  vec3 c = srgb * texture2D(_Texture2D, vUv).xyz * _Intensity;
-#ifdef SPHERE
-  c = c * _BaseColor.w * 0.7;
+  float alpha = _BaseColor.w;
+#if defined(BULB)
+  // no texture: the facing term lights the bulb's middle, then a linear-light style mix by the dimmer
+  vec3 a = srgb * facing(0.51) * _Intensity;
+  // below 1/3 sRGB a channel goes negative, which the game's float target blends as is (it darkens what's behind)
+  vec3 c = _BaseColor.w * (srgb * 3.0 + a - 1.0) + a;
+#elif defined(GATHER)
+  // a Gather Texture 2D node: the red of three texels around the uv (Unity rows, bottom-up) as r, g and b
+  vec3 col = srgb * (facing(0.15) * _Intensity);
+  vec2 size = vec2(textureSize(_Texture2D, 0));
+  vec2 st = vec2(vUv.x, 1.0 - vUv.y) * size;
+  vec2 pb = (floor(st + vec2(0.5, -0.5)) + 0.5) / size;
+  vec4 prg = (floor(st.xyxy + vec4(-0.5, 0.5, 0.5, 0.5)) + 0.5) / size.xyxy;
+  vec3 g = vec3(textureLod(_Texture2D, vec2(prg.x, 1.0 - prg.y), 0.0).x, textureLod(_Texture2D, vec2(prg.z, 1.0 - prg.w), 0.0).x,
+                textureLod(_Texture2D, vec2(pb.x, 1.0 - pb.y), 0.0).x);
+  vec3 c = col * g;
+  alpha *= g.x;
 #else
+  vec3 c = srgb * texture2D(_Texture2D, vUv).xyz * _Intensity;
+#endif
+#if defined(SPHERE)
+  c = c * _BaseColor.w * 0.7;
+#elif defined(OBJECT)
+  c = c * _BaseColor.w;
+#elif !defined(BULB) && !defined(GATHER)
   vec3 x1 = -c * _BaseColor.w + 1.0;
   c = c * _BaseColor.w;
   x1 = x1 + x1;
@@ -300,8 +358,23 @@ void main() {
   vec3 loMask = vec3(lo.x ? 1.0 : 0.0, lo.y ? 1.0 : 0.0, lo.z ? 1.0 : 0.0);
   c = x3 * loMask + x1 * hiMask;
 #endif
-  gl_FragColor = vec4(c, _BaseColor.w);
+  gl_FragColor = vec4(c, alpha);
 }`;
+
+/**
+ * Which of DENSYOKU_FRAG's programs a Densyoku material's Shader Graph compiles to (its define; null: 2508's). Each
+ * version is its own program (5.1.0 bundles): 2508 overlays a scrolling noise texture, 2603's sphere and 2510's
+ * objects are texture × colour × dimmer (the sphere × 0.7), 2506's bulbs have no texture (a facing term), and the
+ * first version (hall 26) gathers three texels of its texture.
+ */
+function densyokuProgram(shader: string | undefined): "SPHERE" | "OBJECT" | "BULB" | "GATHER" | null {
+  const name = (shader ?? "").replace(/^Shader Graphs\//, "");
+  if (name.startsWith("RS_DensyokuSphereLight")) return "SPHERE";
+  if (name === "RS_DensyokuLight_2510") return "OBJECT";
+  if (name === "RS_DensyokuLight_2506") return "BULB";
+  if (name === "RS_DensyokuLight") return "GATHER";
+  return null;
+}
 
 // The moving heads' lens flares: Inspix.MimicLensFlareByBeamCylinder instantiates the MelpotLensFlare prefab
 // (APK resources.assets #15113: a Quad with LensFlareMaterial, shader Unlit/LensFlareShader #931) under each head's
@@ -863,7 +936,79 @@ function setAngleAxis(node: THREE.Object3D, deg: number, axisU: THREE.Vector3) {
   node.quaternion.set(TMP_Q.x, -TMP_Q.y, -TMP_Q.z, TMP_Q.w);
 }
 
+/** A timeline prop's MirrorBallDecal material (timeline-props.glb extras): its values, for adoptDecals. */
+export interface MirrorBallDecalSource {
+  name: string;
+  floats: Record<string, number>;
+  colors: Record<string, number[]>;
+  /** _MainTex's scale and offset (Unity's tiling: the material's 3 × 3.5) */
+  st?: number[];
+}
+
+/**
+ * Inspix/InGame/Light/MirrorBallDecal (竜胆祭's mirror ball, 3d_timeline_0050092371): a projector box like the
+ * pools' BeamDecal, its dot texture tiled over the box's cone cross-section, drawn by the "IgnoreStageDecal"
+ * LowResolutionRenderFeature (APK resources.assets: LightMode MirrorBall, event 450 BeforeRenderingTransparents,
+ * scale 0.5, stencil NotEqual 2, which nothing in the hall writes: the dots land on the members too). Blend
+ * DstAlpha One into the game's B10G11R11 target, which has no alpha (DstAlpha reads 1): One One. The scene depth
+ * and the view come from the DmxRenderer that adopts it (adoptDecals).
+ */
+export function createMirrorBallDecalMaterial(src: MirrorBallDecalSource, tex: THREE.Texture | null): THREE.ShaderMaterial {
+  const f = src.floats, c = src.colors;
+  const st = src.st ?? [1, 1, 0, 0];
+  // the glTF texture (flipY false, rows top-down as UnityPy writes them) takes Unity's uv as (u, 1 - v), as sampled
+  const mat = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: DECAL_VERT,
+    fragmentShader: DECAL_FRAG,
+    defines: { MIRROR_BALL: "" },
+    uniforms: {
+      uWorldToObject: { value: new THREE.Matrix4() },
+      _MainTex: { value: tex },
+      _MainTex_ST: { value: new THREE.Vector4(st[0], st[1], st[2], st[3]) },
+      _BaseMapFactor: { value: f._BaseMapFactor ?? 1 },
+      _BaseScroll: { value: 0 }, // the angle: _Time.y × _BaseScroll × -0.3 (the vertex program), per frame
+      _SourceDiameter: { value: f._SourceDiameter ?? 0.2 },
+      _GoboMin: { value: f._GoboMin ?? 0 },
+      _GoboMax: { value: f._GoboMax ?? 17 },
+      _LightRange: { value: f._LightRange ?? 17 },
+      _NearAtten: { value: f._NearAtten ?? 0.4 },
+      _Color: { value: new THREE.Vector4(...((c._Color ?? [1, 1, 1, 1]) as [number, number, number, number])) },
+      _AlphaRemap: { value: new THREE.Vector2(...((c._AlphaRemap ?? [1, 0]).slice(0, 2) as [number, number])) },
+      _MulAlphaToRGB: { value: f._MulAlphaToRGB ?? 1 },
+      _AlphaCoefficient: { value: f._AlphaCoefficient ?? 1 },
+      _SrcBlend: { value: f._SrcBlend ?? 1 },
+      _DstBlend: { value: f._DstBlend ?? 1 },
+      uStrobe: { value: 1 },
+      // shared with the DmxRenderer once adopted
+      global_GoboIntensity: { value: 0 },
+      uDepth: { value: null },
+      uOccDepth: { value: null },
+      uViewport: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uNearFar: { value: new THREE.Vector2(0.05, 200) },
+      uInvView: { value: new THREE.Matrix4() },
+    },
+    transparent: true,
+    depthWrite: false,
+    depthTest: false, // ZTest Off
+    side: THREE.DoubleSide, // Cull Off
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+  });
+  mat.userData.mirrorBallDecal = { baseScroll: f._BaseScroll ?? 0, strobeSwitch: f._StrobeSwitch ?? 0, strobeSpeed: f._StrobeSpeed ?? 0 };
+  return mat;
+}
+
+/** Whether an object and every ancestor are visible. */
+function shown(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+
 export class DmxRenderer {
+  /** Decals of other drawables (the mirror ball's dots, timeline props) that read this renderer's depth. */
+  private adopted: THREE.Mesh[] = [];
   private bound: BoundFixture[] = [];
   private textures = new Map<string, THREE.Texture>();
   private loader = new THREE.TextureLoader();
@@ -1047,6 +1192,11 @@ export class DmxRenderer {
     this.alphaReceivers = this.alphaReceivers.filter((m) => !gone.has(m));
     if (this.alphaReceivers.length < before) this.alphaReceivers.push(batch);
     this.depthKey = null; // redraw the depth with the batch
+  }
+
+  /** The venue's geometry changed under a still camera (venueSets.ts): redraw the depth the pools test. */
+  venueChanged() {
+    this.depthKey = null;
   }
 
   /** Meshes it draws, for the camera layer setup. */
@@ -1393,15 +1543,17 @@ export class DmxRenderer {
 
   private densyokuMaterial(m: DmxMaterialJson): THREE.ShaderMaterial {
     const f = m.floats;
-    const sphere = (m.shader ?? "").includes("Sphere");
+    const program = densyokuProgram(m.shader);
     const noise = Object.entries(m.textures).find(([slot]) => slot.startsWith("_Texture2DAsset"))?.[1][0];
+    // RS_DensyokuLight samples its texture through a Gather node, whose slot is named after the node
+    const tex = m.textures._Texture2D?.[0] ?? Object.entries(m.textures).find(([slot]) => slot.startsWith("_GatherTexture2D"))?.[1][0];
     return new THREE.ShaderMaterial({
       name: "dmx-densyoku",
       vertexShader: DENSYOKU_VERT,
       fragmentShader: DENSYOKU_FRAG,
-      defines: sphere ? { SPHERE: "" } : {},
+      defines: program ? { [program]: "" } : {},
       uniforms: {
-        _Texture2D: { value: this.texture(m.textures._Texture2D?.[0]) },
+        _Texture2D: { value: this.texture(tex) },
         uNoise: { value: this.texture(noise) },
         _Intensity: { value: f._Intensity ?? 1 },
         _BaseColor: { value: new THREE.Vector4(1, 1, 1, 0) },
@@ -1409,7 +1561,8 @@ export class DmxRenderer {
       },
       transparent: true,
       depthWrite: false,
-      side: sphere ? THREE.DoubleSide : THREE.FrontSide,
+      // Cull Off for the sphere and the bulbs, Back for the rest (the passes' render state)
+      side: program === "SPHERE" || program === "BULB" ? THREE.DoubleSide : THREE.FrontSide,
       blending: THREE.CustomBlending,
       blendSrc: THREE.SrcAlphaFactor,
       blendDst: THREE.OneFactor,
@@ -1421,13 +1574,18 @@ export class DmxRenderer {
 
   /** Without pools, free their depth targets (tens of MB at 4K) until they're needed again. */
   private freeUnusedDepth() {
-    if (this.stats.flares || this.stats.vlbs) return;
+    if (this.stats.flares || this.stats.vlbs || this.adopted.some((m) => shown(m))) return;
     this.occTarget?.dispose();
     this.occTarget = null;
     if (this.pools || !this.depthTarget) return;
     this.depthTarget.dispose();
     this.depthTarget = null;
     this.depthKey = null;
+  }
+
+  /** The live's clock for the shaders (update() sets it too): the adopted decals' spin and strobe run on it. */
+  setTime(t: number) {
+    this.shared.uTime.value = t;
   }
 
   /** Hide every light (the viewer's "moving lights off"). */
@@ -1604,8 +1762,9 @@ export class DmxRenderer {
   beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4) {
     if (this.stats.vlbs) this.vlbCamera(camera);
     this.shared.uHasDepth.value = 0;
-    // the pools, the flares' occlusion test and the VLBs' depth blend read it
-    if (!this.stats.flares && !this.stats.vlbs && (!this.hasDecals || !this.bound.some((b) => b.gobo?.mesh.visible))) return;
+    // the pools, the flares' occlusion test, the VLBs' depth blend and the adopted decals read it
+    const adopted = this.adopted.filter((m) => shown(m));
+    if (!this.stats.flares && !this.stats.vlbs && !adopted.length && (!this.hasDecals || !this.bound.some((b) => b.gobo?.mesh.visible))) return;
     const pr = renderer.getPixelRatio();
     const w = Math.max(1, Math.floor(viewport.z * pr)), h = Math.max(1, Math.floor(viewport.w * pr));
     let target = this.depthTarget;
@@ -1629,7 +1788,7 @@ export class DmxRenderer {
     }
     this.shared.uDepth.value = target.depthTexture;
     this.shared.uOccDepth.value = target.depthTexture; // min(receivers, receivers) without the occluders' pass
-    if (this.stats.flares || this.stats.vlbs) {
+    if (this.stats.flares || this.stats.vlbs || adopted.length) {
       let occ = this.occTarget;
       if (!occ || occ.width !== w || occ.height !== h) {
         occ?.dispose();
@@ -1646,6 +1805,31 @@ export class DmxRenderer {
     this.shared.uInvView.value.copy(cam.matrixWorld);
     for (const b of this.bound) {
       if (b.gobo?.mesh.visible) b.gobo.mat.uniforms.uWorldToObject.value.copy(b.gobo.mesh.matrixWorld).invert();
+    }
+    const time = this.shared.uTime.value;
+    for (const m of adopted) {
+      const mat = m.material as THREE.ShaderMaterial;
+      const mb = mat.userData.mirrorBallDecal as { baseScroll: number; strobeSwitch: number; strobeSpeed: number };
+      m.updateWorldMatrix(true, false);
+      mat.uniforms.uWorldToObject.value.copy(m.matrixWorld).invert();
+      mat.uniforms._BaseScroll.value = time * mb.baseScroll * -0.3;
+      mat.uniforms.uStrobe.value = mb.strobeSwitch * (Math.cos(time * mb.strobeSpeed * 2 * Math.PI) * 0.5 - 0.5) + 1;
+    }
+  }
+
+  /**
+   * Draw these meshes' MirrorBallDecal materials (createMirrorBallDecalMaterial) with this renderer's scene depth:
+   * the receivers' and the members' (they land on both), redrawn while one shows.
+   */
+  adoptDecals(meshes: THREE.Mesh[]) {
+    for (const m of meshes) {
+      const mat = m.material as THREE.ShaderMaterial;
+      if (!mat.userData?.mirrorBallDecal || this.adopted.includes(m)) continue;
+      for (const k of ["global_GoboIntensity", "uDepth", "uOccDepth", "uViewport", "uNearFar", "uInvView"] as const) {
+        mat.uniforms[k] = this.shared[k];
+      }
+      m.renderOrder = 4500; // event 450, BeforeRenderingTransparents: after the members, before the particles
+      this.adopted.push(m);
     }
   }
 

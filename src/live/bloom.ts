@@ -22,6 +22,7 @@
  */
 import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { FINITE_COLOR } from "../engine/shaders/finiteColor";
 
 /** InspixBloomVolume as the venue's GlobalVolumeProfile2504 sets it (lowResolution off: the default). */
 export const VENUE_BLOOM = { iteration: 4, threshold: 1, intensity: 1.5, tempTexRes: 0.75 };
@@ -33,22 +34,34 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
-/** The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. */
-const TAPS = /* glsl */ `
+/**
+ * The four (±k, ±k) texel taps every pass of the game's shader starts with, averaged. The prefilter's go through
+ * finiteColor (shaders/finiteColor.ts: URP's Stop NaN, as the story's depth of field has it), and so does the combine's
+ * read of the camera image: the float scene target keeps NaN and Inf, and without the guard the prefilter would carry
+ * one into the whole chain. The 8-bit targets after it can't hold them. (A view under 8 px has no chain, and its
+ * combine taps the scene unguarded.) Unlike URP's per-texel pass it tests the bilinear taps, so a bad texel blacks out
+ * the taps that touch it. The game's bloom has no guard: it runs (AfterRenderingTransparents) before URP's post, where
+ * Stop NaN would be.
+ */
+const taps = (finite: boolean) => {
+  const tap = (uv: string) => (finite ? `finiteColor(texture2D(tMain, ${uv}).rgb)` : `texture2D(tMain, ${uv}).rgb`);
+  return /* glsl */ `
 uniform sampler2D tMain;
 uniform vec2 uTexel;
 varying vec2 vUv;
+${FINITE_COLOR}
 vec3 taps(float k) {
   vec4 o = uTexel.xyxy * vec4(-k, -k, k, -k) + vUv.xyxy;
-  vec3 s = texture2D(tMain, o.xy).rgb + texture2D(tMain, o.zw).rgb;
+  vec3 s = ${tap("o.xy")} + ${tap("o.zw")};
   o = uTexel.xyxy * vec4(-k, k, k, k) + vUv.xyxy;
-  s += texture2D(tMain, o.xy).rgb + texture2D(tMain, o.zw).rgb;
+  s += ${tap("o.xy")} + ${tap("o.zw")};
   return s * 0.25;
 }`;
+};
 
 /** Pass 0: downsample with the brightness threshold. */
 const PREFILTER = /* glsl */ `
-${TAPS}
+${taps(true)}
 uniform float uThreshold;
 void main() {
   vec3 c = taps(1.0);
@@ -59,19 +72,19 @@ void main() {
 
 /** Pass 1: downsample. */
 const DOWNSAMPLE = /* glsl */ `
-${TAPS}
+${taps(false)}
 void main() {
   gl_FragColor = vec4(taps(1.0), 1.0);
 }`;
 
 /** Pass 2: the smallest target, upsampled, added to the camera image. */
 const COMBINE = /* glsl */ `
-${TAPS}
+${taps(false)}
 uniform sampler2D tSource;
 uniform float uIntensity;
 void main() {
-  vec4 src = texture2D(tSource, vUv);
-  gl_FragColor = vec4(taps(0.5) * uIntensity + src.rgb, src.a);
+  vec3 src = finiteColor(texture2D(tSource, vUv).rgb);
+  gl_FragColor = vec4(taps(0.5) * uIntensity + src, 1.0); // the game's targets have no alpha
 }`;
 
 function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
@@ -91,8 +104,10 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
  */
 export class InspixBloom {
   /**
-   * The scene, rendered as it would go to the canvas (see constructor). Half float for the game's
-   * HDR camera target, multisampled and with a stencil buffer like the canvas.
+   * The scene, rendered as it would go to the canvas (see constructor): the game's HDR camera target,
+   * B10G11R11_UFloatPack32 (R11F_G11F_B10F: no alpha, so what opaque shaders write there is dropped and
+   * blending reads a destination alpha of 1), else half float RGBA; multisampled and with a stencil buffer
+   * like the canvas.
    */
   private source: THREE.WebGLRenderTarget;
   private mips: THREE.WebGLRenderTarget[] = [];
@@ -103,9 +118,17 @@ export class InspixBloom {
   private width = 0;
   private height = 0;
 
-  constructor(samples: number) {
-    this.source = new THREE.WebGLRenderTarget(1, 1, {
+  /** Whether the R11F_G11F_B10F target has been checked complete (see render). */
+  private checked = false;
+
+  constructor(private format: { samples: number; noAlpha: boolean }) {
+    this.source = InspixBloom.makeSource(format);
+  }
+
+  private static makeSource({ samples, noAlpha }: { samples: number; noAlpha: boolean }): THREE.WebGLRenderTarget {
+    const source = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
+      ...(noAlpha ? { format: THREE.RGBFormat, internalFormat: "R11F_G11F_B10F" as const } : {}),
       colorSpace: THREE.SRGBColorSpace,
       samples,
       depthBuffer: true,
@@ -120,7 +143,8 @@ export class InspixBloom {
     // values as on the canvas, while the shader materials that already write gamma-space values
     // (stageLighting.ts) are unaffected. Half float has no sRGB format, so nothing decodes on read.
     // (three marks the flag "TODO remove"; if an upgrade drops it, built-in materials turn linear here)
-    (this.source as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+    (source as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+    return source;
   }
 
   /** WebGL2 can render to half float only with EXT_color_buffer_float (or the half float one). */
@@ -129,15 +153,26 @@ export class InspixBloom {
   }
 
   /**
-   * MSAA samples for the half-float target: 2, like the game's InspixLiveURPAsset (MSAA 2x; see
-   * CLAUDE.md, Bloom), which also halves the fill cost of the additive beams and floor pools. The
-   * largest count the driver supports for RGBA16F up to that (GL_MAX_SAMPLES covers every format,
-   * but some drivers allow fewer or none for RGBA16F, and asking for more fails).
+   * The scene target's format and MSAA samples: 2, like the game's InspixLiveURPAsset (MSAA 2x; see
+   * CLAUDE.md, Bloom), which also halves the fill cost of the additive beams and floor pools. The largest
+   * count the driver supports up to that (GL_MAX_SAMPLES covers every format, but some drivers allow fewer
+   * or none for a float format, and asking for more fails). R11F_G11F_B10F, the game's own format, where
+   * it's renderable (EXT_color_buffer_float) with as many samples as RGBA16F; else RGBA16F, which keeps
+   * the alpha the game drops: the canvas still shows it opaque, but blending that reads the destination alpha
+   * sees what the shaders wrote there, not the game's 1. LiveStage asks once, while the context is new.
    */
-  static samples(renderer: THREE.WebGLRenderer): number {
+  static target(renderer: THREE.WebGLRenderer): { samples: number; noAlpha: boolean } {
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null;
-    return Math.max(0, ...[...(counts ?? [])].filter((n) => n <= 2));
+    const samples = (format: number) => {
+      const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array | null;
+      return Math.max(0, ...[...(counts ?? [])].filter((n) => n <= 2));
+    };
+    const rgba = samples(gl.RGBA16F);
+    if (renderer.extensions.has("EXT_color_buffer_float")) {
+      const r11 = samples(gl.R11F_G11F_B10F);
+      if (r11 >= rgba) return { samples: r11, noAlpha: true };
+    }
+    return { samples: rgba, noAlpha: false };
   }
 
   /** Targets for a view of w × h device pixels: the camera image and the game's downsample chain. */
@@ -174,6 +209,21 @@ export class InspixBloom {
     this.setSize(Math.max(1, Math.floor(viewW * pr)), Math.max(1, Math.floor(viewH * pr)));
     const canvasTarget = renderer.getRenderTarget();
     renderer.setRenderTarget(this.source);
+    if (this.format.noAlpha && !this.checked) {
+      // a driver can list R11F_G11F_B10F samples for renderbuffers yet not attach it the way three does (e.g.
+      // through WEBGL_multisampled_render_to_texture): then RGBA16F, as before
+      this.checked = true;
+      const gl = renderer.getContext();
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        console.warn("[live] bloom: R11F_G11F_B10F target incomplete, using RGBA16F");
+        this.source.dispose();
+        this.format = { ...this.format, noAlpha: false };
+        this.source = InspixBloom.makeSource(this.format);
+        this.width = this.height = 0;
+        this.setSize(Math.max(1, Math.floor(viewW * pr)), Math.max(1, Math.floor(viewH * pr)));
+        renderer.setRenderTarget(this.source);
+      }
+    }
     renderer.render(scene, camera);
 
     const autoClear = renderer.autoClear;

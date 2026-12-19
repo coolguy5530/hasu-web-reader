@@ -1,29 +1,39 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
-  RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, Users, Video, Volume2, VolumeX, X,
+  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Music, Pause, Play, Plus, Repeat,
+  RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, TriangleAlert, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
+import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
+import { MemberBadge } from "../components/MemberBadge";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
 import PhotoStudio from "./PhotoStudio";
 import VideoExportDialog from "./VideoExportDialog";
+import { exportLiveVideo } from "./videoExport";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./ShortcutsDialog";
 import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
+import { TAP_MIN_44 } from "../components/tapArea";
+import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
 import {
-  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, loadSubtitles,
+  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, MAX_SUB_CUES, activeCues, lastSubMode, loadSubtitles, storedSubMode,
   type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
+import { LiveKaraoke, type KaraokeHandle } from "./LiveKaraoke";
+import {
+  KARAOKE_LAST_STORAGE_KEY, KARAOKE_MODES, KARAOKE_MODE_STORAGE_KEY, lastKaraokeMode, loadKaraoke,
+  type KaraokeFile, type KaraokeMode,
+} from "./karaoke";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
-import LiveBrowser from "./LiveBrowser";
+import LiveBrowser, { loadLiveIndex } from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
 import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "../engine/perfInfo";
@@ -33,15 +43,17 @@ import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
+import { GameRange } from "../components/GameRange";
+import { loadShown } from "../loadReport";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
  * with the live's audio as the clock. Slow-mo, frame stepping, A/B loops, mirroring, solo/hide,
  * follow-cam, tiled PNG screenshots / Photo Studio, and offline MP4 export (videoExport.ts).
  *
- * Data (see scripts/alst_export.py, export_live_avatar.py, export_live_costume.py):
+ * Data (see scripts/alst_export.py, export_live_avatar.py, export_costume.py):
  *   /assets/live/<live>/index.json, motion/chunk_NNNN.bin, audio.m4a
- *   /assets/live/costume/<id>/<id>.glb, <id>_avatar.json
+ *   /assets/3d/costume/<id>/<id>.glb, <id>_avatar.json (the story reader's costumes)
  * URL: live.html?live=fes-20260330&song=aishii_2603  (or &t=<seconds>); live.html alone is the
  * Fes×LIVE browser (LiveBrowser.tsx), which the header's Archive button also opens over a live.
  */
@@ -62,8 +74,12 @@ const LOOK_TIP_MS = 5000;
 /** OrbitControls' gesture states (its _STATE) in which a pointer's moves turn the view. */
 const ORBIT_ROTATE = 0;
 const ORBIT_TOUCH_ROTATE = 3;
-/** Show "Loading audio" only once the clock has waited this long (the hold after a seek usually ends sooner). */
-const AUDIO_WAIT_GRACE_MS = 250;
+/**
+ * Show "Loading audio" only once the clock has waited this long. The hold after a seek or Play lasts until the
+ * sound really starts: 120–210 ms in Chrome on a Mac's speakers, 520–660 ms with a high-latency output (an
+ * 8192-frame buffer; 2026-12-18).
+ */
+const AUDIO_WAIT_GRACE_MS = 800;
 /** tailwind.config's `wide`: the side-by-side layout. */
 const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
 const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
@@ -119,6 +135,8 @@ type Detail = {
   faces: "all" | "near" | "off";
   /** Skirt, hair and accessory helper bones from the stream. */
   secondary: boolean;
+  /** The concert venues' audience and its penlights (audience.ts). */
+  crowd: boolean;
   /** Fraction of the screen's resolution to render at. */
   resolution: number;
   /** Frames per second at most (0 = every display frame). */
@@ -133,23 +151,23 @@ const QUALITY: Record<Preset, { label: string; title: string; detail: Detail }> 
   game: {
     label: "Game",
     title: "Everything the game draws",
-    detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
+    detail: { lights: "full", bloom: true, faces: "all", secondary: true, crowd: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
   },
   balanced: {
     label: "Balanced",
     title: "Moving lights without their floor pools; faces too small to read stay still",
-    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
+    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, crowd: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
   },
   light: {
     label: "Light",
-    title: "No moving lights or bloom, 75% resolution, 60 fps at most",
-    detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false, cull: true },
+    title: "No moving lights, bloom or crowd, 75% resolution, 60 fps at most",
+    detail: { lights: "off", bloom: false, faces: "near", secondary: true, crowd: false, resolution: 0.75, fpsCap: 60, plain: false, cull: true },
   },
   // the formation and the moves: plain-coloured members, no faces, skirt/hair motion or stage effects
   practice: {
     label: "Practice",
     title: "Plain-coloured members, no faces or stage effects: just the formation and the moves",
-    detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true },
+    detail: { lights: "off", bloom: false, faces: "off", secondary: false, crowd: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true },
   },
 };
 const DETAIL_KEYS = Object.keys(QUALITY.game.detail) as (keyof Detail)[];
@@ -159,7 +177,7 @@ const stepOf = (d: Detail): Step | null => STEPS.find((q) => DETAIL_KEYS.every((
 /** Draws more than Light in some way: what a crash backs off from. */
 function heavierThanLight(d: Detail): boolean {
   const l = QUALITY.light.detail;
-  return d.lights !== "off" || d.bloom || d.faces === "all" || !d.cull || d.resolution > l.resolution || !d.fpsCap || d.fpsCap > l.fpsCap;
+  return d.lights !== "off" || d.bloom || d.crowd || d.faces === "all" || !d.cull || d.resolution > l.resolution || !d.fpsCap || d.fpsCap > l.fpsCap;
 }
 /** The Advanced menus' choices (also what a saved detail may hold). */
 const LIGHTS_OPTIONS: { value: Detail["lights"]; label: string }[] = [{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }];
@@ -193,16 +211,27 @@ function loadPractice(): boolean {
     return false; // storage unreadable or blocked
   }
 }
+/** Whether the free camera glides on after a drag (OrbitControls damping), for every live on the device. */
+const GLIDE_KEY = "live-viewer:glide";
+function loadGlide(): boolean {
+  try {
+    return localStorage.getItem(GLIDE_KEY) !== "0";
+  } catch {
+    return true; // storage unreadable or blocked
+  }
+}
 /** The quality chosen by hand (null: automatic), per kind of live. */
 const detailKey = (choreo: boolean) => (choreo ? "live-viewer:detail" : "live-viewer:detail-wm");
 function loadDetail(choreo: boolean): Detail | null {
   try {
     const saved = JSON.parse(localStorage.getItem(detailKey(choreo)) ?? "null");
     if (!saved || typeof saved !== "object") return null;
-    // keys added later (or values no menu offers) take Game's
-    const d = QUALITY.game.detail;
-    const ok = (k: keyof Detail) => typeof saved[k] === typeof d[k] && (DETAIL_CHOICES[k]?.includes(saved[k]) ?? true);
-    return Object.fromEntries(DETAIL_KEYS.map((k) => [k, ok(k) ? saved[k] : d[k]])) as Detail;
+    // keys added later (or values no menu offers) take the preset's whose other values the saved ones match (a Light
+    // saved before Crowd existed stays Light), else Game's
+    const ok = (k: keyof Detail) => typeof saved[k] === typeof QUALITY.game.detail[k] && (DETAIL_CHOICES[k]?.includes(saved[k]) ?? true);
+    const kept = DETAIL_KEYS.filter(ok);
+    const d = (Object.values(QUALITY).find((q) => kept.every((k) => q.detail[k] === saved[k])) ?? QUALITY.game).detail;
+    return Object.fromEntries(DETAIL_KEYS.map((k) => [k, kept.includes(k) ? saved[k] : d[k]])) as Detail;
   } catch {
     return null; // storage unreadable or blocked
   }
@@ -219,6 +248,19 @@ function save(key: string, value: string | null) {
 
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
+/** The lines of the note on what this live is missing from the game data that were dismissed (per live, JSON). */
+const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liveId}`;
+/**
+ * The note's lines, as build_live_index.py names them in live_index.json (`viewer.notes`). `motionGaps` has its own
+ * box, after Twitch's muted-audio notice on a VOD (GAPS_NOTE).
+ */
+const DATA_NOTES = {
+  unlit: "Song lighting isn't in the game data.",
+  partlyLit: "Some lighting comes from another stage.",
+  noAvatars: "Nobody was in 3D in this stream.",
+};
+type DataNote = keyof typeof DATA_NOTES | "motionGaps";
+const GAPS_NOTE = "Motion for portions of this live is missing from the archive.";
 const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
@@ -270,6 +312,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
   const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
   const [loadingVenue, setLoadingVenue] = useState(false);
+  /** The live has no show lighting data (LiveStage.lightingMissing): a note under the 3D stage switch. */
+  const [unlit, setUnlit] = useState(false);
+  /** Some segments play stand-in or fallback lighting (LiveStage.lightingPartial). */
+  const [partlyLit, setPartlyLit] = useState(false);
+  /** The venue and its lighting have loaded, failed or are off (LiveStage.stageReady): the lighting notes are known. */
+  const [stageSettled, setStageSettled] = useState(false);
   const [onStage, setOnStage] = useState<Set<number>>(new Set());
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
@@ -321,23 +369,62 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [autoStep, setAutoStep] = useState<Step>(() => (isTouch() ? "light" : "game"));
   const [autoOn, setAutoOn] = useState(true);
   const [practiceOn, setPracticeOn] = useState(loadPractice);
-  const practice = choreo && practiceOn;
   /** A quality chosen in the View panel (a preset or the Advanced values); null: Auto's step. */
   const [manual, setManual] = useState<Detail | null>(() => loadDetail(choreo));
+  // data saver (dataSaver.ts): a concert on a phone on mobile data shows Practice until a quality is picked by hand
+  const [saverAnswer, setSaverAnswer] = useState(loadDataSaverAnswer);
+  const [metered, setMetered] = useState(meteredConnection);
+  const [touch] = useState(isTouch);
+  const [mobilePhone] = useState(isMobilePhone);
+  const saverAllowed = choreo && touch && !practiceOn && !manual && saverAnswer !== "0";
+  /** Asking "On mobile data?" (the connection can't be read); Practice meanwhile, so nothing big loads before the answer. */
+  const saverAsk = saverAllowed && metered === null && saverAnswer === null && mobilePhone;
+  /** Whether the data saver shows Practice on a connection that is (or isn't, or can't be told to be) mobile data. */
+  const saverFor = (m: boolean | null) => saverAllowed && (m ?? (saverAnswer === "1" || (saverAnswer === null && mobilePhone)));
+  const saverOn = saverFor(metered);
+  /** The data saver switched by itself (a connection change, or a remembered yes at load): "Data saver on/off". */
+  const [saverNote, setSaverNote] = useState<"on" | "off" | null>(() => (saverOn && !saverAsk ? "on" : null));
+  const saverForRef = useRef(saverFor);
+  saverForRef.current = saverFor;
+  useEffect(() => {
+    let last = meteredConnection();
+    return onConnectionChange(() => {
+      // no signal for a moment (none / unknown) keeps what it was
+      const next = meteredConnection() ?? last;
+      if (next === last) return;
+      const [was, now] = [saverForRef.current(last), saverForRef.current(next)];
+      last = next;
+      setMetered(next);
+      if (was !== now) setSaverNote(now ? "on" : "off");
+    });
+  }, []);
+  useEffect(() => {
+    if (!saverNote) return;
+    const id = window.setTimeout(() => setSaverNote(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [saverNote]);
+  useEffect(() => save(DATA_SAVER_KEY, saverAnswer), [saverAnswer]);
+  /** A concert quality picked by hand: the data saver no longer decides for this device (With×MEETS has its own). */
+  const qualityPicked = () => choreo && setSaverAnswer("0");
+  const practice = choreo && (practiceOn || saverOn);
   const detail = practice ? QUALITY.practice.detail : manual ?? QUALITY[autoStep].detail;
   /** The quality drawn, by name: practice, a chosen preset or "custom", or the step Auto has reached. */
   const quality: Preset | "custom" = practice ? "practice" : manual ? stepOf(manual) ?? "custom" : autoStep;
-  const { lights, bloom, faces, secondary, resolution, fpsCap, cull, plain } = detail;
+  const { lights, bloom, faces, secondary, crowd, resolution, fpsCap, cull, plain } = detail;
   useEffect(() => save(PRACTICE_KEY, practiceOn ? "1" : "0"), [practiceOn]);
+  const [glide, setGlide] = useState(loadGlide);
+  useEffect(() => save(GLIDE_KEY, glide ? null : "0"), [glide]);
   useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
   /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
   const updateDetail = (p: Partial<Detail>) => {
     setManual({ ...detail, ...p });
     if (choreo) setPracticeOn(false); // (Practice is the concerts' switch: a With×MEETS leaves it be)
+    qualityPicked();
   };
   /** The Quality menu: Auto, a step, or Practice (concerts). */
   const chooseQuality = (q: Preset | "auto" | "custom") => {
     if (q === "custom") return;
+    qualityPicked();
     if (choreo) setPracticeOn(q === "practice");
     if (q === "practice") return;
     setManual(q === "auto" ? null : QUALITY[q].detail);
@@ -348,6 +435,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // all there is to see, over black between them; its room (livelocation 3 in the archive record) was
   // loaded by the game but never on air, so it isn't downloaded or drawn
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
+  /** What this live is missing from the game data, said once when it opens (CLAUDE.md: leave it out and say so). */
+  const [dataNotesDismissed, setDataNotesDismissed] = useState<DataNote[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(dataNotesKey(liveId)) ?? "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  // the lines not dismissed yet: one learnt later (the lighting, once the 3D stage is turned on) still shows
+  const dataNotes = useMemo(() => {
+    if (!index) return [];
+    const notes: (keyof typeof DATA_NOTES)[] = [];
+    if (unlit) notes.push("unlit");
+    if (partlyLit) notes.push("partlyLit");
+    if (index.members.length === 0) notes.push("noAvatars");
+    return notes.filter((n) => !dataNotesDismissed.includes(n));
+  }, [index, unlit, partlyLit, dataNotesDismissed]);
+  /** The recording has stretches without motion (red on the timeline); a stream with nobody in 3D says that instead. */
+  const gapsNote = !!index?.gaps?.length && index.members.length > 0 && !dataNotesDismissed.includes("motionGaps");
   /** The 3D stage switched on or off for this visit (T); null: it follows the quality. */
   const [stageChoice, setStageChoice] = useState<boolean | null>(null);
   // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a Fes×LIVE on
@@ -374,7 +481,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
   const autoQualityRef = useRef(autoOn && !practice && !manual);
   autoQualityRef.current = autoOn && !practice && !manual;
-  const togglePractice = () => setPracticeOn((v) => !v);
+  const togglePractice = () => {
+    // Practice shown by the data saver: turning it off ends the data saver's choice
+    if (!saverOn) setPracticeOn((v) => !v);
+    qualityPicked();
+  };
   const [autoNote, setAutoNote] = useState<{ from: Step; to: Step } | null>(null);
 
   // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
@@ -535,11 +646,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.clearTimeout(chromeTimerRef.current);
     setChromeShown(false);
   }, []);
+  /** Hide UI: the open menus close (they'd stay over the picture, or swallow the tap meant to bring the UI back). */
+  const hideUi = useCallback(() => {
+    setGearOpen(false);
+    setCamMenuOpen(false);
+    setPhotoMode(true);
+  }, []);
+  /** Ends Hide UI with the controls up (they'd otherwise come back faded out on a phone while it plays). */
+  const showControls = useCallback(() => {
+    setPhotoMode(false);
+    pokeChrome();
+  }, [pokeChrome]);
+  /** Hide UI's pending end after a tap on the stage's left or right third, until it's clear it wasn't a double tap. */
+  const photoTapRef = useRef(0);
   /** A finger's tap on the stage (stageTaps.ts), at client x, y, lifted at t; set below, once seekBy exists. */
   const tapRef = useRef<(x: number, y: number, t: number) => void>(() => {});
+  /** A mouse or pen click on the stage (stageTaps.ts); set below. */
+  const clickRef = useRef(() => {});
   /** The last tap: when, which third of the stage (-1 left, 0 middle, 1 right), whether the controls were
-   * hidden before it, and whether it skipped. */
-  const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; skipped: boolean } | null>(null);
+   * hidden before it (or the whole UI, with Hide UI), and whether it skipped. */
+  const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; photo: boolean; skipped: boolean } | null>(null);
   useEffect(() => {
     const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
     document.addEventListener("fullscreenchange", sync);
@@ -591,6 +717,54 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   };
   // the controls stay up while the gear panel is open
   const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen;
+  // once the gate is gone and the lighting is known (so the note doesn't grow a line later)
+  const dataNotesOpen = dataNotes.length > 0 && stageSettled && gatePhase === "done";
+  // a phone shows it under the picture (over it, it covers the play and skip buttons); elsewhere over the picture, away
+  // with the chrome
+  const notesUnder = phone && !fs;
+  const showDataNotes = dataNotesOpen && !notesUnder && !cleanView && !chromeHidden;
+  const dismissDataNotes = (notes: DataNote[]) => {
+    const dismissed = [...dataNotesDismissed, ...notes];
+    setDataNotesDismissed(dismissed);
+    save(dataNotesKey(liveId), JSON.stringify(dismissed));
+  };
+  // Twitch's muted-audio box, near the picture's bottom and lifted over the controls drawn there (subLift, as the
+  // subtitles are); on phones it takes turns with the controls, as their play and skip buttons leave no room for it
+  const gapsNoteOn = gapsNote && gatePhase === "done" && !cleanView;
+  const gapsNoteShown = gapsNoteOn && !(phone && !chromeHidden);
+  const gapsNoteBox = (
+    <div
+      // a press here mustn't bring the controls back (they'd hide this box on a phone before the click lands)
+      onPointerDown={(e) => e.stopPropagation()}
+      className="pointer-events-auto flex max-w-[280px] items-start border border-[rgba(173,173,184,0.35)] bg-black/60 px-1 text-sm leading-[1.4] text-white"
+    >
+      <p className="py-2 pl-2">{GAPS_NOTE}</p>
+      <button
+        onClick={() => dismissDataNotes(["motionGaps"])}
+        className="m-1 shrink-0 p-1 text-white hover:bg-white/15"
+        aria-label="Dismiss missing motion notice"
+      >
+        <X size={20} />
+      </button>
+    </div>
+  );
+  const dataNotesBody = (
+    <>
+      <TriangleAlert size={13} className="shrink-0 text-amber-300" />
+      <div className="py-0.5">
+        {dataNotes.map((n) => (
+          <p key={n}>{DATA_NOTES[n]}</p>
+        ))}
+      </div>
+      <button
+        onClick={() => dismissDataNotes(dataNotes)}
+        className="ml-auto p-1.5 text-slate-500 hover:text-slate-200"
+        aria-label="Dismiss"
+      >
+        <X size={13} />
+      </button>
+    </>
+  );
   // the gear panel closes on a tap or click anywhere outside it (a tap on the stage closes it through
   // tapRef, without also toggling the controls) and on Escape
   useEffect(() => {
@@ -715,6 +889,55 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const base = `${ASSET_BASE}/${liveId}`;
   const duration = index?.duration ?? 0;
 
+  // A Fes×LIVE held as several lives that evening (live_index.json slots): each part, linked where it's in the viewer
+  const [parts, setParts] = useState<{ name: string; id: string | null; current: boolean }[]>([]);
+  useEffect(() => {
+    let live = true;
+    // the whole archive index (~175 KB) for six lives' parts: once the page is idle, not alongside the live's own loads
+    const load = () =>
+      loadLiveIndex()
+        .then((ix) => {
+          const own = ix.lives.find((l) => l.viewer?.id === liveId);
+          const byArchive = new Map(ix.lives.map((l) => [l.archiveId, l]));
+          const list = (own?.slots ?? []).map((a) => byArchive.get(a)).filter((l) => !!l);
+          if (live) setParts(list.map((l) => ({ name: l.name, id: l.viewer?.id ?? null, current: l === own })));
+        })
+        .catch(() => {}); // no parts list without the index
+    const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 15000 }) : null;
+    const timer = idle === null ? setTimeout(load, 5000) : null;
+    return () => {
+      live = false;
+      if (idle !== null) cancelIdleCallback(idle);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [liveId]);
+  const currentPart = parts.findIndex((p) => p.current);
+  const nextPart = currentPart >= 0 ? parts[currentPart + 1] : undefined;
+  // the parts' names share their start ("104期 Fes×LIVE ラブライブ！決勝大会プレーオフ" / "… エキシビション"): the next one
+  // by the words that differ
+  const nextLabel = useMemo(() => {
+    if (!nextPart) return "";
+    const own = parts[currentPart].name.split(" ");
+    const words = nextPart.name.split(" ");
+    let same = 0;
+    while (same < words.length - 1 && words[same] === own[same]) same++;
+    return words.slice(same).join(" ");
+  }, [parts, currentPart, nextPart]);
+  // the last seconds of a Fes×LIVE's first part: on to the next, as the stream's own end card sent viewers
+  // ("この後、… 開演！ Fes×LIVEロビーへ移動し…")
+  const showUpNext = !!nextPart?.id && duration > 0 && time >= duration - 20 && !cleanView;
+  const upNextLink = (className: string) => (
+    <a
+      href={`?live=${encodeURIComponent(nextPart!.id!)}`}
+      className={`items-center gap-2 px-3 py-2 text-sm text-white touch:py-3 ${className}`}
+      title={nextPart!.name}
+    >
+      <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-action">Up next</span>
+      <span className="min-w-0 flex-1 truncate font-jp">{nextLabel}</span>
+      <ChevronRight size={16} className="shrink-0" />
+    </a>
+  );
+
   const songs = useMemo(() => {
     if (!index) return [];
     const tl = index.timelines as (LiveIndex["timelines"][number] & {
@@ -748,18 +971,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       .catch((e) => setError(String(e)));
   }, [base]);
 
-  // With×MEETS subtitles (subs.json), when the stream has them; the language is chosen device-wide
+  // Subtitles (subs.json), when the live has them; the language is chosen device-wide, once for the
+  // With×MEETS (on by default) and once for the concerts (off by default; the CC button turns them on)
   const [subs, setSubs] = useState<Subtitles | null>(null);
-  const [subMode, setSubModeState] = useState<SubMode>(
-    () => (localStorage.getItem(SUB_MODE_STORAGE_KEY) as SubMode | null) ?? "en",
-  );
+  const subModeKey = choreo ? SUB_MODE_CONCERT_STORAGE_KEY : SUB_MODE_STORAGE_KEY;
+  const [subMode, setSubModeState] = useState<SubMode>(() => storedSubMode(subModeKey, choreo ? "off" : "en"));
   const setSubMode = (m: SubMode) => {
     setSubModeState(m);
-    localStorage.setItem(SUB_MODE_STORAGE_KEY, m);
-    if (m !== "off") localStorage.setItem(SUB_LAST_STORAGE_KEY, m);
+    save(subModeKey, m);
+    if (m !== "off") save(SUB_LAST_STORAGE_KEY, m);
   };
-  const toggleSubs = () =>
-    setSubMode(subMode === "off" ? ((localStorage.getItem(SUB_LAST_STORAGE_KEY) as SubMode | null) ?? "en") : "off");
+  const toggleSubs = () => setSubMode(subMode === "off" ? lastSubMode() : "off");
   const [subStyle, setSubStyleState] = useState<SubStyle>(
     () => (localStorage.getItem(SUB_STYLE_STORAGE_KEY) as SubStyle | null) ?? "box",
   );
@@ -778,6 +1000,35 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       live = false;
     };
   }, [base, index]);
+
+  // Karaoke lyrics (karaoke.json) for Fes×LIVE concerts, when present; off until turned on (the first time,
+  // kana: lastKaraokeMode), then the choice persisted device-wide
+  const karaokeRef = useRef<KaraokeHandle | null>(null);
+  const [karaoke, setKaraoke] = useState<KaraokeFile | null>(null);
+  const [karaokeMode, setKaraokeModeState] = useState<KaraokeMode>(() => {
+    const saved = localStorage.getItem(KARAOKE_MODE_STORAGE_KEY);
+    return saved === "kana" || saved === "romaji" ? saved : "off";
+  });
+  const setKaraokeMode = (m: KaraokeMode) => {
+    setKaraokeModeState(m);
+    save(KARAOKE_MODE_STORAGE_KEY, m);
+    if (m !== "off") save(KARAOKE_LAST_STORAGE_KEY, m);
+  };
+  const toggleKaraoke = () => setKaraokeMode(karaokeMode === "off" ? lastKaraokeMode() : "off");
+  useEffect(() => {
+    setKaraoke(null);
+    if (!index?.karaoke) return;
+    let live = true;
+    loadKaraoke(`${base}/${index.karaoke}`)
+      .then((k) => live && setKaraoke(k))
+      .catch((e) => console.warn("karaoke:", e));
+    return () => {
+      live = false;
+    };
+  }, [base, index]);
+
+  // subtitles or lyrics at the bottom of the picture: the motion-gap box goes up with the other notices
+  const textAtBottom = (!!subs && subMode !== "off") || (!!karaoke && karaokeMode !== "off");
 
   // build the stage
   useEffect(() => {
@@ -803,7 +1054,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
     ro.observe(containerRef.current);
-    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t));
+    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t), () => clickRef.current());
     // the user grabbed the view (orbit, pan or zoom; a tap never reaches the controls)
     let turn: { x: number; y: number; angle: number } | null = null;
     const onGrab = () => {
@@ -860,6 +1111,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       setLinkApplied(true);
     }
     stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
+    // `pjsk`: Project Sekai stand-ins, `<character id>:<model id>` pairs (pjsk/models.json), e.g. 1023:07airi
+    const pjsk = new URLSearchParams(window.location.search).get("pjsk");
+    if (pjsk) {
+      stage.setPjskCast(Object.fromEntries(pjsk.split(",").map((p) => p.split(":")).filter((p) => p.length === 2 && p[1])));
+    }
     stage.preload(t0);
 
     return () => {
@@ -903,6 +1159,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // offline MP4 export (videoExport.ts) owns the stage until it finishes
         if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
+          stage.playback.playing = !clock.paused;
+          stage.playback.rate = clock.rate;
           stage.update(t);
           // playback frames only: a paused view draws on demand, and loading frames (costume setup, a
           // chunk not there yet) aren't what playback costs; recorded at the end of the tick
@@ -910,6 +1168,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           if (!drewPlayback) framesRef.current.gap();
           drawsSinceDiag++;
         }
+        // 60 fps karaoke canvas sweep directly off PlaybackClock (no React re-render per frame)
+        if (!clipRenderRef.current) karaokeRef.current?.draw(t);
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
         // a gap of over a second (a hidden or throttled tab, not a slow frame) starts the window over;
         // never while exporting offline
@@ -928,7 +1188,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           setPlaying(!clock.paused);
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
-          // a short grace, as video players have: the hold after every seek usually ends within a few frames
+          // a grace, as video players have: the hold after every seek lasts until the sound starts (up to ~0.7 s)
           setAudioWait(clock.slowStart ? "slow" : clock.waitedMs > AUDIO_WAIT_GRACE_MS ? "wait" : null);
           const loaded = stage.loadedModels();
           setModels(loaded);
@@ -937,6 +1197,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
           );
           setLoadingVenue(stage.stageLoading);
+          setUnlit(stage.lightingMissing);
+          setPartlyLit(stage.lightingPartial);
+          setStageSettled(stage.stageReady);
           const g = gateRef.current;
           if (g.open) {
             g.startedAt ||= now;
@@ -953,6 +1216,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             setGate((p) => (p.done === done && p.total === total && p.label === label ? p : { done, total, label }));
             if (done >= total || now - g.startedAt > GATE_TIMEOUT_MS) {
               g.open = false;
+              loadShown({ astc: stage.useAstc, timedOut: done < total }); // this visit's load time (src/loadReport.ts)
               stage.uploadBudgetMs = UPLOAD_BUDGET_MS;
               setGatePhase("fading");
               g.fadeTimer = window.setTimeout(() => setGatePhase("done"), GATE_FADE_MS);
@@ -1060,6 +1324,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stageRef.current?.setStage(showStage);
   }, [showStage, index]);
 
+  // off: the view stops where the pointer lets go (each move is applied whole), for lining up a screenshot
+  useEffect(() => {
+    if (stageRef.current) stageRef.current.cameraGlide = glide;
+  }, [glide, index]);
+
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -1068,11 +1337,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.faces = faces;
     stage.subBones = secondary;
     stage.cloth = secondary;
+    stage.crowd = crowd;
     stage.cullMembers = cull;
     stage.setResolution(resolution);
     // frame timings and hints describe the settings they were measured with
     framesRef.current = new FrameStats();
-  }, [lights, bloom, faces, secondary, resolution, cull, index]);
+  }, [lights, bloom, faces, secondary, crowd, resolution, cull, index]);
   fpsCapRef.current = fpsCap;
 
   const seek = useCallback(
@@ -1143,7 +1413,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // a finger's tap on the stage, as in the YouTube app: with the controls over the picture (full screen,
   // phones) it shows them, or hides them if they're up; a double tap on the left or right third skips back
   // or forward by the skip buttons' 5 s (and puts the controls back the way they were before its first
-  // tap), each further tap there adding 5 more
+  // tap), each further tap there adding 5 more. With the UI hidden (Hide UI) a tap brings it back, and a
+  // double tap skips without it
+  clickRef.current = () => photoMode && showControls();
   tapRef.current = (x, y, now) => {
     // a tap on the look-around tip only dismisses it (the controls it covered come back as they were)
     if (lookTipTapRef.current) {
@@ -1163,12 +1435,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const last = lastTapRef.current;
     if (side && last && last.side === side && now - last.t < DOUBLE_TAP_MS) {
       lastTapRef.current = { ...last, t: now, skipped: true };
-      if (!last.skipped && overlay) (last.wasHidden ? hideChrome : pokeChrome)();
+      window.clearTimeout(photoTapRef.current);
+      // (a busy phone can run the first tap's timer before this tap's handler: hide the UI again)
+      if (last.photo) setPhotoMode(true);
+      else if (!last.skipped && overlay) (last.wasHidden ? hideChrome : pokeChrome)();
       seekBy(side * skipFor(false));
       return;
     }
-    lastTapRef.current = { t: now, side, wasHidden: chromeHidden, skipped: false };
-    if (overlay) (chromeHidden ? pokeChrome : hideChrome)();
+    lastTapRef.current = { t: now, side, wasHidden: chromeHidden, photo: photoMode, skipped: false };
+    window.clearTimeout(photoTapRef.current);
+    if (photoMode) {
+      // not straight away on the sides: undoing it for a double tap would lay the page out twice
+      if (side) photoTapRef.current = window.setTimeout(showControls, DOUBLE_TAP_MS);
+      else showControls();
+    } else if (overlay) (chromeHidden ? pokeChrome : hideChrome)();
   };
 
   const togglePlay = useCallback(() => {
@@ -1349,15 +1629,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [liveId, songAt],
   );
 
-  // Esc exits Hide UI (photo mode)
+  // Hide UI (photo mode) ends on Esc or H (the keyboard handler), a tap on the stage (tapRef), a click on it
+  // (clickRef) or on the bars round it: nothing stays on screen to bring it back
   useEffect(() => {
-    if (!photoMode) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPhotoMode(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    if (photoMode) return () => window.clearTimeout(photoTapRef.current);
   }, [photoMode]);
+
+  /** Photo Studio set the camera itself (its Subject, a bookmark, Reset): the stage is on its free orbit, so the camera
+   * buttons and the link's view say so too. */
+  const photoStudioTookCamera = useCallback(() => {
+    setOnAirState(false);
+    setFixedViewState(null);
+    setFanCam(false);
+    setFollow(null);
+    setCameraMoved(true);
+  }, []);
 
   const openPhotoStudio = useCallback((scale: number, ss: number) => {
     clockRef.current?.pause();
@@ -1370,8 +1656,43 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const stage = stageRef.current;
     if (!stage) return false;
     stage.needsUpdate(t);
-    return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage);
+    return (
+      !!storeRef.current?.isReady(t) &&
+      stage.pendingStageModels(t).length === 0 &&
+      !stage.stageLoading &&
+      !modelsLoading(stage) &&
+      stage.screensReady(t) &&
+      stage.timedReady(t) // a clip running into the next chunk would draw mouths at rest until it lands
+    );
   }, []);
+
+  // the Export dialog's render without the dialog, for scripts/render_home_clips.mjs (headless): a silent H.264 MP4
+  // of [start, end] as base64, so it crosses DevTools as a string
+  useEffect(() => {
+    const w = window as unknown as { __liveExport?: (o: { start: number; end: number; width: number; height: number; fps: number }) => Promise<string> };
+    w.__liveExport = async (o) => {
+      const stage = stageRef.current;
+      if (!stage) throw new Error("no stage yet");
+      const restoreT = clockRef.current?.time ?? o.start;
+      clockRef.current?.pause();
+      clipRenderRef.current = true;
+      try {
+        const res = await exportLiveVideo(stage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: exportReady });
+        const bytes = new Uint8Array(await res.blob!.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(bin);
+      } finally {
+        // as the dialog's onEndExport: back to where the clock was, so cloth and eased cameras don't jump from the clip's end
+        clipRenderRef.current = false;
+        seek(restoreT);
+        stageRef.current?.invalidate();
+      }
+    };
+    return () => {
+      delete w.__liveExport;
+    };
+  }, [exportReady, seek]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1403,6 +1724,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "l") setLoopOn((v) => !v);
       // C is captions where there are some (as on YouTube and in the story reader), else clear the loop
       else if (k === "c" && subs) toggleSubs();
+      else if (k === "k" && karaoke) toggleKaraoke();
       else if (k === "c") {
         setLoopA(null);
         setLoopB(null);
@@ -1422,6 +1744,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         setVideoExportOpen(true);
       }
       else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
+      else if (k === "escape" && photoMode) showControls();
+      // not over a modal (the costume picker is in the panel Hide UI hides)
+      else if (k === "h" && index && !photoStudio && !document.querySelector('[aria-modal="true"]')) {
+        if (!e.repeat) photoMode ? showControls() : hideUi();
+      }
       else if (k === "z") {
         if (!e.repeat) startSlow();
       }
@@ -1449,13 +1776,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
     return name;
   }, [index, time, audioOnly]);
-  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, 2, subs.maxDur) : []), [subs, subMode, time]);
+  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
 
   if (error) {
     return (
       <div className="p-6 text-red-300">
         Couldn't load the live: {error}{" "}
-        <a href="?" className="text-amber-300 underline hover:text-amber-200">Browse the Fes×LIVE archive</a>
+        <a href="?" className="text-action underline hover:text-fg">Browse the Fes×LIVE archive</a>
       </div>
     );
   }
@@ -1502,8 +1829,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       title: "View",
       rows: [
         ...(subs ? [{ what: "Subtitles on / off", keys: [["C"]] }] : []),
+        ...(karaoke ? [{ what: "Lyrics on / off", keys: [["K"]] }] : []),
         ...(choreo ? [{ what: "Mirror", keys: [["M"]] }, { what: "Practice mode", keys: [["P"]] }] : []),
         ...(index?.stage && !audioOnly ? [{ what: "3D stage", keys: [["T"]] }] : []),
+        { what: "Hide UI / show it again", keys: [["H"]] },
       ],
     },
     {
@@ -1525,7 +1854,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     <button
       key={r}
       onClick={() => update({ rate: r })}
-      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-action-gradient text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
     >
       {r}×
     </button>
@@ -1577,7 +1906,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <button
           onClick={() => update({ mirror: !mirror })}
           aria-label="Mirror"
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-action-gradient text-white" : "bg-slate-800 hover:bg-slate-700"}`}
         >
           <FlipHorizontal2 size={12} />{label("Mirror", inPanel)}
         </button>
@@ -1594,7 +1923,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 disabled:opacity-40 touch:min-h-9 touch:px-3 touch:py-2"
         title="Render and export an MP4 video offline with audio (R)"
       >
-        <Download size={11} className="text-amber-400" />
+        <Download size={11} className="text-action" />
         {label("Export", inPanel)}
       </button>
     </>
@@ -1612,37 +1941,37 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     >
       <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
         <HomeLink
-          className="-ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2"
+          className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`}
           onClick={(e) => {
             if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
           }}
         />
-        <span className="hidden shrink-0 font-semibold text-amber-300 wide:inline">Fes×LIVE Choreo Viewer</span>
+        <span className="hidden shrink-0 font-medium text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
             clockRef.current?.pause();
             setPlaying(false);
             setBrowserOpen(true);
           }}
-          className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2"
+          className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
           title="Choose another live (the game's archive list)"
         >
           <LayoutGrid size={12} /> Archive
         </button>
         <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
         {currentSong && (
-          <span className="hidden max-w-[240px] truncate rounded bg-amber-500/15 px-2 py-0.5 text-amber-200 wide:inline">
+          <span className="hidden max-w-[240px] truncate rounded bg-action/15 px-2 py-0.5 text-action wide:inline">
             {byChapter ? "" : "♪ "}{currentSong.label}
-            {currentSong.sub && <span className="ml-1.5 font-jp text-amber-200/70">{currentSong.sub}</span>}
+            {currentSong.sub && <span className="ml-1.5 font-jp text-action/70">{currentSong.sub}</span>}
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setPhotoMode(true)}
+            onClick={hideUi}
             disabled={!index}
-            className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
-            title="Hide UI for a clean view (Esc restores)"
+            className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
+            title="Hide UI for a clean view (H)"
             aria-label="Hide UI"
           >
             <EyeOff size={12} />
@@ -1662,7 +1991,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               setVideoExportOpen(true);
             }}
             disabled={!index}
-            className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2"
+            className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
             title="Export offline MP4 video with audio (R)"
           >
             <Film size={12} />
@@ -1690,8 +2019,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <div
           ref={stageBoxRef}
           // a finger on the black bars round a letterboxed picture shows or hides the controls like one on it
+          // (and a click on them ends Hide UI like one on the picture)
           onClick={(e) => {
-            if (!overlay || e.target !== e.currentTarget) return;
+            if (e.target !== e.currentTarget) return;
+            if (photoMode) return showControls();
+            if (!overlay) return;
             if (gearOpen || camMenuOpen) return;
             (chromeHidden ? pokeChrome : hideChrome)();
           }}
@@ -1731,21 +2063,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               />
             )}
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
+            {karaoke && (
+              <LiveKaraoke
+                ref={karaokeRef}
+                karaoke={karaoke}
+                mode={karaokeMode}
+                lift={subLift + (subCues.length > 0 && subMode !== "off" ? 56 : 0)}
+              />
+            )}
           </div>
           {/* phones: a spinner in the play button's place instead (the controls in the middle) */}
-          {(!index || buffering || audioWait) && !phone && gatePhase === "done" && (
+          {(!index || buffering || audioWait) && !phone && !cleanView && gatePhase === "done" && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
-                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-action border-t-transparent" />
                 <span>{!index ? "Loading live…" : buffering ? "Loading motion…" : "Loading audio…"}</span>
               </div>
             </div>
           )}
           {/* phones: with the status pills, clear of the controls in the middle */}
-          {index && !buffering && !phone && (loadingStageModels.length > 0 || loadingVenue) && (
+          {index && !buffering && !phone && !cleanView && (loadingStageModels.length > 0 || loadingVenue) && (
             <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
               <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-action border-t-transparent" />
                 <span>
                   {[loadingVenue && "Loading stage", loadingStageModels.length > 0 && `Loading 3D models · ${loadingStageModels.join(", ")}`]
                     .filter(Boolean)
@@ -1768,11 +2108,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <Keyboard size={14} />
             </button>
             {playRate !== 1 && (
-              <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
+              <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">
                 {playRate}×{slowHeld && " (holding Z)"}
               </span>
             )}
-            {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-sky-300">Mirrored</span>}
+            {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">Mirrored</span>}
             {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
             {follow !== null && (
               <span className="rounded bg-black/70 px-1.5 py-0.5" style={{ color: MEMBER_COLORS[follow] }}>
@@ -1795,7 +2135,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <div
                 key={seekFlash.n} // pops in again on every tap
-                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
+                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-medium text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
               >
                 {seekFlash.amount < 0 && <ChevronLeft size={16} strokeWidth={2.5} />}
                 {seekFlash.amount < 0 ? `−${Math.round(-seekFlash.amount)}` : `+${Math.round(seekFlash.amount)}`}
@@ -1811,7 +2151,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -1833,15 +2173,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {/* the look-around tip takes the middle of the picture while it's up (a phone's stage has no room beside the
               buttons there; the loading spinner still shows); a tap dismisses it and they're back */}
           {(lookTip === "shown" || lookTip === "leaving") && <LookTip touch={isTouch()} leaving={lookTip === "leaving"} />}
-          {phone && !camMenuOpen && gatePhase === "done" && ((lookTip !== "shown" && lookTip !== "leaving") || buffering) && (
+          {phone && !camMenuOpen && !cleanView && gatePhase === "done" && ((lookTip !== "shown" && lookTip !== "leaving") || buffering) && (
             // phones: back, play / pause and forward in the middle of the picture, as in the YouTube app; while
             // motion loads, a spinner in the play button's place, which stays when the controls fade (playback
-            // goes on while motion loads, and it's the only sign of it on a phone)
+            // goes on while motion loads, and it's the only sign of it on a phone), though not with Hide UI
             <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-8 ${chromeHidden ? "[&>button]:opacity-0" : "[&>*]:pointer-events-auto"} [&>button]:transition-opacity [&>button]:duration-300`}>
               <SkipButton large seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
               {!index || buffering ? (
                 <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35" role="status" aria-label={!index ? "Loading live" : "Loading motion"}>
-                  <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-amber-400 border-t-transparent" />
+                  <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-action border-t-transparent" />
                 </span>
               ) : (
                 // while the audio loads it stays a pause button, ringed by the spinner (the only pause on a phone)
@@ -1850,12 +2190,19 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   className="relative flex h-14 w-14 items-center justify-center rounded-full bg-black/35 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
                   aria-label={playLabel}
                 >
-                  {audioWait && <span className="pointer-events-none absolute inset-0 animate-spin rounded-full border-[3px] border-amber-400 border-t-transparent" />}
+                  {audioWait && <span className="pointer-events-none absolute inset-0 animate-spin rounded-full border-[3px] border-action border-t-transparent" />}
                   {playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="translate-x-0.5" />}
                 </button>
               )}
               <SkipButton large seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
             </div>
+          )}
+          {showUpNext && !camMenuOpen && upNextLink(
+            // over the picture where the sidebar is beside it, and in full screen (below the camera row and the notch);
+            // otherwise the sidebar's first row, right under the picture
+            `absolute z-20 max-w-[min(22rem,calc(100%-1.5rem))] rounded-lg bg-black/70 shadow-lg backdrop-blur hover:bg-black/85 ${
+              fs ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]" : "hidden wide:flex left-3 top-12"
+            }`,
           )}
           {index && !camMenuOpen && !phone && (
             // the game's View button (CameraSelectMenuButton, in its footer's right group; phones have it in the
@@ -1907,7 +2254,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onClose={() => setShowDiag(false)}
             />
           )}
-          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake")) && (
+          {gapsNoteOn && !textAtBottom && (
+            <div
+              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3 transition-opacity duration-300 ${gapsNoteShown ? "" : "opacity-0 [&_*]:!pointer-events-none"}`}
+              style={{ bottom: fs ? `calc(env(safe-area-inset-bottom) + ${20 + subLift}px)` : 20 + subLift }}
+            >
+              {gapsNoteBox}
+            </div>
+          )}
+          {(autoNote || saverNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake") || showDataNotes || (gapsNoteOn && textAtBottom)) && (
             <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
@@ -1917,7 +2272,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </span>
                   <button
                     onClick={() => setShowDiag(true)}
-                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                    className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2"
                   >
                     Details
                   </button>
@@ -1932,7 +2287,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   <span>The audio is taking a while to load</span>
                   <button
                     onClick={() => clockRef.current?.playSilently()}
-                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                    className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2"
                   >
                     Play without sound
                   </button>
@@ -1955,13 +2310,41 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                       setAutoOn(false);
                       setAutoNote(null);
                     }}
-                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                    className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2"
                   >
                     Undo
                   </button>
                   <button onClick={() => setAutoNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
                     <X size={13} />
                   </button>
+                </div>
+              )}
+              {saverNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-surface/95 py-1 pl-3 pr-1 text-fg shadow-lg ring-1 ring-line">
+                  <span>{saverNote === "on" ? (onCellular() ? "Data saver on (mobile data)" : "Data saver on") : onWifi() ? "On Wi-Fi: data saver off" : "Data saver off"}</span>
+                  {saverNote === "on" && (
+                    <button
+                      onClick={() => {
+                        qualityPicked();
+                        setSaverNote(null);
+                      }}
+                      className="rounded-md px-2 py-1 font-medium text-action hover:bg-line touch:py-2"
+                    >
+                      Turn off
+                    </button>
+                  )}
+                  <button onClick={() => setSaverNote(null)} className="p-1.5 text-muted hover:text-fg" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+              {gapsNoteOn && textAtBottom && (
+                // with subtitles or lyrics on, the box joins the notices at the top rather than cover them
+                <div className={`transition-opacity duration-300 ${gapsNoteShown ? "" : "opacity-0 [&_*]:!pointer-events-none"}`}>{gapsNoteBox}</div>
+              )}
+              {showDataNotes && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  {dataNotesBody}
                 </div>
               )}
               {homeTip && fs === "fake" && (
@@ -1997,13 +2380,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ?? ""}</div>
               <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
                 <div
-                  className="h-full rounded-full bg-amber-400 transition-[width] duration-300"
+                  className="h-full rounded-full bg-action-gradient transition-[width] duration-300"
                   style={{ width: `${gate.total ? Math.round((gate.done / gate.total) * 100) : 0}%` }}
                 />
               </div>
               <div className="flex w-[min(18rem,70%)] justify-between gap-3 text-xs text-slate-400">
                 <span className="truncate">{gate.label}</span>
                 {gate.total > 0 && <span className="shrink-0 tabular-nums">{gate.done} / {gate.total}</span>}
+              </div>
+            </div>
+          )}
+          {saverAsk && (
+            // asked once, over the first load: the stage loads as Practice until the answer
+            <div
+              role="dialog"
+              aria-labelledby="data-saver-ask"
+              className={`absolute inset-x-0 z-50 flex justify-center px-3 ${fs ? "bottom-[calc(env(safe-area-inset-bottom)+1rem)]" : "bottom-4"}`}
+            >
+              <div className="w-full max-w-xs rounded-xl bg-surface p-4 text-fg shadow-lg ring-1 ring-line">
+                <p id="data-saver-ask" className="font-medium">On mobile data?</p>
+                <p className="mt-1 text-sm text-muted">Data saver loads plain members and no stage.</p>
+                <div className="mt-3 flex gap-2">
+                  <button onClick={() => setSaverAnswer("1")} className="min-h-11 flex-1 rounded-md bg-action-gradient px-3 text-sm font-medium text-white">
+                    Save data
+                  </button>
+                  <button onClick={() => setSaverAnswer("0")} className="min-h-11 flex-1 rounded-md px-3 text-sm font-medium text-fg ring-1 ring-line hover:bg-line">
+                    No thanks
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -2030,7 +2434,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               scrubTo(e.clientX);
             }}
             onPointerMove={(e) => {
-              if (e.buttons & 1) scrubTo(e.clientX);
+              if (!(e.buttons & 1)) return;
+              stageRef.current?.scrubbed(); // a drag: the stage skips the cloth's steps meanwhile
+              scrubTo(e.clientX);
             }}
           >
             <div className={`absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded ${phone ? "bg-white/30" : "bg-slate-800"}`} />
@@ -2038,7 +2444,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div
                 key={s.start}
                 title={s.label}
-                className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-amber-500/35"
+                className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-action/35"
                 style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
               />
             ))}
@@ -2105,11 +2511,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 aria-label="Speed, loop and tools"
                 title={choreo ? undefined : "Speed and loop"}
                 aria-expanded={gearOpen}
-                className={`flex items-center gap-1 rounded wide:p-1.5 ${phone ? "p-2" : "p-2.5"} ${gearOpen ? "bg-slate-700 text-white" : `${phone ? "text-white" : "text-slate-300"} wide:hover:text-white`}`}
+                className={`relative flex items-center gap-1 rounded wide:p-1.5 ${phone ? "p-2" : "p-2.5"} ${TAP_MIN_44} ${gearOpen ? "bg-slate-700 text-white" : `${phone ? "text-white" : "text-slate-300"} wide:hover:text-white`}`}
               >
                 {/* what the panel has on, so it isn't hidden state: the speed when it isn't 1×, a loop */}
                 {/* (phones: the stage's top-left pills show both, and the one-row bar has no room for them) */}
-                {!phone && Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
+                {!phone && Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-action">{rate}×</span>}
                 {!phone && loopOn && <Repeat size={12} className="text-emerald-400" />}
                 {muted && <VolumeX size={12} className="text-slate-400 wide:hidden" />}
                 <Settings size={18} />
@@ -2154,11 +2560,25 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {/* the right end, as on YouTube: subtitles, then the volume (phones: right after the gear, with the
                 full-screen toggle); the keyboard shortcuts are the stage's top-left button (and ?) */}
             <div className={`flex items-center ${phone ? "gap-0" : "ml-auto gap-2"}`}>
+              {karaoke && (
+                <button
+                  onClick={toggleKaraoke}
+                  className={`relative ${phone ? "p-2" : "touch:p-2.5"} ${TAP_MIN_44} ${karaokeMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
+                  title="Lyrics (K). Furigana or romaji in View settings"
+                  aria-label={karaokeMode !== "off" ? "Hide lyrics" : "Show lyrics"}
+                  aria-pressed={karaokeMode !== "off"}
+                >
+                  <Music size={17} />
+                  {karaokeMode !== "off" && (
+                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-action-gradient" />
+                  )}
+                </button>
+              )}
               {subs && (
                 // where YouTube has it: the play bar's right end, next to the volume
                 <button
                   onClick={toggleSubs}
-                  className={`${phone ? "p-2" : "touch:p-2.5"} ${subMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
+                  className={`relative ${phone ? "p-2" : "touch:p-2.5"} ${TAP_MIN_44} ${subMode !== "off" ? "text-white" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
                   title="Subtitles, auto-translated (C). Language and style in View settings"
                   aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
                   aria-pressed={subMode !== "off"}
@@ -2168,17 +2588,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               )}
               {/* phones: the hardware buttons set the volume, and the mute button is in the play row */}
               <div className="hidden items-center gap-1.5 wide:flex">
-                <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
+                <button onClick={() => update({ muted: !muted })} className={`relative text-slate-300 hover:text-white touch:p-2.5 ${TAP_MIN_44}`} aria-label={muted ? "Unmute" : "Mute"}>
                   {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
                 </button>
-                <input
-                  type="range"
+                <GameRange
                   min={0}
                   max={1}
                   step={0.05}
                   value={muted ? 0 : volume}
                   onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-                  className="w-20 accent-amber-500"
+                  className="w-20"
                   aria-label="Volume"
                 />
               </div>
@@ -2192,7 +2611,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 // YouTube's Android player: in a round bubble on the page, bare at full screen
                 <button
                   onClick={toggleFullscreen}
-                  className={`ml-0.5 p-2 text-white ${fs ? "" : "rounded-full bg-black/50"}`}
+                  className={`relative ml-0.5 p-2 text-white ${TAP_MIN_44} ${fs ? "" : "rounded-full bg-black/50"}`}
                   title={fs ? "Exit full screen" : "Full screen"}
                   aria-label={fs ? "Exit full screen" : "Full screen"}
                 >
@@ -2205,6 +2624,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       </div>
 
       <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
+        {/* the sidebar under the picture (phones, portrait tablets): its first row, as the camera presets fill the picture's top */}
+        {dataNotesOpen && notesUnder && (
+          <div className="flex items-center gap-2 border-b border-slate-800 bg-slate-900 py-1.5 pl-3 pr-1 text-xs text-slate-200">{dataNotesBody}</div>
+        )}
+        {showUpNext && upNextLink("flex wide:hidden border-b border-slate-800 bg-slate-900 hover:bg-slate-800")}
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="relative mb-1 flex items-center font-medium text-slate-300">
             Members
@@ -2235,13 +2659,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
               // menu and the costume picker render inside it
               <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
-                <span className="mr-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
+                <MemberBadge characterId={m.characterId} decorative className="mr-1" style={off || away ? { opacity: 0.35 } : undefined} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
                     {castLabel(m.characterId, m.name, o)}
                     {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
                   </span>
-                  {detail && <span className="block truncate text-[11px] text-amber-200/70" title={detail}>{detail}</span>}
+                  {detail && <span className="block truncate text-[11px] text-action/70" title={detail}>{detail}</span>}
                 </span>
                 <MemberMenu slot={m.characterId} override={o} catalog={catalog} liveId={liveId} onOpen={() => setWantCatalog(true)} onChange={setO} />
                 <CostumePicker
@@ -2264,7 +2688,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </button>
                 <button
                   onClick={() => setFollowMember(follow === m.characterId ? null : m.characterId)}
-                  className={`touch:p-2.5 ${follow === m.characterId ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+                  className={`touch:p-2.5 ${follow === m.characterId ? "text-action" : "text-slate-400 hover:text-white"}`}
                   title="Follow with the camera"
                 >
                   <Crosshair size={14} />
@@ -2282,11 +2706,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </section>
         <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
           <div className="text-sm font-medium text-slate-300">View</div>
+          {karaoke && (
+            <LabeledSelect
+              label="Lyrics"
+              shortcut="K"
+              title="Sing-along lyrics, with furigana or in romaji"
+              value={karaokeMode}
+              options={KARAOKE_MODES}
+              onChange={setKaraokeMode}
+            />
+          )}
           {subs && (
             <>
               <LabeledSelect
-                label="Subtitles (C)"
-                title="What the members say, transcribed and translated automatically (C toggles them)"
+                label="Subtitles"
+                shortcut="C"
+                title="What the members say, transcribed and translated automatically"
                 value={subMode}
                 options={SUB_MODES}
                 onChange={setSubMode}
@@ -2305,18 +2740,31 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {choreo && (
             <LabeledCheckbox
-              label="Practice mode (P)"
-              title="Plain-coloured members, no faces or stage effects: just the formation and the moves (P)"
+              label="Practice mode"
+              shortcut="P"
+              title="Plain-coloured members, no faces or stage effects: just the formation and the moves"
               checked={practice}
               onChange={togglePractice}
             />
           )}
           {index?.stage && !audioOnly && (
             <LabeledCheckbox
-              label="3D stage (T)"
-              title="The venue from the game, lit like each song and MC. A ~33 MB download the first time (T)"
+              label="3D stage"
+              shortcut="T"
+              title="The venue from the game, lit like each song and MC. A ~33 MB download the first time"
               checked={showStage}
               onChange={setStageChoice}
+            />
+          )}
+          {index?.stage && !audioOnly && showStage && unlit && (
+            <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
+          )}
+          {!audioOnly && (
+            <LabeledCheckbox
+              label="Camera glide"
+              title="The view keeps moving a little after you let go. Off: it stops right where you let go"
+              checked={glide}
+              onChange={setGlide}
             />
           )}
           <LabeledSelect
@@ -2330,6 +2778,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             ]}
             help={[
               "How much of the game's detail to draw. Auto starts on Game (Light on phones) and steps down if playback stays slow.",
+              ...(choreo ? ["On mobile data, phones start on Practice to save data."] : []),
               ...menuPresets.map((q) => `${QUALITY[q].label}: ${QUALITY[q].title}.`),
             ].join(" ")}
             onChange={chooseQuality}
@@ -2364,6 +2813,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 onChange={(v) => updateDetail({ secondary: v })}
               />
               <LabeledCheckbox
+                label="Crowd"
+                title="The concert venues' audience and its penlights (3D stage)"
+                checked={crowd}
+                onChange={(v) => updateDetail({ crowd: v })}
+              />
+              <LabeledCheckbox
                 label="Plain colours"
                 title="Each member in one flat colour, without costume detail"
                 checked={plain}
@@ -2392,10 +2847,33 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </div>
           </details>
         </section>
+        {parts.length > 1 && (
+          <section className="border-b border-slate-800 px-3 py-2">
+            <div className="mb-1 font-medium text-slate-300">Parts</div>
+            {parts.map((p, i) => {
+              const label = (
+                <>
+                  <span className="w-5 shrink-0 self-start font-mono text-xs leading-5 text-slate-500">{i + 1}</span>
+                  <span className="min-w-0 flex-1 font-jp leading-5">{p.name}</span>
+                </>
+              );
+              const row = "flex items-center gap-2 py-0.5 touch:py-2";
+              return p.current || !p.id ? (
+                <div key={i} className={`${row} ${p.current ? "text-action" : "text-slate-500"}`} title={p.current ? p.name : `${p.name} (not in the viewer)`}>
+                  {label}
+                </div>
+              ) : (
+                <a key={i} href={`?live=${encodeURIComponent(p.id)}`} className={`${row} text-slate-300 hover:text-white`} title={p.name}>
+                  {label}
+                </a>
+              );
+            })}
+          </section>
+        )}
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="mb-1 font-medium text-slate-300">{byChapter ? "Chapters" : "Setlist"}</div>
           {songs.map((s) => (
-            <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-amber-200" : "text-slate-300"}`}>
+            <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-action" : "text-slate-300"}`}>
               <button onClick={() => seek(s.start)} className="w-12 shrink-0 text-left font-mono text-xs text-slate-500 hover:text-white touch:py-2">
                 {fmt(s.start).replace(/\.\d$/, "")}
               </button>
@@ -2415,7 +2893,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             className="flex items-center gap-1.5 text-slate-400 hover:text-white touch:hidden"
           >
             <Keyboard size={13} />
-            Keyboard shortcuts <kbd>?</kbd>
+            Keyboard shortcuts <Keycap k="?" aria-hidden="true" />
           </button>
           <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -2432,7 +2910,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               }}
               aria-pressed={showDiag}
               title="Frame rate, GPU, memory and why playback is slow, with a report you can copy (G)"
-              className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-amber-500/20 text-amber-200" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
+              className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-action/20 text-action" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
             >
               <Gauge size={12} />
               Performance &amp; diagnostics
@@ -2441,15 +2919,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </section>
       </aside>
 
+      {/* how to get the controls back, for a moment: then the picture is clean (a tap or click brings them back) */}
       {photoMode && !photoStudio && (
-        <button
-          type="button"
-          onClick={() => setPhotoMode(false)}
-          className="fixed left-3 top-3 z-50 flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
-          title="Show controls (Esc)"
+        <div
+          role="status"
+          className="pointer-events-none fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-50 -translate-x-1/2 animate-hint-fade whitespace-nowrap rounded-full bg-black/60 px-3 py-1.5 text-xs text-slate-100 backdrop-blur"
         >
-          <Eye size={13} /> Show controls
-        </button>
+          {isTouch() ? "Tap to show the controls" : "Click or press Esc to show the controls"}
+        </div>
       )}
 
       {photoStudio && stageRef.current && (
@@ -2460,6 +2937,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           fileName={() => captureFileName(clockRef.current?.time ?? time)}
           onClose={() => setPhotoStudio(null)}
           onStatus={showCaptureStatus}
+          onCameraTaken={photoStudioTookCamera}
         />
       )}
 
@@ -2491,6 +2969,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         audioUrl={assetUrl(`${base}/audio.m4a`)}
         subs={subs}
         subMode={subMode}
+        karaoke={karaoke}
+        karaokeMode={karaokeMode}
         fileName={(a, b) => captureFileName(a, b)}
         ready={exportReady}
         onBeginExport={() => {
@@ -2536,7 +3016,7 @@ function SkipButton({ seconds, onClick, large = false }: { seconds: number; onCl
     >
       <span key={n} className={`relative flex items-center justify-center ${changed.current ? "animate-skip-pop" : ""}`}>
         <Icon size={large ? 30 : 24} strokeWidth={1.75} />
-        <span className={`absolute pt-px font-bold leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
+        <span className={`absolute pt-px font-medium leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
       </span>
     </button>
   );
@@ -2585,6 +3065,7 @@ function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
       </div>
       {perf?.hints.length ? (
         <div className="mb-1.5 space-y-1 rounded bg-amber-500/10 p-1.5 font-sans text-amber-200">
+          {/* performance hints are warnings: amber, not the accent */}
           {perf.hints.map((h) => (
             <div key={h}>{h}</div>
           ))}
@@ -2728,15 +3209,15 @@ interface DiagSample {
 function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
   const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
   const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
-  // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
-  const notch = (k: number) => `calc(12px + (100% - 24px) * ${k / (RATES.length - 1)})`;
+  // the notches sit under the thumb's centre, which travels half a thumb (7 px: .game-range's 14 px thumb) in from each end
+  const notch = (k: number) => `calc(7px + (100% - 14px) * ${k / (RATES.length - 1)})`;
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
         <button onClick={() => at(i - 1)} disabled={i === 0} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Slower">
           <Minus size={14} />
         </button>
-        <span className="font-mono text-lg font-semibold text-slate-100">{RATES[i]}×</span>
+        <span className="font-mono text-lg font-medium text-slate-100">{RATES[i]}×</span>
         <button onClick={() => at(i + 1)} disabled={i === RATES.length - 1} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Faster">
           <Plus size={14} />
         </button>
@@ -2746,19 +3227,18 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
           {RATES.map((r, k) => (
             <span
               key={r}
-              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-amber-400" : "bg-slate-500"}`}
+              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-action" : "bg-slate-500"}`}
               style={{ left: notch(k) }}
             />
           ))}
         </div>
-        <input
-          type="range"
+        <GameRange
           min={0}
           max={RATES.length - 1}
           step={1}
           value={i}
           onChange={(e) => at(Number(e.target.value))}
-          className="relative h-6 w-full accent-amber-500"
+          className="relative h-6 w-full"
           aria-label="Speed"
           aria-valuetext={`${RATES[i]}×`}
         />
@@ -2768,7 +3248,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
           <button
             key={r}
             onClick={() => at(k)}
-            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-amber-300" : ""}`}
+            className={`absolute -translate-x-1/2 ${k === i ? "font-medium text-action" : ""}`}
             style={{ left: notch(k) }}
             tabIndex={-1}
           >
@@ -2793,8 +3273,12 @@ function CcIcon({ on }: { on: boolean }) {
   );
 }
 
-function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
+/** The key that toggles a View panel setting, as a key cap after its label; touch screens have no keyboard. */
+const ShortcutKey = ({ k }: { k?: string }) => (k ? <Keycap k={k} aria-hidden="true" className="touch:hidden" /> : null);
+
+function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }: {
   label: string;
+  shortcut?: string;
   title: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -2803,8 +3287,9 @@ function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-6 touch:w-6" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="game-check touch:h-6 touch:w-6" />
         {label}
+        <ShortcutKey k={shortcut} />
       </label>
       <Help />
     </div>
@@ -2812,8 +3297,9 @@ function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
 }
 
 /** A labelled select in the View panel; the value keeps its type (option values are matched by index). */
-function LabeledSelect<T extends string | number>({ label, title, help, value, options, onChange }: {
+function LabeledSelect<T extends string | number>({ label, shortcut, title, help, value, options, onChange }: {
   label: string;
+  shortcut?: string;
   title: string;
   /** What the (i) button shows on touch screens, if not the title. */
   help?: string;
@@ -2824,10 +3310,14 @@ function LabeledSelect<T extends string | number>({ label, title, help, value, o
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="w-24 shrink-0">{label}</span>
+        <span className="flex w-24 shrink-0 items-center gap-2">{label}<ShortcutKey k={shortcut} /></span>
         <select
+          aria-keyshortcuts={shortcut}
           value={options.findIndex((o) => o.value === value)}
-          onChange={(e) => onChange(options[Number(e.target.value)].value)}
+          onChange={(e) => {
+            onChange(options[Number(e.target.value)].value);
+            e.currentTarget.blur();
+          }}
           className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
         >
           {options.map((o, i) => (
@@ -2863,7 +3353,7 @@ function Help({ text, children }: { text?: string; children?: ReactNode }) {
           const title = () => (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
           setShown((s: ReactNode) => (s === null ? children ?? text ?? title() : null));
         }}
-        className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-amber-300" : "text-slate-500"}`}
+        className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-action" : "text-slate-500"}`}
         aria-label="What's this?"
         aria-expanded={shown !== null}
       >
@@ -2902,3 +3392,4 @@ function MemberButtonsHelp() {
     </span>
   );
 }
+

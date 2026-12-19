@@ -2,8 +2,8 @@
  * Three.js scene for the Fes×LIVE choreo viewer: one rig per member, posed every frame from the
  * decoded live motion (motion.ts) through the humanoid solver (humanoid.ts).
  *
- * Costume models come from public/assets/live/costume/<id>/<id>.glb (scripts/export_live_costume.py)
- * and their avatars from <id>_avatar.json (scripts/export_live_avatar.py). A member whose model
+ * Costume models come from public/assets/3d/costume/<id>/<id>.glb (scripts/export_costume.py, the story
+ * reader's too) and their avatars from <id>_avatar.json beside them (scripts/export_live_avatar.py). A member whose model
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  * Hand props (items.ts) follow their member's bone.
  */
@@ -11,6 +11,7 @@ import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { hasDeferredMip0, loAstcGlbUrl, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
@@ -20,8 +21,8 @@ import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
-  bindProbe, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
-  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, type MainLight, type ReflectionProbe, type RendererTrack,
+  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
@@ -32,23 +33,33 @@ import {
 import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
+import { graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, type HeadGraft } from "../engine/headGraft";
+import { assetUrl } from "../remoteAssets";
 import {
-  createCostumeCloth, tagGltfOrigNames,
+  createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
   type CostumeCloth, type CostumeClothJson,
-} from "./cloth";
+} from "../engine/cloth";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
-import { DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
+import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer, markOccluder } from "./dmxRender";
+import { EYE_LIMITS, eyeLookRotation, inFrontOfFace } from "./eyeLookAt";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
+import { VenueSetSwitch } from "./venueSets";
+import { VenueScreens, type ScreensJson } from "./venueScreens";
+import { VenueActivations } from "./venueActivations";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
-import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
-import { FootShadow, footShadowOn } from "./footShadow";
+import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, venueHasProp, type PropEntry, type PropsJson } from "./props";
+import { CROSS_SHADOW_TEXTURE, CrossShadow, CrossShadowKit, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
 import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
 import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
+import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
+import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { borrowCanvas } from "./costumePreview";
+import { isTouch } from "./touch";
 import { AvatarGobos } from "./avatarGobos";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -56,6 +67,9 @@ import { TextureCapper } from "./textureCap";
 import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS, warmUp } from "../engine/gpuWarmup";
 import { characterOf, expressionRemap, faceOf, outfitOf, rigKey, type Cast } from "./wardrobe";
+import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
+import { PjskHumanoid, loadPjskAvatar } from "./pjskHumanoid";
+import { loadPjskCatalog } from "../castSwapStore";
 export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
@@ -64,9 +78,9 @@ export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 /**
  * Materials (one per submesh) of each renderer in a venue GLB, by scene path (export_live_stage.py):
  * paths from the glTF node names (GLTFLoader renames duplicates, so they come from parser.json),
- * static-batched renderers from their extras.renderer.
+ * static-batched renderers from their extras.renderer. `nodes`, if given, gets each renderer node's path.
  */
-function venuePaths(gltf: GLTF): Map<string, THREE.Material[]> {
+function venuePaths(gltf: GLTF, nodes?: Map<THREE.Object3D, string>): Map<string, THREE.Material[]> {
   const json = gltf.parser.json as { nodes: { name?: string }[] };
   const assoc = gltf.parser.associations;
   const nodeName = (o: THREE.Object3D): string | null => {
@@ -88,6 +102,7 @@ function venuePaths(gltf: GLTF): Map<string, THREE.Material[]> {
       const m = materials(c);
       if (c.userData.renderer) out.set(c.userData.renderer, m);
       else if (m.length) out.set(p, m);
+      nodes?.set(c, c.userData.renderer ? c.userData.renderer : p);
       visit(c, p);
     }
   };
@@ -156,6 +171,8 @@ export interface PreviewModel {
   free: () => void;
   /** The game's SubBoneController for the story motions it plays (the stream's helper bones aren't there). */
   subBones: (() => void) | null;
+  /** Her face each frame, where `face` is null: the story reader's EmotionHandler (smile, blinks). */
+  animateFace?: (dt: number) => void;
 }
 
 interface Rig {
@@ -168,9 +185,9 @@ interface Rig {
   loading: boolean;
   nodes: (THREE.Object3D | null)[];
   /**
-   * The game's FaceBonesCopier (createFaceBonesCopier, liveFaceBonePairs): the face rig's spine takes the
+   * The game's FaceBonesCopier (createFaceBonesCopier, sanitizedPairs): the face rig's spine takes the
    * body's UpperChest world pose, its neck, head and eyes the body's local rotations. null without a
-   * face rig to copy onto: the face then just follows the body head it's exported under.
+   * face rig to copy onto (or without the pairs the export records).
    */
   copyFaceBones: (() => void) | null;
   /** Expression/lip/blink driver, when the costume has a face rig export. */
@@ -211,6 +228,16 @@ interface Rig {
    * on the frame she comes into view.
    */
   warm?: boolean;
+  /** The inverse of the hips' parents' rest transform (applyPose), null when it's the identity; undefined until measured. */
+  hipsParentInv?: THREE.Matrix4 | null;
+  /** A Project Sekai stand-in drawn in her place (setPjskCast), the model it was asked for, and the stream time of
+   * its last spring-bone step. */
+  pjsk?: CastSwap | null;
+  pjskWanted?: string | null;
+  pjskT?: number;
+  /** The stand-in posed on its own Avatar (when its avatar file exists), and this frame's stream sample for it. */
+  pjskHumanoid?: PjskHumanoid | null;
+  pjskFrame?: { muscles: Float32Array; bodyPos: Vec3; rootQ: Quat; performer: { solver: HumanoidSolver; pose: Pose; rootT: Vec3 } } | null;
 }
 
 interface LookMesh {
@@ -242,8 +269,7 @@ const RIG_IDLE_MS = 30_000;
 /** A costume starts loading this long before it's worn (a member coming on stage, a costume change). */
 const RIG_LOOKAHEAD_S = 15;
 
-/** A touch screen (phone or tablet): lighter defaults (LiveViewer) and lowMemory. */
-export const isTouch = () => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+export { isTouch };
 const RIG_SWEEP_MS = 5_000;
 /**
  * Largest costume texture side on phones. The fes sweep's worst song (whole cast, mid costume change)
@@ -289,6 +315,11 @@ const MEMBER_MARGIN = 0.4;
 const OUTLINE_MIN_PX = 60;
 /** The top of the head above the head joint (m), for a member's height on screen. */
 const HEAD_TOP = 0.15;
+/** Scrub LOD (LiveStage.scrubbed): how long after a drag's last seek the cloth stays unsimulated. */
+const SCRUB_HOLD_MS = 200;
+/** frameMembers: room round the joints (m) for hair, a skirt and fingertips, and the share of the frame they fill. */
+const FRAME_MARGIN = 0.12;
+const FRAME_FILL = 0.9;
 const TMP_FRUSTUM = new THREE.Frustum();
 const TMP_PROJ = new THREE.Matrix4();
 const TMP_BOX = new THREE.Box3();
@@ -297,31 +328,13 @@ const TMP_SPHERE = new THREE.Sphere();
 const TMP_MAT = new THREE.Matrix4();
 
 /**
- * FaceBonesCopier's pairs for a choreo-viewer costume (createFaceBonesCopier): the face rig's
- * `<Chr>_Spine_03/Neck/Head/LEye/REye` on the body Avatar's UpperChest, Neck, Head and eyes. The story
- * costumes record these from the prefab (export_costume.py; e.g. Kah_LEye on KahDeA_LEye); the live
- * exports don't, and name the face rig the same way.
+ * The face copier for a costume, or null. Only with its spine pair: the face rig is beside the body, as the
+ * prefab has it, and nothing else would bring it to the body.
  */
-function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
-  const name = THREE.PropertyBinding.sanitizeNodeName; // the names GLTFLoader gives the nodes
-  const chr = av.nodes[av.hips].name.slice(0, 3); // e.g. "Koz" of KozLzA_Hips
-  const out: FaceBonePairs = {};
-  const fields = [["spine03", "UpperChest", "Spine_03"], ["neck", "Neck", "Neck"], ["head", "Head", "Head"],
-    ["leftEye", "LeftEye", "LEye"], ["rightEye", "RightEye", "REye"]] as const;
-  for (const [field, human, face] of fields) {
-    // the spine falls back to Chest like export_live_costume.attach_face
-    const body = av.bones[human] ?? (human === "UpperChest" ? av.bones.Chest : undefined);
-    if (body !== undefined) out[field] = [name(`${chr}_${face}`), name(av.nodes[body].name)];
-  }
-  return out;
-}
-
-/**
- * The face copier for a live costume, or null. Only with its spine pair: the face is exported under the
- * body head, so copying the neck and head without placing the spine would turn the face twice.
- */
-function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): { copy: () => void; pairs: FaceBonePairs } | null {
-  const pairs = liveFaceBonePairs(av);
+function liveFaceCopier(model: THREE.Object3D): { copy: () => void; pairs: FaceBonePairs } | null {
+  // the ones export_costume.py records from the prefab's FaceBonesCopier (e.g. Kah_LEye on KahDeA_LEye; all 475
+  // costumes have them, spine included)
+  const pairs = sanitizedPairs(model);
   const spine = pairs.spine03;
   if (!spine || !model.getObjectByName(spine[0]) || !model.getObjectByName(spine[1])) return null;
   const copy = createFaceBonesCopier(model, pairs);
@@ -415,6 +428,16 @@ export class LiveStage {
   audience = new THREE.Vector3(0, 0, 1);
   /** Mirror the view left-right (a dance mirror). */
   mirror = false;
+  /** The free camera glides on after a drag (OrbitControls damping); off, it stops where the pointer lets go. */
+  set cameraGlide(on: boolean) {
+    if (!on) {
+      // a glide under way stops here: undamped, update() would apply all that's left of it in one frame
+      const c = this.controls as unknown as { _sphericalDelta: THREE.Spherical; _panOffset: THREE.Vector3 };
+      c._sphericalDelta.set(0, 0, 0);
+      c._panOffset.set(0, 0, 0);
+    }
+    this.controls.enableDamping = on;
+  }
   /** Time (s) of the last update. */
   time = 0;
 
@@ -465,13 +488,32 @@ export class LiveStage {
   private venueRequested = false;
   /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
   private venueMeshes: THREE.Mesh[] = [];
+  /** The last updateWorld skipped the hidden venue: its world matrices may be older than that frame. */
+  private venueWorldStale = false;
   private venueSources = new WeakMap<THREE.Material, THREE.Material>();
+  /** The venue's per-renderer copies by glTF material (one per Unity material: GLTFLoader may clone one for meshes
+   *  with other attributes), for the timelines' shared tracks (stageLighting.ts RendererTrack.shared). */
+  private venueByGltfMaterial = new Map<number, THREE.Material[]>();
+  private venueGltfMaterial = new WeakMap<THREE.Material, number>();
   /** Venue renderers drawn by batches, and how many batches. */
   private venueBatched = { batched: 0, batches: 0 };
+  /** Which of the venue's stage dressings the playing timeline shows (venueSets.ts), for venues with two. */
+  private venueSets: VenueSetSwitch | null = null;
   /** The venue shaders' time (Unity's _TimeParameters.x): the playback time, so a paused frame stays put. */
   private venueClock: THREE.IUniform<number> = { value: 0 };
   /** The venue's realtime reflection probes (stages 01, 18), rendered by the viewer. */
   private realtimeProbes: RealtimeProbe[] = [];
+  /** The decoded probe cubes (decodeProbeCube), freed with the stage. */
+  private probeTargets: THREE.WebGLCubeRenderTarget[] = [];
+  private probeDecodeTable: Promise<Record<string, Record<string, [number, number]>>> | null = null;
+
+  /** live/stage/probe-decode.json (scripts/export_probe_decode.py): stage -> cubemap -> decode, for older GLBs. */
+  private probeDecode(): Promise<Record<string, Record<string, [number, number]>>> {
+    return (this.probeDecodeTable ??= fetch(`${this.assetBase}/stage/probe-decode.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { stages?: Record<string, Record<string, [number, number]>> } | null) => j?.stages ?? {})
+      .catch(() => ({})));
+  }
   /** Re-render the realtime probes before the next frame (venue loaded, lighting changed). */
   private probesDirty = false;
   private probesRenderedAt = 0;
@@ -489,6 +531,8 @@ export class LiveStage {
   /** The venue's moving lights (dmx.json): cue playback and its drawing on the venue's nodes. */
   private dmx: DmxEngine | null = null;
   private dmxRender: DmxRenderer | null = null;
+  /** The Fes×LIVE foot shadows' texture, material and quad (footShadow.ts CrossShadow), shared by every member. */
+  private crossShadowKit: CrossShadowKit | null = null;
   private dmxViewport = new THREE.Vector4();
   private venueSettled = false;
   /** Its lighting (renderers.json, dmx.json) has settled too and the venue is batched: it looks as it will. */
@@ -504,6 +548,8 @@ export class LiveStage {
    */
   private dirty = true;
   private drawnT = NaN;
+  /** performance.now() until which the timeline counts as being dragged (scrubbed()). */
+  private scrubUntil = 0;
   private drawnKey = "";
   /**
    * Draws the mirrored main view: the main camera's world matrix conjugated by the x mirror, looking
@@ -520,6 +566,8 @@ export class LiveStage {
   /** Does the venue scene have a bloom volume (stage GLB scenes[0].extras.bloom, false if not)? The With×MEETS rooms don't. */
   private venueBloom = true;
   private readonly bloomSupported: boolean;
+  /** The bloom scene target's format and MSAA samples (InspixBloom.target). */
+  private readonly bloomTarget: { samples: number; noAlpha: boolean };
   private bloomPass: InspixBloom | null = null;
   /** The props each member is given in the recording (items.json), and the props' records. */
   private items: ItemsJson["members"] = {};
@@ -528,8 +576,33 @@ export class LiveStage {
   private timed: TimedAssets | null = null;
   /** The timelines' particle effects (effects.json: confetti, ribbons, sparks, floor gobos), once loaded. */
   private effects: TimelineEffects | null = null;
+  /** The video the timelines play on the venue's screens (venueScreens.ts), once loaded. */
+  private screens: VenueScreens | null = null;
+  /** The clock as the viewer last saw it: the screens' video plays along (set before each update). */
+  playback = { playing: false, rate: 1 };
   /** The venue scene's own particles (live/stage-fx/<stage>.json: motes, clouds, snow), once loaded. */
   private venueFx: VenueEffects | null = null;
+  /** The timelines' ActivationTracks on venue objects (venueActivations.ts), once the venue and its lighting are in. */
+  private venueActs: VenueActivations | null = null;
+  /** The DMX fixtures' scene paths (dmx.json): their parts' activations are dmx.ts's. */
+  private dmxFixturePaths: string[] = [];
+  /** The timeline prefabs' own meshes and the venue objects stored inactive (timelineProps.ts), once loaded. */
+  private timelineProps: TimelineProps | null = null;
+  /** renderers.json, kept for the activations (built after batching). */
+  private renderersData: RenderersJson | null = null;
+  /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
+  private crowdModel: Audience | null = null;
+  private crowdTracks: AudienceTimeline | null = null;
+  private showCrowd = true;
+  /** Draw the crowd where the venue has one (the quality menu's choice). */
+  get crowd() {
+    return this.showCrowd;
+  }
+  set crowd(on: boolean) {
+    if (on === this.showCrowd) return;
+    this.showCrowd = on;
+    this.invalidate(); // a paused frame redraws with or without it
+  }
   /** The timelines' light patterns on the members (avatarGobos.ts), with the effects. */
   private gobos: AvatarGobos | null = null;
   /** Optional Photo Studio lighting override (direction in glTF space + RGB tint). */
@@ -587,6 +660,8 @@ export class LiveStage {
    */
   useAstc: boolean;
   private capper: TextureCapper | null = null;
+  /** Costume GLBs and avatars: the story reader's folder (one export for both viewers). */
+  private readonly costumeBase = assetUrl("/assets/3d/costume");
 
   constructor(
     private container: HTMLElement,
@@ -631,8 +706,21 @@ export class LiveStage {
         this.invalidate();
       })
       .catch(() => undefined);
-    // stencil: the game's toon materials use it (brows and eyes show through the fringe)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    // No alpha in the frame, as in the game: the Fes view renders into B10G11R11_UFloatPack32 targets
+    // (docs/live-viewer.md, Bloom), so the alpha its opaque shaders write (the crowd's atlas alpha, outline edges)
+    // is dropped and blending that reads the destination alpha gets 1. three.js asks for an alpha canvas whatever
+    // its `alpha` option says (r170), which showed the page through those pixels, so the context is made here
+    // with alpha: false and otherwise three r170's attributes; the bloom's scene target has no alpha either where
+    // the driver allows (bloom.ts)
+    const canvas = document.createElement("canvas");
+    canvas.addEventListener("webglcontextcreationerror", (e) => console.warn("[live] WebGL:", (e as WebGLContextEvent).statusMessage), { once: true });
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, antialias: true,
+      stencil: true, // the game's toon materials use it (brows and eyes show through the fringe)
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    if (!context) throw new Error("Error creating WebGL context."); // what three throws when it can't make one
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -640,6 +728,7 @@ export class LiveStage {
     this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
     this.useAstc = this.renderer.extensions.has("WEBGL_compressed_texture_astc");
     this.bloomSupported = InspixBloom.supported(this.renderer);
+    this.bloomTarget = this.bloomSupported ? InspixBloom.target(this.renderer) : { samples: 0, noAlpha: false }; // once, while the context is new
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
     container.appendChild(this.renderer.domElement);
@@ -677,6 +766,13 @@ export class LiveStage {
     this.gradient.minFilter = THREE.NearestFilter;
     this.gradient.needsUpdate = true;
 
+    // FootShadowManipulator's shadow: CrossShadow in a Fes×LIVE (it has the concert's timelines), MetaballShadow
+    // in a With×MEETS (footShadow.ts)
+    const newShadow = (): FootShadow => {
+      if (!index.timelines?.length) return new MetaballShadow();
+      this.crossShadowKit ??= new CrossShadowKit(`${assetBase}/${CROSS_SHADOW_TEXTURE}`, () => this.invalidate());
+      return new CrossShadow(this.crossShadowKit);
+    };
     for (const m of index.members) {
       const color = new THREE.Color(MEMBER_COLORS[m.characterId] ?? "#ffffff");
       const skeleton = new THREE.LineSegments(
@@ -686,8 +782,8 @@ export class LiveStage {
       skeleton.renderOrder = 1000; // over the members
       this.scene.add(skeleton);
       // the recording's FootShadowManipulator (exports before it was decoded have none: no shadow)
-      const shadow = m.footShadow ? new FootShadow() : null;
-      if (shadow) this.scene.add(shadow.mesh);
+      const shadow = m.footShadow ? newShadow() : null;
+      if (shadow) this.scene.add(shadow.object);
       const costumes = m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] as Quat }));
       this.members.set(m.characterId, {
         cid: m.characterId, name: m.name, costumes, worn: costumes, source: m.characterId,
@@ -704,19 +800,24 @@ export class LiveStage {
   dispose() {
     for (const r of this.realtimeProbes) r.dispose();
     this.realtimeProbes = [];
+    for (const t of this.probeTargets) t.dispose();
     this.idolInput.dispose();
     this.disposed = true;
     this.controls.dispose();
     this.bloomPass?.dispose();
     this.capper?.dispose();
     this.ktx2.dispose();
+    this.crossShadowKit?.dispose();
     for (const m of this.members.values()) {
       m.shadow?.dispose();
       for (const rig of m.ready.values()) rig.cloth?.dispose();
     }
     this.timed?.dispose();
+    this.timelineProps?.dispose();
     this.effects?.dispose();
+    this.screens?.dispose();
     this.venueFx?.dispose();
+    this.crowdModel?.dispose();
     this.gobos?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -777,11 +878,12 @@ export class LiveStage {
     };
   }
 
-  /** Recall a camera snapshot (hands control back to free orbit if onAir/fixed/fanCam were active). */
+  /** Recall a camera snapshot (hands control back to free orbit if onAir/fixed/fanCam/following were active). */
   setCameraSnapshot(snap: { position: [number, number, number]; target: [number, number, number]; fov: number }) {
     if (this.onAir) this.setOnAir(false);
     if (this.fixedView) this.setFixedView(null);
     if (this.fanCamActive) this.fanCam(null);
+    this.follow = null; // or following her would drag the shot back to her
     this.camera.position.set(snap.position[0], snap.position[1], snap.position[2]);
     this.controls.target.set(snap.target[0], snap.target[1], snap.target[2]);
     this.camera.up.set(0, 1, 0);
@@ -789,6 +891,47 @@ export class LiveStage {
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.invalidate();
+  }
+
+  /**
+   * Photo Studio's Subject: aim the free camera at members `cids` (every visible one when empty) as posed this frame,
+   * looking from where it looks now and as close as fits them in `frame`, the part of the canvas the shot keeps (its
+   * crop, as fractions of the width and height). False when none of them is drawn.
+   */
+  frameMembers(cids: number[], frame = { w: 1, h: 1 }): boolean {
+    if (!(frame.w > 0 && frame.h > 0)) frame = { w: 1, h: 1 }; // a crop not measured yet
+    const box = new THREE.Box3();
+    for (const m of this.members.values()) {
+      if (!m.visible || !m.present || !m.active?.model || !m.pose) continue;
+      if (cids.length && !cids.includes(m.cid)) continue;
+      this.jointBox(m.active, m.pose, box);
+    }
+    if (box.isEmpty()) return false;
+    box.max.y += HEAD_TOP;
+    box.expandByScalar(FRAME_MARGIN);
+    const center = box.getCenter(new THREE.Vector3());
+    const forward = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+    if (right.lengthSq() < 1e-8) right.set(1, 0, 0); // looking straight down
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(right, forward);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * frame.h * FRAME_FILL;
+    const tanH = (tanV / frame.h) * this.camera.aspect * frame.w;
+    // the distance from the centre that keeps every corner of the box inside the frame (a corner nearer the camera
+    // than the centre needs more room)
+    let dist = 0.5;
+    for (let i = 0; i < 8; i++) {
+      TMP_V.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center);
+      const depth = TMP_V.dot(forward);
+      dist = Math.max(dist, Math.abs(TMP_V.dot(right)) / tanH - depth, Math.abs(TMP_V.dot(up)) / tanV - depth);
+    }
+    const position = center.clone().addScaledVector(forward, -dist);
+    // backing off from a view that looks up would sink it under the floor: no lower than it is now, or 0.3 m
+    position.y = Math.max(position.y, Math.min(this.camera.position.y, 0.3));
+    const room = this.showStage && this.venue ? this.roomBox : null;
+    if (room) this.pullIntoRoom(position, center, room);
+    this.setCameraSnapshot({ position: position.toArray(), target: center.toArray(), fov: this.camera.fov });
+    return true;
   }
 
   /** Override toon main light direction & tint (Photo Studio presets); null restores live lighting. */
@@ -839,42 +982,42 @@ export class LiveStage {
     const { mode, cid } = this.photoGaze;
     if (mode === "recorded") return;
     const camPos = this.camera.position;
-    const tmpWorld = new THREE.Vector3();
-    const tmpLocal = new THREE.Vector3();
-    const tmpQ = new THREE.Quaternion();
-    const tmpEuler = new THREE.Euler(0, 0, 0, "YXZ");
-    const tmpInv = new THREE.Matrix4();
+    const local = new THREE.Vector3();
+    const head = new THREE.Vector3();
+    const forward = new THREE.Vector3();
+    const inv = new THREE.Matrix4();
     for (const m of this.members.values()) {
       if (!m.visible || !m.present || !m.active?.model) continue;
       if (cid !== null && m.cid !== cid) continue;
       const rig = m.active;
       if (!rig.model) continue;
       rig.model.updateWorldMatrix(true, true);
-      for (const boneKey of ["LeftEye", "RightEye"] as const) {
-        const idx = rig.solver.av.bones[boneKey];
-        if (idx === undefined) continue;
-        const eye = rig.nodes[idx];
-        if (!eye?.parent) continue;
-        if (mode === "front") {
-          const rest = rig.solver.av.nodes[idx];
-          if (rest) eye.quaternion.set(rest.r[0], -rest.r[1], -rest.r[2], rest.r[3]);
+      const { av } = rig.solver;
+      const eyes = (["LeftEye", "RightEye"] as const).map((k) => ({ idx: av.bones[k], node: rig.nodes[av.bones[k] ?? -1] }));
+      // "camera": the game's CharacterEyeController aimed at the camera (eyeLookAt.ts), which leaves the eyes
+      // at rest while the camera is behind her face, and for a character it has no limits for (its zero default)
+      const limits = EYE_LIMITS[characterOf(rig.faceCostume)];
+      const headNode = rig.nodes[av.bones.Head ?? -1];
+      let look = false;
+      if (mode === "camera" && limits && headNode && eyes.every((e) => e.node?.parent)) {
+        // the dummyHead: between the eyes' parents, facing the Head's +Y (the same in three's mirrored frames)
+        head.setFromMatrixPosition(eyes[0].node!.parent!.matrixWorld);
+        head.add(local.setFromMatrixPosition(eyes[1].node!.parent!.matrixWorld)).multiplyScalar(0.5);
+        forward.setFromMatrixColumn(headNode.matrixWorld, 1).normalize();
+        local.subVectors(camPos, head);
+        look = inFrontOfFace([local.x, local.y, local.z], [forward.x, forward.y, forward.z]);
+      }
+      for (const [i, { idx, node: eye }] of eyes.entries()) {
+        if (idx === undefined || !eye?.parent) continue;
+        if (!look) {
+          const rest = av.nodes[idx];
+          if (rest) eye.quaternion.set(...toGltfQ(rest.r));
           continue;
         }
-        // Aim eye toward camera, clamped to natural range
-        eye.parent.updateWorldMatrix(true, false);
-        tmpInv.copy(eye.parent.matrixWorld).invert();
-        tmpWorld.copy(camPos);
-        tmpLocal.copy(tmpWorld).applyMatrix4(tmpInv).sub(eye.position);
-        const len = tmpLocal.length();
-        if (len < 1e-4) continue;
-        tmpLocal.divideScalar(len);
-        const yaw = Math.max(-0.35, Math.min(0.35, Math.atan2(tmpLocal.x, Math.max(0.05, tmpLocal.z))));
-        const pitch = Math.max(-0.24, Math.min(0.24, -Math.asin(Math.max(-1, Math.min(1, tmpLocal.y)))));
-        tmpEuler.set(pitch, yaw, 0, "YXZ");
-        tmpQ.setFromEuler(tmpEuler);
-        const rest = rig.solver.av.nodes[idx];
-        if (rest) eye.quaternion.set(rest.r[0], -rest.r[1], -rest.r[2], rest.r[3]).multiply(tmpQ);
-        else eye.quaternion.copy(tmpQ);
+        // the camera in the eye's parent's frame (in Unity's: toGltfT is its own inverse), where the game's dummy
+        // eye sits at the origin
+        local.copy(camPos).applyMatrix4(inv.copy(eye.parent.matrixWorld).invert());
+        eye.quaternion.set(...toGltfQ(eyeLookRotation(toGltfT([local.x, local.y, local.z]), limits!, i === 0)));
       }
       rig.copyFaceBones?.();
     }
@@ -891,7 +1034,7 @@ export class LiveStage {
     }
     const draw = (cam: THREE.Camera) => {
       if (!bloom) return this.renderer.render(this.scene, cam);
-      this.bloomPass ??= new InspixBloom(InspixBloom.samples(this.renderer));
+      this.bloomPass ??= new InspixBloom(this.bloomTarget);
       this.bloomPass.render(this.renderer, this.scene, cam, w, h);
     };
     this.culled = { members: 0, outlines: 0 };
@@ -950,7 +1093,7 @@ export class LiveStage {
       } finally {
         this.scene.scale.x = 1;
         lightPos.x = -lightPos.x;
-        this.updateWorld(); // posing next frame reads world matrices
+        this.updateWorld(true); // posing next frame reads world matrices, hidden ones' included
       }
     } finally {
       if (savedLightPos) lightPos.copy(savedLightPos);
@@ -960,14 +1103,23 @@ export class LiveStage {
   }
 
   /**
-   * Work out the world matrices while render() has turned the renderer's own update off. The flag also
-   * keeps updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale), so lift it:
-   * inside render(), update the scene through this, never scene.updateMatrixWorld() directly.
+   * Work out the world matrices while render() has turned the renderer's own update off. That flag also
+   * keeps scene.updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale): inside
+   * render(), update the scene through this, never scene.updateMatrixWorld() directly.
+   *
+   * Hidden top-level objects aren't drawn, so their subtrees are skipped unless `all`: the costumes a member isn't
+   * wearing, members off stage or out of view, the venue while it's off (3,601 of 9,092 nodes at BGP 47:32,
+   * docs/choreo-viewer-performance.md, N). Their matrices are then as old as the last frame they were shown in:
+   * whatever poses them works out the matrices it reads itself (the cloth, the items, getWorldQuaternion's chain
+   * walks), and captureProbes refreshes the venue's.
    */
-  private updateWorld() {
-    this.scene.matrixWorldAutoUpdate = true;
-    this.scene.updateMatrixWorld();
-    this.scene.matrixWorldAutoUpdate = false;
+  private updateWorld(all = false) {
+    const scene = this.scene;
+    scene.updateMatrix();
+    scene.matrixWorld.copy(scene.matrix);
+    scene.matrixWorldNeedsUpdate = false;
+    for (const c of scene.children) if (all || c.visible) c.updateMatrixWorld(true);
+    if (this.venue) this.venueWorldStale = !all && !this.venue.visible;
   }
 
   /**
@@ -985,11 +1137,13 @@ export class LiveStage {
       const seen = !cull || !m.active!.warm || m.bounds.radius <= 0 || TMP_FRUSTUM.intersectsSphere(m.bounds);
       if (!seen) culled.members++;
       model.visible = seen;
+      if (m.active!.pjsk) m.active!.pjsk.model.visible = seen;
       if (model.visible) m.active!.warm = true;
-      // her outlines, unless she's too small in this view for them to show
+      // her outlines, unless she's too small in this view for them to show (or a PJSK stand-in is drawn instead)
       const thin = cull && model.visible && m.bounds.radius > 0 && this.pxTall(m.height, m.bounds.center, cam) < OUTLINE_MIN_PX;
       if (thin) culled.outlines++;
-      for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin;
+      const swapped = !!m.active!.pjsk;
+      for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin && !swapped;
     }
   }
 
@@ -1058,6 +1212,17 @@ export class LiveStage {
     return this.lastPreset;
   }
 
+  /** Pull camera position `pos` in along its line to `target` until it's inside the With×MEETS room's walls and ceiling. */
+  private pullIntoRoom(pos: THREE.Vector3, target: THREE.Vector3, room: THREE.Box3) {
+    const d = pos.clone().sub(target);
+    let k = 1;
+    for (const ax of ["x", "y", "z"] as const) {
+      const lim = d[ax] > 0 ? room.max[ax] - 0.3 - target[ax] : room.min[ax] + 0.3 - target[ax];
+      if (Math.abs(d[ax]) > 1e-6 && d[ax] * lim >= 0) k = Math.min(k, lim / d[ax]);
+    }
+    pos.copy(target).addScaledVector(d, Math.max(0.01, k)); // a floor only against a degenerate box
+  }
+
   setCamera(preset: CameraPreset) {
     if (this.fixedView) {
       // a preset takes the view back from the Arena / Stand camera
@@ -1099,13 +1264,7 @@ export class LiveStage {
       pos.fromArray(toGltfT(fixed.position));
       target.copy(pos).addScaledVector(new THREE.Vector3(...fwd), Math.max(1, Math.abs(pos.z)));
     } else if (room) {
-      const d = pos.clone().sub(target);
-      let k = 1;
-      for (const ax of ["x", "y", "z"] as const) {
-        const lim = d[ax] > 0 ? room.max[ax] - 0.3 - target[ax] : room.min[ax] + 0.3 - target[ax];
-        if (Math.abs(d[ax]) > 1e-6 && d[ax] * lim >= 0) k = Math.min(k, lim / d[ax]);
-      }
-      pos.copy(target).addScaledVector(d, Math.max(0.01, k)); // a floor only against a degenerate box
+      this.pullIntoRoom(pos, target, room);
     }
     this.camera.position.copy(pos);
     this.controls.target.copy(target);
@@ -1219,11 +1378,101 @@ export class LiveStage {
     this.invalidate();
   }
 
+  /** Project Sekai stand-ins by character id (`?pjsk=1023:07airi`): the story reader's cast swap (castSwap.ts) on a
+   * member, her own rig kept hidden and posed, its pose and face copied onto the stand-in every frame. */
+  private pjskCast = new Map<number, string>();
+  /** PJSK GLBs by URL, loaded once (the stand-ins are clones; the shader set-up is kept on the scene) */
+  private pjskGltfs = new Map<string, Promise<GLTF>>();
+
+  setPjskCast(cast: Record<number, string>) {
+    this.pjskCast = new Map(Object.entries(cast).map(([c, id]) => [Number(c), id]));
+    for (const m of this.members.values()) for (const rig of m.ready.values()) void this.syncPjsk(m, rig);
+    this.invalidate();
+  }
+
+  private loadPjskGltf(url: string): Promise<GLTF> {
+    let p = this.pjskGltfs.get(url);
+    if (!p) {
+      p = this.loader.loadAsync(url);
+      p.catch(() => this.pjskGltfs.delete(url)); // forget a failure, so a later sync can try again
+      this.pjskGltfs.set(url, p);
+    }
+    return p;
+  }
+
+  /** Take a stand-in off the stage and free its GPU side (the cached GLB re-uploads if it's cast again). */
+  private dropPjsk(swap: CastSwap | null | undefined) {
+    if (!swap) return;
+    swap.detach();
+    this.freeParts([swap.model], []);
+  }
+
+  private async syncPjsk(m: Member, rig: Rig) {
+    const want = this.pjskCast.get(m.cid) ?? null;
+    if (!rig.model || want === (rig.pjskWanted ?? null)) return;
+    rig.pjskWanted = want;
+    this.dropPjsk(rig.pjsk);
+    rig.pjsk = null;
+    rig.pjskHumanoid = null;
+    if (!want) return;
+    const entry = (await loadPjskCatalog()).find((e) => e.id === want);
+    if (rig.pjskWanted !== want || !rig.model) return;
+    if (!entry) {
+      rig.pjskWanted = null; // the catalog failed or lacks it: try again on the next sync
+      return;
+    }
+    try {
+      const avatar = loadPjskAvatar(entry.glbUrl);
+      const swap = await attachCastSwap({
+        rootGroup: this.scene,
+        source: rig.model,
+        entry,
+        loadGltf: (url) => this.loadPjskGltf(url),
+        prepare: (root) => this.warm(root),
+        posedInWorld: true, // her model stays at the origin, the hips carry her stage position
+      });
+      const av = await avatar;
+      if (rig.pjskWanted !== want) this.dropPjsk(swap);
+      else if (swap) {
+        markOccluder(swap.model); // she hides the lens flares behind her, like the rig she stands in for
+        // the stream's muscles on the stand-in's own Avatar with Unity's hand IK (no avatar file: the bone copy)
+        const humanoid = av ? new PjskHumanoid(av, swap.model, this.index.twistDistribution !== false) : null;
+        rig.pjskHumanoid = humanoid;
+        rig.pjskFrame = null;
+        if (humanoid) {
+          swap.bodyPose = () => {
+            const f = rig.pjskFrame;
+            if (f) humanoid.apply(f.muscles, f.bodyPos, f.rootQ, f.performer);
+          };
+        }
+        rig.pjsk = swap;
+        rig.pjskT = NaN;
+        this.invalidate();
+      } else rig.pjskWanted = null;
+    } catch (err) {
+      console.warn(`[live] PJSK model ${want} for ${m.name}:`, err);
+      if (rig.pjskWanted === want) rig.pjskWanted = null;
+    }
+  }
+
+  /** Humanoid solvers of recorded costumes a cast-edited slot doesn't draw, for its PJSK stand-in's hand goals. */
+  private goalSolvers = new Map<string, HumanoidSolver | null>();
+
+  private goalSolver(costume: string): HumanoidSolver | null {
+    if (!this.goalSolvers.has(costume)) {
+      this.goalSolvers.set(costume, null); // loading
+      this.avatar(costume)
+        .then((av) => this.goalSolvers.set(costume, new HumanoidSolver(av, this.index.twistDistribution !== false)))
+        .catch(() => this.goalSolvers.delete(costume));
+    }
+    return this.goalSolvers.get(costume) ?? null;
+  }
+
   /** The avatar JSON of a costume (fetched once for the whole stage). */
   private avatar(costume: string): Promise<AvatarJson> {
     let p = this.avatars.get(costume);
     if (!p) {
-      p = fetch(`${this.assetBase}/costume/${costume}/${costume}_avatar.json`).then((r) => {
+      p = fetch(`${this.costumeBase}/${costume}/${costume}_avatar.json`).then((r) => {
         if (!r.ok) throw new Error(`avatar ${r.status}`);
         return r.json() as Promise<AvatarJson>;
       });
@@ -1269,12 +1518,7 @@ export class LiveStage {
   private clothJson(costume: string): Promise<CostumeClothJson | null> {
     let p = this.clothJsons.get(costume);
     if (!p) {
-      p = fetch(`${this.assetBase}/cloth/${costume}_cloth.json`)
-        .then((r) => {
-          if (r.ok) return r.json() as Promise<CostumeClothJson>;
-          if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
-          return null;
-        })
+      p = fetchCostumeClothJson(`${this.assetBase}/cloth/${costume}_cloth.json`)
         .catch(() => {
           setTimeout(() => this.clothJsons.delete(costume), RETRY_MS);
           return null;
@@ -1313,12 +1557,66 @@ export class LiveStage {
   }
 
   /**
-   * A costume's model, ready to draw: the ASTC GLB where the GPU takes it (else, or on any failure, the
-   * plain one), with the game's toon materials when the export carries the Unity materials.
+   * A costume's model, ready to draw: the ASTC GLB where the GPU takes it (its lo GLB first, whose textures' top
+   * level comes once no costume is loading: deferredMip0.ts; else, or on any failure, the plain one), with the game's
+   * toon materials when the export carries the Unity materials.
    */
   private async loadModel(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
-    const dir = `${this.assetBase}/costume/${costume}`;
-    const urls = [...(this.useAstc ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
+    this.modelLoads++;
+    try {
+      return await this.loadModelFrom(costume);
+    } finally {
+      if (--this.modelLoads === 0) void this.drainTopMips();
+    }
+  }
+
+  /** Costume model loads in flight (loadModel) */
+  private modelLoads = 0;
+  /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
+  private topMipQueue: { gltf: UpgradableGltf; url: string; tries?: number }[] = [];
+  /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
+  private noLoGlb = new Set<string>();
+  private topMipsLoading = 0;
+
+  /**
+   * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first;
+   * it pauses while a costume is loading (loadModel starts it again) and skips a model unloaded meanwhile.
+   */
+  private async drainTopMips() {
+    if (this.topMipsLoading) return;
+    while (this.topMipQueue.length && !this.disposed && this.modelLoads === 0) {
+      const next = this.topMipQueue.shift()!;
+      const scene = next.gltf.scene;
+      this.topMipsLoading++;
+      try {
+        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded });
+        // (its GPU textures are the full chain now)
+        for (const m of this.members.values()) {
+          for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
+        }
+        this.invalidate();
+      } catch (e) {
+        // (logged) a dropped connection: once more at the back of the queue, twice at most; a missing file: half-size
+        if (!(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
+          this.topMipQueue.push({ ...next, tries: (next.tries ?? 0) + 1 });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      } finally {
+        this.topMipsLoading--;
+      }
+    }
+  }
+
+  /** Whether some costume's textures are still waiting for their top mip level (the thumbnail driver waits for them). */
+  topMipsPending(): boolean {
+    return this.topMipQueue.length > 0 || this.topMipsLoading > 0;
+  }
+
+  private async loadModelFrom(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
+    const dir = `${this.costumeBase}/${costume}`;
+    const astcUrl = `${dir}/${costume}_astc.glb`;
+    const lo = this.noLoGlb.has(costume) ? [] : [loAstcGlbUrl(astcUrl)];
+    const urls = [...(this.useAstc ? [...lo, astcUrl] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
         const g = await this.loader.loadAsync(url);
@@ -1334,10 +1632,13 @@ export class LiveStage {
         const astc = g.scene.userData.textureRows === "unity";
         // the game's toon shading when the export carries the Unity materials, else MeshToon
         const game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;
+        // its top level once no costume is loading (only what the upgrade needs is kept, not the GLB's binary)
+        if (hasDeferredMip0(g)) this.topMipQueue.push({ gltf: upgradable(g), url });
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
-        if (!url.endsWith("_astc.glb") || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the plain GLB`, e);
+        if (url.endsWith("_astc_lo.glb")) this.noLoGlb.add(costume);
+        if (!/_astc(_lo)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
       }
     }
     return null;
@@ -1426,6 +1727,7 @@ export class LiveStage {
           rig.lastClothT = NaN;
           rig.model = model;
           rig.textureBytes = textureBytes(model, rig.looks);
+          if (this.pjskCast.has(m.cid)) void this.syncPjsk(m, rig);
         }
         rig.loading = false;
         this.invalidate();
@@ -1449,7 +1751,7 @@ export class LiveStage {
     const outfit = outfitOf(key);
     const head = faceOf(key) !== outfit ? faceOf(key) : null;
     const donorPromise = head
-      ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head)]).catch((e) => {
+      ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head), this.clothJson(head)]).catch((e) => {
           console.warn(`[live] ${who} head ${head}:`, e);
           return null;
         })
@@ -1458,7 +1760,7 @@ export class LiveStage {
     const [loaded, donorParts, outfitCloth] = await Promise.all([
       this.loadModel(outfit), donorPromise, this.clothJson(outfit),
     ]);
-    const [donor, donorAv, donorFace] = donorParts?.[0] ? donorParts : [null, null, null];
+    const [donor, donorAv, donorFace, donorCloth] = donorParts?.[0] ? donorParts : [null, null, null, null];
     if (!loaded || this.disposed) return null;
     const { model, game } = loaded;
     // the plain look in the colour of whoever the face belongs to (a cast costume can be another's)
@@ -1474,9 +1776,10 @@ export class LiveStage {
       face: null,
       cloth: null,
     };
-    const own = liveFaceCopier(model, av);
+    const own = liveFaceCopier(model);
     built.copyFaceBones = own?.copy ?? null;
     built.facePairs = own?.pairs ?? null;
+    let graft: HeadGraft | null = null;
     if (donor && donorAv) {
       const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
       const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
@@ -1484,10 +1787,12 @@ export class LiveStage {
         built.faceCostume = head!;
         built.copyFaceBones = grafted.copyFaceBones;
         built.facePairs = grafted.copyFaceBones ? grafted.pairs : null;
+        graft = grafted.graft;
       }
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
-    built.cloth = outfitCloth ? createCostumeCloth(model, outfitCloth) : null;
+    // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
+    built.cloth = graft ? graft.cloth(outfitCloth, donorCloth) : outfitCloth ? createCostumeCloth(model, outfitCloth) : null;
     return built;
   }
 
@@ -1509,6 +1814,7 @@ export class LiveStage {
       subBones: createSubBoneController(built.model),
       cutouts: cutoutsOf(built.looks),
       free: () => {
+        built.model.userData.__unloaded = true; // (its top mip level, if queued, is dropped)
         built.cloth?.dispose();
         this.freeParts([built.model], built.looks);
       },
@@ -1627,9 +1933,7 @@ export class LiveStage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
     useLiveLighting();
-    const canvas = this.renderer.domElement;
-    const home = { parent: canvas.parentElement ?? this.container, next: canvas.nextSibling };
-    container.appendChild(canvas);
+    const putBack = borrowCanvas(this.renderer.domElement, container, this.container);
     return {
       renderer: this.renderer,
       release: () => {
@@ -1639,7 +1943,7 @@ export class LiveStage {
         this.controls.enabled = controls; // off while fan cam or on air drives the camera
         LIGHT_GLOBALS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(light[i]));
         this.renderer.setPixelRatio(this.pixelRatio());
-        home.parent.insertBefore(canvas, home.next);
+        putBack();
         this.renderer.setScissorTest(false);
         this.renderer.autoClear = true;
         this.resize();
@@ -1648,128 +1952,41 @@ export class LiveStage {
   }
 
   /**
-   * Put another costume's head and hair on an outfit (the cast's `head`; the game never mixes them):
-   * the outfit's own face rig and hair go, and the donor's face rig (`3d_face_*`) and hair meshes move
-   * onto the outfit. Only the bones the recording drives (humanoid and sub-bones) map to the outfit's by
-   * name. Every other bone the hair is weighted to (its spring chains and hair roots, even where the
-   * outfit has bones of the same name at other offsets) stays the donor's, grafted under its nearest
-   * driven ancestor at its offset from it in the donor's rest pose. The hair skins are rebound with the
-   * donor's bind inverses, the game materials' object space follows, the donor's looks and avatar-track
-   * slots move to the rig, and the rest of the donor is freed. Returns the face copier for the grafted
-   * face (the donor's face bones on the outfit's UpperChest, neck, head and eyes), or null if the head
-   * can't be grafted, leaving the outfit as it was.
+   * Put another costume's head and hair on an outfit (the cast's `head`; the game never mixes them): the
+   * outfit's own face rig and hair go, and the donor's face rig (`3d_face_*`) and hair meshes move onto the
+   * outfit (headGraft.ts, shared with the story reader). The donor's looks and avatar-track slots move to the rig,
+   * and the rest of the donor is freed. Returns the face copier for the grafted face (the donor's face bones on
+   * the outfit's UpperChest, neck, head and eyes) and the graft's cloth, or null if the head can't be grafted,
+   * leaving the outfit as it was.
    */
   private graftHead(
     built: BuiltModel, key: string, av: AvatarJson,
     donor: THREE.Object3D, donorLooks: LookMesh[], donorSlots: MemberMaterialSlot[], donorAv: AvatarJson,
-  ): { copyFaceBones: (() => void) | null; pairs: FaceBonePairs } | null {
+  ): { copyFaceBones: (() => void) | null; pairs: FaceBonePairs; graft: HeadGraft } | null {
     const model = built.model;
-    const name = THREE.PropertyBinding.sanitizeNodeName;
-    const prefix = av.nodes[av.hips].name.replace(/Hips$/, ""); // e.g. CerTrA_
-    const donorPrefix = donorAv.nodes[donorAv.hips].name.replace(/Hips$/, "");
-    const toOutfit = (n: string) => (n.startsWith(donorPrefix) ? prefix + n.slice(donorPrefix.length) : n);
-    const driven = new Set(
-      [...donorAv.nodes.map((n) => n.name), ...(donorAv.subBones?.move ?? []), ...(donorAv.subBones?.rotate ?? [])].map(name),
-    );
-    const mapped = (o: THREE.Object3D) => (driven.has(o.name) ? model.getObjectByName(name(toOutfit(o.name))) ?? null : null);
-    const isFaceRoot = (o: THREE.Object3D) => o.name.startsWith("3d_face");
-    const hairNode = (slots: MemberMaterialSlot[]) => new Set(slots.filter((x) => x.category === 1).map((x) => x.node));
-    const inSubtree = (o: THREE.Object3D, roots: THREE.Object3D[]) => {
-      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (roots.includes(p)) return true;
-      return false;
-    };
-
-    // the donor's parts, measured in its rest pose (it has never been posed)
-    donor.updateWorldMatrix(true, true);
-    const donorHair = hairNode(donorSlots);
-    let faceRoot: THREE.Object3D | null = null;
-    donor.traverse((o) => { if (!faceRoot && isFaceRoot(o)) faceRoot = o; });
-    const hairLooks = donorLooks.filter((l) => {
-      const sm = l.mesh as THREE.SkinnedMesh;
-      return sm.isSkinnedMesh && (donorHair.has(sm.name) || /^Hair/.test(sm.name));
-    });
-    const faceLooks = faceRoot ? donorLooks.filter((l) => inSubtree(l.mesh, [faceRoot!])) : [];
-    // the bones the hair is weighted to and their ancestors up to a driven bone: the donor's own
-    const own = new Set<THREE.Object3D>();
-    for (const l of hairLooks) {
-      const h = l.mesh as THREE.SkinnedMesh;
-      const idx = h.geometry.getAttribute("skinIndex");
-      const wt = h.geometry.getAttribute("skinWeight");
-      if (!idx || !wt) continue;
-      const get = [idx.getX, idx.getY, idx.getZ, idx.getW];
-      const weight = [wt.getX, wt.getY, wt.getZ, wt.getW];
-      for (let v = 0; v < idx.count; v++) {
-        for (let k = 0; k < 4; k++) {
-          if (!(weight[k].call(wt, v) > 0)) continue;
-          for (let o: THREE.Object3D | null = h.skeleton.bones[get[k].call(idx, v)]; o && o !== donor && !own.has(o) && !mapped(o); o = o.parent) own.add(o);
-        }
-      }
-    }
-    // each run of them, and the face rig, hangs from a driven bone
-    const tops = [...own].filter((b) => !own.has(b.parent!));
-    if (faceRoot) tops.push(faceRoot);
-    const anchors = tops.map((n) => {
-      let a = n.parent;
-      while (a && a !== donor && !mapped(a)) a = a.parent;
-      return a && a !== donor ? a : null;
-    });
-    if (!faceRoot || anchors.includes(null)) {
-      console.warn(`[live] ${key}: the head's ${faceRoot ? "hair bones don't hang from the body" : "costume has no face rig"}; keeping the outfit's own`);
-      this.freeParts([donor], donorLooks, [model]);
-      return null;
-    }
-    // Unity draws a skinned mesh in its root bone's space (read before the mesh leaves its parent)
-    const rootOf = new Map(hairLooks.map((l) => {
-      const n: string | undefined = l.mesh.userData.rootBone ?? l.mesh.parent?.userData.rootBone;
-      return [l, n ? donor.getObjectByName(name(n)) ?? null : null] as const;
-    }));
-
-    // the outfit's own face rig and hair: out of the scene graph, their looks and slots dropped
-    const ownHair = hairNode(built.slots);
+    const hairLooks = donorLooks.filter((l) => (l.mesh as THREE.SkinnedMesh).isSkinnedMesh && isHairMesh(l.mesh));
+    // the outfit's own face rig and hair, with their looks' outlines
     const drop: THREE.Object3D[] = [];
     model.traverse((o) => {
-      if (isFaceRoot(o) || ((o as THREE.Mesh).isMesh && (ownHair.has(o.name) || /^Hair/.test(o.name)))) drop.push(o);
+      if (isFaceRoot(o) || isHairMesh(o)) drop.push(o);
     });
     const dropped = built.looks.filter((l) => inSubtree(l.mesh, drop));
     for (const l of dropped) if (l.outline) drop.push(l.outline);
-    built.looks = built.looks.filter((l) => !dropped.includes(l));
-    built.slots = built.slots.filter((x) => !ownHair.has(x.node) && !dropped.some((l) => l.mesh.name === x.node));
-    for (const o of drop) o.removeFromParent();
-
-    tops.forEach((n, i) => {
-      const anc = anchors[i]!;
-      const rel = anc.matrixWorld.clone().invert().multiply(n.matrixWorld);
-      mapped(anc)!.add(n);
-      rel.decompose(n.position, n.quaternion, n.scale);
+    const spaces = new Map(hairLooks.map((l) => [l, l.mesh.onBeforeRender] as const));
+    const graft = graftHead({
+      model, av, donor, donorAv, drop,
+      hair: hairLooks.flatMap((l) => (l.outline ? [l.mesh, l.outline] : [l.mesh])),
     });
-
-    // the hair skins (their outline and depth twins share the skeleton) onto the outfit; bones without
-    // weight only need to be somewhere on it
-    const meshGroup = model.getObjectByName("Cos")?.parent ?? model;
-    const anywhere = (model.getObjectByName(name(av.nodes[av.hips].name)) ?? model) as THREE.Bone;
-    const skeletons = new Map<THREE.Skeleton, THREE.Skeleton>();
-    const rebind = (mesh: THREE.SkinnedMesh) => {
-      let sk = skeletons.get(mesh.skeleton);
-      if (!sk) {
-        sk = new THREE.Skeleton(mesh.skeleton.bones.map((b) => (own.has(b) ? b : (mapped(b) as THREE.Bone) ?? anywhere)), mesh.skeleton.boneInverses);
-        skeletons.set(mesh.skeleton, sk);
-      }
-      mesh.bind(sk, mesh.bindMatrix);
-    };
-    const objectSpaced = (mesh: THREE.Mesh | null) =>
-      !!mesh && materialList(mesh.material).some((x) => (x as THREE.ShaderMaterial).uniforms?.uObjectToWorld);
-    for (const l of hairLooks) {
-      meshGroup.add(l.mesh);
-      if (l.outline) meshGroup.add(l.outline);
-      for (const mesh of [l.mesh, l.outline]) if ((mesh as THREE.SkinnedMesh | null)?.isSkinnedMesh) rebind(mesh as THREE.SkinnedMesh);
-      const root = rootOf.get(l);
-      if (root && objectSpaced(l.mesh)) {
-        const space = own.has(root) ? root : mapped(root);
-        bindObjectSpace(l.mesh, space);
-        l.objectSpace = l.mesh.onBeforeRender;
-        if (objectSpaced(l.outline)) bindObjectSpace(l.outline!, space);
-      }
+    if (!graft) {
+      console.warn(`[live] ${key}: keeping the outfit's own head`);
+      this.freeParts([donor], donorLooks, [model]);
+      return null;
     }
+    // the looks follow: the outfit's dropped, the donor's hair (its object space bound again) and face rig added
+    built.looks = built.looks.filter((l) => !dropped.includes(l));
+    built.slots = built.slots.filter((x) => x.category !== 1 && !dropped.some((l) => l.mesh.name === x.node));
+    for (const l of hairLooks) if (l.mesh.onBeforeRender !== spaces.get(l)) l.objectSpace = l.mesh.onBeforeRender;
+    const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]));
     const grafted = [...hairLooks, ...faceLooks];
     built.looks.push(...grafted);
     const graftedNodes = new Set(grafted.map((l) => l.mesh.name));
@@ -1777,14 +1994,10 @@ export class LiveStage {
     this.freeParts(drop, dropped, [model]);
     this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)), [model]);
 
-    // FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones
-    const pairs: FaceBonePairs = {};
-    for (const [k, v] of Object.entries(liveFaceBonePairs(donorAv)) as [keyof FaceBonePairs, [string, string]][]) {
-      pairs[k] = [v[0], name(toOutfit(v[1]))];
-    }
+    const pairs = graft.pairs;
     const spine = pairs.spine03;
     const ok = spine && model.getObjectByName(spine[0]) && model.getObjectByName(spine[1]);
-    return { copyFaceBones: ok ? createFaceBonesCopier(model, pairs) : null, pairs };
+    return { copyFaceBones: ok ? createFaceBonesCopier(model, pairs) : null, pairs, graft };
   }
 
   /**
@@ -1890,8 +2103,9 @@ export class LiveStage {
         .loadAsync(`${this.assetBase}/stage/${id}.glb`)
         .then(async (gltf) => {
           await this.prepareVenue(gltf);
-          await this.warm(gltf.scene);
+          await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
           if (this.disposed) return;
+          this.venueSets = VenueSetSwitch.create(id, gltf.scene, this.index.timelines ?? []);
           this.venue = gltf.scene;
           this.scene.add(gltf.scene);
           // a room (the With×MEETS venues, a few metres across) bounds the camera presets
@@ -1906,7 +2120,11 @@ export class LiveStage {
           // batch once the lighting tracks (which materials stay apart) and DMX setup (layers) are in
           void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then(async (loads) => {
             for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${id}:`, l.reason);
-            this.batchVenue(gltf.scene);
+            if (this.disposed) return;
+            // every set goes into the batches (they leave hidden renderers out), which then follow the switch
+            if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(gltf.scene));
+            else this.batchVenue(gltf.scene);
+            this.setupActivations(gltf.scene);
             await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
             this.venueLit = true;
             this.invalidate();
@@ -1914,7 +2132,10 @@ export class LiveStage {
           void this.loadProps(gltf.scene);
           void this.loadTimed(id);
           void this.loadEffects();
+          void this.loadScreens();
+          void this.loadTimelineProps();
           void this.loadVenueEffects(id);
+          void this.loadAudience(id);
         })
         .catch((e) => {
           console.warn(`[live] stage ${id}:`, e);
@@ -1964,17 +2185,27 @@ export class LiveStage {
     };
     type ProbeJson = {
       name: string; intensity: number; faces?: number[]; position?: number[]; boxSize?: number[]; importance?: number;
-      realtime?: RealtimeProbeJson;
+      realtime?: RealtimeProbeJson; cubemap?: string; decode?: [number, number];
     };
-    const cubeOf = async (faces: number[]) => {
+    const halfFloat = InspixBloom.supported(this.renderer);
+    // how URP decodes each cubemap: the export's "decode", else (GLBs from before 2026-12-15) live/stage/probe-decode.json
+    const table = (gltf.scene.userData.reflectionProbes ?? []).some((p: ProbeJson) => p.faces && !p.decode) ||
+      (gltf.scene.userData.skyboxReflection && !gltf.scene.userData.skyboxReflection.decode)
+      ? (await this.probeDecode())[this.index.stage ?? ""] ?? {} : {};
+    /** A probe's cube (decoded into a half-float target, three's axes, where it isn't read as stored) and its flip. */
+    const cubeOf = async (faces: number[], cubemap?: string, decode?: [number, number]) => {
       const images = await Promise.all(faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
       const cube = new THREE.CubeTexture(images.map((t) => t.image));
       cube.colorSpace = THREE.NoColorSpace;
       cube.needsUpdate = true;
-      return cube;
+      const d = decode ?? (cubemap !== undefined ? table[cubemap] : undefined);
+      if (!d || (d[0] === 1 && d[1] === 0)) return { cube: cube as THREE.Texture, flip: -1 };
+      const target = decodeProbeCube(this.renderer, cube, d, halfFloat);
+      cube.dispose();
+      this.probeTargets.push(target);
+      return { cube: target.texture as THREE.Texture, flip: 1 };
     };
     const realtime: RealtimeProbe[] = [];
-    const halfFloat = InspixBloom.supported(this.renderer);
     const probes: ReflectionProbe[] = (await Promise.all(
       ((gltf.scene.userData.reflectionProbes ?? []) as ProbeJson[]).map(async (p): Promise<ReflectionProbe | null> => {
         if (p.realtime) {
@@ -1985,16 +2216,16 @@ export class LiveStage {
         }
         if (!p.faces) return null;
         return {
-          name: p.name, intensity: p.intensity, cube: await cubeOf(p.faces), flip: -1, position: p.position, boxSize: p.boxSize,
+          name: p.name, intensity: p.intensity, ...(await cubeOf(p.faces, p.cubemap, p.decode)), position: p.position, boxSize: p.boxSize,
           importance: p.importance, users: new Set(),
         };
       }),
     )).filter((p): p is ReflectionProbe => !!p);
     // what URP reflects where no probe covers a renderer: the scene's generated skybox reflection, or
     // (false: 02 and 04 have no skybox) nothing, the engine's default cube, taken to be black
-    const skyJson = gltf.scene.userData.skyboxReflection as { faces: number[]; intensity: number } | false | undefined;
+    const skyJson = gltf.scene.userData.skyboxReflection as { faces: number[]; intensity: number; cubemap?: string; decode?: [number, number] } | false | undefined;
     const sky: ReflectionProbe | undefined = skyJson
-      ? { name: "skybox", intensity: skyJson.intensity, cube: await cubeOf(skyJson.faces), flip: -1, users: new Set() }
+      ? { name: "skybox", intensity: skyJson.intensity, ...(await cubeOf(skyJson.faces, skyJson.cubemap, skyJson.decode)), users: new Set() }
       : skyJson === false ? { name: "skybox (none)", intensity: 0, cube: null, flip: -1, users: new Set() } : undefined;
     if (!timed) {
       this.venueProbes = probes;
@@ -2002,6 +2233,11 @@ export class LiveStage {
       this.realtimeProbes = realtime;
       this.probesDirty = true;
     } else for (const r of realtime) r.dispose(); // only the main venue's probes are rendered
+    // the venue's own renderers only: UNITY_PROBES comes from the stage scenes, not the timed objects or props
+    const unityProbes = timed ? undefined : UNITY_PROBES[this.index.stage ?? ""];
+    const nodePaths = new Map<THREE.Object3D, string>();
+    if (unityProbes) venuePaths(gltf, nodePaths);
+    const unityMatched = new Set<string>();
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
@@ -2022,6 +2258,13 @@ export class LiveStage {
       // decals, Densyoku string and flower lights, blinders, penlights). At rest they're dimmed to
       // nothing, so the static stage leaves them out; the DMX fixtures' own meshes get their
       // materials back from DmxRenderer (loadDmx).
+      // 竜胆祭's mirror ball dots (timeline props): a projector the DmxRenderer gives its depth (adoptDecals)
+      if (shader === "Inspix/InGame/Light/MirrorBallDecal") {
+        const u = (src.userData.unity ?? {}) as { floats?: Record<string, number>; colors?: Record<string, number[]>; textures?: Record<string, number>; textureST?: Record<string, number[]> };
+        const i = u.textures?._MainTex;
+        const tex = i !== undefined ? await texture(i).catch(() => null) : null;
+        return createMirrorBallDecalMaterial({ name: src.name, floats: u.floats ?? {}, colors: u.colors ?? {}, st: u.textureST?._MainTex }, tex);
+      }
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
@@ -2044,8 +2287,10 @@ export class LiveStage {
         const c = unlitColor ? (src.userData.unity?.colors?._Color ?? [1, 1, 1, 1]) : builtin ? [1, 1, 1] : src.color.toArray();
         const m = new THREE.MeshBasicMaterial({
           name: src.name, map: unlitColor ? null : src.map, color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace),
-          transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
-          depthWrite: src.depthWrite,
+          // the built-in Unlit/Texture is opaque and culls back faces whatever its material kept from other shaders
+          transparent: builtin ? false : src.transparent, opacity: builtin ? 1 : src.opacity,
+          alphaTest: builtin ? 0 : src.alphaTest, side: builtin ? THREE.FrontSide : src.side,
+          depthWrite: builtin ? true : src.depthWrite,
         });
         // Unity alpha-tests the texture alone; the factor's alpha would cut it all.
         if (src.alphaTest > 0) m.opacity = 1;
@@ -2067,8 +2312,13 @@ export class LiveStage {
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const lit = lightReaches(light, layerOf(mesh));
-        // the reflection URP gives this renderer (the URP Lit variants read it)
-        const probe = probeFor(probes, bounds(mesh), sky);
+        // the reflection URP gives this renderer (the URP Lit variants read it): Unity's own pick where
+        // it sits in two probes (UNITY_PROBES), else probeFor's rule
+        const path = unityProbes && (nodePaths.get(mesh) ?? (mesh.parent ? nodePaths.get(mesh.parent) : undefined));
+        const named = path ? unityProbes[path] : undefined;
+        const unityProbe = named !== undefined ? probes.find((p) => p.name === named) : undefined;
+        if (unityProbe) unityMatched.add(path!);
+        const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
         const mats = await Promise.all(
           srcs.map(async (s) => {
             // one conversion per material, light state and (for the materials that reflect one) probe:
@@ -2094,9 +2344,31 @@ export class LiveStage {
           }),
         );
         mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
+        if (!timed) {
+          srcs.forEach((s, i) => {
+            const gi = (gltf.parser.associations.get(s) as { materials?: number } | undefined)?.materials;
+            if (gi !== undefined && mats[i] !== off) this.venueGltfMaterial.set(mats[i], gi);
+          });
+        }
       }),
     );
-    if (!timed) this.venueMeshes = meshes;
+    // a re-export that renames a listed renderer or drops its probe would quietly fall back to probeFor
+    for (const path of Object.keys(unityProbes ?? {})) {
+      if (!unityMatched.has(path)) console.warn(`UNITY_PROBES: ${this.index.stage} has no renderer ${path} or no probe ${unityProbes![path]}`);
+    }
+    if (!timed) {
+      this.venueMeshes = meshes;
+      this.venueByGltfMaterial.clear();
+      for (const mesh of meshes) {
+        for (const c of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          const gi = this.venueGltfMaterial.get(c);
+          if (gi === undefined) continue;
+          const list = this.venueByGltfMaterial.get(gi);
+          if (list) list.push(c);
+          else this.venueByGltfMaterial.set(gi, [c]);
+        }
+      }
+    }
     // Renderers the game starts disabled (DMX beams, effects) stay hidden.
     gltf.scene.traverse((o) => {
       if (o.userData.rendererEnabled === false) o.visible = false;
@@ -2131,7 +2403,8 @@ export class LiveStage {
 
   /**
    * The room props the recording spawns (props.json, scripts/alst_export.py; With×MEETS only), from
-   * live/prop/<3d_prop_NNN>/ (export_costume.py). They go under the venue, so they show with it.
+   * live/prop/<3d_prop_NNN>/ (export_costume.py), only those the venue lists, as in the game. They go under
+   * the venue, so they show with it.
    */
   private async loadProps(venue: THREE.Object3D) {
     if (!this.index.props) return;
@@ -2139,8 +2412,9 @@ export class LiveStage {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!data || this.disposed) return;
+    const entries = data.props.filter((e) => venueHasProp(this.index.stage, e.prop));
     const models = new Map<number, Promise<THREE.Object3D | null>>();
-    for (const entry of data.props) {
+    for (const entry of entries) {
       if (!models.has(entry.prop)) {
         const id = propAssetId(entry.prop);
         models.set(entry.prop, this.loader.loadAsync(`${this.assetBase}/prop/${id}/${id}.glb`).then(prepareProp)
@@ -2148,7 +2422,7 @@ export class LiveStage {
           .catch((e) => (console.warn(`[live] prop ${id}:`, e), null)));
       }
     }
-    for (const entry of data.props) {
+    for (const entry of entries) {
       const model = await models.get(entry.prop)!;
       if (!model || this.disposed) continue;
       // every spawn is a copy of the untouched model (one shown already may have a picture on its screen)
@@ -2176,7 +2450,12 @@ export class LiveStage {
       this.dirty = true;
       return;
     }
-    // world matrices are current after posing; don't let each of the six renders recompute them
+    // world matrices are current after posing (the venue's unless it was hidden in the last frame, which updateWorld
+    // skips); don't let each of the six renders recompute them
+    if (this.venueWorldStale) {
+      this.venue.updateMatrixWorld(true);
+      this.venueWorldStale = false;
+    }
     const auto = this.scene.matrixWorldAutoUpdate;
     this.scene.matrixWorldAutoUpdate = false;
     for (const r of this.realtimeProbes) r.capture(this.renderer, this.scene, this.venue);
@@ -2186,19 +2465,38 @@ export class LiveStage {
     this.probesCapturedAt = t;
   }
 
+  /**
+   * A concert whose song and MC timelines aren't in any dump (it lists timelines, but no renderers.json exists): the
+   * venue keeps its materials' own values. Not set for rooms (With×MEETS lists no timelines: the game lit them with
+   * their lightmaps alone) or when the download failed for another reason.
+   */
+  lightingMissing = false;
+  /**
+   * The concert has lighting, but some segments' timelines aren't in any dump: they play another hall stage's
+   * version (`standIn`) or the export's `fallback` house lights, or stay unlit.
+   */
+  lightingPartial = false;
+
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
+    let status = 0;
     const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => ((status = r.status), r.ok ? r.json() : null))
       .catch(() => null);
+    this.lightingMissing = !data && status === 404 && !!this.index.timelines?.length;
+    this.lightingPartial = !!data && (this.index.timelines ?? []).some((s) => !data.timelines[s.timeline] || !!data.timelines[s.timeline].standIn);
     if (!data || this.disposed) return;
+    this.renderersData = data;
     const paths = this.venuePaths;
     this.lighting = new StageLighting(
-      data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase,
+      data, this.index.timelines, (p, tl) => paths.get(p) ?? this.timelineProps?.materialsAt(p, tl) ?? [], this.liveBase,
       (track, values) => this.applyAvatarTrack(track, values),
       () => this.invalidate(),
     );
     this.probesDirty = true; // the venue's look changed
+    // venue renderers only: timeline props (timeline-props.glb) aren't grouped, nor with the venue's (BGP's `Wire_Densyoku (1)`
+    // names the prop Densyoku_2603_merge, alone on its material there)
+    this.lighting.sharedWith = (m) => this.venueByGltfMaterial.get(this.venueGltfMaterial.get(m) ?? -1) ?? [m];
     this.lighting.probeTarget = {
       own: (name) => this.venueProbes.find((p) => p.name === name)?.intensity,
       // a track binds by name: every probe of that name (Unity's path binding can't tell them apart either)
@@ -2238,8 +2536,10 @@ export class LiveStage {
       fetch(`${this.liveBase}/${path}`)
         .then((r) => (r.ok ? r.json() : null))
         .finally(() => this.invalidate());
+    this.dmxFixturePaths = data.fixtures.map((f) => f.path);
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
+    if (this.timelineProps) this.dmxRender.adoptDecals(this.timelineProps.decals); // whichever loads last
     this.invalidate();
     for (const cam of [this.camera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
   }
@@ -2250,6 +2550,53 @@ export class LiveStage {
   }
 
   /** The timelines' particle effects are part of the show on the 3D stage, left out of Practice's plain look. */
+  /** The video on the venue's screens (screens.json, scripts/export_live_screens.py; venueScreens.ts). */
+  private async loadScreens() {
+    if (!this.index.timelines?.length) return; // only the concerts' timelines play any
+    const data: ScreensJson | null = await fetch(`${this.liveBase}/screens.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const screens = new VenueScreens(data, this.index.timelines, this.liveBase, this.assetBase, () => this.invalidate());
+    this.scene.add(screens.group, screens.venueGroup);
+    screens.buildAll();
+    await this.warm(screens.group); // their programs compile now, not on a song's first frame
+    await this.warm(screens.venueGroup);
+    screens.hide();
+    screens.showVenue(false, () => false); // until the frame loop shows them with the venue
+    if (this.disposed) return screens.dispose();
+    this.screens = screens;
+    this.invalidate();
+  }
+
+  /**
+   * The timeline prefabs' own meshes (timeline-props.json + .glb, scripts/export_live_timeline_props.py), drawn
+   * with the venue's materials; part of the venue, shown with it.
+   */
+  private async loadTimelineProps() {
+    if (!this.index.timelines?.length) return;
+    const json: TimelinePropsJson | null = await fetch(`${this.liveBase}/timeline-props.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!json || this.disposed) return;
+    const glb = await this.loader.loadAsync(`${this.liveBase}/timeline-props.glb`).catch(() => null);
+    if (!glb || this.disposed) return;
+    await this.prepareVenue(glb, true);
+    // a venue object is on while renderers.json's activations have it on, from its inactive scene state
+    const props = new TimelineProps(json, glb, this.index.timelines, (p, t) => this.venueActs?.stateAt(p, t, false).on ?? false);
+    if (this.disposed) return props.dispose();
+    this.scene.add(props.group);
+    this.timelineProps = props;
+    this.dmxRender?.adoptDecals(props.decals); // the mirror ball's dots read the moving lights' depth
+    this.lighting?.rebind(); // their renderer tracks find their materials now
+    this.invalidate();
+  }
+
+  /** Offline export: the screens show the frame for t (true without screens). */
+  screensReady(t: number): boolean {
+    return !this.screens || !this.effectsShown || this.screens.readyAt(t);
+  }
+
   private get effectsShown() {
     return !!this.venue?.visible && !this.plain;
   }
@@ -2270,6 +2617,34 @@ export class LiveStage {
     this.invalidate();
   }
 
+  /**
+   * The venue's crowd (export_live_audience.py: live/crowd/<id>_audience.json + .glb; audience.ts) and the live's
+   * audience tracks (audience.json). Absent for venues without one (the rooms) and lives exported before it.
+   */
+  private async loadAudience(id: string) {
+    const base = `${this.assetBase}/crowd`;
+    const data: AudienceStageJson | null = await fetch(`${base}/${id}_audience.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const [gltf, tracks] = await Promise.all([
+      this.loader.loadAsync(`${base}/${id}_audience.glb`).catch((e) => (console.warn(`[live] audience ${id}:`, e), null)),
+      this.index.timelines?.length
+        ? fetch(`${this.liveBase}/audience.json`).then((r) => (r.ok ? (r.json() as Promise<AudienceJson>) : null)).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    if (!gltf || this.disposed) return;
+    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), tracks?.penlights);
+    // a live without audience tracks (no timeline bundles) still has the operator's reactions
+    const reactions = this.index.audienceReactions ?? [];
+    if (tracks || (reactions.length && this.index.timelines?.length)) {
+      const data: AudienceJson = tracks ?? { stage: this.index.stage ?? null, timelines: {} };
+      this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase, () => this.invalidate(), reactions);
+    }
+    this.scene.add(this.crowdModel.group);
+    this.invalidate();
+  }
+
   /** The venue's own particles (export_live_effects.py --venue; timelineEffects.ts VenueEffects); absent for most venues. */
   private async loadVenueEffects(id: string) {
     const base = `${this.assetBase}/stage-fx`;
@@ -2279,7 +2654,30 @@ export class LiveStage {
     if (!data || this.disposed) return;
     this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
     this.scene.add(this.venueFx.group);
+    this.wireActivations();
     this.invalidate();
+  }
+
+  /**
+   * The venue objects the timelines switch (renderers.json activations; venueActivations.ts). Built after batchVenue,
+   * whose batches leave hidden renderers out and then follow their visibility.
+   */
+  private setupActivations(venue: THREE.Object3D) {
+    const tls = this.renderersData?.timelines ?? {};
+    // the fixtures' own parts (竜胆祭's laser BeamRoots) are switched by DmxEngine.inactiveParts, from dmx.json
+    const fixture = (p: string) => this.dmxFixturePaths.some((f) => p === f || p.startsWith(`${f}/`));
+    const acts = Object.fromEntries(Object.entries(tls).map(([k, v]) => [k, v.activations?.filter((a) => !fixture(a.path))]));
+    if (!Object.values(acts).some((a) => a?.length)) return;
+    this.venueActs = new VenueActivations(venue, this.index.timelines ?? [], acts);
+    const missing = this.venueActs.missing;
+    if (missing.length) console.info(`[live] activations on objects the venue export doesn't have: ${missing.join(", ")}`);
+    this.wireActivations();
+  }
+
+  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  private wireActivations() {
+    const acts = this.venueActs;
+    if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t, initial) => acts.stateAt(p, t, initial));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
@@ -2377,16 +2775,20 @@ export class LiveStage {
     });
   }
 
+  /** Grow `box` round a member's solved joints in world space (cullMembers, Photo Studio's framing). */
+  private jointBox(rig: Rig, pose: Pose, box: THREE.Box3) {
+    rig.solver.globalPositions(pose).forEach((p, i) => {
+      // the hips' ancestors (the avatar root) sit at the costume root in the solver's frame, not on her
+      if (!rig.solver.hipsAncestors.has(i)) box.expandByPoint(TMP_V.set(-p[0], p[1], p[2])); // toGltfT
+    });
+  }
+
   /**
    * Member m's bounds for cullMembers: the sphere round her solved joints plus MEMBER_MARGIN, and round
    * the props she holds this frame (placeItems has placed them; a flag can reach well past her).
    */
   private memberBounds(m: Member, rig: Rig, pose: Pose, model: THREE.Object3D) {
-    TMP_BOX.makeEmpty();
-    rig.solver.globalPositions(pose).forEach((p, i) => {
-      // the hips' ancestors (the avatar root) sit at the stage origin, not on her
-      if (!rig.solver.hipsAncestors.has(i)) TMP_BOX.expandByPoint(TMP_V.set(-p[0], p[1], p[2])); // toGltfT
-    });
+    this.jointBox(rig, pose, TMP_BOX.makeEmpty());
     TMP_BOX.getBoundingSphere(m.bounds);
     m.bounds.radius += MEMBER_MARGIN;
     // her largest extent, so a kneeling or lying member (or one seen from above) isn't taken for a far one
@@ -2484,28 +2886,35 @@ export class LiveStage {
    * Write a solved pose into the rig's bones (local transforms) and copy the body's spine, neck, head and
    * eyes onto the face rig (FaceBonesCopier). It leaves the model's world matrices for render() to work out (once per frame), so
    * code that reads a bone's matrixWorld before then updates that bone's chain itself (placeItems,
-   * placeShadow, memberBounds).
+   * placeShadow, memberBounds). That also covers a rig render() skipped while hidden (updateWorld): a costume just
+   * switched in or a member back in view has matrices from the last frame she was drawn in, or from loading.
    */
   private applyPose(rig: Rig, pose: Pose) {
     const { solver, nodes } = rig;
-    for (const i of solver.hipsAncestors) {
-      const n = nodes[i];
-      if (n) {
-        n.position.set(0, 0, 0);
-        n.quaternion.identity();
-      }
-    }
     const hips = solver.av.hips;
     pose.localR.forEach((q, i) => {
       const n = nodes[i];
-      if (!n || solver.hipsAncestors.has(i)) return;
+      if (!n || solver.hipsAncestors.has(i) || i === hips) return;
       const g = toGltfQ(q);
       n.quaternion.set(g[0], g[1], g[2], g[3]);
     });
     const hn = nodes[hips];
     if (hn) {
+      // The solved hips are in the costume root's space (the Animator's). Unity places them there whatever the nodes
+      // above them hold, and leaves those nodes as they are: undo their rest transforms instead of zeroing them
+      // (Tsuzuri's 3d_costume_3018102201 has Reference at (0, -0.849, 0.056) under Model at (0, 0.849, -0.056);
+      // zeroing Reference alone lifted her 0.85 m).
       const t = toGltfT(pose.hipsT);
-      hn.position.set(t[0], t[1], t[2]);
+      const g = toGltfQ(pose.localR[hips]);
+      if (rig.hipsParentInv === undefined) rig.hipsParentInv = hipsParentInverse(hn, rig.model);
+      if (rig.hipsParentInv) {
+        _mat.compose(_pos.set(t[0], t[1], t[2]), _quat.set(g[0], g[1], g[2], g[3]), _one)
+          .premultiply(rig.hipsParentInv)
+          .decompose(hn.position, hn.quaternion, _scale);
+      } else {
+        hn.position.set(t[0], t[1], t[2]);
+        hn.quaternion.set(g[0], g[1], g[2], g[3]);
+      }
     }
     // the game's FaceBonesCopier: the face rig takes the body's spine, neck, head and eyes
     rig.copyFaceBones?.();
@@ -2517,7 +2926,9 @@ export class LiveStage {
    * with the prefab inside it keeping its root's grip offset. A prop belongs to the costume it was
    * spawned with (the game destroys and respawns them at each costume change), so it isn't carried
    * onto the next costume, which the viewer shows slightly early. A reassigned slot holds her source performer's props, and
-   * a cast costume holds those of the recorded costume it stands in for.
+   * a cast costume holds those of the recorded costume it stands in for. A PJSK stand-in holds them at its own bone,
+   * turned like her hidden bone: its hand IK gives its hand her hand's normalized rotation (handIk.ts), and the bone
+   * copy without an Avatar her rotation outright, so her bone's frame is the grip's either way.
    */
   private placeItems(m: Member, rig: Rig, t: number, show: boolean) {
     const model = rig.model;
@@ -2535,6 +2946,11 @@ export class LiveStage {
       if (holder.parent !== model) model.add(holder);
       bone.updateWorldMatrix(true, false);
       bone.matrixWorld.decompose(_pos, _quat, _scale);
+      const standIn = rig.pjsk?.targetOf(bone); // rig.pjsk.update() has posed it
+      if (standIn) {
+        standIn.updateWorldMatrix(true, false);
+        _pos.setFromMatrixPosition(standIn.matrixWorld);
+      }
       holder.matrix.copy(_inv.copy(model.matrixWorld).invert()).multiply(_mat.compose(_pos, _quat, _one));
       holder.matrixWorldNeedsUpdate = true;
       holder.visible = true;
@@ -2578,6 +2994,12 @@ export class LiveStage {
   private unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
+    model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
+    this.dropPjsk(rig.pjsk);
+    rig.pjsk = null;
+    rig.pjskWanted = null;
+    rig.pjskHumanoid = null;
+    rig.pjskFrame = null;
     const holders = new Set(this.itemHolders.values());
     for (const child of [...model.children]) {
       if (holders.has(child)) {
@@ -2659,7 +3081,7 @@ export class LiveStage {
     for (const s of skeletons) s.dispose();
   }
 
-  /** Her MetaballShadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
+  /** Her foot shadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
   private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number]) {
     const bone = (name: string, out: THREE.Vector3) => {
       const n = rig.nodes[rig.solver.av.bones[name] ?? -1];
@@ -2673,7 +3095,7 @@ export class LiveStage {
     if (!bone("LeftToes", p[2])) p[2].copy(p[1]);
     if (!bone("RightToes", p[4])) p[4].copy(p[3]);
     m.shadow!.place(p[0], p[1], p[2], p[3], p[4], entry.root[1]);
-    m.shadow!.mesh.visible = true;
+    m.shadow!.object.visible = true;
   }
 
   /** Start loading the props member m (or her slot's source) is given anywhere in the live (a few small GLBs each). */
@@ -2689,6 +3111,7 @@ export class LiveStage {
       h.name = `item:${key}`;
       h.matrixAutoUpdate = false;
       h.visible = false;
+      h.userData.castSwapKeep = true; // under her rig, but placeItems puts it in a PJSK stand-in's hand: not hidden with her
       holder = h;
       this.itemHolders.set(key, h);
       const id = itemAssetId(item);
@@ -2740,9 +3163,25 @@ export class LiveStage {
     return big(this.camera);
   }
 
+  /**
+   * Scrub LOD: the timeline is being dragged (call on each of the drag's seeks). For SCRUB_HOLD_MS after, the cloth
+   * isn't simulated: each frame starts it over from the pose, as a jump does, instead of stepping it through the small
+   * seeks a drag makes (up to five 50 Hz steps a frame, the costliest frames on a phone's CPU); a PJSK stand-in's
+   * springs aren't stepped either. Where the drag stops the cloth is as a click there leaves it. (The hold, not the
+   * pointer's release, ends it: the drag's last seek may be drawn after the release.)
+   */
+  scrubbed() {
+    this.scrubUntil = performance.now() + SCRUB_HOLD_MS;
+  }
+
   /** Something changed that update(t) would draw differently: a load finished, a setting moved. */
   invalidate() {
     this.dirty = true;
+  }
+
+  /** The lips and helper bones at t have arrived (or don't exist): what an offline render waits for besides motion. */
+  timedReady(t: number): boolean {
+    return this.lips.ready(t) && (!this.subBones || this.subs.ready(t));
   }
 
   /** Whether update(t) would draw a different frame from the last one (see `dirty`). */
@@ -2780,6 +3219,7 @@ export class LiveStage {
     this.store.prefetch(t);
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
+    const scrubbing = performance.now() < this.scrubUntil;
     for (const m of this.members.values()) {
       m.drawn = false;
       const entry = this.costumeEntryAt(m, t);
@@ -2800,8 +3240,11 @@ export class LiveStage {
       }
       const rig = m.ready.get(costume) ?? null;
       if (rig && needed.current) rig.lastUsed = performance.now();
-      for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
-      if (m.shadow) m.shadow.mesh.visible = false; // shown below once she's posed
+      for (const r of m.ready.values()) {
+        if (r !== rig && r.model) r.model.visible = false;
+        if (r !== rig && r.pjsk) r.pjsk.model.visible = false;
+      }
+      if (m.shadow) m.shadow.object.visible = false; // shown below once she's posed
       // a reassigned slot is danced by her source performer, while both are on stage
       const src = m.source === m.cid ? m : this.members.get(m.source)!;
       const s = m.onStage && (src === m || this.visibleAt(src, t)) ? this.store.sample(src.cid, t, this.muscles) : null;
@@ -2809,6 +3252,7 @@ export class LiveStage {
       m.present = !!s && (!rig || !!rootT);
       if (!rig || !s || !rootT) {
         if (rig?.model) rig.model.visible = false;
+        if (rig?.pjsk) rig.pjsk.model.visible = false;
         m.skeleton.visible = false;
         m.pose = null;
         continue;
@@ -2848,10 +3292,11 @@ export class LiveStage {
             rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && n.position.copy(rig.subRest.move[i]!));
             rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));
           }
-          if (rig.cloth) {
+          if (rig.cloth && !rig.pjsk) {
+            // (not while a stand-in is drawn: her hidden skirt and hair aren't copied; it resets when she's back)
             if (this.cloth) {
               const dt = Number.isFinite(rig.lastClothT) ? t - rig.lastClothT : 0;
-              if (dt < -0.05 || dt > 0.25) {
+              if (scrubbing || dt < -0.05 || dt > 0.25) {
                 rig.cloth.reset();
                 rig.cloth.update(0);
                 rig.lastClothT = t;
@@ -2862,10 +3307,13 @@ export class LiveStage {
                 rig.cloth.update(0);
                 if (!Number.isFinite(rig.lastClothT)) rig.lastClothT = t;
               }
-            } else if (Number.isFinite(rig.lastClothT)) {
-              rig.cloth.reset();
-              rig.cloth.update(0);
-              rig.lastClothT = NaN;
+            } else {
+              if (Number.isFinite(rig.lastClothT)) {
+                rig.cloth.reset();
+                rig.cloth.update(0);
+                rig.lastClothT = NaN;
+              }
+              rig.cloth.pose();
             }
           }
           if (rig.face && this.photoExpr.has(m.cid)) {
@@ -2878,7 +3326,28 @@ export class LiveStage {
             rig.face.rest(); // not mid-blink or mid-syllable for as long as it isn't animated
             rig.faceResting = true;
           }
+          if (rig.pjsk) {
+            // her hidden rig is posed and her face set: copy both onto the stand-in, springs stepped on stream time
+            if (rig.pjskHumanoid) {
+              // the hand goals come from the body that recorded the stream: her recorded costume's Avatar (the one
+              // drawn unless the cast editor changed it)
+              const recorded = this.entryAt(src.costumes, t)?.costume;
+              const own = recorded && recorded !== outfitOf(costume) ? this.goalSolver(recorded) : null;
+              const performer = own ? { solver: own, pose: own.solve(s.muscles, rootT, rootQ), rootT } : { solver: rig.solver, pose, rootT };
+              const f = (rig.pjskFrame ??= { muscles: new Float32Array(s.muscles.length), bodyPos: [0, 0, 0], rootQ, performer });
+              f.muscles.set(s.muscles);
+              f.bodyPos[0] = s.pos[0]; f.bodyPos[1] = s.pos[1]; f.bodyPos[2] = s.pos[2];
+              f.rootQ = rootQ;
+              f.performer = performer;
+            }
+            const last = rig.pjskT ?? NaN;
+            // (not stepped through a drag's seeks either: as for a jump, dt 0)
+            const dt = !scrubbing && Number.isFinite(last) && t >= last && t - last < 0.25 ? t - last : 0;
+            rig.pjsk.update(dt);
+            rig.pjskT = t;
+          }
         }
+        if (rig.pjsk) rig.pjsk.model.visible = shown;
         this.placeItems(m, rig, t, shown);
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
         if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
@@ -2890,8 +3359,18 @@ export class LiveStage {
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
+    if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
+    if (!this.venue?.visible) this.screens?.showVenue(false, () => false); // so are the scene's own screens
     if (this.venue?.visible) {
       this.venueClock.value = t;
+      // switched objects change what the DMX pools land on and what the realtime probes see, like the sets
+      const switched = this.venueActs?.update(t) ?? false;
+      if ((this.venueSets?.update(t) ?? false) || switched) {
+        this.dmxRender?.venueChanged();
+        this.probesDirty = true;
+      }
+      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true); // the scene's own screens
+      this.timelineProps?.update(t);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
@@ -2899,6 +3378,7 @@ export class LiveStage {
       this.lighting?.update(t);
       this.captureProbes(t);
       if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
+      this.dmxRender?.setTime(t); // the mirror ball's dots (timeline props) run on it with the lights off too
       if (this.movingLights === "off") this.dmxRender?.hide();
       else {
         this.dmx?.update(t);
@@ -2912,6 +3392,17 @@ export class LiveStage {
         this.venueFx.update(t);
         if (!this.venueFx.ready) this.dirty = true; // catching up after a seek
       } else this.venueFx.hide();
+    }
+    if (this.screens) {
+      // offline export steps frame by frame (stepDt): the video seeks, it doesn't play
+      if (this.effectsShown) {
+        const lighting = this.lighting;
+        this.screens.update(t, this.playback.playing && stepDt === undefined, this.playback.rate, lighting ? {
+          value: (path, prop) => lighting.rendererValue(path, prop, t),
+          texture: (path, prop) => lighting.rendererTexture(path, prop, t),
+        } : undefined);
+      }
+      else this.screens.hide();
     }
     if (this.effects) {
       if (this.effectsShown) {
@@ -2966,6 +3457,15 @@ export class LiveStage {
     else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
     else this.controls.update();
     this.applyPhotoGazeOverride();
+    if (this.crowdModel) {
+      const show = !!this.venue?.visible && this.crowd && !this.plain;
+      this.crowdModel.group.visible = show;
+      if (show) {
+        // the crowd's pose follows the show's clock (still while paused, the same after a seek), and its LODs
+        // this frame's camera
+        this.crowdModel.update(t, this.camera, this.crowdTracks?.at(t) ?? { body: null, penlight: null, animation: null });
+      }
+    }
     this.render();
   }
 
@@ -3072,4 +3572,21 @@ export class LiveStage {
       this.camera.updateProjectionMatrix();
     }
   }
+}
+
+
+/**
+ * The inverse of the hips' parents' rest transform in the costume root's space, or null when it's the identity. Measured
+ * once per rig: nothing moves those nodes. Every live costume's are translations (2026-12-15: only 3d_costume_3018102201
+ * isn't the identity), so the hips' local transform decomposes exactly; a parent with rotation and non-uniform scale
+ * would shear it.
+ */
+function hipsParentInverse(hips: THREE.Object3D, root: THREE.Object3D | null): THREE.Matrix4 | null {
+  const m = new THREE.Matrix4();
+  for (let n = hips.parent; n && n !== root; n = n.parent) {
+    n.updateMatrix();
+    m.premultiply(n.matrix);
+  }
+  const identity = m.elements.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-6);
+  return identity ? null : m.invert();
 }

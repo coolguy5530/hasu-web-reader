@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """The choreo viewer next to the archive video at the same moments: a side-by-side grid for checking a live.
 
-For each time: the archive video's frame (the bucket's archive/hls/, withmeets_tv_images.Video) on the left,
-the viewer's frame at the same time on the right (scripts/live_capture.mjs: headless Chrome on the deployed
+For each time: the archive video's frame (archive/hls/, withmeets_tv_images.Video: the local copy, from MEGA)
+on the left, the viewer's frame at the same time on the right (scripts/live_capture.mjs: headless Chrome on the deployed
 site or a dev server, the stream's own camera by default), written to <out>/grid.png with each pair also
 saved as <time>_video.png / <time>_viewer.png.
 
 The viewer's clock is its audio.m4a, remuxed from the archive's HLS audio, so viewer time is video time
 (With×MEETS lives were shifted onto it by alst_export.py --video-offset). --check-sync measures it instead of
-assuming it: it cross-correlates 30 s of audio.m4a (downloaded once to .inspect-tmp/archive-compare/<live>/)
-with the HLS audio at the first time (10 ms loudness envelopes, ±3 s), prints the offset and its correlation,
+assuming it: it cross-correlates 30 s of audio.m4a (the local store's, else downloaded once to
+.inspect-tmp/archive-compare/<live>/) with the HLS audio at the first time (10 ms loudness envelopes, ±3 s), prints the offset and its correlation,
 and takes the video frame at viewer time − offset (no offset under correlation 0.8: silence matches anywhere).
 
 The archive's audio runs behind its own picture (the music by about 0.23 s), and the viewer follows the audio, so
@@ -28,8 +28,8 @@ Usage (sandbox off: Chrome and gcloud):
 from __future__ import annotations
 
 import argparse
-import gzip
-import json
+import base64
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -39,6 +39,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fetch_archive_video import index_json, store, stream_of  # noqa: E402
 from withmeets_tv_images import BUCKET, ROOT, Video  # noqa: E402
 
 SITE = "https://coolguy5530.github.io/hasu-web-reader/"
@@ -49,13 +50,18 @@ CELL_W = 640
 MIN_CORRELATION = 0.8  # below this the best lag is noise (silence, an MC pause)
 
 
-def gcat(path: str) -> bytes:
-    return subprocess.run(["gcloud", "storage", "cat", path], capture_output=True, check=True).stdout
-
-
-def read_json(path: str) -> dict:
-    raw = gcat(path)
-    return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)  # JSON is stored gzip-encoded
+def same_as_bucket(local: Path, url: str) -> bool:
+    """Whether a local copy is the bucket object (its MD5: a metadata read, no download)."""
+    try:
+        md5 = subprocess.run(["gcloud", "storage", "objects", "describe", url, "--format=value(md5_hash)"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    except subprocess.CalledProcessError:
+        return False
+    h = hashlib.md5()
+    with open(local, "rb") as f:
+        while chunk := f.read(1 << 24):
+            h.update(chunk)
+    return base64.b64encode(h.digest()).decode() == md5
 
 
 def decode(src: Path, start: float, seconds: float) -> np.ndarray:
@@ -84,7 +90,9 @@ def archive_clip(audio: Video, start: float, end: float, dest: Path) -> float:
 
 def measure_offset(live: str, hls_dir: str, t: float, tmp: Path) -> tuple[float, float]:
     """(viewer time − video time of the same sound, correlation) around t."""
-    local = CACHE / live / "audio.m4a"
+    local = store() / "live" / live / "audio.m4a"  # the local store's copy if it's the bucket's, else one cached once
+    if not local.is_file() or not same_as_bucket(local, f"{BUCKET}/live/{live}/audio.m4a"):
+        local = CACHE / live / "audio.m4a"
     if not local.exists():
         local.parent.mkdir(parents=True, exist_ok=True)
         print(f"downloading {live}/audio.m4a (once) …", flush=True)
@@ -142,11 +150,12 @@ def main() -> None:
     out = a.out or Path(tempfile.mkdtemp(prefix=f"compare-{a.live}-"))
     out.mkdir(parents=True, exist_ok=True)
 
-    index = read_json(f"{BUCKET}/live/{a.live}/index.json")
-    path = index.get("video") or ""
-    if "archive/hls/" not in path:
+    index = index_json(a.live)
+    if index is None:
+        sys.exit(f"{a.live}: no index.json in the bucket")
+    hls_dir = stream_of(index)
+    if hls_dir is None:
         sys.exit(f"{a.live}: index.json has no archive video")
-    hls_dir = path.split("archive/hls/")[1].rsplit("/", 1)[0]
 
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)

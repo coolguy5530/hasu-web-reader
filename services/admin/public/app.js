@@ -1,4 +1,5 @@
-// The admin page: sign in, then Overview and Events tabs fed by the server's /api routes (server.mjs).
+// The admin page: sign in, then Overview, Loads, Reading, Events, Feedback and Testers tabs fed by the server's /api
+// routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmtInt = (n) => (n == null ? "–" : Number(n).toLocaleString());
@@ -101,6 +102,8 @@ function drawCharts(root) {
     const draw = pending.get(el.dataset.chart);
     if (draw) el.innerHTML = draw(Math.max(240, Math.floor(el.clientWidth)));
   }
+  // forget charts no tab shows any more (a tab re-rendered), keeping the other tabs' for resizes
+  for (const id of pending.keys()) if (!document.querySelector(`.chart[data-chart="${id}"]`)) pending.delete(id);
 }
 let resizeTimer;
 window.addEventListener("resize", () => {
@@ -129,7 +132,6 @@ const partError = (part) => `<p class="error">Couldn't read this: ${esc(part.err
 let overviewDays = 14;
 async function renderOverview() {
   const el = $("#overview");
-  pending.clear();
   el.innerHTML = `<div class="toolbar">Last <select id="days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === overviewDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="reload">Reload</button><span id="gen"></span></div><p class="dim">Loading…</p>`;
   $("#days").onchange = (e) => ((overviewDays = Number(e.target.value)), renderOverview());
   $("#reload").onclick = renderOverview;
@@ -144,7 +146,7 @@ async function renderOverview() {
   const lo = o.liveOpens;
   const totalOpens = failed(lo) ? null : lo.days.reduce((n, d) => n + d.opens, 0);
   const distinctLives = failed(lo) ? null : Object.keys(lo.lives || {}).length;
-  const assetsBytes = !failed(o.storage) ? o.storage["hasu-web-reader-assets"] ?? null : null;
+  const assetsBytes = !failed(o.storage) ? o.storage["hasu-archive-assets"] ?? null : null;
   const panels = [];
   panels.push(`<div class="panel wide"><div class="stats">
     <div class="stat"><b>${fmtInt(totalOpens)}</b><span>lives opened (not localhost)</span></div>
@@ -172,6 +174,256 @@ async function renderOverview() {
   drawCharts(el);
   $("#days").onchange = (e) => ((overviewDays = Number(e.target.value)), renderOverview());
   $("#reload").onclick = renderOverview;
+}
+
+// ---- Loads ----
+
+const fmtSec = (ms) => (ms == null ? "–" : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`);
+const pct = (n, of) => (of ? `${Math.round((100 * n) / of)}%` : "–");
+const per100 = (n, of) => (of ? (Math.round((1000 * n) / of) / 10).toString() : "–");
+const fmtDur = (s) => (s == null ? "–" : s < 120 ? `${s} s` : `${Math.round(s / 60)} min`);
+const PAGE_NAMES = { story: ["Story reader", "line", "part"], live: ["Choreo viewer", "frame", "live"] };
+const KIND_ORDER = ["js", "data", "costume", "motion", "stage", "audio", "video", "image", "other"];
+
+/**
+ * Load times over time: every visit as a dot (by device), p50 and p95 per bucket, and the merged PRs as faint
+ * lines (prs: [{ t, number, title, url }]). The x axis runs from `t0` to `t1`; the y axis stops at about the
+ * 98th percentile so one stuck visit doesn't flatten the rest (slower dots sit on the top edge).
+ */
+function timeChart({ points, series, prs, t0, t1 }, { width = 600, height = 220 } = {}) {
+  const W = width;
+  const pad = { l: 40, r: 8, t: 14, b: 18 };
+  const secs = points.map((p) => p[1] / 1000).sort((a, b) => a - b);
+  const max = Math.max(5, (secs[Math.floor(secs.length * 0.98)] ?? 5) * 1.15);
+  const x = (t) => pad.l + (W - pad.l - pad.r) * ((t - t0) / Math.max(1, t1 - t0));
+  const y = (v) => pad.t + (height - pad.t - pad.b) * (1 - Math.min(v, max) / max);
+  let out = `<svg viewBox="0 0 ${W} ${height}" width="${W}" height="${height}" role="img">`;
+  for (const v of [0, max / 2, max]) {
+    out += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pad.l - 4}" y="${y(v) + 3}" text-anchor="end">${v.toFixed(max < 20 ? 1 : 0)} s</text>`;
+  }
+  for (const t of [t0, (t0 + t1) / 2, t1]) {
+    out += `<text x="${x(t)}" y="${height - 5}" text-anchor="middle">${esc(new Date(t).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit" }))}</text>`;
+  }
+  for (const pr of prs) out += `<line x1="${x(pr.t)}" x2="${x(pr.t)}" y1="${pad.t - 10}" y2="${height - pad.b}" stroke="var(--dim)" stroke-opacity="0.35"/>`;
+  const dot = { p: "var(--pink)", t: "var(--violet)", d: "var(--ok)" };
+  for (const [t, ms, d] of points) out += `<circle cx="${x(t).toFixed(1)}" cy="${y(ms / 1000).toFixed(1)}" r="2.5" fill="${dot[d] || dot.d}" fill-opacity="0.6"/>`;
+  for (const [key, color] of [["p50", "var(--info)"], ["p95", "var(--warn)"]]) {
+    const pts = series.filter((b) => b.n).map((b) => `${x(b.t + (series[1]?.t - series[0]?.t || 0) / 2).toFixed(1)},${y(b[key] / 1000).toFixed(1)}`);
+    if (pts.length > 1) out += `<polyline points="${pts.join(" ")}" fill="none" stroke="${color}" stroke-width="1.8"/>`;
+  }
+  return out + "</svg>" + legend([
+    { label: "phone", color: "pink" }, { label: "tablet", color: "var(--violet)" }, { label: "desktop", color: "ok" },
+    { label: "p50", color: "info" }, { label: "p95", color: "warn" }, { label: "merged PR (hover or tap)", color: "dim" },
+  ]);
+}
+
+/**
+ * Hover or tap a time chart: the PRs merged nearest that moment (within 10 px), as links, in a tip under the chart.
+ * The listeners sit on the chart's box, which survives redraws on resize.
+ */
+function wirePrTip(box, { prs, t0, t1 }) {
+  const tip = box.nextElementSibling;
+  const near = (clientX) => {
+    const r = box.getBoundingClientRect();
+    const svgW = r.width;
+    const px = (t) => 40 + (svgW - 48) * ((t - t0) / Math.max(1, t1 - t0));
+    const at = clientX - r.left;
+    return prs.map((pr) => [Math.abs(px(pr.t) - at), pr]).filter(([d]) => d <= 10).sort((a, b) => a[0] - b[0]).slice(0, 6).map(([, pr]) => pr);
+  };
+  let pinned = false;
+  box.style.position = "relative";
+  const show = (list) => {
+    box.querySelectorAll(".pr-hl").forEach((n) => n.remove());
+    const w = box.getBoundingClientRect().width;
+    for (const pr of list.slice(0, 1)) {
+      const hl = document.createElement("div");
+      hl.className = "pr-hl";
+      hl.style.left = `${40 + (w - 48) * ((pr.t - t0) / Math.max(1, t1 - t0))}px`;
+      hl.style.height = `${(box.querySelector("svg")?.getBoundingClientRect().height ?? 220) - 22}px`; // the plot, not the legend
+      box.append(hl);
+    }
+    tip.innerHTML = list.length
+      ? list.map((pr) => `<div><a href="${esc(pr.url)}" target="_blank" rel="noopener">#${pr.number}</a> ${esc(pr.title)} <span class="dim">${fmtTime(new Date(pr.t).toISOString())}</span></div>`).join("")
+      : "";
+  };
+  box.onpointermove = (e) => !pinned && e.pointerType === "mouse" && show(near(e.clientX));
+  box.onpointerleave = () => !pinned && show([]);
+  box.onclick = (e) => {
+    const list = near(e.clientX);
+    pinned = list.length > 0;
+    show(list);
+  };
+}
+
+/** Docs-only PRs say nothing about load times: hidden unless the filter asks for them. `#123` picks that PR. */
+function prMatches(pr, raw) {
+  const q = raw.trim();
+  if (!q) return !/^docs\b/i.test(pr.title);
+  if (/^#\d+$/.test(q)) return `#${pr.number}` === q;
+  return pr.title.toLowerCase().includes(q.toLowerCase());
+}
+
+let loadsDays = 7;
+let loadsSeq = 0;
+let prFilter = "";
+let lastLoads = null; // { days, o }: the filter redraws from it without asking the server again
+async function renderLoads({ cachedOnly = false } = {}) {
+  const el = $("#loads");
+  const seq = ++loadsSeq;
+  if (cachedOnly && lastLoads?.days === loadsDays) return drawLoads(el, lastLoads.o);
+  el.innerHTML = `<div class="toolbar">Last <select id="ld-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === loadsDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="ld-reload">Reload</button><span id="ld-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#ld-days").onchange = (e) => ((loadsDays = Number(e.target.value)), renderLoads());
+    $("#ld-reload").onclick = renderLoads;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/loads?days=${loadsDays}`);
+  } catch (e) {
+    if (seq === loadsSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== loadsSeq) return; // a newer choice of days is loading
+  lastLoads = { days: loadsDays, o };
+  drawLoads(el, o);
+}
+
+function drawLoads(el, o) {
+  const wire = () => {
+    $("#ld-days").onchange = (e) => ((loadsDays = Number(e.target.value)), renderLoads());
+    $("#ld-reload").onclick = renderLoads;
+  };
+  if (!el.querySelector(".toolbar")) el.innerHTML = `<div class="toolbar"></div>`;
+  el.querySelector(".toolbar").innerHTML = `Last <select id="ld-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === loadsDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="ld-reload">Reload</button><span id="ld-gen"></span>`;
+  $("#ld-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const panels = [];
+  const prsFailed = !Array.isArray(o.prs);
+  const allPrs = prsFailed ? [] : o.prs.map((pr) => ({ ...pr, t: Date.parse(pr.mergedAt) }));
+  const shownPrs = allPrs.filter((pr) => prMatches(pr, prFilter));
+  const timeCharts = [];
+  panels.push(`<div class="panel wide"><div class="toolbar" style="margin:0">PRs on the charts: <input id="ld-prs" placeholder="all but docs; filter by title or #number" value="${esc(prFilter)}" style="flex:1;min-width:12rem"> <span class="dim">${prsFailed ? `couldn't read GitHub: ${esc(o.prs?.error)}` : `${shownPrs.length} of ${allPrs.length} merged in this window`}</span></div>
+    <details><summary class="dim">List them</summary><table>${shownPrs
+      .map((pr) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(pr.mergedAt)}</td><td><a href="${esc(pr.url)}" target="_blank" rel="noopener">#${pr.number}</a> ${esc(pr.title)}</td></tr>`)
+      .join("")}</table></details></div>`);
+  for (const [page, [name, first, unit]] of Object.entries(PAGE_NAMES)) {
+    const p = o.pages[page];
+    if (!p) {
+      panels.push(`<div class="panel wide"><h2>${name}</h2><p class="dim">No reports in this window.</p></div>`);
+      if (o.tabEnds?.[page]) panels.push(tabEndsPanel(o.tabEnds[page], unit)); // (ends a later visit to the other page carried)
+      continue;
+    }
+    panels.push(`<div class="panel wide"><h2>${name}</h2><div class="stats">
+      <div class="stat"><b>${fmtSec(p.p50)}</b><span>time to the first ${first}, p50</span></div>
+      <div class="stat"><b>${fmtSec(p.p95)}</b><span>p95</span></div>
+      <div class="stat"><b>${fmtInt(p.loads)}</b><span>visits</span></div>
+      <div class="stat"><b>${pct(p.left, p.loads)}</b><span>left before the first ${first}</span></div>
+      <div class="stat"><b>${pct(p.hidden, p.loads)}</b><span>backgrounded while loading (not in p50/p95)</span></div>
+      <div class="stat"><b>${pct(p.stalled, p.shown)}</b><span>with an audio stall (first 30 s)</span></div>
+      <div class="stat"><b>${pct(p.astc, p.shown)}</b><span>ASTC</span></div>
+    </div></div>`);
+    panels.push(tabEndsPanel(o.tabEnds?.[page], unit));
+    const step = p.step || 86_400_000;
+    const t0 = p.series[0]?.t ?? Date.now() - loadsDays * 86_400_000;
+    const t1 = Date.parse(o.generatedAt);
+    const view = { points: p.points, series: p.series, prs: shownPrs.filter((pr) => pr.t >= t0 && pr.t <= t1), t0, t1 };
+    const chartHtml = chart((width) => timeChart(view, { width }));
+    timeCharts.push([chartHtml.match(/data-chart="([^"]+)"/)[1], view]);
+    panels.push(`<div class="panel wide"><h2>Time to the first ${first} over time (p50 / p95 per ${step >= 86_400_000 ? "day" : `${step / 3_600_000} h`})</h2>${chartHtml}<div class="pr-tip"></div></div>`);
+    panels.push(`<div class="panel"><h2>By device and connection</h2><table><tr><th>Device</th><th>Connection</th><th class="num">Visits</th><th class="num">p50</th><th class="num">p95</th><th class="num">Left</th></tr>${p.groups
+      .map((g) => `<tr><td>${esc(g.device)}</td><td>${esc(g.net)}</td><td class="num">${fmtInt(g.n + g.left)}</td><td class="num">${fmtSec(g.p50)}</td><td class="num">${fmtSec(g.p95)}</td><td class="num">${pct(g.left, g.n + g.left)}</td></tr>`)
+      .join("")}</table><p class="dim">Connection is the browser's estimate (Chrome and Android only; Safari: unknown).</p>
+      <h2>By browser cache</h2><table><tr><th></th><th class="num">Visits</th><th class="num">p50</th><th class="num">p95</th></tr>${["cold", "warm", "unknown"]
+        .filter((k) => p.cache[k])
+        .map((k) => `<tr><td>${k === "cold" ? "first visit (JS downloaded)" : k === "warm" ? "JS from cache" : "unknown"}</td><td class="num">${fmtInt(p.cache[k].n)}</td><td class="num">${fmtSec(p.cache[k].p50)}</td><td class="num">${fmtSec(p.cache[k].p95)}</td></tr>`)
+        .join("")}</table></div>`);
+    panels.push(`<div class="panel"><h2>Where the time goes (median per visit)</h2><table><tr><th>Kind</th><th class="num">In</th><th class="num">Busy</th><th class="num">Last done</th><th class="num">Bytes</th></tr>${KIND_ORDER.filter((k) => p.kinds[k])
+      .map((k) => {
+        const v = p.kinds[k];
+        return `<tr><td>${k}</td><td class="num">${pct(v.n, p.shown)}</td><td class="num">${fmtSec(v.ms)}</td><td class="num">${fmtSec(v.end)}</td><td class="num">${fmtBytes(v.bytes)}</td></tr>`;
+      })
+      .join("")}</table><p class="dim">Requests started before the first ${first}. Busy: time any of them was downloading. Last done: when the last one arrived. Bytes: what was downloaded (Resource Timing, since the CDN allows it), or for older reports the bucket's Content-Length (cache hits included; images and audio none).</p></div>`);
+    panels.push(`<div class="panel"><h2>Most opened ${unit}s</h2><table><tr><th>${unit}</th><th class="num">Visits</th><th class="num">p50</th><th class="num">p95</th></tr>${p.ids
+      .map((r) => `<tr><td>${esc(r.id)}</td><td class="num">${fmtInt(r.n)}</td><td class="num">${fmtSec(r.p50)}</td><td class="num">${fmtSec(r.p95)}</td></tr>`)
+      .join("")}</table></div>`);
+  }
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  drawCharts(el);
+  for (const [id, view] of timeCharts) wirePrTip(el.querySelector(`.chart[data-chart="${id}"]`), view);
+  wire();
+  let filterTimer;
+  $("#ld-prs").oninput = (e) => {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      prFilter = e.target.value;
+      const at = e.target.selectionStart;
+      renderLoads({ cachedOnly: true }); // synchronous from lastLoads: no keystroke lands on a missing input
+      const input = $("#ld-prs");
+      input?.focus();
+      input?.setSelectionRange(at, at);
+    }, 250);
+  };
+}
+
+/** Pages that ended without closing (the signer's tab-end events, src/tabEnds.ts), per 100 visits. */
+function tabEndsPanel(t, unit) {
+  const head = `<h2>Pages that ended without closing</h2>`;
+  const note = `<p class="dim">Counted by the next page in the same tab: killed on screen (Safari over its memory limit, a crash) reloads at once; killed in the background (the system reclaiming it, or the browser quit) when the reader comes back; discarded: Chrome and Edge reloading a tab they dropped. Per 100 visits of the same kind. Reports from before 2026-12-18 have no browser.</p>`;
+  if (!t || !(t.ends.killed + t.ends["killed-hidden"] + t.ends.discarded)) return `<div class="panel wide">${head}<p class="dim">None in this window.</p>${note}</div>`;
+  const k = t.killed;
+  return `<div class="panel wide">${head}<div class="stats">
+      <div class="stat"><b>${per100(t.ends.killed, t.visits)}</b><span>killed on screen per 100 visits (${fmtInt(t.ends.killed)})</span></div>
+      <div class="stat"><b>${per100(t.ends["killed-hidden"], t.visits)}</b><span>killed in the background (${fmtInt(t.ends["killed-hidden"])})</span></div>
+      <div class="stat"><b>${per100(t.ends.discarded, t.visits)}</b><span>discarded (${fmtInt(t.ends.discarded)})</span></div>
+      <div class="stat"><b>${fmtDur(k.ranS)}</b><span>killed on screen after, median</span></div>
+      ${unit === "part" ? `<div class="stat"><b>${k.parts ?? "–"}</b><span>parts opened by then, median</span></div>` : ""}
+      <div class="stat"><b>${k.heapMB == null ? "–" : `${fmtInt(k.heapMB)} MB`}</b><span>JS heap by then, median (Chrome only)</span></div>
+    </div>
+    <table><tr><th>Device</th><th>OS</th><th>Browser</th><th class="num">Visits</th><th class="num">Killed on screen</th><th class="num">In background</th><th class="num">Discarded</th></tr>${t.groups
+      .map((g) => `<tr><td>${esc(g.device)}</td><td>${esc(g.os)}</td><td>${esc(g.browser)}</td><td class="num">${fmtInt(g.visits)}</td><td class="num">${fmtInt(g.killed)}</td><td class="num">${fmtInt(g["killed-hidden"])}</td><td class="num">${fmtInt(g.discarded)}</td></tr>`)
+      .join("")}</table>
+    ${t.ids.length ? `<h2>Killed on screen in</h2><table><tr><th>${unit}</th><th class="num">Times</th></tr>${t.ids.map((r) => `<tr><td>${esc(r.id)}</td><td class="num">${fmtInt(r.n)}</td></tr>`).join("")}</table>` : ""}
+    <details><summary class="dim">Latest</summary><table>${t.recent
+      .map((r) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(r.t)}</td><td>${esc(r.how)}</td><td>${esc(r.id ?? "")}${r.line ? ` line ${fmtInt(r.line)}` : ""}</td><td class="num">${fmtDur(r.ranS)}</td><td>${esc([r.device, r.os, r.browser].filter(Boolean).join(" · "))}</td></tr>`)
+      .join("")}</table></details>${note}</div>`;
+}
+
+// ---- Reading ----
+
+let readingDays = 7;
+let readingSeq = 0;
+async function renderReading() {
+  const el = $("#reading");
+  const seq = ++readingSeq;
+  el.innerHTML = `<div class="toolbar">Last <select id="rd-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === readingDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="rd-reload">Reload</button><span id="rd-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#rd-days").onchange = (e) => ((readingDays = Number(e.target.value)), renderReading());
+    $("#rd-reload").onclick = renderReading;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/reading?days=${readingDays}`);
+  } catch (e) {
+    if (seq === readingSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== readingSeq) return;
+  $("#rd-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const share = (v) => (v == null ? "–" : `${Math.round(v * 100)}%`);
+  const finished = Object.values(o.devices).reduce((n, d) => n + d.finished, 0);
+  const panels = [`<div class="panel wide"><div class="stats">
+    <div class="stat"><b>${fmtInt(o.readers)}</b><span>parts opened</span></div>
+    <div class="stat"><b>${pct(finished, o.readers)}</b><span>read to the end</span></div>
+    ${Object.entries(o.devices).map(([d, v]) => `<div class="stat"><b>${share(v.reach)}</b><span>median read, ${esc(d)} (${pct(v.finished, v.readers)} to the end)</span></div>`).join("")}
+  </div><p class="dim">One reader = one part opened in one page load. "Read" is the furthest line reached, as a share of the part's lines.</p></div>`];
+  // a bar of 10 cells per part: the share of readers who started at line 1 still reading at each tenth
+  const curve = (c) => `<span class="curve">${c.slice(1).map((v) => `<i style="height:${Math.max(1, Math.round(14 * (v ?? 0)))}px" title="${share(v)}"></i>`).join("")}</span>`;
+  panels.push(`<div class="panel wide"><h2>By part</h2>${o.parts.length ? `<table><tr><th>Part</th><th class="num">Readers</th><th class="num">From line 1</th><th class="num">Median read</th><th class="num">To the end</th><th class="num">Median time</th><th>Still reading at 10%…100%</th></tr>${o.parts
+    .map((r) => `<tr><td>${esc(r.part)}</td><td class="num">${fmtInt(r.readers)}</td><td class="num">${fmtInt(r.fromStart)}</td><td class="num">${share(r.reach)}</td><td class="num">${pct(r.finished, r.readers)}</td><td class="num">${r.minutes == null ? "–" : `${r.minutes.toFixed(1)} min`}</td><td>${r.fromStart ? curve(r.curve) : ""}</td></tr>`)
+    .join("")}</table>` : `<p class="dim">No reports in this window.</p>`}</div>`);
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  wire();
 }
 
 // ---- Events ----
@@ -204,9 +456,164 @@ async function renderEvents() {
     : `<p class="dim">Nothing in this window.</p>`;
 }
 
+// ---- Feedback: the beta's in-app reports (docs/beta.md) ----
+
+const REPO = "coolguy5530/hasu-web-reader";
+/** Reports carry what a page sent: link only http(s) addresses (the CSP blocks javascript: too). */
+const linkOrText = (u) => (/^https?:\/\//i.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u));
+
+/** A prefilled "new issue" link. No tester name: the repo is public; the report on this site has it. */
+function issueLink(r) {
+  const c = r.context || {};
+  const v = c.viewport || {};
+  const title = `Beta: ${(r.text || "screenshot").split("\n")[0].slice(0, 70)}`;
+  const body = [
+    r.text || "(no text)",
+    "",
+    `**Page:** ${c.url || "?"}`,
+    `**Device:** ${c.ua || "?"} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${c.net}` : ""}`,
+    `**Build:** beta ${c.build || "?"}`,
+    ...(c.errors?.length ? ["", "**Recent errors:**", "```", ...c.errors.slice(-8), "```"] : []),
+    "",
+    `From beta feedback report \`${r.id}\` (${r.screenshot ? "with a screenshot, " : ""}on the admin site's Feedback tab).`,
+  ].join("\n").slice(0, 6000);
+  return `https://github.com/${REPO}/issues/new?${new URLSearchParams({ title, body, labels: "beta-feedback" })}`;
+}
+
+async function renderFeedback() {
+  const el = $("#feedback");
+  const show = el.dataset.show || "open";
+  el.innerHTML = `<div class="toolbar">
+    <select id="fb-show">${[["open", "not resolved"], ["blockers", "open blockers"], ["all", "everything"]].map(([v, l]) => `<option value="${v}" ${v === show ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <button id="fb-reload">Reload</button><span id="fb-sum"></span></div><p class="dim">Loading…</p>`;
+  $("#fb-show").onchange = (e) => ((el.dataset.show = e.target.value), renderFeedback());
+  $("#fb-reload").onclick = renderFeedback;
+  let data;
+  try {
+    data = await api("/api/beta/feedback");
+  } catch (e) {
+    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const blockers = data.reports.filter((r) => r.blocker && !r.resolved).length;
+  const n = data.total ?? data.reports.length;
+  const shown = data.reports.length < n ? ` (the newest ${data.reports.length.toLocaleString()} shown and counted)` : "";
+  $("#fb-sum").textContent = `${n} report${n === 1 ? "" : "s"} · ${blockers} open blocker${blockers === 1 ? "" : "s"}${shown}`;
+  const list = data.reports.filter((r) => (show === "all" ? true : show === "blockers" ? r.blocker && !r.resolved : !r.resolved));
+  if (!list.length) {
+    el.querySelector("p").outerHTML = `<p class="dim">Nothing here.</p>`;
+    return;
+  }
+  el.querySelector("p").outerHTML = `<div class="reports">${list
+    .map((r) => {
+      const c = r.context || {};
+      const v = c.viewport || {};
+      return `<div class="panel report${r.blocker && !r.resolved ? " blocker" : ""}" data-id="${esc(r.id)}">
+        <div class="dim">${fmtTime(r.createdAt)} · ${esc(r.tester || r.email)}${r.resolved ? " · resolved" : ""}</div>
+        <p class="text">${esc(r.text) || '<span class="dim">(no text)</span>'}</p>
+        ${r.screenshot ? `<a href="/api/beta/feedback/${esc(r.id)}.jpg" target="_blank" rel="noopener"><img class="shot" src="/api/beta/feedback/${esc(r.id)}.jpg" alt="screenshot" loading="lazy"></a>` : ""}
+        <div class="dim small">${c.url ? `${linkOrText(c.url)}<br>` : ""}${esc(c.ua)} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${esc(c.net)}` : ""} · beta ${esc(c.build || "?")}</div>
+        ${c.errors?.length ? `<details><summary>${c.errors.length} recent error${c.errors.length === 1 ? "" : "s"}</summary><pre>${esc(c.errors.join("\n"))}</pre></details>` : ""}
+        <div class="actions">
+          <label><input type="checkbox" data-field="blocker" ${r.blocker ? "checked" : ""}> blocker</label>
+          <label><input type="checkbox" data-field="resolved" ${r.resolved ? "checked" : ""}> resolved</label>
+          ${r.issueUrl ? linkOrText(r.issueUrl) : `<a href="${esc(issueLink(r))}" target="_blank" rel="noopener">Make issue</a>
+            <input type="url" placeholder="paste the issue's URL" data-field="issueUrl"><button data-save>Save</button>`}
+        </div></div>`;
+    })
+    .join("")}</div>`;
+  for (const card of el.querySelectorAll(".report")) {
+    const save = async (patch) => {
+      try {
+        await api(`/api/beta/feedback/${card.dataset.id}`, { method: "POST", body: patch });
+        renderFeedback();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+    for (const box of card.querySelectorAll("input[type=checkbox]")) box.onchange = () => save({ [box.dataset.field]: box.checked });
+    const btn = card.querySelector("[data-save]");
+    if (btn) btn.onclick = () => save({ issueUrl: card.querySelector("[data-field=issueUrl]").value.trim() });
+  }
+}
+
+// ---- Testers: who's let in to the beta, each by their own invite link ----
+
+/** A tester's invite link: the site's root, or the page pasted in `page` (any beta address), plus their token. */
+function inviteLink(siteUrl, token, page) {
+  // the path is set on the site's URL, never parsed against it: a pasted "//host/..." path must stay on the site
+  const u = new URL(siteUrl);
+  try {
+    const p = new URL(page);
+    [u.pathname, u.search, u.hash] = [p.pathname, p.search, p.hash];
+  } catch {
+    u.pathname = "/";
+  }
+  u.searchParams.set("invite", token);
+  return u.href;
+}
+
+async function renderTesters() {
+  const el = $("#testers");
+  const page = el.dataset.page || "";
+  el.innerHTML = `<form id="ts-add" class="toolbar"><input required maxlength="40" placeholder="Name" autocomplete="off"><button>Add</button></form>
+    <div class="toolbar"><input id="ts-page" type="url" placeholder="Page to open (optional): paste a beta link" value="${esc(page)}" autocomplete="off"></div>
+    <p class="dim">Loading…</p>`;
+  $("#ts-page").oninput = (e) => (el.dataset.page = e.target.value.trim());
+  const edit = async (body) => {
+    try {
+      await api("/api/beta/testers", { method: "POST", body });
+      renderTesters();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  $("#ts-add").onsubmit = (e) => {
+    e.preventDefault();
+    edit({ add: e.target.querySelector("input").value });
+  };
+  let data;
+  try {
+    data = await api("/api/beta/testers");
+  } catch (e) {
+    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (!data.siteUrl) {
+    el.querySelector("p").outerHTML = `<p class="error">BETA_SITE_URL isn't set on this service.</p>`;
+    return;
+  }
+  el.querySelector("p").outerHTML = `<div class="panel">${
+    data.testers.length
+      ? `<table>${data.testers
+          .map(
+            (t) => `<tr><td>${esc(t.name)}</td><td class="dim">added ${fmtTime(t.added)}</td>
+              <td class="num"><button data-copy="${esc(t.id)}">Copy link</button> <button data-remove="${esc(t.id)}">Remove</button></td></tr>`
+          )
+          .join("")}</table>`
+      : `<p class="dim">No testers yet.</p>`
+  }<p class="dim">Send each person their own link. Opening it lets that browser in for 90 days. Removing someone ends their access within a minute; if a link gets passed around, remove them and add them again for a new one.</p></div>`;
+  const byId = new Map(data.testers.map((t) => [t.id, t]));
+  for (const b of el.querySelectorAll("[data-copy]")) {
+    b.onclick = async () => {
+      const link = inviteLink(data.siteUrl, byId.get(b.dataset.copy).token, $("#ts-page").value.trim());
+      try {
+        await navigator.clipboard.writeText(link);
+        b.textContent = "Copied";
+        setTimeout(() => (b.textContent = "Copy link"), 1500);
+      } catch {
+        prompt("Copy this link:", link);
+      }
+    };
+  }
+  for (const b of el.querySelectorAll("[data-remove]")) {
+    b.onclick = () => confirm(`Remove ${byId.get(b.dataset.remove).name}? Their link stops working.`) && edit({ remove: b.dataset.remove });
+  }
+}
+
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, events: renderEvents };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, events: renderEvents, feedback: renderFeedback, testers: renderTesters };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

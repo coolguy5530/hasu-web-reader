@@ -28,6 +28,9 @@ The members' streams are the same as ALST's, as RPCs on their communicators:
   ReceiveExpression(byte[4])   ExpressionCommunicator: NextId, LastId, Weight 0-100, IsSwitchControl
   UpdateAvatarVisibility(bool) VisibleCommunicator (ReceiveVisible is FootShadowManipulator's)
   ReceiveItemVisible(bool)     CharacterItemManipulator
+  ReceiveAudienceReaction(byte[1]) the operator's crowd reaction, the PatternId (ALST's AudienceReactionReceiver;
+                               from 2024-07-31 on), in type 10 records: a u32 (11) and then the RPC's layout
+                               -> index.json audienceReactions [[t, pattern]]
 The 2023 recordings send motion as SyncMotionData(byte[668], 672 with a Jaw) on the costume (mrs_smd.py) and lip-sync
 and expressions as CommandPackets whose first value is the communicator's object id << 16:
   lip-sync     object[6] {u32 id << 16, byte A, I, U, E, O}
@@ -41,6 +44,8 @@ recording's program audio with the video's, interpolated linearly.
 Usage:
   mrs_export.py <archive/mrs/<rec> dir> <out dir> --sync 800:0.709,4200:0.809 [--title ...]
       [--live-start ISO] [--video archive/hls/<date>/index.m3u8] [--chunk-seconds 60]
+  mrs_export.py <archive/mrs/<rec> dir> <out dir> --reactions-only   (adds audienceReactions to an existing
+      index.json, on its stored clock)
 """
 from __future__ import annotations
 
@@ -55,10 +60,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alst_decode as A  # noqa: E402
-from alst_export import (carry_timeline_notes, drop_reset_frames, write_chunk, write_faces, write_items,  # noqa: E402
-                         write_sub_chunk)
+from alst_export import (carry_timeline_notes, details_fields, drop_reset_frames, unity_euler_quat,  # noqa: E402
+                         write_chunk, write_faces, write_items, write_sub_chunk)
 
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
+# --body-delay measured per live (scripts/live_beat_sync.py against the archive video's music, docs/live-viewer.md "The
+# 2023 SyncMotionData body"), by output folder name: the default when neither the flag nor the folder's index.json says
+BODY_DELAY = {"fes-20231228": 0.30, "fes-20240131": 0.30}
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
 SMD_SIZES = (668, 672)  # 2023 recordings' SyncMotionData, 672 with a Jaw word (mrs_smd.SMD_SIZES)
@@ -68,8 +76,13 @@ GAP_SECONDS = 2.0  # slack when snapping a missing segment's span to the motion 
 SEND_TIME = bytes.fromhex("e10100000087008a")  # Hashtable, 1 entry, byte key 0, long value
 # an init-list spawn entry: u32 object id, u32 len + name, u32 len + params
 INIT_SPAWN = re.compile(
-    rb"(....)([\x0f-\x18]\x00\x00\x00)(MotionCommunicator|LipCommunicator|ExpressionCommunicator|"
-    rb"VisibleCommunicator|CharacterItemManipulator|3d_costume_\d{10})(....)", re.S)
+    rb"(....)([\x0f-\x20]\x00\x00\x00)(MotionCommunicator|LipCommunicator|ExpressionCommunicator|"
+    rb"VisibleCommunicator|CharacterItemManipulator|3d_costume_\d{10}|"
+    rb"Prefabs/Camera/FixedCamera|Prefabs/Camera/Cameraman|Prefabs/Camera/VirtualCamera|VirtualCameraContainer|"
+    rb"Prefabs/ScenePropManipulator|FootShadowManipulator)(....)", re.S)
+# a With×MEETS room's scene-level state, buffered at the start of every segment like the spawns: u32 length + name,
+# u32 length + the RPC's data (object[1])
+SCENE_STATE = re.compile(rb"(\x11\x00\x00\x00SyncDynamicCamera|\x0e\x00\x00\x00SyncCoverImage)(....)", re.S)
 
 
 def records(data: bytes) -> tuple[int, list[tuple[int, int, bytes]]]:
@@ -120,6 +133,13 @@ def tagged(b: bytes, o: int):
     if tag == 0xc7:
         n = struct.unpack_from("<I", b, o)[0]
         return b[o + 4:o + 4 + n], o + 4 + n
+    if tag == 0x8d:  # string: u16 byte count, UTF-8 (FixedCamera names, SyncCoverImage)
+        n = struct.unpack_from("<H", b, o)[0]
+        return b[o + 2:o + 2 + n].decode("utf-8", "replace"), o + 2 + n
+    if tag == 0x71:  # Vector3
+        return [round(v, 6) for v in struct.unpack_from("<3f", b, o)], o + 12
+    if tag == 0x73:  # Quaternion x, y, z, w
+        return [round(v, 6) for v in struct.unpack_from("<4f", b, o)], o + 16
     if tag == 0xc0:
         n = struct.unpack_from("<I", b, o)[0]
         o += 4
@@ -189,6 +209,40 @@ class Clock:
     def at(self, t_ms: int, sent: int | None) -> float:
         tl = (sent - self.send_offset_ms) if sent is not None else t_ms
         return round(self.video(tl / 1000.0), 4)
+
+
+REACTION = "ReceiveAudienceReaction"
+AUDIENCE = 10  # record type of the audience RPCs: u32 11, then the type 11 layout from its owner on, so rpc() reads it
+
+
+def reaction_row(body: bytes, t_ms: int, clock: Clock, seen: set) -> list | None:
+    """A ReceiveAudienceReaction RPC -> [video s, pattern id], once per send time (segments overlap), or None."""
+    _uid, name, vals, sent = rpc(body)
+    if name != REACTION or not vals or not isinstance(vals[0], bytes) or not vals[0]:
+        return None
+    key = sent if sent is not None else -t_ms
+    if key in seen:
+        return None
+    seen.add(key)
+    t = clock.at(t_ms, sent)
+    return [round(t, 3), vals[0][0]] if t >= 0 else None
+
+
+def reactions_only(mrs_dir: Path, out_dir: Path) -> None:
+    """--reactions-only: index.json audienceReactions from the recording, on the clock the index stores."""
+    ix_path = out_dir / "index.json"
+    index = json.loads(ix_path.read_text())
+    clock = Clock(index["clock"]["sendMinusTimelineMs"], [tuple(p) for p in index["clock"]["sync"]])
+    rows, seen = [], set()
+    for seg in sorted(mrs_dir.glob("segment_*.ias")):
+        for t_ms, pt, body in records(seg.read_bytes())[1]:
+            if pt == AUDIENCE and REACTION.encode() in body[13:40] and (r := reaction_row(body, t_ms, clock, seen)):
+                rows.append(r)
+    index.pop("audienceReactions", None)
+    if rows:
+        index["audienceReactions"] = sorted(rows)
+    ix_path.write_text(json.dumps(index, indent=1, ensure_ascii=False))
+    print(f"{len(rows)} crowd reactions -> {ix_path}")
 
 
 def missing_spans(mrs_dir: Path, clock: Clock, motion: dict) -> list[list[float]]:
@@ -278,7 +332,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mrs_dir", type=Path)
     ap.add_argument("out_dir", type=Path)
-    ap.add_argument("--sync", required=True,
+    ap.add_argument("--sync",
                     help="timeline_s:video_minus_timeline_s pairs, comma-separated (mrs_audio_sync.py)")
     ap.add_argument("--chunk-seconds", type=float, default=60.0)
     ap.add_argument("--title", default="")
@@ -291,10 +345,30 @@ def main() -> None:
     ap.add_argument("--muscle-packing", choices=("auto", "standard", "offset"), default="auto",
                     help="ReceiveMotion muscle packing: value*1000 (standard) or (value+1)*10000 (offset, "
                     "103期2月度); auto decides per member")
+    ap.add_argument("--body-delay", type=float, default=None,
+                    help="2023 SyncMotionData recordings: seconds their body motion runs behind the archive video once the "
+                         "lips (their own CommandPackets, which keep their time) and the program audio are in sync, moved "
+                         "that much earlier. Measured per live from the songs (the movement against the music's beats; "
+                         "docs/live-viewer.md, Audio sync); default: the existing index.json's clock.bodyDelay, else the "
+                         "value BODY_DELAY records for the folder, else 0")
+    ap.add_argument("--portrait", action="store_true",
+                    help="the stream was broadcast upright (a 1080×1920 video): index.json portrait (alst_export.py's)")
     ap.add_argument("--avatars", type=Path,
                     help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
+    ap.add_argument("--reactions-only", action="store_true",
+                    help="only add the crowd reactions (audienceReactions) to the out dir's index.json")
     a = ap.parse_args()
+    if a.reactions_only:
+        reactions_only(a.mrs_dir, a.out_dir)
+        return
+    if not a.sync:
+        ap.error("--sync is required")
 
+    if a.body_delay is None:
+        prev_ix = a.out_dir / "index.json"
+        a.body_delay = (json.loads(prev_ix.read_text()).get("clock", {}).get("bodyDelay") if prev_ix.exists() else None)
+        if a.body_delay is None:
+            a.body_delay = BODY_DELAY.get(a.out_dir.name, 0.0)
     segments = sorted(a.mrs_dir.glob("segment_*.ias"))
     if not segments:
         sys.exit(f"no segment_*.ias in {a.mrs_dir}")
@@ -325,8 +399,14 @@ def main() -> None:
     visibility: dict[int, set] = {}
     items: dict = {"open": {}, "all": []}
     timelines = []
+    reactions, reaction_seen = [], set()
     pre_video: dict[int, tuple[float, bool]] = {}  # last visibility change before the video starts
     pre_expr: dict[int, tuple[float, tuple]] = {}  # last expression before the video starts
+    # a With×MEETS room (the same objects as alst_export.py's): its fixed cameras by Index, the switcher's
+    # [t, camera type, id] and the cover stills' [t, name] (on video time, earlier ones kept for the state at
+    # 0), room props {object id: entry} and foot shadows {object id: character id} / {character id: changes}
+    room = {"cameras": {}, "switch": [], "covers": [], "props": {}, "shadow_owner": {}, "shadow": {},
+            "man": [], "virtual": [], "vfov": []}
     last_t = 0.0
     converters: dict = {}  # costume -> mrs_smd.Converter
     odd_sizes: set = set()  # (costume, size) of SyncMotionData layouts already warned about
@@ -343,9 +423,10 @@ def main() -> None:
                 converters[costume] = mrs_smd.Converter(a.avatars, costume)
             pos, rot, mus, sub_p, sub_r = converters[costume].convert([b for _, b in rows])
             for k, (t, _) in enumerate(rows):
+                last_t = max(last_t, t)  # the lips and audio run to the unshifted end
+                t -= a.body_delay  # the body arrived later than the lips and the program audio (--body-delay)
                 fr = (t, tuple(pos[k]), tuple(rot[k]), mus[k].tobytes(), (sub_p[k], sub_r[k]))
                 motion.setdefault(max(0, int(t // a.chunk_seconds)), {}).setdefault(cid, []).append(fr)
-                last_t = max(last_t, t)
 
     def spawn(uid: int, name: str, params: bytes, t: float, live: bool) -> None:
         vals, root = spawn_params(params)
@@ -357,11 +438,36 @@ def main() -> None:
             costumes.setdefault(cid, {}).setdefault(name, t)
             if root:
                 roots.setdefault((cid, name), set()).add((tuple(root[0]), tuple(root[1])))
+        elif name == "Prefabs/Camera/FixedCamera" and len(vals) >= 6 and isinstance(vals[0], str):
+            # CreatedFixedCameraInitialParam as object[6]: name, position, euler angles (Unity degrees), bool,
+            # viewSize (vertical fov), Index
+            room["cameras"][vals[5]] = {"name": vals[0], "position": [round(x, 4) for x in vals[1]],
+                                        "euler": [round(x, 3) for x in vals[2]], "fov": round(vals[4], 3),
+                                        "index": vals[5]}
+        elif name == "Prefabs/ScenePropManipulator" and vals and uid not in room["props"]:
+            # params [propId]: the prop stays at its prefab's pose (no position/rotation updates in the MRS rooms)
+            room["props"][uid] = {"prop": vals[0], "from": round(max(0.0, t), 3), "until": None,
+                                  "visible": [[round(max(0.0, t), 3), 1]], "position": [], "rotation": [], "trigger": []}
+        elif name == "FootShadowManipulator" and cid and uid not in room["shadow_owner"]:
+            room["shadow_owner"][uid] = cid
+            room["shadow"].setdefault(cid, [[round(max(0.0, t), 3), 1]])
         elif name == "CharacterItemManipulator" and cid and len(vals) >= 2 and uid not in items["open"]:
             entry = {"cid": cid, "item": vals[1], "from": round(max(0.0, t), 3), "until": None,
                      "visible": [[round(max(0.0, t), 3), int(bool(vals[2]) if len(vals) > 2 else 1)]]}
             items["open"][uid] = entry
             items["all"].append(entry)
+
+    def scene_state(name: str, vals: list, t: float) -> None:
+        """SyncDynamicCamera (byte[18]: u8 camera type, i32 id, ...; 1 = a fixed camera by Index) and SyncCoverImage
+        (the still's name, "" = none): appended on change."""
+        if name == "SyncDynamicCamera" and vals and isinstance(vals[0], bytes) and len(vals[0]) >= 5:
+            row, rows = [round(t, 3), vals[0][0], struct.unpack_from("<i", vals[0], 1)[0]], room["switch"]
+        elif name == "SyncCoverImage" and vals and isinstance(vals[0], str):
+            row, rows = [round(t, 3), vals[0]], room["covers"]
+        else:
+            return
+        if not rows or rows[-1][1:] != row[1:]:
+            rows.append(row)
 
     for i, seg in enumerate(segments):
         smd: dict = {}
@@ -373,6 +479,13 @@ def main() -> None:
                 plen = struct.unpack("<I", m.group(4))[0]
                 spawn(struct.unpack("<I", m.group(1))[0] & 0xFFFF, m.group(3).decode(),
                       data[m.end():m.end() + plen], seg_t, live=False)
+        for m in SCENE_STATE.finditer(data, 0, start):
+            blob = data[m.end():m.end() + struct.unpack("<I", m.group(2))[0]]
+            try:
+                vals = [tagged(blob, 4)[0]] if len(blob) > 4 else []
+            except (ValueError, struct.error, IndexError):
+                continue
+            scene_state(m.group(1)[4:].decode(), vals, seg_t)
         for t_ms, pt, body in recs:
             if pt == SPAWN and len(body) >= 8:
                 uid, nl = struct.unpack_from("<II", body, 0)
@@ -416,10 +529,47 @@ def main() -> None:
                 if j >= 0 and len(body) == 102:
                     tl_id = struct.unpack_from("<q", tail, j + 6)[0]
                     timelines.append({"start": round(clock.at(t_ms, None), 3), "timeline": f"3d_timeline_{tl_id:010d}"})
+            elif pt == AUDIENCE and REACTION.encode() in body[13:40]:
+                if r := reaction_row(body, t_ms, clock, reaction_seen):
+                    reactions.append(r)
+            elif pt == 10 and len(body) >= 13:
+                # the switcher's moving cameras: ReceivePacket object[4] {position, rotation x/y/z/w, fov, bool} at 30 Hz
+                # on Prefabs/Camera/Cameraman (camera type 4) and Prefabs/Camera/VirtualCamera (type 3)
+                uid, name, vals, sent = rpc(body)
+                prefab = objects.get(uid, ("", None))[0]
+                if name != "ReceivePacket" or len(vals) < 3 or prefab not in ("Prefabs/Camera/Cameraman",
+                                                                                "Prefabs/Camera/VirtualCamera"):
+                    continue
+                t = round(clock.at(t_ms, sent), 3)
+                pose = [*vals[0], *vals[1]]
+                if prefab == "Prefabs/Camera/Cameraman":
+                    room["man"].append([t, *pose, round(vals[2], 3)])
+                else:
+                    room["virtual"].append([t, *pose])
+                    room["vfov"].append([t, round(vals[2], 3)])
             elif pt == RPC and len(body) >= 13:
                 uid, name, vals, sent = rpc(body)
+                if name in ("SyncDynamicCamera", "SyncCoverImage"):
+                    scene_state(name, vals, clock.at(t_ms, sent))
+                    continue
+                if name == "ReceiveTransform" and objects.get(uid, ("",))[0] == "VirtualCameraContainer" and vals \
+                        and isinstance(vals[0], bytes) and len(vals[0]) >= 16:
+                    # the 2025 recordings' virtual camera: ALST's VirtualCameraSyncParameter (position and rotation longs
+                    # in MotionDataPacking); no fov is sent (the viewer's default)
+                    pos, rot = struct.unpack_from("<qq", vals[0])
+                    room["virtual"].append([round(clock.at(t_ms, sent), 3), *[round(x, 4) for x in A.unpack_position(pos)],
+                                            *unity_euler_quat(A.unpack_euler(rot))])
+                    continue
                 prefab, cid = objects.get(uid, ("", None))
                 if not cid or not vals:
+                    continue
+                if (name == "ReceiveVisible" and prefab == "FootShadowManipulator") or name == "ReceiveFootShadowActive":
+                    # 2023 recordings: ReceiveFootShadowActive on the member's own object, no FootShadowManipulator
+                    # spawn: the shadow is on from the start (the archive video shows it) until switched off
+                    t = clock.at(t_ms, sent)
+                    ch = room["shadow"].setdefault(cid, [[0.0, 1]])
+                    if not ch or ch[-1][1] != int(bool(vals[0])):
+                        ch.append([round(max(0.0, t), 3), int(bool(vals[0]))])
                     continue
                 t = clock.at(t_ms, sent)
                 v = vals[0]
@@ -533,12 +683,13 @@ def main() -> None:
         "title": a.title,
         "video": a.video,
         "liveStart": a.live_start,
-        "clock": {"sendMinusTimelineMs": send_offset, "sync": [list(p) for p in sync]},
+        "clock": {"sendMinusTimelineMs": send_offset, "sync": [list(p) for p in sync],
+                  **({"bodyDelay": a.body_delay} if converters and a.body_delay else {})},
         "duration": last_t,
         "chunkSeconds": a.chunk_seconds,
         "fps": fps,
         "members": [{"characterId": cid, "name": A.CHARACTERS.get(cid, str(cid)),
-                     "costumes": [costume_entry(cid, c, t)
+                     "costumes": [costume_entry(cid, c, t - (a.body_delay if converters else 0.0))
                                   for c, t in sorted(costumes.get(cid, {}).items(), key=lambda kv: kv[1])],
                      "visibility": changes(visibility.get(cid, set())),
                      "frames": frames[cid]} for cid in sorted(frames)],
@@ -546,12 +697,66 @@ def main() -> None:
         "chunks": chunks,
         "gaps": gaps,
     }
+    if a.body_delay and not converters:
+        print(f"warning: --body-delay {a.body_delay} ignored: this recording has no SyncMotionData (2023 format)")
+    if reactions:
+        index["audienceReactions"] = sorted(reactions)  # the operator's crowd reactions (src/live/audience.ts)
     if converters:
         # SyncMotionData rotations already place the twist (the forearm keeps its roll, the hands show none):
         # the viewer skips Unity's twist distribution for them (humanoid.ts) and keeps the recorded helper bones
         index["twistDistribution"] = False
+    # the room's objects, in alst_export.py's formats (src/live/broadcastCamera.ts, props.ts, footShadow.ts)
+    def from_zero(rows: list) -> list:
+        """Time-sorted changes on video time: the last one before 0 moved to 0, the earlier ones dropped."""
+        rows = sorted(rows, key=lambda r: r[0])
+        before = [r for r in rows if r[0] <= 0]
+        out = ([[0.0, *before[-1][1:]]] if before else []) + [r for r in rows if r[0] > 0]
+        return [r for k, r in enumerate(out) if k == 0 or r[1:] != out[k - 1][1:]]
+
+    if a.portrait:
+        index["portrait"] = True
+    if room["cameras"]:
+        index["cameras"] = [room["cameras"][k] for k in sorted(room["cameras"])]
+    switch = from_zero(room["switch"])
+    if switch:
+        def on_air(rows: list, camera_type: int) -> list:
+            """Changes only, and only while the switcher shows that camera (±1 s): the cameras stream all the time."""
+            spans = [(r[0] - 1.0, (switch[k + 1][0] if k + 1 < len(switch) else 1e9) + 1.0)
+                     for k, r in enumerate(switch) if r[1] == camera_type]
+            out = []
+            for r in sorted(rows, key=lambda r: r[0]):
+                if any(lo <= r[0] <= hi for lo, hi in spans) and (not out or out[-1][1:] != r[1:]):
+                    out.append(r)
+            return from_zero(out) if out else []
+        cameraman, virtual, vfov = on_air(room["man"], 4), on_air(room["virtual"], 3), on_air(room["vfov"], 3)
+        (a.out_dir / "camera.json").write_text(json.dumps(
+            {"format": "live-camera/1", "switch": switch, "cameraman": cameraman, "virtual": virtual, "virtualFov": vfov},
+            separators=(",", ":")))
+        index["camera"] = True
+        print(f"wrote camera.json: {len(switch)} switcher changes, {len(cameraman)} cameraman and {len(virtual)} "
+              f"virtual camera poses on air")
+    covers = from_zero(room["covers"])
+    if covers and any(name for _, name in covers):
+        index["covers"] = covers
+    if room["props"]:
+        props = sorted(room["props"].values(), key=lambda o: (o["prop"], o["from"]))
+        (a.out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": props},
+                                                        separators=(",", ":")))
+        index["props"] = len(props)
+        print(f"wrote props.json: {len(props)} props {sorted({o['prop'] for o in props})}")
+    for m in index["members"]:
+        if room["shadow"].get(m["characterId"]):
+            m["footShadow"] = room["shadow"][m["characterId"]]
+        elif converters and not timelines:
+            # a 2023 With×MEETS (SyncMotionData): its ReceiveFootShadowActive comes from objects with no member to tie
+            # them to, sent only to switch the shadows off in the last seconds; the archive video shows them throughout
+            m["footShadow"] = [[0.0, 1]]
     if a.details:
-        label_setlist(index, json.loads(a.details.read_text()))
+        details = json.loads(a.details.read_text())
+        if not timelines and details.get("chapters"):
+            # a With×MEETS (no stage timelines): the viewer lists the archive's chapters instead of a setlist
+            index.update(details_fields(details))
+        label_setlist(index, details)
     if a.stage:
         if index.get("stage") and index["stage"] != stage_id(a.stage):
             print(f"warning: --stage {a.stage} overrides the archive's {index['stage']}")

@@ -17,10 +17,11 @@ with an Avatar and the most GameObjects) and writes <out>/<id>/<id>_avatar.json 
   subBones         {"move": [16 names], "rotate": [26 names]}: helper bones (SubBoneReference) whose
                    local position/rotation the motion packet sends, in packet order
 
-unity_assets.py lives in the main checkout (uncommitted), so it is imported from there.
+The bundle index lives in the main checkout; the code (unity_assets.py) is this checkout's.
 
 Usage (main checkout's uv environment):
   uv run --project <main checkout> python -I scripts/export_live_avatar.py <out dir> 3d_costume_3033102111 ...
+<out dir> is public/assets/3d/costume, beside the costume GLBs (export_costume.py).
 """
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ def _find_main() -> Path:
 
 MAIN = _find_main()
 sys.path.insert(0, str(MAIN / "scripts"))
+sys.path.insert(0, str(HERE))  # this checkout's unity_assets.py first: MAIN only supplies the bundle index
 import unity_assets as UA  # noqa: E402
 
 INDEX = MAIN / ".inspect-tmp" / "ios_index.jsonl"
@@ -77,16 +79,17 @@ def sub_bones(index: UA.BundleIndex, costume: str) -> dict[str, list[str]]:
     return {"move": [], "rotate": []}
 
 
+# An Avatar as the browser's humanoid solver reads it (src/live/humanoid.ts AvatarJson); shared with
+# sifas_export.py and export_pjsk_avatars.py
+avatar_json = UA.avatar_json
+
+
 def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path:
     fbx = body_model(costume, rows, by_cab)
     av = UA.Avatar(UA.objects_of_type(index.load_env(fbx), "Avatar")[0])
-    data = {
-        "costume": costume,
-        "model": fbx,
-        **UA.avatar_json(av),
-        # helper bones whose local transforms the motion packet carries (16 positions, 26 rotations)
-        "subBones": sub_bones(index, costume),
-    }
+    data = avatar_json(av, costume=costume, model=fbx)
+    # helper bones whose local transforms the motion packet carries (16 positions, 26 rotations)
+    data["subBones"] = sub_bones(index, costume)
     path = out / costume / f"{costume}_avatar.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, separators=(",", ":")))

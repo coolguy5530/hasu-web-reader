@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse hook: after an agent writes to the asset bucket, redeploys the signer, or edits the
-# code that serves/loads assets, remind it to bring docs/asset-server.md up to date.
+# code that serves/loads assets, remind it to bring docs/asset-server.md up to date; after a write to
+# the old project's frozen buckets, tell it to redo the write in the new ones.
 # Reads the hook payload (JSON) on stdin; prints a PostToolUse additionalContext JSON or nothing.
 set -euo pipefail
 
@@ -14,14 +15,23 @@ case "$tool" in
     # the scripts run as a command (start of a line or after ; & | ( , optionally behind VAR=x or
     # bash/sh), not merely named as a path in git diff, grep, etc.
     run='(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((bash|sh)[[:space:]]+)?[^[:space:];&|]*'
+    # the old project's buckets have been frozen since the move to hasu-archive (2026-12-15); a checkout
+    # from before the move still writes to them
+    old='gs://hasu-web-reader-(assets|docs)'
+    if grep -Eq "gcloud storage (rm|objects update)[^;&|]*${old}" <<<"$cmd" \
+      || grep -Eq "gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]${old}[^[:space:];&|]*/?[[:space:]]*(\$|[;&|])" <<<"$cmd" \
+      || grep -Eq "HASU_(ASSET|DOCS)_BUCKET=${old}" <<<"$cmd"; then
+      jq -n '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: "You just wrote to an old-project bucket (gs://hasu-web-reader-assets or -docs). They have been frozen since the move to project hasu-archive on 2026-12-15 and the site no longer reads them: redo the write against gs://hasu-archive-assets / gs://hasu-archive-docs, and if this checkout still defaults to the old buckets, rebase it onto origin/main first (docs/asset-server.md)."}}'
+      exit 0
+    fi
     if grep -Eq "${run}(upload_assets_gcs\.sh|update_store_manifest\.sh|asset-signer/deploy\.sh)" <<<"$cmd" \
       || grep -Eq 'gcloud run (deploy|services update)' <<<"$cmd"; then
       reason="ran an asset upload / signer deploy script"
-    elif grep -Eq 'gcloud storage (rm|objects update|buckets update|buckets add-iam-policy-binding|buckets remove-iam-policy-binding)[^;&|]*gs://hasu-web-reader-assets' <<<"$cmd"; then
-      reason="changed objects or settings in gs://hasu-web-reader-assets"
+    elif grep -Eq 'gcloud storage (rm|objects update|buckets update|buckets add-iam-policy-binding|buckets remove-iam-policy-binding)[^;&|]*gs://hasu-archive-assets' <<<"$cmd"; then
+      reason="changed objects or settings in gs://hasu-archive-assets"
     # cp/mv/rsync whose destination (last argument of a command segment) is the bucket
-    elif grep -Eq 'gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]gs://hasu-web-reader-assets[^[:space:];&|]*/?[[:space:]]*($|[;&|])' <<<"$cmd"; then
-      reason="uploaded to gs://hasu-web-reader-assets"
+    elif grep -Eq 'gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]gs://hasu-archive-assets[^[:space:];&|]*/?[[:space:]]*($|[;&|])' <<<"$cmd"; then
+      reason="uploaded to gs://hasu-archive-assets"
     fi
     ;;
   Edit|Write|MultiEdit)

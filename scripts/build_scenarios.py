@@ -163,6 +163,14 @@ def parse_vec(s: str, default: list[float]) -> list[float]:
         return default
 
 
+def tween_value(start: list[float], end: list[float], p: float, easing: Any) -> list[float]:
+    """A camera / background tween's value `p` (0-1) of the way through: the commands' TweenEase (CameraMoveCommand /
+    BackgroundMoveCommand, 5.1.0 RVAs 0x413004C / 0x412D618): 1 Linear, else OutQuad."""
+    p = min(max(p, 0.0), 1.0)
+    e = p if easing == 1 else 1 - (1 - p) * (1 - p)
+    return [round(a + (b - a) * e, 4) for a, b in zip(start, end)]
+
+
 def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     """The game's StoryMnemonic keeps a command's vector arguments (`x,y,z`) in a list of their own,
     apart from the plain strings, and commands index each list separately: in
@@ -180,6 +188,19 @@ def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
             pass
         strings.append(a)
     return strings, vectors
+
+
+def sound_operands(args: list[str]) -> tuple[list[str], list[float]]:
+    """A sound command's names and numbers, apart: the game reads them from the StoryMnemonic's separate sValues /
+    rValues lists (GetSValue / GetRValue), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume 0.3 over 3 s.
+    (How the game's parser files an all-digit name isn't in the client dump; no sound command in the scripts has one.)"""
+    number = r"-?(\d+(\.\d*)?|\.\d+)"
+    return [a for a in args if not re.fullmatch(number, a)], [float(a) for a in args if re.fullmatch(number, a)]
+
+
+def rvalue(nums: list[float], i: int) -> float:
+    """Operands.GetRValue (5.1.0 RVA 0x4146A88): the i-th number, 0 past the end."""
+    return nums[i] if len(nums) > i else 0.0
 
 
 def clean_text(raw_text: str) -> str:
@@ -327,6 +348,8 @@ def slug_for_script_id(script_id: str) -> str:
 
 # Asset paths referenced by the script but absent from public/assets (reported after the build).
 MISSING_ASSETS: dict[str, str] = {}
+# script commands no handler took, with the scripts using them (printed after the build)
+UNHANDLED_COMMANDS: dict[str, set[str]] = {}
 
 # What's in our asset store (bucket), from scripts/update_store_manifest.sh, so the compiled JSON
 # is the same whether or not public/assets/ is populated locally. Without the manifest, fall back
@@ -367,19 +390,21 @@ def bgm_source(bgm_id: str, script_id: str) -> tuple[str, list[float] | None, st
     return asset_url(mp3_rel, script_id), None, None
 
 
-def hamproductions_prop_complete(pinfo: dict[str, Any]) -> bool:
-    """Whether the store holds a hamproductions prop as their index describes it (main GLB, extra
-    GLBs, texture-map files). Only a few early props are; the others are our exports from the raw
-    data, written to the index's main path but self-contained."""
-    tex_dir = pinfo.get("textureDir") or ""
-    if tex_dir and not tex_dir.endswith("/"):
-        tex_dir += "/"
-    files = [pinfo["glbPath"], *(pinfo.get("extraGlbs") or [])]
-    for entry in (pinfo.get("textureMap") or {}).values():
-        if isinstance(entry, dict):
-            files += [f"{tex_dir}{t}" for t in entry.values() if isinstance(t, str)]
-    return all(asset_in_store(f"3d/{f}") for f in files)
-
+# Novel mode (Tecotec.BeginNovelCommand ... AddNovelTextCommand; School.Story.NovelView, 5.1.0 RVAs in the handlers below).
+# A novel text types out over its voice's length (StorySoundManager.GetVoiceLength), or 0.06 s a character without one
+# (AddNovelTextCommand.SHOW_CHAR_SECOND; GetDisplayTime, RVA 0x413C2A4), then auto mode waits NovelView's Normal
+# WaitInterval, 1 s (table at 0x1B0278C: Normal 1, HighSpeed 0.5, Immediate 0.1). The voice lengths are
+# scripts/voice_durations.py's, from the store's clips.
+NOVEL_SEC_PER_CHAR = 0.06
+NOVEL_AUTO_WAIT_SEC = 1.0
+# BeginNovelCommand / FinishNovelCommand.DEFAULT_FADE_TIME (float at 0x1AFF81C): the novel view's fade in and out
+NOVEL_FADE_SEC = 0.2
+VOICE_DURATIONS_PATH = DATA_CACHE_DIR / "voice_durations.json"
+VOICE_DURATIONS: dict[str, float] = (
+    json.loads(VOICE_DURATIONS_PATH.read_text(encoding="utf-8")) if VOICE_DURATIONS_PATH.exists() else {}
+)
+# What the story camera draws, which novel mode freezes (NovelView.UpdateBackground renders it once, RVA 0x43F06F4)
+NOVEL_FRAME_KEYS = ("background", "camera", "lighting", "characters", "props")
 
 # The story camera (resources.assets StoryCamera prefab): vertical field of view 10.
 STORY_CAMERA_FOV = 10.0
@@ -390,6 +415,17 @@ BACKGROUND_SIZES: dict[str, list[float]] = (
     json.loads(BACKGROUND_SIZES_PATH.read_text(encoding="utf-8")) if BACKGROUND_SIZES_PATH.exists() else {}
 )
 STANDARD_BG_SIZE = (19.4, 11.0)
+# Still pictures ([一枚絵口パク開始 <name>]): each prefab's Image size in canvas units (a 1920 x 1080 rect over the
+# 3D view), from scripts/export_stills.py.
+STILL_LAYOUTS_PATH = DATA_CACHE_DIR / "still_layouts.json"
+STILL_LAYOUTS: dict[str, dict[str, Any]] = (
+    json.loads(STILL_LAYOUTS_PATH.read_text(encoding="utf-8")) if STILL_LAYOUTS_PATH.exists() else {}
+)
+# Movies ([動画表示 <name>]): file and play time of each, from scripts/export_story_movies.py.
+STORY_MOVIES_PATH = DATA_CACHE_DIR / "story_movies.json"
+STORY_MOVIES: dict[str, dict[str, Any]] = (
+    json.loads(STORY_MOVIES_PATH.read_text(encoding="utf-8")) if STORY_MOVIES_PATH.exists() else {}
+)
 
 
 def background_size(bg_id: str, script_id: str) -> list[float]:
@@ -417,12 +453,49 @@ def asset_in_store(rel_path: str) -> bool:
 
 def asset_url(rel_path: str, script_id: str = "") -> str:
     """App URL for an asset in our own store: public/assets/ locally, mirrored to the
-    gs://hasu-web-reader-assets bucket (the app swaps the base URL, see src/remoteAssets.ts).
+    gs://hasu-archive-assets bucket (the app swaps the base URL, see src/remoteAssets.ts).
     Nothing points at third-party hosting; assets missing from the cache are still referenced
     by path but reported, so the gap is visible instead of silently loading from elsewhere."""
     if not asset_available(rel_path):
         MISSING_ASSETS.setdefault(rel_path, script_id)
     return f"/assets/{rel_path}"
+
+
+TEARS_EMOTION_HISTORY = 8
+
+
+def tears_prefabs(raw_lines: list[str], script_id: str) -> dict[tuple[str, str], str]:
+    """(character, costume) -> 3d_tears_<id> for each costume a part's tears go on.
+
+    The game loads a part's resources before it plays, in script order, and [涙生成 <char> 3d_tears_<id>] does its work
+    then (TearsShowCommand.LoadedResource, 5.1.0 RVA 0x414375C: ModelHandler.InitTear, RVA 0x497C1A4, on every model
+    the character has so far; DoExecute does nothing). So the tears hang on the costumes [キャラ表示] showed above the
+    command in the file, from the part's first line, and not on a costume first shown below it (104 Episode 6 Part 7:
+    Hime's 2008104305 after the command has none, her 1001104301 above it has them when she cries in it again). A
+    second [涙生成] for a model that has tears changes nothing (InitTear returns when its TearsHandler exists). The
+    tears prefab instantiates under the costume (OnTearLoaded, RVA 0x497C2E4); missing from the store: left out."""
+    shown: dict[str, list[str]] = {}
+    out: dict[tuple[str, str], str] = {}
+    for raw in raw_lines:
+        m = re.match(r"^\[(キャラ表示|涙生成)\s+([^\s\]]+)\s+([^\s\]]+)", raw.strip().lstrip("\ufeff"))
+        if not m:
+            continue
+        cmd, char_name, arg = m.groups()
+        if cmd == "キャラ表示":
+            shown.setdefault(char_name, [])
+            if arg not in shown[char_name]:
+                shown[char_name].append(arg)
+            continue
+        tid = arg.lower()  # ModelUtility.CreateAssetBundlePathForTear: the name lower-cased
+        rels = [f"3d/tears/{tid}/{tid}.json", f"3d/tears/{tid}/{tid}.glb"]
+        if not all(asset_in_store(r) for r in rels):
+            for r in rels:
+                if not asset_in_store(r):
+                    MISSING_ASSETS.setdefault(r, script_id)
+            continue
+        for costume in shown.get(char_name, []):
+            out.setdefault((char_name, costume), tid)
+    return out
 
 
 def compile_script(
@@ -434,7 +507,28 @@ def compile_script(
     lexer: jp_lexer.Lexer | None = None,
 ) -> dict[str, Any]:
     txt_path = STORY_DIR / f"story_main_{script_id}.txt"
-    raw_lines = txt_path.read_text(encoding="utf-8").splitlines()
+    raw_lines = txt_path.read_text(encoding="utf-8-sig").splitlines()  # 227 of 398 scripts start with a BOM
+    tears_by_costume = tears_prefabs(raw_lines, script_id)
+    # TearsHandler's nowLvStore / nowLvFlow and flow interval per character (the commands reach all its models)
+    tears_levels: dict[str, tuple[int, int]] = {}
+    tears_intervals: dict[str, tuple[float, float]] = {}
+    # the expressions each character played, latest last: a jump puts the tears' Expression_* floats where the
+    # emotions since the part's start left them (TearsAnimator.SetExpression from EmotionHandler.TransitionEmotions)
+    emotion_history: dict[str, list[str]] = {}
+    # the prop each alias was first loaded with: the game keeps that instance for the whole script (see 3Dオブジェクト表示)
+    prop_by_alias: dict[str, str] = {}
+
+    def tears_level_fields(char_name: str) -> dict[str, Any]:
+        store, flow = tears_levels.get(char_name, (0, 0))
+        return {"store": store, "flow": flow, "flowInterval": list(tears_intervals.get(char_name, (1.0, 3.0))),
+                "emotions": list(emotion_history.get(char_name, []))}
+
+    def tears_state(char_name: str, costume_id: str) -> dict[str, Any] | bool:
+        tid = tears_by_costume.get((char_name, costume_id))
+        if tid is None:
+            return False
+        # the reader finds 3d/tears/<id>/<id>.glb and .json from the id (tears_prefabs checked they're in the store)
+        return {"id": tid, **tears_level_fields(char_name)}
 
     # Load translations (Hasu-KO numbers a series' parts by their position, not by script id)
     hasuko_candidates = hasuko_page_candidates(script_id)
@@ -463,7 +557,7 @@ def compile_script(
             "rotation": [0.0, 0.0, 0.0],
             "color": [1.0, 1.0, 1.0],
             "postEffect": None,
-            "dof": {"enabled": False, "focalLength": 3.1, "focusDistance": 30.0, "aperture": 1.0},
+            "dof": {"enabled": False, "focusDistance": 3.1, "focalLength": 30.0, "aperture": 1.0},
             "sepia": False,
             "monochrome": False,
         },
@@ -485,12 +579,44 @@ def compile_script(
         "novelMode": False,
         "characters": {},
         "props": {},
+        # the still picture on screen ([一枚絵口パク開始]): name, url, size, position, scale; None when hidden
+        "still": None,
+        # the movie on screen ([動画表示]): name, url, durationSec; None when hidden
+        "video": None,
     }
 
     turns: list[dict[str, Any]] = []
     pending_events: list[dict[str, Any]] = []
     clock_sec = 0.0
     turn_elapsed_sec = 0.0
+
+    # Novel mode. The story camera stops drawing while it's on: NovelView.ShowAsync (5.1.0 RVA 0x43F02C4) renders it
+    # once and disables it, and only [ノベル背景更新] renders it again, so what it shows is the stage as of then
+    # (`novel_frame`); a novel line's snapshot carries that frame, not the stage changed behind it since.
+    novel_frame: dict[str, Any] | None = None
+    # A novel text waits for a tap (AddNovelTextCommand.IsWaitPlayEnd, RVA 0x413BFB4, is true; the novel tap area only
+    # completes the text or releases the wait, StoryUIWindow.OnClickNovelTapArea, RVA 0x417354C), so the commands up
+    # to the next text run after the tap: its lead-in, timed from the tap. With time in it (fades, waits) it's the next
+    # line's preEvents, played when that line is reached in order (as a part's opening); without, they open the line.
+    novel_stop = False
+    lead_in: list[dict[str, Any]] = []
+    lead_in_sec = 0.0
+    # the first line on the novel page on screen ([ノベルテキスト削除] empties it); None when it's empty
+    novel_page_start: int | None = None
+
+    # A blended motion ([キャラモーション再生]) started with no time since then: the character's motion fields before it.
+    # The capture renders on the next frame, 1/60 s into the motion's 0.5 s switch blend, so it shows the old motion
+    # (105-ep5-part7 line 134: Ceras still facing front, as in the recording, not turned by 通常喋り＞体右向き).
+    motion_blend_start: dict[str, tuple[float, dict[str, Any]]] = {}
+    # characters shown with no motion played since: their first motion cuts in (MotionHandler.Blend, no blend)
+    motionless: set[str] = set()
+
+    def novel_capture() -> dict[str, Any]:
+        frame = copy.deepcopy({k: state[k] for k in NOVEL_FRAME_KEYS})
+        for name, (started, before) in motion_blend_start.items():
+            if started == clock_sec and name in frame["characters"]:
+                frame["characters"][name].update(copy.deepcopy(before))
+        return frame
 
     def event_state(ev: dict[str, Any]) -> dict[str, Any]:
         """The part of the stage an event leaves behind, so the player can apply a mid-line event
@@ -509,6 +635,13 @@ def compile_script(
             return {"props": copy.deepcopy(state["props"])}
         if t.startswith("light_") or t == "post_effect":
             return {"lighting": copy.deepcopy(state["lighting"])}
+        if t in ("still_show", "still_hide"):
+            return {"still": copy.deepcopy(state["still"])}
+        if t == "video_show":
+            return {"video": copy.deepcopy(state["video"]), "fade": copy.deepcopy(state["fade"]),
+                    "audio": copy.deepcopy(state["audio"])}
+        if t == "video_hide":
+            return {"video": None}
         if t in ("char_spawn", "char_move", "char_lookat", "char_item") and ev.get("character") in state["characters"]:
             return {"characterState": copy.deepcopy(state["characters"][ev["character"]])}
         return {}
@@ -529,7 +662,14 @@ def compile_script(
             "camera.fov": s["camera"]["fov"],
             "background.position": s["background"]["position"],
             "fade": s["fade"],
+            "lighting.dof": s["lighting"]["dof"],
+            # sepia / monochrome (both keys: the field is the effect on screen)
+            "lighting.effect": {"sepia": s["lighting"]["sepia"], "monochrome": s["lighting"]["monochrome"]},
             **{f"characters.{n}.position": c["position"] for n, c in s["characters"].items()},
+            **({"still.position": s["still"]["position"], "still.scale": s["still"]["scale"]} if s["still"] else {}),
+            # volume fades ([BGMボリューム変更], [SEボリューム変更] on an ambience bed)
+            "audio.bgmVolume": s["audio"]["bgmVolume"],
+            **{f"audio.ambience.{a['id']}": a["volume"] for a in s["audio"]["ambience"]},
         })
 
     def anim_field_of(ev: dict[str, Any]) -> str | None:
@@ -544,8 +684,20 @@ def compile_script(
             return "background.position"
         if t == "fade":
             return "fade"
+        if t == "light_dof":
+            return "lighting.dof"
+        if t == "light_effect":
+            return "lighting.effect"
         if t == "char_move":
             return f"characters.{ev['character']}.position"
+        if t == "still_move":
+            return "still.position"
+        if t == "still_zoom":
+            return "still.scale"
+        if t == "bgm_volume":
+            return "audio.bgmVolume"
+        if t == "se_volume":
+            return f"audio.ambience.{ev['seId']}"
         return None
 
     def is_timed(ev: dict[str, Any]) -> bool:
@@ -557,10 +709,28 @@ def compile_script(
             return ["background.position"]
         if ev["type"] == "char_spawn":
             return [f"characters.{ev['character']}.position"]
+        if ev["type"] in ("still_show", "still_hide"):
+            return ["still.position", "still.scale"]
+        if ev["type"] == "bgm_play":
+            return ["audio.bgmVolume"]
+        if ev["type"] in ("se_play", "se_stop"):
+            return [f"audio.ambience.{ev['seId']}"]
+        if ev["type"] == "video_show":
+            # every story sound stops (StopAll); the transition image is turned off over the movie
+            return ["audio.bgmVolume", *(["fade"] if ev.get("video") else [])]
         field = anim_field_of(ev)
         return [field] if field else []
 
     def set_field(s: dict[str, Any], field: str, value: Any) -> None:
+        if field == "lighting.effect":
+            s["lighting"].update(copy.deepcopy(value))
+            return
+        if field.startswith("audio.ambience."):  # a bed's volume (the beds are a list)
+            bed_id = field[len("audio.ambience."):]
+            for bed in s["audio"]["ambience"]:
+                if bed["id"] == bed_id:
+                    bed["volume"] = value
+            return
         *path, leaf = field.split(".")
         node = s
         for key in path:
@@ -598,7 +768,10 @@ def compile_script(
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
-        if ev["type"] in ("se_play", "se_stop", "char_lip"):
+        # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs; a bus
+        # snapshot switches with the line's message and its sounds, not before the stage is in)
+        if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play", "bus_snapshot",
+                          "novel_begin", "novel_end", "novel_bg", "novel_clear"):
             turn["intraEvents"].append(ev)
 
     def refresh_opening(turn: dict[str, Any]) -> None:
@@ -609,6 +782,8 @@ def compile_script(
         for field, value in line_start_overrides.items():
             if value is not None:
                 set_field(snap, field, value)
+        if state["novelMode"] and novel_frame is not None:
+            snap.update(copy.deepcopy(novel_frame))
         turn["stateBefore"] = snap
         turn["stateAfter"] = copy.deepcopy(state)
         for events in opening_timed.values():
@@ -628,26 +803,58 @@ def compile_script(
     def prop_model(prop_id: str) -> dict[str, Any] | None:
         """Where a prop's model is in our store (set props and hand props alike), or None if it
         isn't: then it's left off the stage rather than shipping a reference that can only 404."""
-        # props missing from hamproductions' index (ppadv006_pamphlet) are exported from the raw
-        # data by scripts/export_costume.py to the same layout: ppadv/<id>/<id>.glb
-        pinfo = assets_by_id.get(prop_id) or {}
-        if pinfo and not hamproductions_prop_complete(pinfo):
-            # our export from the raw data: one self-contained GLB at the same path, with none of
-            # the index's extra GLBs or texture map
-            pinfo = {}
-        glb_rel = f"3d/{pinfo.get('glbPath', f'ppadv/{prop_id}/{prop_id}.glb')}"
+        # every prop is our export from the raw data (scripts/export_costume.py): one self-contained GLB,
+        # ppadv/<id>/<id>.glb, with the Unity materials in extras.unity. The last 10 that used hamproductions'
+        # files (main GLB + extra GLBs + texture map, no material data: Kaho's room drew double-sided over her)
+        # were re-exported on 2026-12-15.
+        glb_rel = f"3d/ppadv/{prop_id}/{prop_id}.glb"
         if not asset_in_store(glb_rel):
             MISSING_ASSETS.setdefault(glb_rel, script_id)
             return None
-        tex_dir = pinfo.get("textureDir") or f"ppadv/{prop_id}/"
-        if not tex_dir.endswith("/"):
-            tex_dir += "/"
         return {
             "glbUrl": asset_url(glb_rel, script_id),
-            "extraGlbUrls": [asset_url(f"3d/{e}", script_id) for e in (pinfo.get("extraGlbs") or [])],
-            "textureDir": f"/assets/3d/{tex_dir}",
-            "textureMap": pinfo.get("textureMap") or {},
+            "extraGlbUrls": [],
+            "textureDir": f"/assets/3d/ppadv/{prop_id}/",
+            "textureMap": {},
         }
+
+    # The camera move, camera rotation and background move each field last got, while it may still be running (a later
+    # command on the field replaces or clears it): a message doesn't stop them, so they run on into the next lines.
+    running_moves: dict[str, dict[str, Any]] = {}
+
+    def running_value(field: str) -> list[float] | None:
+        """Where the move still running on `field` (running_moves) has got to on the clock, or None: what a new move
+        on the field starts from (DOMove / DORotate from the current value) and where a `背景表示` kills one (DOKill)."""
+        ev = running_moves.get(field)
+        if ev is None:
+            return None
+        dur, elapsed = float(ev["duration"]), clock_sec - ev["timestampSec"]
+        if elapsed >= dur - 1e-6:
+            return None
+        end = ev["position" if ev["type"] != "camera_rotate" else "rotation"]
+        return tween_value(ev["_animFrom"], end, max(0.0, elapsed) / dur, ev.get("easing"))
+
+    def resumed_moves() -> list[dict[str, Any]]:
+        """A line's camera moves, camera rotations and background moves started before its message and still running
+        there, as copies to open the line with. The game's tweens run on across messages, and a jump to the line seeks
+        into them (CameraMoveCommand / CameraRotateCommand / BackgroundMoveCommand.ReStart, 5.1.0 RVAs 0x41300F4 /
+        0x41307E8 / 0x412D6D8: the tween rebuilt from where the commands before left the camera or background, then
+        DOTween.Goto(elapsed)): each copy carries `elapsedSec` and its start value `from`, and the line's snapshot holds
+        the sought value (its `_animFrom`, add_line_start_event). 105-ep4-part3 line 1: a cut to x -0.65, then 6 s to
+        0.24 from 3 s before the text; 105-ep5-part2 lines 66-67: a 9 s pan up Ceras from 3 s before line 66. Until
+        2026-12-18 only line 1 had them, and every other line cut to the move's end (1,900 lines in 316 parts). Other
+        timed commands (fades, character moves, zooms) aren't seeked here: the line opens at their end."""
+        out = []
+        for field, ev in running_moves.items():
+            sought = running_value(field)
+            if sought is None or any(ev is t for t in tail):  # (`tail` opens the line as it is)
+                continue
+            resumed = copy.deepcopy(ev)
+            resumed["elapsedSec"] = round(clock_sec - ev["timestampSec"], 3)
+            resumed["from"] = copy.deepcopy(ev["_animFrom"])
+            resumed["_animFrom"] = sought
+            out.append(resumed)
+        return out
 
     def attach_event(ev: dict[str, Any]) -> None:
         nonlocal prev_anim
@@ -655,9 +862,19 @@ def compile_script(
         ev["turnOffsetSec"] = round(turn_elapsed_sec, 3)
         ev.update(event_state(ev))
         if is_timed(ev):
-            ev["_animFrom"] = prev_anim.get(anim_field_of(ev))
+            field = anim_field_of(ev)
+            # a move started while another on its field runs starts where that one has got to, not at its target
+            mid = running_value(field) if ev["type"] in ("camera_move", "camera_rotate", "bg_move") else None
+            ev["_animFrom"] = mid if mid is not None else prev_anim.get(field)
         prev_anim = anim_fields(state)
-        if not turns:
+        for field in fields_set_by(ev):
+            running_moves.pop(field, None)
+        if is_timed(ev) and ev["type"] in ("camera_move", "camera_rotate", "bg_move"):
+            running_moves[anim_field_of(ev)] = ev
+        if novel_stop:
+            ev["turnOffsetSec"] = round(lead_in_sec, 3)
+            lead_in.append(ev)
+        elif not turns:
             pending_events.append(ev)
         elif turn_elapsed_sec == 0.0:
             add_line_start_event(turns[-1], ev)
@@ -674,7 +891,13 @@ def compile_script(
 
     def advance_time(sec: float) -> None:
         """`待機` or a `完了待ち` fade: the timeline moves on by `sec`."""
-        nonlocal clock_sec, turn_elapsed_sec
+        nonlocal clock_sec, turn_elapsed_sec, lead_in_sec
+        if novel_stop:
+            lead_in.append({"type": "wait", "seconds": sec, "timestampSec": round(clock_sec, 3),
+                            "turnOffsetSec": round(lead_in_sec, 3)})
+            clock_sec += sec
+            lead_in_sec += sec
+            return
         flush_tail()
         ev = {"type": "wait", "seconds": sec, "timestampSec": round(clock_sec, 3),
               "turnOffsetSec": round(turn_elapsed_sec, 3)}
@@ -698,10 +921,14 @@ def compile_script(
                     state["background"]["comment"] = loc
             continue
 
-        m = re.match(r"^\[([^\s\]]+)(?:\s+(.+?))?\](?:\s*#(.*))?$", line)
+        # the game runs a command whatever follows its `]` (27 lines have stray text there, e.g. 10400205's
+        # `[カメラ移動 -1.57,0.02,-4.72 0]s`, whose camera the recording shows, and 10500208's `... 2 0] 0#コメント`),
+        # and with an empty argument (`[セピア開始 ]`, 30 lines); not novel text's nested `[Space]`
+        m = re.match(r"^\[([^\s\]]+)(?:\s+(.*?))?\s*\](?:\s*#(.*)|[^\[\]#]*(?:#(.*))?)$", line)
         if not m:
             continue
-        cmd, arg_str, comment = m.groups()
+        cmd, arg_str, comment, late_comment = m.groups()
+        comment = comment if comment is not None else late_comment
         arg_str = (arg_str or "").strip()
         comment = (comment or "").strip() or None
         args = arg_str.split() if arg_str else []
@@ -709,6 +936,8 @@ def compile_script(
         # 1. Character Spawn: [キャラ表示 花帆 3d_costume_1001103101 emotion_kaho 0.3,-1.15,-2 0,210,0]
         if cmd == "キャラ表示" and len(args) >= 3:
             char_name = args[0]
+            motion_blend_start.pop(char_name, None)
+            motionless.add(char_name)
             costume_id = args[1]
             emotion_ctrl = args[2]
             pos = parse_vec(args[3], [0.0, -1.0, -2.0]) if len(args) >= 4 else [0.0, -1.0, -2.0]
@@ -752,7 +981,8 @@ def compile_script(
                 **motion_start(script_id, line_num, len(turns), immediate=True, play_type=1),
                 "lookAt": {"mode": "angle", "value": 0.0},
                 "blush": 0.0,
-                "tears": False,
+                # the costume's tears prefab and the character's cry level ([涙生成] / [涙再生], see tears_prefabs)
+                "tears": tears_state(char_name, costume_id),
                 # hand props by key (キャラ小物表示 / 直接表示); they hang off the costume's model, so
                 # they're kept while the costume stays the same
                 "items": prev_items if prev_costume == costume_id else {},
@@ -855,6 +1085,13 @@ def compile_script(
             transition = float(args[2]) if len(args) >= 3 and re.fullmatch(r"\d+(\.\d+)?", args[2]) else None
             if char_name in state["characters"]:
                 state["characters"][char_name]["emotionTransitionSec"] = transition
+            hist = emotion_history.setdefault(char_name, [])
+            if emo_id in hist:
+                hist.remove(emo_id)
+            hist.append(emo_id)
+            del hist[:-TEARS_EMOTION_HISTORY]
+            if char_name in state["characters"] and state["characters"][char_name].get("tears"):
+                state["characters"][char_name]["tears"]["emotions"] = list(hist)
             attach_event({"type": "char_emotion", "character": char_name, "emotion": emo_id, "comment": comment,
                           "transitionSec": transition})
             continue
@@ -882,6 +1119,15 @@ def compile_script(
                 breathing=None if immediate else extra, normalized_time=extra if immediate else None,
             )
             if char_name in state["characters"]:
+                if immediate or char_name in motionless:
+                    motion_blend_start.pop(char_name, None)
+                    motionless.discard(char_name)
+                elif motion_blend_start.get(char_name, (None,))[0] != clock_sec:
+                    # (a second one in the same frame: the capture still shows the motion from before both)
+                    motion_blend_start[char_name] = (clock_sec, {
+                        k: state["characters"][char_name].get(k)
+                        for k in ("motionId", "motionUrl", "motionDescription", *start)
+                    })
                 state["characters"][char_name]["motionId"] = mot_id
                 state["characters"][char_name]["motionDescription"] = mot_desc
                 state["characters"][char_name].update(start)
@@ -901,6 +1147,42 @@ def compile_script(
             })
             continue
 
+        # Tears (Tecotec.Tears*Command; docs/story-reader.md "Tears"). [涙生成 <char> 3d_tears_<id>] acts when the part
+        # loads (TearsShowCommand.LoadedResource, 5.1.0 RVA 0x414375C; DoExecute does nothing): tears_prefabs().
+        if cmd == "涙生成":
+            continue
+        # [涙再生 <char> <store> <flow> [min,max]] (TearsPlayCommand.DoExecute, RVA 0x4142D34: TearLvStore = rValue 0,
+        # TearLvFlow = rValue 1, each through TearsHandler.ConvertCryLevel, RVA 0x3F0D268: truncated, 0 outside 0-5;
+        # TearFlowIntervalWidth = vec3 0, (1, 3) when absent) -> ModelHandler.TearsSetCryLv on every model of the
+        # character; TearsHandler.SetCryLv (RVA 0x3F0D13C) drops a flow level of 1 or 2, and a store level of 0 stops
+        # the tears. [全涙停止 <char>] (TearsStopCommand -> TearsHandler.StopCry, RVA 0x3F0D1D4) stops them; [流涙停止
+        # <char>] (TearsStopFlowOnlyCommand -> StopCryFlowOnly, RVA 0x3F0D20C) keeps the store level, stops the flow.
+        if cmd in ("涙再生", "全涙停止", "流涙停止") and args:
+            char_name = args[0]
+            strings, vectors = split_mnemonic(args[1:])
+            nums = [float(x) for x in strings if re.fullmatch(r"-?\d+(\.\d+)?", x)]
+            cry_level = lambda v: int(v) if 0 <= v < 6 else 0  # ConvertCryLevel: (int)param, 0 when out of range
+            prev_store, _ = tears_levels.get(char_name, (0, 0))
+            if cmd == "涙再生":
+                store = cry_level(nums[0]) if nums else 0
+                flow = cry_level(nums[1]) if len(nums) > 1 else 0
+                flow = 0 if flow in (1, 2) else flow
+                iv = vectors[0] if vectors and len(vectors[0]) >= 2 else [0.0, 0.0]
+                lo, hi = (1.0, 3.0) if iv[0] == 0 and iv[1] == 0 else (max(0.0, min(iv[0], iv[1])), max(iv[0], iv[1]))
+            elif cmd == "流涙停止":
+                store, flow, lo, hi = prev_store, 0, 1.0, 3.0
+            else:
+                store, flow, lo, hi = 0, 0, 1.0, 3.0
+            if store == 0:
+                flow = 0
+            tears_levels[char_name] = (store, flow)
+            tears_intervals[char_name] = (lo, hi)
+            if char_name in state["characters"] and state["characters"][char_name].get("tears"):
+                state["characters"][char_name]["tears"].update(tears_level_fields(char_name))
+            attach_event({"type": "char_tears", "character": char_name, "store": store, "flow": flow,
+                          "flowInterval": [lo, hi]})
+            continue
+
         # [顔紅潮操作 <char> [level] [fadeSec]] (FaceFlushingCommand: missing numbers read as 0)
         if cmd == "顔紅潮操作" and len(args) >= 1:
             char_name = args[0]
@@ -913,9 +1195,14 @@ def compile_script(
             continue
 
         # 2. 3D Story Props: [3Dオブジェクト表示 ppadv028_buswindow buswindow -2,-1.3,30 20,10,1 0,0,0]
+        # The alias is the instance's key: ItemShowCommand.LoadedResource (5.1.0 RVA 0x413A528, run for every command as the
+        # script loads, in order) instantiates the prefab only if StoryModelSpace.itemList doesn't hold the alias yet
+        # (ContainsKey), and nothing removes it (ItemHide only deactivates). So a later show naming another prefab under
+        # the same alias shows the first one at its transform: 105-ep5-part2's sea (`ppadv112_beach beach`) is the forest
+        # beach `ppadv145_beach` loaded under `beach` before it. 28 shows in 17 scripts name another prefab.
         if cmd == "3Dオブジェクト表示" and len(args) >= 2:
-            prop_id = args[0]
             alias = args[1]
+            prop_id = prop_by_alias.setdefault(alias, args[0])
             pos = parse_vec(args[2], [0.0, 0.0, 0.0]) if len(args) >= 3 else [0.0, 0.0, 0.0]
             scale = parse_vec(args[3], [1.0, 1.0, 1.0]) if len(args) >= 4 else [1.0, 1.0, 1.0]
             rot = parse_vec(args[4], [0.0, 0.0, 0.0]) if len(args) >= 5 else [0.0, 0.0, 0.0]
@@ -986,10 +1273,24 @@ def compile_script(
             continue
 
         # 3. Background Display & Movement: [背景表示 story_bg_image_049 0.00,2.00,50.00 1.50,1.50]
+        # BackgroundShowCommand.DoExecute (5.1.0 RVA 0x412E594) takes position, scale and rotation from the command's
+        # vectors 0-2, each missing one from the background's transform as it is (localPosition / localScale /
+        # localEulerAngles), DOKills a background move still running and passes them to
+        # StoryModelSpace.SetBackgroundSprite (RVA 0x4153DBC). 2,736 of the 2,834 shows have no vector: the
+        # background stays where the `背景移動` before it put it (until 2026-12-16 the build reset it to 0,0,50).
         if cmd == "背景表示" and args:
             bg_id = args[0]
-            pos = parse_vec(args[1], [0.0, 0.0, 50.0]) if len(args) >= 2 else [0.0, 0.0, 50.0]
-            scale = parse_vec(args[2], [1.0, 1.0]) if len(args) >= 3 else [1.0, 1.0]
+            _, vecs = split_mnemonic(args[1:])
+            # a move still running (on this line or from an earlier one) is killed where it is (DOKill): the show keeps
+            # that position (the reader, read in order, where its own tween has got to: `killsMove`)
+            killed = running_value("background.position")
+            if len(vecs) >= 1 and len(vecs[0]) == 3:
+                pos = vecs[0]
+            else:
+                pos = killed or copy.deepcopy(state["background"]["position"])
+            scale = vecs[1][:2] if len(vecs) >= 2 and len(vecs[1]) >= 2 else copy.deepcopy(state["background"]["scale"])
+            if len(vecs) >= 3 and len(vecs[2]) == 3:
+                state["background"]["rotation"] = vecs[2]
             bg_url = None if bg_id == "story_bg_image_000" else asset_url(f"story/backgrounds/{bg_id}.webp", script_id)
             state["background"]["bgId"] = bg_id
             state["background"]["url"] = bg_url
@@ -999,14 +1300,17 @@ def compile_script(
             state["background"]["size"] = size
             if comment:
                 state["background"]["comment"] = comment
-            attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment})
+            attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment,
+                          **({"killsMove": True} if killed is not None and not (vecs and len(vecs[0]) == 3) else {})})
             continue
 
         if cmd == "背景移動" and args:
             pos = parse_vec(args[0], state["background"]["position"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
+            ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
+            # (it starts from where the background is, mid-way through a move still running: attach_event's _animFrom)
             state["background"]["position"] = pos
-            attach_event({"type": "bg_move", "position": pos, "duration": dur})
+            attach_event({"type": "bg_move", "position": pos, "duration": dur, "easing": ease})
             continue
 
         if cmd == "背景回転" and args:
@@ -1035,7 +1339,7 @@ def compile_script(
         if cmd == "カメラ移動" and args:
             pos = parse_vec(args[0], state["camera"]["position"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
-            ease = int(args[2]) if len(args) >= 3 and re.match(r"^\d+$", args[2]) else 0
+            ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
             state["camera"]["position"] = pos
             state["camera"]["duration"] = dur
             state["camera"]["easing"] = ease
@@ -1045,8 +1349,9 @@ def compile_script(
         if cmd == "カメラ回転" and args:
             rot = parse_vec(args[0], state["camera"]["rotation"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
+            ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
             state["camera"]["rotation"] = rot
-            attach_event({"type": "camera_rotate", "rotation": rot, "duration": dur})
+            attach_event({"type": "camera_rotate", "rotation": rot, "duration": dur, "easing": ease})
             continue
 
         # 5. Lighting & Post Effects
@@ -1065,19 +1370,112 @@ def compile_script(
             attach_event({"type": "light_color", "color": col})
             continue
 
+        # Still pictures (OnePictureLipSync*Command -> StoryTransitionWindow / StoryUILipSync, 5.1.0): a UI prefab
+        # centred on a 1920 x 1080 rect over the 3D view. 開始 <name> shows it (OnePictureStartLipSync, RVA 0x416B6E8;
+        # StoryUILipSync.Reset: position 0, scale 1), 移動 x,y[,z] [sec] [ease] tweens its anchoredPosition
+        # (LipSyncMove, RVA 0x497222C: DOAnchorPos; z unused) and ズーム x,y[,z] [sec] [ease] its localScale (LipSyncZoom,
+        # RVA 0x49724B8: DOScale); sec and ease are the command's numbers (GetRValue 0 / 1; ease 1 Linear, else
+        # OutQuad, OnePictureLipSyncMoveCommand.Move RVA 0x413D6A4). 終了 resets and hides it.
+        if cmd == "一枚絵口パク開始" and args:
+            name = args[0]
+            rel = f"story/stills/{name}.webp"
+            layout = STILL_LAYOUTS.get(name)
+            if layout and asset_in_store(rel):
+                state["still"] = {"name": name, "url": asset_url(rel, script_id), "size": layout["image"]["size"],
+                                  "position": [0.0, 0.0], "scale": [1.0, 1.0]}
+            else:
+                MISSING_ASSETS.setdefault(rel, script_id)
+                state["still"] = None
+            attach_event({"type": "still_show"})
+            continue
+
+        if cmd in ("一枚絵口パク移動", "一枚絵口パクズーム") and args:
+            number = r"^-?(\d+(\.\d*)?|\.\d+)$"
+            try:
+                vec = [float(x) for x in args[0].split(",")]
+            except ValueError:
+                print(f"[WARN] {script_id}:{line_num} {cmd}: not a vector in {args!r}, skipped")
+                continue
+            nums = [float(x) for x in args[1:] if re.match(number, x)]
+            dur = nums[0] if nums else 0.0
+            ease = int(nums[1]) if len(nums) > 1 else 0
+            key = "position" if cmd == "一枚絵口パク移動" else "scale"
+            value = [round(vec[0], 4), round(vec[1] if len(vec) > 1 else 0.0, 4)]
+            if state["still"]:
+                state["still"][key] = value
+            attach_event({"type": "still_move" if key == "position" else "still_zoom", key: value,
+                          "duration": dur, "easing": ease})
+            continue
+
+        if cmd == "一枚絵口パク終了":
+            state["still"] = None
+            attach_event({"type": "still_hide"})
+            continue
+
+        # Movies (VideoShowCommand / VideoHideCommand -> StoryTransitionWindow, 5.1.0). [動画表示 <name> [soundFadeSec]]
+        # plays `<name>.usm` (GetAssetName, RVA 0x41478E4) full screen on the window's `Video Player` RawImage, over the
+        # 3D view and under the transition layer: ShowVideo (RVA 0x416AFAC) stops every story sound
+        # (StorySoundManager.StopAll(GetRValue 0)), plays from the start, and turns the transition image off
+        # (TransitionAnimationManager.SetActiveImage(false)), so the movie shows through a blackout. It holds the timeline
+        # for the movie's length (IsWaitPlayEnd true, DoGetPlayTime = its TotalSec; RVAs 0x4147990 / 0x41479A8), plays
+        # once (OnVideoLoopReached, RVA 0x416B1F0, only clears IsVideoPlaying) and keeps its last frame up until
+        # [動画非表示] (HideVideo, RVA 0x416AB98: Stop, hidden). One use: 10300105, the opening movie after the last line.
+        if cmd == "動画表示" and args:
+            name = args[0]
+            nums = [float(x) for x in args[1:] if re.match(r"^\d+(\.\d+)?$", x)]
+            movie = STORY_MOVIES.get(name)
+            state["audio"].update(bgmId=None, bgmUrl=None, bgmLoop=None, bgmFallbackUrl=None, bgmTitle=None,
+                                  ambience=[])
+            if movie and asset_in_store(movie["file"]):
+                state["video"] = {"name": name, "url": asset_url(movie["file"], script_id),
+                                  "durationSec": movie["durationSec"]}
+                state["fade"] = {**state["fade"], "active": False, "duration": 0.0}
+            else:
+                # not exported: nothing is shown (the sound still stops; the fade stays as it is, black here)
+                MISSING_ASSETS.setdefault(movie["file"] if movie else f"story/movies/{name}.mp4", script_id)
+                state["video"] = None
+            attach_event({"type": "video_show", "name": name, "soundFadeSec": nums[0] if nums else 0.0})
+            if movie:
+                advance_time(movie["durationSec"])
+            continue
+
+        if cmd == "動画非表示":
+            state["video"] = None
+            attach_event({"type": "video_hide"})
+            continue
+
         if cmd == "被写界深度開始" and len(args) >= 3:
+            # DepthOfFieldStartCommand.Set (5.1.0 RVA 0x4138AAC) writes operand 0 to URP DepthOfField.focusDistance,
+            # 1 to focalLength, 2 to aperture (DepthOfFieldChangeCommand's getters, 0x4137C38.., read them at 1-3
+            # after its time): [被写界深度開始 3.6 30 1] is focus 3.6 m, a 30 mm lens, f/1. Until 2026-12-15 the first two
+            # were swapped here.
             state["lighting"]["dof"] = {
                 "enabled": True,
-                "focalLength": float(args[0]),
-                "focusDistance": float(args[1]),
+                "focusDistance": float(args[0]),
+                "focalLength": float(args[1]),
                 "aperture": float(args[2]),
             }
+            attach_event({"type": "light_dof", "duration": 0.0})
+            continue
+
+        # [被写界深度変更 sec focusDistance focalLength aperture]: DepthOfFieldChangeCommand.TweenSet (0x4138234)
+        # DOTween.To's each of the three over `sec` (no SetEase: DOTween's default, OutQuad); the volume stays on
+        # the operands are the command's numbers (StoryMnemonic.GetRValue): 10301101 writes `秒数  2 2.60 49.50 1.00`
+        dof_nums = [float(x) for x in args if re.match(r"^-?(\d+(\.\d*)?|\.\d+)$", x)] if cmd == "被写界深度変更" else []
+        if cmd == "被写界深度変更" and len(dof_nums) >= 4:
+            dof = state["lighting"]["dof"]
+            dof.update(focusDistance=dof_nums[1], focalLength=dof_nums[2], aperture=dof_nums[3])
+            attach_event({"type": "light_dof", "duration": dof_nums[0]})
             continue
 
         if cmd == "被写界深度終了":
             state["lighting"]["dof"]["enabled"] = False
+            attach_event({"type": "light_dof", "duration": 0.0})
             continue
 
+        # PresetPostProcessStartCommand / EndCommand (5.1.0 RVAs 0x413E6D8 Set, 0x413EC00 end): a weight-1 global volume
+        # with the preset's profile, or none (src/engine/storyPost.ts). The end emitted no event until 2026-12-16, so a
+        # preset ended mid-line stayed on until the next line's snapshot.
         if cmd == "プリセットポストエフェクト開始" and args:
             state["lighting"]["postEffect"] = args[0]
             attach_event({"type": "post_effect", "preset": args[0]})
@@ -1085,18 +1483,30 @@ def compile_script(
 
         if cmd == "プリセットポストエフェクト終了":
             state["lighting"]["postEffect"] = None
+            attach_event({"type": "post_effect", "preset": None})
             continue
 
-        if cmd in ("セピア開始", "セピア終了"):
+        # [セピア開始 [fade]] / [モノクロ開始 [fade]] / [セピア終了|モノクロ終了 [fade]] (StoryCameraEffectCommand.DoExecute,
+        # 5.1.0 RVA 0x41417E4): a start puts resources.assets' SepiaMonochromeMaterial (Custom/SepiaMonochromeShader) on
+        # the story view and sets its _Dark (operand 1, default 0.05) and _Strength (operand 2, default 0.05; monochrome
+        # 0); start and end then tween _LerpTime 0 -> 1 or 1 -> 0 over operand 0 (default 0) and hold the timeline for
+        # it (IsWaitPlayEnd true, DoGetPlayTime = FadeTime); an end takes the material off when it's done (Reset). No
+        # script passes _Dark or _Strength, so the booleans are the whole state: the last start's effect, or none.
+        if cmd in ("セピア開始", "セピア終了", "モノクロ開始", "モノクロ終了"):
+            fade = float(args[0]) if args and re.fullmatch(r"\d+(\.\d+)?", args[0]) else 0.0
             state["lighting"]["sepia"] = cmd == "セピア開始"
-            continue
-
-        if cmd in ("モノクロ開始", "モノクロ終了"):
             state["lighting"]["monochrome"] = cmd == "モノクロ開始"
+            attach_event({"type": "light_effect", "duration": fade})
+            if fade > 0:
+                advance_time(fade)
             continue
 
         # 6. Screen Fades
-        if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト"):
+        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand.DoExecute, 5.1.0 RVAs 0x41456F8 / 0x4145E00) is a wipe from the
+        # left played by TransitionAnimationManager; drawn as the black fade here (its wipe isn't ported). Unhandled until
+        # 2026-12-16, its _アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
+        if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト",
+                   "ブラックアウトフロムレフト_イン", "ブラックアウトフロムレフト_アウト"):
             is_in = cmd.endswith("_イン")
             dur = float(args[1]) if len(args) > 1 and re.match(r"^[\d.]+$", args[1]) else 0.0
             rgb = (
@@ -1162,6 +1572,103 @@ def compile_script(
             attach_event({"type": "se_stop", "seId": se_id, "fadeSec": fade_sec})
             continue
 
+        sound_names, sound_nums = sound_operands(args) if cmd in ("ボイス再生", "BGMボリューム変更", "SEボリューム変更") else ([], [])
+
+        # [ボイス再生 <cue> [volume] [fadeIn] [fadeOut]] (VoicePlayCommand.DoExecute, 5.1.0 RVA 0x41484A4): a voice
+        # outside a message line, mostly with an unvoiced message (28 parts). StorySoundManager.PlayVoice(cue, volume
+        # (rValues[0], 1 when there are none: SoundPlayCommand.Volume 0x412EEE4), fadeIn, fadeOut, playedTime), whose
+        # overload (0x416640C) passes characterName "", messageVoice false and isLipSync false: no mouth moves (the
+        # scripts add [キャラ口パク開始] where one should). It plays on the voice source like a message's voice
+        # (PlayVoiceInternal stops whatever that source plays first), and doesn't hold the timeline (IsWaitPlayEnd
+        # false, 0x4140D9C).
+        if cmd == "ボイス再生" and sound_names:
+            voice_id = sound_names[0]
+            voice_rel = f"story/voice/{voice_id}.webm"
+            voice_url = asset_url(voice_rel, script_id) if asset_in_store(voice_rel) else None
+            if voice_url is None:
+                MISSING_ASSETS.setdefault(voice_rel, script_id)
+            attach_event({"type": "voice_play", "voiceId": voice_id, "voiceUrl": voice_url,
+                          "volume": sound_nums[0] if sound_nums else 1.0, "fadeSec": rvalue(sound_nums, 1)})
+            continue
+
+        # [BGMボリューム変更 <acb> <cue> <volume> <sec>] (BgmVolumeChangeCommand.DoExecute, 0x412F8C8):
+        # StorySoundManager.ChangeVolumeBgm (0x4164D40) -> SoundManager.SetVolume(BGM, cue, volume, sec), which fades
+        # each playback of that cue linearly from its volume to `volume` over `sec` (SoundManager.DOFade's coroutine,
+        # 0x41967DC: Time.deltaTime steps, held while the source is paused), or sets it at once for 0 s. Absolute, like
+        # [BGM再生]'s volume; a cue that isn't playing is left alone. It doesn't hold the timeline (IsWaitPlayEnd false).
+        if cmd == "BGMボリューム変更" and sound_names:
+            cue = sound_names[1] if len(sound_names) > 1 else sound_names[0]
+            bgm_id = normalize_bgm_id(cue if cue.startswith("bgm_") else sound_names[0])
+            if state["audio"]["bgmId"] != bgm_id:
+                print(f"[WARN] {script_id}:{line_num} {cmd} {bgm_id}: not the BGM playing ({state['audio']['bgmId']}), skipped")
+                continue
+            vol, dur = rvalue(sound_nums, 0), rvalue(sound_nums, 1)
+            state["audio"]["bgmVolume"] = vol
+            attach_event({"type": "bgm_volume", "bgmId": bgm_id, "volume": vol, "duration": dur})
+            continue
+
+        # [SEボリューム変更 <cue> <volume> <sec>] (SeVolumeChangeCommand.DoExecute, 0x4140AB8): ChangeVolume(SE, cue,
+        # volume, sec) (0x4164EEC), the same linear fade on that SE's playbacks. All 4 uses fade an ambience bed.
+        if cmd == "SEボリューム変更" and sound_names:
+            se_id = sound_names[0]
+            vol, dur = rvalue(sound_nums, 0), rvalue(sound_nums, 1)
+            for bed in state["audio"]["ambience"]:
+                if bed["id"] == se_id:
+                    bed["volume"] = vol
+            attach_event({"type": "se_volume", "seId": se_id, "volume": vol, "duration": dur})
+            continue
+
+        # Novel mode (School.Story.NovelView on StoryTransitionWindow, under its fades: TransitionLayer is drawn over it).
+        # Each command's optional number is GetRValue(0); each waits for its fade (DoExecute returns AllowNext, false
+        # while NovelView's ContinueBlock holds an async show/hide/clear).
+        if cmd in ("ノベル開始", "ノベル終了"):
+            # BeginNovelCommand (DoExecute RVA 0x413C9FC) -> NovelView.ShowAsync: the story camera renders once and
+            # stops, the view (a black Image at alpha 0.502 and the text) fades in. FinishNovelCommand (RVA 0x413CDD4)
+            # -> HideAsync (0x43F0204): the camera runs again, the text is emptied, the view fades out.
+            fade = float(args[0]) if args and re.match(r"^[\d.]+$", args[0]) else NOVEL_FADE_SEC
+            begin = cmd == "ノベル開始"
+            state["novelMode"] = begin
+            novel_frame = novel_capture() if begin else None
+            if not begin:
+                novel_page_start = None
+            attach_event({"type": "novel_begin" if begin else "novel_end", "fadeSec": fade})
+            if fade > 0:
+                advance_time(fade)
+            continue
+
+        if cmd == "ノベル背景更新":
+            # NovelBackgroundCommand (DoExecute RVA 0x413CF80): on the next frame NovelView.UpdateBackground renders the
+            # story camera once (Camera.Render), so the stage changed behind the frozen picture shows from here
+            novel_frame = novel_capture()
+            attach_event({"type": "novel_bg"})
+            continue
+
+        if cmd == "ノベルテキスト削除":
+            # ClearNovelTextCommand (DoExecute RVA 0x413CBE8) -> NovelView.ClearTextAsync: the text fades out over the
+            # argument (default 0, DEFAULT_CLEAR_TIME) and the page's ten slots are emptied (EmptyAllTexts)
+            fade = float(args[0]) if args and re.match(r"^[\d.]+$", args[0]) else 0.0
+            novel_page_start = None
+            attach_event({"type": "novel_clear", "fadeSec": fade})
+            if fade > 0:
+                advance_time(fade)
+            continue
+
+        # [スナップショット設定 <name>] / [スナップショット解除]: a CRI DSP bus snapshot (BusSnapshotApplyCommand /
+        # BusSnapshotResetCommand; DoExecute 5.1.0 RVA 0x412FD4C -> StorySoundManager.SetSnapshot 0x416473C ->
+        # CriAtomEx.ApplyDspBusSnapshot(name, 0 ms)). The name is GetSValue(0); 解除 passes null. In the game's ACF
+        # bathroom / smallhall / largehall put reverb on the voices and SEs (not BGM): src/engine/busSnapshot.ts.
+        # It takes no time (DoGetPlayTime 0) and holds until the next one, so it's part of the line's state.
+        # SetSnapshot returns early when the name doesn't change, so no event then.
+        if cmd in ("スナップショット設定", "スナップショット解除"):
+            name = args[0] if cmd == "スナップショット設定" and args else None
+            if name != state["audio"].get("busSnapshot"):
+                if name:
+                    state["audio"]["busSnapshot"] = name
+                else:
+                    state["audio"].pop("busSnapshot", None)  # absent = none, so parts without one don't change
+                attach_event({"type": "bus_snapshot", "snapshot": name})
+            continue
+
         # 8. Wait
         if cmd == "待機" and len(args) >= 2 and args[0] == "秒数指定":
             advance_time(float(args[1]))
@@ -1170,6 +1677,15 @@ def compile_script(
         # 9. Dialogue / Narration Turns
         if cmd in ("メッセージ表示", "ボイス無しメッセージ表示", "ノベルテキスト追加"):
             turn_elapsed_sec = 0.0
+            view_sec = 0.0
+            # the commands since a novel text's tap: with time in them, this line's lead-in; else its opening
+            line_lead_in: list[dict[str, Any]] = []
+            if novel_stop:
+                if lead_in_sec > 0:
+                    line_lead_in = lead_in
+                else:
+                    tail.extend(lead_in)
+                novel_stop, lead_in, lead_in_sec = False, [], 0.0
             if cmd == "メッセージ表示" and len(args) >= 3:
                 speaker_jp = args[0]
                 voice_ref = args[1]
@@ -1178,10 +1694,20 @@ def compile_script(
                 raw_text = m_dlg.group(3) if m_dlg else " ".join(args[2:])
                 turn_type = "dialogue"
             elif cmd == "ボイス無しメッセージ表示" and len(args) >= 2:
-                speaker_jp = args[0]
+                # MessageOnlyCommand: <speaker> <text> <viewSec>, single-space separated (an empty speaker leaves two
+                # spaces: 10300401). viewSec is ViewTime (GetRValue 0; 5.1.0 RVA 0x413BCEC, DoGetPlayTime), and unlike a
+                # voiced message it holds the timeline that long (IsWaitPlayEnd true, RVA 0x413BCD4). Every one of the 71
+                # (55 live) has one; until 2026-12-16 it was shown as text ("～♪ 5") and nothing waited.
+                m_raw = re.match(r"^\[ボイス無しメッセージ表示 (.*?)\s*\](?:\s*#.*|[^\[\]#]*(?:#.*)?)$", line, re.S)
+                raw_args = m_raw.group(1) if m_raw else arg_str
+                speaker_jp, _, rest = raw_args.partition(" ")
+                body, _, last = rest.rpartition(" ")
+                if body and re.match(r"^\d+(?:\.\d+)?$", last):
+                    raw_text, view_sec = body, float(last)
+                else:
+                    raw_text = rest
+                speaker_jp = speaker_jp or "NARRATION"
                 voice_ref = "なし"
-                m_dlg = re.match(r"^(\S+)\s+(.+)$", arg_str)
-                raw_text = m_dlg.group(2) if m_dlg else " ".join(args[1:])
                 turn_type = "unvoiced_dialogue"
             else:
                 speaker_jp = "NARRATION"
@@ -1240,19 +1766,35 @@ def compile_script(
                 "textJp": text_jp,
                 "tokensJp": lexer.parse(text_jp) if lexer else [{"t": text_jp}],
                 "translations": translations,
-                "preEvents": pending_events,
+                "preEvents": pending_events or line_lead_in,
                 "intraEvents": [],
                 "stateBefore": copy.deepcopy(state),
                 "stateAfter": copy.deepcopy(state),
             }
+            if turn_type == "novel":
+                # NovelView.AddTextAsync (RVA 0x43F0384): the text goes in the page's next slot (the one before turns
+                # oldTextColor), typed out over GetDisplayTime; the page holds what's been added since the last clear
+                if novel_page_start is None:
+                    novel_page_start = idx
+                voice_sec = VOICE_DURATIONS.get(turn_obj["voiceId"] or "")
+                display_sec = voice_sec if voice_sec else len(text_jp) * NOVEL_SEC_PER_CHAR
+                turn_obj["novel"] = {"pageStart": novel_page_start, "revealSec": round(display_sec, 3)}
+                turn_obj["durationSec"] = round(display_sec + NOVEL_AUTO_WAIT_SEC, 3)
             pending_events = []
             turns.append(turn_obj)
             # The commands since the previous line's last wait run as this message appears: they
             # open this line (a motion among them starts on this line, not the one before).
             line_start_overrides.clear()
             opening_timed.clear()
-            opening = list(tail)
+            opening = [*resumed_moves(), *tail]
             tail.clear()
+            if idx == 0:
+                # a [ボイス再生] with the first message (103-ep12-part8, 103-ep13-part5) starts line 1, not the opening
+                # before it, or a jump to line 1 (which skips the opening) would leave it out
+                with_message = [ev for ev in turn_obj["preEvents"]
+                                if ev["type"] == "voice_play" and ev["timestampSec"] == round(clock_sec, 3)]
+                turn_obj["preEvents"] = [ev for ev in turn_obj["preEvents"] if all(ev is not w for w in with_message)]
+                opening.extend(with_message)
             moved_cmds = {ev["motionCmd"] for ev in opening if ev.get("motionCmd")}
             for c in [*state["characters"].values(), *(ev["characterState"] for ev in opening if "characterState" in ev)]:
                 if c.get("motionCmd") in moved_cmds:
@@ -1260,12 +1802,31 @@ def compile_script(
             for ev in opening:
                 add_line_start_event(turn_obj, ev)
             refresh_opening(turn_obj)
+            if view_sec > 0:
+                advance_time(view_sec)
+            if turn_type == "novel":
+                # the game's clock moves on as auto mode would (the text, then the 1 s wait)
+                clock_sec += turn_obj["durationSec"]
+                novel_stop = True
             continue
 
+        # no handler took it: reported after the build (a dropped _アウト leaves the black on, 103-ep17-part8 until 2026-12-16)
+        UNHANDLED_COMMANDS.setdefault(cmd, set()).add(script_id)
+
     flush_tail()  # commands after the last line's final wait
+    # (after a part's last novel text, its closing commands, e.g. 10250101's BGM stop and fade to black, wait for a tap
+    # the reader has no line to hold: they're left out rather than covering the last page while it's read)
     for t in turns:
         for ev in t["preEvents"] + t["intraEvents"]:
             ev.pop("_animFrom", None)
+            for key in ("still", "video"):
+                if ev.get(key, 0) is None:
+                    ev.pop(key)
+        # no still or movie on screen: left out rather than null in every snapshot (the reader reads absent as none)
+        for snap in (t["stateBefore"], t.get("stateAfter")):
+            for key in ("still", "video"):
+                if snap is not None and snap.get(key, 0) is None:
+                    snap.pop(key)
 
     # Compute sub-clip start/end offsets for consecutive turns sharing the same voiceId
     i = 0
@@ -1394,6 +1955,8 @@ def compile_script(
     if lexer:
         lexicon, lex_tags = jp_lexer.collect_lexicon(lexer.d, (t["tokensJp"] for t in turns))
 
+    if turns:
+        opening_motions(turns[0])
     # each line's state at its end only feeds the manifest: the reader jumps to a line from its stateBefore
     after = [t.pop("stateAfter") for t in turns]
     asset_manifest = build_asset_manifest(turns, after)
@@ -1410,6 +1973,20 @@ def compile_script(
         "lexicon": lexicon,
         "lexTags": lex_tags,
     }
+
+
+def opening_motions(first: dict[str, Any]) -> None:
+    """A part's first line: how long each character's motion has been running at its message, when the opening
+    (preEvents) started it (`motionElapsedSec` in the line's snapshot). A skip to the message doesn't play a motion
+    command (CharaMotionCommand.DoExecute with skip, 5.1.0 RVA 0x4133A4C, never calls ModelHandler.Play); the game
+    seeks each character's last motion to the message instead (OnSkipAnimationCorrector.GetMotionState, RVA 0x414B240:
+    the message's startTimeSec minus the command's, through in -> action -> loop, AdvCharaMotionBaseLayer.CurrentState
+    0x4149F94), so a jump to line 1 or a skipped opening shows the pose the opening had reached (105-ep4-part3: 2.5 s)."""
+    started = {ev["motionCmd"]: ev["timestampSec"] for ev in first["preEvents"] if ev["type"] == "char_motion"}
+    for c in first["stateBefore"]["characters"].values():
+        elapsed = round(first["timestampSec"] - started.get(c.get("motionCmd"), first["timestampSec"]), 3)
+        if elapsed > 0:
+            c["motionElapsedSec"] = elapsed
 
 
 def build_asset_manifest(turns: list[dict[str, Any]], after: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1509,6 +2086,10 @@ def build_asset_manifest(turns: list[dict[str, Any]], after: list[dict[str, Any]
                     "url": se_url,
                     "firstTurnIndex": idx,
                 }
+            # [ボイス再生]'s voice, played outside a message line
+            ev_voice = ev.get("voiceUrl") if ev.get("type") == "voice_play" else None
+            if ev_voice and ev_voice not in voices:
+                voices[ev_voice] = {"id": ev.get("voiceId"), "url": ev_voice, "firstTurnIndex": idx}
 
         v_url = turn.get("voiceUrl")
         if v_url and v_url not in voices:
@@ -1732,6 +2313,10 @@ def main() -> None:
         print(f"[WARN] {len(failed)} part(s) failed to compile: {' '.join(failed)}")
     print(f"Wrote catalog to {catalog_path.relative_to(ROOT_DIR)}")
 
+    if UNHANDLED_COMMANDS:
+        print(f"\n[INFO] {len(UNHANDLED_COMMANDS)} script command(s) no handler took (dropped from the scenarios):")
+        for name, sids in sorted(UNHANDLED_COMMANDS.items(), key=lambda kv: -len(kv[1])):
+            print(f"  {name}: {len(sids)} script(s), e.g. {min(sids)}")
     if MISSING_ASSETS:
         print(
             f"\n[WARN] {len(MISSING_ASSETS)} referenced asset(s) are not in public/assets "

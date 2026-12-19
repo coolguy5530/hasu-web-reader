@@ -13,6 +13,7 @@ See docs/unity-crash-course.md for the background.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import struct
@@ -166,6 +167,62 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
     return times, values, attrs
 
 
+@functools.cache
+def _mirror_table() -> dict[int, tuple[int, float]]:
+    """Humanoid channel -> (the channel it takes its mirrored value from, sign); channels not listed stay."""
+    t: dict[int, tuple[int, float]] = {}
+    for i, name in enumerate(MUSCLE_NAMES):
+        a = MUSCLE_BASE + i
+        if name.startswith("Left "):
+            b = MUSCLE_BASE + MUSCLE_NAMES.index("Right " + name[5:])
+            t[a], t[b] = (b, 1.0), (a, 1.0)
+        elif not name.startswith("Right ") and "Left-Right" in name:
+            t[a] = (a, -1.0)
+    half = len(FINGER_MUSCLES) // 2
+    for k in range(half):
+        t[FINGER_BASE + k], t[FINGER_BASE + half + k] = (FINGER_BASE + half + k, 1.0), (FINGER_BASE + k, 1.0)
+    t[ROOT_T] = (ROOT_T, -1.0)  # root: reflect across x
+    t[ROOT_Q + 1], t[ROOT_Q + 2] = (ROOT_Q + 1, -1.0), (ROOT_Q + 2, -1.0)
+    # goals (LeftFoot, RightFoot, LeftHand, RightHand; T xyz + Q xyzw): the pairs swap, then reflect (t.x, q.y, q.z)
+    for left, right in ((0, 1), (2, 3)):
+        for k in range(7):
+            sign = -1.0 if k in (0, 4, 5) else 1.0
+            a, b = GOALS + left * 7 + k, GOALS + right * 7 + k
+            t[a], t[b] = (b, sign), (a, sign)
+    return t
+
+
+
+def mirror_humanoid(values: np.ndarray, attrs: list[int]) -> np.ndarray:
+    """A humanoid clip's channels as Unity plays them when the clip is mirrored (`m_MuscleClip.m_Mirror`, the
+    import's Mirror box): left and right swap (limb and finger muscles, IK goals), the midline's Left-Right and
+    Twist muscles (spine, chest, neck, head, jaw) change sign, and the root and goals reflect across x (t.x
+    negated, q -> (x, -y, -z, w)). Checked against Unity 2022.3.62f2 (scripts/unity_mirror/: the game's clips
+    played on Kaho's Avatar, read back with `HumanPoseHandler.GetHumanPose`, 2026-12-16): muscles within 0.001,
+    body rotation exact (the goals aren't in a HumanPose; they follow the root's rule). 488 of the 2,539 motions
+    the story scripts use have mirrored main clips (mot_00_03971, Rurino turning round in 103 Episode 15 Part 2,
+    turned the other way before). A channel whose partner the clip lacks would have nowhere to go: that raises
+    (none of the 488 has one)."""
+    rows = {a: i for i, a in enumerate(attrs)}
+    out = values.copy()
+    table = _mirror_table()
+    for a, i in rows.items():
+        if a in table:
+            src, sign = table[a]
+            if src not in rows:
+                raise ValueError(f"mirrored clip has channel {a} but not its partner {src}")
+            out[i] = sign * values[rows[src]]
+    return out
+
+
+def decode_humanoid_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """decode_clip for a humanoid clip, mirrored when the clip is (m_MuscleClip.m_Mirror), as Unity plays it."""
+    times, values, attrs = decode_clip(clip, fps)
+    if clip["m_MuscleClip"].get("m_Mirror"):
+        values = mirror_humanoid(values, attrs)
+    return times, values, attrs
+
+
 # ---------------------------------------------------------------------------
 # Quaternion helpers (x, y, z, w)
 # ---------------------------------------------------------------------------
@@ -283,11 +340,13 @@ FINGER_MUSCLES = [(hand, f, ph, ax) for hand in ("Left", "Right") for f in FINGE
 # Where each human bone's mass sits for Unity's body position (the centre of mass HumanPose.bodyPosition is):
 # a weighted mix of joint positions. Read off Unity 2022.3 (HumanPoseHandler.SetHumanPose's bodyPosition is
 # linear in the posed joints; a least-squares fit over 200 frames, then confirmed on two more Avatars to 0.0004 mm):
-# the hips a third of the way to the spine, the upper chest at the mean of itself, the neck and the shoulders,
+# the hips a third of the way from the upper legs' midpoint to the spine (on the game's Avatars that midpoint is the
+# hips joint; 2026-12-15, the PJSK models' Unity-built Avatars, whose upper legs sit 44 mm lower, and Tsuzuri's
+# 3d_costume_1001102201 (3 mm off before) showed it's the midpoint), the upper chest at the mean of itself, the neck and the shoulders,
 # head, hands, feet and toes at their joint, every other bone halfway to its child, and the LEFT forearm halfway
 # between the left upper arm (not the elbow) and the wrist (Unity's own quirk: the right one is elbow-wrist).
 MASS_POINT = {
-    "Hips": {"Hips": 2 / 3, "Spine": 1 / 3}, "Spine": {"Spine": 0.5, "Chest": 0.5}, "Chest": {"Chest": 0.5, "UpperChest": 0.5},
+    "Hips": {"LeftUpperLeg": 1 / 3, "RightUpperLeg": 1 / 3, "Spine": 1 / 3}, "Spine": {"Spine": 0.5, "Chest": 0.5}, "Chest": {"Chest": 0.5, "UpperChest": 0.5},
     "UpperChest": {"UpperChest": 0.25, "Neck": 0.25, "LeftShoulder": 0.25, "RightShoulder": 0.25},
     "Neck": {"Neck": 0.5, "Head": 0.5}, "Head": {"Head": 1.0},
     **{f"{s}{b}": v for s in ("Left", "Right") for b, v in (
@@ -444,6 +503,17 @@ class HumanoidBaker:
             node = arr[FINGERS.index(finger) * 3 + phal]
             if node >= 0 and avatar.h_axes_id[node] >= 0:
                 self.driven.setdefault(node, []).append((FINGER_BASE + i, axis))
+        # the body frame at zero muscles, back to the hips' rest rotation: Unity measures the body rotation against it
+        # (src/live/humanoid.ts bodyRef; identity within 0.1 deg on the game's Avatars, 3.17 deg on the PJSK ones)
+        lr = avatar.h_r.copy()
+        for node in self.driven:
+            ax = avatar.axes[avatar.h_axes_id[node]]
+            lr[node] = qmul(ax.pre, qconj(ax.post))
+        lt = avatar.h_t.copy()
+        for i in _ancestors(avatar.h_parent, avatar.hips) | {avatar.hips}:
+            lt[i], lr[i] = 0.0, np.array([0.0, 0.0, 0.0, 1.0])
+        _, qb0 = avatar.body_frame(avatar.global_pose(lt, lr)[0])
+        self.body_ref = qnorm(qmul(avatar.h_r[avatar.hips], qb0))
 
     def bake(self, times: np.ndarray, values: np.ndarray, attrs: list[int]):
         """-> (local rotations [F, human nodes, 4], hips translation [F, 3]) in Unity space."""
@@ -477,7 +547,7 @@ class HumanoidBaker:
                 lt[i], lr[i] = 0.0, identity
             g, _ = av.global_pose(lt, lr)
             com, qb = av.body_frame(g)
-            hq = qmul(root_q[f], qconj(qb))
+            hq = qnorm(qmul(root_q[f], qmul(self.body_ref, qconj(qb))))
             local_r[f, av.hips] = hq
             hips_t[f] = root_t[f] - qrot(hq, com)
         return local_r, hips_t
@@ -502,15 +572,16 @@ class HumanoidBaker:
         return float(np.mean(errs))
 
 
-def avatar_json(av: Avatar) -> dict:
+def avatar_json(av: Avatar, **extra) -> dict:
     """The humanoid part of an avatar JSON (export_live_avatar.py's format, which src/live/humanoid.ts and
-    mrs_smd.HumanPoseSolver read): human skeleton, muscle axes, muscle -> node map, masses, twist."""
+    mrs_smd.HumanPoseSolver read): human skeleton, muscle axes, muscle -> node map, masses, twist; `extra` goes first."""
     muscles: list = [None] * 95
     for node, chans in HumanoidBaker(av).driven.items():
         for attr, axis in chans:
             muscles[attr - MUSCLE_BASE] = [node, axis]
     rnd = lambda xs: [round(float(x), 7) for x in xs]  # noqa: E731
     return {
+        **extra,
         "avatar": av.name,
         "scale": float(av.scale),
         "hips": int(av.hips),

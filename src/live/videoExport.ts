@@ -1,7 +1,11 @@
 import * as THREE from "three";
+import type { StreamTargetChunk } from "mediabunny";
 import type { LiveStage } from "./LiveStage";
 import { MEMBER_COLORS } from "./memberColors";
-import { activeCues, type SubMode, type Subtitles } from "./subtitles";
+import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
+import { drawKaraoke } from "./karaokeCanvas";
+import { preloadMemberSymbols } from "./memberSymbols";
+import type { KaraokeFile, KaraokeMode } from "./karaoke";
 
 export type VideoCodecId = "avc" | "hevc" | "av1";
 export type ExportQuality = "ultra" | "high" | "balanced";
@@ -161,6 +165,8 @@ async function decodeAudioSlice(
   }
 }
 
+/** Draws the subtitles at `t`; returns the top of the topmost box (null when nothing is drawn), so the lyrics
+ *  can sit above it. */
 function drawSubtitles(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   width: number,
@@ -168,10 +174,10 @@ function drawSubtitles(
   subs: Subtitles,
   mode: SubMode,
   t: number,
-): void {
-  if (mode === "off") return;
-  const cues = activeCues(subs.cues, t, 2, subs.maxDur);
-  if (cues.length === 0) return;
+): number | null {
+  if (mode === "off") return null;
+  const cues = activeCues(subs.cues, t, MAX_SUB_CUES, subs.maxDur);
+  if (cues.length === 0) return null;
 
   const baseSize = Math.round(Math.min(width, height) * 0.038);
   const fontFamily = getComputedStyle(document.body).fontFamily || "sans-serif";
@@ -185,12 +191,16 @@ function drawSubtitles(
     if (mode !== "ja" && c.en) rows.push({ text: c.en, size: baseSize, color });
     if (mode !== "en" && c.ja) rows.push({ text: c.ja, size: mode === "both" ? Math.round(baseSize * 0.8) : baseSize, color: mode === "both" ? "#f1f5f9" : color });
   }
-  if (rows.length === 0) return;
+  if (rows.length === 0) return null;
 
-  let y = height * 0.94 - (rows.length - 1) * baseSize * 1.25;
+  // the last line's baseline at 94% of the height, counting the lines a "\n" adds
+  const lines = rows.flatMap((row) => row.text.split("\n").map(() => row.size * 1.3));
+  let y = height * 0.94 - (lines.reduce((sum, h) => sum + h, 0) - lines[lines.length - 1]);
+  const top = y - rows[0].size * 0.92;
   for (const row of rows) {
     for (const line of row.text.split("\n")) {
-      ctx.font = `700 ${row.size}px ${fontFamily}`;
+      // Medium, as the subtitles on the page (docs/ui.md "Type")
+      ctx.font = `500 ${row.size}px ${fontFamily}`;
       const measured = ctx.measureText(line).width;
       const fit = Math.min(1, (width * 0.9) / Math.max(1, measured));
       ctx.save();
@@ -208,6 +218,7 @@ function drawSubtitles(
       y += row.size * 1.3;
     }
   }
+  return top;
 }
 
 export interface VideoExportProgress {
@@ -230,6 +241,8 @@ export interface VideoExportOptions {
   includeAudio: boolean;
   subs?: Subtitles | null;
   subMode?: SubMode;
+  karaoke?: KaraokeFile | null;
+  karaokeMode?: KaraokeMode;
   preroll?: number;
   ready: (t: number) => boolean;
   previewCanvas?: HTMLCanvasElement | (() => HTMLCanvasElement | null) | null;
@@ -306,9 +319,8 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     cam: stage.getCameraSnapshot(),
   };
 
-  let writable: FileSystemWritableFileStream | null = null;
+  let fileWriter: WritableStreamDefaultWriter<FileSystemWriteChunkType> | null = null;
   let output: InstanceType<typeof mb.Output> | null = null;
-  let canceled = false;
 
   try {
     renderer.setPixelRatio(1);
@@ -322,6 +334,11 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     }
 
     const burnSubs = !!(opts.subs && opts.subMode && opts.subMode !== "off");
+    const burnKaraoke = !!(opts.karaoke && opts.karaokeMode && opts.karaokeMode !== "off");
+    if (burnKaraoke && opts.karaoke) {
+      const cids = opts.karaoke.songs.flatMap((s) => s.lines.flatMap((l) => l.c));
+      await preloadMemberSymbols(cids);
+    }
     const compose = document.createElement("canvas");
     compose.width = width;
     compose.height = height;
@@ -330,8 +347,14 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
 
     let target: InstanceType<typeof mb.BufferTarget> | InstanceType<typeof mb.StreamTarget>;
     if (opts.fileHandle) {
-      writable = await opts.fileHandle.createWritable();
-      target = new mb.StreamTarget(writable as unknown as WritableStream, { chunked: true });
+      // mediabunny locks the stream it's given and closes it (which saves the file) on finalize and on cancel
+      // alike, so it gets a pass-through: we close the file after a finished export and abort it (nothing partial
+      // is saved) after a failed or canceled one
+      const writer = (await opts.fileHandle.createWritable()).getWriter();
+      fileWriter = writer;
+      target = new mb.StreamTarget(new WritableStream<StreamTargetChunk>({ write: (chunk) => writer.write(chunk) }), {
+        chunked: true,
+      });
     } else {
       target = new mb.BufferTarget();
     }
@@ -395,8 +418,12 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
       stage.update(t, i === 0 && warmFrames === 0 ? 0 : frameDur);
 
       composeCtx.drawImage(glCanvas, 0, 0, width, height);
-      if (burnSubs && opts.subs && opts.subMode) {
-        drawSubtitles(composeCtx, width, height, opts.subs, opts.subMode, t);
+      const subTop = burnSubs && opts.subs && opts.subMode ? drawSubtitles(composeCtx, width, height, opts.subs, opts.subMode, t) : null;
+      if (burnKaraoke && opts.karaoke && opts.karaokeMode) {
+        // above a subtitle box, as on screen: the lyrics' baseline 3% of the height over the box (lift counts
+        // from their own bottom margin, 4.2% of the height)
+        const lift = subTop === null ? 0 : Math.max(0, Math.round(height - subTop - height * 0.042 + height * 0.03));
+        drawKaraoke(composeCtx, width, height, opts.karaoke, opts.karaokeMode, t, { lift, maxFontSize: Infinity });
       }
       if (i % 4 === 0 || i === total - 1) {
         const prev = getPreview();
@@ -427,9 +454,9 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     await output.finalize();
     output = null;
 
-    if (writable) {
-      await writable.close();
-      writable = null;
+    if (fileWriter) {
+      await fileWriter.close();
+      fileWriter = null;
       return {
         blob: null,
         streamed: true,
@@ -457,12 +484,11 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
       totalMs: performance.now() - tStart,
     };
   } catch (e) {
-    canceled = true;
+    // the file first, so mediabunny's queued chunks fail at once instead of being written out and then discarded
+    if (fileWriter) await fileWriter.abort().catch(() => {});
     if (output) await output.cancel().catch(() => {});
-    if (writable) await writable.abort().catch(() => {});
     throw e;
   } finally {
-    if (!canceled && writable) await writable.close().catch(() => {});
     renderer.setPixelRatio(saved.dpr);
     renderer.setSize(saved.size.x, saved.size.y, false);
     camera.aspect = saved.aspect;

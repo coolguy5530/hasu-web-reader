@@ -64,7 +64,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-BUCKET = "gs://hasu-web-reader-assets"
+BUCKET = "gs://hasu-archive-assets"
 WORK = ROOT / ".inspect-tmp" / "withmeets-subs"
 STAGES = ["transcribe", "lip", "format", "translate", "postprocess", "report", "subs"]
 
@@ -361,8 +361,10 @@ def bank_labels(live_id: str, cids: list[int], segs: list[dict], audio: Path, wo
     return labels
 
 
-def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work: Path) -> dict:
-    """Speaker per transcript segment (lip sync, then voice, then Gemini); returns how each was decided."""
+def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work: Path,
+              drop_songs: bool = False) -> dict:
+    """Speaker per transcript segment (lip sync, then voice, then Gemini); returns how each was decided.
+    drop_songs (concert profiles): drop lines inside the index's song timelines."""
     doc = json.loads(transcript.read_text())
     segs = doc["segments"]
     stats: dict = {"segments": len(segs), "by": {}, "agree_gemini": 0, "examples": []}
@@ -378,6 +380,20 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     stats["no_speech_dropped"] = len(dropped)
     stats["no_speech_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in dropped[:40]]
     segs = heard
+    # concerts: Gemini transcribes the songs as (misheard) lyrics. A song runs from its timeline to the next
+    # one (the index has no end times), so talk after a song with no talk timeline of its own is lost too.
+    index = json.loads((live_dir / "index.json").read_text())
+    if drop_songs:
+        timelines = sorted(index.get("timelines") or [], key=lambda t: t["start"])
+        ends = [t["start"] for t in timelines[1:]] + [float(index.get("duration") or 0)]
+        songs = [(t["start"], end) for t, end in zip(timelines, ends) if t.get("kind") == "song"]
+        heard, sung = [], []
+        for seg in segs:
+            mid = (seg["start_time"] + seg["end_time"]) / 2
+            (sung if any(a <= mid < b for a, b in songs) else heard).append(seg)
+        stats["song_dropped"] = len(sung)
+        stats["song_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in sung[:40]]
+        segs = heard
     # a line said in unison comes back once per voice: keep one (the first)
     kept = []
     for seg in sorted(segs, key=lambda s: s["start_time"]):
@@ -391,7 +407,6 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     stats["unison_dropped"] = len(segs) - len(kept)
     stats["segments"] = len(kept)
     doc["segments"] = segs = kept
-    index = json.loads((live_dir / "index.json").read_text())
     if not segs or not index.get("members") or not (live_dir / "lip").exists():
         stats["note"] = "no 3D members: Gemini's labels kept"
         names = [CHARACTERS[c][0] for c in cids]
@@ -575,6 +590,33 @@ def speaker_for(cue: dict, segs: list[tuple[float, float, str]]) -> str | None:
     return best
 
 
+def carry_split_ja(cues: list[dict]) -> int:
+    """A long line the subtitler splits (ids cue-N-1, cue-N-2, cue-N-2-1 …: one speaker) keeps its English
+    per part, but the Japanese can stay whole in the first part and leave the rest empty (393 of 44,415 cues
+    over the 85 streams, 2026-12-16). An empty part with English shows the part before it's Japanese, or,
+    when no part kept any, the parts' words (Gemini's words are whole lines: in all 345 split lines that kept
+    their Japanese, the words joined are that Japanese). Returns the cues filled."""
+    groups: dict[tuple[str, str | None], list[dict]] = {}
+    for cue in cues:
+        m = re.match(r"cue-\d+(?=-)", cue.get("id") or "")
+        if m:
+            groups.setdefault((m.group(0), cue.get("speaker")), []).append(cue)
+    filled = 0
+    for parts in groups.values():
+        if all((p.get("source_text") or "").strip() for p in parts):
+            continue
+        words = "".join(w.get("word") or "" for p in parts for w in p.get("words") or []).strip()
+        prev = ""
+        for p in sorted(parts, key=lambda p: p["start_time"]):
+            ja = (p.get("source_text") or "").strip()
+            en = (p.get("final_text") or p.get("translated_text") or "").strip()
+            if not ja and en and (prev or words):
+                p["source_text"] = prev or words
+                filled += 1
+            prev = (p.get("source_text") or "").strip() or prev
+    return filled
+
+
 def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, work: Path | None = None) -> int:
     doc = json.loads(postprocessed.read_text())
     cid_of = {CHARACTERS[c][0]: c for c in cids}
@@ -595,6 +637,7 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, wo
             if p >= VOICE_P:
                 a, b = key.split("|")
                 labelled.append((float(a), float(b), name))
+    carry_split_ja(doc["cues"])
     cues = []
     for cue in doc["cues"]:
         if attributed:  # the segment with the cue's words (crosstalk overlaps several), else the nearest
@@ -687,9 +730,10 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
                            "--profile", a.profile, "--speaker-map", smap, "--out", f["transcribe"]], log, cwd=subtitler_dir)
             account(live_id, f["transcribe"], live_dir, a)
         elif stage == "lip":
-            stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work)
+            stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work, drop_songs=a.profile.endswith("feslive"))
             (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
             say(f"{live_id}: {stats['segments']} segments ({stats.get('no_speech_dropped', 0)} dropped as no speech, "
+                f"{stats.get('song_dropped', 0)} as sung, "
                 f"{stats['unison_dropped']} unison duplicates); speakers by {stats['by']} {stats.get('note', '')}")
         elif stage == "format":
             run(subtitler + ["format", f["lip"], "--profile", a.profile, "--speaker-map", smap,

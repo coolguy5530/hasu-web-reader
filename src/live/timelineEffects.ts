@@ -95,7 +95,7 @@ const WHITE = (() => {
 })();
 
 /** One system's instanced draw, sized for its maxParticles. */
-class SystemDraw {
+export class SystemDraw {
   readonly mesh: THREE.Mesh;
   private geo: THREE.InstancedBufferGeometry;
   private attrs: Record<string, THREE.InstancedBufferAttribute> = {};
@@ -343,7 +343,7 @@ export class TimelineEffects {
 }
 
 /** A particle texture by name, loaded once (gamma-space project: sampled as stored). */
-function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
+export function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
   let t = cache.get(name);
   if (!t) {
     t = loader.load(url, () => onLoad());
@@ -354,7 +354,7 @@ function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureL
 }
 
 /** The page's camera axes mirrored back into Unity space (x flipped); three cameras look down -z. */
-function cameraBasis(camera: THREE.Camera): CameraBasis {
+export function cameraBasis(camera: THREE.Camera): CameraBasis {
   const e = camera.matrixWorld.elements;
   return {
     pos: [-e[12], e[13], e[14]], right: [-e[0], e[1], e[2]], up: [-e[4], e[5], e[6]], fwd: [e[8], -e[9], -e[10]],
@@ -382,7 +382,15 @@ export class VenueEffects {
   readonly group = new THREE.Group();
   private textures = new Map<string, THREE.Texture>();
   private loader = new THREE.TextureLoader();
-  private playing: { sys: SystemJson; sim: SystemSim; draw: SystemDraw; base: number; steps: number; caught: boolean; warm: number; prewarmed: boolean }[];
+  private playing: {
+    sys: SystemJson; sim: SystemSim; draw: SystemDraw; base: number; steps: number; caught: boolean; warm: number; prewarmed: boolean;
+    /**
+     * the tracked paths covering it (setActivations) with the scene state of their object, when it was last switched
+     * on, whether it's off now, and whether nothing ever switches it on (an inactive object above it no track names)
+     */
+    paths: { path: string; initial: boolean }[]; since: number; off: boolean; never: boolean;
+  }[];
+  private activation: ((path: string, t: number, initial: boolean) => { on: boolean; since: number }) | null = null;
   /** Every system has caught up to the time asked for. */
   ready = true;
 
@@ -393,8 +401,30 @@ export class VenueEffects {
       this.group.add(draw.mesh);
       const prewarmed = sys.prewarm && sys.looping; // the constructor's reset() has prewarmed it
       const warm = maxOf(sys.life) + maxOf(sys.delay);
-      return { sys, sim: new SystemSim(sys, hash(sys.path)), draw, base: NaN, steps: 0, caught: false, warm, prewarmed };
+      return { sys, sim: new SystemSim(sys, hash(sys.path)), draw, base: NaN, steps: 0, caught: false, warm, prewarmed, paths: [], since: -Infinity, off: !!sys.inactive?.length, never: !!sys.inactive?.length };
     });
+  }
+
+  /**
+   * The timelines' ActivationTracks on venue objects (venueActivations.ts): a system under a switched path plays
+   * only while it's on, from the moment it's switched on (a disabled ParticleSystem loses its particles; enabling
+   * it plays it from the start, playOnAwake). Tracks name the full scene path, the systems' paths leave out the
+   * scene's root object (export_live_effects.py --venue): matched below the root.
+   */
+  setActivations(paths: string[], state: (path: string, t: number, initial: boolean) => { on: boolean; since: number }) {
+    this.activation = state;
+    for (const p of this.playing) {
+      // a track on a root object itself can't be matched (the paths don't say which root a system is under); as of
+      // 2026-12-15 none of those (ShadowWall_2512, MirrorBall, FireWorks_2508) holds a system
+      const covering = paths
+        .map((path) => ({ path, below: path.includes("/") ? path.slice(path.indexOf("/") + 1) : null }))
+        .filter(({ below }) => below !== null && (p.sys.path === below || p.sys.path.startsWith(`${below}/`)));
+      const inactive = p.sys.inactive ?? [];
+      p.paths = covering.map(({ path, below }) => ({ path, initial: !inactive.includes(below!) }));
+      // every object the scene stores inactive above it has to be switched on by some track
+      p.never = inactive.some((q) => !covering.some(({ below }) => below === q));
+      p.off = p.never;
+    }
   }
 
   private texture(name: string): THREE.Texture {
@@ -405,6 +435,25 @@ export class VenueEffects {
     const deadline = performance.now() + CATCH_UP_MS;
     this.ready = true;
     for (const p of this.playing) {
+      if (p.never) continue;
+      if (p.paths.length && this.activation) {
+        let on = true, since = -Infinity;
+        for (const { path, initial } of p.paths) {
+          const st = this.activation(path, t, initial);
+          on &&= st.on;
+          since = Math.max(since, st.since);
+        }
+        p.off = !on;
+        if (p.off) continue;
+        if (since !== p.since) {
+          // switched on at `since`: the seek below plays it from there
+          p.since = since;
+          p.base = NaN;
+          if (p.prewarmed) p.sim.reset(); // a fresh, prewarmed start (the seek below keeps a prewarmed one as it is)
+        }
+      }
+      // when it started playing: the moment it was last switched on, else the live's start
+      const origin = Number.isFinite(p.since) ? p.since : 0;
       const at = p.base + p.steps * STEP;
       const seek = Number.isNaN(at) || t < at - 1e-6 || (p.caught && t - at > Math.max(p.warm, 1));
       if (seek && p.prewarmed) {
@@ -412,12 +461,13 @@ export class VenueEffects {
         p.base = t;
         p.steps = 0;
       } else if (seek) {
+        // a looping system from its last whole period (a warm-up's worth before t)
         const period = Math.max(p.sys.duration, STEP);
-        p.base = !p.sys.looping ? 0 : Math.max(0, Math.floor((t - p.warm) / period) * period);
+        p.base = !p.sys.looping ? origin : Math.max(origin, origin + Math.floor((t - p.warm - origin) / period) * period);
         p.sim.reset();
         p.steps = 0;
         // a one-shot long over: nothing left to simulate
-        if (!p.sys.looping && t > p.sys.duration + p.warm) p.steps = Math.floor(t / STEP + 1e-6);
+        if (!p.sys.looping && t > origin + p.sys.duration + p.warm) p.steps = Math.floor((t - origin) / STEP + 1e-6);
       }
       const target = Math.floor((t - p.base) / STEP + 1e-6);
       while (p.steps < target && (target - p.steps < 3 || performance.now() < deadline)) {
@@ -432,7 +482,7 @@ export class VenueEffects {
   draw(camera: THREE.Camera) {
     const basis = cameraBasis(camera);
     for (const p of this.playing) {
-      if (p.caught) p.draw.fill(p.sim, basis);
+      if (p.caught && !p.off) p.draw.fill(p.sim, basis);
       else p.draw.mesh.visible = false;
     }
   }

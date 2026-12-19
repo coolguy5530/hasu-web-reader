@@ -3,8 +3,15 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { installRemoteAssets } from "./remoteAssets";
+import { startLoadReport } from "./loadReport";
+import { betaEarly } from "./beta/early";
 
-installRemoteAssets();
+// the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
+if (__BETA__) {
+  betaEarly();
+  void import("./beta").then((m) => m.installBeta());
+}
+installRemoteAssets(true); // (and keep the story's files: assetCache.ts)
 
 // The site's address without a reader link (?story=, ?script=, ?line=, ?menu=, ?resume=, ?cast=) is the front page; a reader link,
 // the common case (shared links), opens the reader, whose code is in this bundle. The front page loads its own.
@@ -12,6 +19,7 @@ const Home = lazy(() => import("./Home"));
 const CreditsPage = lazy(() => import("./CreditsPage"));
 const params = new URLSearchParams(window.location.search);
 const reader = ["story", "script", "line", "menu", "resume", "cast"].some((k) => params.has(k));
+if (reader) startLoadReport("story", params.get("story") ?? params.get("script"));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

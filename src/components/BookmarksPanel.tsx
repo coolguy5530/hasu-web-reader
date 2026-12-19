@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Bookmark as BookmarkIcon, Download, Play, Trash2, Upload, X } from "lucide-react";
 import type { EpisodeSummary } from "../types/scenario";
 import { episodePartLabel } from "../storySlug";
+import { Keycap } from "./Keycap";
+import { FOCUS, TAP_44_SMALL } from "./readerFocus";
 import {
   Bookmark,
   LibraryV1,
@@ -43,7 +45,7 @@ const BookmarkRow: React.FC<{ bookmark: Bookmark; readable: boolean; onOpen: () 
           className="min-w-0 flex-1 text-left disabled:cursor-not-allowed disabled:opacity-50"
         >
           <div className="flex items-baseline gap-2 text-xs">
-            <span className="font-bold text-slate-200">{b.speakerEn || b.speakerJp || "Narration"}</span>
+            <span className="font-medium text-slate-200">{b.speakerEn || b.speakerJp || "Narration"}</span>
             <span className="font-mono text-[11px] text-slate-500">#{b.lineNumber}</span>
           </div>
           <p className="mt-0.5 text-sm text-slate-300 group-hover:text-white">{b.excerptEn || b.textJp}</p>
@@ -68,7 +70,7 @@ const BookmarkRow: React.FC<{ bookmark: Bookmark; readable: boolean; onOpen: () 
         placeholder="Add a note…"
         rows={note ? 2 : 1}
         aria-label={`Note for line ${b.lineNumber}`}
-        className="mt-2 w-full resize-y rounded-lg border border-slate-800 bg-[#0f1724] px-2 py-1 text-xs text-slate-200 placeholder:text-slate-500 focus:border-[#7c9ff5]/70 focus:outline-none"
+        className="mt-2 w-full resize-y rounded-lg border border-slate-800 bg-[#0f1724] px-2 py-1 text-xs text-slate-200 placeholder:text-slate-500 focus:border-action/70 focus:outline-none"
       />
     </li>
   );
@@ -134,17 +136,19 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
       >
         <div className="flex items-start justify-between gap-3 p-5 pb-3">
           <div>
-            <h2 className="text-base font-semibold text-white">Bookmarks</h2>
+            <h2 className="text-base font-medium text-white">Bookmarks</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Saved in this browser. Press <kbd className="rounded bg-slate-800 px-1 font-mono">B</kbd> to bookmark
-              the current line; use Export to move them to another device.
+              Saved in this browser.{" "}
+              <span className="touch:hidden">Press <Keycap k="B" className="-my-1" /> to bookmark the current line. </span>
+              Use Export to move them to another device.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close bookmarks"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            // the drawn button is 24 px; its tap area 44 px on touch screens
+            className={`rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white ${TAP_44_SMALL} ${FOCUS}`}
           >
             <X className="h-4 w-4" />
           </button>
@@ -153,19 +157,19 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
           {resume && resumeEp && (
             <section>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#9db8ff]">Continue reading</h3>
+              <h3 className="text-[11px] font-medium uppercase tracking-wider text-action">Continue reading</h3>
               <button
                 type="button"
                 onClick={() => onOpen(resume)}
-                className="mt-2 flex w-full items-center gap-3 rounded-xl border border-[#7c9ff5]/40 bg-[#7c9ff5]/10 p-3 text-left transition hover:bg-[#7c9ff5]/20"
+                className="mt-2 flex w-full items-center gap-3 rounded-xl border border-action/40 bg-action/10 p-3 text-left transition hover:bg-action/20"
               >
-                <Play className="h-4 w-4 shrink-0 text-[#9db8ff]" />
+                <Play className="h-4 w-4 shrink-0 text-action" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold text-white">{partTitle(resume.scriptId, resumeEp)}</div>
+                  <div className="truncate font-medium text-white">{partTitle(resume.scriptId, resumeEp)}</div>
                   <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
                     <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-800">
                       <span
-                        className="block h-full rounded-full bg-[#7c9ff5]"
+                        className="block h-full rounded-full bg-action-gradient"
                         style={{ width: `${(100 * resume.lineNumber) / Math.max(1, resume.totalTurns)}%` }}
                       />
                     </span>
@@ -189,7 +193,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
               const list = [...groups.get(scriptId)!].sort((a, b) => a.lineNumber - b.lineNumber);
               return (
                 <section key={scriptId} className="mt-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#9db8ff]">
+                  <h3 className="text-[11px] font-medium uppercase tracking-wider text-action">
                     {episodePartLabel(scriptId)}
                     {ep && <span className="ml-2 normal-case tracking-normal text-slate-400">{partTitle(scriptId, ep)}</span>}
                   </h3>
@@ -210,7 +214,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
             onClick={doExport}
             className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#111927] px-3 py-1.5 text-xs text-slate-200 hover:bg-[#182336]"
           >
-            <Download className="h-3.5 w-3.5 text-[#7c9ff5]" />
+            <Download className="h-3.5 w-3.5 text-action" />
             Export
           </button>
           <button
@@ -218,7 +222,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
             onClick={() => fileRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#111927] px-3 py-1.5 text-xs text-slate-200 hover:bg-[#182336]"
           >
-            <Upload className="h-3.5 w-3.5 text-[#7c9ff5]" />
+            <Upload className="h-3.5 w-3.5 text-action" />
             Import
           </button>
           <input

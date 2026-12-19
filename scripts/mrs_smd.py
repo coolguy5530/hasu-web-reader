@@ -105,11 +105,49 @@ class HumanPoseSolver:
             total = sum(ends.values())
             self.mass.append((m, [(B[k], w / total) for k, w in ends.items()] if total else [(B[b], 1.0)]))
         self.scale = av["scale"]
+        # the viewer's bodyRef (HumanoidSolver): the body frame at zero muscles, back to the hips' rest rotation
+        zero = self.rest_r[None].copy()
+        for node in self.driven:
+            zero[:, node] = self.unproject(node, np.zeros((1, 3)))
+        _, qb0 = self._body_frame(zero)
+        self.body_ref = qnorm(qmul(self.rest_r[self.hips], qb0[0]))
 
     def _axes(self, node: int):
         ax = self.av["axes"][self.av["nodes"][node]["axes"]]
         return (np.array(ax["pre"]), np.array(ax["post"]), np.array(ax["sgn"]), np.array(ax["min"]),
                 np.array(ax["max"]))
+
+    def _body_frame(self, model: np.ndarray):
+        """Centre of mass and body frame of local rotations [F, nodes, 4], as the viewer computes them
+        (HumanoidSolver.solve): hips and ancestors at the origin."""
+        F = model.shape[0]
+        n = len(self.parent)
+        gt = np.zeros((F, n, 3))
+        gr = np.zeros((F, n, 4))
+        for i in range(n):
+            p = self.parent[i]
+            lt = np.zeros(3) if i in self.zeroed else self.rest_t[i]
+            lr = np.broadcast_to([0.0, 0.0, 0.0, 1.0], (F, 4)) if i in self.zeroed else model[:, i]
+            if p < 0:
+                gt[:, i] = lt
+                gr[:, i] = lr
+            else:
+                gt[:, i] = gt[:, p] + qrot(gr[:, p], np.broadcast_to(lt, (F, 3)))
+                gr[:, i] = qmul(gr[:, p], lr)
+        num, den = np.zeros((F, 3)), 0.0
+        for m, ends in self.mass:
+            num += m * sum(gt[:, n] * w for n, w in ends)
+            den += m
+        com = num / den
+        B = self.av["bones"]
+        up = (gt[:, B["LeftUpperArm"]] + gt[:, B["RightUpperArm"]]) / 2 - (gt[:, B["LeftUpperLeg"]] + gt[:, B["RightUpperLeg"]]) / 2
+        right = (gt[:, B["RightUpperLeg"]] - gt[:, B["LeftUpperLeg"]]) + (gt[:, B["RightUpperArm"]] - gt[:, B["LeftUpperArm"]])
+        up /= np.linalg.norm(up, axis=1, keepdims=True)
+        fwd = np.cross(right, up)
+        fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
+        right = np.cross(up, fwd)
+        qb = np.array([_mat_to_quat(np.stack([right[f], up[f], fwd[f]], 1)) for f in range(F)])
+        return com, qb
 
     def muscles_of(self, node: int, q: np.ndarray) -> np.ndarray:
         """Local rotations [F, 4] -> muscle values [F, 3] (0 on axes without a muscle), clamped."""
@@ -150,37 +188,12 @@ class HumanPoseSolver:
                 only[:, axis] = m3[:, axis]
             model[:, node] = self.unproject(node, only)
 
-        # body frame as the viewer computes it (HumanoidSolver.solve): hips and ancestors at origin
-        n = len(self.parent)
-        gt = np.zeros((F, n, 3))
-        gr = np.zeros((F, n, 4))
-        for i in range(n):
-            p = self.parent[i]
-            lt = np.zeros(3) if i in self.zeroed else self.rest_t[i]
-            lr = np.broadcast_to([0.0, 0.0, 0.0, 1.0], (F, 4)) if i in self.zeroed else model[:, i]
-            if p < 0:
-                gt[:, i] = lt
-                gr[:, i] = lr
-            else:
-                gt[:, i] = gt[:, p] + qrot(gr[:, p], np.broadcast_to(lt, (F, 3)))
-                gr[:, i] = qmul(gr[:, p], lr)
-        num, den = np.zeros((F, 3)), 0.0
-        for m, ends in self.mass:
-            num += m * sum(gt[:, n] * w for n, w in ends)
-            den += m
-        com = num / den
-        B = self.av["bones"]
-        up = (gt[:, B["LeftUpperArm"]] + gt[:, B["RightUpperArm"]]) / 2 - (gt[:, B["LeftUpperLeg"]] + gt[:, B["RightUpperLeg"]]) / 2
-        right = (gt[:, B["RightUpperLeg"]] - gt[:, B["LeftUpperLeg"]]) + (gt[:, B["RightUpperArm"]] - gt[:, B["LeftUpperArm"]])
-        up /= np.linalg.norm(up, axis=1, keepdims=True)
-        fwd = np.cross(right, up)
-        fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
-        right = np.cross(up, fwd)
-        qb = np.array([_mat_to_quat(np.stack([right[f], up[f], fwd[f]], 1)) for f in range(F)])
-        # hips = rootQ * conj(qb), hipsT = rootT - hips * com  =>  rootQ = hips * qb, rootT = hipsT + hips * com
+        com, qb = self._body_frame(model)
+        # hips = rootQ * ref * conj(qb), hipsT = rootT - hips * com  =>  rootQ = hips * qb * conj(ref),
+        # rootT = hipsT + hips * com (ref: the viewer's bodyRef, identity within 0.1 deg on the game's Avatars)
         # like ReceiveMotion's HumanPose: body position / humanScale in the packet frame (the viewer
         # places it at root + rootRotation * (position * humanScale), as for the later recordings)
-        body_q = qnorm(qmul(hips_q, qb))
+        body_q = qnorm(qmul(qmul(hips_q, qb), np.broadcast_to(qconj(self.body_ref), qb.shape)))
         body_t = (hips_t + qrot(hips_q, com)) / self.scale
         return body_t, body_q, muscles
 

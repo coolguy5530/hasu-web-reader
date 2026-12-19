@@ -1,19 +1,31 @@
 #!/usr/bin/env python3
-"""Export story costumes from the raw game data (data-inspect/) as GLB files for the reader.
+"""Export costumes from the raw game data (data-inspect/) as GLB files for the story reader and the
+choreo viewer (both load `3d/costume/<id>/`).
 
-A costume (`3d_costume_<id>`) is a prefab bundle: the body rig with the face rig nested under its
-head, skinned mesh renderers whose meshes live in the body and face `.fbx` bundles, and materials
-(MELPOT/Toon/UberToonShader for body, hair and face; Character/ToonShader_CharacterEye,
+A costume (`3d_costume_<id>`) is a prefab bundle: the body rig and, beside it, the face rig
+(`3d_face_<id>`), skinned mesh renderers whose meshes live in the body and face `.fbx` bundles, and
+materials (MELPOT/Toon/UberToonShader for body, hair and face; Character/ToonShader_CharacterEye,
 ..._CharacterHighlight and Highlight_Distortion for the eyes) whose textures sit in other bundles.
 The whole dependency closure is loaded into one UnityPy environment so references resolve.
 
 The GLB holds:
-  - every transform under the prefab root, with Unity names (bones `<Chr>DeA_*`, the face rig)
+  - every transform under the prefab root, with Unity names (bones `<Chr>DeA_*`, the face rig), in
+    the prefab's own hierarchy; inactive GameObjects carry `extras.active: false`
   - one skinned mesh per renderer (positions, normals, tangents, uv0/uv1, vertex colours,
-    joints/weights), blendshapes as morph targets named like Unity's channels (`Face_.Mouth_A`)
+    joints/weights), blendshapes as sparse morph targets named like Unity's channels (`Face_.Mouth_A`);
+    renderer nodes carry `extras.rootBone` (Unity draws a skinned mesh in its root bone's space),
+    `rendererEnabled: false` for disabled renderers and `meshCategory` (Inspix.CharacterMeshCategory
+    from the prefab's CharacterMeshReference: 0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye; the live
+    timelines' avatar renderer tracks pick materials by it)
+  - the prefab's FaceBonesCopier pairs as node extras `faceBonesCopier` (face_bones_copier below)
   - materials named like Unity's, with the complete Unity material in `extras.unity`:
     shader, keywords, render queue, every float / colour, and every texture slot (texture index,
-    tiling/offset). Colour textures are lossy WebP; control maps and masks lossless WebP.
+    tiling/offset). Colour textures are lossy WebP; control maps and masks lossless WebP. The glTF
+    material itself has the main texture, the 1st-shadow texture as occlusionTexture (project
+    convention), doubleSided from _CullMode/_Cull 0 and alphaMode BLEND / MASK from the blend state:
+    the choreo viewer's plain look draws with those.
+Costumes also get `<id>_materials.json` (UberToon values, export_toon_materials.py's format) and
+`<id>_astc.glb` (export_astc.py).
 Conversion matches the motion GLBs: position (-x, y, z), rotation (x, -y, -z, w), triangle winding
 reversed, tangent w negated, inverse bind matrices mirrored.
 
@@ -21,8 +33,9 @@ Story props (`ppadv*`) are prefab bundles too, drawn by MeshRenderers (the mesh 
 MeshFilter, no bones), and export the same way into the props folder.
 
 Usage:
-  uv run scripts/export_costume.py 3d_costume_1001103101 [...] [--out public/assets/3d/costume]
+  uv run scripts/export_costume.py 3d_costume_1001103101 [...] [--out public/assets/3d/costume] [--check]
   uv run scripts/export_costume.py ppadv006_pamphlet --out public/assets/3d/ppadv
+--check compares each mesh's vertex and triangle counts in the GLB with the Unity Mesh.
 """
 
 from __future__ import annotations
@@ -30,6 +43,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -41,12 +55,15 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unity_assets as UA  # noqa: E402
 import export_astc  # noqa: E402
+from export_toon_materials import COLORS, FLOATS, UBER  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDEX = ROOT / ".inspect-tmp" / "ios_index.jsonl"
 DEFAULT_OUT = ROOT / "public" / "assets" / "3d" / "costume"
 MIRROR = np.diag([-1.0, 1.0, 1.0, 1.0])
 BUILTIN_QUAD = 10210  # Unity's Quad in `Library/unity default resources`
+LIGHTBAKE_SHADER = re.compile(r"(^|/)RS_LightBake_")
+BLEND_SHADERS = ("Highlight", "Distortion")  # Character/ToonShader_CharacterHighlight, Character/Highlight_Distortion
 DATA_TEXTURE_HINTS = ("controlmap", "mask", "normal", "gloss", "matcap", "_nml", "_ctrl")
 # Material slots that hold data rather than colour: these textures stay lossless whatever their file is
 # called (some control maps are misspelled, e.g. `SCSch016MegPwS_Cos_contolmap2`).
@@ -93,6 +110,21 @@ class Glb:
         self.gltf["accessors"].append(acc)
         return len(self.gltf["accessors"]) - 1
 
+    def sparse_vec3(self, count: int, idx: np.ndarray, vals: np.ndarray) -> int:
+        """VEC3 float accessor of `count` zeros with `vals` at `idx` (morph target deltas)."""
+        acc = {"componentType": 5126, "count": count, "type": "VEC3"}
+        lo = hi = np.zeros(3)
+        if len(idx):
+            order = np.argsort(idx, kind="stable")
+            idx, vals = idx[order].astype(np.uint32), vals[order].astype(np.float32)
+            acc["sparse"] = {"count": int(len(idx)),
+                             "indices": {"bufferView": self.view(idx.tobytes()), "componentType": 5125},
+                             "values": {"bufferView": self.view(vals.tobytes())}}
+            lo, hi = np.minimum(vals.min(axis=0), 0), np.maximum(vals.max(axis=0), 0)
+        acc["min"], acc["max"] = [float(x) for x in lo], [float(x) for x in hi]
+        self.gltf["accessors"].append(acc)
+        return len(self.gltf["accessors"]) - 1
+
     def write(self, path: Path) -> None:
         """Serialize with pygltflib (it validates the structure and writes the GLB container)."""
         g = dict(self.gltf)
@@ -126,6 +158,9 @@ class CostumeExporter:
         self.textures: dict[tuple[str, int], int] = {}  # Texture2D -> glTF texture index
         self.materials: dict[tuple[str, int], int] = {}
         self.sampler_of: dict[tuple[int, int], int] = {}
+        self.categories: dict[tuple[str, int], int] = {}  # renderer -> CharacterMeshCategory
+        self.toon: dict[str, dict] = {}  # UberToon materials, for <id>_materials.json
+        self.mesh_report: list[dict] = []  # per renderer: the Unity Mesh's counts (--check)
 
     # --- transforms ---------------------------------------------------------------------------
     def roots(self) -> list:
@@ -268,9 +303,30 @@ class CostumeExporter:
         main = textures.get("_MainTex") or textures.get("_MainTexture")
         if main:
             mat["pbrMetallicRoughness"] = {"baseColorTexture": {"index": main["index"]}, "metallicFactor": 0, "roughnessFactor": 1}
+        # the glTF material's own state, for viewers that don't run the game's shaders
+        if "_1stShadowTex" in textures:
+            mat["occlusionTexture"] = {"index": textures["_1stShadowTex"]["index"]}
+        if floats.get("_CullMode", floats.get("_Cull", 2.0)) == 0:
+            mat["doubleSided"] = True
+        if (floats.get("_SurfaceMode", 0) == 1 or floats.get("_Surface", 0) == 1
+                or (floats.get("_BlendRGBSrc") == 5 and floats.get("_BlendRGBDst") == 10)
+                or (floats.get("_SrcBlend") == 5 and floats.get("_DstBlend") == 10)
+                or any(w in (shader or "") for w in BLEND_SHADERS)):  # SrcAlpha / OneMinusSrcAlpha
+            mat["alphaMode"] = "BLEND"
+        elif floats.get("_AlphaClip", 0) == 1:
+            mat["alphaMode"] = "MASK"
+            mat["alphaCutoff"] = floats.get("_AlphaClipThreshold", 0.5)
         g = self.glb.gltf
         g["materials"].append(mat)
         self.materials[key] = len(g["materials"]) - 1
+        if shader == UBER:
+            names = {slot: self.glb.gltf["textures"][t["index"]]["name"] for slot, t in textures.items()}
+            colours = dict(props["m_Colors"])
+            uniforms = {u: floats[k] for k, u in FLOATS.items() if k in floats}
+            uniforms.update({u: [round(float(colours[k][c]), 4) for c in "rgb"] for k, u in COLORS.items() if k in colours})
+            self.toon[tt["m_Name"]] = {"uniforms": uniforms, "mainTex": names.get("_MainTex"),
+                                       "shadow1Tex": names.get("_1stShadowTex"), "shadow2Tex": names.get("_2ndShadowTex"),
+                                       "gameTextures": names}
         return self.materials[key]
 
     # --- skinned meshes -------------------------------------------------------------------------
@@ -365,15 +421,24 @@ class CostumeExporter:
         h = MeshHandler(mesh)
         h.process()
         nv = h.m_VertexCount
+        # the venues' lightbake shaders (RS_LightBake_*, on 4 story sets) read their light layers (_A_Lightmap) and
+        # metallic map on uv2
+        uv_sets = self.uv_sets
+        if any(LIGHTBAKE_SHADER.search(self.glb.gltf["materials"][mi]["extras"]["unity"]["shader"] or "")
+               for mi in (self.material(robj.assets_file, slots[k]) for k in range(drawn)) if mi is not None):
+            uv_sets = max(uv_sets, 3)
         pos = np.array(h.m_Vertices, dtype=np.float64).reshape(nv, -1)[:, :3] * [-1, 1, 1]
         attrs = {"POSITION": self.glb.accessor(pos, "VEC3", minmax=True)}
         if h.m_Normals:
             nrm = np.array(h.m_Normals, dtype=np.float64).reshape(nv, -1)[:, :3] * [-1, 1, 1]
+            nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12  # glTF wants unit normals
             attrs["NORMAL"] = self.glb.accessor(nrm, "VEC3")
-        if h.m_Tangents:
+        if h.m_Normals and h.m_Tangents:  # glTF wants tangents only beside normals
             tan = np.array(h.m_Tangents, dtype=np.float64).reshape(nv, 4) * [-1, 1, 1, -1]
+            tan[:, :3] /= np.linalg.norm(tan[:, :3], axis=1, keepdims=True) + 1e-12
+            tan[:, 3] = np.where(tan[:, 3] < 0, -1.0, 1.0)
             attrs["TANGENT"] = self.glb.accessor(tan, "VEC4")
-        for i, uv in enumerate((h.m_UV0, h.m_UV1, h.m_UV2)[: self.uv_sets]):
+        for i, uv in enumerate((h.m_UV0, h.m_UV1, h.m_UV2)[:uv_sets]):
             if uv:
                 a = np.array(uv, dtype=np.float64).reshape(nv, -1)[:, :2].copy()
                 a[:, 1] = 1.0 - a[:, 1]   # Unity uv origin bottom-left -> glTF top-left
@@ -404,7 +469,7 @@ class CostumeExporter:
                 # all hang off <Chr>_Head): every vertex follows bone 0.
                 w = np.tile([1.0, 0.0, 0.0, 0.0], (nv, 1))
                 j = np.zeros((nv, 4), dtype=np.int64)
-            attrs["JOINTS_0"] = self.glb.accessor(j, "VEC4", ctype=5123)
+            attrs["JOINTS_0"] = self.glb.accessor(j, "VEC4", ctype=5121 if len(bones) <= 256 else 5123)
             attrs["WEIGHTS_0"] = self.glb.accessor(w, "VEC4")
             ibm = np.array([MIRROR @ matrix(m) @ MIRROR for m in mesh.m_BindPose])
             # glTF stores matrices column-major
@@ -415,21 +480,23 @@ class CostumeExporter:
             skin_idx = len(g["skins"]) - 1
         elif tt.get("m_Bones"):
             print(f"  [warn] {go['m_Name']}: bones outside the costume hierarchy, exported unskinned")
-        # morph targets from blendshape channels (last frame of each channel = full weight)
+        # morph targets from blendshape channels (last frame of each channel = full weight), sparse:
+        # a channel moves a few hundred of the mesh's vertices
         targets, names = [], []
         shapes = mesh.m_Shapes
         if shapes and shapes.channels:
             sv = shapes.vertices
-            for ch in shapes.channels:
-                shape = shapes.shapes[ch.frameIndex + ch.frameCount - 1]
-                dp = np.zeros((nv, 3)); dn = np.zeros((nv, 3))
-                for k in range(shape.firstVertex, shape.firstVertex + shape.vertexCount):
-                    v = sv[k]
-                    dp[v.index] = (-v.vertex.x, v.vertex.y, v.vertex.z)
-                    dn[v.index] = (-v.normal.x, v.normal.y, v.normal.z)
-                t = {"POSITION": self.glb.accessor(dp, "VEC3", minmax=True)}
-                if "NORMAL" in attrs:
-                    t["NORMAL"] = self.glb.accessor(dn, "VEC3")
+            s_idx = np.array([v.index for v in sv], np.int64)
+            s_pos = np.array([[v.vertex.x, v.vertex.y, v.vertex.z] for v in sv], np.float64).reshape(-1, 3) * [-1, 1, 1]
+            s_nrm = np.array([[v.normal.x, v.normal.y, v.normal.z] for v in sv], np.float64).reshape(-1, 3) * [-1, 1, 1]
+            full = [shapes.shapes[ch.frameIndex + ch.frameCount - 1] for ch in shapes.channels]
+            # normal deltas only if a shape has them (zero for the others); most face shapes don't
+            with_normals = "NORMAL" in attrs and any(s.hasNormals for s in full)
+            for ch, shape in zip(shapes.channels, full):
+                sl = slice(shape.firstVertex, shape.firstVertex + shape.vertexCount)
+                t = {"POSITION": self.glb.sparse_vec3(nv, s_idx[sl], s_pos[sl])}
+                if with_normals:
+                    t["NORMAL"] = self.glb.sparse_vec3(nv, s_idx[sl] if shape.hasNormals else s_idx[:0], s_nrm[sl])
                 targets.append(t)
                 names.append(ch.name)
         # one primitive per sub-mesh, with the renderer's material for that slot
@@ -439,7 +506,9 @@ class CostumeExporter:
             stride = 2 if h.m_Use16BitIndices else 4
             first = sm.firstByte // stride
             tri = idx[first:first + sm.indexCount].reshape(-1, 3)[:, [0, 2, 1]]  # reverse winding
-            prim = {"attributes": attrs, "indices": self.glb.accessor(tri.reshape(-1), "SCALAR", ctype=5125),
+            tri = tri + int(getattr(sm, "baseVertex", 0) or 0)
+            prim = {"attributes": attrs,
+                    "indices": self.glb.accessor(tri.reshape(-1), "SCALAR", ctype=5123 if nv <= 65535 else 5125),
                     "material": self.material(robj.assets_file, slots[si])}
             if targets:
                 prim["targets"] = targets
@@ -461,6 +530,13 @@ class CostumeExporter:
         root_bone = self.node_of.get(self._tkey(robj.assets_file, root_pptr)) if root_pptr and root_pptr["m_PathID"] else None
         if root_bone is not None:
             node.setdefault("extras", {})["rootBone"] = g["nodes"][root_bone]["name"]
+        category = self.categories.get((robj.assets_file.name, robj.path_id))
+        if category is not None:
+            node.setdefault("extras", {})["meshCategory"] = category
+        self.mesh_report.append({
+            "node": go["m_Name"], "mesh": mesh.m_Name, "unity_vertices": int(mesh.m_VertexData.m_VertexCount),
+            "unity_triangles": int(sum(s.indexCount for s in mesh.m_SubMeshes[:drawn]) // 3),
+        })
 
     def hidden(self, robj, tt, go_obj) -> bool:
         """A disabled renderer, or one under an inactive GameObject: neither reader draws it."""
@@ -506,24 +582,42 @@ class CostumeExporter:
                     body_avatar = UA.Avatar(av.read_typetree())
         if not copiers or body_avatar is None:
             return
-        body_bone = lambda b: body_avatar.node_names[body_avatar.h_to_node[body_avatar.bone_node(b)]]
         fields = {"spine03": "UpperChest", "neck": "Neck", "head": "Head", "leftEye": "LeftEye", "rightEye": "RightEye"}
         nodes = self.glb.gltf["nodes"]
         for obj, tt in copiers:
             pairs = {}
             for field, bone in fields.items():
                 face = self.node_of.get(self._tkey(obj.assets_file, tt[field]))
-                if face is not None:
-                    pairs[field] = [nodes[face]["name"], body_bone(bone)]
+                h = body_avatar.bone_node(bone)
+                if h < 0:  # GetBoneTransform finds nothing for a bone the Avatar doesn't map
+                    print(f"  [note] FaceBonesCopier.{field}: the body Avatar has no {bone}")
+                elif face is not None:
+                    pairs[field] = [nodes[face]["name"], body_avatar.node_names[body_avatar.h_to_node[h]]]
             go_tr = next(c["component"] for c in obj.assets_file.objects[tt["m_GameObject"]["m_PathID"]].read_typetree()["m_Component"]
                          if self.resolve(obj.assets_file, c["component"]).type.name == "Transform")
             host = self.node_of.get((obj.assets_file.name, go_tr["m_PathID"]))
             if host is not None:
                 nodes[host].setdefault("extras", {})["faceBonesCopier"] = pairs
 
+    def mesh_categories(self) -> None:
+        """Inspix.CharacterMeshReference: renderer -> CharacterMeshCategory (self.categories)."""
+        for obj in self.env.objects:
+            if obj.type.name != "MonoBehaviour" or obj.assets_file.parent.name != self.costume_file:
+                continue
+            tt = obj.read_typetree()
+            script = self.resolve(obj.assets_file, tt["m_Script"])
+            if script is None or script.read_typetree()["m_ClassName"] != "CharacterMeshReference":
+                continue
+            for cat in tt.get("categorizedMeshRenderers", []):
+                for r in cat.get("meshRenderers", []):
+                    key = self._tkey(obj.assets_file, r)
+                    if key is not None:
+                        self.categories[key] = int(cat["category"])
+
     def run(self) -> None:
         roots = self.roots()
         self.glb.gltf["scenes"][0]["nodes"] = [self.add_node(r) for r in roots]
+        self.mesh_categories()
         for r in self.renderers():
             self.add_renderer(r)
         self.face_bones_copier()
@@ -536,9 +630,7 @@ def main() -> None:
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--no-astc", action="store_true",
                     help="don't write <id>_astc.glb for costumes (the game's ASTC textures, export_astc.py)")
-    ap.add_argument("--replace", action="store_true",
-                    help="write into a folder that holds hamproductions' GLBs (their extra GLBs stay; "
-                         "see CLAUDE.md before using this for a prop)")
+    ap.add_argument("--check", action="store_true", help="compare the GLB's mesh counts with the Unity Meshes")
     args = ap.parse_args()
     index = UA.BundleIndex(args.index)
     failed = []
@@ -552,27 +644,53 @@ def main() -> None:
         sys.exit(f"{len(failed)} failed: {', '.join(failed)}")
 
 
+def check_counts(path: Path, report: list[dict]) -> list[str]:
+    """Each renderer's mesh as written (POSITION count, triangles over its primitives) vs the Unity Mesh."""
+    g = pygltflib.GLTF2().load_binary(str(path))
+    by_node: dict[str, list] = {}  # renderer names can repeat (a template's face meshes beside the costume's)
+    for n in g.nodes:
+        if n.mesh is not None:
+            by_node.setdefault(n.name, []).append(g.meshes[n.mesh])
+    problems = []
+    for r in report:
+        meshes = by_node.get(r["node"])
+        if not meshes:
+            problems.append(f"{r['node']}: not in the GLB")
+            continue
+        m = meshes.pop(0)
+        v = g.accessors[m.primitives[0].attributes.POSITION].count
+        t = sum(g.accessors[p.indices].count for p in m.primitives) // 3
+        if (v, t) != (r["unity_vertices"], r["unity_triangles"]):
+            problems.append(f"{r['node']}: GLB {v} v / {t} tris, Unity {r['unity_vertices']} / {r['unity_triangles']}")
+    return problems
+
+
 def export_one(cid: str, args, index) -> None:
-    # A few early props are hamproductions files (main GLB + extra GLBs + textures) that the
-    # build uses as their index describes while every file is in the store. Writing our
-    # self-contained GLB over their main file would make the reader load both.
-    others = [p.name for p in (Path(args.out) / cid).glob("*.glb") if p.name not in (f"{cid}.glb", f"{cid}_astc.glb")]
-    if others and not args.replace:
-        print(f"[skip] {cid}: {Path(args.out) / cid} holds other GLBs ({', '.join(others[:3])}); "
-              "pass --replace to export alongside them")
-        return
     env, costume_file = index.load_closure(cid)
     glb = Glb()
     ex = CostumeExporter(env, costume_file, glb)
     ex.run()
     out = Path(args.out) / cid / f"{cid}.glb"
     out.parent.mkdir(parents=True, exist_ok=True)
-    glb.write(out)
+    # written beside the old one and put in place once checked: a failed check leaves the old GLB with its
+    # own _astc.glb and _materials.json
+    tmp = out.with_name(f"{out.name}.tmp")
+    glb.write(tmp)
+    if args.check:
+        problems = check_counts(tmp, ex.mesh_report)
+        if problems:
+            tmp.unlink()
+            raise ValueError("; ".join(problems))
+    tmp.replace(out)
     g = glb.gltf
     print(f"{cid}: {len(g['nodes'])} nodes, {len(g.get('meshes', []))} meshes, {len(g.get('materials', []))} materials, "
           f"{len(g.get('textures', []))} textures -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
-    # costumes get their ASTC version too (props aren't loaded that way)
+    if args.check:
+        print(f"  check: {len(ex.mesh_report)} meshes in the GLB match their Unity vertex and triangle counts")
+    # costumes get their UberToon values and ASTC version too (props aren't loaded that way)
     if cid.startswith("3d_costume_"):
+        out.with_name(f"{cid}_materials.json").write_text(json.dumps(
+            {"source": "Unity material export (UnityPy, export_costume.py)", "shader": UBER, "materials": ex.toon}, indent=2))
         export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
 
 

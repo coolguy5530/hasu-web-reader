@@ -2,7 +2,7 @@
 
 What's missing from the Fes×LIVE / With×MEETS archive: motion recordings, stream video, thumbnails and pieces of recordings, as of 2026-12-10. It covers all 398 archives in the game's archive list (`get_archive_list`, live types 1 and 2).
 
-Generated from `.inspect-tmp/llll-alfa/chocoie/archive.json` (the archive list as served by `assets.chocoie.com/archive`), `public/data/live_index.json`, the game API's archive details (`data-inspect/mega-metadata/archives/`), a listing of `gs://hasu-web-reader-assets/archive/hls/` and the exported lives' `index.json` `gaps`. Dates are JST.
+Generated from `.inspect-tmp/llll-alfa/chocoie/archive.json` (the archive list as served by `assets.chocoie.com/archive`), `public/data/live_index.json`, the game API's archive details (`data-inspect/mega-metadata/archives/`), a listing of the bucket's `archive/hls/` (then `gs://hasu-web-reader-assets`, now `gs://hasu-archive-assets`) and the exported lives' `index.json` `gaps`. Dates are JST.
 
 ## Summary
 
@@ -285,7 +285,7 @@ No recording of any kind is known for this period, including the six 2023-05 to 
 
 ## Recordings with missing segments (5)
 
-Exported lives whose recording on chocoie lacks segments. The viewer shows these as red gaps on the timeline.
+Exported lives whose recording on chocoie lacks segments. The viewer shows these as red gaps on the timeline and says so when the live opens; the archive list marks them (`viewer.notes`, docs/live-viewer.md).
 
 | Date | Title | Viewer id | Missing |
 | --- | --- | --- | --- |

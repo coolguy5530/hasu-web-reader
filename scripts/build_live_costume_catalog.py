@@ -12,19 +12,19 @@ Inputs:
       character id, series id, hairstyle variant (plus EXTRA_COSTUMES below: story costumes it omits)
   .inspect-tmp/gam0454/dl/masterdata-decoded/costumes.tsv
       series id -> Japanese series name (`ライブ衣装01`); SERIES_EN below has the English
-  gs://hasu-web-reader-assets/live/costume/<id>/<id>_avatar.json and live/face/<id>_face.json
-      what the viewer needs to draw a costume with its face (export_live_costume.py,
+  gs://hasu-archive-assets/3d/costume/<id>/<id>.glb, <id>_avatar.json and live/face/<id>_face.json
+      what the viewer needs to draw a costume with its face (export_costume.py,
       export_live_avatar.py, export_live_face.py)
-  gs://hasu-web-reader-assets/live/*/index.json (or public/assets/live with --local)
+  gs://hasu-archive-assets/live/*/index.json (or public/assets/ with --local)
       the costumes each live's members wore
-  gs://hasu-web-reader-assets/live/costume-thumb/<id>.webp
+  gs://hasu-archive-assets/live/costume-thumb/<id>.webp
       the editor's thumbnails, where rendered (costume_thumbs_driver.js, costume_thumbs_receiver.py)
 
 Writes public/data/live_costumes.json. Re-run after exporting costumes or lives.
 
 Usage:
   uv run scripts/build_live_costume_catalog.py
-  uv run scripts/build_live_costume_catalog.py --local     # exported lives and costumes from public/assets/live
+  uv run scripts/build_live_costume_catalog.py --local     # exported lives and costumes from public/assets/live and 3d/costume
 """
 
 from __future__ import annotations
@@ -128,28 +128,28 @@ def exported_costumes(local: bool) -> tuple[set[str], set[str]]:
     """Costume ids the viewer can draw (model, avatar and face exported: what LiveStage.loadRig needs), and
     those with a thumbnail."""
     if local:
-        costume = LOCAL_LIVE / "costume"
+        costume = LOCAL_LIVE.parent / "3d" / "costume"
         models = {p.parent.name for p in costume.glob("*/*.glb") if p.name == f"{p.parent.name}.glb"}
         avatars = {p.parent.name for p in costume.glob("*/*_avatar.json")}
         faces = {p.name.removesuffix("_face.json") for p in (LOCAL_LIVE / "face").glob("*_face.json")}
         thumbs = {p.stem for p in (LOCAL_LIVE / "costume-thumb").glob("*.webp")}
     else:
         def ls(pattern: str) -> list[str]:
-            r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/live/{pattern}"], capture_output=True, text=True)
+            r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/{pattern}"], capture_output=True, text=True)
             if r.returncode and "matched no objects" not in r.stderr:
                 sys.exit(f"gcloud storage ls {pattern} failed (not writing a catalog without the bucket):\n{r.stderr}")
             return r.stdout.split()
 
-        models = {url.split("/")[-2] for url in ls("costume/*/*.glb") if url.endswith(f"/{url.split('/')[-2]}.glb")}
-        avatars = {url.split("/")[-2] for url in ls("costume/*/*_avatar.json")}
-        faces = {url.split("/")[-1].removesuffix("_face.json") for url in ls("face/*_face.json")}
-        thumbs = {url.split("/")[-1].removesuffix(".webp") for url in ls("costume-thumb/*.webp")}
+        models = {url.split("/")[-2] for url in ls("3d/costume/*/*.glb") if url.endswith(f"/{url.split('/')[-2]}.glb")}
+        avatars = {url.split("/")[-2] for url in ls("3d/costume/*/*_avatar.json")}
+        faces = {url.split("/")[-1].removesuffix("_face.json") for url in ls("live/face/*_face.json")}
+        thumbs = {url.split("/")[-1].removesuffix(".webp") for url in ls("live/costume-thumb/*.webp")}
     return models & avatars & faces, thumbs
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--local", action="store_true", help="read costumes and lives from public/assets/live")
+    ap.add_argument("--local", action="store_true", help="read lives from public/assets/live and costumes from public/assets/3d/costume")
     ap.add_argument("--masterdata", type=Path, default=MASTERDATA, help="decoded masterdata folder")
     args = ap.parse_args()
 

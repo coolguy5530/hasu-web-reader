@@ -1,17 +1,22 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
+import { LOAD_REPORT_PATH, READ_REPORT_PATH, createLoadReportHandler, createReadReportHandler, createReportLimit } from "./loadReport.mjs";
 
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
  *
  * Validates Origin/Referer and object path prefix, enforces DEV_ACCESS_KEY on protected
- * prefixes (`/_k/<key>/...`, PROTECTED_PREFIXES; none by default), signs a short-lived GCS V4 URL via the keyless IAM
- * Credentials `signBlob` API (cached in memory per instance), and 302-redirects the browser
- * directly to `https://storage.googleapis.com/<bucket>/<path>?X-Goog-...`.
+ * prefixes (`/_k/<key>/...`, PROTECTED_PREFIXES; none by default), signs a short-lived URL (cached in
+ * memory per instance), and 302-redirects the browser to it. SIGNING_MODE picks the link:
+ * - `gcs` (default): a GCS V4 URL signed via the keyless IAM Credentials `signBlob` API,
+ *   `https://storage.googleapis.com/<bucket>/<path>?X-Goog-...`.
+ * - `cdn`: a Cloud CDN signed URL on the load balancer in front of the same bucket,
+ *   `<CDN_BASE_URL>/<path>?v=...&Expires=...&KeyName=...&Signature=...` (docs/asset-server.md).
+ *   Switching back to `gcs` is the rollback.
  */
 
 const PORT = Number(process.env.PORT || 8080);
-const BUCKET = process.env.BUCKET_NAME || "hasu-web-reader-assets";
+const BUCKET = process.env.BUCKET_NAME || "hasu-archive-assets";
 const SIGN_EXPIRES_SEC = Number(process.env.SIGN_EXPIRES_SEC || 3600); // 60 min signature
 const CACHE_TTL_MS = Number(process.env.CACHE_TTL_MS || 2700_000); // 45 min server cache
 const BROWSER_MAX_AGE_SEC = Number(process.env.BROWSER_MAX_AGE_SEC || 900); // 15 min browser cache
@@ -70,7 +75,8 @@ export function formatGoogDate(date) {
 /**
  * The client's `?v=` (a content hash of the file's directory, src/assetVersions.ts), or "" if absent or
  * malformed. A new version gets a fresh signature (v is signed into the link): a URL the browser has never
- * cached, instead of the previous upload's bytes, which a versioned link keeps for up to 6 days.
+ * cached, instead of the previous upload's bytes, which a versioned link keeps for up to 6 days (and the CDN,
+ * which caches path + v, for up to 7).
  */
 export function parseVersion(rawUrl) {
   const qIdx = rawUrl.indexOf("?");
@@ -343,6 +349,52 @@ export function createIamBlobSigner({
   };
 }
 
+/**
+ * Cloud CDN's signed URL (cloud.google.com/cdn/docs/using-signed-urls): HMAC-SHA1 with the raw 16-byte
+ * key over the whole URL ending `Expires=<unix s>&KeyName=<name>`, base64url (padding kept) appended as
+ * `&Signature=`. The CDN leaves Expires/KeyName/Signature out of its cache key, so every link to the same
+ * object and `v` shares one cache entry.
+ */
+export function signCdnUrl(url, keyName, keyBytes, expiresUnix) {
+  const toSign = `${url}${url.includes("?") ? "&" : "?"}Expires=${expiresUnix}&KeyName=${keyName}`;
+  const sig = createHmac("sha1", keyBytes).update(toSign, "utf8").digest("base64").replace(/\+/g, "-").replace(/\//g, "_");
+  return `${toSign}&Signature=${sig}`;
+}
+
+/**
+ * Signs links to the CDN (SIGNING_MODE=cdn) with the same contract as createIamBlobSigner. `key` is the
+ * base64url signed request key on the backend bucket (secret hasu-cdn-signing-key). Throws on a missing
+ * or malformed setting, so a bad deploy fails to start instead of serving broken links.
+ */
+export function createCdnSigner({ baseUrl, keyName, key }) {
+  const base = String(baseUrl || "").replace(/\/+$/, "");
+  if (!/^https?:\/\/[^/?#]+$/.test(base)) throw new Error("CDN_BASE_URL must be an origin like https://host");
+  if (!/^[A-Za-z0-9_-]{1,63}$/.test(String(keyName || ""))) throw new Error("CDN_KEY_NAME is missing or invalid");
+  const keyBytes = Buffer.from(String(key || "").trim(), "base64url");
+  if (keyBytes.length !== 16) throw new Error("CDN_SIGNING_KEY must be 16 bytes, base64url");
+  return async function signUrl({ objectKey, now = new Date(), expiresSec = SIGN_EXPIRES_SEC, extraQuery = [] }) {
+    const query = extraQuery.map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`).join("&");
+    const url = `${base}/${encodeGcsPath(objectKey)}${query ? `?${query}` : ""}`;
+    return signCdnUrl(url, keyName, keyBytes, Math.floor(now.getTime() / 1000) + expiresSec);
+  };
+}
+
+/**
+ * The signer SIGNING_MODE asks for (`gcs` when unset). In `cdn` mode only versioned requests (`v` in
+ * extraQuery) get CDN links: the CDN caches path + v for 7 days, and nothing would bust that for an
+ * unversioned file, so those keep their short GCS links.
+ */
+export function createUrlSigner(
+  env = process.env,
+  { gcs = createIamBlobSigner({ auth: createMetadataAuth({ serviceAccountEmail: env.SERVICE_ACCOUNT_EMAIL || "" }) }) } = {}
+) {
+  const mode = env.SIGNING_MODE || "gcs";
+  if (mode !== "gcs" && mode !== "cdn") throw new Error(`SIGNING_MODE must be gcs or cdn, not ${mode}`);
+  if (mode === "gcs") return gcs;
+  const cdn = createCdnSigner({ baseUrl: env.CDN_BASE_URL, keyName: env.CDN_KEY_NAME, key: env.CDN_SIGNING_KEY });
+  return (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
+}
+
 /** The epoch-aligned window a versioned link belongs to (its signing date is `start`). */
 export function stableWindow(nowMs, windowSec = STABLE_WINDOW_SEC) {
   const w = windowSec * 1000;
@@ -355,6 +407,9 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "Range, Content-Type",
   "Access-Control-Max-Age": "3600",
+  // lets the page's Resource Timing see this hop of a redirect (load reports, src/loadReport.ts); the file's
+  // sizes also need the host it redirects to to send it (the CDN can, storage.googleapis.com can't)
+  "Timing-Allow-Origin": "*",
 };
 
 export function createSignerHandler({
@@ -368,6 +423,22 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
+  // the load and read reports share one cap: 120 logged a minute per instance between them
+  reportLimit = createReportLimit(120, clock),
+  loadReport = createLoadReportHandler({
+    allowedHosts,
+    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
+    clock,
+    allow: reportLimit,
+    cors: CORS_HEADERS,
+  }),
+  readReport = createReadReportHandler({
+    allowedHosts,
+    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
+    clock,
+    allow: reportLimit,
+    cors: CORS_HEADERS,
+  }),
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
@@ -428,6 +499,9 @@ export function createSignerHandler({
       res.end('{"ok":true}');
       return;
     }
+
+    if (rawPathname === LOAD_REPORT_PATH && req.method === "POST") return loadReport(req, res);
+    if (rawPathname === READ_REPORT_PATH && req.method === "POST") return readReport(req, res);
 
     if (req.method === "OPTIONS") {
       if (!checkRequestOrigin(req.headers, allowedHosts)) {
@@ -496,11 +570,11 @@ export function createSignerHandler({
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const auth = createMetadataAuth();
-  const signUrl = createIamBlobSigner({ auth });
+  const signUrl = createUrlSigner();
   const allowedHosts = parseCsv(process.env.ALLOWED_HOSTS, DEFAULT_HOSTS);
   const server = http.createServer(createSignerHandler({ signUrl, allowedHosts }));
   server.listen(PORT, () => {
-    console.log(`[asset-signer] listening on :${PORT} for gs://${BUCKET}`);
+    const via = process.env.SIGNING_MODE === "cdn" ? ` via ${process.env.CDN_BASE_URL}` : "";
+    console.log(`[asset-signer] listening on :${PORT} for gs://${BUCKET}${via}`);
   });
 }

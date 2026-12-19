@@ -6,9 +6,12 @@ Every catalogued live costume uses one of two physics systems in its prefab bund
   - UTJ SpringBone (com.unity.animations.springbone, 203 costumes): extracted directly with UnityPy.
   - MagicaCloth 2 (MagicaClothV2, 264 costumes): extracted via Unity 2022.3.62f2 batchmode using
     scripts/unity_cloth_export/ClothExport.cs on BundleProbe (which has MagicaCloth 2 imported),
-    then converted to glTF coordinates and compact JSON here.
+    then converted to glTF coordinates and compact JSON here. Each MagicaCloth cloth also gets the
+    game's own proxy topology (`proxy`: vertices, parents, depths, distance links, bending pairs) from
+    scripts/unity_cloth_export/ClothTopologyProbe.cs, a play-mode probe run once per costume (one Unity
+    process each; MagicaCloth doesn't survive AssetBundle.UnloadAllAssetBundles), read from --topology-dir.
 
-Coordinate convention (Unity left-handed -> glTF right-handed, matching export_live_costume.py):
+Coordinate convention (Unity left-handed -> glTF right-handed, matching export_costume.py):
   - Vectors (center, gravityDirection, springForce, gravity, selection positions): (-x, y, z)
   - MagicaCapsuleCollider with direction == 0 (local X axis): reverseDirection toggled to match
     the X mirror so tapered start/end radii and alignedOnCenter=false point the same way.
@@ -16,9 +19,15 @@ Coordinate convention (Unity left-handed -> glTF right-handed, matching export_l
     duplicate sibling names disambiguated by "#<occ>" (0-based occurrence among earlier same-named
     siblings), matching glTF node names in child order.
 
+Both systems also get two things read straight from the prefab with UnityPy (prefab_extras): each MagicaCloth's
+custom skinning bones (`customSkinning`, the body bones its moving particles' base pose follows) and the prefab's
+Unity RotationConstraints (`rotationConstraints`, angles in Unity space). `--extras-only` refreshes just those in
+the JSONs already in --out, without Unity.
+
 Usage:
   uv run python -I scripts/export_live_cloth.py [--out public/assets/live/cloth] \
-      [--ids 3d_costume_1001103101 ...] [--check] [--skip-unity] [--raw-dir /tmp/cloth/out/cloth-raw]
+      [--ids 3d_costume_1001103101 ...] [--check] [--skip-unity] [--raw-dir /tmp/cloth/out/cloth-raw] \
+      [--topology-dir /tmp/cloth/topology] [--extras-only]
 """
 from __future__ import annotations
 
@@ -94,11 +103,14 @@ def dep_closure(main_file: str, by_file: dict[str, dict], by_cab: dict[str, str]
     return files
 
 
+def prebuild_files(main_file: str, by_file: dict[str, dict], by_cab: dict[str, str]) -> list[str]:
+    """The main bundle, then the bundles in its dependency closure holding MagicaCloth PreBuildScriptableObjects."""
+    deps = dep_closure(main_file, by_file, by_cab)[1:]
+    return [main_file] + [f for f in deps if any(c.startswith("__magicaprebuild") for c in by_file[f].get("containers", []))]
+
+
 def detect_system(main_file: str) -> str:
-    data = Path(main_file).read_bytes()
-    if data[2:9] == b"UnityFS":
-        data = data[2:]
-    env = UnityPy.load(data)
+    env = UnityPy.load(bundle_bytes(main_file))
     has_mc = False
     has_sb = False
     for o in env.objects:
@@ -116,16 +128,21 @@ def detect_system(main_file: str) -> str:
     return "none"
 
 
-# ---- UTJ SpringBone extraction (UnityPy) ---------------------------------------------------------
+# ---- Prefab reading (UnityPy) ----------------------------------------------------------------------
 
-def export_utj_costume(cid: str, main_file: str) -> dict[str, Any]:
-    data = Path(main_file).read_bytes()
-    if data[2:9] == b"UnityFS":
-        data = data[2:]
-    env = UnityPy.load(data)
-    objs = {o.path_id: o for o in env.objects}
+def bundle_bytes(path: str) -> bytes:
+    """A bundle's bytes without the game's 2-byte prefix."""
+    data = Path(path).read_bytes()
+    return data[2:] if data[2:9] == b"UnityFS" else data
 
-    # Build Transform hierarchy inside the prefab bundle
+
+def load_prefab(main_file: str) -> Any:
+    return UnityPy.load(bundle_bytes(main_file))
+
+
+def prefab_hierarchy(env: Any, cid: str) -> tuple[dict[int, dict], dict[int, dict], dict[int, int], dict[int, str]]:
+    """The prefab's Transforms and GameObjects (type trees by path id), GameObject -> Transform, and each Transform's
+    path relative to the costume root (sibling-disambiguated with #<occ>, like the glTF node names)."""
     tr_tt: dict[int, dict] = {}
     go_tt: dict[int, dict] = {}
     go_to_tr: dict[int, int] = {}
@@ -160,6 +177,139 @@ def export_utj_costume(cid: str, main_file: str) -> dict[str, Any]:
             walk(ch, p)
 
     walk(root_pid, "")
+    return tr_tt, go_tt, go_to_tr, rel_path
+
+
+def _prebuild_rotations(pm: dict[str, Any]) -> dict[str, Any]:
+    """Per proxy vertex of a prebuilt bone cloth proxy (MagicaCloth's serialized VirtualMesh): the rotation from the
+    vertex's frame to its transform's (vertexToTransformRotations), the normal adjustment rotation, the UV and the
+    triangles at the vertex with their flip flags (vertexToTriangles, FixedList32Bytes<uint>: count, then
+    flags << 20 | triangle). Unity space; the solver's post-simulation pose from triangles needs them."""
+    def raw(key: str) -> bytes:
+        v = pm[key]
+        return bytes(v["arrayBytes"] if isinstance(v, dict) else v)
+    nv = int(pm["localPositions"]["count"])
+    v2t = struct.unpack(f"<{nv * 4}f", raw("vertexToTransformRotations")[: nv * 16])
+    nadj = struct.unpack(f"<{nv * 4}f", raw("normalAdjustmentRotations")[: nv * 16])
+    uv = struct.unpack(f"<{nv * 2}f", raw("uv")[: nv * 8])
+    vt = raw("vertexToTriangles")
+    index: list[int] = []
+    data: list[int] = []
+    for v in range(nv):
+        rec = vt[v * 32:(v + 1) * 32]
+        cnt = struct.unpack("<H", rec[:2])[0] if len(rec) >= 2 else 0
+        index.append(cnt << 20 | len(data))
+        data += struct.unpack(f"<{cnt}I", rec[4:4 + 4 * cnt])
+    return {
+        "v2t": [_r(x) for x in v2t],
+        "nadj": [_r(x) for x in nadj],
+        # UVs of a prebuilt bone proxy aren't zero (MagicaCloth's own bone import leaves them so); the triangle
+        # tangents come from them, so keep full precision
+        "uv": [float(f"{x:.7g}") for x in uv],
+        "vtri": {"index": index, "data": data},
+    }
+
+
+def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> dict[str, Any]:
+    """What the solver needs beyond the cloth components themselves, read from the prefab with UnityPy:
+    each MagicaCloth's custom skinning bones (CustomSkinningSettings: the moving particles' base pose follows these
+    body bones instead of their own transforms; by cloth path), the vertex rotations of each prebuilt bone cloth's
+    proxy (from its PreBuildScriptableObject in `files`, prebuild_files; by cloth path) and the prefab's Unity
+    RotationConstraints."""
+    env = load_prefab(main_file)
+    _, _, go_to_tr, rel_path = prefab_hierarchy(env, cid)
+    prebuilt: dict[str, dict[str, Any]] = {}
+    shared: dict[int, dict[str, dict]] | None = None
+
+    def tr_path(pptr: dict) -> str | None:
+        pid = pptr.get("m_PathID", 0)
+        if pid in rel_path:
+            return rel_path[pid]
+        return rel_path.get(go_to_tr.get(pid, 0))
+
+    skinning: dict[str, list[str]] = {}
+    constraints: list[dict[str, Any]] = []
+    for o in env.objects:
+        if o.type.name == "MonoBehaviour":
+            try:
+                tt = o.read_typetree()
+            except Exception:
+                continue  # a script without a readable type tree (not a MagicaCloth)
+            sd = tt.get("serializeData")
+            if not isinstance(sd, dict):
+                continue
+            host = rel_path.get(go_to_tr.get(tt["m_GameObject"]["m_PathID"], 0))
+            if not host:
+                continue
+            cs = sd.get("customSkinningSetting")
+            # BoneSpring (clothType 2) ignores it (VirtualMesh.ConvertProxyMesh)
+            if cs and cs.get("enable") and sd.get("clothType") != 2:
+                bones = [p for p in (tr_path(b) for b in cs.get("skinningBones", [])) if p]
+                if bones:
+                    skinning[host] = bones
+            pb = (tt.get("serializeData2") or {}).get("preBuildData") or {}
+            if pb.get("enabled") and sd.get("clothType") == 1 and files:
+                if shared is None:
+                    shared = {}
+                    for f in files:
+                        denv = UnityPy.load(bundle_bytes(f))
+                        for d in denv.objects:
+                            if d.type.name != "MonoBehaviour":
+                                continue
+                            try:
+                                dt = d.read_typetree()
+                            except Exception:
+                                continue
+                            if "sharePreBuildDataList" in dt:
+                                shared[d.path_id] = {e["buildId"]: e["proxyMesh"] for e in dt["sharePreBuildDataList"]}
+                pm = shared.get(pb["preBuildScriptableObject"]["m_PathID"], {}).get(pb.get("buildId"))
+                if pm:
+                    prebuilt[host] = _prebuild_rotations(pm)
+        elif o.type.name == "RotationConstraint":
+            tt = o.read_typetree()
+            host = rel_path.get(go_to_tr.get(tt["m_GameObject"]["m_PathID"], 0))
+            sources = [{"path": p, "weight": _r(s["weight"])}
+                       for s in tt.get("m_Sources", []) for p in [tr_path(s["sourceTransform"])] if p]
+            if not host or not tt.get("m_Enabled") or not tt.get("m_Active") or not sources:
+                continue
+            rest, off = tt["m_RotationAtRest"], tt["m_RotationOffset"]
+            constraints.append({
+                "path": host,
+                "sources": sources,
+                "weight": _r(tt["m_Weight"]),
+                # Unity space, degrees (Quaternion.Euler); the solver works in Unity space
+                "rest": [_r(rest["x"]), _r(rest["y"]), _r(rest["z"])],
+                "offset": [_r(off["x"]), _r(off["y"]), _r(off["z"])],
+                "axes": [bool(tt["m_AffectRotationX"]), bool(tt["m_AffectRotationY"]), bool(tt["m_AffectRotationZ"])],
+            })
+    return {"customSkinning": skinning, "prebuilt": prebuilt, "rotationConstraints": constraints}
+
+
+def merge_extras(doc: dict[str, Any], extras: dict[str, Any]) -> None:
+    for cl in doc.get("cloths", []):
+        cl.pop("customSkinning", None)
+        bones = extras["customSkinning"].get(cl["path"])
+        if bones and cl["type"] == "bone":
+            cl["customSkinning"] = bones
+        px = cl.get("proxy")
+        if px is not None:
+            for k in ("v2t", "nadj", "uv", "vtri"):
+                px.pop(k, None)
+            pre = extras["prebuilt"].get(cl["path"])
+            # the topology probe read the same prebuilt proxy, so the vertex order is the same
+            if pre and len(pre["uv"]) == len(px["attr"]) * 2:
+                px.update(pre)
+    doc.pop("rotationConstraints", None)
+    if extras["rotationConstraints"]:
+        doc["rotationConstraints"] = extras["rotationConstraints"]
+
+
+# ---- UTJ SpringBone extraction (UnityPy) ---------------------------------------------------------
+
+def export_utj_costume(cid: str, main_file: str) -> dict[str, Any]:
+    env = load_prefab(main_file)
+    objs = {o.path_id: o for o in env.objects}
+    tr_tt, go_tt, go_to_tr, rel_path = prefab_hierarchy(env, cid)
 
     # Collect all Spring* MonoBehaviours
     non_bone_tr: set[int] = set()  # transforms with SpringBonePivot or Spring*Collider
@@ -319,7 +469,7 @@ def convert_magica2_raw(raw: dict[str, Any]) -> dict[str, Any]:
         if c["type"] == "capsule":
             direction = int(c.get("direction", 1))
             rev = bool(c.get("reverseDirection", False))
-            # Note: under export_live_costume's M_gltf = S M_unity S (S = diag(-1,1,1)),
+            # Note: under export_costume's M_gltf = S M_unity S (S = diag(-1,1,1)),
             # local +X already maps along the limb axis (thick start at -x, thin end at +x),
             # so reverseDirection is preserved as-is for all three axes.
             out_c["direction"] = direction
@@ -344,6 +494,9 @@ def convert_magica2_raw(raw: dict[str, Any]) -> dict[str, Any]:
             "gravity": _r(cl.get("gravity", 5.0)),
             "gravityDirection": _vec_gltf(cl.get("gravityDirection", [0, -1, 0])),
             "gravityFalloff": _r(cl.get("gravityFalloff", 0.0)),
+            # ClothNormalAxis (0 Right, 1 Up, 2 Forward, 3-5 inverse) and the velocity ramp after a reset
+            "normalAxis": int(cl.get("normalAxis", 1)),
+            "stabilizationTime": _r(cl.get("stabilizationTime", 0.1)),
             "damping": cl["damping"],
             "radius": cl["radius"],
             "inertia": cl["inertia"],
@@ -384,6 +537,85 @@ def convert_magica2_raw(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ---- MagicaCloth 2 topology (from ClothTopologyProbe.cs) -----------------------------------------
+
+def _mat4(cols: list[float]) -> list[list[float]]:
+    """Column-major 16 floats -> row-major 4x4."""
+    return [[cols[c * 4 + r] for c in range(4)] for r in range(4)]
+
+
+def _mat_mul(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
+    return [[sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+
+
+def _mat_inv_affine(m: list[list[float]]) -> list[list[float]]:
+    """Inverse of an affine 4x4 (rotation/scale + translation)."""
+    a = [row[:3] for row in m[:3]]
+    det = (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+           + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    inv = [[0.0] * 3 for _ in range(3)]
+    for r in range(3):
+        for c in range(3):
+            minor = [[a[i][j] for j in range(3) if j != r] for i in range(3) if i != c]
+            inv[r][c] = ((-1) ** (r + c)) * (minor[0][0] * minor[1][1] - minor[0][1] * minor[1][0]) / det
+    t = [m[0][3], m[1][3], m[2][3]]
+    out = [[inv[r][0], inv[r][1], inv[r][2], -sum(inv[r][k] * t[k] for k in range(3))] for r in range(3)]
+    return out + [[0.0, 0.0, 0.0, 1.0]]
+
+
+def proxy_block(tc: dict[str, Any]) -> dict[str, Any]:
+    """The game's proxy mesh and constraint data for one cloth, positions in the component's local glTF space."""
+    to_comp = _mat_mul(_mat_inv_affine(_mat4(tc["componentLocalToWorld"])), _mat4(tc["initLocalToWorld"]))
+    lp = tc["localPositions"]
+    pos: list[float] = []
+    for i in range(0, len(lp), 3):
+        v = [lp[i], lp[i + 1], lp[i + 2], 1.0]
+        w = [sum(to_comp[r][k] * v[k] for k in range(4)) for r in range(3)]
+        pos += [_r(-w[0], 5), _r(w[1], 5), _r(w[2], 5)]  # Unity -> glTF: negate x
+    pairs: list[int] = []
+    for pk in tc["bending"]["pairs"]:
+        pk = int(pk)
+        pairs += [(pk >> 48) & 0xFFFF, (pk >> 32) & 0xFFFF, (pk >> 16) & 0xFFFF, pk & 0xFFFF]
+    return {
+        "pos": pos,
+        "attr": [int(a) for a in tc["attributes"]],
+        "parent": [int(x) for x in tc["vertexParentIndices"]],
+        "depth": [_r(x, 4) for x in tc["vertexDepths"]],
+        "root": [int(x) for x in tc["vertexRootIndices"]],
+        "tri": [int(x) for x in tc["triangles"]],
+        "edges": [int(x) for x in tc["edges"]],
+        "baseLine": {
+            "start": [int(x) for x in tc["baseLineStartDataIndices"]],
+            "count": [int(x) for x in tc["baseLineDataCounts"]],
+            "data": [int(x) for x in tc["baseLineData"]],
+        },
+        # Per vertex (count << 20 | start) into data/dist; dist < 0 = horizontal link, 0 = same point
+        "distance": {
+            "index": [int(x) for x in tc["distance"]["index"]],
+            "data": [int(x) for x in tc["distance"]["data"]],
+            "dist": [_r(x, 5) for x in tc["distance"]["dist"]],
+        },
+        # Four vertices per pair (triangles 0-2-3 and 1-3-2 hinged on 2-3); sign 100 = volume
+        "bending": {
+            "pairs": pairs,
+            "rest": [_r(x, 5) for x in tc["bending"]["rest"]],
+            "sign": [int(x) for x in tc["bending"]["sign"]],
+        },
+    }
+
+
+def merge_topology(doc: dict[str, Any], topo: dict[str, Any]) -> int:
+    """Attach each cloth's proxy block (matched by path); returns how many were attached."""
+    by_path = {c["path"]: c for c in topo.get("cloths", [])}
+    n = 0
+    for cl in doc.get("cloths", []):
+        tc = by_path.get(cl["path"])
+        if tc and tc["localPositions"]:
+            cl["proxy"] = proxy_block(tc)
+            n += 1
+    return n
+
+
 # ---- GLB path verification (--check) -------------------------------------------------------------
 
 def glb_path_set(glb_path: Path) -> set[str]:
@@ -420,6 +652,10 @@ def check_costume(cloth_json: dict[str, Any], costume_dir: Path) -> list[str]:
         return []
     paths = glb_path_set(glb)
     missing: list[str] = []
+    for rc in cloth_json.get("rotationConstraints", []):
+        for q in [rc["path"], *(s["path"] for s in rc["sources"])]:
+            if q not in paths:
+                missing.append(f"constraint:{q}")
     for c in cloth_json.get("colliders", []):
         if c["path"] not in paths:
             missing.append(f"collider:{c['path']}")
@@ -445,20 +681,27 @@ def check_costume(cloth_json: dict[str, Any], costume_dir: Path) -> list[str]:
             for r in cl.get("renderers", []):
                 if r not in paths:
                     missing.append(f"renderer:{r}")
+            for r in cl.get("customSkinning", []):
+                if r not in paths:
+                    missing.append(f"skinning:{r}")
     return missing
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=MAIN / "public" / "assets" / "live" / "cloth")
-    ap.add_argument("--costumes-dir", type=Path, default=MAIN / "public" / "assets" / "live" / "costume")
+    ap.add_argument("--costumes-dir", type=Path, default=MAIN / "public" / "assets" / "3d" / "costume")
     ap.add_argument("--catalog", type=Path, default=WORKTREE / "public" / "data" / "live_costumes.json")
     ap.add_argument("--bundle-probe", type=Path, default=Path("/tmp/cloth/BundleProbe"))
     ap.add_argument("--raw-dir", type=Path, default=Path("/tmp/cloth/out/cloth-raw"))
     ap.add_argument("--ids", nargs="*", help="Explicit costume IDs (default: all exported in catalog)")
+    ap.add_argument("--topology-dir", type=Path, default=Path("/tmp/cloth/topology"),
+                    help="ClothTopologyProbe dumps (<costume>_topology.json) merged in as each cloth's proxy block")
     ap.add_argument("--skip-unity", action="store_true", help="Reuse existing --raw-dir instead of invoking Unity")
     ap.add_argument("--force-unity", action="store_true", help="Re-dump MagicaCloth raw JSONs even if cached")
     ap.add_argument("--check", action="store_true", help="Verify every path against local costume GLBs")
+    ap.add_argument("--extras-only", action="store_true",
+                    help="Only refresh the prefab extras (custom skinning, RotationConstraints) in the existing JSONs in --out")
     args = ap.parse_args()
 
     by_file, by_cab, by_container = load_index()
@@ -487,10 +730,27 @@ def main() -> None:
     print(f"Classified {len(ids)} costumes: {len(utj_ids)} utj, {len(mc_ids)} magica2, {len(none_ids)} none")
     args.out.mkdir(parents=True, exist_ok=True)
 
+    if args.extras_only:
+        changed = 0
+        for cid in utj_ids + mc_ids:
+            p = args.out / f"{cid}_cloth.json"
+            if not p.exists():
+                continue
+            text = p.read_text(encoding="utf-8")
+            doc = json.loads(text)
+            merge_extras(doc, prefab_extras(cid, by_container[cid]["file"], prebuild_files(by_container[cid]["file"], by_file, by_cab)))
+            new = json.dumps(doc, separators=(",", ":"))
+            if new != text:
+                p.write_text(new, encoding="utf-8")
+                changed += 1
+        print(f"  extras: {changed} files changed")
+        return
+
     # 1. UTJ SpringBone (UnityPy)
     for i, cid in enumerate(utj_ids, 1):
         rec = by_container[cid]
         doc = export_utj_costume(cid, rec["file"])
+        merge_extras(doc, prefab_extras(cid, rec["file"], prebuild_files(rec["file"], by_file, by_cab)))
         (args.out / f"{cid}_cloth.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         if i % 50 == 0 or i == len(utj_ids):
             print(f"  utj: {i}/{len(utj_ids)}", flush=True)
@@ -535,6 +795,12 @@ def main() -> None:
             print(f"[warn] missing raw MagicaCloth export: {raw_p}")
             continue
         doc = convert_magica2_raw(json.loads(raw_p.read_text(encoding="utf-8")))
+        topo_p = args.topology_dir / f"{cid}_topology.json"
+        if topo_p.exists():
+            merge_topology(doc, json.loads(topo_p.read_text(encoding="utf-8")))
+        else:
+            print(f"  [warn] {cid}: no topology dump in {args.topology_dir}")
+        merge_extras(doc, prefab_extras(cid, by_container[cid]["file"], prebuild_files(by_container[cid]["file"], by_file, by_cab)))
         (args.out / f"{cid}_cloth.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         mc_written += 1
     print(f"  magica2: {mc_written}/{len(mc_ids)} written")

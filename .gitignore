@@ -20,6 +20,8 @@ data-inspect/
 data_cache/jmdict/
 # Hasu-KO episode pages fetched by scripts/hasuko_series_en.py (their text is in story_index.json)
 data_cache/hasuko_en_series_*.html
+# Cached song lyrics fetched from Love Live! Wiki by scripts/karaoke_lyrics.py
+data_cache/lyrics/
 # Game texture extracted only for inspection (not a build input)
 data_cache/*.png
 
@@ -35,6 +37,6 @@ data_cache/*.png
 # uv-managed Python environment (pyproject.toml / uv.lock)
 .venv/
 
-# Doc renders of game models. They live in gs://hasu-web-reader-assets/docs/media/
+# Doc renders of game models. They live in gs://hasu-archive-assets/docs/media/
 # (scripts/upload_docs_media.sh) and the docs link the bucket copies.
 docs/media/

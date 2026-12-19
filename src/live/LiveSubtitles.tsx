@@ -45,8 +45,9 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "box" }: {
                 c.ja ? line(i, c, c.ja, true) : <span key={`${i}-ja`} />,
               ])}
             </div>
+            {/* the latest two: three cues' six rows overfill a portrait phone's 16:9 picture */}
             <div className="live-subs-narrow">
-              {cues.map((c, i) => (
+              {cues.slice(-2).map((c, i) => (
                 <div key={i} className="flex flex-col items-center gap-[0.5cqmin] text-center">
                   {line(i, c, c.en)}
                   {line(i, c, c.ja, true, true)}
@@ -75,14 +76,14 @@ function Named({ cues, mode, lift }: { cues: SubCue[]; mode: SubMode; lift: numb
         {cues.map((c, i) => {
           const name = c.c !== null ? MEMBER_NAMES_EN[c.c] : undefined;
           const tag = name && (
-            <span className="mr-[0.4em] font-bold" style={{ color: MEMBER_COLORS[c.c as number] }}>
+            <span className="mr-[0.4em] font-medium" style={{ color: MEMBER_COLORS[c.c as number] }}>
               {name}
             </span>
           );
           const showEn = mode !== "ja" && c.en;
           const showJa = mode !== "en" && c.ja;
           return (
-            <div key={i} className="cleista-stroke max-w-full text-center font-semibold leading-snug text-white">
+            <div key={i} className="cleista-stroke max-w-full text-center font-medium leading-snug text-white">
               {showEn && (
                 <div className="whitespace-pre-line text-[clamp(14px,4.2cqmin,40px)]">
                   {tag}
@@ -108,7 +109,7 @@ function Line({ cue, text, ja, small, style }: { cue: SubCue; text: string; ja?:
   const size = small ? "text-[clamp(11px,2.8cqmin,28px)]" : "text-[clamp(13px,3.4cqmin,34px)]";
   const color = cue.c !== null ? MEMBER_COLORS[cue.c] : undefined;
   const lang = ja ? "ja" : undefined;
-  const font = `whitespace-pre-line font-semibold leading-snug ${ja ? "font-jp" : ""} ${size}`;
+  const font = `whitespace-pre-line font-medium leading-snug ${ja ? "font-jp" : ""} ${size}`;
   if (style === "box") {
     // one continuous box per line of dialogue, its wrapped lines inside it (YouTube's caption block has no
     // gaps between rows; boxing each row on its own can't be made to touch for every font)
@@ -175,12 +176,12 @@ function fromHsl([h, s, l]: Rgb): Rgb {
 const cache = new Map<string, string>();
 
 /** The colour darkened until its luminance is at most `max`: an outline around white text needs contrast. */
-function atMost(hex: string, max: number): string {
+export function atMost(hex: string, max: number): string {
   return shift(hex, max, -1);
 }
 
 /** The colour lightened until its luminance is at least `min`: text on a dark box needs to stand out. */
-function atLeast(hex: string, min: number): string {
+export function atLeast(hex: string, min: number): string {
   return shift(hex, min, 1);
 }
 
