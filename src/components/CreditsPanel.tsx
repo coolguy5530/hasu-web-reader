@@ -49,7 +49,7 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-white">Credits</h2>
+            <h2 className="text-base font-medium text-white">Credits</h2>
             <p className="mt-0.5 text-xs text-slate-400">{FAN_DISCLAIMER}</p>
           </div>
           <button
@@ -64,7 +64,7 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
         </div>
 
         <section className="mt-5">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">
+          <h3 className="text-[11px] font-medium uppercase tracking-wider text-action">
             Translations · {episodeTitle}
           </h3>
           {translators.length === 0 ? (
@@ -114,7 +114,7 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ translationSources, 
 
         {APP_CREDITS.map((section) => (
           <section key={section.title} className="mt-5">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-action">
+            <h3 className="text-[11px] font-medium uppercase tracking-wider text-action">
               {section.title}
             </h3>
             <ul className="mt-2 space-y-2.5">

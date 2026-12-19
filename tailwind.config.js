@@ -8,6 +8,9 @@ export default {
     // phones from 375 px up, roomier than a 320 px one; first, so its rules come before sm/md/lg in the CSS (an extended
     // screen would come after them and win over sm:). Arbitrary min-[…] variants don't compile with the raw screens below
     screens: { xs: "375px", ...defaultTheme.screens },
+    // the game's UI weights only, Regular and Medium (docs/ui.md "Type"): no font-semibold or font-bold to reach for, which
+    // would render as Poppins 900, the only heavier face loaded (for the karaoke canvas)
+    fontWeight: { normal: "400", medium: "500" },
     extend: {
       screens: {
         // the choreo viewer's side-by-side layout; narrower or shorter screens (phones, either way
