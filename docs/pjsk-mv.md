@@ -306,13 +306,36 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   the room, its light and the animated floating ロックンロール text match at every time.
 - **Not yet:**
   - SkinnedMeshRenderers and their tracks (4 in KILLER's decoration, 15 in ROKI's).
-  - The effects (the effect timeline's `LiveEffectTrack`s and their prefabs): KILLER's sub camera films the equaliser,
-    hearts and chat bubbles they build about 50 m off stage (pjsk-hasu's notes), so its monitor shows the sub camera's
-    clear colour until they're exported.
   - The light controllers, particle effects, height fog, lens flares, post effects and props, and the effect and
     penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
+
+## The effects (`scripts/export_pjsk_mv_effects.py`, 2026-12-19)
+
+`pjsk/mv/<id>/effects/` in the shape the ported effect player reads (`pjsk-3d-effects/1`, `src/mv/stage/MvEffects.ts`),
+from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs are in the bundle itself.
+- **Run:** `uv run --group pjsk --with pygltflib --with lz4 python -I scripts/export_pjsk_mv_effects.py --bundles
+  <bundles> --mv 474 --out <public/assets/pjsk/mv/0474/effects>`.
+- **Entries:** each `LiveEffectClip` of a `LiveEffectTrack` (`template`: `parentNodeName`, `prefab`, `clip`) with its
+  TimelineClip schedule. The binding is the track's name: `Live Effect Track (n)` puts the prefab at the stage's root,
+  `StageDecoration0` under the named node, `MainCamera` on the camera, `Character<n>` on a dancer's bone (not shown: the
+  dancers are Hasu members). Clips under a muted group stay muted (KILLER's `debug_bloom`).
+- **Prefabs:** their GameObjects in `effects.glb` (MeshRenderers' meshes, the particles' render meshes); each particle
+  system is its `ParticleSystem` typetree as Unity serializes it, trimmed to the modules the player plays (Initial,
+  Shape, Emission, Size, Rotation, Velocity, Colour, UV; Clamp Velocity and Sub-emitters apart) and each curve to what
+  its mode reads. Systems that turn on another module are counted in the report (KILLER: Noise on 10, Inherit Velocity
+  on 6).
+- **Seeds:** `LiveEffectBehaviour.OnPlayableCreate` (RVA 0x4C22460, 7.2.0 dump) plays, stops and sets `randomSeed = 0`
+  on every system of the prefab, so `seedPolicy` is `liveEffectReset` (the player's seed 0), as pjsk-hasu had it.
+- **Animations:** the clip's paths are relative to the prefab's Animator (KILLER's `eff_0474_gr` has it on the child
+  `root`), sampled at 30 fps; a channel that never changes is one value.
+- **KILLER:** 37 entries (5 muted), 17 prefabs, 272 particle systems; effects.json 5 MB, 90 KB gzipped.
+  `eff_0474_moni` builds the equaliser, hearts and chat bubbles at the sub camera (x = 50 m), so `main_monitor_01` shows
+  them at 50 s and 95 s as the official video does (`.inspect-tmp/pjsk-mv/align0474/v5/grid.jpg`).
+- **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
+  track as well as in its LiveEffectClip), the modules above, and the post effects (bloom, light overlay, depth of field:
+  the official frames' pink haze and soft background).
 
 ## Rendering an MV (`scripts/render_mv.mjs`)
 

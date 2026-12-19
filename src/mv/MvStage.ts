@@ -24,6 +24,7 @@ import { clonePerformer, loadHasuPerformer, type HasuPerformer } from "./hasuPer
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./stage/MvEnvironment";
+import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
 import { assetUrl } from "../remoteAssets";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
@@ -71,6 +72,10 @@ export class MvStage implements PreviewSource {
   private disposed = false;
   /** the MV's stage, when it has one exported */
   private env: MvEnvironment | null = null;
+  /** the MV's effects (effects/), when exported */
+  private effects: MvEffects | null = null;
+  /** an effect binding's stage node, looked up once */
+  private effectParents = new Map<string, THREE.Object3D | null>();
   /** the sub camera and its target, when a monitor shows it (LiveMonitor imageType 1) */
   private sub: { camera: THREE.PerspectiveCamera; target: THREE.WebGLRenderTarget } | null = null;
   /** the last finished frame, for the monitors showing the main camera (imageType 0) */
@@ -155,7 +160,7 @@ export class MvStage implements PreviewSource {
         if (f) clips.push(this.source.face(c.clip, f.frames, f.fps, f.shapes).then((x) => this.faces.set(c.clip, x)));
       }
     }
-    await Promise.all([...clips, ...this.slots.map((s) => this.dress(s, cast[s.position] ?? null)), this.loadStage()]);
+    await Promise.all([...clips, ...this.slots.map((s) => this.dress(s, cast[s.position] ?? null)), this.loadStage(), this.loadEffects()]);
     return meta;
   }
 
@@ -177,6 +182,37 @@ export class MvStage implements PreviewSource {
     } catch (e) {
       console.warn("[mv] stage:", e);
     }
+  }
+
+  /** The MV's effects (effects/effects.json + effects.glb), or none. */
+  private async loadEffects() {
+    try {
+      const effects = await loadMvEffects(assetUrl(`${this.source.base}/effects`));
+      if (!effects || this.disposed) return effects?.dispose();
+      this.effects = effects;
+      this.scene.add(effects.root);
+    } catch (e) {
+      console.warn("[mv] effects:", e);
+    }
+  }
+
+  /**
+   * An effect's parent: a stage node (binding "StageDecoration0" and the node's name). Effects on a dancer's bone
+   * (Character<n>) aren't shown: the dancers are Hasu members, whose bones aren't the MV dancer's.
+   */
+  private effectParent(binding: string, name: string): THREE.Object3D | null {
+    const env = this.env;
+    if (!env || /^Character\d/.test(binding)) return null;
+    const key = `${binding}|${name}`;
+    if (!this.effectParents.has(key)) {
+      let found: THREE.Object3D | null = null;
+      const sanitized = THREE.PropertyBinding.sanitizeNodeName(name);
+      env.root.traverse((o) => {
+        if (!found && String(o.userData.stageId ?? "").startsWith(`${binding}:`) && (o.userData.name === name || o.name === sanitized)) found = o;
+      });
+      this.effectParents.set(key, found);
+    }
+    return this.effectParents.get(key) ?? null;
   }
 
   setShowStage(on: boolean) {
@@ -243,6 +279,10 @@ export class MvStage implements PreviewSource {
     }
     // each dancer under her Character<n> light (neutral without the stage)
     for (const s of this.slots) s.performer?.setLight(env ? env.characterLight(s.position, t) : null);
+    if (this.effects) {
+      this.effects.root.visible = !!env;
+      if (env) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name));
+    }
     if (env && this.sub) {
       env.cameraPass(true);
       this.renderSubFeed(t);
@@ -392,6 +432,7 @@ export class MvStage implements PreviewSource {
     this.controls.dispose();
     for (const s of this.slots) s.performer?.dispose();
     this.env?.dispose();
+    this.effects?.dispose();
     this.sub?.target.dispose();
     this.mainFeed?.dispose();
     this.renderer.dispose();
