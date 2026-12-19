@@ -102,3 +102,13 @@ export function dressed(scripted: CharacterState): { state: CharacterState; inst
   const state = wornState(scripted, getCastState().wardrobe[String(scripted.characterId)]);
   return { state, instance: costumeInstance(scripted, state) };
 }
+
+/**
+ * Her state as worn (`worn`, wornState) but with her outfit's own face's data (EmotionData, tears): a head that
+ * couldn't be grafted (StageCanvas graftHeadOnce) leaves the outfit's face on her.
+ */
+export function outfitFace(scripted: CharacterState, worn: CharacterState): CharacterState {
+  const o = getCastState().wardrobe[String(scripted.characterId)];
+  const own = wornState(scripted, o?.costume ? { costume: o.costume } : undefined);
+  return { ...worn, emotionDataUrl: own.emotionDataUrl, emotionController: own.emotionController, tears: own.tears };
+}

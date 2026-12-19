@@ -47,6 +47,13 @@ export function sanitizedPairs(root: THREE.Object3D): FaceBonePairs {
 
 export const isFaceRoot = (o: THREE.Object3D) => o.name.startsWith("3d_face");
 
+/** A hair mesh: its renderer's CharacterMeshReference category is 1 (Hair), on the mesh or its group, or it's `Hair*`. */
+export const isHairMesh = (o: THREE.Object3D) =>
+  (o as THREE.Mesh).isMesh && (o.userData.meshCategory === 1 || o.parent?.userData.meshCategory === 1 || /^Hair/.test(o.name));
+
+/** A toon outline twin (gameToonMaterial.applyGameToonPasses): its mesh's geometry and skeleton. */
+const isTwin = (o: THREE.Object3D) => !!o.userData.toonOutlineOf;
+
 /** Whether `o` is in the subtree of one of `roots`. */
 export function inSubtree(o: THREE.Object3D, roots: Iterable<THREE.Object3D>): boolean {
   const set = roots instanceof Set ? roots : new Set(roots);
@@ -104,8 +111,8 @@ export function graftHead(o: {
 
   // the donor's parts, measured in its rest pose (it has never been posed); the cloth's nodes are placed from these later
   donor.updateWorldMatrix(true, true);
-  const rest = new Map<THREE.Object3D, THREE.Matrix4>();
-  donor.traverse((n) => rest.set(n, n.matrixWorld.clone()));
+  const rest = new Map<THREE.Object3D, { matrix: THREE.Matrix4; parent: THREE.Object3D | null }>();
+  donor.traverse((n) => rest.set(n, { matrix: n.matrixWorld.clone(), parent: n.parent }));
   let faceRoot: THREE.Object3D | null = null;
   donor.traverse((n) => { if (!faceRoot && isFaceRoot(n)) faceRoot = n; });
   const donorPairs = sanitizedPairs(donor); // read before the face rig (which records them) moves
@@ -118,7 +125,7 @@ export function graftHead(o: {
   const target = (a: THREE.Object3D) => mapped(a) ?? (besideBody(a) ? outfitFaceParent : null);
   // the bones the hair is weighted to and their ancestors up to a driven bone: the donor's own
   const weighted = new Set<THREE.Object3D>();
-  for (const m of hair) if ((m as THREE.SkinnedMesh).isSkinnedMesh) weightedBones(m as THREE.SkinnedMesh, weighted);
+  for (const m of hair) if ((m as THREE.SkinnedMesh).isSkinnedMesh && !isTwin(m)) weightedBones(m as THREE.SkinnedMesh, weighted);
   const own = new Set<THREE.Object3D>();
   for (const b of weighted) for (let n: THREE.Object3D | null = b; n && n !== donor && !own.has(n) && !mapped(n); n = n.parent) own.add(n);
   // each run of them, and the face rig, hangs from a driven bone
@@ -146,7 +153,7 @@ export function graftHead(o: {
   const outfitRoot = outfitResolve("");
 
   // the outfit's own face rig and hair: out of the scene graph
-  const outfitHair = drop.filter((n) => (n as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh[];
+  const outfitHair = drop.filter((n) => (n as THREE.SkinnedMesh).isSkinnedMesh && !isTwin(n)) as THREE.SkinnedMesh[];
   for (const n of drop) n.removeFromParent();
 
   const moved = new Set<THREE.Object3D>(tops);
@@ -202,21 +209,21 @@ export function graftHead(o: {
   /**
    * A donor node the donor's cloth names, on the outfit: what moved is itself, a driven bone the outfit's, the prefab
    * root the outfit's; anything else (a cloth component's node, a collider) is grafted like the hair, under the
-   * nearest of those at its rest offset from it.
+   * nearest of those (or of the nodes already carried) in the donor as loaded, at its rest offset from it.
    */
   const carried = new Map<THREE.Object3D, THREE.Object3D | null>();
   const carry = (n: THREE.Object3D | null): THREE.Object3D | null => {
-    if (!n) return null;
+    if (!n || !rest.has(n)) return null;
     if (isMoved(n)) return n;
     if (n === donorRoot) return outfitRoot;
     const m = mapped(n);
     if (m) return m;
     if (carried.has(n)) return carried.get(n)!;
-    let a = n.parent;
-    while (a && a !== donorRoot && !isMoved(a) && !mapped(a)) a = a.parent;
+    let a = rest.get(n)!.parent;
+    while (a && a !== donorRoot && !carried.get(a) && !isMoved(a) && !mapped(a)) a = rest.get(a)?.parent ?? null;
     const at = a ? carry(a) : null;
     if (at && a) {
-      const rel = rest.get(a)!.clone().invert().multiply(rest.get(n)!);
+      const rel = rest.get(a)!.matrix.clone().invert().multiply(rest.get(n)!.matrix);
       at.add(n);
       rel.decompose(n.position, n.quaternion, n.scale);
     }
@@ -241,7 +248,7 @@ export function graftHead(o: {
       for (const m of outfitHair) weightedBones(m, hairBones);
       const keptBones = new Set<THREE.Object3D>();
       model.traverse((n) => {
-        if ((n as THREE.SkinnedMesh).isSkinnedMesh && !isMoved(n)) weightedBones(n as THREE.SkinnedMesh, keptBones);
+        if ((n as THREE.SkinnedMesh).isSkinnedMesh && !isTwin(n) && !isMoved(n)) weightedBones(n as THREE.SkinnedMesh, keptBones);
       });
       const kept = upTo(keptBones);
       const hairOnly = new Set([...upTo(hairBones)].filter((b) => !kept.has(b)));

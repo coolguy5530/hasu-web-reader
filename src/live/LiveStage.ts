@@ -32,7 +32,7 @@ import {
 import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
-import { graftHead, inSubtree, isFaceRoot, sanitizedPairs, type HeadGraft } from "../engine/headGraft";
+import { graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, type HeadGraft } from "../engine/headGraft";
 import { assetUrl } from "../remoteAssets";
 import {
   createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
@@ -1905,17 +1905,11 @@ export class LiveStage {
     donor: THREE.Object3D, donorLooks: LookMesh[], donorSlots: MemberMaterialSlot[], donorAv: AvatarJson,
   ): { copyFaceBones: (() => void) | null; pairs: FaceBonePairs; graft: HeadGraft } | null {
     const model = built.model;
-    const hairNode = (slots: MemberMaterialSlot[]) => new Set(slots.filter((x) => x.category === 1).map((x) => x.node));
-    const donorHair = hairNode(donorSlots);
-    const hairLooks = donorLooks.filter((l) => {
-      const sm = l.mesh as THREE.SkinnedMesh;
-      return sm.isSkinnedMesh && (donorHair.has(sm.name) || /^Hair/.test(sm.name));
-    });
+    const hairLooks = donorLooks.filter((l) => (l.mesh as THREE.SkinnedMesh).isSkinnedMesh && isHairMesh(l.mesh));
     // the outfit's own face rig and hair, with their looks' outlines
-    const ownHair = hairNode(built.slots);
     const drop: THREE.Object3D[] = [];
     model.traverse((o) => {
-      if (isFaceRoot(o) || ((o as THREE.Mesh).isMesh && (ownHair.has(o.name) || /^Hair/.test(o.name)))) drop.push(o);
+      if (isFaceRoot(o) || isHairMesh(o)) drop.push(o);
     });
     const dropped = built.looks.filter((l) => inSubtree(l.mesh, drop));
     for (const l of dropped) if (l.outline) drop.push(l.outline);
@@ -1931,7 +1925,7 @@ export class LiveStage {
     }
     // the looks follow: the outfit's dropped, the donor's hair (its object space bound again) and face rig added
     built.looks = built.looks.filter((l) => !dropped.includes(l));
-    built.slots = built.slots.filter((x) => !ownHair.has(x.node) && !dropped.some((l) => l.mesh.name === x.node));
+    built.slots = built.slots.filter((x) => x.category !== 1 && !dropped.some((l) => l.mesh.name === x.node));
     for (const l of hairLooks) if (l.mesh.onBeforeRender !== spaces.get(l)) l.objectSpace = l.mesh.onBeforeRender;
     const faceLooks = donorLooks.filter((l) => inSubtree(l.mesh, [graft.faceRoot]));
     const grafted = [...hairLooks, ...faceLooks];
