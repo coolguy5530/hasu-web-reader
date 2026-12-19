@@ -2149,7 +2149,7 @@ export default function App() {
                     setCastStripOpen((o) => !o);
                   }}
                   className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                    castStripOpen ? "bg-action text-ink" : "bg-white/95 hover:bg-white text-slate-900"
+                    castStripOpen ? "bg-action-gradient text-white" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Cast (X)"
                 >
@@ -2168,10 +2168,10 @@ export default function App() {
                       }));
                     }}
                     // phones: in the settings (the row above)
-                    // on: the same periwinkle as the bookmark beside it
+                    // on: the game's gradient, as the bookmark beside it
                     className={`h-9 px-3 rounded-full text-xs font-semibold shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
                       settings.cameraMode === "orbit"
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Camera"
@@ -2192,7 +2192,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       lineBookmarked
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
@@ -2242,7 +2242,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       autoPlay
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Autoplay"
@@ -2286,7 +2286,7 @@ export default function App() {
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                       stageSettingsOpen
-                        ? "bg-action text-ink"
+                        ? "bg-action-gradient text-white"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
                     title="Reader settings"
@@ -2624,7 +2624,7 @@ export default function App() {
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
-                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-ink shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full bg-action-gradient hover:brightness-110 px-4 sm:px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-[0_0_22px_var(--tw-shadow-color)] shadow-action/45 disabled:opacity-40 transition ${TAP_MIN_44}`}
                 >
                   <ChevronRight className="w-4 h-4 stroke-[2.5]" />
                   <span className="hidden sm:inline">Next</span>

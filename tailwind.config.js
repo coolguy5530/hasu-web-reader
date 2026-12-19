@@ -65,8 +65,14 @@ export default {
         line: "#232c3b",
         fg: "#edf0f5",
         muted: "#98a2b3",
-        // the game's periwinkle, the one accent across the site, as the reader had it (the user, 2026-12-17)
+        // the one accent across the site for text, outlines and selection (the user, 2026-12-17); the reader's periwinkle
+        // from the start: no UI object in the game's 5.1.0 data.unity3d uses it (its flat accent is #73a1ff, docs/ui.md)
         action: "#9db8ff",
+      },
+      // the game's own fill for buttons, toggles and bars: 230 of the 395 GradientColors in its UI (data.unity3d, 5.1.0) run
+      // left #65defc to right #938aff, with white text on them (docs/ui.md)
+      backgroundImage: {
+        "action-gradient": "linear-gradient(to right, #65defc, #938aff)",
       },
       fontFamily: {
         sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],

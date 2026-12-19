@@ -113,7 +113,7 @@ export default function ScreenshotPopover({
           onClick={() => setOpen((v) => !v)}
           disabled={!stage || busy}
           className={`relative flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 disabled:opacity-40 ${TAP_MIN_44} ${
-            open ? "bg-action text-ink" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+            open ? "bg-action-gradient text-white" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
           }`}
           title="Save PNG screenshot or open Photo Studio"
           aria-expanded={open}
@@ -183,7 +183,7 @@ export default function ScreenshotPopover({
                 <button
                   type="button"
                   onClick={() => void runCapture(null, false)}
-                  className="flex items-center justify-center gap-1 rounded bg-action px-2 py-2 font-semibold text-ink hover:brightness-110 sm:py-1.5"
+                  className="flex items-center justify-center gap-1 rounded bg-action-gradient px-2 py-2 font-semibold text-white hover:brightness-110 sm:py-1.5"
                 >
                   <Download size={12} /> Whole view
                 </button>

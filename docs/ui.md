@@ -21,10 +21,12 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 - **The game is the identity.** Only the game's own pictures and colours: member colours
   (`src/live/memberColors.ts`; a member is marked by her badge, `src/components/MemberBadge.tsx`: a circle in her
   colour with her symbol inside, as the karaoke marks its singers, not a bare colour dot; the user, 2026-12-18), live and story art, the home wallpaper; Japanese names first, English beside them. No
-  new illustration, no glow, no added gradients (the entrance's scrim, under its title, is the one exception).
+  new illustration, no glow, no added gradients (the entrance's scrim, under its title, is the one exception; the
+  game's own `action-gradient` on filled controls is the game's, not added).
 - **Things sit on the page,** separated by space and `line` dividers, not boxed. A uniform grid only where the items
   are records of one kind (lives, series).
-- **Selection** is an outline or underline in `action`, never glow or dimming. Blur only where text sits over moving
+- **Selection** is an outline or underline in `action`, never glow or dimming (a filled selection, and the players'
+  underlines, are the game's `action-gradient`: see Tokens). Blur only where text sits over moving
   video (the players' controls).
 - **Copy** is short and concrete ("Open … at 1:07:10", "Continue reading"); no em dashes in UI text.
 - **Touch targets** are at least 44 px; nothing runs off a 320 px screen.
@@ -38,14 +40,29 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 | `line` | `#232c3b` | dividers (decorative only) | 1.4:1 |
 | `fg` | `#edf0f5` | text | 16.9:1 |
 | `muted` | `#98a2b3` | secondary text | 7.5:1 |
-| `action` | `#9db8ff` | links, focus, selection, the one accent | 9.9:1 (`ink` on it: 9.9:1; on `surface` 8.9:1) |
+| `action` | `#9db8ff` | links, focus, selection, outlines, text in the accent | 9.9:1 (`ink` on it: 9.9:1; on `surface` 8.9:1) |
+| `action-gradient` | `#65defc` → `#938aff`, left to right | filled controls: a chosen or pressed button, a primary button, a progress bar, white text on it | white on it: 1.6:1 at the cyan end, 2.9:1 at the violet end |
 
-`action` is the game's periwinkle, the reader's accent from the start, and the one accent across the whole site: the
-front page, the lists, the reader and both players (the user, 2026-12-17; it was the cyan `#65defc` from 2026-12-16).
+`action` is the reader's periwinkle from the start and the one flat accent across the whole site: the front page, the
+lists, the reader and both players (the user, 2026-12-17; it was the cyan `#65defc` from 2026-12-16). It isn't the
+game's: no UI object in the 5.1.0 APK's `data.unity3d` uses `#9db8ff` (nor the reader's old `#7c9ff5` or `#b8ccff`).
+The game's own accent is a gradient: 230 of the 395 `GradientColor`s in its UI (dump.cs TypeDefIndex 24273; 4 colours,
+top, bottom, left, right) run left `#65defc` to right `#938aff`, on its positive buttons (`PositiveButton`, `OKBtn`,
+`SaveButton`, `ApplyButton`), the chosen toggle or radio (`ImageOn`), selection lines, bar and slider fills, checkmarks
+and popup headers, with white text on them (82 of the text objects under those buttons; no outline or shadow
+component). Where it uses one flat colour it's `#73a1ff` (titles, "on" labels, title pills). So since 2026-12-18 (the
+user, after seeing #250's flat photo studio: "the app had more gradients") every filled control in the players, the
+cast editor, the reader and the photo studio is `action-gradient` with white text, as the game draws them; text,
+outlines, rings and glows stay `action`. Not gradient: native checkboxes and range sliders (`accent-color` takes one
+colour), marks too small to show one (the speed slider's 2 px ticks, the reader's pulsing loading dot),
+the story picker's readable-parts badge (a status, not a control), and the front page and the archive list, which the
+user didn't name (their tab underline and the clips' progress are still flat `action`). White on the cyan end is
+1.6:1: the game's choice, kept to match it. Read with UnityPy from `assets/bin/Data/data.unity3d` in the APK
+(`docs/game-data.md`): each MonoBehaviour's class from its `m_Script`, a `GradientColor`'s 16 floats raw after the
+MonoBehaviour header (no type trees), a text's colour as the Graphic `m_Color` after `m_Material`.
 Warnings stay amber (the live viewer's data-note ⚠, performance hints, a failed copy, the reader's lit button while
 its subtitles are off: in periwinkle it would read as "on"), the karaoke's unison wipe keeps
-its amber (it marks the group singing, against the members' colours), and the archive's filter popup keeps the game's
-`#65defc`→`#938aff` gradient. Radii: 6 px controls (`rounded-md`), 8 px images (`rounded-lg`), 12 px dialogs
+its amber (it marks the group singing, against the members' colours). Radii: 6 px controls (`rounded-md`), 8 px images (`rounded-lg`), 12 px dialogs
 (`rounded-xl`).
 
 ## Front page (`src/Home.tsx`)
@@ -87,7 +104,7 @@ is the game's own scrolling of long names (`MarqueeText`, off under reduced moti
 - **The filter popup keeps the game's look** (`ArchiveFilterPopup`): the gradient header with its diamonds, the
   #73a1ff pill section labels, radio rings with a gradient dot, the gradient OK. A redo in the site's look (a bottom
   sheet of segmented rows) was tried and the user kept the game's instead, as closer to the game (2026-12-16). It's
-  the one place the full `#65defc`→`#938aff` gradient stays.
+  the first place the game's gradient came back (its `GAME_GRADIENT` is the `action-gradient` token).
 - No blur behind the panel (it's opaque) and no eyebrow line (the tabs already name Fes×LIVE and With×MEETS).
 
 Kept: every filter (live type, AFTER only with With×MEETS, the three data rows, each member), the tabs' counts, the
@@ -136,15 +153,18 @@ is the accent, made a single shade at the user's word (the end of this section):
 The front page, the archive list and the credits page use the tokens above. The reader keeps its own surfaces, pills
 and fonts, but its accent is `action` throughout: it had two periwinkles, `#9db8ff` for text and outlines and a deeper
 `#7c9ff5` for filled buttons (Next, a bookmarked line, Autoplay on, the open menu), plus a `#b8ccff` tint; the user had
-them made one, `#9db8ff`, on 2026-12-17. Its glows take their colour from the token too
+them made one, `#9db8ff`, on 2026-12-17. Since 2026-12-18 its filled ones (Next, the lit buttons over the picture,
+the picker's chosen segment and year, the part being read, the progress bars) are the game's `action-gradient` with
+white text instead (see Tokens). Its glows take their colour from the token too
 (`shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45`), so a change to `action` reaches them.
 
 ## The players (`src/live/LiveViewer.tsx` and its dialogs, the reader's stage)
 
 They keep their YouTube-style controls and look (the user, 2026-12-17: fixes only), with one change of colour: the
 live viewer's accent was amber (the chosen speed, camera and member, the current song, progress, spinners,
-checkboxes and sliders, the export, screenshot and share buttons) and its Mirror sky blue; both are `action` now,
-filled buttons with `ink` text on it, and so are the cast editor's and the story's cast strip's (the chosen card, the
+checkboxes and sliders, the export, screenshot and share buttons) and its Mirror sky blue; both are `action` now
+(filled buttons and bars the game's `action-gradient` with white text since 2026-12-18, see Tokens), and so are the
+cast editor's and the story's cast strip's (the chosen card, the
 "wearing" badge, a changed costume). The Project SEKAI chip and swatch keep their sky gradient (the game's identity,
 as the member chips keep their member colours), and the "not her usual hairstyle" badge is neutral dark so it isn't
 taken for the periwinkle "wearing" badge beside it. The photo studio's accent (its title, the pressed Before button,

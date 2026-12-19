@@ -368,7 +368,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       setSeriesId(first?.id ?? null);
                     }}
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition ${FOCUS} ${
-                      segment === seg.id ? "bg-action text-ink" : "text-slate-300 hover:text-white"
+                      segment === seg.id ? "bg-action-gradient text-white" : "text-slate-300 hover:text-white"
                     }`}
                   >
                     {seg.label}
@@ -435,7 +435,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                               aria-pressed={y.fiscalYear === year}
                               className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition xs:px-3 sm:text-sm ${FOCUS} ${
                                 y.fiscalYear === year
-                                  ? "bg-action text-ink shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
+                                  ? "bg-action-gradient text-white shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
                                   : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
                               }`}
                             >
