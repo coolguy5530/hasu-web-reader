@@ -99,6 +99,32 @@ banners with `BgType` 1; 17.6 MB) and `card/<series>.webp` (`image_card_middle_v
 cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`): most series start at evolution 0
 (series × 10), but 34 (BR, LR and a few URs, e.g. 1021901 → 10219011) start at 1 and have no art at 0.
 
+## Shared links
+
+Asked for on 2026-12-19 ("the gacha banner image and some gacha details will show in discord embed, maybe the headline
+card names + character name", for the beta and the live site). Chat apps' crawlers read a page's tags without running
+it, so each banner has a page of its own, `gacha/<id>.html`: the build (`vite.config.ts`, `sharePages`) writes one per
+banner, the built `gacha.html` with the banner's title as its title, its period (Japan time) and featured cards as
+the description (`src/gacha/share.ts`: one line per card name, as the card pages write a card, `UR 百生吟子・日野下花帆
+「乙女詞華集」`, the members of a pair of same-named cards together), `twitter:card` `summary_large_image` and its
+picture as `og:image`. On the Pages build (base `/hasu-web-reader/`) they also get `og:url` and a canonical link; the
+beta's build goes without (`VITE_SITE_ORIGIN` sets one). The page reads the banner from the path as well as `?g=`, and
+writes the banner on screen as the path (`gacha/<id>.html?q=…`), so a copied address shows the banner it was copied on;
+`gacha.html?g=<id>` links keep working (the front page's banner links go to the share paths). The dev server answers
+`gacha/<id>.html` with `gacha.html`.
+
+The picture: `gacha/og/banner/<id>.jpg`, 1200 × 630, `scripts/export_gacha_og.py`. The featured cards' middle-vertical
+art side by side, full height (a single card: its full art), the banner art at 1.35× bottom centre over a dark
+gradient; the five 2023 MEMORY banners that feature no card show their top still. 215 pictures, 30 MB (JPEG q82). The
+signer serves `gacha/og/` to any origin (`PUBLIC_PREFIXES`, from the card pages, docs/card-viewer.md; live since signer
+revision 00013, and in this branch's `services/asset-signer` too, so a redeploy from it keeps it), as crawlers send no
+Origin. The build names the picture only once `gacha/og/banner` has a version in `src/assetVersions.ts` (so after the
+upload and `update_asset_versions.py`) and at an absolute address; before that the pages keep `gacha.html`'s icon and
+the build warns. Uploaded 2026-12-19 (the user's OK).
+
+On the beta (signed in only), a crawler gets the signed-out page with the page's own preview tags copied in
+(docs/beta.md, "Link previews").
+
 ## Movies
 
 `scripts/export_gacha_movies.py` (from `llll-assets-raw.7z`, demuxed with `export_story_movies.py`'s reader):

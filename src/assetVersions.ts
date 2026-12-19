@@ -1620,6 +1620,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "gacha/item": "e1302402",
   "gacha/launcher": "b8005266",
   "gacha/og": "ca134275",
+  "gacha/og/banner": "0ad71620",
   "gacha/pack/1000101": "40ff6a30",
   "gacha/pack/1000601": "5512276f",
   "gacha/pack/1000602": "05f0c892",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { assetUrl, dataUrl } from "../remoteAssets";
+import { sharePath } from "../gacha/share";
 
 /**
  * The game's gacha button as it was on this date in past years (#156, docs/gacha.md "The home menu's gacha button"):
@@ -63,7 +64,7 @@ export function GachaOnThisDay({ base, linkClass, className }: { base: string; l
             const title = data!.titles[String(row[4])] ?? "";
             return (
               <li key={year}>
-                <a href={`${base}gacha.html?g=${row[4]}`} title={title} className="group block">
+                <a href={sharePath(base, row[4])} title={title} className="group block">
                   <span className="text-xs text-muted">This day in {year}</span>
                   {/* the 882 × 218 button with its 30 px glow on each side, as the game drew it */}
                   <img

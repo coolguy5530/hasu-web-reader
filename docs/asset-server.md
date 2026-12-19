@@ -291,6 +291,10 @@ The card pages (#156, docs/card-viewer.md) add four folders, exported and upload
 | `ur-training/` | the training movies, `<series>_in` / `_loop` (354 cards, H.264 CRF 30, 720 wide) — `export_gacha_movies.py --set urtraining` | 787 MB |
 | `og/` | each card's link-preview picture (`<series>.jpg`, 1200 × 630), the one prefix served to any origin (`PUBLIC_PREFIXES`, below) — `scripts/export_card_og.py` | 66 MB |
 
+`og/banner/` (each banner's link-preview picture, `<id>.jpg`, 1200 × 630, 215, 30 MB; `scripts/export_gacha_og.py`,
+docs/gacha.md "Shared links") was uploaded 2026-12-19 (`upload_assets_gcs.sh gacha/og/banner`, the user's OK). It sits
+under the card pages' `og/`, which the signer serves to any origin (`PUBLIC_PREFIXES`).
+
 ### Source material (not served)
 
 ```
