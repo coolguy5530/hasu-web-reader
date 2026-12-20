@@ -274,7 +274,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | --- | --- | ---: |
 | `banner/`, `top/`, `pack/<id>/`, `pop/` | each banner's carousel image, still top screen, pack sprites (with `pack.json`) and pops | 133 MB |
 | `top-movie/` | the 151 banners' top movies (H.264, CRF 30, 720 wide) | 910 MB |
-| `card/`, `card-full/`, `frame/` | cards' middle-vertical and full art, and the rarity frames; `card/<series>_after.webp` (549, after training, for the card list; exported 2026-12-19, 48 MB) | 232 MB |
+| `card/`, `card-full/`, `frame/` | cards' middle-vertical and full art, and the rarity frames; `card/<series>_after.webp` (549, after training, for the card list; uploaded 2026-12-19 with the user's OK, 48 MB) | 232 MB |
 | `ur-get/`, `ur-home/` | UR / LR / BR get movies (`<series>_in` / `_loop`) and home movies | 904 MB |
 | `anim/`, `anim-art/` | the pull animation's scene, particles and textures, and its run-time sprites | 36 MB |
 | `launcher/` | the home menu's gacha button pictures (`launcher_<id>`, 942 × 278), uploaded 2026-12-19 | 8 MB |

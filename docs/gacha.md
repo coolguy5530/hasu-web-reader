@@ -101,7 +101,7 @@ cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`
 `card/<series>_after.webp` (`--set card-after`, 2026-12-19) is the same for the series' last card, after training: the
 card list, the card page's strip and the viewer's thumbnail show it, as the game's list shows a card at its training
 stage (and the corner's AP is the last stage's); the result, the top screen and the exchange keep the untrained art,
-which is what a pull gives. 549, 48 MB. A few are the game's own sideways crops of a landscape art (1011501).
+which is what a pull gives. 549, 48 MB, uploaded 2026-12-19. A few are the game's own sideways crops of a landscape art (1011501).
 
 ## Shared links
 
