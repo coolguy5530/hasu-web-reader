@@ -2218,7 +2218,7 @@ copy a link. Linked from the front page's footer.
   them (ChLight white ×1 at (45, 180, 0)). 31 (八重咲ステージ_with用) is left out: the concert stage's lightbake shader
   needs the live viewer's stage lighting. A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
-  **The story's sets** (2026-12-19/20, the user's ask: the scripts' `adv_` sets are 3D rooms): 79 of the story props
+  **The story's sets** (2026-12-19/20, the user's ask: the scripts' `adv_` sets are 3D rooms): 77 of the story props
   numbered 100–299 that the scripts show with `prop_show` (`3d/ppadv/`), less loose furniture, in tiles by kind
   under the With×MEETS rooms (Club, School, Members' homes, Out and about; `src/characters/storySets.ts`, made by
   `scripts/make_story_sets.py`). Every room's tile is a picture of it (2026-12-20, the user's ask: like the 2D
@@ -2232,8 +2232,17 @@ copy a link. Linked from the front page's footer.
   room's floor was over hers): the characters' heights vary from set to set (the club rooms' sit 0–25 cm under its
   floor, the dorm corridors' and Sayaka's room 212's up to 30 cm over it), so `loadStorySet` moves the set up or down
   to the upward surface straight under or over her spot nearest her feet, within 31 cm (further off it's a chair
-  or a bed: Kaho's chair 42 cm up, Rurino's bed 47 cm down, which stay). Left out: 152, 222, 295 and 123 (no spot from the scripts has anything behind her),
-  156 (no character is ever in it), and 117, 118 and 260 (a few loose pieces the story shows with another set).
+  or a bed: Kaho's chair 42 cm up). Where there's no floor that close (8 sets: she stood outside Sayaka's (213) and
+  Ceras's (290) rooms' open fronts, 1 m over Megumi's carpet on a glass table (242), over Rurino's bed (252, no neon),
+  over the bath's water (111), 4 m over the hall's floor (141), in mid-air in the dorm corridor close-ups (194, 197))
+  she goes to the nearest open floor within 4 m (`findFloor`): on a 25 cm grid, each spot's lowest level surface with
+  1.7 m clear over it, the height most spots have taken as the floor, the nearest spot at it with its neighbours at
+  it too and nothing between it and the front camera (a ray from 8 m in front of her chest back to it, which meets
+  walls as the renderer draws them, so a corridor's wall seen from behind doesn't count). Measured 2026-12-20 on all
+  77: the floor at her feet in every one, each loading under a second. The user's word on the spots (2026-12-20):
+  anywhere inside the room is fine as long as the floor is right. Left out: 152, 222, 295 and 123 (no spot from the
+  scripts has anything behind her), 156 (no character is ever in it), 117, 118 and 260 (a few loose pieces the story
+  shows with another set), and 232 and 234 (a few wall pieces of Tsuzuri's house, no floor anywhere).
   Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
   `room=<prop number>_<name>` (`room=139_courtyard`).
 - **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a

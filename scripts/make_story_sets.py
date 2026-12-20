@@ -73,11 +73,13 @@ def group(name: str) -> str:
 # every set (2026-12-20): with the usual spot she stood behind a shelf (110), 0.8 m under the ground (153), off the
 # floor (168) or without one (236, never shown with characters); the spot of the characters seen fits each. Left out,
 # no spot from the scripts has anything behind her (152, 222, 295, 123: a void), no character is ever in it (156), or
-# it's a few loose pieces the story shows with another set (117 and 118 with the Mizukawa club, 260 with Rurino's room).
+# it's a few loose pieces the story shows with another set (117 and 118 with the Mizukawa club, 260 with Rurino's room),
+# or a few wall pieces with no floor anywhere to stand her on (232 and 234, Tsuzuri's house; 2026-12-20, when the viewer
+# began finding her the nearest open floor: loadStorySet in src/characters/room.ts).
 VISIBLE_SPOT = {"ppadv110_clubroom", "ppadv153_courtyard_evening", "ppadv168_ishikawalibrary", "ppadv236_tuzurihouse"}
 LEFT_OUT = {"ppadv152_corridor", "ppadv222_kozuevilla", "ppadv295_izumiroom", "ppadv123_mizukawa_corridor_nodoor",
             "ppadv156_clubroom_flower", "ppadv117_mizukawa_club_right", "ppadv118_mizukawa_club_left",
-            "ppadv260_rurinoroom_set_10510"}
+            "ppadv260_rurinoroom_set_10510", "ppadv232_tuzurihouse", "ppadv234_tuzurihouse"}
 
 
 def main() -> None:

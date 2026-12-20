@@ -68,39 +68,113 @@ export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<T
   }
   // her feet on the set's floor: the story's characters stand at heights that vary from set to set (the club rooms'
   // 0 to 25 cm under their floor, the dorm corridors' up to 30 cm over it), so the set goes up or down to the floor
-  // under her spot (2026-12-20)
-  const floor = floorUnder(gltf.scene);
-  if (floor) for (const root of gltf.scene.children) root.position.y -= floor;
+  // under her spot; where there's none (she'd stand outside the room's open side, over a bed or a table, in mid-air)
+  // it moves her to the nearest open floor instead (2026-12-20)
+  const spot = floorSpot(gltf.scene);
+  if (!spot) throw new Error(`no floor to stand on in ${set.id}`);
+  for (const root of gltf.scene.children) root.position.sub(spot);
   gltf.scene.name = `set_${set.id}`;
   return gltf.scene;
 }
 
 /** How far a story set's floor may be from her feet to be taken for hers (m): beyond it, it's a chair or a bed. */
 const FLOOR_SNAP = 0.31;
+/**
+ * The search for open floor where there's none at her spot (m): how far from it, the grid's step, the room over a
+ * floor spot that has to be clear (about her height), how far in front of her the view to her chest has to be clear
+ * (not behind a door or a wall from the camera, which frames a full shot from about 10 m) and how much floor a set
+ * needs for one (m²).
+ */
+const FLOOR_SEARCH = { radius: 4, step: 0.25, headroom: 1.7, view: 8, area: 1 };
+
+const DOWN = new THREE.Vector3(0, -1, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+const BACK = new THREE.Vector3(0, 0, -1);
 
 /**
- * The height of the set's floor at her spot (the origin): of the surfaces facing up straight below or above it, the
- * one nearest her feet, within FLOOR_SNAP; 0 where none is.
+ * Where she stands in a set (its offset from her spot, the origin): the floor straight under or over her feet within
+ * FLOOR_SNAP, the nearest to them; else the nearest open floor within FLOOR_SEARCH.radius (findFloor). null where
+ * the set has no floor (a few wall pieces).
  */
-function floorUnder(scene: THREE.Object3D): number {
+function floorSpot(scene: THREE.Object3D): THREE.Vector3 | null {
   scene.updateMatrixWorld(true);
-  const caster = new THREE.Raycaster(new THREE.Vector3(0, FLOOR_SNAP + 0.01, 0), new THREE.Vector3(0, -1, 0), 0, 2 * FLOOR_SNAP + 0.02);
   const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
-  const draws = (o: THREE.Object3D) => {
-    const m = (o as THREE.Mesh).material;
+  const meshes: THREE.Object3D[] = [];
+  scene.traverse((o) => {
+    const m = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
     const first = Array.isArray(m) ? m[0] : m;
-    return !!first && first.visible && first.opacity > 0 && first.colorWrite;
+    if (first && first.visible && first.opacity > 0 && first.colorWrite && shown(o)) meshes.push(o);
+  });
+  const caster = new THREE.Raycaster();
+  const normal = new THREE.Vector3();
+  /** The heights of the level surfaces a ray meets, in order (a floor drawn from both sides may face either way). */
+  const levels = (from: THREE.Vector3, dir: THREE.Vector3, far: number) => {
+    caster.set(from, dir);
+    caster.far = far;
+    return caster.intersectObjects(meshes, false)
+      .filter((h) => h.face && Math.abs(normal.copy(h.face.normal).transformDirection(h.object.matrixWorld).y) >= 0.7)
+      .map((h) => h.point.y);
   };
-  const up = new THREE.Vector3();
-  let best = 0, bestD = Infinity;
-  for (const hit of caster.intersectObject(scene, true)) {
-    if (!hit.face || !shown(hit.object) || !draws(hit.object)) continue;
-    up.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-    if (Math.abs(up.y) < 0.7) continue; // a wall; a floor drawn from both sides may face either way
-    if (Math.abs(hit.point.y) < bestD) {
-      best = hit.point.y;
-      bestD = Math.abs(hit.point.y);
+  let near: number | null = null;
+  for (const y of levels(new THREE.Vector3(0, FLOOR_SNAP + 0.01, 0), DOWN, 2 * FLOOR_SNAP + 0.02)) {
+    if (near === null || Math.abs(y) < Math.abs(near)) near = y;
+  }
+  const blocked = (from: THREE.Vector3, dir: THREE.Vector3, far: number) => {
+    caster.set(from, dir);
+    caster.far = far;
+    return caster.intersectObjects(meshes, false).length > 0;
+  };
+  return near !== null ? new THREE.Vector3(0, near, 0) : findFloor(meshes, levels, blocked);
+}
+
+/**
+ * The nearest open floor to her spot: on a grid within FLOOR_SEARCH.radius, each column's floor is the lowest level
+ * surface with nothing over it for FLOOR_SEARCH.headroom (not a table top under a shelf, nor under the table); the
+ * room's floor is the height most columns have, and she goes to the nearest column at it whose neighbours are too,
+ * seen from the front view (+z).
+ */
+function findFloor(
+  meshes: THREE.Object3D[],
+  levels: (from: THREE.Vector3, dir: THREE.Vector3, far: number) => number[],
+  blocked: (from: THREE.Vector3, dir: THREE.Vector3, far: number) => boolean,
+): THREE.Vector3 | null {
+  const box = new THREE.Box3();
+  for (const m of meshes) box.expandByObject(m);
+  if (box.isEmpty()) return null;
+  const { radius, step, headroom, view, area } = FLOOR_SEARCH;
+  const n = Math.ceil(radius / step);
+  const top = box.max.y + 0.1, depth = top - box.min.y + 0.1;
+  const floorAt = new Map<string, number>();
+  const count = new Map<number, number>();
+  for (let i = -n; i <= n; i++) {
+    for (let j = -n; j <= n; j++) {
+      const x = i * step, z = j * step;
+      if (Math.hypot(x, z) > radius || x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue;
+      const clear = levels(new THREE.Vector3(x, top, z), DOWN, depth)
+        .filter((y) => levels(new THREE.Vector3(x, y + 0.02, z), UP, headroom).length === 0);
+      if (!clear.length) continue;
+      const y = Math.min(...clear);
+      floorAt.set(`${i},${j}`, y);
+      const bin = Math.round(y / 0.02);
+      count.set(bin, (count.get(bin) ?? 0) + 1);
     }
+  }
+  let bin = 0, most = 0;
+  for (const [b, c] of count) if (c > most) [bin, most] = [b, c];
+  if (most * step * step < area) return null;
+  const isFloor = (i: number, j: number) => {
+    const y = floorAt.get(`${i},${j}`);
+    return y !== undefined && Math.abs(y - bin * 0.02) <= 0.02;
+  };
+  let best: THREE.Vector3 | null = null;
+  for (const [key, y] of floorAt) {
+    const [i, j] = key.split(",").map(Number);
+    if (!isFloor(i, j)) continue;
+    if (![-1, 0, 1].every((di) => [-1, 0, 1].every((dj) => isFloor(i + di, j + dj)))) continue;
+    const p = new THREE.Vector3(i * step, y, j * step);
+    if (best && Math.hypot(p.x, p.z) >= Math.hypot(best.x, best.z)) continue;
+    // looking the camera's way (a wall's back, which isn't drawn, isn't met either)
+    if (!blocked(new THREE.Vector3(p.x, y + 1.2, p.z + view), BACK, view - 0.3)) best = p;
   }
   return best;
 }
