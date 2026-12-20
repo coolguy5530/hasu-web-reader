@@ -667,8 +667,6 @@ function graftHeadOnce(
       });
       const graft = graftHead({ model: scene, av, donor: donorScene, donorAv, hair, drop });
       if (!graft) throw new Error("can't be grafted");
-      // she stands at the head's height, as in the choreo viewer: her motions' hips retarget by the scaled body's
-      scaleGraftedBody(scene, av, graft, graftBodyScale(av, donorAv));
       // what came over (the hair, the face rig) is the outfit's now; the rest of the donor goes
       const own = await gltfTextures(donorGltf);
       const textures = new Set<THREE.Texture>();
@@ -690,6 +688,9 @@ function graftHeadOnce(
           ]).then(() => {});
       }
       void disposeGltf(donorGltf, textures as Set<unknown>);
+      // she stands at the head's height, as in the choreo viewer (her motions' hips retarget by the scaled body's), and
+      // that's her rest pose
+      scaleGraftedBody(scene, av, graft, graftBodyScale(av, donorAv));
       scene.userData.__restPose = snapshotPose(scene);
       scene.userData.__graftCloth = graft.cloth;
       return true;
@@ -2806,7 +2807,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const place = (group: THREE.Object3D, parent: THREE.Object3D, item: CharacterItemState) => {
       setUnityLocalTransform(group, item.position, item.rotation, item.scale);
       const k = bodyScaleAt(parent, loaded.modelScene);
-      if (k !== 1) {
+      if (Math.abs(k - 1) > 1e-3) {
         group.position.divideScalar(k);
         group.scale.divideScalar(k);
       }

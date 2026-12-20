@@ -1971,8 +1971,9 @@ work, and the traps:
     non-unit scales). UTJ springs need nothing (their lengths are measured on the built model). BGP 1425 s, head bone
     heights, solver and drawn body alike: Ceras 1.296 m (her own body 1.308 m, unscaled 1.457 m), Hiromi 1.473 m (own
     1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's fixed shots were framed for the
-    original performer, so a shorter one sits lower in them. Since 2026-12-20 `scaleGraftedBody` also scales the rest
-    hips height the picker's preview retargets its story pose by (`restHipsHeight`, `retargetMotionClips`); before, the
+    original performer, so a shorter one sits lower in them. Since 2026-12-20 `scaleGraftedBody` also scales the hips'
+    rest position (applyPose sets it every frame) and measures the rest hips height again, which the picker's preview
+    retargets its story pose by (`restHipsHeight`, now in `src/engine/hipsHeight.ts`; `retargetMotionClips`); before, the
     preview's hips stayed at the outfit's height over legs scaled by s, by the arithmetic 10 cm off the floor for Ceras
     on Tsuzuri's outfit (0.90 m × 0.11; not looked at in the picker). The story reader's stage, which retargets the same
     way, measured the scaled body's ankles on the floor.

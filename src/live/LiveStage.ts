@@ -1832,7 +1832,7 @@ export class LiveStage {
     // scaled body (scaleBody), and the cloth is built after, at each chain's scale (cloth.ts).
     if (s !== 1 && graft) {
       built.bodyScale = s;
-      scaleGraftedBody(model, av, graft, s);
+      scaleGraftedBody(model, av, graft, s, built.facePairs ?? {});
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth

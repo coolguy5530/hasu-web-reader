@@ -1337,9 +1337,9 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   with s = head ÷ outfit humanScale (`graftBodyScale`), before the rest pose is taken again: the outfit's hips bone
   scaled by s, the body's Head and the grafted hair runs back by 1/s, the face rig's neck and head offsets by s, each
   tagged `userData.bodyScale` for the cloth. The story poses the body with its motion clips, not a solver: rotations
-  carry over unchanged, and the hips translation retargets by the costume's rest hips height (`retargetMotionClips`),
-  which `scaleGraftedBody` scales by s, so the shorter or longer legs reach the floor (the picker's preview retargets
-  the same way). Hand props (`syncCharacterItems`) hang from the scaled bones at their own size and grip offset
+  carry over unchanged, and the hips translation retargets by the costume's rest hips height (`retargetMotionClips`).
+  `scaleGraftedBody` scales the hips' rest position by s too and measures that height again, so the shorter or longer
+  legs reach the floor, at rest and in every motion (the picker's preview retargets the same way). Hand props (`syncCharacterItems`) hang from the scaled bones at their own size and grip offset
   (`bodyScaleAt`), as in the game, where the bones carry no scale. A costume without a graft is untouched. Checked
   2026-12-20 on 103-ep6-part3 line 1 (`?cast=1022:+101k1,1032:+207o1`), body Head bone above the floor: Ceras's head on
   Tsuzuri's outfit 1.296 m (Ceras in her own uniform 1.308 m, before 1.457 m, Tsuzuri's own height), Hiromi's head on
