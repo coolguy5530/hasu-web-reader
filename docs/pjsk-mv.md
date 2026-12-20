@@ -546,7 +546,7 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_mv.
   whose frames come out squeezed) and steps `window.__mvStage` from `--preroll` (0.5 s) before each time. `--eval`
   runs JavaScript in the page first, for an ablation (`window.__mvStage.showPost = false`, `showEffects = false`).
 - **First spot check (2026-12-20, 24 MVs, 6 times each; grids and per-MV notes in the main checkout's
-  `.inspect-tmp/mv-compare/`, `REPORT.md`).** The dance, the camera's cuts and framing and the stage's layout matched
+  `.inspect-tmp/mv-compare/`; short notes in `dev/notes.md`).** The dance, the camera's cuts and framing and the stage's layout matched
   in all 24 (one cut in 0450 0.1 s later than the video's). Off, most common first: instruments and hand props are
   missing (0002, 0063, 0226, 0423, 0141's paper plane); hands that touch the face in the video stop short of it
   (0474, 0423, 0088, 0366: at the chin instead of the cheek, lips or eye); crowds and penlights are missing (0001,
