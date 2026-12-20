@@ -26,6 +26,7 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
                                                                       (CardDatasRecord.GetCardImageMiddleVerticalAddress)
+  card-after  the same for the series' last card (after training) -> gacha/card/<series>_after.webp, for the card list
 
 The banners are the ones in public/data/gacha_index.json (scripts/build_gacha_catalog.py).
 
@@ -102,6 +103,9 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         # the home menu's gacha button (HomeMenu GachaButton > GachaBanner: LauncherBannersRecord.GetLauncherBannerImageAddress)
         "launcher": [(f"launcher_{img:04d}", f"launcher/{img}.webp") for img in sorted({row[1] for row in catalog["launcher"]})],
         "card": [(f"image_card_middle_vertical_{c['art'][0]}", f"card/{s}.webp") for s, c in cards["cards"].items()],
+        # the same after training (the series' last card), which the card list shows, as the game's list shows a card at
+        # its training stage; only where the series has a second art
+        "card-after": [(f"image_card_middle_vertical_{c['art'][-1]}", f"card/{s}_after.webp") for s, c in cards["cards"].items() if len(c["art"]) > 1],
         # every card series' first and last art (before and after training), for the card viewer and the hover preview
         "full": [(f"image_card_full_{a}", f"card-full/{a}.webp") for c in cards["cards"].values() for a in c["art"]],
     }

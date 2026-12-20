@@ -7,7 +7,7 @@ import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex, type LimitedType } from "./catalog";
 import { NAMES_EN, LIMITED } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile } from "./cards";
+import { frameOf, loadCards, RARITY_ORDER, thumbTrained, type CardEntry, type CardsFile } from "./cards";
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage, PAGE_TEXT } from "./CardPage";
 import { loadSave } from "./state";
@@ -371,7 +371,7 @@ export default function CardsPage() {
                       title={`${c.r} ${c.name}`}
                     >
                       <div className="relative overflow-hidden rounded-md" style={{ aspectRatio: "512 / 704" }}>
-                        <img src={assetUrl(thumb(k))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />
+                        <img src={assetUrl(thumbTrained(k))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />
                         <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
                         <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
                       </div>
