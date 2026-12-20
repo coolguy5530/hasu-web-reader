@@ -22,13 +22,16 @@ export const LIMIT_BREAK_CAP = 9_999;
 export const PETAL_CAP = 999_999_999;
 export const HISTORY_MAX = 1000;
 
-export type PriceKind = "sisca" | "paid" | "ticket" | "exchange";
+export type PriceKind = "sisca" | "paid" | "ticket" | "exchange" | "select";
 
 export interface HistoryEntry {
   /** ms since the epoch */
   at: number;
   g: number;
-  /** what it cost: SIsCa (any), paid SIsCa only, tickets (with the ticket id), or exchange points */
+  /** a select ticket's exchange: the ticket (SelectTicketSeriesRecord.Id); `g` is 0 then */
+  st?: number;
+  /** what it cost: SIsCa (any), paid SIsCa only, tickets (with the ticket id), exchange points, or a select ticket
+   * (1, with its item id) */
   cost: [PriceKind, number, number?];
   /** [series, 1 if NEW] */
   cards: [number, 1?][];
@@ -56,11 +59,16 @@ export interface GachaSave {
   plays: Record<string, number>;
   /** prizes received: GachaPrizesRecord.Id → when (ms) */
   prizes: Record<string, number>;
+  /** items held, by item id (ItemsRecord.Id): the select tickets taken (src/gacha/GameSelectTicket.tsx) and anything
+   * else the simulator gives out (a pull-count prize adds its items here) */
+  items: Record<string, number>;
+  /** received prizes' items are in `items` (a save from before that gets them added once: GachaPage) */
+  prizeItems?: 1;
   history: HistoryEntry[];
 }
 
 export function emptySave(): GachaSave {
-  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, history: [] };
+  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -84,6 +92,8 @@ export function loadSave(): GachaSave {
       exchanged: record(s.exchanged),
       plays: record(s.plays),
       prizes: record(s.prizes),
+      items: record(s.items),
+      ...(s.prizeItems === 1 || !s.prizes || !Object.keys(s.prizes).length ? { prizeItems: 1 as const } : {}),
       history: Array.isArray(s.history) ? s.history.filter((h: HistoryEntry) => h && Array.isArray(h.cards)).slice(0, HISTORY_MAX) : [],
     };
   } catch {
@@ -212,10 +222,48 @@ export const playsOf = (save: GachaSave, banner: GachaBanner) => save.plays[bann
 export const canReceive = (save: GachaSave, banner: GachaBanner, prize: GachaPrize) => playsOf(save, banner) >= prize[1] && !(prize[0] in save.prizes);
 
 /**
- * One prize received (GachaPrizeListItem.ReceiveItem → GachaSetPrizeReceive): marked received. What the items were
- * for (growth items, tickets) isn't part of the simulator, so they're only listed.
+ * One prize received (GachaPrizeListItem.ReceiveItem → GachaSetPrizeReceive): marked received, its items held. Of
+ * those the simulator uses only the select tickets (GameSelectTicket.tsx: 100 pulls on 1050408 give
+ * URセレクトチケット（通常/GP PRIZEのみ）); the growth items are only kept count of.
  */
 export function receivePrize(save: GachaSave, banner: GachaBanner, prize: GachaPrize, now = Date.now()): GachaSave | null {
   if (!canReceive(save, banner, prize)) return null;
-  return { ...save, prizes: { ...save.prizes, [prize[0]]: now } };
+  return addItems({ ...save, prizes: { ...save.prizes, [prize[0]]: now } }, prize[2].map(([id, n]) => [id, n]));
+}
+
+/** Items added to the save (a new copy; the caller stores it): a select ticket taken, a prize. */
+export function addItems(save: GachaSave, items: [number, number][]): GachaSave {
+  const next: GachaSave = { ...save, items: { ...save.items } };
+  for (const [id, n] of items) next.items[id] = Math.max(0, (next.items[id] ?? 0) + n);
+  return next;
+}
+
+/**
+ * One card taken with a select ticket (the shop's セレクトチケット交換所: TPopupShopSelectCardLayer →
+ * TPopupGpExchangeConfirm.CardExchangAsync, GachaSetSelectTicketExchange): the ticket goes, a card you don't have is
+ * added; one you have turns into its 解放Pt. (limitbreakmaterialrate), as the confirm says (「※所持済みカードのため、解放
+ * Pt. {0}pt に変換されます。」, InitAsync 0x40F65A0), and no petal coins.
+ */
+export function applySelectTicket(
+  save: GachaSave,
+  card: { lb: number },
+  ticket: { id: number; item: number },
+  series: number,
+  now = Date.now(),
+): { save: GachaSave; card: PulledCard } | null {
+  const held = save.items[ticket.item] ?? 0;
+  if (held < 1) return null;
+  const next: GachaSave = { ...save, owned: { ...save.owned }, lb: { ...save.lb }, items: { ...save.items } };
+  next.items[ticket.item] = held - 1;
+  const key = String(series);
+  const isNew = !(key in next.owned);
+  let limitBreak = 0;
+  if (isNew) next.owned[key] = now;
+  else {
+    limitBreak = Math.min(card.lb, LIMIT_BREAK_CAP - (next.lb[key] ?? 0));
+    if (limitBreak) next.lb[key] = (next.lb[key] ?? 0) + limitBreak;
+  }
+  const entry: HistoryEntry = { at: now, g: 0, st: ticket.id, cost: ["select", 1, ticket.item], cards: [isNew ? [series, 1] : [series]] };
+  next.history = [entry, ...save.history].slice(0, HISTORY_MAX);
+  return { save: next, card: { series, isNew, petal: 0, limitBreak, item: null } };
 }
