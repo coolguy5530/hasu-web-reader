@@ -261,6 +261,13 @@ def main() -> None:
     carddata_row = {int(r[0]): r for r in tsv("carddatas.tsv")}
     skill_icon = {int(r[0]): int(r[2]) for r in tsv("cardskillseries.tsv")}
     skill_cost = {int(r[1]): int(r[3]) for r in tsv("cardskills.tsv") if r[2] == "1"}
+    # where the pull animation crops the card's full art (CardCoordinatesRecord: Id, CardDatasId, CardCoordSceneType,
+    # XCoord, YCoord, Scale; GetCardAnimationSceneController.InitializeGachaAnimation picks the row whose CardDatasId is
+    # the card's and whose scene type is 4, CardGetAnimation; the cells hold int32s written unsigned)
+    def s32(v: str) -> int:
+        n = int(v)
+        return n - (1 << 32) if n >= 1 << 31 else n
+    focus = {int(r[1]): [s32(r[3]), s32(r[4]), s32(r[5])] for r in tsv("cardcoordinates.tsv") if r[2] == "4"}
     unit_of: dict[int, int] = {}
     for r in tsv("unitcharacters.tsv"):
         if r[1] != "100":
@@ -292,6 +299,9 @@ def main() -> None:
                 cards[s]["info"] = info_ms[first_card[s]]
             if cid in unit_of:
                 cards[s]["unit"] = unit_of[cid]
+            # CardFullFocusView3d.SetFocus(XCoord, YCoord, Scale); none: SetFocusDefault (every gacha card has one, 5.1.0)
+            if first_card[s] in focus:
+                cards[s]["fc"] = focus[first_card[s]]
         return s
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)

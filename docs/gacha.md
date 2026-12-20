@@ -285,8 +285,25 @@ frame (36 × 64, drawn after the render) fills the sides. Skip sits top right an
 column, inside the safe area; the UR movie (720 × 1280) takes the column's width, centred, with the card's cut-in
 background (`image_gacha_effect_bg`, black where it has none) filling the rest. The result's sky fills the screen,
 the cards centred in a 1080-unit column (fitted by width on a phone, by height on a wider screen) and the ten-pull's
-buttons at the bottom of the screen. The card face is the card's middle-vertical art (the game crops its full art through a
-card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
+buttons at the bottom of the screen. The card face is the game's `CardFullFocusView3d` (2026-12-19; `src/gacha/anim/cardFocus.ts`): the
+card's first card's full art (`card-full/<card id>`, the 1728 × 1120 `image_card_full` written 1280 wide) under a
+SpriteMask of the card back (`image_gacha_card_back`, alpha cutoff 0.2; a stencil in three.js), over a black fill of
+the same shape. `CardAnimationPlayer`'s PlayInternalAsync (0x4BF45B8) sets the card back, the front, `SetMaskSprite`
+(0x4B14C64) with the card back, then `SetFocus` (0x4B14FDC) with the card's `CardCoordinatesRecord` (13,477 rows: per
+carddatas id and `CardCoordSceneType`, 1 Result, 2 CardDetail, 3 OwnedCardList, 4 CardGetAnimation, 5 PortraitCard,
+6 SquareEtc; InitializeGachaAnimation's lambda 0x4BE22FC picks scene 4 for the card's carddatas id, which every one
+of the 432 gacha cards has; the catalog's `fc`), or `SetFocusDefault` (0x4B14FCC) without one. `Apply` (0x4B14CFC):
+the art's localScale to one; a correction, the mask's `Renderer.bounds` extent over the art's along y (along x for
+an art narrower than the card; every full art is landscape), i.e. a cover fit; localPosition (XCoord / 10⁶ × the
+art's width in px / 100 × the correction, the same for y); localScale (Scale / 10000 + 100) / 100 × the correction.
+The bounds are world-space boxes and the card is tilted 5° (card_open_front's z, where every clip leaves it), which
+widens both boxes: the correction is 0.828 for a 1728 × 1120 art, not the rects' 0.884. Measured on the footage below
+(村野さやか R レインボーシフォン: hair top and belt at 0.079 and 0.79 of the card's height) it's 0.818, the tilted
+value; the untilted one would crop 7 % tighter. The 432 gacha cards' coordinates: 391 at Scale 200000 (× 1.2), 38 at 0
+(14 BR, 6 LR, 10 mUR, 8 UR: × 1, which with the tilted correction leaves the black fill as bands 3 % high above and below
+the art, as Apply gives in the game; but these all play the get movie where an R or SR turns its card, and in the checks of
+2026-12-19 their face never came up), 2 at 500000, 1 at
+230000; 350 with an XCoord (−240000 … 240000), 5 with a YCoord. The particle systems
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
 node, so the node's animated transform carries it (exact for Local simulation space; the live viewer's particle
