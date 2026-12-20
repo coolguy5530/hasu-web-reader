@@ -486,15 +486,17 @@ How long browsers keep a file:
   upload is what moves them on. GLBs, JSON and chunks are stored gzipped (`CompressionStream`; fetch hands the page the
   decoded body, an ASTC costume decoded is 4–5× its download, and the bucket serves `.bin` chunks unencoded, 2.3× their
   gzip) and decompressed as they're read; BGM, reverbs and images, compressed already, are stored as they are; a browser
-  without `CompressionStream` keeps nothing. `TextureLoader` images of kept files (a venue's lightmaps, gobos and crowd
-  atlas, and a GLB's own images on iPhone Safari, where GLTFLoader loads them with an `<img>`) are fetched and shown from
-  a blob URL so they're kept too (`installImageCopies` in `remoteAssets.ts`). **Two budgets**, least recently used first,
+  without `CompressionStream` keeps nothing. The choreo viewer's `TextureLoader` images (under `live/`: a venue's
+  lightmaps, gobos and crowd atlas, and a GLB's own images on iPhone Safari, where GLTFLoader loads them with an `<img>`)
+  are fetched and shown from a blob URL so they're kept too, and a copy that won't decode is dropped (`installImageCopies`
+  in `remoteAssets.ts`); the reader's still load as `<img>`. **Two budgets**, least recently used first,
   checked 30 s after the first kept file and after new copies: a live's chunks get 150 MB (about an hour of a live,
   1.7–2.4 MB a minute stored), by sizes recorded as they're stored (`hasu-assets-v1.size`); everything else 200 MB of the
   origin's storage less the chunks (`navigator.storage.estimate`; three to six story parts, or about three lives' venues
   and costumes, 50–60 MB a live); and the whole stays under half the origin's quota. Each is trimmed to a fifth under.
   Files the page has used are never deleted; chunks go by when they were played, the page's too. Once a copy fails with
-  `QuotaExceededError` nothing more is stored (or compressed) until tidying has freed something; reads go on. When each
+  `QuotaExceededError` nothing more is stored (or compressed) until the next tidying, 30 s on; reads go on. Without
+  `navigator.storage.estimate` (Safari before 17) the chunks' budget still holds, by their recorded sizes. When each
   copy was last used is in localStorage (`hasu-assets-v1.lastUsed`, merged across tabs), with the time it was stored in a
   header to fall back on. A copy isn't deleted just for being another version: a tab still on the previous deploy would
   delete the new deploy's copies and the two would trade downloads. Why one store with two budgets rather than one per

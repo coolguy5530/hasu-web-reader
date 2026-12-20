@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks src/assetCache.ts's budgets and its fallbacks in a real Chrome (#165):
-//   chunks   past the chunks' budget (150 MB by their recorded sizes), the least recently used chunks go, to 120 MB
+//   chunks   past the chunks' budget (150 MB by their recorded sizes), the least recently used chunks go, to 120 MB;
+//            also without navigator.storage.estimate (Safari before 17)
 //   quota    past half the origin's quota (60 MB), the least recently used copies go, to a fifth under
 //   full     a live loads with a 15 MB quota: copies stop when the storage is full, the live still loads
 // The quotas are the page's: navigator.storage.estimate reports them and Cache.put refuses with QuotaExceededError past
@@ -112,6 +113,22 @@ try {
     await sleep(PRUNE_WAIT_MS);
     const { idx } = await left(page, dir);
     check(idx.length === 120 && idx[0] === 80 && idx.at(-1) === 199, `chunks: 200 MB of chunks -> the newest 120 left (left ${idx.length}, from ${idx[0]})`);
+    await context.close();
+  }
+  {
+    // no storage estimate (Safari before 17): the chunks' budget still holds, by their recorded sizes
+    const { context, page } = await open(() => { delete StorageManager.prototype.estimate; });
+    await page.goto(`${site}/live.html`);
+    const dir = "live/check/sub";
+    await seed(page, { dir, n: 200, bytes: 1024, size: 1e6 });
+    await page.reload();
+    await touchCache(page);
+    await sleep(PRUNE_WAIT_MS);
+    const { idx } = await page.evaluate(async ({ base, dir }) => {
+      const keys = await (await caches.open("hasu-assets-v1")).keys();
+      return { idx: keys.map((r) => r.url.slice(base.length + 1)).filter((k) => k.startsWith(`${dir}/`)) };
+    }, { base, dir });
+    check(idx.length === 120, `no estimate: 200 MB of chunks -> 120 left (left ${idx.length})`);
     await context.close();
   }
   {

@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { cachingFetch, keepsCopy } from "./assetCache";
-import { dirVersion, requestMethod, requestSignal, requestUrl } from "./assetPaths";
+import { cachingFetch, dropCopy, keepsImage } from "./assetCache";
+import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -57,23 +57,6 @@ function matchesPrefix(relPath: string): boolean {
   return matchesPrefixList(relPath, PREFIXES);
 }
 
-/**
- * Append `v=<version of the file's directory>` (src/assetVersions.ts, scripts/update_asset_versions.py).
- * The signer keys its signed URLs on it, so after a re-export is uploaded and the versions redeployed,
- * the browser asks for URLs it has never cached instead of serving old copies (a versioned signed link
- * stays the same for a 6-day window, and the bucket's objects are cached for 7 days).
- */
-function versioned(path: string): string {
-  const q = path.indexOf("?");
-  const file = q < 0 ? path : path.slice(0, q);
-  // only files (a name with an extension): a directory base (a prop's textureDir, `/assets/live/costume`)
-  // gets joined with file names, and those URLs are versioned when they come through here
-  const slash = file.lastIndexOf("/");
-  if (slash < 0 || !file.slice(slash + 1).includes(".") || /[?&]v=/.test(path)) return path;
-  const v = dirVersion(file);
-  return v ? `${path}${q < 0 ? "?" : "&"}v=${v}` : path;
-}
-
 export function assetUrl(url: string): string {
   // a bucket URL built from an unversioned base (textureDir + file, a GLB's external textures)
   if (BASE && url.startsWith(`${BASE}/`)) {
@@ -116,8 +99,9 @@ export function rewriteAssetUrls<T>(data: T): T {
  * and the files are cached under them, and some loads ask for force-cache). JS can't
  * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
  * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
- * also replaces its cached copy for later visits; the site's own copies (assetCache.ts) are emptied. Three.js
- * TextureLoader images and <audio> elements don't go through fetch and aren't covered. It skips only the browser's
+ * also replaces its cached copy for later visits; the site's own copies (assetCache.ts) are emptied. <audio> elements
+ * and Three.js TextureLoader images don't go through fetch and aren't covered, except the images the copies keep (the
+ * choreo viewer's, installImageCopies). It skips only the browser's
  * cache: a versioned file still comes from the Cloud CDN's copy for that v (docs/asset-server.md, "Cloud CDN").
  */
 const REFRESH_FLAG = "hasu-reader.refreshAssets";
@@ -187,7 +171,7 @@ function installRefreshFetch() {
  * retried, and the bucket's 404s for files a live lacks do resolve) is tried again after about 1 s and
  * then 3 s (±25%, so the requests that failed together don't return together), unless the browser is
  * offline or the request was aborted. A failure partway through a body isn't covered (none was seen),
- * nor are TextureLoader images and <audio>, which don't use fetch.
+ * nor are <audio> and TextureLoader images, which don't use fetch (but for those installImageCopies fetches).
  */
 const RETRY_DELAYS_MS = [1000, 3000];
 
@@ -220,16 +204,16 @@ function installFetchRetry() {
 /**
  * Images three.js loads with an <img> (TextureLoader: a venue's lightmaps, gobos and crowd atlas, which is also how
  * GLTFLoader loads a GLB's own images on iPhone Safari) never reach fetch, so the site's copies (assetCache.ts) didn't
- * have them: 4.6 MB of fes-20260330's venue came down again on every visit (2026-12-19). An image the copies keep is
- * fetched instead and shown from a blob URL (revoked once loaded, as GLTFLoader does with a GLB's own images); others
- * load as before.
+ * have them: 4.6 MB of fes-20260330's venue came down again on every visit (2026-12-19). The choreo viewer's images
+ * (under live/, assetCache.ts keepsImage) are fetched instead and shown from a blob URL (revoked once loaded, as
+ * GLTFLoader does with a GLB's own images); others, the reader's tears and props textures among them, load as before.
  */
 function installImageCopies() {
   const imageDownloads = new Map<string, Promise<Blob>>();
   const load = THREE.ImageLoader.prototype.load;
   THREE.ImageLoader.prototype.load = function (this: THREE.ImageLoader, url, onLoad, onProgress, onError) {
     const resolved = this.manager.resolveURL((this.path ?? "") + url);
-    if (!keepsCopy(resolved) || THREE.Cache.get(resolved) !== undefined) return load.call(this, url, onLoad, onProgress, onError);
+    if (!keepsImage(resolved) || THREE.Cache.get(resolved) !== undefined) return load.call(this, url, onLoad, onProgress, onError);
     const image = document.createElementNS("http://www.w3.org/1999/xhtml", "img") as HTMLImageElement;
     const fail = (e: unknown) => {
       onError?.(e);
@@ -256,6 +240,7 @@ function installImageCopies() {
         }, { once: true });
         image.addEventListener("error", (e) => {
           URL.revokeObjectURL(src);
+          dropCopy(resolved); // (a copy that won't decode isn't kept for the next visit)
           fail(e);
         }, { once: true });
         image.src = src;

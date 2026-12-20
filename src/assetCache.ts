@@ -25,7 +25,7 @@
  * headers, never bodies. Nothing is deleted for being another version: a tab still on an older deploy would otherwise
  * delete the new deploy's copies.
  */
-import { dirVersion, requestMethod, requestSignal, requestUrl } from "./assetPaths";
+import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
 
 const CACHE_NAME = "hasu-assets-v1";
 const INDEX_KEY = "hasu-assets-v1.lastUsed";
@@ -65,28 +65,33 @@ export function storedCopy(url: string): boolean {
   // (read once a page: the copies this page stores aren't what a costume's first pick goes by; a copy evicted since the
   // index was written is downloaded again, with the same bytes)
   storedIndex ??= readMap(INDEX_KEY);
-  let k = url.slice(storeBase.length + 1);
-  if (!/[?&]v=/.test(k)) {
-    // (the choreo viewer's costume URLs, from an unversioned directory base: fetch versions them on the way out)
-    const v = dirVersion(k.split("?")[0]);
-    if (!v) return false;
-    k += `${k.includes("?") ? "&" : "?"}v=${v}`;
-  }
-  return k in storedIndex;
+  // (versioned as fetch will: the choreo viewer's costume URLs come from an unversioned directory base)
+  return versioned(url.slice(storeBase.length + 1)) in storedIndex;
 }
 let storedIndex: Record<string, number> | null = null;
 /** `<path>?v=…` (the URL past the base) -> when its copy was last used (ms), or a chunk copy's size (SIZE_KEY) */
 type Index = Record<string, number>;
 
-/**
- * Whether a plain fetch of `url` (a final bucket URL) is kept: a versioned file of a kind we keep. The viewers' images
- * go through fetch when it is (remoteAssets.ts installImageCopies), since an <img> never reaches the copies.
- */
-export function keepsCopy(url: string): boolean {
+/** Whether a plain fetch of `url` (a final bucket URL) is kept: a versioned file of a kind we keep. */
+function keepsCopy(url: string): boolean {
   if (!storeBase || !url.startsWith(`${storeBase}/`) || !/[?&]v=/.test(url)) return false;
   const path = url.slice(storeBase.length + 1);
   return CACHED.test(path) && !NOT_CACHED.test(path);
 }
+
+/**
+ * Whether an image (a final bucket URL) should be fetched into the copies rather than loaded with an <img>, which never
+ * reaches them (remoteAssets.ts installImageCopies): the choreo viewer's, under `live/` (its venues' textures).
+ */
+export function keepsImage(url: string): boolean {
+  return keepsCopy(url) && url.startsWith(`${storeBase}/live/`);
+}
+
+/** Drop the copy of `url` (an image that wouldn't decode), so the next visit downloads it again. */
+export function dropCopy(url: string): void {
+  dropper?.(url);
+}
+let dropper: ((url: string) => void) | null = null;
 
 /** Whether a fetch is a versioned GET of a file we keep that may be answered from a copy. */
 function kept(url: string, input: RequestInfo | URL, init?: RequestInit): boolean {
@@ -113,7 +118,8 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
       .then(() => caches.open(CACHE_NAME))
       .catch(() => null)
       .finally(schedulePrune));
-  // the storage is full: store nothing more (and spend nothing compressing) until tidying has made room
+  dropper = (url) => void opened?.then((c) => c?.delete(url)).catch(() => false);
+  // the storage is full: store nothing more (and spend nothing compressing) until the next tidying
   let full = false;
 
   // last-used times and chunk sizes not yet saved; saving merges them into what other tabs saved
@@ -148,9 +154,8 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
     pruneTimer = window.setTimeout(() => {
       pruneTimer = 0;
       save();
-      void opened?.then((c) => c && prune(c, key, session)).then((freed) => {
-        if (freed) full = false;
-      });
+      // (try storing again after each tidying, made room or not: a full store wastes one copy every PRUNE_DELAY_MS at most)
+      void opened?.then((c) => c && prune(c, key, session)).finally(() => (full = false));
     }, PRUNE_DELAY_MS);
   }
 
@@ -250,13 +255,13 @@ async function prune(cache: Cache, key: (url: string) => string, session: Set<st
         // as in save()
       }
     }
-    const est = await navigator.storage?.estimate?.();
-    if (!est?.usage) return false;
-    const quotaCap = (est.quota ?? Infinity) * 0.5;
     const sizeOf = (k: string) => sizes[k] ?? CHUNK_GUESS;
     let chunkBytes = 0;
     for (const k of stored) if (CHUNK.test(k)) chunkBytes += sizeOf(k);
-    let usage = est.usage;
+    // (no estimate, as in Safari before 17: the chunks' budget still holds, by their sizes; the rest goes untrimmed)
+    const est = await navigator.storage?.estimate?.().catch(() => undefined);
+    let usage = est?.usage ?? 0;
+    const quotaCap = (est?.quota ?? Infinity) * 0.5;
     const trimFiles = usage - chunkBytes > FILE_BYTES;
     const trimAll = usage > quotaCap;
     if (chunkBytes <= CHUNK_BYTES && !trimFiles && !trimAll) return false;
@@ -288,7 +293,7 @@ async function prune(cache: Cache, key: (url: string) => string, session: Set<st
     if (chunkBytes > CHUNK_BYTES) while (chunks.length && chunkBytes > CHUNK_BYTES * 0.8) await drop(chunks.shift()!);
     // the files over theirs; the whole over half the quota (then whichever was used longest ago, chunk or file)
     for (;;) {
-      if (freed) usage = (await navigator.storage.estimate()).usage ?? 0;
+      if (freed && est) usage = (await navigator.storage.estimate()).usage ?? 0;
       const all = trimAll && usage > quotaCap * 0.8 && (files.length > 0 || chunks.length > 0);
       if (!all && !(trimFiles && usage - chunkBytes > FILE_BYTES * 0.8 && files.length)) break;
       const fileFirst = !all || !chunks.length || (files.length > 0 && files[0].at <= chunks[0].at);
