@@ -2376,8 +2376,9 @@ copy a link. Linked from the front page's footer.
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
   right. The lens slider is Photo Studio's (`src/live/photo.ts`).
-- **Save PNG** is `captureStagePng` (the choreo viewer's), with a Transparent background option (named so and moved up
-  under Save PNG on 2026-12-19, when a tester asked for transparent screenshots it already had): each tile drawn over black
+- **Save PNG** is `captureStagePng` (the choreo viewer's), see-through when View → Background is **Transparent**
+  (2026-12-20, the user's ask, after a tester asked for transparent screenshots: a background choice, not a Save
+  option; the stage then shows a checkerboard, 10 px squares, instead of its colour; links say `bg=transparent`): each tile drawn over black
   and over white and the alpha worked out from the difference (the canvas has no alpha, as LiveStage's, because
   the game's opaque shaders write alpha that isn't coverage).
 - **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept

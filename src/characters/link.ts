@@ -1,6 +1,6 @@
 import { cidOf, costumeCode, costumeFromCode, faceOf, letterOf, outfitOf, rigKey } from "../live/wardrobe";
 import { FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CameraView, type Floor, type Place, type Shot } from "./characterStage";
-import { DEFAULT_BACKGROUND } from "./cast";
+import { DEFAULT_BACKGROUND, TRANSPARENT_BACKGROUND } from "./cast";
 import { OWN_BACKGROUND } from "./ownPicture";
 
 /**
@@ -14,8 +14,8 @@ import { OWN_BACKGROUND } from "./ownPicture";
  *  live, song, by   a recorded performance: the live's folder, the song's (or chapter's) place in its setlist from 0,
  *       and the performer's letter (as `cast` writes her: a Kozue … m Aoi)
  *  x    the expression (its key without `expression_`); b=0 turns the blink off
- *  bg   the story background behind her (its number, 119 for story_bg_image_119), none, or own (a picture of the
- *       viewer's own, kept in her browser: ownPicture.ts); without it the default
+ *  bg   the story background behind her (its number, 119 for story_bg_image_119), none, own (a picture of the
+ *       viewer's own, kept in her browser: ownPicture.ts) or transparent (no background); without it the default
  *  room a With×MEETS room around the members instead of a picture (its scene's number, 03 for 部室), or a story set
  *       (its prop id without ppadv, 139_courtyard; room.ts)
  *  fl   the floor's height (m), tilt forward and tilt to the side (degrees), to sit on the background's floor; level
@@ -172,7 +172,7 @@ const ANGLES: Angle[] = ["front", "left", "right", "side", "back", "above", "bel
 
 function parseBackground(v: string | null): string | null {
   if (v === "none") return null;
-  if (v === OWN_BACKGROUND) return OWN_BACKGROUND;
+  if (v === OWN_BACKGROUND || v === TRANSPARENT_BACKGROUND) return v;
   return v && /^\d{1,3}$/.test(v) ? `story_bg_image_${v.padStart(3, "0")}` : DEFAULT_BACKGROUND;
 }
 

@@ -87,3 +87,5 @@ export const unitLogoUrl = (logo: string, kind: "unit" | "gacha" = "unit") => `$
 export const BACKGROUNDS = BACKGROUND_NUMBERS.map((n) => `story_bg_image_${n}`);
 export const TOP_BACKGROUNDS = 24;
 export const DEFAULT_BACKGROUND = BACKGROUNDS[0];
+/** No background at all (View → Background): the stage shows a checkerboard, and Save PNG is see-through. */
+export const TRANSPARENT_BACKGROUND = "transparent";

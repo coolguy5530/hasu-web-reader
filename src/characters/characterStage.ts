@@ -54,6 +54,9 @@ const CLOTH_STEP_S = 1 / 60;
 const SCRUB_HOLD_MS = 200;
 const MATTE_BLACK = new THREE.Color("#000000");
 const MATTE_WHITE = new THREE.Color("#ffffff");
+/** The transparent background's checkerboard (as image editors show see-through): squares this many CSS px, these shades. */
+const CHECKER_PX = 10;
+const CHECKER = ["#ffffff", "#d9dde3"];
 /** How far in front of the camera the background picture hangs (inside the camera's far plane). */
 const BACKDROP_DISTANCE = 60;
 
@@ -329,6 +332,9 @@ export class CharacterStage {
   );
   private backgroundToken = 0;
   private plainColor = new THREE.Color(INK);
+  /** The transparent background (setBackground "transparent"): a checkerboard instead of the plain colour. */
+  private checker: THREE.DataTexture | null = null;
+  private checkered = false;
   private faceColor = new THREE.Color("#ffffff");
   private resizeObserver: ResizeObserver;
 
@@ -484,6 +490,7 @@ export class CharacterStage {
     window.removeEventListener("pointercancel", this.up);
     this.controls.dispose();
     this.idolInput.dispose();
+    this.checker?.dispose();
     for (const a of this.actors) this.dropActor(a);
     this.showBackdrop(null);
     this.backdrop.geometry.dispose();
@@ -779,7 +786,8 @@ export class CharacterStage {
    */
   setBackground(id: string | null) {
     const token = ++this.backgroundToken;
-    if (!id) {
+    this.checkered = id === "transparent";
+    if (!id || this.checkered) {
       this.showBackdrop(null);
       return;
     }
@@ -802,6 +810,21 @@ export class CharacterStage {
     m.needsUpdate = true;
     this.backdrop.visible = !!tex;
     this.dirty = true;
+  }
+
+  /** The transparent background's checkerboard, its squares CHECKER_PX CSS px at the canvas's size. */
+  private checkerboard(): THREE.Texture {
+    if (!this.checker) {
+      const [a, b] = CHECKER.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+      this.checker = new THREE.DataTexture(new Uint8Array([a, b, b, a].flatMap((c) => [...c, 255])), 2, 2, THREE.RGBAFormat);
+      this.checker.colorSpace = THREE.SRGBColorSpace;
+      this.checker.wrapS = this.checker.wrapT = THREE.RepeatWrapping;
+      this.checker.magFilter = this.checker.minFilter = THREE.NearestFilter;
+      this.checker.needsUpdate = true;
+    }
+    const size = this.renderer.getSize(new THREE.Vector2());
+    this.checker.repeat.set(size.x / (2 * CHECKER_PX), size.y / (2 * CHECKER_PX));
+    return this.checker;
   }
 
   /** The backdrop as a plane at the far end of the view, covering it (as CSS object-fit: cover) at any lens. */
@@ -2053,6 +2076,7 @@ export class CharacterStage {
       this.backdrop.visible = false;
       if (this.room) this.room.scene.visible = false;
     } else if (backdrop) this.placeBackdrop();
+    else if (this.checkered) this.scene.background = this.checkerboard();
     try {
       this.renderer.render(this.scene, this.camera);
     } finally {
