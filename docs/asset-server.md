@@ -279,6 +279,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `anim/`, `anim-art/` | the pull animation's scene, particles and textures, and its run-time sprites | 36 MB |
 | `launcher/` | the home menu's gacha button pictures (`launcher_<id>`, 942 × 278), uploaded 2026-12-19 | 8 MB |
 | `item/`, `skill/` | the gift bonus's item icons, frames and rank badges; the result cards' skill icons and AP digits (CardView's corner), uploaded 2026-12-19; the pull-count prizes' 77 item icons (0.76 MB, uploaded 2026-12-20 with the user's OK) | 5.3 MB |
+| `item/3003*.webp`, `shop/7001.webp`, `ui/ui_common_btn_160x70_positive`, `ui/ui_common_obi_pink_h32` | the select tickets' 53 icons, the select-ticket exchange's banner and buttons (docs/gacha.md "Select tickets"; exported 2026-12-20, awaiting upload) | 1 MB |
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders) | 1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
 

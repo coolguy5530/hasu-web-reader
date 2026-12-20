@@ -17,7 +17,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            art (public/data/cards.json), for the card viewer and the hover preview
   launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
            the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
-  gift     the gift bonus's and the pull-count prizes' pictures, by sprite name from their atlases: icon_item_<id:D7>
+  shop     image_shop_banner_7001 -> gacha/shop/7001.webp   the select-ticket exchange's banner (セレクトチケット交換所)
+  gift     the gift bonus's, the pull-count prizes' and the select tickets' pictures, by sprite name from their atlases: icon_item_<id:D7>
            (the newer `item` atlas, GIFT_ITEM_ATLAS: the bundle index keeps the older copy; then the index's bundle for
            the rest), icon_itemframe_item_<rarity:D2> and
            ui_gacha_icon_giftbonus_<rank> (1等–6等) -> gacha/item/<id>.webp, frame_<rarity>.webp, grade_<rank>.webp
@@ -99,6 +100,9 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         # the select buttons' pops (image_gacha_pop_<id:D3>) and the paid-only gachas' button pictures
         "pop": [(f"image_gacha_pop_{n}", f"pop/{n}.webp") for n in (101, 201, 301)]
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
+        # the select-ticket exchange's banner (ShopHeaderView.SetShopBannerImage(8) for TPopupShopSelectCardLayer: shop
+        # 7001, セレクトチケット交換所, ShopType 8)
+        "shop": [("image_shop_banner_7001", "shop/7001.webp")],
         # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
         "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
         # the home menu's gacha button (HomeMenu GachaButton > GachaBanner: LauncherBannersRecord.GetLauncherBannerImageAddress)
@@ -129,6 +133,12 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
         for _, _, prize in detail.get("prizes", []):
             for it in prize:
                 items[it[0]] = it[2]
+    # and the select tickets' own icons (the exchange's ticket list and confirm: ExchangeSelecTicketScrollCell's
+    # CommonItemIcon, ItemsRecord.GetItemIconAddress)
+    tickets = catalog_dir / "gacha_select_tickets.json"
+    if tickets.exists():
+        for t in json.loads(tickets.read_text())["tickets"]:
+            items[t["item"]] = t["r"]
     wanted = {f"icon_item_{i:07d}": f"item/{i}.webp" for i in items}
     wanted |= {f"icon_itemframe_item_{r:02d}": f"item/frame_{r}.webp" for r in sorted(set(items.values()))}
     wanted |= {f"ui_gacha_icon_giftbonus_{g}": f"item/grade_{g}.webp" for g in range(1, 7)}

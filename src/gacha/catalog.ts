@@ -36,6 +36,9 @@ export interface GachaCard {
   unit?: number;
   /** where the pull crops its full art: CardCoordinatesRecord XCoord, YCoord, Scale for the CardGetAnimation scene */
   fc?: [number, number, number];
+  /** a card no gacha had (a select ticket's): its gacha voices are the card pages' copies (card-voice/<series>/
+   * gacha_0001, _0002), these their durations in seconds */
+  cv?: [number, number];
 }
 
 export type LimitedType = "spring" | "summer" | "autumn" | "winter" | "graduation" | "birthday" | "party" | "gp" | "collab";
@@ -163,6 +166,50 @@ function loader<T>(file: string): () => Promise<T> {
 }
 
 export const loadGachaIndex = loader<GachaIndex>("gacha_index.json");
+
+/** Where the game gave a select ticket out, from the reward tables that name its item (build_gacha_catalog.py
+ * select_tickets): a login bonus (`n` its name), an event mission, a grade (`v`), a rhythm-game class mission (`n` the
+ * class, `v` 1 clears / 2 total score / 3 high score), a chapter's points (`n`, `v`), a gacha's pull-count prize
+ * (`g` the gacha, `v` the pulls) or the item exchange (`n` the item paid, `v` how many). */
+export interface TicketSource {
+  k: "login" | "mission" | "grade" | "class" | "chapter" | "prize" | "exchange";
+  n?: string;
+  v?: number;
+  g?: number;
+  day?: number;
+}
+
+/** A select ticket (SelectTicketSeriesRecord) and the cards it can be exchanged for (SelectTicketExchangeRateRecord). */
+export interface SelectTicket {
+  id: number;
+  /** its item (ExchangeTicketId: icon_item_<id>) and the item's rarity (its icon frame) */
+  item: number;
+  r: number;
+  name: string;
+  desc: string;
+  order: number;
+  start: string;
+  end: string | null;
+  /** IsVisibleEndTime: the list shows the time left */
+  endShown?: 1;
+  bg: number;
+  pick: number[];
+  /** card series, in the masterdata's order */
+  cards: number[];
+  from?: TicketSource[];
+}
+
+export interface SelectTicketFile {
+  members: Record<string, string>;
+  /** the cards no gacha had, in the card table's shape */
+  cards: Record<string, GachaCard>;
+  tickets: SelectTicket[];
+}
+
+export const loadSelectTickets = loader<SelectTicketFile>("gacha_select_tickets.json");
+/** A select ticket's icon (icon_item_<id>, export_gacha_art.py gift) and its rarity frame. */
+export const itemIcon = (id: number) => `/assets/gacha/item/${id}.webp`;
+export const itemFrame = (rarity: number) => `/assets/gacha/item/frame_${rarity}.webp`;
 
 const details = new Map<number, () => Promise<GachaDetail>>();
 export function loadGachaDetail(id: number): Promise<GachaDetail> {

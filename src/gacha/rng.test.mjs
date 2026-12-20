@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { animGroup, cryptoInt, drawCard, drawCardWhere, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
-import { applyExchange, applyPull, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
+import { addItems, applyExchange, applyPull, applySelectTicket, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
 
 const DATA = new URL("../../public/data/", import.meta.url);
 const index = JSON.parse(readFileSync(new URL("gacha_index.json", DATA)));
@@ -174,4 +174,27 @@ test("guarantee mode: a pull with no UR-class card gets its last card redrawn am
   const ur = tier.cards.filter(([s]) => urClass(s));
   const total = ur.reduce((a, [, o]) => a + o, 0);
   for (const [s, o] of ur) assert.ok(Math.abs((counts.get(s) ?? 0) / 20000 - o / total) < 0.02, `${s}`);
+});
+
+test("select tickets: every choice is a card the table has; a ticket gives one card, a copy only its 解放Pt.", () => {
+  const file = JSON.parse(readFileSync(new URL("gacha_select_tickets.json", DATA)));
+  const cards = { ...file.cards, ...index.cards };
+  assert.equal(file.tickets.length, 53);
+  assert.equal(file.tickets.reduce((n, t) => n + t.cards.length, 0), 1947);
+  for (const t of file.tickets) for (const s of t.cards) assert.ok(cards[s], `${t.id}: card ${s}`);
+  // no card in two tables
+  for (const s of Object.keys(file.cards)) assert.ok(!index.cards[s], s);
+  const ticket = file.tickets.find((t) => t.id === 4030011);
+  const series = ticket.cards[0];
+  assert.equal(applySelectTicket(emptySave(), cards[series], ticket, series), null, "no ticket held");
+  let save = addItems(emptySave(), [[ticket.item, 2]]);
+  const first = applySelectTicket(save, cards[series], ticket, series, 1000);
+  assert.ok(first.card.isNew);
+  assert.equal(first.save.items[ticket.item], 1);
+  assert.equal(first.save.history[0].st, ticket.id);
+  const again = applySelectTicket(first.save, cards[series], ticket, series, 2000);
+  assert.ok(!again.card.isNew);
+  assert.equal(again.card.petal, 0);
+  assert.equal(again.card.limitBreak, cards[series].lb);
+  assert.equal(again.save.items[ticket.item], 0);
 });

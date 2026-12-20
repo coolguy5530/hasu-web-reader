@@ -22,7 +22,13 @@ export interface SoundJson {
 let jsonPromise: Promise<SoundJson | null> | null = null;
 export function loadSoundJson(): Promise<SoundJson | null> {
   jsonPromise ??= fetch(assetUrl("/assets/gacha/sound.json")).then((r) => (r.ok ? r.json() : null), () => null);
-  return jsonPromise;
+  // with the stand-in voices' durations where sound.json has none (read late: they're added when the tickets load)
+  return jsonPromise.then((json) => {
+    if (!json || !standIn.size) return json;
+    const voice = { ...json.voice };
+    for (const [s, d] of standIn) voice[s] ??= d;
+    return { ...json, voice };
+  });
 }
 
 export const bgmPath = (id: string) => `/assets/gacha/sound/${id}.webm`;
@@ -33,7 +39,14 @@ const BGM_PREFIX = bgmPath("bgm_").slice(0, -".webm".length);
 export const startBgm = (gachaStartBgm: number | undefined) =>
   gachaStartBgm ? `bgm_gacha_start_${String(gachaStartBgm).padStart(7, "0")}` : "bgm_gacha_start_0001";
 export const sePath = (key: string) => `/assets/gacha/sound/${key}.webm`;
-export const voicePath = (series: number, k: 1 | 2) => `/assets/gacha/voice/${series}_${k}.webm`;
+/** card series → their stand-in voices' durations: the cards no gacha had (a select ticket's), whose gacha voices are
+ * the card pages' copies of the same cues (catalog.ts GachaCard.cv) */
+const standIn = new Map<string, [number, number]>();
+export function addStandInVoices(cards: Record<string, { cv?: [number, number] }>): void {
+  for (const [s, c] of Object.entries(cards)) if (c.cv) standIn.set(s, c.cv);
+}
+export const voicePath = (series: number, k: 1 | 2) =>
+  standIn.has(String(series)) ? `/assets/gacha/card-voice/${series}/gacha_000${k}.webm` : `/assets/gacha/voice/${series}_${k}.webm`;
 
 const STORE = "gacha:sound";
 /** the card viewer's get movie: the pull's BGM under the movie, its fades, and when the get voice starts */

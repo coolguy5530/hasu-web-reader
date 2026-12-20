@@ -44,6 +44,7 @@ OUT_INDEX = ROOT / "public" / "data" / "gacha_index.json"
 OUT_DIR = ROOT / "public" / "data" / "gacha"
 OUT_CARDS = ROOT / "public" / "data" / "cards.json"
 OUT_LAUNCHER = ROOT / "public" / "data" / "gacha_launcher.json"
+OUT_TICKETS = ROOT / "public" / "data" / "gacha_select_tickets.json"
 BUNDLE_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
 # the resource catalog (docs/game-data.md): which card ids have a home movie (picture_ur_home_<card id>.usm)
 RES_CATALOG = DATA / "data-inspect" / "mega-metadata" / "ios" / "R2606002" / "manifest.sqlite"
@@ -138,6 +139,79 @@ def term(d: datetime) -> int:
     """The school year (期) a time falls in: 103期 is April 2023 – March 2024, Japan time."""
     j = d.astimezone(JST)
     return j.year - 1920 - (1 if j.month < 4 else 0)
+
+
+def select_tickets(add_card) -> list[dict]:
+    """The select tickets (docs/gacha.md, "Select tickets"): SelectTicketSeriesRecord (Id, ExchangeTicketName,
+    Description, ExchangeTicketId (its item), OrderId, PickUpCardSeriesId_1..6, BgType, StartTime, EndTime,
+    IsVisibleEndTime) and the cards each can be exchanged for (SelectTicketExchangeRateRecord: Id, SelectTicketSeriesId,
+    ExchangeItemType (2: a card, on all 1,947 rows), ExchangeItemId (a carddatas id), ExchangeItemQuantity, StartTime,
+    EndTime), in the masterdata's order. And how the game gave each one out, where its masterdata says: the reward
+    tables that name the ticket's item (login bonuses, event missions, grade rewards, rhythm-game class missions, chapter
+    point rewards, a gacha's pull-count prize, the item exchange); the rest (anniversary gifts, shop packs, the
+    membership) came from the server, which no dump has."""
+    item_rarity = {int(r[0]): int(r[5]) for r in tsv("items.tsv")}
+    item_name = {int(r[0]): r[1] for r in tsv("items.tsv")}
+    choices: dict[int, list[int]] = defaultdict(list)
+    for r in tsv("selectticketexchangerate.tsv"):
+        if r[2] != "2" or r[4] != "1":
+            sys.exit(f"selectticketexchangerate {r[0]}: item type {r[2]} ×{r[4]}, not one card")
+        choices[int(r[1])].append(add_card(int(r[3]) // 10))
+    # where each ticket item came from (RewardType 3: an item)
+    login_name = {int(r[2]): r[1] for t in ("loginbonuses.tsv", "eventloginbonuses.tsv") for r in tsv(t)}
+    mission_name = {int(r[0]): r[1] for r in tsv("eventmissionseries.tsv")}
+    grade_num = {int(r[0]): int(r[1]) for r in tsv("graderewards.tsv")}
+    class_row = {int(r[0]): r for r in tsv("rhythmgameclassdatas.tsv")}
+    class_name = {int(r[0]): r[1] for r in tsv("rhythmgameclasses.tsv")}
+    chapter_of = {int(r[0]): (int(r[1]), int(r[2])) for r in tsv("chapterpointrewards.tsv")}
+    chapter_name = {int(r[0]): r[1] for r in tsv("chapters.tsv")}
+    prize_of = {int(r[0]): (int(r[1]), int(r[2])) for r in tsv("gachaprizes.tsv")}
+    sources: dict[int, list[dict]] = defaultdict(list)
+
+    def add(item: int, src: dict) -> None:
+        if src not in sources[item]:
+            sources[item].append(src)
+
+    for r in tsv("loginbonusrewarddatas.tsv"):  # Id, LoginBonusRewardSeriesId, DayCount, RewardType, RewardId, RewardNum
+        if r[3] == "3":
+            add(int(r[4]), {"k": "login", "n": login_name.get(int(r[1]), ""), "day": int(r[2])})
+    for r in tsv("eventmissionrewards.tsv"):  # Id, EventMissionSeriesId, EventMissionsId, RewardCategory, RewardType, ItemsId, RewardNum
+        if r[4] == "3":
+            add(int(r[5]), {"k": "mission", "n": mission_name.get(int(r[1]), "")})
+    for r in tsv("graderewarddatas.tsv"):  # Id, GradeRewardsId, RewardType, RewardItemId, RewardNum
+        if r[2] == "3":
+            add(int(r[3]), {"k": "grade", "v": grade_num[int(r[1])]})
+    for r in tsv("rhythmgameclassmissionrewards.tsv"):  # Id, RhythmGameClassDatasId, RewardType, RewardItemId, RewardNum
+        if r[2] == "3":
+            # RhythmGameClassDatasRecord: Id, Name, RhythmGameConditionType (1 clears, 2 total score, 3 high score), ClassesId
+            c = class_row[int(r[1])]
+            add(int(r[3]), {"k": "class", "n": c[1], "v": int(c[2]), "c": class_name.get(int(c[3]), "")})
+    for r in tsv("chapterpointrewarddetails.tsv"):  # Id, ChapterPointRewardsId, RewardType, RewardItemId, RewardNum
+        if r[2] == "3":
+            ch, pt = chapter_of[int(r[1])]
+            add(int(r[3]), {"k": "chapter", "n": chapter_name.get(ch, ""), "v": pt})
+    for r in tsv("gachaprizedatas.tsv"):  # Id, GachaPrizeId, ItemType, ItemId, ItemNum
+        if r[2] == "3":
+            g, n = prize_of[int(r[1])]
+            add(int(r[3]), {"k": "prize", "g": g, "v": n})
+    for r in tsv("itemexchanges.tsv"):  # Id, Category, ProductItemType, ProductItemId, ProductItemNum, MaterialItemType, MaterialItemId, MaterialItemNum
+        if r[2] == "3":
+            add(int(r[3]), {"k": "exchange", "n": item_name.get(int(r[6]), ""), "v": int(r[7])})
+    out = []
+    for r in tsv("selectticketseries.tsv"):
+        tid, item = int(r[0]), int(r[3])
+        start, end = utc(r[12]), utc(r[13])
+        t = {"id": tid, "item": item, "r": item_rarity.get(item, 0), "name": r[1], "desc": r[2], "order": int(r[4]),
+             "start": iso(start), "end": iso(end) if end.year < FAR_FUTURE else None, "bg": int(r[11]),
+             "pick": [int(x) for x in r[5:11] if int(x)], "cards": choices.get(tid, [])}
+        if r[14] == "1":
+            t["endShown"] = 1
+        if sources.get(item):
+            t["from"] = sources[item]
+        if not t["cards"]:
+            sys.exit(f"select ticket {tid}: no cards")
+        out.append(t)
+    return out
 
 
 def main() -> None:
@@ -277,7 +351,10 @@ def main() -> None:
         found = by_key.get((norm(c["name"]), norm(c["description"]), c["rarity"]), set())
         if len(found) != 1:
             sys.exit(f"card {c['rarity']} {c['name']} / {c['description']}: {len(found)} carddatas series")
-        s = next(iter(found))
+        return add_card(next(iter(found)))
+
+    def add_card(s: int) -> int:
+        """The card table's entry for a series (what the result, the reveal and the lists draw)."""
         if s not in cards:
             name, desc, cid, rarity = series_info[s]
             cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
@@ -384,6 +461,28 @@ def main() -> None:
         if r[30] == "1":
             out["prizes"] = prizes[gid]
         (OUT_DIR / f"{gid}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    gacha_cards = set(cards)
+    tickets = select_tickets(add_card)
+    extra = sorted(set(cards) - gacha_cards)
+    used_extra = sorted({m for s in extra for m in cards[s]["m"]})
+    # these cards were never in a gacha, so export_gacha_sound.py has no gacha voices for them (their banks aren't
+    # among its vo_card_<series>_gacha sheets): the card pages' copies of the same cues stand in (card-voice/<series>/
+    # gacha_0001 / _0002), with their durations for the reveal's timing
+    voices = json.loads((ROOT / "public" / "assets" / "gacha" / "card-voice" / "voices.json").read_text(encoding="utf-8"))
+    for s in extra:
+        v = voices.get(str(s), {})
+        if "gacha_0001" in v and "gacha_0002" in v:
+            cards[s]["cv"] = [v["gacha_0001"], v["gacha_0002"]]
+    OUT_TICKETS.write_text(json.dumps({
+        "members": {str(m): member_ja[m] for m in used_extra},
+        "cards": {str(s): cards[s] for s in extra},
+        "tickets": tickets,
+    }, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"{len(tickets)} select tickets ({sum(len(t['cards']) for t in tickets)} choices, {len(extra)} cards no gacha had) -> "
+          f"{OUT_TICKETS.relative_to(ROOT)} ({OUT_TICKETS.stat().st_size // 1024} KB)")
+    for s in extra:
+        del cards[s]
 
     # every card series, for the card viewer
     with_art: set[int] = set()

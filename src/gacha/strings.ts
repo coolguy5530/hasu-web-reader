@@ -143,6 +143,30 @@ export const STRINGS = {
     collectionCount: (n: number, total: number) => `${total}枚中${n}枚`,
     memberName: (_id: number, ja: string) => ja.replace(/\s+/g, ""),
     memberTip: (name: string, on: boolean) => (on ? `${name}の絞り込みを解除` : `${name}がピックアップのガチャ`),
+    // the select-ticket exchange (the shop's セレクトチケット交換所; the game's own texts: TextManager and the prefabs)
+    selectShop: "セレクトチケット交換所",
+    selectPick: "使用したいセレクトチケットを選択してください。",
+    selectEmpty: "使用可能なセレクトチケットがありません。",
+    selectHeld: "所持数 ",
+    selectChoose: "選択",
+    selectConfirmTitle: "セレクトチケット使用確認",
+    selectItem: "セレクトチケット",
+    selectSpend: (item: string) => `${item}を消費して`,
+    selectAsk: "を引き替えますか？",
+    selectOwnedNote: (pt: number) => ` ※所持済みカードのため、解放 Pt. ${pt}pt に変換されます。`,
+    // the simulator's own: taking tickets (the game gave them out; here they're free)
+    selectGet: "チケットを受け取る",
+    selectGetNote: "ゲームではログインボーナスやミッション、記念のプレゼントなどで配られたチケットです。ここでは自由に受け取れます。下は、データに残っている配布元です。",
+    selectTake: "受け取る",
+    selectFromUnknown: "配布元はデータにありません",
+    selectFrom: (src: { k: string; n?: string; v?: number; g?: number; day?: number }, gacha: (id: number) => string) =>
+      src.k === "login" ? `ログインボーナス「${src.n}」${src.day}日目`
+      : src.k === "mission" ? `ミッション「${src.n}」`
+      : src.k === "grade" ? `グレード${src.v}の報酬`
+      : src.k === "class" ? `リズムゲーム クラス${src.n}（${["", "クリア回数", "累計スコア", "ハイスコア"][src.v ?? 0]}）`
+      : src.k === "chapter" ? `${src.n}のチャプターポイント${src.v?.toLocaleString()}pt`
+      : src.k === "prize" ? `「${gacha(src.g ?? 0)}」を${src.v}回引いた報酬`
+      : `アイテム交換所（${src.n}×${src.v}）`,
   },
   en: {
     title: "Gacha",
@@ -257,6 +281,28 @@ export const STRINGS = {
     collectionCount: (n: number, total: number) => `${n} of ${total}`,
     memberName: (id: number, ja: string) => NAMES_EN[id] ?? ja,
     memberTip: (name: string, on: boolean) => (on ? `Stop filtering by ${name}` : `Banners featuring ${name}`),
+    selectShop: "Select ticket exchange",
+    selectPick: "Pick the select ticket to use.",
+    selectEmpty: "You have no select tickets.",
+    selectHeld: "Held ",
+    selectChoose: "Pick",
+    selectConfirmTitle: "Use a select ticket",
+    selectItem: "Select ticket",
+    selectSpend: (item: string) => `Spend a ${item.toLowerCase()}`,
+    selectAsk: "to get this card?",
+    selectOwnedNote: (pt: number) => `You have this card: it becomes ${pt} limit break pt.`,
+    selectGet: "Get tickets",
+    selectGetNote: "The game gave these out as login bonuses, mission rewards, anniversary gifts and more. Here you can take them freely. Below is where the game's data says each came from.",
+    selectTake: "Take",
+    selectFromUnknown: "Where it came from isn't in the data",
+    selectFrom: (src: { k: string; n?: string; v?: number; g?: number; day?: number }, gacha: (id: number) => string) =>
+      src.k === "login" ? `Login bonus "${src.n}", day ${src.day}`
+      : src.k === "mission" ? `Mission "${src.n}"`
+      : src.k === "grade" ? `Grade ${src.v} reward`
+      : src.k === "class" ? `Rhythm game class ${src.n} (${["", "clears", "total score", "high score"][src.v ?? 0]})`
+      : src.k === "chapter" ? `${src.n}: ${src.v?.toLocaleString()} chapter points`
+      : src.k === "prize" ? `${src.v} pulls on "${gacha(src.g ?? 0)}"`
+      : `Item exchange (${src.n} ×${src.v})`,
   },
 };
 export type Strings = (typeof STRINGS)["ja"];
