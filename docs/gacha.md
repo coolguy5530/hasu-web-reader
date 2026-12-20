@@ -73,8 +73,8 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
   middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
   picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
-  次へ to the gift bonus, and OK / もう1回引く. The gift bonus (2026-12-19) is the game's: one icon per card where its card was (GroupGachaBonusItemMultiple, 180-unit cells, x −390 … 390, y +300 / −100; a single pull's 188 cell at the centre), each the item's `icon_item_<id>` inset 6.25 % in its rarity's `icon_itemframe_item_<r>`, its rank's `ui_gacha_icon_giftbonus_<1–6>` badge (1等–6等) over the top edge and its ×N in the sliced `ui_itemlist_base_blue` pill (GachaGiftBonusIcon.Initialize 0x4BBF68C). The items are `items.tsv` rows matched by name (47); the rank comes from the rates. The icons are read by name from the newer of the dump's two `item` atlases (the bundle index keeps the older). The cards fade in
-  (the `Result_In` clip isn't exported yet).
+  次へ to the gift bonus, and OK / もう1回引く. The gift bonus (2026-12-19) is the game's: one icon per card where its card was (GroupGachaBonusItemMultiple, 180-unit cells, x −390 … 390, y +300 / −100; a single pull's 188 cell at the centre), each the item's `icon_item_<id>` inset 6.25 % in its rarity's `icon_itemframe_item_<r>`, its rank's `ui_gacha_icon_giftbonus_<1–6>` badge (1等–6等) over the top edge and its ×N in the sliced `ui_itemlist_base_blue` pill (GachaGiftBonusIcon.Initialize 0x4BBF68C). The items are `items.tsv` rows matched by name (47); the rank comes from the rates. The icons are read by name from the newer of the dump's two `item` atlases (the bundle index keeps the older). The screen comes
+  and goes with the game's own animations (below, "The result's animations").
 - **On a phone** (narrower than 4:5; `src/gacha/PhoneTop.tsx`) it's the game's own top screen, as asked on
   2026-12-18 after the strip over the full-screen banner "looks terrible" there. In canvas units, scaled by height:
   the header (`title_bg` sliced, home, 「ガチャ」, the SIsCa pill, then the list and menu buttons), the time pill
@@ -94,6 +94,31 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   next multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
   exchange list (below). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
   which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
+
+## The result's animations
+
+Added 2026-12-20. GachaResultNewUI's `_animator` (controller `GachaResultAnime`, sharedassets4.assets) plays one state
+per phase, by name (`GachaResultNewUI.SetPhase` 0x4BC32A0, names from its static constructor 0x4BC3CBC; the single
+pull's states are the `OneShot…` ones):
+
+| Phase (SetPhase) | State → clip | What moves |
+| --- | --- | --- |
+| 2 CardAnimation | `Result_In` → `GachaResult_In` (1.45 s; single `OneShotGachaResult_In`, 1.467 s) | each card slides in from (−1302, its row + 129), top left off the screen, all ten together on their own baked curves, in place by 0.583 s (the single group from (−1302, 649) to (0, 100)); the prize strips fade in 0.55–1.167 s and settle 15 units down 0.683–1.167 s; the points row fades in 0.55–1.167 s, its after value 1.167–1.45 s; 次へ fades in 1.167–1.45 s. OK / もう1回引く aren't animated: there from the start |
+| 4 CardOutAnimation (次へ: `OnButtonNext` 0x4BC392C, after `CheckExchangePointMax`) | `Result_Out` → `GachaResult_Out` (0.667 s) | the cards slide off to x 1302; 次へ fades out |
+| 5–6 (`OnStateExit` 0x4BC34F0 at Result_Out's end; `InitGiftBonusUI` 0x4BC233C) | `BonusItem_In` → `GachaBonus_In` (0.75 s; single 0.933 s) | each gift icon from 50 higher, scale 0.9 and alpha 0 into place over 0.333–0.75 s, its own timing (icon 5 has no scale curve: it doesn't grow); OK / もう1回引く rise from y −149.3 to 20 (single −861.7 to −400). The points row stays: `InitGiftBonusUI` leaves `groupExchangePoints` on |
+| 7 GiftBonusOutAnimation (OK: `WaitEnd` 0x4BC53E4, then the top screen 800 ms later) | `BonusItem_Out` → `GachaBonus_Out` (0.5 s; single 0.6 s) | gifts and points fade out, the buttons drop away. もう1回引く (`OnButtonGacha` 0x4BC38F0) calls `OnGacha` at once, no exit |
+
+`scripts/export_gacha_result_anim.py` reads the eight clips with `export_gacha_anim.py`'s AnimationClip decoder (largest
+key error against the stored curves 0.0022 units) and keeps their positions, scales and alphas, constant ones too (a
+constant curve holds its property for the whole state; nothing else in them moves but the icons' z scale), 134.5 KB as
+`gacha/ui/result_anim.json`; `src/gacha/resultAnim.ts` plays them with the pull's Hermite evaluator (`evalCurve`). A
+property the playing clip doesn't animate keeps the layout's value, so a finished `Result_In` holds cell 4 at x 372.3
+(the clip's end; the prefab and `Result_Out`'s start have 366). The cards start once their art is in (the game has it
+loaded before the screen), and the screen waits for the clips (loaded with the pull, `loadPull`; a failed load is
+reported and the screen shows without them); 次へ takes a tap once Result_In is over (SetPhase 3, Next), and the reached
+popup doesn't come up once OK has been tapped. With reduced motion each clip is at its end at
+once and OK leaves without the 800 ms. Each part of the points row fades on its own curve, as Unity's per-Graphic alpha. The canvas column clips what's outside it, so on a wide screen the cards come in
+from its edge as from the game's screen edge.
 
 ## The exchange
 
