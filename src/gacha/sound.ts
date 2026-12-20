@@ -26,6 +26,8 @@ export function loadSoundJson(): Promise<SoundJson | null> {
 }
 
 export const bgmPath = (id: string) => `/assets/gacha/sound/${id}.webm`;
+/** what every bgmPath starts with (the BGMs are bgm_gacha_*) */
+const BGM_PREFIX = bgmPath("bgm_").slice(0, -".webm".length);
 /** the pull's BGM (InitializeGachaAnimation, BgmPlayManager.PlayGachaStart): the banner's GachaStartBgm when it sets one
  * (GachaSeriesRecord.GetCueBGMGachaStartNameAddress, "bgm_gacha_start_{0:D7}"), else bgm_gacha_start_0001 */
 export const startBgm = (gachaStartBgm: number | undefined) =>
@@ -168,32 +170,35 @@ class GachaSound {
         .then((buf) => (buf ? buf : (loadFailed(path), null)))
         .catch(() => (loadFailed(path), null))
         .finally(() => {
-          this.arrived.add(path);
+          if (!path.startsWith(BGM_PREFIX)) return;
+          this.bgmSettled.add(path);
           if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
         });
       this.bytes.set(path, b);
+      // the BGM pill shows from the download's start (a response without a length reports progress only at its end)
+      if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
     }
     return b;
   }
 
   /** Download progress (0..1) by path */
   private progress = new Map<string, number>();
-  /** downloads that have finished (arrived or failed) */
-  private arrived = new Set<string>();
+  /** BGM downloads that have finished, arrived or failed */
+  private bgmSettled = new Set<string>();
 
   private notify() {
     this.listeners.forEach((fn) => fn());
   }
 
   /**
-   * The BGM the screen wants, while it isn't playing yet (downloading, then decoding): its download's progress, 0..1,
-   * or -1 when nothing is waiting (no BGM wanted, it's playing, or the sound is off). Before the first tap (no audio
-   * context yet, so nothing can play) it reports the download alone, which a shared link's first seconds are spent on.
+   * The BGM the screen wants, while it's downloading: its download's progress, 0..1, or -1 when nothing is downloading
+   * (no BGM wanted, it's playing, its download hasn't started or has finished or failed, or the sound is off). Before
+   * the first tap too, when nothing can play yet: a shared link's first seconds are spent on it (prefetchAnimation).
    */
   bgmLoading(): number {
     if (!this.on || !this.wantBgm || this.bgm) return -1;
     const path = bgmPath(this.wantBgm);
-    if (!this.ctx && this.arrived.has(path)) return -1;
+    if (!this.bytes.has(path) || this.bgmSettled.has(path)) return -1;
     return Math.round((this.progress.get(path) ?? 0) * 100) / 100;
   }
 
@@ -217,10 +222,8 @@ class GachaSound {
     if (this.bgm) return;
     const ctx = this.ctx;
     const bus = this.bgmBus;
-    if (!this.on) return;
-    if (!ctx || !bus) {
-      // before the first tap: download it now (it plays from unlock), so the music is in when sound can start
-      void this.fetchBytes(bgmPath(id));
+    if (!this.on || !ctx || !bus) {
+      // the BGM pill follows the wanted BGM before the first tap too
       this.notify();
       return;
     }
