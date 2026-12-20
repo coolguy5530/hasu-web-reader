@@ -216,11 +216,18 @@ export interface CostumeCloth {
   /** Restore rest transforms / original mesh vertices. */
   dispose(): void;
   /**
+   * The local poses of the nodes it moves (cloth bones, spring bones, RotationConstraints' nodes) as the costume was
+   * built, at rest: for a copy of a posed rig that has no cloth of its own (LiveStage.cloneRig).
+   */
+  restPose(): ClothRestPose;
+  /**
    * MagicaCloth only, for oracle comparisons (scripts/cloth_check.ts): each cloth's particles as of the last update,
    * shown and animated positions (copies), fixed flags, and for a bone cloth the bone each particle drives.
    */
   particles?(): ClothParticles[];
 }
+
+export type ClothRestPose = Map<THREE.Object3D, { quaternion: THREE.Quaternion; position?: THREE.Vector3 }>;
 
 export interface ClothParticles {
   cloth: string;
@@ -3433,6 +3440,11 @@ class RotationConstraints {
   restore(): void {
     for (const it of this.items) it.node.quaternion.copy(it.initial);
   }
+
+  /** The prefab's rotations, into `out`. */
+  addRest(out: ClothRestPose): void {
+    for (const it of this.items) out.set(it.node, { quaternion: it.initial });
+  }
 }
 
 /**
@@ -3472,6 +3484,12 @@ export function createCostumeCloth(
       dispose() {
         utj.reset();
         constraints?.restore();
+      },
+      restPose() {
+        const out: ClothRestPose = new Map();
+        constraints?.addRest(out);
+        for (const [node, quaternion] of utj.restRotations()) out.set(node, { quaternion });
+        return out;
       },
     };
   }
@@ -3599,6 +3617,12 @@ export function createCostumeCloth(
       for (const b of boneSims) b.restoreRest();
       for (const m of meshSims) m.dispose();
       constraints?.restore();
+    },
+    restPose() {
+      const out: ClothRestPose = new Map();
+      constraints?.addRest(out);
+      for (const b of boneSims) for (const e of b.entries) out.set(e.node, { quaternion: e.restLocalQ, position: e.restLocalPos });
+      return out;
     },
   };
 }

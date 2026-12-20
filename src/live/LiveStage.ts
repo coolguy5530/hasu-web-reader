@@ -1896,7 +1896,8 @@ export class LiveStage {
    * A costume already on stage, copied for the preview without downloading or uploading anything again: the
    * clone shares the rig's geometry and textures (one renderer, see lendRenderer) and has its own skeleton,
    * materials (their object space bound to its own root bones) and morph weights, at rest where the stage
-   * posed the rig (props left out, helper bones at their rest pose).
+   * posed the rig (props left out, helper bones and the cloth at their rest pose: the preview has no cloth, and the
+   * stage's last cloth step left hair and skirts flung out, mid-turn).
    */
   private cloneRig(rig: Rig): PreviewModel {
     const src = rig.model!;
@@ -1918,6 +1919,17 @@ export class LiveStage {
     model.visible = true;
     rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && twin.get(n)!.position.copy(rig.subRest.move[i]!));
     rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && twin.get(n)!.quaternion.copy(rig.subRest.rotate[i]!));
+    for (const [n, rest] of rig.cloth?.restPose() ?? []) {
+      const copy = twin.get(n);
+      copy?.quaternion.copy(rest.quaternion);
+      if (rest.position) copy?.position.copy(rest.position);
+    }
+    // a cloth skirt's own geometry is the stage's deformed one: the clone takes the skirt's original
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const rest = mesh.isMesh ? (mesh.geometry.userData.clothRestGeometry as THREE.BufferGeometry | undefined) : undefined;
+      if (rest) mesh.geometry = rest;
+    });
     // own materials (object space), sharing the stage's textures
     const materials: THREE.Material[] = [];
     const own = (m: THREE.Material) => {
