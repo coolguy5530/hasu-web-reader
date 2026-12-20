@@ -515,6 +515,8 @@ def compile_script(
     # the expressions each character played, latest last: a jump puts the tears' Expression_* floats where the
     # emotions since the part's start left them (TearsAnimator.SetExpression from EmotionHandler.TransitionEmotions)
     emotion_history: dict[str, list[str]] = {}
+    # the prop each alias was first loaded with: the game keeps that instance for the whole script (see 3Dオブジェクト表示)
+    prop_by_alias: dict[str, str] = {}
 
     def tears_level_fields(char_name: str) -> dict[str, Any]:
         store, flow = tears_levels.get(char_name, (0, 0))
@@ -587,8 +589,6 @@ def compile_script(
     pending_events: list[dict[str, Any]] = []
     clock_sec = 0.0
     turn_elapsed_sec = 0.0
-    # the last timed `背景移動` (from, to, start, end, dur, ease), for a `背景表示` that kills it mid-way
-    bg_tween: dict[str, Any] | None = None
 
     # Novel mode. The story camera stops drawing while it's on: NovelView.ShowAsync (5.1.0 RVA 0x43F02C4) renders it
     # once and disables it, and only [ノベル背景更新] renders it again, so what it shows is the stage as of then
@@ -818,29 +818,41 @@ def compile_script(
             "textureMap": {},
         }
 
-    def resumed_openers(pre_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """A part's first line: the camera moves, camera rotations and background moves of its opening (preEvents)
-        still running when its message appears and not superseded by a later command on the same field, as copies
-        to open the line with. The game seeks into them (CameraMoveCommand / CameraRotateCommand /
-        BackgroundMoveCommand.ReStart, 5.1.0 RVAs 0x41300F4 / 0x41307E8 / 0x412D6D8: the tween rebuilt from where
-        the commands before left the camera or background, then DOTween.Goto(elapsed)): each copy carries
-        `elapsedSec` and its start value `from`, and the line's snapshot holds the sought value (its `_animFrom`,
-        add_line_start_event). 105-ep4-part3 line 1: a cut to x -0.65, then 6 s to 0.24 from 3 s before the text.
-        Other timed commands (fades, character moves, zooms) aren't seeked here: the line opens at their end."""
+    # The camera move, camera rotation and background move each field last got, while it may still be running (a later
+    # command on the field replaces or clears it): a message doesn't stop them, so they run on into the next lines.
+    running_moves: dict[str, dict[str, Any]] = {}
+
+    def running_value(field: str) -> list[float] | None:
+        """Where the move still running on `field` (running_moves) has got to on the clock, or None: what a new move
+        on the field starts from (DOMove / DORotate from the current value) and where a `背景表示` kills one (DOKill)."""
+        ev = running_moves.get(field)
+        if ev is None:
+            return None
+        dur, elapsed = float(ev["duration"]), clock_sec - ev["timestampSec"]
+        if elapsed >= dur - 1e-6:
+            return None
+        end = ev["position" if ev["type"] != "camera_rotate" else "rotation"]
+        return tween_value(ev["_animFrom"], end, max(0.0, elapsed) / dur, ev.get("easing"))
+
+    def resumed_moves() -> list[dict[str, Any]]:
+        """A line's camera moves, camera rotations and background moves started before its message and still running
+        there, as copies to open the line with. The game's tweens run on across messages, and a jump to the line seeks
+        into them (CameraMoveCommand / CameraRotateCommand / BackgroundMoveCommand.ReStart, 5.1.0 RVAs 0x41300F4 /
+        0x41307E8 / 0x412D6D8: the tween rebuilt from where the commands before left the camera or background, then
+        DOTween.Goto(elapsed)): each copy carries `elapsedSec` and its start value `from`, and the line's snapshot holds
+        the sought value (its `_animFrom`, add_line_start_event). 105-ep4-part3 line 1: a cut to x -0.65, then 6 s to
+        0.24 from 3 s before the text; 105-ep5-part2 lines 66-67: a 9 s pan up Ceras from 3 s before line 66. Until
+        2026-12-18 only line 1 had them, and every other line cut to the move's end (1,900 lines in 316 parts). Other
+        timed commands (fades, character moves, zooms) aren't seeked here: the line opens at their end."""
         out = []
-        for i, ev in enumerate(pre_events):
-            field = anim_field_of(ev)
-            if ev["type"] not in ("camera_move", "camera_rotate", "bg_move") or not is_timed(ev):
+        for field, ev in running_moves.items():
+            sought = running_value(field)
+            if sought is None or any(ev is t for t in tail):  # (`tail` opens the line as it is)
                 continue
-            dur = float(ev["duration"])
-            elapsed = clock_sec - ev["timestampSec"]
-            if elapsed >= dur - 1e-6 or any(field in fields_set_by(later) for later in pre_events[i + 1:]):
-                continue
-            start, end = ev["_animFrom"], ev["position" if ev["type"] != "camera_rotate" else "rotation"]
             resumed = copy.deepcopy(ev)
-            resumed["elapsedSec"] = round(elapsed, 3)
-            resumed["from"] = copy.deepcopy(start)
-            resumed["_animFrom"] = tween_value(start, end, elapsed / dur, ev.get("easing"))
+            resumed["elapsedSec"] = round(clock_sec - ev["timestampSec"], 3)
+            resumed["from"] = copy.deepcopy(ev["_animFrom"])
+            resumed["_animFrom"] = sought
             out.append(resumed)
         return out
 
@@ -850,8 +862,15 @@ def compile_script(
         ev["turnOffsetSec"] = round(turn_elapsed_sec, 3)
         ev.update(event_state(ev))
         if is_timed(ev):
-            ev["_animFrom"] = prev_anim.get(anim_field_of(ev))
+            field = anim_field_of(ev)
+            # a move started while another on its field runs starts where that one has got to, not at its target
+            mid = running_value(field) if ev["type"] in ("camera_move", "camera_rotate", "bg_move") else None
+            ev["_animFrom"] = mid if mid is not None else prev_anim.get(field)
         prev_anim = anim_fields(state)
+        for field in fields_set_by(ev):
+            running_moves.pop(field, None)
+        if is_timed(ev) and ev["type"] in ("camera_move", "camera_rotate", "bg_move"):
+            running_moves[anim_field_of(ev)] = ev
         if novel_stop:
             ev["turnOffsetSec"] = round(lead_in_sec, 3)
             lead_in.append(ev)
@@ -1176,9 +1195,14 @@ def compile_script(
             continue
 
         # 2. 3D Story Props: [3Dオブジェクト表示 ppadv028_buswindow buswindow -2,-1.3,30 20,10,1 0,0,0]
+        # The alias is the instance's key: ItemShowCommand.LoadedResource (5.1.0 RVA 0x413A528, run for every command as the
+        # script loads, in order) instantiates the prefab only if StoryModelSpace.itemList doesn't hold the alias yet
+        # (ContainsKey), and nothing removes it (ItemHide only deactivates). So a later show naming another prefab under
+        # the same alias shows the first one at its transform: 105-ep5-part2's sea (`ppadv112_beach beach`) is the forest
+        # beach `ppadv145_beach` loaded under `beach` before it. 28 shows in 17 scripts name another prefab.
         if cmd == "3Dオブジェクト表示" and len(args) >= 2:
-            prop_id = args[0]
             alias = args[1]
+            prop_id = prop_by_alias.setdefault(alias, args[0])
             pos = parse_vec(args[2], [0.0, 0.0, 0.0]) if len(args) >= 3 else [0.0, 0.0, 0.0]
             scale = parse_vec(args[3], [1.0, 1.0, 1.0]) if len(args) >= 4 else [1.0, 1.0, 1.0]
             rot = parse_vec(args[4], [0.0, 0.0, 0.0]) if len(args) >= 5 else [0.0, 0.0, 0.0]
@@ -1257,19 +1281,16 @@ def compile_script(
         if cmd == "背景表示" and args:
             bg_id = args[0]
             _, vecs = split_mnemonic(args[1:])
+            # a move still running (on this line or from an earlier one) is killed where it is (DOKill): the show keeps
+            # that position (the reader, read in order, where its own tween has got to: `killsMove`)
+            killed = running_value("background.position")
             if len(vecs) >= 1 and len(vecs[0]) == 3:
                 pos = vecs[0]
-            elif bg_tween and clock_sec < bg_tween["end"] and bg_tween["turns"] == len(turns):
-                # a move still running is killed where it is (DOKill), and the show keeps that position (a message in
-                # between: the reader's time on it isn't on this clock, so the move is taken as done)
-                pos = tween_value(bg_tween["from"], bg_tween["to"], (clock_sec - bg_tween["start"]) / bg_tween["dur"],
-                                  bg_tween["ease"])
             else:
-                pos = copy.deepcopy(state["background"]["position"])
+                pos = killed or copy.deepcopy(state["background"]["position"])
             scale = vecs[1][:2] if len(vecs) >= 2 and len(vecs[1]) >= 2 else copy.deepcopy(state["background"]["scale"])
             if len(vecs) >= 3 and len(vecs[2]) == 3:
                 state["background"]["rotation"] = vecs[2]
-            bg_tween = None
             bg_url = None if bg_id == "story_bg_image_000" else asset_url(f"story/backgrounds/{bg_id}.webp", script_id)
             state["background"]["bgId"] = bg_id
             state["background"]["url"] = bg_url
@@ -1279,21 +1300,15 @@ def compile_script(
             state["background"]["size"] = size
             if comment:
                 state["background"]["comment"] = comment
-            attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment})
+            attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment,
+                          **({"killsMove": True} if killed is not None and not (vecs and len(vecs[0]) == 3) else {})})
             continue
 
         if cmd == "背景移動" and args:
             pos = parse_vec(args[0], state["background"]["position"])
             dur = float(args[1]) if len(args) >= 2 and re.match(r"^[\d.]+$", args[1]) else 0.0
             ease = int(float(args[2])) if len(args) >= 3 and re.match(r"^(\d+(\.\d*)?|\.\d+)$", args[2]) else 0
-            # a move starts from where the background is (DOMove from the current position): mid-way through one
-            # still running, not at its target
-            start = copy.deepcopy(state["background"]["position"])
-            if bg_tween and clock_sec < bg_tween["end"] and bg_tween["turns"] == len(turns):
-                start = tween_value(bg_tween["from"], bg_tween["to"], (clock_sec - bg_tween["start"]) / bg_tween["dur"],
-                                    bg_tween["ease"])
-            bg_tween = ({"from": start, "to": pos, "start": clock_sec, "end": clock_sec + dur, "dur": dur, "ease": ease,
-                         "turns": len(turns)} if dur > 0 else None)
+            # (it starts from where the background is, mid-way through a move still running: attach_event's _animFrom)
             state["background"]["position"] = pos
             attach_event({"type": "bg_move", "position": pos, "duration": dur, "easing": ease})
             continue
@@ -1771,7 +1786,7 @@ def compile_script(
             # open this line (a motion among them starts on this line, not the one before).
             line_start_overrides.clear()
             opening_timed.clear()
-            opening = [*(resumed_openers(turn_obj["preEvents"]) if idx == 0 else []), *tail]
+            opening = [*resumed_moves(), *tail]
             tail.clear()
             if idx == 0:
                 # a [ボイス再生] with the first message (103-ep12-part8, 103-ep13-part5) starts line 1, not the opening
@@ -1940,6 +1955,8 @@ def compile_script(
     if lexer:
         lexicon, lex_tags = jp_lexer.collect_lexicon(lexer.d, (t["tokensJp"] for t in turns))
 
+    if turns:
+        opening_motions(turns[0])
     # each line's state at its end only feeds the manifest: the reader jumps to a line from its stateBefore
     after = [t.pop("stateAfter") for t in turns]
     asset_manifest = build_asset_manifest(turns, after)
@@ -1956,6 +1973,20 @@ def compile_script(
         "lexicon": lexicon,
         "lexTags": lex_tags,
     }
+
+
+def opening_motions(first: dict[str, Any]) -> None:
+    """A part's first line: how long each character's motion has been running at its message, when the opening
+    (preEvents) started it (`motionElapsedSec` in the line's snapshot). A skip to the message doesn't play a motion
+    command (CharaMotionCommand.DoExecute with skip, 5.1.0 RVA 0x4133A4C, never calls ModelHandler.Play); the game
+    seeks each character's last motion to the message instead (OnSkipAnimationCorrector.GetMotionState, RVA 0x414B240:
+    the message's startTimeSec minus the command's, through in -> action -> loop, AdvCharaMotionBaseLayer.CurrentState
+    0x4149F94), so a jump to line 1 or a skipped opening shows the pose the opening had reached (105-ep4-part3: 2.5 s)."""
+    started = {ev["motionCmd"]: ev["timestampSec"] for ev in first["preEvents"] if ev["type"] == "char_motion"}
+    for c in first["stateBefore"]["characters"].values():
+        elapsed = round(first["timestampSec"] - started.get(c.get("motionCmd"), first["timestampSec"]), 3)
+        if elapsed > 0:
+            c["motionElapsedSec"] = elapsed
 
 
 def build_asset_manifest(turns: list[dict[str, Any]], after: list[dict[str, Any]]) -> dict[str, Any]:

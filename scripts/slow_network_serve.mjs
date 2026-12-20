@@ -17,7 +17,12 @@ import { readFileSync, statSync, existsSync, appendFileSync, writeFileSync, mkdi
 import { homedir } from "node:os";
 import { join, extname, normalize, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { brotliCompress, gzip as gzipAsync, constants as zlibConstants } from "node:zlib";
+import { promisify } from "node:util";
+
+// zlib's thread pool (4 by default) compresses the bodies: with eleven costumes' Brotli in it, a small JSON's gzip would
+// wait seconds for a thread, a delay no CDN serving stored files has. (Read when the pool starts: before any async work.)
+process.env.UV_THREADPOOL_SIZE ??= "32";
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? [...a, [v.slice(2), all[i + 1]?.startsWith("--") ? "1" : all[i + 1] ?? "1"]] : a), [])
@@ -50,17 +55,36 @@ const pcmFile = join(out, "pcm.raw");
 writeFileSync(pcmFile, "");
 const t0 = Date.now();
 
+const brotli = promisify(brotliCompress);
+const gzipBuf = promisify(gzipAsync);
 const bodies = new Map();
+/**
+ * A file's body as served, compressed once and kept. Off the event loop (zlib's thread pool): Brotli at quality 11 takes
+ * seconds a costume, and done synchronously it held every response on the link (105-ep6-part6's eleven costumes: 25 s
+ * without a byte sent, long enough for Safari to fail the BGM's fetch, 2026-12-19).
+ */
 function body(file, gzip) {
   const key = `${file}|${gzip}`;
   let b = bodies.get(key);
   if (!b) {
-    b = readFileSync(file);
-    if (gzip && !(b[0] === 0x1f && b[1] === 0x8b)) b = gzipSync(b, { level: 6 }); // (the store keeps some as stored)
+    b = (async () => {
+      const raw = readFileSync(file);
+      if (!gzip || (raw[0] === 0x1f && raw[1] === 0x8b)) return raw;
+      // GLBs as the bucket stores them since #196 (Brotli, quality 11; one the store kept Brotli-encoded as is), other
+      // files gzip-encoded (the store keeps some as stored)
+      if (file.endsWith(".glb")) {
+        if (raw.subarray(0, 4).toString("latin1") !== "glTF") return raw;
+        return brotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11, [zlibConstants.BROTLI_PARAM_LGWIN]: 24 } });
+      }
+      return gzipBuf(raw, { level: 6 });
+    })();
     bodies.set(key, b);
   }
   return b;
 }
+
+/** How a body from body() is encoded. */
+const encodingOf = (file, buf) => (buf[0] === 0x1f && buf[1] === 0x8b ? "gzip" : file.endsWith(".glb") ? "br" : "gzip");
 
 // One shared link: each tick, every response that can take data gets an equal share of it.
 const active = new Set();
@@ -94,8 +118,9 @@ setInterval(() => {
   }
 }, 10);
 
+/** `meta.arrived`: when the request came in (ms since start), before its body was read or compressed. */
 function send(res, status, headers, buf, meta) {
-  const start = Date.now() - t0;
+  const start = meta.arrived ?? Date.now() - t0;
   const log = (extra) => appendFileSync(reqLog, JSON.stringify({ t: start, ms: Date.now() - t0 - start, status, ...extra, ...meta }) + "\n");
   setTimeout(() => {
     if (res.destroyed || res.closed) return;
@@ -118,10 +143,10 @@ function send(res, status, headers, buf, meta) {
 }
 
 const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true });
-server.on("request", (req, res) => {
+server.on("request", async (req, res) => {
   const u = new URL(req.url, "https://x");
   const cors = { "access-control-allow-origin": "*" };
-  const meta = { path: decodeURIComponent(u.pathname).split("/").pop() || "/", range: req.headers.range };
+  const meta = { path: decodeURIComponent(u.pathname).split("/").pop() || "/", range: req.headers.range, arrived: Date.now() - t0 };
   if (u.pathname === "/__log" && req.method === "POST") {
     let data = "";
     req.on("data", (c) => (data += c));
@@ -160,11 +185,19 @@ server.on("request", (req, res) => {
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
   const gzip = isAsset ? /\.(glb|json)$/.test(file) : /\.(json|js|css|html)$/.test(file);
-  let buf = body(file, gzip && !(PROBE && file.endsWith("index.html")));
+  const encoded = gzip && !(PROBE && file.endsWith("index.html"));
+  let buf;
+  try {
+    buf = await body(file, encoded);
+  } catch (e) {
+    bodies.delete(`${file}|${encoded}`); // (unreadable now: read it again next time)
+    console.warn(`${file}: ${e}`);
+    return send(res, 500, cors, Buffer.alloc(0), meta);
+  }
   if (PROBE && file.endsWith("index.html")) buf = Buffer.from(buf.toString().replace("<head>", '<head><script src="/__probe.js"></script>'));
   const head = { ...cors, "content-type": types[extname(file)] ?? "application/octet-stream",
     "cache-control": isAsset ? "public, max-age=604800" : "max-age=600", "accept-ranges": "bytes" };
-  if (gzip && !(PROBE && file.endsWith("index.html"))) head["content-encoding"] = "gzip";
+  if (gzip && !(PROBE && file.endsWith("index.html"))) head["content-encoding"] = encodingOf(file, buf);
   const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? "");
   if (range && !head["content-encoding"]) {
     const size = buf.length;

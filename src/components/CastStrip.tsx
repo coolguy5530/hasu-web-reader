@@ -4,7 +4,8 @@ import { RotateCcw, Shirt, X } from "lucide-react";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 import { castCharacter, loadPjskCatalog, resetCast, useCastState, type CastState } from "../castSwapStore";
 import { CostumePickerDialog, MemberIcon, costumeName, thumbUrl, useCostumeCatalog } from "../live/CastEditor";
-import { CAST_NAMES_EN, MEMBER_COLORS } from "../live/memberColors";
+import { CAST_NAMES_EN } from "../live/memberColors";
+import { MemberBadge } from "./MemberBadge";
 import { characterOf, type CostumeCatalog } from "../live/wardrobe";
 import type { DialogueTurn, ScenarioData } from "../types/scenario";
 import { useStoryPreviewSource } from "../storyPreview";
@@ -60,10 +61,12 @@ function castLook(c: PartCharacter, costumeNow: string, s: CastState, models: Pj
   const outfit = o?.costume ?? costumeNow;
   const face = characterOf(o?.head ?? outfit);
   const entry = catalog?.costumes.find((x) => x.id === outfit);
+  // the headshot is cropped from the picture of the costume whose head she shows
+  const pictured = o?.head ? catalog?.costumes.find((x) => x.id === o.head) : entry;
   const other = face !== c.characterId && CAST_NAMES_EN[face];
   return {
     pjsk: false,
-    thumb: entry?.thumb ? thumbUrl(outfit) : null,
+    thumb: pictured?.thumb ? thumbUrl(pictured.id) : null,
     who: other || c.name,
     detail: [entry && catalog ? costumeName(entry, catalog).name : null, o?.head && "another head & hair"].filter(Boolean).join(" · "),
     changed: !!o,
@@ -95,7 +98,6 @@ export function StoryCastPicker({ character, catalog, models, onClose }: {
         catalog={catalog}
         stage={preview}
         story
-        heads={false}
         pjsk={{ models, current: s.cast[String(id)] ?? null, onWear: (m) => castCharacter(id, { pjsk: m }) }}
         onChange={(o) => castCharacter(id, { outfit: { costume: o.costume, head: o.head } })}
         onClose={onClose}
@@ -150,11 +152,11 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
             ) : (
               <span className="flex h-full items-center justify-center text-white/40"><Shirt size={16} /></span>
             )}
-            {look.changed && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-action ring-2 ring-black/70" title="Re-cast" />}
+            {look.changed && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-action-gradient ring-2 ring-black/70" title="Re-cast" />}
           </span>
           <span className="min-w-0 flex-1 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
-            <span className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-white sm:text-sm">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[c.characterId] ?? "#94a3b8" }} />
+            <span className="flex items-center gap-1.5 truncate text-[13px] font-medium text-white sm:text-sm">
+              <MemberBadge characterId={c.characterId} decorative />
               <span className="truncate">{look.who}</span>
             </span>
             <span className="block truncate text-[11px] text-white/70 sm:text-xs">
@@ -176,7 +178,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
         className="cast-strip absolute inset-y-0 left-0 z-[29] flex w-[min(17rem,60%)] flex-col bg-gradient-to-r from-black/80 via-black/45 to-transparent pb-2 pl-3 pr-8 pt-[3.25rem] sm:pb-3 sm:pt-16"
       >
         <div className="mb-1.5 flex items-center gap-2 pr-1">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">In this scene</span>
+          <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-white/80">In this scene</span>
           {anyCast && (
             <button type="button" onClick={resetCast} className="ml-auto rounded-full p-1 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Everyone as in the story" title="Everyone as in the story">
               <RotateCcw size={13} />
@@ -190,7 +192,7 @@ export function CastStrip({ scenario, turn, onClose, onPickerChange }: {
           {onScreen.length === 0 && <li className="px-1 py-2 text-xs text-white/60">Nobody on screen in this line.</li>}
           {onScreen.map((c) => row(c, false))}
           {rest.length > 0 && (
-            <li className="px-1 pb-0.5 pt-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/55">Also in this part</li>
+            <li className="px-1 pb-0.5 pt-2.5 text-[10px] font-medium uppercase tracking-[0.14em] text-white/55">Also in this part</li>
           )}
           {rest.map((c) => row(c, true))}
         </ul>

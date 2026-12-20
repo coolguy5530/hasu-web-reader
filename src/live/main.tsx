@@ -4,8 +4,14 @@ import LiveBrowser from "./LiveBrowser";
 import "../index.css";
 import { installRemoteAssets } from "../remoteAssets";
 import { startLoadReport } from "../loadReport";
+import { betaEarly } from "../beta/early";
 
-installRemoteAssets();
+// the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
+if (__BETA__) {
+  betaEarly();
+  void import("../beta").then((m) => m.installBeta());
+}
+installRemoteAssets(true); // (and keep the live's chunks, costumes and venue: assetCache.ts)
 
 // live.html?live=<id> opens that live, ?mv=<id> a Project Sekai MV (docs/pjsk-mv.md); without either, the Fes×LIVE
 // browser is the page (which then doesn't download three.js and the viewers).

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
-import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
+import { MEMBER_NAMES_EN } from "./memberColors";
+import { MemberBadge } from "../components/MemberBadge";
 import { jstDate } from "./format";
 
 /**
@@ -408,7 +409,7 @@ const STATUS_ICON: Record<LiveStatus, typeof Play> = { viewer: Play, motion: Act
 function StatusLabel({ status, current, notes, t }: { status: LiveStatus; current: boolean; notes?: DataNote[]; t: Strings }) {
   const Icon = STATUS_ICON[status];
   return (
-    <span className={`inline-flex items-center gap-1 font-jp font-semibold ${current ? "text-action" : status === "viewer" ? "text-fg" : "text-muted"}`}>
+    <span className={`inline-flex items-center gap-1 font-jp font-medium ${current ? "text-action" : status === "viewer" ? "text-fg" : "text-muted"}`}>
       {!current && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
       {current ? t.nowViewing : t.badge[status]}
       {status === "viewer" && !!notes?.length && <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />}
@@ -476,7 +477,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
       <MarqueeText
         text={live.name}
         // pb: room for the hover underline inside the clipping box
-        className={`mt-2 pb-0.5 font-jp text-[13px] font-semibold leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
+        className={`mt-2 pb-0.5 font-jp text-[13px] font-medium leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
         textClassName={available ? "underline-offset-2 group-hover:underline" : ""}
       />
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
@@ -485,7 +486,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
         {live.hasAfter && (
           // the cell's アフター icon (LiveArchiveItemModel.GetAfterType; the game's watch/no-watch split is
           // the player's own admission, so only "has one" is shown)
-          <span title={t.afterBadgeTip} className="ml-auto rounded-sm border border-line px-1 text-[10px] font-semibold leading-[14px] tracking-wide">
+          <span title={t.afterBadgeTip} className="ml-auto rounded-sm border border-line px-1 text-[10px] font-medium leading-[14px] tracking-wide">
             AFTER
           </span>
         )}
@@ -520,16 +521,9 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   );
 }
 
-/**
- * Every GradientColor in the game's archive list and its popups runs left #65defc to right #938aff.
- * Only the filter popup keeps it (header, OK button, the radio buttons' dot: the user kept the popup's
- * game look); the list around it uses the site's periwinkle `action`.
- */
-const GAME_GRADIENT = "bg-gradient-to-r from-[#65defc] to-[#938aff]";
-
 /** The popup's section labels (スクコネ, 出演者): a #73a1ff pill with white text. */
 function SectionLabel({ children }: { children: ReactNode }) {
-  return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-bold text-white first:mt-1">{children}</div>;
+  return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-medium text-white first:mt-1">{children}</div>;
 }
 
 /**
@@ -575,7 +569,7 @@ function RadioRow<T extends string | number>({
                   on ? "border-slate-200" : "border-slate-600 group-enabled/radio:group-hover/radio:border-slate-400"
                 }`}
               >
-                {on && <span className={`h-2 w-2 rounded-full ${GAME_GRADIENT}`} />}
+                {on && <span className="h-2 w-2 rounded-full bg-action-gradient" />}
               </span>
               {o.label}
             </button>
@@ -616,11 +610,11 @@ function Popup({
         className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] shadow-2xl outline-none"
       >
         {/* HeaderArea: the gradient, with title_deco_01's faint white diamonds on the left */}
-        <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
+        <div className="relative flex items-center justify-center overflow-hidden py-2.5 bg-action-gradient">
           <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
           <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
           <span aria-hidden className="absolute left-14 -top-7 h-12 w-12 rotate-45 bg-white/[0.07]" />
-          <span className="relative font-jp text-sm font-bold text-white drop-shadow-sm">{title}</span>
+          <span className="relative font-jp text-sm font-medium text-white drop-shadow-sm">{title}</span>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-2">{children}</div>
         <div className="grid grid-cols-3 gap-2 border-t border-slate-800 px-4 py-2.5 font-jp text-xs">
@@ -631,7 +625,7 @@ function Popup({
           <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
             {t.reset}
           </button>
-          <button type="button" onClick={onOk} className={`rounded-full py-1.5 font-bold text-white shadow hover:brightness-110 ${GAME_GRADIENT}`}>
+          <button type="button" onClick={onOk} className="rounded-full bg-action-gradient py-1.5 font-medium text-white shadow hover:brightness-110">
             {t.ok}
           </button>
         </div>
@@ -792,7 +786,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
           {standalone && <HomeLink size={18} className={ICON_BUTTON} />}
           {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
-          <Title className={`font-jp text-base font-bold ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
+          <Title className={`font-jp text-base font-medium ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
           <span className="hidden min-w-0 truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>
           <div className="ml-auto flex items-center gap-1">
             <button
@@ -829,12 +823,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                   onClick={() => applyFilter(withLiveType(filter, liveType))}
                   // sized by their labels (With×MEETS is the longest), so the three fit a 320 px phone on one line
                   className={`relative flex h-12 flex-auto items-center justify-center gap-1 whitespace-nowrap px-1 font-jp text-sm transition-colors sm:gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-action sm:flex-none sm:px-4 ${
-                    active ? "font-semibold text-fg" : "text-muted hover:text-fg"
+                    active ? "font-medium text-fg" : "text-muted hover:text-fg"
                   }`}
                 >
                   {LIVE_TYPE_NAMES[liveType] || t.tabAll}
                   {index && <span className="text-xs font-normal tabular-nums text-muted">{typeCounts[i]}</span>}
-                  {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-action" />}
+                  {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-action-gradient" />}
                 </button>
               );
             })}
@@ -849,7 +843,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 disabled={!index}
                 // the game swaps the button's background while a filter is set (FilterBackgroundImage); here the outline
                 // and the icon fill in `action`
-                className={`${CONTROL} ${filtering ? "border-action font-semibold text-action" : "border-line text-fg enabled:hover:border-muted"}`}
+                className={`${CONTROL} ${filtering ? "border-action font-medium text-action" : "border-line text-fg enabled:hover:border-muted"}`}
               >
                 <Filter size={14} fill={filtering ? "currentColor" : "none"} aria-hidden />
                 {t.filter}
@@ -966,7 +960,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 key={c.characterId}
                 label={
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[c.characterId] ?? "#94a3b8" }} />
+                    <MemberBadge characterId={c.characterId} decorative />
                     {t.memberName(c.characterId, c.label)}
                   </span>
                 }

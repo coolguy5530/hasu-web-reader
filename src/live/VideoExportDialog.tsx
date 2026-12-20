@@ -6,9 +6,13 @@ import { downloadBlob } from "./screenshot";
 import { lastSubMode, type SubMode, type Subtitles } from "./subtitles";
 import { lastKaraokeMode, type KaraokeFile, type KaraokeMode } from "./karaoke";
 import {
+  AUDIO_BITRATE,
+  SIZE_TARGET_BYTES,
+  SIZE_TARGET_MB,
   defaultBitrate,
   exportLiveVideo,
   supportedVideoCodecs,
+  targetVideoBitrate,
   videoExportSupport,
   type CodecOption,
   type ExportQuality,
@@ -23,8 +27,16 @@ const LANDSCAPE_SIZES: [number, number, string][] = [
   [3840, 2160, "4K"],
 ];
 
+const FRAME_RATES = [30, 60, 120];
+
 const STREAM_ABOVE_BYTES = 400e6;
 const IN_MEMORY_LIMIT_BYTES = 1.5e9;
+
+// Under the size target, as shares of a size's High bitrate: below FLOOR_SHARE the encoder won't go that low (its
+// files came out up to 63% over) and the range is too long for that size; below SOFT_SHARE it looks soft. Either
+// way a smaller size or frame rate is suggested (docs/asset-server.md, "Local capture & offline MP4 export").
+const FLOOR_SHARE = 0.28;
+const SOFT_SHARE = 0.35;
 
 function parseTimeInput(text: string): number {
   const parts = text.trim().split(":").map(Number);
@@ -102,6 +114,7 @@ export default function VideoExportDialog({
   const [startText, setStartText] = useState("0:00");
   const [endText, setEndText] = useState("0:15");
   const [includeAudio, setIncludeAudio] = useState(true);
+  const [fitTarget, setFitTarget] = useState(false);
   const [burnSubs, setBurnSubs] = useState(false);
   const [burnKaraoke, setBurnKaraoke] = useState(false);
   const [running, setRunning] = useState(false);
@@ -176,10 +189,30 @@ export default function VideoExportDialog({
   const startSec = parseTimeInput(startText);
   const endSec = parseTimeInput(endText);
   const seconds = Number.isFinite(startSec) && Number.isFinite(endSec) ? endSec - startSec : 0;
-  const estBytes = seconds > 0 ? (defaultBitrate(width, height, fps, quality) * seconds) / 8 : 0;
+  const audioBitrate = includeAudio && audioUrl ? AUDIO_BITRATE : 0;
+  const fitBitrate = targetVideoBitrate(SIZE_TARGET_BYTES, seconds, audioBitrate);
+  const videoBitrate = fitTarget
+    ? Math.min(fitBitrate, defaultBitrate(width, height, fps, quality))
+    : defaultBitrate(width, height, fps, quality);
+  const estBytes = seconds > 0 ? ((videoBitrate + audioBitrate) * seconds) / 8 : 0;
   const canStreamFile = typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function";
   const tooLarge = estBytes > IN_MEMORY_LIMIT_BYTES && !canStreamFile;
-  const canStart = support.ok && !!stage && codecs.length > 0 && seconds > 0 && !tooLarge && !running;
+  // the size target at a size and frame rate: whether the encoder can go that low, and whether it looks sharp there
+  const fitFloorAt = (w: number, h: number, f: number) => seconds > 0 && fitBitrate >= FLOOR_SHARE * defaultBitrate(w, h, f);
+  const fitsAt = (w: number, h: number, f: number) =>
+    fitBitrate >= (fitTarget ? SOFT_SHARE * defaultBitrate(w, h, f) : defaultBitrate(w, h, f, quality));
+  const smallerSizes = sizes
+    .flatMap(([w, h, label], idx) => FRAME_RATES.map((f) => ({ w, h, f, label, idx })))
+    .filter((c) => c.w * c.h <= width * height && c.f <= fps && !(c.w === width && c.f === fps))
+    .sort((a, b) => defaultBitrate(b.w, b.h, b.f) - defaultBitrate(a.w, a.h, a.f));
+  const reachable = fitFloorAt(width, height, fps) || smallerSizes.some((c) => fitFloorAt(c.w, c.h, c.f));
+  const tooLong = fitTarget && seconds > 0 && !fitFloorAt(width, height, fps);
+  const fitHint = reachable && !fitsAt(width, height, fps);
+  // the largest smaller size and frame rate that fits, else the largest the encoder can go that low at
+  const smaller = fitHint
+    ? (smallerSizes.find((c) => fitsAt(c.w, c.h, c.f)) ?? smallerSizes.find((c) => fitFloorAt(c.w, c.h, c.f)))
+    : undefined;
+  const canStart = support.ok && !!stage && codecs.length > 0 && seconds > 0 && !tooLarge && !tooLong && !running;
 
   const startExport = async () => {
     if (!canStart || !stage) return;
@@ -213,6 +246,7 @@ export default function VideoExportDialog({
         fps,
         codec,
         quality,
+        videoBitrate,
         audioUrl,
         includeAudio,
         subs,
@@ -228,8 +262,10 @@ export default function VideoExportDialog({
       });
       if (res.blob) downloadBlob(res.blob, outName);
       const mb = res.blob ? ` (${(res.blob.size / 1e6).toFixed(1)} MB)` : "";
-      const note = res.audioError ? ` — ${res.audioError}` : "";
-      onStatus(`Exported ${res.width}×${res.height} ${res.fps} fps MP4${mb}${note}`);
+      // an encoder that overshoots more than the margin allows (measured on one Mac's)
+      const over = fitTarget && res.blob && res.blob.size > SIZE_TARGET_BYTES;
+      const note = res.audioError ? ` — ${res.audioError}` : over ? ` — over ${SIZE_TARGET_MB} MB, try a smaller size` : "";
+      onStatus(`Exported ${res.width}×${res.height} ${res.fps} fps MP4${mb}${note}`, !!over);
       onClose();
     } catch (e) {
       if ((e as { name?: string })?.name === "AbortError") {
@@ -268,7 +304,7 @@ export default function VideoExportDialog({
       <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-200 shadow-2xl">
         <div className="mb-3 flex items-center gap-2">
           <Film size={15} className="text-action" />
-          <h3 className="mr-auto text-sm font-semibold text-white">Export video (MP4)</h3>
+          <h3 className="mr-auto text-sm font-medium text-white">Export video (MP4)</h3>
           <button
             type="button"
             onClick={() => (running ? abortRef.current?.abort() : onClose())}
@@ -308,9 +344,11 @@ export default function VideoExportDialog({
                   onChange={(e) => setFps(Number(e.target.value))}
                   className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-200"
                 >
-                  <option value={30}>30 fps</option>
-                  <option value={60}>60 fps</option>
-                  <option value={120}>120 fps</option>
+                  {FRAME_RATES.map((f) => (
+                    <option key={f} value={f}>
+                      {f} fps
+                    </option>
+                  ))}
                 </select>
               </label>
 
@@ -411,7 +449,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={includeAudio}
                     onChange={(e) => setIncludeAudio(e.target.checked)}
-                    className="accent-action"
+                    className="game-check"
                   />
                   Include audio
                 </label>
@@ -422,7 +460,7 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={burnSubs}
                     onChange={(e) => setBurnSubs(e.target.checked)}
-                    className="accent-action"
+                    className="game-check"
                   />
                   Burn subtitles
                 </label>
@@ -433,11 +471,20 @@ export default function VideoExportDialog({
                     type="checkbox"
                     checked={burnKaraoke}
                     onChange={(e) => setBurnKaraoke(e.target.checked)}
-                    className="accent-action"
+                    className="game-check"
                   />
                   Burn lyrics
                 </label>
               )}
+              <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={fitTarget}
+                  onChange={(e) => setFitTarget(e.target.checked)}
+                  className="game-check"
+                />
+                Under {SIZE_TARGET_MB} MB (Discord)
+              </label>
             </div>
 
             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
@@ -452,7 +499,11 @@ export default function VideoExportDialog({
                         ? "Too large to buffer in memory in this browser. Pick a shorter range or smaller size."
                         : seconds <= 0
                           ? "End time must be after start time."
-                          : `Duration ${fmtSec(seconds)} · About ${Math.max(1, Math.round(estBytes / 1e6))} MB${estBytes > STREAM_ABOVE_BYTES && canStreamFile ? " (streams directly to disk)" : ""}`}
+                          : tooLong
+                            ? smaller
+                              ? `Too long for ${SIZE_TARGET_MB} MB at this size.`
+                              : `Too long for ${SIZE_TARGET_MB} MB. Pick a shorter range.`
+                            : `Duration ${fmtSec(seconds)} · About ${Math.max(1, Math.round(estBytes / 1e6))} MB${estBytes > STREAM_ABOVE_BYTES && canStreamFile ? " (streams directly to disk)" : ""}`}
               </span>
               {probeState === "error" && (
                 <button
@@ -464,6 +515,41 @@ export default function VideoExportDialog({
                 </button>
               )}
             </div>
+
+            {fitHint && (smaller || !tooLong) && probeState === "ready" && codecs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-200">
+                <span className="mr-0.5">
+                  {tooLong
+                    ? "Try"
+                    : fitTarget
+                      ? `Soft at ${SIZE_TARGET_MB} MB${smaller ? ". Try" : ". A shorter range looks sharper."}`
+                      : `${estBytes > SIZE_TARGET_BYTES ? "Over" : "Close to"} ${SIZE_TARGET_MB} MB for Discord. Try`}
+                </span>
+                {smaller && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSizeIdx(smaller.idx);
+                      setFps(smaller.f);
+                      // too big there at this quality too: under the target
+                      if (!fitsAt(smaller.w, smaller.h, smaller.f)) setFitTarget(true);
+                    }}
+                    className="rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+                  >
+                    {smaller.label} {smaller.f} fps
+                  </button>
+                )}
+                {!fitTarget && fitFloorAt(width, height, fps) && (
+                  <button
+                    type="button"
+                    onClick={() => setFitTarget(true)}
+                    className="rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+                  >
+                    Lower bitrate
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -475,7 +561,7 @@ export default function VideoExportDialog({
             />
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
               <div
-                className="h-full rounded-full bg-action transition-[width] duration-150"
+                className="h-full rounded-full bg-action-gradient transition-[width] duration-150"
                 style={{ width: `${Math.round(progressRatio * 100)}%` }}
               />
             </div>
@@ -500,7 +586,7 @@ export default function VideoExportDialog({
               type="button"
               onClick={() => void startExport()}
               disabled={!canStart}
-              className="flex items-center gap-1.5 rounded bg-action px-3.5 py-2 font-semibold text-ink hover:brightness-110 disabled:opacity-40 sm:py-1.5"
+              className="flex items-center gap-1.5 rounded bg-action-gradient px-3.5 py-2 font-medium text-white hover:brightness-110 disabled:opacity-40 sm:py-1.5"
             >
               <Download size={13} /> Export MP4
             </button>

@@ -1,7 +1,8 @@
-// hasu-admin: a private, read-only monitoring site for hasu-web-reader (Cloud Run, project hasu-archive).
-// Sign in with Google, then the email must be on ALLOWED_EMAILS (auth.mjs). It shows which lives
+// hasu-admin: a private monitoring site for hasu-web-reader (Cloud Run, project hasu-archive).
+// Sign in with Google, then the email must be on ALLOWED_EMAILS (../shared/auth.mjs). It shows which lives
 // people open, the signer's traffic/latency/instances, bucket sizes, real visitors' load times next to the
-// PRs merged (Loads), how far people read each story part (Reading), and recent service events.
+// PRs merged (Loads), how far people read each story part (Reading), and recent service events. Its one
+// write: the beta lane's tester list and feedback reports (Testers, Feedback; docs/beta.md).
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -15,17 +16,14 @@ import {
   sessionCookie,
   signSession,
   verifyGoogleIdToken,
-} from "./auth.mjs";
-import { createLogging, createMetadataAuth, createMonitoring } from "./gcp.mjs";
+} from "../shared/auth.mjs";
+import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
+import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
+import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 const SIGNER = "hasu-asset-signer";
 const LOADS_MAX = 5000;
-
-function log(severity, message, fields = {}) {
-  const line = JSON.stringify({ severity, message, ...fields });
-  (severity === "ERROR" || severity === "WARNING" ? console.error : console.log)(line);
-}
 
 const dayOf = (ts) => String(ts).slice(0, 10);
 const bump = (obj, key, n = 1) => (obj[key] = (obj[key] || 0) + n);
@@ -60,6 +58,57 @@ export function percentile(values, p) {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))];
+}
+
+const TAB_END_HOWS = new Set(["killed", "killed-hidden", "discarded"]);
+
+/**
+ * The signer's tab-end events (src/tabEnds.ts: a page that ended without closing, counted by the next page in its
+ * tab) against the load reports (visits) -> per page: how many were killed on screen, killed in the background or
+ * discarded, by device, OS and browser (visits: the load reports of the same classes from clients that report ends),
+ * for the pages killed on screen how long they had run, how soon the tab came back, the JS heap (Chrome) and the
+ * parts read, where they were (part or live), and the latest ones.
+ */
+export function summarizeTabEnds(entries) {
+  const pages = {};
+  const page = (name) => (pages[name] ??= { visits: 0, ends: { killed: 0, "killed-hidden": 0, discarded: 0 }, groups: {}, ran: [], gap: [], heap: [], parts: [], ids: {}, recent: [] });
+  const group = (p, r) => (p.groups[`${r.device ?? "?"}\t${r.os ?? "?"}\t${r.browser ?? "?"}`] ??= { visits: 0, killed: 0, "killed-hidden": 0, discarded: 0 });
+  for (const e of entries) {
+    const r = e.jsonPayload;
+    // visits from clients that report tab ends (they send `browser`, since 2026-12-18)
+    if (r?.event === "load-report" && r.page && r.browser) {
+      const p = page(r.page);
+      p.visits++;
+      group(p, r).visits++;
+    } else if (r?.event === "tab-end" && r.page && TAB_END_HOWS.has(r.how)) {
+      const p = page(r.page);
+      p.ends[r.how]++;
+      group(p, r)[r.how]++;
+      if (r.how === "killed") {
+        if (Number.isFinite(r.ranS)) p.ran.push(r.ranS);
+        if (Number.isFinite(r.gapS)) p.gap.push(r.gapS);
+        if (Number.isFinite(r.heapMB)) p.heap.push(r.heapMB);
+        if (Number.isFinite(r.parts)) p.parts.push(r.parts);
+        if (r.id) p.ids[r.id] = (p.ids[r.id] ?? 0) + 1;
+      }
+      p.recent.push({ t: e.timestamp, how: r.how, id: r.id, line: r.line, ranS: r.ranS, device: r.device, os: r.os, browser: r.browser });
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(pages).map(([name, p]) => [name, {
+      visits: p.visits,
+      ends: p.ends,
+      groups: Object.entries(p.groups)
+        .map(([key, g]) => {
+          const [device, os, browser] = key.split("\t");
+          return { device, os, browser, ...g };
+        })
+        .sort((a, b) => b.killed - a.killed || b.visits - a.visits),
+      killed: { ranS: percentile(p.ran, 50), gapS: percentile(p.gap, 50), heapMB: percentile(p.heap, 50), parts: percentile(p.parts, 50) },
+      ids: Object.entries(p.ids).map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n).slice(0, 10),
+      recent: p.recent.sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 15),
+    }])
+  );
 }
 
 /**
@@ -238,6 +287,8 @@ export function createAdminHandler({
   series,
   getKey,
   mergedPrs = async () => [],
+  beta = null,
+  betaSiteUrl = "",
   devLogin = false,
   clock = () => Date.now(),
 }) {
@@ -289,10 +340,13 @@ export function createAdminHandler({
 
   const loads = cached(120_000, async (days) => {
     const entries = await logEntries(
-      `${signerLogs} AND jsonPayload.event="load-report" AND timestamp>="${since(days)}"`,
+      `${signerLogs} AND (jsonPayload.event="load-report" OR jsonPayload.event="tab-end") AND timestamp>="${since(days)}"`,
       { max: LOADS_MAX } // a few entries.list pages: the Logging API allows 60 reads a minute per project
     );
-    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, pages: summarizeLoads(entries, days, clock()) };
+    return {
+      generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX,
+      pages: summarizeLoads(entries, days, clock()), tabEnds: summarizeTabEnds(entries),
+    };
   });
 
   // merged PRs, marked on the Loads chart: one read of the last 30 days, every 10 minutes (a failure too, so a
@@ -323,7 +377,8 @@ export function createAdminHandler({
     const entries = await logEntries(
       `resource.type="cloud_run_revision" AND timestamp>="${since(hours / 24)}" AND (` +
         `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND severity>=${minSeverity}) OR ` +
-        `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-"))`,
+        `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-") OR ` +
+        `(resource.labels.service_name="hasu-beta" AND jsonPayload.event:"beta-"))`,
       { max: 300 }
     );
     return entries.map((e) => ({
@@ -334,59 +389,6 @@ export function createAdminHandler({
     }));
   });
 
-  function send(res, status, body, headers = {}) {
-    const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
-    res.writeHead(status, {
-      "Content-Type": isJson ? "application/json; charset=utf-8" : "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...headers,
-    });
-    res.end(isJson ? JSON.stringify(body) : body);
-  }
-
-  async function readJsonBody(req, max = 16_384) {
-    let size = 0;
-    const chunks = [];
-    for await (const c of req) {
-      size += c.length;
-      if (size > max) throw Object.assign(new Error("body too large"), { status: 413 });
-      chunks.push(c);
-    }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-  }
-
-  const isLocal = (req) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(String(req.headers.host || ""));
-  const selfOrigin = (req) => `${isLocal(req) ? "http" : "https"}://${req.headers["x-forwarded-host"] || req.headers.host}`;
-
-  /**
-   * Requests that change something must be JSON (a cross-site form can't send that without a CORS
-   * preflight we never answer) from our own origin; the cookie is SameSite=Strict on top of that.
-   */
-  function sameOriginJson(req) {
-    const ct = String(req.headers["content-type"] || "");
-    const origin = req.headers.origin;
-    return ct.startsWith("application/json") && (!origin || origin === selfOrigin(req));
-  }
-
-  const PAGE_CSP = [
-    "default-src 'self'",
-    "script-src 'self' https://accounts.google.com/gsi/client",
-    "frame-src https://accounts.google.com/gsi/",
-    "connect-src 'self' https://accounts.google.com/gsi/",
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-    "img-src 'self' data: https://*.googleusercontent.com",
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-  ].join("; ");
-  const PAGE_HEADERS = {
-    "Content-Security-Policy": PAGE_CSP,
-    // GIS needs the origin in the referrer; no-referrer breaks its button
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-    "X-Content-Type-Options": "nosniff",
-    "X-Robots-Tag": "noindex, nofollow",
-  };
   const STATIC = {
     "/": ["index.html", "text/html; charset=utf-8"],
     "/app.js": ["app.js", "text/javascript; charset=utf-8"],
@@ -401,7 +403,7 @@ export function createAdminHandler({
         const [file, type] = STATIC[path];
         let body = await readFile(join(PUBLIC_DIR, file), "utf8");
         if (file === "index.html") body = body.replaceAll("%CLIENT_ID%", clientId || "").replaceAll("%DEV_LOGIN%", devLogin && isLocal(req) ? "1" : "");
-        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", ...PAGE_HEADERS });
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", ...SIGNIN_PAGE_HEADERS });
         return res.end(body);
       }
       if (req.method === "GET" && path === "/robots.txt") return send(res, 200, "User-agent: *\nDisallow: /\n");
@@ -453,6 +455,42 @@ export function createAdminHandler({
         const sev = ["DEFAULT", "INFO", "WARNING", "ERROR"].includes(url.searchParams.get("severity")) ? url.searchParams.get("severity") : "WARNING";
         return send(res, 200, { events: await events(`${hours}:${sev}`, hours, sev) });
       }
+
+      // the beta lane (docs/beta.md): its tester list and feedback reports, in the beta bucket
+      if (path.startsWith("/api/beta/")) {
+        if (!beta) return send(res, 503, { error: "BETA_BUCKET isn't set on this service" });
+        if (req.method === "GET" && path === "/api/beta/testers") return send(res, 200, { testers: await beta.testers(), siteUrl: betaSiteUrl });
+        if (req.method === "POST" && path === "/api/beta/testers") {
+          if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
+          const { add, remove } = await readJsonBody(req);
+          if (add != null && !cleanName(add)) return send(res, 400, { error: "Give a name of 1 to 40 characters." });
+          // the log names who was removed: the id means nothing once they're off the list
+          const removed = remove ? (await beta.testers()).find((t) => t.id === remove)?.name || remove : undefined;
+          let testers;
+          try {
+            testers = await beta.editTesters({ add, remove });
+          } catch (e) {
+            if (e.status === 409) return send(res, 409, { error: e.message });
+            throw e;
+          }
+          log("NOTICE", `beta testers edited by ${email}`, { event: "admin-beta-testers", email, add: add || undefined, remove: removed });
+          return send(res, 200, { testers, siteUrl: betaSiteUrl });
+        }
+        if (req.method === "GET" && path === "/api/beta/feedback") return send(res, 200, await beta.reports());
+        const shot = /^\/api\/beta\/feedback\/([^/]+)\.jpg$/.exec(path);
+        if (req.method === "GET" && shot) {
+          const got = await beta.screenshot(shot[1]);
+          if (!got) return send(res, 404, { error: "not found" });
+          res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" });
+          return res.end(Buffer.from(await got.arrayBuffer()));
+        }
+        const one = /^\/api\/beta\/feedback\/([^/]+)$/.exec(path);
+        if (req.method === "POST" && one) {
+          if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
+          const report = await beta.updateReport(one[1], await readJsonBody(req));
+          return report ? send(res, 200, report) : send(res, 404, { error: "not found" });
+        }
+      }
       return send(res, 404, { error: "not found" });
     } catch (e) {
       log("ERROR", `admin request failed: ${e.message}`, { event: "admin-error", path, error: e.message, stack: e.stack });
@@ -468,6 +506,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (sessionSecret.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters");
   const allowlist = parseAllowlist(process.env.ALLOWED_EMAILS);
   if (!allowlist.size) throw new Error("ALLOWED_EMAILS is empty");
+  // the beta bucket, or for local runs BETA_LOCAL_DIR, a folder standing in for it (../shared/dirStorage.mjs)
+  const localDir = process.env.NODE_ENV !== "production" && process.env.BETA_LOCAL_DIR;
+  const betaStorage = localDir
+    ? (await import("../shared/dirStorage.mjs")).createDirStorage(localDir)
+    : process.env.BETA_BUCKET && createStorage({ bucket: process.env.BETA_BUCKET, getAccessToken });
   const handler = createAdminHandler({
     project,
     clientId: process.env.GOOGLE_CLIENT_ID || "",
@@ -477,6 +520,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     series: createMonitoring({ project, getAccessToken }),
     getKey: createGoogleKeys(),
     mergedPrs: createGithubPrs(),
+    beta: betaStorage ? createBetaStore(betaStorage) : null,
+    betaSiteUrl: process.env.BETA_SITE_URL || "",
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });
   const port = Number(process.env.PORT) || 8080;

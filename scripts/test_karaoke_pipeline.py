@@ -245,6 +245,29 @@ class TestZuraMaruSingers(unittest.TestCase):
             self.assertIn(perf["video"], doc["videos"], key)
             self.assertEqual(doc["videos"][perf["video"]]["songId"], int(song), key)
             self.assertGreaterEqual(perf["corr"], karaoke_zuramaru.MIN_CORR, key)
+            self.assertGreaterEqual(perf["corr"] - perf["rival"], 0.1, key)  # clear of the next best offset
+
+    def test_reading_fixes(self) -> None:
+        # the sung reading goes in as an explicit reading: one run for 何百回, and the romaji spaced as the wiki's
+        def romaji(doc):
+            runs = doc["lines"][0]["runs"]
+            return "".join("".join(m["r"] for m in r.get("m") or []) + (" " if r.get("rSpace") else "") for r in runs)
+
+        doc = karaoke_lyrics.build_song_lyrics(619, "", "", ["今を何百回\u3000何千回越えたとしても"],
+                                               ["Ima o nanbyakkai nanzenkai koeta to shite mo"])
+        self.assertIn("何百回", [r["k"] for r in doc["lines"][0]["runs"]])
+        self.assertTrue(romaji(doc).startswith("ima o nanbyakkai"))
+        self.assertEqual(doc["lines"][0]["ja"], "今を何百回\u3000何千回越えたとしても")
+        doc = karaoke_lyrics.build_song_lyrics(844, "", "", ["届ケ\u3000届ケ\u3000月へ"], ["Todoke todoke tsuki e"])
+        self.assertEqual(romaji(doc).split(), ["todoke", "todoke", "tsuki", "e"])
+        doc = karaoke_lyrics.build_song_lyrics(705, "", "", ["永遠まで（永遠まで）"], ["Towa made (towa made)"])
+        self.assertEqual([r["m"][0]["y"] for r in doc["lines"][0]["runs"] if r["k"] == "永遠"], ["と", "と"])
+        with self.assertRaises(ValueError):  # a fix that no longer matches its line says so
+            karaoke_lyrics.READING_FIXES[(1, "x")] = {"y": "よ"}
+            try:
+                karaoke_lyrics.with_reading_fixes(1, "x")
+            finally:
+                del karaoke_lyrics.READING_FIXES[(1, "x")]
 
     def test_romaji_fixes(self) -> None:
         doc = karaoke_lyrics.build_song_lyrics(503, "", "", ["浮世を駆け抜けて 咲き誇れ"], ["Ikiyo o kakenukete sakihokore"])

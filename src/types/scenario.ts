@@ -132,6 +132,8 @@ export interface CharacterState {
   motionBreathing?: number | null;
   /** 即時再生: normalized time within the start state to jump to */
   motionNormalizedTime?: number | null;
+  /** A part's first line: how long the opening's motion has been running at the message (a jump or skip seeks it) */
+  motionElapsedSec?: number;
   lookAt: {
     mode: string;
     value: number | [number, number, number] | string;
@@ -303,6 +305,8 @@ export interface JpTokenMatch {
 export interface JpToken {
   t: string;
   m?: JpTokenMatch[];
+  /** the reading over this word's kanji when it's one piece of a name a line breaks (広 ひろ in 「大道広、実」) */
+  rt?: string;
 }
 
 export interface LexSense {

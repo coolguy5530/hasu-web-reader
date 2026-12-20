@@ -6,7 +6,6 @@ import {
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
 import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
-import { memberSymbolUrl } from "./memberSymbols";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
@@ -40,9 +39,10 @@ import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type Pe
 import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
-import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
+import { CastBadge, CostumePicker, MemberMenu, castDetail, standInName, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
+import { GameRange } from "../components/GameRange";
 import { loadShown } from "../loadReport";
 
 /**
@@ -73,8 +73,12 @@ const LOOK_TIP_MS = 5000;
 /** OrbitControls' gesture states (its _STATE) in which a pointer's moves turn the view. */
 const ORBIT_ROTATE = 0;
 const ORBIT_TOUCH_ROTATE = 3;
-/** Show "Loading audio" only once the clock has waited this long (the hold after a seek usually ends sooner). */
-const AUDIO_WAIT_GRACE_MS = 250;
+/**
+ * Show "Loading audio" only once the clock has waited this long. The hold after a seek or Play lasts until the
+ * sound really starts: 120–210 ms in Chrome on a Mac's speakers, 520–660 ms with a high-latency output (an
+ * 8192-frame buffer; 2026-12-18).
+ */
+const AUDIO_WAIT_GRACE_MS = 800;
 /** tailwind.config's `wide`: the side-by-side layout. */
 const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
 const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
@@ -238,6 +242,26 @@ function save(key: string, value: string | null) {
     else localStorage.setItem(key, value);
   } catch {
     // not saved
+  }
+}
+
+/** Where playback was, kept in the page's history entry: a reload, Back or Forward (and Safari restoring a killed tab)
+ *  comes back to it instead of the link's `t`. A fresh open, a shared link or an edited address is a new entry, so it
+ *  starts at `t`; each entry, and each tab, keeps its own place. */
+type SavedPosition = { live: string; t: number };
+
+function restoredPosition(liveId: string, duration: number): number | null {
+  const saved = (history.state as { livePosition?: SavedPosition } | null)?.livePosition;
+  if (!saved || saved.live !== liveId || !Number.isFinite(saved.t)) return null;
+  // at the end (watched to the last frame): start as the link says rather than on the end screen
+  return saved.t >= 0 && saved.t < duration - 1 ? saved.t : null;
+}
+
+function savePosition(liveId: string, t: number) {
+  try {
+    history.replaceState({ ...(history.state as object | null), livePosition: { live: liveId, t: Math.round(t * 100) / 100 } }, "");
+  } catch {
+    // Safari limits replaceState calls; skip this one
   }
 }
 
@@ -1076,7 +1100,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
     const tl = (index.timelines as { start: number; label?: string }[]).find((x) => x.label?.startsWith(song ?? "aishii"));
-    const t0 = Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0);
+    const t0 = restoredPosition(liveId, index.duration) ?? (Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0));
     if (audioRef.current && !clockRef.current) clockRef.current = new PlaybackClock(audioRef.current);
     if (clockRef.current) clockRef.current.time = t0;
     setTime(t0);
@@ -1123,6 +1147,27 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       stageRef.current = null;
     };
   }, [index, base, params]);
+
+  // the position, for a reload: every 2 s (a timer, so it runs on while a phone has the tab in the background, where
+  // the audio plays on and the page can be killed without a pagehide), when the page is hidden, and as it goes
+  useEffect(() => {
+    let last = NaN;
+    const keep = () => {
+      const t = clockRef.current?.time;
+      if (t === undefined || t === last) return;
+      last = t;
+      savePosition(liveId, t);
+    };
+    const timer = setInterval(keep, 2000);
+    const onHide = () => document.visibilityState === "hidden" && keep();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", keep);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", keep);
+    };
+  }, [liveId]);
 
   // render loop: the playback clock (audio when it plays, else silent) drives everything
   useEffect(() => {
@@ -1183,7 +1228,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           setPlaying(!clock.paused);
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
-          // a short grace, as video players have: the hold after every seek usually ends within a few frames
+          // a grace, as video players have: the hold after every seek lasts until the sound starts (up to ~0.7 s)
           setAudioWait(clock.slowStart ? "slow" : clock.waitedMs > AUDIO_WAIT_GRACE_MS ? "wait" : null);
           const loaded = stage.loadedModels();
           setModels(loaded);
@@ -1849,7 +1894,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     <button
       key={r}
       onClick={() => update({ rate: r })}
-      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-action text-ink" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-action-gradient text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
     >
       {r}×
     </button>
@@ -1901,7 +1946,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <button
           onClick={() => update({ mirror: !mirror })}
           aria-label="Mirror"
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-action text-ink" : "bg-slate-800 hover:bg-slate-700"}`}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-action-gradient text-white" : "bg-slate-800 hover:bg-slate-700"}`}
         >
           <FlipHorizontal2 size={12} />{label("Mirror", inPanel)}
         </button>
@@ -1941,7 +1986,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
           }}
         />
-        <span className="hidden shrink-0 font-semibold text-action wide:inline">Fes×LIVE Choreo Viewer</span>
+        <span className="hidden shrink-0 font-medium text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
             clockRef.current?.pause();
@@ -2130,7 +2175,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <div
                 key={seekFlash.n} // pops in again on every tap
-                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
+                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-medium text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
               >
                 {seekFlash.amount < 0 && <ChevronLeft size={16} strokeWidth={2.5} />}
                 {seekFlash.amount < 0 ? `−${Math.round(-seekFlash.amount)}` : `+${Math.round(seekFlash.amount)}`}
@@ -2146,7 +2191,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-action text-ink" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -2375,7 +2420,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ?? ""}</div>
               <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
                 <div
-                  className="h-full rounded-full bg-action transition-[width] duration-300"
+                  className="h-full rounded-full bg-action-gradient transition-[width] duration-300"
                   style={{ width: `${gate.total ? Math.round((gate.done / gate.total) * 100) : 0}%` }}
                 />
               </div>
@@ -2396,7 +2441,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <p id="data-saver-ask" className="font-medium">On mobile data?</p>
                 <p className="mt-1 text-sm text-muted">Data saver loads plain members and no stage.</p>
                 <div className="mt-3 flex gap-2">
-                  <button onClick={() => setSaverAnswer("1")} className="min-h-11 flex-1 rounded-md bg-action px-3 text-sm font-medium text-ink">
+                  <button onClick={() => setSaverAnswer("1")} className="min-h-11 flex-1 rounded-md bg-action-gradient px-3 text-sm font-medium text-white">
                     Save data
                   </button>
                   <button onClick={() => setSaverAnswer("0")} className="min-h-11 flex-1 rounded-md px-3 text-sm font-medium text-fg ring-1 ring-line hover:bg-line">
@@ -2565,7 +2610,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 >
                   <Music size={17} />
                   {karaokeMode !== "off" && (
-                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-action" />
+                    <span className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full bg-action-gradient" />
                   )}
                 </button>
               )}
@@ -2586,14 +2631,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <button onClick={() => update({ muted: !muted })} className={`relative text-slate-300 hover:text-white touch:p-2.5 ${TAP_MIN_44}`} aria-label={muted ? "Unmute" : "Mute"}>
                   {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
                 </button>
-                <input
-                  type="range"
+                <GameRange
                   min={0}
                   max={1}
                   step={0.05}
                   value={muted ? 0 : volume}
                   onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-                  className="w-20 accent-action"
+                  className="w-20"
                   aria-label="Volume"
                 />
               </div>
@@ -2649,16 +2693,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             const away = !onStage.has(m.characterId);
             const o = cast.get(m.characterId);
             const detail = castDetail(m.characterId, o, catalog);
+            const standIn = standInName(m.characterId, o);
             const setO = (next: CastOverride) => setCast((c) => setOverride(c, m.characterId, next));
             return (
               // phones: the six buttons keep their height but not their side padding, so the name has room (it ran
               // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
               // menu and the costume picker render inside it
               <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
-                <MemberMark characterId={m.characterId} symbol={!!karaoke} dim={away} />
+                <CastBadge slot={m.characterId} override={o} dim={off || away} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
-                    {castLabel(m.characterId, m.name, o)}
+                    {m.name}
+                    {standIn && <span className="sr-only"> (replaced with {standIn})</span>}
                     {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
                   </span>
                   {detail && <span className="block truncate text-[11px] text-action/70" title={detail}>{detail}</span>}
@@ -3012,7 +3058,7 @@ function SkipButton({ seconds, onClick, large = false }: { seconds: number; onCl
     >
       <span key={n} className={`relative flex items-center justify-center ${changed.current ? "animate-skip-pop" : ""}`}>
         <Icon size={large ? 30 : 24} strokeWidth={1.75} />
-        <span className={`absolute pt-px font-bold leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
+        <span className={`absolute pt-px font-medium leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
       </span>
     </button>
   );
@@ -3205,15 +3251,15 @@ interface DiagSample {
 function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
   const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
   const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
-  // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
-  const notch = (k: number) => `calc(12px + (100% - 24px) * ${k / (RATES.length - 1)})`;
+  // the notches sit under the thumb's centre, which travels half a thumb (7 px: .game-range's 14 px thumb) in from each end
+  const notch = (k: number) => `calc(7px + (100% - 14px) * ${k / (RATES.length - 1)})`;
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
         <button onClick={() => at(i - 1)} disabled={i === 0} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Slower">
           <Minus size={14} />
         </button>
-        <span className="font-mono text-lg font-semibold text-slate-100">{RATES[i]}×</span>
+        <span className="font-mono text-lg font-medium text-slate-100">{RATES[i]}×</span>
         <button onClick={() => at(i + 1)} disabled={i === RATES.length - 1} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Faster">
           <Plus size={14} />
         </button>
@@ -3228,14 +3274,13 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
             />
           ))}
         </div>
-        <input
-          type="range"
+        <GameRange
           min={0}
           max={RATES.length - 1}
           step={1}
           value={i}
           onChange={(e) => at(Number(e.target.value))}
-          className="relative h-6 w-full accent-action"
+          className="relative h-6 w-full"
           aria-label="Speed"
           aria-valuetext={`${RATES[i]}×`}
         />
@@ -3245,7 +3290,7 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
           <button
             key={r}
             onClick={() => at(k)}
-            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-action" : ""}`}
+            className={`absolute -translate-x-1/2 ${k === i ? "font-medium text-action" : ""}`}
             style={{ left: notch(k) }}
             tabIndex={-1}
           >
@@ -3284,7 +3329,7 @@ function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="accent-action touch:h-6 touch:w-6" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="game-check touch:h-6 touch:w-6" />
         {label}
         <ShortcutKey k={shortcut} />
       </label>
@@ -3390,14 +3435,3 @@ function MemberButtonsHelp() {
   );
 }
 
-/** A member's mark in the Members list: her symbol icon on lives with lyrics (the lyrics mark singers with it),
- *  else, or if the icon fails to load, her colour dot. */
-function MemberMark({ characterId, symbol, dim }: { characterId: number; symbol: boolean; dim: boolean }) {
-  const [failed, setFailed] = useState(false);
-  const url = symbol && !failed ? memberSymbolUrl(characterId) : null;
-  return url ? (
-    <img src={url} alt="" className="mr-1 h-4 w-4 shrink-0" style={{ opacity: dim ? 0.35 : 1 }} onError={() => setFailed(true)} />
-  ) : (
-    <span className="mr-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[characterId], opacity: dim ? 0.35 : 1 }} />
-  );
-}

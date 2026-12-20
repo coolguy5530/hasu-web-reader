@@ -21,10 +21,15 @@ choreo viewer, `live.html`), the way the game showed them.
   "Which texture"). And the 104th lives' penlight colours: the hall list's and BGP's values for each member, which
   the broadcasts measure as, not the play-off arena's own default list (#66; `docs/live-viewer.md`, "A venue's
   default isn't what the crowd showed"). And Sachi's penlight colour in 103期3月度, her graduation show: one entry at
-  Izumi's value, the cyan the broadcast crowd shows (#70), and its 抱きしめる花びら finale (all green, then all pink),
-  timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which the game never showed: words from Love
+  Izumi's value, the cyan the broadcast crowd shows (#70), and its 抱きしめる花びら finale (all green, read as a nod
+  to Sachi, then all pink, read as sakura), timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which
+  the game never showed: words from Love
   Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
-  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). And members' faces in the concerts
+  whose lighting no dump has: without their shadow step, as every `ShadowFather_Face` track the dump has sets them
+  (`concertFaceShadow`; `docs/live-viewer.md`, "Concert faces"). And stage 30's screen movies, which no dump has, rebuilt
+  from the broadcast's own pixels where it shows them (`scripts/screen_recon.py`; `docs/live-viewer.md`, "Venue screens").
+  Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
@@ -84,6 +89,12 @@ choreo viewer, `live.html`), the way the game showed them.
   1 GB ask the user to run `gcloud storage cp` / `rsync` in their own Terminal (46 MiB/s). A local copy
   can go stale when another agent re-exports: compare it with the bucket (`gcloud storage ls -L` MD5s,
   or the folder's entry in `src/assetVersions.ts`) before trusting it for an export or a measurement.
+- **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery (2026-12-19: ~55 W
+  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns (`scripts/heavy_lock.mjs`;
+  a new script that starts Chrome calls `holdHeavyLock()`), a hook refuses a second simulator, and when a check is done
+  shut your simulator down and close VS Code browser tabs running a viewer. A launchd reaper (`scripts/reap_idle.sh`)
+  stops orphaned headless Chrome and simulators unused for 2 h; simctl and idb calls mark one in use
+  (`docs/dev-environment.md`, "One heavy thing at a time").
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no
   `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
@@ -105,7 +116,11 @@ choreo viewer, `live.html`), the way the game showed them.
   live player, Project Sekai videos. (The Project Sekai cast swap was merged into the reader on
   2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`. The Project Sekai 3D MV section, pjsk-hasu merged
   in, is planned for `main` (user, 2026-12-16), on MV data we export from the game's bundles, never Cleista's
-  exports: `docs/pjsk-mv.md`.)
+  exports: `docs/pjsk-mv.md`; in the beta lane since 2026-12-19.) SIFAS motion and otaku mode are in the beta
+  lane since 2026-12-19 (user's call; `docs/beta.md`): their branches merge into `beta`, never `main`.
+- **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
+  into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
+  the user says go and the admin's Feedback tab has no open blocker.
 - **After writing to the bucket**, regenerate and commit `src/assetVersions.ts`
   (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
   run `uv run scripts/update_asset_versions.py`) and deploy, or the CDN and browsers keep the old files for
@@ -136,6 +151,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/pjsk-mv.md`: the planned Project Sekai 3D MV section (pjsk-hasu merged in): the game's MV bundles,
   what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
+- `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
+  button and reports, deploying, trying it locally.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
 - `docs/dev-environment.md`: running the app, browser and phone checks on this Mac, and the choreo viewer
   next to the archive video (`scripts/compare_archive.py`).
@@ -144,6 +161,7 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/data-not-from-the-dump.md`: every place the site shows something the dump doesn't give directly (stand-ins,
   archive-picked versions, composed lists), with whether it's approved; add a row whenever you add one.
 - `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no
-  dump has), `docs/unity-crash-course.md` (Unity concepts for newcomers).
+  dump has), `docs/unity-crash-course.md` (Unity concepts for newcomers), `docs/alst-live-stream.md` (how the
+  game streams its lives: the ALST packets, prefabs and every networked component).
 
 Code comments that cite "CLAUDE.md, <section>" mean the section of that name in these docs.

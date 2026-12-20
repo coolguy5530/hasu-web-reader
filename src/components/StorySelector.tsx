@@ -71,7 +71,7 @@ function StateMark({ series, readable }: { series: StoryIndexSeries; readable: S
   if (n === series.parts.length && n > 0) return null;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${
         n > 0 ? "bg-action/90 text-ink" : "bg-black/55 text-slate-300"
       }`}
       title={`${n} of ${series.parts.length} parts readable`}
@@ -350,7 +350,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
             <div className="flex flex-wrap items-center gap-3">
               <BookOpen className="h-4 w-4 text-action" />
               <div className="flex items-baseline gap-2">
-                <span className="text-sm font-bold text-white">活動記録</span>
+                <span className="text-sm font-medium text-white">活動記録</span>
                 <span className="text-[10px] uppercase tracking-wider text-slate-400">Activity Records</span>
               </div>
               <div className="inline-flex rounded-full border border-slate-700 p-0.5" role="tablist">
@@ -367,8 +367,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       );
                       setSeriesId(first?.id ?? null);
                     }}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${FOCUS} ${
-                      segment === seg.id ? "bg-action text-ink" : "text-slate-300 hover:text-white"
+                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${FOCUS} ${
+                      segment === seg.id ? "bg-action-gradient text-white" : "text-slate-300 hover:text-white"
                     }`}
                   >
                     {seg.label}
@@ -433,9 +433,9 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                               type="button"
                               onClick={() => selectYear(y.fiscalYear)}
                               aria-pressed={y.fiscalYear === year}
-                              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-bold transition xs:px-3 sm:text-sm ${FOCUS} ${
+                              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium transition xs:px-3 sm:text-sm ${FOCUS} ${
                                 y.fiscalYear === year
-                                  ? "bg-action text-ink shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
+                                  ? "bg-action-gradient text-white shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
                                   : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
                               }`}
                             >
@@ -458,7 +458,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                       <button
                         type="button"
                         onClick={() => focusSeries(currentSeries)}
-                        className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-action hover:text-white ${FOCUS}`}
+                        className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-action hover:text-white ${FOCUS}`}
                       >
                         Now reading
                       </button>
@@ -500,14 +500,14 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                           )}
                           <div className="absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/65 to-transparent p-1.5 sm:p-2">
                             <div className="leading-tight">
-                              <div className="text-[10px] font-semibold tracking-wider text-white/80">{s.yearText}</div>
-                              <div className="text-xs sm:text-sm font-black text-white">{s.monthText}</div>
+                              <div className="text-[10px] font-medium tracking-wider text-white/80">{s.yearText}</div>
+                              <div className="text-xs sm:text-sm font-medium text-white">{s.monthText}</div>
                             </div>
                             <StateMark series={s} readable={readable} />
                           </div>
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-1.5 pt-5 sm:p-2 sm:pt-6">
                             <div
-                              className={`font-bold leading-snug text-white line-clamp-2 ${
+                              className={`font-medium leading-snug text-white line-clamp-2 ${
                                 isSel ? "text-xs" : "text-[10px] sm:text-[11px]"
                               }`}
                             >
@@ -550,8 +550,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                         )}
                         <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/85 to-transparent p-2.5 pt-7">
                           <div className="leading-tight">
-                            <div className="text-[10px] font-semibold tracking-wider text-white/80">{s.monthText}</div>
-                            <div className="text-xs sm:text-sm font-bold text-white">{s.title}</div>
+                            <div className="text-[10px] font-medium tracking-wider text-white/80">{s.monthText}</div>
+                            <div className="text-xs sm:text-sm font-medium text-white">{s.title}</div>
                           </div>
                           <StateMark series={s} readable={readable} />
                         </div>
@@ -566,17 +566,17 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                 <section className="flex flex-col gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span className="text-xs font-semibold text-action">
+                      <span className="text-xs font-medium text-action">
                         {[selected.yearText, selected.monthText].filter(Boolean).join(" · ")}
                       </span>
                       <span className="text-[11px] text-slate-500">
                         {readableCount(selected, readable)} of {selected.parts.length} parts in the reader
                       </span>
                     </div>
-                    <h3 className="mt-0.5 text-base sm:text-lg font-bold text-white">
+                    <h3 className="mt-0.5 text-base sm:text-lg font-medium text-white">
                       {selected.title}
                       {selectedTitleEn && (
-                        <span className="ml-2 text-xs sm:text-sm font-semibold text-slate-300">{selectedTitleEn}</span>
+                        <span className="ml-2 text-xs sm:text-sm font-medium text-slate-300">{selectedTitleEn}</span>
                       )}
                     </h3>
                     <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>

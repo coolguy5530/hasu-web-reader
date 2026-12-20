@@ -8,13 +8,19 @@ arrangement, so one offset puts the video on the live's `audio.m4a` clock: the o
 members' `lip/` mouths. `karaoke_align.py` then takes a line's singers from the video unless `lip/` clearly disagrees
 (and only where the video's lineup is the live's). Everything this script finds goes in `karaoke_zuramaru.json`.
 
-1. Capture: in the VS Code browser (signed in to YouTube), run `karaoke_zuramaru_capture.js` with the video's id. It
-   plays the video without sound (the browser has no AAC/Opus decoder) and posts a 960x540 frame every 0.5 s to:
-     uv run python -I scripts/karaoke_zuramaru.py serve                  # -> .inspect-tmp/zuramaru/<video>/
+1. Frames, a 960x540 one every 0.5 s. Download the video (picture only) and cut it up (2026-12-19; the session's proxy
+   needs the keychain's certificates, which curl uses and yt-dlp's Python doesn't):
+     security find-certificate -a -p /Library/Keychains/System.keychain \
+       /System/Library/Keychains/SystemRootCertificates.keychain > ca.pem
+     SSL_CERT_FILE=ca.pem yt-dlp -f "bv*[height<=1080][vcodec^=avc1]/bv*[height<=1080]" -o "%(id)s.%(ext)s" <url>
+     uv run scripts/karaoke_zuramaru.py frames yY2I8LHxNZY --mp4 yY2I8LHxNZY.mp4   # -> .inspect-tmp/zuramaru/<video>/
+   Or capture in the VS Code browser (signed in to YouTube): `karaoke_zuramaru_capture.js` plays the video without
+   sound (the browser has no AAC/Opus decoder) and posts the frames to:
+     uv run python -I scripts/karaoke_zuramaru.py serve
 2. Name spans, with the portraits' names left to right:
      uv run python -I scripts/karaoke_zuramaru.py track pirrCC5OE6M --song 756 --slots Izumi,Ceras --title "Retrofuture"
 3. The offset of each performance, and the video's singers next to lip/'s, line by line:
-     uv run python -I scripts/karaoke_zuramaru.py offset fes-20250430 756 1703.28 pirrCC5OE6M
+     uv run python -I scripts/karaoke_zuramaru.py offset fes-20250430 756 1703.28 pirrCC5OE6M   # [--search=-30,150]
      uv run python -I scripts/karaoke_zuramaru.py compare fes-20250430 756 1703.28
 """
 from __future__ import annotations
@@ -48,7 +54,17 @@ def load() -> dict:
 
 
 def save(doc: dict) -> None:
-    DATA.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    """Indented JSON with each member's spans on one line ([[a, b], ...], not three lines a span)."""
+    spans = {}
+    out = json.loads(json.dumps(doc))
+    for vid, v in out["videos"].items():
+        for c in v["members"]:
+            spans[f"@spans/{vid}/{c}@"] = json.dumps(v["members"][c])
+            v["members"][c] = f"@spans/{vid}/{c}@"
+    text = json.dumps(out, indent=1, ensure_ascii=False)
+    for key, value in spans.items():
+        text = text.replace(json.dumps(key), value, 1)
+    DATA.write_text(text + "\n", encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +102,33 @@ def serve(port: int, out: Path) -> None:
 
     print(f"frames -> {out}/<video>/ on http://127.0.0.1:{port}")
     ThreadingHTTPServer(("127.0.0.1", port), Sink).serve_forever()
+
+
+# ---------------------------------------------------------------------------
+# frames: the same frames from a downloaded video
+# ---------------------------------------------------------------------------
+
+def frames(video: str, mp4: Path, out: Path) -> None:
+    """A 960x540 JPEG every 0.5 s of `mp4` as f_<ms>_<source height>.jpg, and meta.json, as the capture writes them."""
+    import subprocess
+
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=height:format=duration", "-of", "json", str(mp4)],
+                           capture_output=True, text=True, check=True)
+    info = json.loads(probe.stdout)
+    dur, height = float(info["format"]["duration"]), int(info["streams"][0]["height"])
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("f_*.jpg"):
+        old.unlink()
+    # bounded: -t the video's length, -fs well over 412 frames' size
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(mp4), "-t", f"{dur:.3f}", "-vf", "fps=2,scale=960:540",
+                    "-q:v", "3", "-fs", "1G", str(out / "tmp_%05d.jpg")], check=True)
+    shots = sorted(out.glob("tmp_*.jpg"))
+    for i, f in enumerate(shots):
+        f.rename(out / f"f_{round(i * STEP * 1000):07d}_{height}.jpg")
+    (out / "error.txt").unlink(missing_ok=True)
+    (out / "meta.json").write_text(json.dumps({"id": video, "dur": dur, "done": len(shots), "source": mp4.name}))
+    print(f"{len(shots)} frames -> {out}")
 
 
 # ---------------------------------------------------------------------------
@@ -156,6 +199,9 @@ def name_threshold(ratio: np.ndarray) -> float:
 
 
 def track(video: str, song: int, slots: list[str], title: str, frames: Path) -> None:
+    meta, err = frames / "meta.json", frames / "error.txt"
+    if not meta.exists() or (err.exists() and err.stat().st_mtime > meta.stat().st_mtime):
+        raise SystemExit(f"{frames}: the capture didn't finish (no meta.json, or an error.txt after it); capture it again")
     ts, ratio = name_ratios(frames, len(slots))
     cuts = np.array([name_threshold(ratio[:, k]) for k in range(len(slots))])
     on = ratio > cuts
@@ -189,7 +235,7 @@ def song_span(live: str, song: int, start: float) -> tuple[float, float]:
     return float(tls[i]["start"]), end
 
 
-def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
+def offset(live: str, song: int, start: float, video: str, force: bool, search: tuple[float, float] = (-30.0, 150.0)) -> None:
     doc = load()
     members = doc["videos"][video]["members"]
     t0, t1 = song_span(live, song, start)
@@ -209,19 +255,24 @@ def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
         rs = [np.corrcoef(named[c], mouth[c])[0, 1] for c in common if named[c].std() > 0 and mouth[c].std() > 0]
         return float(np.mean(rs)) if rs else -1.0
 
-    coarse = np.arange(t0 - 60, t0 + 60, 0.1)
+    if len(search) != 2 or search[1] - search[0] < 10:
+        raise SystemExit(f"--search needs two offsets at least 10 s apart (got {search})")
+    coarse = np.arange(t0 + search[0], t0 + search[1], 0.1)
     sc = np.array([score(o) for o in coarse])
     best = coarse[int(np.argmax(sc))]
     fine = np.arange(best - 0.3, best + 0.3, 0.02)
     fs = np.array([score(o) for o in fine])
     off, corr = float(fine[int(np.argmax(fs))]), float(fs.max())
-    rival = float(sc[np.abs(coarse - best) > 3].max())
+    away = sc[np.abs(coarse - best) > 3]
+    rival = float(away.max()) if len(away) else -1.0
     print(f"{live} {song} @ {t0:.2f}: video 0 s = live {off:.2f} s, correlation {corr:.3f} (best more than 3 s away "
           f"{rival:.3f}) over {', '.join(ka.MEMBER_NAMES[c][0] for c in common)}")
     if (corr < MIN_CORR or corr - rival < 0.1) and not force:
         raise SystemExit("not a clear match; not saved (--force to save anyway)")
     key = ka.zuramaru_perf_key(live, song, t0)
-    doc["performances"][key] = {"video": video, "offset": round(off, 2), "corr": round(corr, 3)}
+    doc["performances"][key] = {
+        "video": video, "offset": round(off, 2), "corr": round(corr, 3), "rival": round(rival, 3),
+    }
     save(doc)
 
 
@@ -231,6 +282,7 @@ def offset(live: str, song: int, start: float, video: str, force: bool) -> None:
 
 def compare(live: str, song: int, start: float, karaoke: Path | None) -> None:
     doc = load()
+    start, _ = song_span(live, song, start)
     perf = doc["performances"][ka.zuramaru_perf_key(live, song, start)]
     members = doc["videos"][perf["video"]]["members"]
     kj = json.loads((karaoke or ka.default_store() / live / "karaoke.json").read_text(encoding="utf-8"))
@@ -262,6 +314,10 @@ def main() -> None:
     p = sub.add_parser("serve")
     p.add_argument("--port", type=int, default=18765)
     p.add_argument("--out", type=Path, default=FRAMES)
+    p = sub.add_parser("frames")
+    p.add_argument("video")
+    p.add_argument("--mp4", type=Path, required=True, help="the video, downloaded with yt-dlp (picture only is enough)")
+    p.add_argument("--frames", type=Path, default=None)
     p = sub.add_parser("track")
     p.add_argument("video")
     p.add_argument("--song", type=int, required=True)
@@ -274,6 +330,9 @@ def main() -> None:
     p.add_argument("start", type=float)
     p.add_argument("video")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--search", default="-30,150",
+                   help="offsets to try relative to the song's start, as --search=-30,150 (a song can start a minute "
+                        "into its timeline, after an MC)")
     p = sub.add_parser("compare")
     p.add_argument("live")
     p.add_argument("song", type=int)
@@ -282,11 +341,13 @@ def main() -> None:
     args = ap.parse_args()
     if args.cmd == "serve":
         serve(args.port, args.out)
+    elif args.cmd == "frames":
+        frames(args.video, args.mp4, args.frames or FRAMES / args.video)
     elif args.cmd == "track":
         slots = [s.strip() for s in args.slots.split(",")]
         track(args.video, args.song, slots, args.title, args.frames or FRAMES / args.video)
     elif args.cmd == "offset":
-        offset(args.live, args.song, args.start, args.video, args.force)
+        offset(args.live, args.song, args.start, args.video, args.force, tuple(map(float, args.search.split(","))))
     else:
         compare(args.live, args.song, args.start, args.karaoke)
 

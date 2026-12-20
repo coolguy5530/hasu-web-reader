@@ -3,9 +3,10 @@
 Two things watch the deployed site, both in project `hasu-archive` (since 2026-12-15; before that
 `future-name-201021`, see `docs/asset-server.md`):
 
-- **`hasu-admin`**, a private read-only site at `https://hasu-admin-396219585185.us-central1.run.app`
+- **`hasu-admin`**, a private site at `https://hasu-admin-396219585185.us-central1.run.app`
   (`services/admin/`), for looking at things: which lives people open, how long real visits take to
-  load, the signer's traffic, p95 latency and instances, bucket sizes, and service logs.
+  load, the signer's traffic, p95 latency and instances, bucket sizes, and service logs. Its one write is the
+  beta lane's tester list and feedback reports (`docs/beta.md`).
 - **Cloud Monitoring** (`services/monitoring/setup.sh`): log-based metrics, the `hasu-web-reader`
   dashboard, and alerts for being told when something breaks.
 
@@ -17,9 +18,11 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Tab | Shows | From |
 | --- | --- | --- |
 | Overview | lives opened per day and the most opened lives (localhost traffic left out); opened-from host breakdown; the signer's requests by status class, p95 latency and instances; bucket sizes | signer request logs (Logging API), Cloud Run and Cloud Storage metrics (Monitoring API) |
-| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes) | the signer's `load-report` events (Logging API); PRs merged into `main`, from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP; read at most every 10 minutes, a failure included, 8 s timeout) |
+| Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes); pages that ended without closing (killed on screen, killed in the background, discarded) per 100 visits, by device, OS and browser, with how long a killed page had run, the parts opened and its JS heap (Chrome), where they happened and the latest ones | the signer's `load-report` and `tab-end` events (Logging API); PRs merged into `main`, from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP; read at most every 10 minutes, a failure included, 8 s timeout) |
 | Reading | per story part: readers (a part opened in a page load), how many started at line 1, the median furthest line as a share of the part, how many read to the end, the median time, and a bar per tenth of the part: the share of line-1 starters still reading there; overall and by device | the signer's `read-report` events (Logging API) |
-| Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site; load and read reports are left out (they're the Loads and Reading tabs') | Logging API |
+| Events | the signer's warnings and errors (or everything) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site and the beta's events (`beta-login`, `beta-feedback`, `beta-error`; tester edits are `admin-beta-testers`); load and read reports are left out (they're the Loads and Reading tabs') | Logging API |
+| Feedback | the beta's in-app reports, newest first (not resolved / open blockers / everything): who sent it, text, screenshot, page link, device, build, recent errors; mark one a blocker or resolved, **Make issue** opens a prefilled GitHub issue (label `beta-feedback`, no tester name: the repo is public), then paste its URL back | `reports/` in `gs://hasu-archive-beta` (`services/shared/betaStore.mjs`) |
+| Testers | who's let in to the beta: add someone by name, **Copy link** for their invite link (to the site's root, or to a page pasted in the box above), remove them; takes effect within a minute | `testers.json` in `gs://hasu-archive-beta`; the links point at `BETA_SITE_URL` (`services/admin/env.yaml`) |
 
 The overview, Loads and Reading are cached for 2 minutes. Lives opened counts the signer's requests for
 `live/<id>/index.json`, i.e. viewer loads, split by the page's host. Loads reads up to the newest 5,000
@@ -27,7 +30,7 @@ reports in the window (it says so when it hits that; a few `entries.list` pages,
 reads a minute per project). Past that, `hasu_load_time` on the dashboard still has every visit's time.
 
 **Sign-in.** The page uses Sign in with Google (Google Identity Services). The server checks the ID
-token itself (`auth.mjs`): RS256 against Google's published keys, audience = `GOOGLE_CLIENT_ID`,
+token itself (`services/shared/auth.mjs`; the beta site uses only its session cookie): RS256 against Google's published keys, audience = `GOOGLE_CLIENT_ID`,
 issuer, expiry, a verified email on `ALLOWED_EMAILS`. It then sets its own session cookie (HMAC-signed
 with `SESSION_SECRET`, HttpOnly, Secure, SameSite=Strict, 7 days). Every `/api` route checks the
 session and that its email is still on the allowlist, so removing an address and redeploying ends its
@@ -41,7 +44,9 @@ client named "Hasu Admin" under *Google Auth Platform → Clients* in `hasu-arch
 JavaScript origins `https://hasu-admin-396219585185.us-central1.run.app`,
 `https://hasu-admin-57nolsptda-uc.a.run.app` (Cloud Run's two URLs) and `http://localhost:8090`
 (local runs), and no redirect URIs. Its ID is public and lives in `services/admin/env.yaml`
-(`GOOGLE_CLIENT_ID`).
+(`GOOGLE_CLIENT_ID`). The beta site's URLs, `https://hasu-beta-396219585185.us-central1.run.app`,
+`https://hasu-beta-57nolsptda-uc.a.run.app` and `http://localhost:8091`, were added to the origins on 2026-12-17,
+when the beta signed in with Google too; it uses invite links instead (`docs/beta.md`), so they can go.
 
 The project's branding is "Hasunosora Archive Admin" with audience External, in Testing (a personal
 account can't pick Internal). Only test users can sign in, and the allowlist is what keeps others out
@@ -50,15 +55,18 @@ scopes are used, so publishing wouldn't need Google's verification.
 
 **Deploying:** `services/admin/deploy.sh`. It creates the `hasu-admin` service account and the
 `hasu-admin-session-key` secret if they're missing, and grants the account only:
-`logging.viewer` and `monitoring.viewer` on the project and access to its secret (no GCS or
-Firestore access). `ALLOWED_EMAILS` isn't in the repo: it comes from `ADMIN_ALLOWED_EMAILS`, or else is
+`logging.viewer` and `monitoring.viewer` on the project, access to its secret, and `storage.objectUser` on
+`gs://hasu-archive-beta` once that bucket exists (`services/beta/deploy.sh` makes it and grants this too); no other
+GCS or Firestore access. The image is built from a staging folder with `services/shared/` beside `admin/`. `ALLOWED_EMAILS` isn't in the repo: it comes from `ADMIN_ALLOWED_EMAILS`, or else is
 carried over from the deployed service (the first deploy needs the variable). Cloud Run: 256 MiB, max 1 instance, scales to zero, public ingress (the site
 does its own sign-in so it works from a phone).
 
 **Local run:** `node services/admin/server.mjs` with `GCP_ACCESS_TOKEN=$(gcloud auth print-access-token)`,
 `SESSION_SECRET=$(openssl rand -hex 32)`, `ALLOWED_EMAILS=<you>`, `PORT=8090` and `ADMIN_DEV_LOGIN=1`
 (a "Dev sign-in" button that skips Google; it only exists when `NODE_ENV` isn't `production`, which
-the image sets, and only on localhost). Behind this Mac's sandbox proxy, add `NODE_USE_ENV_PROXY=1`.
+the image sets, and only on localhost). Behind this Mac's sandbox proxy, add `NODE_USE_ENV_PROXY=1`. For the
+Feedback and Testers tabs without the bucket, `BETA_LOCAL_DIR=<folder>` reads and writes a local folder instead,
+and `BETA_SITE_URL=http://localhost:8091` points the invite links at a local beta (`docs/beta.md`, "Trying it locally").
 Tests: `node services/admin/server.test.mjs`.
 
 ## Load reports (#197)
@@ -95,6 +103,8 @@ The signer keeps only known fields of known shapes (anything else is dropped) an
 | `device`, `os` | `phone` / `tablet` / `desktop` (coarse pointer and the screen's short side < 600 px); `ios` / `android` / `mac` / `windows` / `linux` / `other` |
 | `vw`, `vh`, `dpr` | viewport in CSS px, device pixel ratio |
 | `net`, `mem` | `navigator.connection.effectiveType` (Chrome/Android; `unknown` elsewhere), `navigator.deviceMemory` (Chrome) |
+| `nav`, `browser` | how this page was opened (`navigate` / `reload` / `back_forward` / `prerender`); the browser's family (`safari` / `chrome` / `firefox` / `edge` / `samsung` / `other`, from the user agent; every iOS browser is WebKit). Since 2026-12-18 |
+| `ends` | how many earlier pages in the tab ended without closing; each is its own `tab-end` event ("Tab ends") |
 | `stalls`, `stallMs`, `netStalls` | until the report: `waiting` events of a playing, audible media element (not a seek's), their total time, and `stalled` events. Every `<audio>`/`<video>` that calls `play()` is watched, the mixer's detached ones included. Web Audio underruns aren't measured (no portable API) |
 
 **Bytes.** Resource Timing can't size the bucket's responses: `storage.googleapis.com` sends no
@@ -118,6 +128,45 @@ log line for the POST does carry the IP and user agent (as it does for every ass
 a stdout line, isn't affected). Created 2026-12-18 01:30 UTC; it took about 5 minutes to apply (request lines until ~01:34 were stored,
 none after; they expire with the bucket's 30-day retention). Not sampled: a visit is ~1 KB of log. Each signer instance logs at most 120 reports
 a minute, load and read reports together (5 instances max), which bounds what a flood of forged reports could cost.
+
+## Tab ends
+
+Live since 2026-12-18 07:45 UTC: signer revision `hasu-asset-signer-00010-d6b` (deployed first, 07:12, so the site's
+first reports kept their ends), the site (#223), and the metric `hasu_tab_ends` with its dashboard tile. The Loads tab's
+panel goes live with hasu-admin's next deploy, which also carries #226's beta tabs. The `tab-end` with id
+`deploy-check` was the rollout's test.
+
+How often the browser kills or discards a page instead of the reader closing it (#211: iPhone Safari killed the
+story reader's tab over its memory limit and reloaded it, which looked like the site starting over). A page that ends
+normally (closed, reloaded, navigated away, into the back-forward cache) fires `pagehide`; a killed one doesn't, and
+its tab's sessionStorage outlives it. So the story reader and the choreo viewer keep a marker there while they run
+(`src/tabEnds.ts`: the part or live, the story line, parts opened, whether the page is on screen, the JS heap on
+Chrome; written every 5 s while visible and on every line and visibility change), and the next page in the tab that
+finds it not closed counts an end. Checked 2026-12-18 end to end against a local stand-in for the signer: Safari in
+the iOS simulator with the reader's WebContent process killed reloads the page itself (`nav: back_forward`) and its
+report carried `{how: killed, id: 105-ep6-part6, line: 20, ranS: 35, gapS: 4}`; Chrome after a renderer crash and
+Reload carried the same with `heapMB`. A normal reload or navigation counts nothing.
+
+| `how` | What |
+| --- | --- |
+| `killed` | the page was on screen: a process killed for memory (iPhone Safari reloads it at once, so `gapS` is a few seconds) or a crash ("Aw, Snap!" and Reload) |
+| `killed-hidden` | the page was in the background: the system reclaiming the tab or the browser app, or the user quitting the browser with the tab open (it comes back when the reader returns; `gapS` is how long that took) |
+| `discarded` | `document.wasDiscarded` on the next page: Chrome or Edge dropped the tab to save memory and reloaded it on return. Not seen in a test (no way to force it headless) |
+
+A tab Chrome duplicates (or `window.open` opens) starts with a copy of the marker; each page tags its own and answers a
+`BroadcastChannel` question from the next page, so a copy of a page still running counts nothing (checked 2026-12-18:
+a reader opened with `window.open` from a running one counted no end, and its own crash afterwards one). A page restored
+from the back-forward cache doesn't count the time it sat there in `ranS`. `ranS` and `gapS` are to the last write, so
+they're good to about 5 s.
+
+Ends wait in sessionStorage (at most 5) until a load report goes out (sendBeacon queued it), so a tab killed again
+before its report still counts the first; one the signer drops after that (over its rate cap, or an old signer
+without the fields: deploy the signer before the site) is lost. Per-100 rates count only visits from clients that
+report ends (load reports with a `browser`). Not counted: a tab closed after a kill without loading the page again, ends
+in browsers without sessionStorage, and Firefox's tab unloading if it fires `pagehide` (unchecked). The signer logs
+each end as a `tab-end` INFO event (`how`, `page`, `id`, `line`, `parts`, `ranS`: seconds the page ran, `gapS`: from
+its last sign of life to the next page, `heapMB`, plus the reporting visit's `device`, `os`, `browser`, `nav`), which
+the log-based counter `hasu_tab_ends` counts and the Loads tab sums per 100 visits.
 
 ## Read reports
 
@@ -152,6 +201,8 @@ has already sent at the hide.
   when it was created (2026-12-15 in `hasu-archive`; the old project's counts stay there).
 - The log-based distribution metric `hasu_load_time` (ms, from the load reports' `ms`; labels `page`,
   `outcome`, `device`, `net`).
+- The log-based counter `hasu_tab_ends` (the `tab-end` events, "Tab ends"; labels `how`, `page`, `device`, `os`,
+  `browser`), on the dashboard per day by `how` and `browser`.
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report` and
   `POST /read-report`; see "Load reports").
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95

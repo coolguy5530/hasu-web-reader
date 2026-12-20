@@ -23,6 +23,8 @@ import * as THREE from "three";
  *    it's omitted.
  * `[キャラモーション即時再生 <char> <mot> <playType> <t>]`: jump to normalized time t within the
  * start state, with no blend.
+ * A skip to a line never plays the command: the game seeks the motion to the line's message instead
+ * (OnSkipAnimationCorrector), `elapsedSec` here.
  *
  * Not reproduced: the hand-grip layers (weight 0 in every controller).
  */
@@ -46,6 +48,8 @@ export interface StoryMotionStart {
   normalizedTime?: number;
   /** weight of the additive breathing layer */
   breathing?: number;
+  /** a jump or skip into a motion already running: seconds since its command (a part's opening, before line 1) */
+  elapsedSec?: number;
 }
 
 interface FrozenPose {
@@ -238,9 +242,11 @@ export function playStoryMotion(
   });
   const root = host.mixer.getRoot() as THREE.Object3D;
   state.pending = null;
+  const seek = Math.max(0, start.elapsedSec ?? 0);
 
-  // playType 0 after a motion with an @o: play that out first (MotionHandler.Blend).
-  if (start.state === "in" && start.blend && state.outClip && state.steps.length) {
+  // playType 0 after a motion with an @o: play that out first (MotionHandler.Blend). (A skip seeks the new motion
+  // alone: the game's skip never plays the command.)
+  if (start.state === "in" && start.blend && state.outClip && state.steps.length && !seek) {
     const outClip = state.outClip;
     const outAction = host.mixer.clipAction(outClip);
     const previous = state.steps;
@@ -263,24 +269,35 @@ export function playStoryMotion(
     start.state === "in" ? [c.in, c.action, c.loop] : start.state === "action" ? [c.action, c.loop] : [c.loop];
   const toPlay = chain.filter((x): x is THREE.AnimationClip => x !== null);
   const firstLength = toPlay[0].duration;
-  const startTime = start.normalizedTime !== undefined ? Math.min(1, Math.max(0, start.normalizedTime)) * firstLength : 0;
+  let startTime = start.normalizedTime !== undefined ? Math.min(1, Math.max(0, start.normalizedTime)) * firstLength : 0;
+  let index = 0;
+  if (seek) {
+    // The game's skip seeks from the start of the start state, its normalized time aside: through the clips that
+    // play once, then round the loop (OnSkipAnimationCorrector.GetMotionState, AdvCharaMotionBaseLayer.CurrentState).
+    startTime = seek;
+    while (index < toPlay.length - 1 && startTime >= toPlay[index].duration) startTime -= toPlay[index++].duration;
+    const last = toPlay[index].duration;
+    if (index === toPlay.length - 1 && last > 0) startTime %= last;
+  }
 
   // Blend from whatever is on screen, unless nothing was playing yet (the game cuts straight in
   // then) or the command cuts in (即時再生). Freeze first (it's the pose on screen), then hand the
-  // scene back to the mixer's own output.
+  // scene back to the mixer's own output. (A seek lands that far into the blend.)
   const frozen =
-    start.blend && state.steps.length ? freezePose(root, toPlay, state.clock, MOTION_SWITCH_BLEND_SEC) : null;
+    start.blend && state.steps.length && seek < MOTION_SWITCH_BLEND_SEC
+      ? freezePose(root, toPlay, state.clock - seek, MOTION_SWITCH_BLEND_SEC)
+      : null;
   if (state.blend) unblend(state.blend);
   state.blend = frozen;
 
   const previous = state.steps;
   state.steps = toPlay.map((clip) => host.mixer.clipAction(clip));
-  state.index = 0;
+  state.index = index;
   state.stepTime = startTime;
   // Start the new clip before stopping the old ones: they share bindings, and a binding nobody
   // uses snaps back to the rest pose, which a second switch in the same frame would then freeze.
-  startStep(state.steps[0], state.steps.length === 1, startTime);
-  for (const action of previous) if (action !== state.steps[0]) action.stop();
+  startStep(state.steps[index], index === state.steps.length - 1, startTime);
+  for (const action of previous) if (action !== state.steps[index]) action.stop();
   state.outClip = c.out;
   setBreathing(host, state, c.breathing, start.breathing ?? DEFAULT_BREATHING_WEIGHT);
 }

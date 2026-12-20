@@ -78,7 +78,6 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose
           liveId=""
           catalog={catalog}
           stage={stage}
-          heads={false}
           words={WORDS}
           onChange={(o) => onChange(picking, o.costume ?? defaults[picking] ?? null)}
           onClose={() => setPicking(null)}

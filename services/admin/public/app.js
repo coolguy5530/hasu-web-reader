@@ -1,4 +1,5 @@
-// The admin page: sign in, then Overview, Loads, Reading and Events tabs fed by the server's /api routes (server.mjs).
+// The admin page: sign in, then Overview, Loads, Reading, Events, Feedback and Testers tabs fed by the server's /api
+// routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmtInt = (n) => (n == null ? "–" : Number(n).toLocaleString());
@@ -179,6 +180,8 @@ async function renderOverview() {
 
 const fmtSec = (ms) => (ms == null ? "–" : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`);
 const pct = (n, of) => (of ? `${Math.round((100 * n) / of)}%` : "–");
+const per100 = (n, of) => (of ? (Math.round((1000 * n) / of) / 10).toString() : "–");
+const fmtDur = (s) => (s == null ? "–" : s < 120 ? `${s} s` : `${Math.round(s / 60)} min`);
 const PAGE_NAMES = { story: ["Story reader", "line", "part"], live: ["Choreo viewer", "frame", "live"] };
 const KIND_ORDER = ["js", "data", "costume", "motion", "stage", "audio", "video", "image", "other"];
 
@@ -307,6 +310,7 @@ function drawLoads(el, o) {
     const p = o.pages[page];
     if (!p) {
       panels.push(`<div class="panel wide"><h2>${name}</h2><p class="dim">No reports in this window.</p></div>`);
+      if (o.tabEnds?.[page]) panels.push(tabEndsPanel(o.tabEnds[page], unit)); // (ends a later visit to the other page carried)
       continue;
     }
     panels.push(`<div class="panel wide"><h2>${name}</h2><div class="stats">
@@ -318,6 +322,7 @@ function drawLoads(el, o) {
       <div class="stat"><b>${pct(p.stalled, p.shown)}</b><span>with an audio stall (first 30 s)</span></div>
       <div class="stat"><b>${pct(p.astc, p.shown)}</b><span>ASTC</span></div>
     </div></div>`);
+    panels.push(tabEndsPanel(o.tabEnds?.[page], unit));
     const step = p.step || 86_400_000;
     const t0 = p.series[0]?.t ?? Date.now() - loadsDays * 86_400_000;
     const t1 = Date.parse(o.generatedAt);
@@ -358,6 +363,29 @@ function drawLoads(el, o) {
       input?.setSelectionRange(at, at);
     }, 250);
   };
+}
+
+/** Pages that ended without closing (the signer's tab-end events, src/tabEnds.ts), per 100 visits. */
+function tabEndsPanel(t, unit) {
+  const head = `<h2>Pages that ended without closing</h2>`;
+  const note = `<p class="dim">Counted by the next page in the same tab: killed on screen (Safari over its memory limit, a crash) reloads at once; killed in the background (the system reclaiming it, or the browser quit) when the reader comes back; discarded: Chrome and Edge reloading a tab they dropped. Per 100 visits of the same kind. Reports from before 2026-12-18 have no browser.</p>`;
+  if (!t || !(t.ends.killed + t.ends["killed-hidden"] + t.ends.discarded)) return `<div class="panel wide">${head}<p class="dim">None in this window.</p>${note}</div>`;
+  const k = t.killed;
+  return `<div class="panel wide">${head}<div class="stats">
+      <div class="stat"><b>${per100(t.ends.killed, t.visits)}</b><span>killed on screen per 100 visits (${fmtInt(t.ends.killed)})</span></div>
+      <div class="stat"><b>${per100(t.ends["killed-hidden"], t.visits)}</b><span>killed in the background (${fmtInt(t.ends["killed-hidden"])})</span></div>
+      <div class="stat"><b>${per100(t.ends.discarded, t.visits)}</b><span>discarded (${fmtInt(t.ends.discarded)})</span></div>
+      <div class="stat"><b>${fmtDur(k.ranS)}</b><span>killed on screen after, median</span></div>
+      ${unit === "part" ? `<div class="stat"><b>${k.parts ?? "–"}</b><span>parts opened by then, median</span></div>` : ""}
+      <div class="stat"><b>${k.heapMB == null ? "–" : `${fmtInt(k.heapMB)} MB`}</b><span>JS heap by then, median (Chrome only)</span></div>
+    </div>
+    <table><tr><th>Device</th><th>OS</th><th>Browser</th><th class="num">Visits</th><th class="num">Killed on screen</th><th class="num">In background</th><th class="num">Discarded</th></tr>${t.groups
+      .map((g) => `<tr><td>${esc(g.device)}</td><td>${esc(g.os)}</td><td>${esc(g.browser)}</td><td class="num">${fmtInt(g.visits)}</td><td class="num">${fmtInt(g.killed)}</td><td class="num">${fmtInt(g["killed-hidden"])}</td><td class="num">${fmtInt(g.discarded)}</td></tr>`)
+      .join("")}</table>
+    ${t.ids.length ? `<h2>Killed on screen in</h2><table><tr><th>${unit}</th><th class="num">Times</th></tr>${t.ids.map((r) => `<tr><td>${esc(r.id)}</td><td class="num">${fmtInt(r.n)}</td></tr>`).join("")}</table>` : ""}
+    <details><summary class="dim">Latest</summary><table>${t.recent
+      .map((r) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(r.t)}</td><td>${esc(r.how)}</td><td>${esc(r.id ?? "")}${r.line ? ` line ${fmtInt(r.line)}` : ""}</td><td class="num">${fmtDur(r.ranS)}</td><td>${esc([r.device, r.os, r.browser].filter(Boolean).join(" · "))}</td></tr>`)
+      .join("")}</table></details>${note}</div>`;
 }
 
 // ---- Reading ----
@@ -428,9 +456,164 @@ async function renderEvents() {
     : `<p class="dim">Nothing in this window.</p>`;
 }
 
+// ---- Feedback: the beta's in-app reports (docs/beta.md) ----
+
+const REPO = "coolguy5530/hasu-web-reader";
+/** Reports carry what a page sent: link only http(s) addresses (the CSP blocks javascript: too). */
+const linkOrText = (u) => (/^https?:\/\//i.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u));
+
+/** A prefilled "new issue" link. No tester name: the repo is public; the report on this site has it. */
+function issueLink(r) {
+  const c = r.context || {};
+  const v = c.viewport || {};
+  const title = `Beta: ${(r.text || "screenshot").split("\n")[0].slice(0, 70)}`;
+  const body = [
+    r.text || "(no text)",
+    "",
+    `**Page:** ${c.url || "?"}`,
+    `**Device:** ${c.ua || "?"} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${c.net}` : ""}`,
+    `**Build:** beta ${c.build || "?"}`,
+    ...(c.errors?.length ? ["", "**Recent errors:**", "```", ...c.errors.slice(-8), "```"] : []),
+    "",
+    `From beta feedback report \`${r.id}\` (${r.screenshot ? "with a screenshot, " : ""}on the admin site's Feedback tab).`,
+  ].join("\n").slice(0, 6000);
+  return `https://github.com/${REPO}/issues/new?${new URLSearchParams({ title, body, labels: "beta-feedback" })}`;
+}
+
+async function renderFeedback() {
+  const el = $("#feedback");
+  const show = el.dataset.show || "open";
+  el.innerHTML = `<div class="toolbar">
+    <select id="fb-show">${[["open", "not resolved"], ["blockers", "open blockers"], ["all", "everything"]].map(([v, l]) => `<option value="${v}" ${v === show ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <button id="fb-reload">Reload</button><span id="fb-sum"></span></div><p class="dim">Loading…</p>`;
+  $("#fb-show").onchange = (e) => ((el.dataset.show = e.target.value), renderFeedback());
+  $("#fb-reload").onclick = renderFeedback;
+  let data;
+  try {
+    data = await api("/api/beta/feedback");
+  } catch (e) {
+    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const blockers = data.reports.filter((r) => r.blocker && !r.resolved).length;
+  const n = data.total ?? data.reports.length;
+  const shown = data.reports.length < n ? ` (the newest ${data.reports.length.toLocaleString()} shown and counted)` : "";
+  $("#fb-sum").textContent = `${n} report${n === 1 ? "" : "s"} · ${blockers} open blocker${blockers === 1 ? "" : "s"}${shown}`;
+  const list = data.reports.filter((r) => (show === "all" ? true : show === "blockers" ? r.blocker && !r.resolved : !r.resolved));
+  if (!list.length) {
+    el.querySelector("p").outerHTML = `<p class="dim">Nothing here.</p>`;
+    return;
+  }
+  el.querySelector("p").outerHTML = `<div class="reports">${list
+    .map((r) => {
+      const c = r.context || {};
+      const v = c.viewport || {};
+      return `<div class="panel report${r.blocker && !r.resolved ? " blocker" : ""}" data-id="${esc(r.id)}">
+        <div class="dim">${fmtTime(r.createdAt)} · ${esc(r.tester || r.email)}${r.resolved ? " · resolved" : ""}</div>
+        <p class="text">${esc(r.text) || '<span class="dim">(no text)</span>'}</p>
+        ${r.screenshot ? `<a href="/api/beta/feedback/${esc(r.id)}.jpg" target="_blank" rel="noopener"><img class="shot" src="/api/beta/feedback/${esc(r.id)}.jpg" alt="screenshot" loading="lazy"></a>` : ""}
+        <div class="dim small">${c.url ? `${linkOrText(c.url)}<br>` : ""}${esc(c.ua)} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${esc(c.net)}` : ""} · beta ${esc(c.build || "?")}</div>
+        ${c.errors?.length ? `<details><summary>${c.errors.length} recent error${c.errors.length === 1 ? "" : "s"}</summary><pre>${esc(c.errors.join("\n"))}</pre></details>` : ""}
+        <div class="actions">
+          <label><input type="checkbox" data-field="blocker" ${r.blocker ? "checked" : ""}> blocker</label>
+          <label><input type="checkbox" data-field="resolved" ${r.resolved ? "checked" : ""}> resolved</label>
+          ${r.issueUrl ? linkOrText(r.issueUrl) : `<a href="${esc(issueLink(r))}" target="_blank" rel="noopener">Make issue</a>
+            <input type="url" placeholder="paste the issue's URL" data-field="issueUrl"><button data-save>Save</button>`}
+        </div></div>`;
+    })
+    .join("")}</div>`;
+  for (const card of el.querySelectorAll(".report")) {
+    const save = async (patch) => {
+      try {
+        await api(`/api/beta/feedback/${card.dataset.id}`, { method: "POST", body: patch });
+        renderFeedback();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+    for (const box of card.querySelectorAll("input[type=checkbox]")) box.onchange = () => save({ [box.dataset.field]: box.checked });
+    const btn = card.querySelector("[data-save]");
+    if (btn) btn.onclick = () => save({ issueUrl: card.querySelector("[data-field=issueUrl]").value.trim() });
+  }
+}
+
+// ---- Testers: who's let in to the beta, each by their own invite link ----
+
+/** A tester's invite link: the site's root, or the page pasted in `page` (any beta address), plus their token. */
+function inviteLink(siteUrl, token, page) {
+  // the path is set on the site's URL, never parsed against it: a pasted "//host/..." path must stay on the site
+  const u = new URL(siteUrl);
+  try {
+    const p = new URL(page);
+    [u.pathname, u.search, u.hash] = [p.pathname, p.search, p.hash];
+  } catch {
+    u.pathname = "/";
+  }
+  u.searchParams.set("invite", token);
+  return u.href;
+}
+
+async function renderTesters() {
+  const el = $("#testers");
+  const page = el.dataset.page || "";
+  el.innerHTML = `<form id="ts-add" class="toolbar"><input required maxlength="40" placeholder="Name" autocomplete="off"><button>Add</button></form>
+    <div class="toolbar"><input id="ts-page" type="url" placeholder="Page to open (optional): paste a beta link" value="${esc(page)}" autocomplete="off"></div>
+    <p class="dim">Loading…</p>`;
+  $("#ts-page").oninput = (e) => (el.dataset.page = e.target.value.trim());
+  const edit = async (body) => {
+    try {
+      await api("/api/beta/testers", { method: "POST", body });
+      renderTesters();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  $("#ts-add").onsubmit = (e) => {
+    e.preventDefault();
+    edit({ add: e.target.querySelector("input").value });
+  };
+  let data;
+  try {
+    data = await api("/api/beta/testers");
+  } catch (e) {
+    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (!data.siteUrl) {
+    el.querySelector("p").outerHTML = `<p class="error">BETA_SITE_URL isn't set on this service.</p>`;
+    return;
+  }
+  el.querySelector("p").outerHTML = `<div class="panel">${
+    data.testers.length
+      ? `<table>${data.testers
+          .map(
+            (t) => `<tr><td>${esc(t.name)}</td><td class="dim">added ${fmtTime(t.added)}</td>
+              <td class="num"><button data-copy="${esc(t.id)}">Copy link</button> <button data-remove="${esc(t.id)}">Remove</button></td></tr>`
+          )
+          .join("")}</table>`
+      : `<p class="dim">No testers yet.</p>`
+  }<p class="dim">Send each person their own link. Opening it lets that browser in for 90 days. Removing someone ends their access within a minute; if a link gets passed around, remove them and add them again for a new one.</p></div>`;
+  const byId = new Map(data.testers.map((t) => [t.id, t]));
+  for (const b of el.querySelectorAll("[data-copy]")) {
+    b.onclick = async () => {
+      const link = inviteLink(data.siteUrl, byId.get(b.dataset.copy).token, $("#ts-page").value.trim());
+      try {
+        await navigator.clipboard.writeText(link);
+        b.textContent = "Copied";
+        setTimeout(() => (b.textContent = "Copy link"), 1500);
+      } catch {
+        prompt("Copy this link:", link);
+      }
+    };
+  }
+  for (const b of el.querySelectorAll("[data-remove]")) {
+    b.onclick = () => confirm(`Remove ${byId.get(b.dataset.remove).name}? Their link stops working.`) && edit({ remove: b.dataset.remove });
+  }
+}
+
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, events: renderEvents };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, events: renderEvents, feedback: renderFeedback, testers: renderTesters };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

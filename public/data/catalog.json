@@ -8216,12 +8216,12 @@
       "assetCounts": {
         "characters": 6,
         "backgrounds": 6,
-        "props": 8,
+        "props": 7,
         "motions": 94,
         "bgm": 3,
         "se": 5,
         "voices": 84,
-        "total": 206
+        "total": 205
       },
       "castCharacters": [
         {
@@ -11469,12 +11469,12 @@
       "assetCounts": {
         "characters": 6,
         "backgrounds": 6,
-        "props": 7,
+        "props": 6,
         "motions": 71,
         "bgm": 3,
         "se": 8,
         "voices": 120,
-        "total": 221
+        "total": 220
       },
       "castCharacters": [
         {
@@ -14900,12 +14900,12 @@
       "assetCounts": {
         "characters": 7,
         "backgrounds": 2,
-        "props": 5,
+        "props": 4,
         "motions": 98,
         "bgm": 4,
         "se": 4,
         "voices": 87,
-        "total": 207
+        "total": 206
       },
       "castCharacters": [
         {
@@ -15656,12 +15656,12 @@
       "assetCounts": {
         "characters": 7,
         "backgrounds": 3,
-        "props": 5,
+        "props": 4,
         "motions": 88,
         "bgm": 2,
         "se": 5,
         "voices": 78,
-        "total": 188
+        "total": 187
       },
       "castCharacters": [
         {
@@ -20330,12 +20330,12 @@
       "assetCounts": {
         "characters": 5,
         "backgrounds": 4,
-        "props": 6,
+        "props": 5,
         "motions": 74,
         "bgm": 2,
         "se": 2,
         "voices": 66,
-        "total": 159
+        "total": 158
       },
       "castCharacters": [
         {
@@ -26180,12 +26180,12 @@
       "assetCounts": {
         "characters": 11,
         "backgrounds": 7,
-        "props": 16,
+        "props": 15,
         "motions": 89,
         "bgm": 3,
         "se": 8,
         "voices": 132,
-        "total": 266
+        "total": 265
       },
       "castCharacters": [
         {
@@ -35250,12 +35250,12 @@
       "assetCounts": {
         "characters": 9,
         "backgrounds": 2,
-        "props": 4,
+        "props": 3,
         "motions": 116,
         "bgm": 1,
         "se": 3,
         "voices": 116,
-        "total": 251
+        "total": 250
       },
       "castCharacters": [
         {
@@ -41258,12 +41258,12 @@
       "assetCounts": {
         "characters": 9,
         "backgrounds": 4,
-        "props": 18,
+        "props": 17,
         "motions": 108,
         "bgm": 4,
         "se": 7,
         "voices": 139,
-        "total": 289
+        "total": 288
       },
       "castCharacters": [
         {
@@ -43626,12 +43626,12 @@
       "assetCounts": {
         "characters": 5,
         "backgrounds": 3,
-        "props": 9,
+        "props": 8,
         "motions": 119,
         "bgm": 2,
         "se": 2,
         "voices": 123,
-        "total": 263
+        "total": 262
       },
       "castCharacters": [
         {
@@ -46928,12 +46928,12 @@
       "assetCounts": {
         "characters": 5,
         "backgrounds": 4,
-        "props": 7,
+        "props": 6,
         "motions": 73,
         "bgm": 2,
         "se": 9,
         "voices": 127,
-        "total": 227
+        "total": 226
       },
       "castCharacters": [
         {
@@ -47322,12 +47322,12 @@
       "assetCounts": {
         "characters": 13,
         "backgrounds": 2,
-        "props": 2,
+        "props": 1,
         "motions": 156,
         "bgm": 3,
         "se": 6,
         "voices": 159,
-        "total": 341
+        "total": 340
       },
       "castCharacters": [
         {
@@ -47520,12 +47520,12 @@
       "assetCounts": {
         "characters": 7,
         "backgrounds": 2,
-        "props": 3,
+        "props": 2,
         "motions": 95,
         "bgm": 1,
         "se": 5,
         "voices": 129,
-        "total": 242
+        "total": 241
       },
       "castCharacters": [
         {
@@ -51330,12 +51330,12 @@
       "assetCounts": {
         "characters": 7,
         "backgrounds": 1,
-        "props": 9,
+        "props": 8,
         "motions": 75,
         "bgm": 3,
         "se": 3,
         "voices": 65,
-        "total": 163
+        "total": 162
       },
       "castCharacters": [
         {
@@ -54154,12 +54154,12 @@
       "assetCounts": {
         "characters": 5,
         "backgrounds": 0,
-        "props": 3,
+        "props": 2,
         "motions": 45,
         "bgm": 1,
         "se": 1,
         "voices": 95,
-        "total": 150
+        "total": 149
       },
       "castCharacters": [
         {
@@ -55710,12 +55710,12 @@
       "assetCounts": {
         "characters": 21,
         "backgrounds": 9,
-        "props": 10,
+        "props": 9,
         "motions": 85,
         "bgm": 7,
         "se": 5,
         "voices": 149,
-        "total": 286
+        "total": 285
       },
       "castCharacters": [
         {

@@ -1,8 +1,9 @@
 import * as THREE from "three";
+import type { StreamTargetChunk } from "mediabunny";
 import type { LiveStage } from "./LiveStage";
 import { MEMBER_COLORS } from "./memberColors";
 import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
-import { drawKaraoke } from "./karaokeCanvas";
+import { drawKaraoke, loadKaraokeFonts } from "./karaokeCanvas";
 import { preloadMemberSymbols } from "./memberSymbols";
 import type { KaraokeFile, KaraokeMode } from "./karaoke";
 
@@ -27,7 +28,24 @@ const QUALITY_MULT: Record<ExportQuality, number> = {
 };
 
 const AUDIO_RATE = 48_000;
-const AUDIO_BITRATE = 192_000;
+export const AUDIO_BITRATE = 192_000;
+
+/** The size the dialog's "Under 20 MB (Discord)" option keeps an export under, so it posts without re-encoding.
+ *  Discord's upload limit, 20 MB as of 2026-12-19 (it was 10 MB). Decimal MB, under 20 MiB too. */
+export const SIZE_TARGET_MB = 20;
+export const SIZE_TARGET_BYTES = SIZE_TARGET_MB * 1e6;
+// share of the target the encoder is asked for: its one-pass rate control overshoots (docs/asset-server.md,
+// "Local capture & offline MP4 export")
+const SIZE_TARGET_MARGIN = 0.9;
+// the MP4's moov, sample tables and chunk headers
+const MP4_OVERHEAD_BYTES = 64_000;
+
+/** The video bitrate that keeps `seconds` of video (plus `audioBitrate` of audio) under `bytes`. */
+export function targetVideoBitrate(bytes: number, seconds: number, audioBitrate: number): number {
+  if (seconds <= 0) return 0;
+  const bits = (bytes * SIZE_TARGET_MARGIN - MP4_OVERHEAD_BYTES) * 8 - audioBitrate * seconds;
+  return Math.max(0, Math.floor(bits / seconds / 1e4) * 1e4);
+}
 
 export function videoExportSupport(): { ok: boolean; missing: string[] } {
   const required = ["VideoEncoder", "VideoFrame", "AudioEncoder", "AudioData", "OfflineAudioContext"] as const;
@@ -198,7 +216,8 @@ function drawSubtitles(
   const top = y - rows[0].size * 0.92;
   for (const row of rows) {
     for (const line of row.text.split("\n")) {
-      ctx.font = `700 ${row.size}px ${fontFamily}`;
+      // Medium, as the subtitles on the page (docs/ui.md "Type")
+      ctx.font = `500 ${row.size}px ${fontFamily}`;
       const measured = ctx.measureText(line).width;
       const fit = Math.min(1, (width * 0.9) / Math.max(1, measured));
       ctx.save();
@@ -235,6 +254,8 @@ export interface VideoExportOptions {
   fps: number;
   codec: VideoCodecId;
   quality: ExportQuality;
+  /** overrides `quality`'s bitrate (a size target) */
+  videoBitrate?: number;
   audioUrl?: string | null;
   includeAudio: boolean;
   subs?: Subtitles | null;
@@ -271,7 +292,7 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
   const start = Math.max(0, opts.start);
   const end = Math.max(start + 1 / fps, opts.end);
   const total = Math.max(1, Math.round((end - start) * fps));
-  const bitrate = defaultBitrate(width, height, fps, opts.quality);
+  const bitrate = opts.videoBitrate ?? defaultBitrate(width, height, fps, opts.quality);
   const tStart = performance.now();
 
   const checkAbort = () => {
@@ -317,9 +338,8 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     cam: stage.getCameraSnapshot(),
   };
 
-  let writable: FileSystemWritableFileStream | null = null;
+  let fileWriter: WritableStreamDefaultWriter<FileSystemWriteChunkType> | null = null;
   let output: InstanceType<typeof mb.Output> | null = null;
-  let canceled = false;
 
   try {
     renderer.setPixelRatio(1);
@@ -334,9 +354,16 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
 
     const burnSubs = !!(opts.subs && opts.subMode && opts.subMode !== "off");
     const burnKaraoke = !!(opts.karaoke && opts.karaokeMode && opts.karaokeMode !== "off");
-    if (burnKaraoke && opts.karaoke) {
+    if (burnKaraoke && opts.karaoke && opts.karaokeMode && opts.karaokeMode !== "off") {
       const cids = opts.karaoke.songs.flatMap((s) => s.lines.flatMap((l) => l.c));
-      await preloadMemberSymbols(cids);
+      // the karaoke's faces too: frames burned in a fallback can't be redrawn (kana: every slice the lyrics touch)
+      const text =
+        opts.karaokeMode === "kana"
+          ? opts.karaoke.songs
+              .flatMap((s) => s.lines.flatMap((l) => l.runs.map((r) => r.k + (r.m ?? []).map((m) => m.y ?? "").join(""))))
+              .join("")
+          : undefined;
+      await Promise.all([preloadMemberSymbols(cids), loadKaraokeFonts(opts.karaokeMode, text)]);
     }
     const compose = document.createElement("canvas");
     compose.width = width;
@@ -346,8 +373,14 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
 
     let target: InstanceType<typeof mb.BufferTarget> | InstanceType<typeof mb.StreamTarget>;
     if (opts.fileHandle) {
-      writable = await opts.fileHandle.createWritable();
-      target = new mb.StreamTarget(writable as unknown as WritableStream, { chunked: true });
+      // mediabunny locks the stream it's given and closes it (which saves the file) on finalize and on cancel
+      // alike, so it gets a pass-through: we close the file after a finished export and abort it (nothing partial
+      // is saved) after a failed or canceled one
+      const writer = (await opts.fileHandle.createWritable()).getWriter();
+      fileWriter = writer;
+      target = new mb.StreamTarget(new WritableStream<StreamTargetChunk>({ write: (chunk) => writer.write(chunk) }), {
+        chunked: true,
+      });
     } else {
       target = new mb.BufferTarget();
     }
@@ -447,9 +480,9 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
     await output.finalize();
     output = null;
 
-    if (writable) {
-      await writable.close();
-      writable = null;
+    if (fileWriter) {
+      await fileWriter.close();
+      fileWriter = null;
       return {
         blob: null,
         streamed: true,
@@ -477,12 +510,11 @@ export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions
       totalMs: performance.now() - tStart,
     };
   } catch (e) {
-    canceled = true;
+    // the file first, so mediabunny's queued chunks fail at once instead of being written out and then discarded
+    if (fileWriter) await fileWriter.abort().catch(() => {});
     if (output) await output.cancel().catch(() => {});
-    if (writable) await writable.abort().catch(() => {});
     throw e;
   } finally {
-    if (!canceled && writable) await writable.close().catch(() => {});
     renderer.setPixelRatio(saved.dpr);
     renderer.setSize(saved.size.x, saved.size.y, false);
     camera.aspect = saved.aspect;

@@ -9,8 +9,8 @@ import {
   readSession,
   signSession,
   verifyGoogleIdToken,
-} from "./auth.mjs";
-import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading } from "./server.mjs";
+} from "../shared/auth.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading, summarizeTabEnds } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -138,6 +138,30 @@ assert.deepEqual(story.kinds.costume, { n: 2, ms: 900, end: 1800, bytes: 30e6 })
 assert.equal(story.astc, 1);
 assert.equal(story.stalled, 1);
 
+// tab ends (src/tabEnds.ts) against the visits of the same classes
+const te = (ts, over) => ({ timestamp: ts, jsonPayload: { event: "tab-end", page: "story", device: "phone", os: "ios", browser: "safari", ...over } });
+const ends = summarizeTabEnds([
+  lr("2026-12-10T01:00:00Z", { ms: 2000, os: "ios", browser: "safari" }),
+  lr("2026-12-10T02:00:00Z", { ms: 2000, os: "ios", browser: "safari" }),
+  lr("2026-12-10T02:00:00Z", { ms: 2000, device: "desktop", os: "windows", browser: "chrome" }),
+  te("2026-12-10T01:30:00Z", { how: "killed", id: "105-ep6-part6", line: 86, ranS: 1200, gapS: 2, parts: 2 }),
+  te("2026-12-10T01:40:00Z", { how: "killed", id: "105-ep6-part6", ranS: 600, gapS: 4, parts: 1 }),
+  te("2026-12-10T01:50:00Z", { how: "killed-hidden", ranS: 30, gapS: 900 }),
+  te("2026-12-10T02:10:00Z", { how: "discarded", device: "desktop", os: "windows", browser: "chrome", heapMB: 400 }),
+  te("2026-12-10T02:20:00Z", { how: "teleported" }),
+  te("2026-12-10T02:20:00Z", { how: "toString" }),
+  lr("2026-12-10T02:30:00Z", { ms: 2000 }), // a client from before tab ends: no browser, not a visit here
+]);
+assert.deepEqual(Object.keys(ends), ["story"]);
+assert.equal(ends.story.visits, 3);
+assert.deepEqual(ends.story.ends, { killed: 2, "killed-hidden": 1, discarded: 1 });
+assert.deepEqual(ends.story.groups[0], { device: "phone", os: "ios", browser: "safari", visits: 2, killed: 2, "killed-hidden": 1, discarded: 0 });
+assert.deepEqual(ends.story.groups[1], { device: "desktop", os: "windows", browser: "chrome", visits: 1, killed: 0, "killed-hidden": 0, discarded: 1 });
+assert.deepEqual(ends.story.killed, { ranS: 600, gapS: 2, heapMB: null, parts: 1 });
+assert.deepEqual(ends.story.ids, [{ id: "105-ep6-part6", n: 2 }]);
+assert.equal(ends.story.recent.length, 4);
+assert.equal(ends.story.recent[0].how, "discarded"); // newest first
+
 // read reports: a page load's last report per part counts; the curve is over readers who started at line 1
 const rr = (s, n, over) => ({ jsonPayload: { event: "read-report", s, n, part: "103-ep1-part1", lines: 100, start: 1, device: "phone", ...over } });
 const reading = summarizeReading([
@@ -206,7 +230,8 @@ const handler = createAdminHandler({
   clock,
 });
 
-function invoke({ method = "GET", url = "/", headers = {}, body } = {}) {
+const invoke = (opts) => invokeWith(handler, opts);
+function invokeWith(handler, { method = "GET", url = "/", headers = {}, body } = {}) {
   const r = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))]);
   Object.assign(r, { method, url, headers: { host: "admin.run.app", ...headers } });
   let status = 200;
@@ -272,6 +297,49 @@ assert.deepEqual(ev.events, []);
 // legacy share endpoints are gone
 assert.equal((await invoke({ url: "/api/shares", headers: session })).status, 404);
 assert.equal((await invoke({ method: "POST", url: "/api/shares/aaaaaaaaa1/takedown", headers: { ...session, ...json, origin: "https://admin.run.app" }, body: {} })).status, 404);
+
+// the beta lane's routes: 503 without a bucket; with one, the tester list and reports (../shared/betaStore.mjs,
+// tested with services/beta/)
+assert.equal((await invoke({ url: "/api/beta/testers", headers: session })).status, 503);
+assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
+{
+  const edits = [];
+  const SITE = "https://beta.run.app";
+  let testers = [{ id: "0000000a", name: "A", token: "t".repeat(32), added: "2026-12-17T12:00:00.000Z" }];
+  const reports = [{ id: "20261217T120000Z-0123abcd", tester: "A", text: "hi", blocker: false }];
+  const betaHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    betaSiteUrl: SITE,
+    beta: {
+      testers: async () => testers,
+      editTesters: async (e) => {
+        edits.push(e);
+        if (testers.some((t) => t.name === e.add)) throw Object.assign(new Error(`${e.add} is already on the list.`), { status: 409 });
+        return (testers = [...testers, ...(e.add ? [{ id: "0000000b", name: e.add, token: "u".repeat(32), added: "" }] : [])]);
+      },
+      reports: async () => ({ reports, total: reports.length }),
+      updateReport: async (id, patch) => (id === reports[0].id ? { ...reports[0], blocker: patch.blocker } : null),
+      screenshot: async (id) => (id === reports[0].id ? new Response(Buffer.from([0xff, 0xd8, 0xff])) : null),
+    },
+  });
+  const call = (opts) => invokeWith(betaHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  assert.deepEqual((await call({ url: "/api/beta/testers", headers: session })).json(), { testers, siteUrl: SITE });
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "   " } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "x".repeat(41) } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/beta/testers", headers: { ...write, origin: "https://evil.example.com" }, body: { add: "B" } })).status, 403);
+  const added = (await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "B" } })).json();
+  assert.deepEqual([added.testers.map((t) => t.name), added.siteUrl], [["A", "B"], SITE]);
+  const dup = await call({ method: "POST", url: "/api/beta/testers", headers: write, body: { add: "A" } });
+  assert.deepEqual([dup.status, dup.json().error], [409, "A is already on the list."]);
+  assert.deepEqual(edits.slice(0, 1), [{ add: "B", remove: undefined }]);
+  assert.equal((await call({ url: "/api/beta/feedback", headers: session })).json().reports[0].text, "hi");
+  const img = await call({ url: "/api/beta/feedback/20261217T120000Z-0123abcd.jpg", headers: session });
+  assert.equal(img.headers["content-type"], "image/jpeg");
+  assert.equal((await call({ url: "/api/beta/feedback/nope.jpg", headers: session })).status, 404);
+  assert.equal((await call({ method: "POST", url: "/api/beta/feedback/20261217T120000Z-0123abcd", headers: write, body: { blocker: true } })).json().blocker, true);
+  assert.equal((await call({ method: "POST", url: "/api/beta/feedback/nope", headers: write, body: { blocker: true } })).status, 404);
+}
 
 // sign-out clears the cookie
 const out = await invoke({ method: "POST", url: "/auth/logout", headers: { ...session, ...json }, body: {} });

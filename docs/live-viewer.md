@@ -31,9 +31,14 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   streaming): ~22 MB of GPU memory per costume, against 100–200 MB for our PNG/WebP decoded to RGBA.
   `export_astc.py` writes `<id>_astc.glb` beside each `<id>.glb` with that data passed through as
   KTX2 (rows bottom-up as Unity stores them; the shaders compile with `UNITY_TEXTURE_ROWS` and fetch
-  at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC.
-  `export_costume.py` writes it after each costume (`--no-astc` skips);
-  upload it with the `.glb` (docs/asset-server.md).
+  at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC. Its split
+  (`export_astc_split.py`, #196) goes first: `<id>_astc_lo.glb` without the textures' top mip level, which the choreo
+  viewer puts back from `<id>_astc_mip0.glb` once no costume is loading (`deferredMip0.ts`; the same frame as the
+  whole `_astc.glb` then, checked pixel for pixel), members on stage first. On a slow connection it takes
+  `<id>_astc_lo256.glb` (textures cut to 256 px) and `<id>_astc_top256.glb` instead (docs/choreo-viewer-performance.md,
+  "Smaller, faster assets"). A costume unloaded while its top levels download aborts the download, and an offline render
+  (Export MP4, `live_capture.mjs`) waits for the top levels of the costumes on stage (`timedReady`). `export_costume.py`
+  writes all five after each costume (`--no-astc` skips them); upload them with the `.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01
@@ -347,6 +352,56 @@ speed peak 0.30–0.33 s apart, the same as its cuts were before the shift). Mat
 mouths 0.3–0.4 s ahead of the voices, so the viewer stays on the audio and `compare_archive.py --picture-lead` takes
 the video frame earlier instead.
 
+### After a seek or Play (`src/live/clock.ts`)
+
+The picture holds after a seek or Play until the audio really plays. Chrome doesn't say when that is. Measured
+2026-12-18 (Bloom Garden Party 47:32, headless system Chrome on a Mac with audio output on, `audio.currentTime` read
+every frame), it fires `seeking`, `seeked`, `canplay` and `playing` within a millisecond of a seek (readyState 4).
+`currentTime` then runs on by one output buffer, holds there while the output starts, and only then runs, in all 25
+traces:
+
+| Output | Buffer's run | Then holds | Real start after the key |
+|---|---|---|---|
+| Built-in speakers (default buffer) | 17–20 ms | 49–67 ms | 95–115 ms |
+| `--audio-buffer-size=8192` (a high-latency output) | 155–170 ms, sometimes a 14 ms step and ~90 ms more | 180–270 ms | 460–590 ms |
+
+The viewer used to end the hold on those events. With the large buffer that ran the picture 240–290 ms ahead of
+the sound, and `sync()` then snapped it back 260–290 ms in one frame, after every skip and every Play: the "jumps
+twice" the user saw. With the default buffer it eased back 5–40 ms over a few frames. Early in the day the default
+output gave 150–225 ms leads and steps of −43, −27, −17, −8 ms, so the output device sets how bad it gets.
+
+Now `sync()` ends the hold off `currentTime`. In Chromium, after a seek or Play, that's once the audio, having fallen
+40 ms (`STALL_MS`) behind the wall clock since it first moved, is 20 ms (`RESUME_S`) past that point and moving at half
+the playback rate or more. The lag is counted from the audio's own progress, so slow frames during the buffer's run
+don't count as a pause. With no such pause, the hold ends after 300 ms of movement. A hold for a stall mid-play
+(`waiting`) doesn't restart the output: it ends at the first steady 20 ms. A jump during a hold (more than 0.1 s off
+where steady playback could have taken it) is taken as the audio's real position, because Chrome can drop the seek
+`play()` makes after a pause and play on from where it was. In a hidden tab, where animation frames stop, the old
+events end the hold. A picture up to 1 s ahead of the audio waits for it instead of stepping back; beyond that it
+snaps (the audio was moved from outside, e.g. a lock-screen scrub).
+
+Measured the same way after the change, over ±5 s skips, Play after 1–30 s pauses and skips back past the start point,
+the picture was ahead of the audio by 0 ms and stepped back 0 times in every case. It started 119–206 ms after the key
+with the default buffer, 520–660 ms with the large one, and 45–628 ms with the CPU slowed 4× (two default-buffer skips
+fell back to the 300 ms rule there). Steady playback is unchanged: 300 frames, none still or backwards, 9 ms behind the
+audio, as on `main`. [Video, before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/seek-stutter-before-after.mp4)
+(the large buffer, 48:20). Safari, iOS browsers and Firefox weren't measured (Playwright's WebKit is killed at launch
+on this Mac): there the hold ends once `currentTime` has moved 20 ms at a steady pace. `--mute-audio` runs can't show
+any of this: muted, the audio's clock runs at once.
+
+On a link opened at `t` the audio before `t` hasn't been downloaded, so the first skip back past `t` waits for a range
+request. Before the change that held the picture ~200 ms on a 10 Mbps / 150 ms link, against ~15 ms for a skip into
+audio already played; the user's recording shows 1.5 s (`docs/followups.md`).
+
+**A reload keeps the position** (the user, 2026-12-19): the viewer keeps where playback is in the page's history entry
+(`history.state.livePosition`, every 2 s on a timer, when the page is hidden and on `pagehide`; the timer runs on in a
+background tab, where a phone plays the audio on and can kill the page without a `pagehide`), and a reload, Back or
+Forward (or Safari restoring a killed tab) starts there instead of at the link's `t`. A fresh open, a shared link or an
+edited address is a new entry, so it starts at `t`; each history entry and each tab keeps its own place. A position at
+the live's end isn't restored (no reopening on the end screen). wardrobe.ts's own replaceState keeps the state. Checked
+in headless Chrome: opened at 37:16, skipped to 37:36, reloaded at 37:36, home then Back at 37:36; the same link in a
+new tab at 37:16.
+
 ## With×MEETS (`withmeets_batch.py`)
 
 The With×MEETS streams (archive list `live_type` 2, 369 of them) were broadcast like the concerts,
@@ -590,25 +645,43 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   last chorus line in all seven performances, not 27 s later); 竜胆祭's first Dream Believers (fes-20251031, 661 s)
   stops at 801 s in verse 2 (the music, vocals and `lip/` all end; it's sung again in full at 3341 s). Lines the
   wiki leaves out go in too (`insert`): Fanfare!!!'s spoken skit in fes-20241028 (824–848 s), seven lines as ZuraMaru
-  transcribes them (below), which the aligner's transcription of the live also hears. Natsumeki Pain's first two
+  transcribes them (below), which the aligner's transcription of the live also hears. Natsumeki Pain's three
   "Let's enjoy summer time!" in fes-20250829 are held where ZuraMaru's video puts them (2581.3–2583.9 s, on their own
-  4 s after 私たちの夏だ, and 2646.8–2649.4 s, inside the voice no member's mouth shows). 浮世 in On your mark is sung
-  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`).
-- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17):
+  4 s after 私たちの夏だ, 2646.8–2649.4 s and 2754.0–2756.0 s, voices no member's mouth shows). The Japanese model
+  can't time that quiet English line (it crushed two of them into 0.5 s of a 1.4–1.5 s voice), so `spread` lays each
+  mora over the vocal stem's voice inside the window (its longest voiced run, between the neighbouring
+  lines), by its CTC tokens; with too little voice there, or no vocal stem, the aligner's timing stays. 浮世 in On your mark is sung
+  うきよ, not the wiki's (and ZuraMaru's) "Ikiyo" (`ROMAJI_FIXES` in `karaoke_lyrics.py`). Where the dictionary's
+  reading isn't what's sung and another difference in the line keeps the wiki's romaji from replacing it,
+  `READING_FIXES` gives the word its sung kana (21 lines in 10 songs, checked by ear 2026-12-18: 月・火・水・木 げつ・か・すい・もく,
+  何百回 なんびゃっかい, 一等賞 いっとうしょう, 永遠 とわ in Hanamusubi, 1+1=100 いちたすいちわひゃく…).
+- **Singers from ZuraMaru's lyric videos** (`scripts/karaoke_zuramaru.py`, `karaoke_zuramaru.json`, #139, 2026-12-17/18):
   ZuraMaru (youtube.com/@ZuraMaru_5) makes colour-coded lyric videos that write each member's name over their portrait
   while they sing, so a video says who sings when on the studio recording's clock, hand-offs inside a line included.
-  13 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
-  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s). A
+  63 videos were captured in the VS Code browser (`karaoke_zuramaru_capture.js`: the browser has no AAC/Opus decoder,
+  so the player gets a SourceBuffer that swallows the audio and the picture plays silently; a frame every 0.5 s; one
+  run of the browser tool lasted about 70 minutes on 2026-12-18, so about 11 videos to a run). A
   name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
   1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
-  the one that best correlates its names with the members' `lip/` mouths (0.61–0.88 for the 19 performances, the next
-  best more than 3 s away 0.15–0.66). `karaoke_align.py` then takes a line's (or clause's) singers from the video
+  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 72 performances with a video,
+  71 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
+  as `rival`; a song can start a minute into its timeline after an MC, so the search runs from
+  30 s before to 150 s after its start). `karaoke_align.py` then takes a line's (or clause's) singers from the video
   unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
   video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
-  Of the 19 performances' 1,001 lines, 88 changed singers on 2026-12-17; the QC page flags a line where `lip/`
-  overruled the video ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
+  The videos were picked per performance by lineup (2026-12-18; Icy added 2026-12-19, which ZuraMaru titles "Icy", not
+  the wiki's "Aishii"; the others were searched again by their Japanese titles then, with no more found): 71 performances of 59 songs in 18 lives use one; the rest of the 91 have none whose lineup is
+  theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT, Identity, Do! Do! Do! and others; Yup! Yup!
+  Yup! and Legato have no video; Runway is a solo). Icy's B.G.P. version (fes-20260330) speaks a different dialogue
+  from the original's, the only one the wiki has; its seven lines are ZuraMaru's (`SONG_FIXES`). Since 2026-12-19
+  `yt-dlp` downloads the videos (with the keychain's certificates, `SSL_CERT_FILE`, for the session's proxy) and
+  `karaoke_zuramaru.py frames` takes a frame every 0.5 s from the download, instead of the browser capture. Of those 70
+  performances' 3,309 lines, 336 changed singers (88 on 2026-12-17, 243 on 2026-12-18, Icy's 5 on 2026-12-19, besides
+  its new spoken lines; Mira-Creation's quick exchanges most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules
+  the video on 82 lines; the QC page flags them
+  ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
   The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
   Sakura Vers. one (0.846 against 0.750). A song that took singers from a video names it (`singersVideo` in
   `karaoke.json`), and the file's `source.singers` credits ZuraMaru when any song does. The lineup check compares the
@@ -622,7 +695,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   neighbouring letter; the sung bitmap is revealed by one clip rect per row (base text, furigana). Two rows
   alternate as on DAM/JOYSOUND (the next line dimmed in the other row when it starts within 3.5 s; one row on a
   stage under 280 px tall); each line starts with its singers' `icon_charasymbol_<id>.webp`
-  (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in the Members list). Drawn from the viewer's
+  (`scripts/export_live_charasymbols.py` → `live/ui/symbol/`, also in every member badge, `src/components/MemberBadge.tsx`). Drawn from the viewer's
   rAF loop, no React render per frame. Off by default; `K`, the play bar's ♪, or View → Lyrics (Kana with furigana /
   Romaji / Off) turns them on, and the choice is remembered.
 
@@ -709,7 +782,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   Kozue 6/6/5/4, Tsuzuri 6/7/5/5, Megumi 6/8/7/3, Kaho 6/6/9/2, Sayaka 7/8/8/4, Rurino 7/7/8/3, Ginko
   11/12/11/8, Kosuzu 14/15/11/6, Hime 10/10/4/8, Izumi 13/15/6/10, Ceras 14/15/12/8. A character without
   limits keeps her eyes at rest (the game's zero default): of the cast editor's choices, the 106th term (9012,
-  9013), who never performed in a recorded live.
+  9013), Sachi (9007) and Hiromi (9011), who never performed in a recorded live.
 - **Behind her.** With the target less than sin 2.5° (`ForwardThreshold` 0.04361) in front of the face (from
   between the eye parents along the Head's +Y), the game eases the eyes back to rest; so does the viewer.
 - **Easing.** The game eases towards the clamped rotation each frame (the clip's `dumpingValue`; ×15/s when
@@ -780,7 +853,46 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   not in the AFTER set's `3d_timeline_0031039304`, whose broadcast is backstage with no screens. Before the first
   segment the broadcast shows the まもなく開演 card, so whether the game had them on then can't be seen. In the broadcast's songs, opening (the
   schools' names) and results (the プレーオフ logo, 審査中) the screens play movies, a different one per song even
-  where four songs share `3d_timeline_0031019302`; none survives, so the viewer keeps them off. Stage 30 (2501) has
+  where four songs share `3d_timeline_0031019302`; none survives. Where the broadcast lets it, the viewer plays them
+  rebuilt from the archive video instead (`scripts/screen_recon.py`; the user's go-ahead 2026-12-16 for both stills and
+  every frame, 2026-12-20 for shipping the circle and stairs only). Since 2026-12-20 that's the exhibition's
+  ジョーショーキリュー and MC (`recon-fes-20250126-2-01.mp4`, `-04.mp4` in `live/screen/`, screens.json venue `clips` by live
+  time, on the materials' `_MainTex`; `venueScreens.ts` plays them like the timelines' clips); elsewhere, off. How:
+  - **The broadcast camera, every frame.** No MRS camera and no song timeline, so it's solved against the stage. A
+    render server over the viewer (`scripts/recon_render_server.mjs` + `recon_render_page.js`; colour, screen-uv,
+    depth and members-only passes, the members' joints at a time) gives the 3D. Within a shot, LoFTR (kornia, outdoor)
+    matches each frame to a reference frame whose depth is rendered once, then PnP with the focal (~0.5 s a frame,
+    stable through 30 s shots and lighting changes). A shot's first camera comes from a hand-picked anchor (panel
+    corners, `anchor`), the neighbouring shot's edge frame across the cut, a solved keyframe, or the members: rembg's
+    isnet-anime silhouettes against capsules at the recorded joints (a sweep around the group and each member), then
+    against the viewer's own render of them, polished by LoFTR against the viewer's frame. Every tracked shot must pass
+    an outline check (at 3 frames: ≥ 80% of the members' rendered outline on their silhouettes, ≥ 60% of silhouette on
+    outline, 2 px tolerance; hand-checked right cameras 0.85–1.00, wrong ones 0.48–0.63), or hold an anchor. Without
+    it, cross-cut matches chained wrong cameras through whole songs (KEY of Like "solved" 100%, every spot check off).
+    What doesn't work: the broadcast against plain viewer renders (lighting too different), keyframes across cuts
+    (rarely the same camera), the screens' silhouette alone (ambiguous). Checked coverage on 2026-12-19: MC 76%,
+    ジョーショーキリュー 36%, KEY of Like 20%, AURORA FLOWER 18%, バアドケージ 16%, the rest under 6%; the play-off's
+    opening and results (no members) need anchors.
+  - **Onto the movie.** Each solved frame's texels (the screens' uv0 rasterized from screens.json, 3D per texel) are
+    projected into the 1080p frame; a texel counts where the render's uv pass shows that same texel there, 6 render
+    pixels clear of anything in front. The shader's shading is divided out (AO × the dot mask's mean overlay, 0.79 / 0.91
+    / 0.99 per channel, less the reflection), so the viewer's RS_DomeDisplay puts the broadcast's look back. Gaps take
+    the nearest frame in time that saw the texel, held at most 3 s either way, then off (`compose --max-hold`); longer
+    and stale content showed over the broadcast's dark stretches (870 s). The MC is held for the whole talk
+    (`--max-hold 600`): its screen shows one still LoveLive! scene throughout (1501, 1666, 1760 s), and the close-ups
+    that fill the talk hide the circle, so with 3 s it was dark most of the time (lit at 4 of 12 sampled moments; held, 76% of
+    the circle and stairs at all 12, 2026-12-20).
+  - **Circle and stairs only** (`compose --panels Screen_Cycle,Stairs`): the side walls came out a patchwork (slightly
+    off cameras, held content, truss and lights the broadcast shows in front of them). Seams remain where content from
+    different moments meets.
+  The members' positions differ from the broadcast where the game carried them (Dream Believers' gondolas 1924–2094 s
+  and the centre stage 2098–2110 s, Edelied's raised platform): a timeline `CharacterMove` track (5.1.0
+  `CharacterMoveMixerBehaviour.ProcessFrame` → `MoveCharacters` 0x5011844 → `PositionController.UpdateAnchor` 0x4FCFD00 /
+  `SetPosition` 0x4FCFE6C) ties each member's anchor to a scene object (`Animation_gimmick`'s gondolas, `Naraku_center`
+  at z 27.09, `Naraku_main_big` / `_small`), and stage 30's song timelines (e.g. `3d_timeline_1041019301`, named in the
+  recording) are in no dump; the recording has no other position data (one root, (100, 0, 0), per costume; the
+  `CharacterPositionCommunicator`s never receive an RPC; checked 2026-12-20). That also weakens the members search there.
+  Stage 30 (2501) has
   no screen playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only), and
   masterdata `livemovies` has only seven `RC2410_*` rows (AUTUMN LINKED CARNIVAL's per-song movies, FFR/LTF/PRF/
   TKK/MKM/MC/OVT), none of them in a bundle. The timelines' renderer tracks also drive the screen materials (The
@@ -950,7 +1062,15 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   `InspixPostFXRenderPass.Execute` (0x4FAB00C) for cameras with `CameraInspixPostFXSetting` enabled,
   `Render` (0x4FAB1C0) skips intensity <= 0, `ApplyBloom` (0x4FAB2C4): copy the camera target
   (`_SourceTex`), pass 0 into (int)(0.75 × Screen) / 2, pass 1 for each further iteration (halving,
-  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The
+  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The chain is
+  sized from `Screen.width/height` (the device's screen), not the camera target; only `lowResolution`
+  (default false) sizes it from the target. The target itself is the live quality's size
+  (`SchoolResolution..cctor` 0x4419E84: Low 640×360, Middle 1280×720, High 1920×1080; the archive videos are
+  1920×1080). The archive glows more than the viewer: BGP's crowd band (rows 864–1080 of 1080) averages (0.124,
+  0.092, 0.101) at 2000 s against the viewer's (0.095, 0.069, 0.074) (bloom off: (0.081, 0.060, 0.062)), with
+  wider halos round the sticks, and the floor flare at 2300 s is saturated white out to about 85 px against
+  under 10 px (lens flare or bloom, not separated). No setting tried (screen 1280–5120 wide, iteration 4–7,
+  intensity × 1–6, threshold 0.5) gives both that glow and #144's stick colours (2026-12-18). The
   temp targets are `GetTemporaryRT(id, w, h, 0, Bilinear)` = default LDR format, 8-bit. Shader
   `Inspix/InGame/PostProcessing/Bloom` (`InspixBloomMaterial`, `resources.assets` in the 5.1.0 APK's `data.unity3d`, `.inspect-tmp/llll-alfa/dl/`): pass 0 =
   average of 4 bilinear taps at (±1, ±1) source texels × max(b - threshold, 0) / max(b, 1e-5),
@@ -965,6 +1085,19 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   but has no overrides (LDR grading: clamp + neutral LUT), and `Hidden/AlphaBlend` clamps the RTs
   for display: no tone mapping. The reader renders into a half-float target only while the venue is
   shown (the plain floor has no venue scene, hence no volume: the stack's intensity is 0).
+  **NaN / Inf texels** (#149, 2026-12-18): the float scene target keeps them (the 8-bit canvas stores them as 0 or 1),
+  so the bloom's prefilter and combine read the scene target through `finiteColor` (`src/engine/shaders/finiteColor.ts`), which works like URP's Stop NaN (`StopNaN.shader`,
+  URP 14.0.12: a texel with a NaN or ±Inf channel turns black; `Common.hlsl`'s `IsNaN` / `IsInf` bit tests), as the
+  story's depth of field does. The game has no such guard on its bloom: the Inspix pass runs at
+  AfterRenderingTransparents, before URP's post where Stop NaN would be (whether a live camera turns it on wasn't
+  found: `set_stopNaN` has no direct callers in 5.1.0). Measured headless (ANGLE/Metal, R11F_G11F_B10F, 2× MSAA,
+  fes-20260330 at 992×606): 0 non-finite or negative texels over 1,440 frames (6 times × 240), and 0 over 960
+  frames with `?pjsk=` stand-ins for all 11 members on stage (the counter does catch texels written in on purpose,
+  NaN included). The guard changed no pixel over 180 frames; the bloom's passes took 0.057 / 0.058 ms with / without
+  it at 992×606 and 0.472 / 0.472 ms at 3264×1932 (timer queries), within noise. The texels written in showed what it
+  guards against there: an unguarded +Inf texel drew a white pixel (black with the guard), a NaN one black either
+  way, and neither bloomed, since the prefilter's weight turns Inf into NaN and the 8-bit targets stored NaN as 0.
+  GL leaves NaN → UNorm undefined, so another driver could store 1 and bloom it into a blob.
 - **Per-segment lighting**: each 3d_timeline's Root timeline starts sub-timelines through
   ControlTracks (BG, CharacterLighting, Effect, Pinspot, FixtureSequence, ...). `RendererTrack`s
   (BG) set the venue's `_BaseColor`/`_A_Lightmap_*` (and swap `_A_Lightmap` textures) per
@@ -1029,6 +1162,18 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   RenderSettings ambient setters are stripped from the build, and `Renderer.set_lightProbeUsage` is only
   called by VLB and Spine renderers (`LightProbes` not at all), so members take the ambient probe. The
   viewer used the stored probe until 2026-12-13 (#139), lighting dimmed members to about half.
+- **Concert faces** (2026-12-19, the user's go-ahead): every `ShadowFather_Face` / `ShadowFather_Face_unit` track in the
+  dump (82 over the 6 lives with `renderers.json`, read that day) sets `_1stShadowFather` 0, `_2ndShadowFather` 0 and
+  `_1stShadowStep` −1 on the Face slots (category 0) for its whole segment, so a face's own shadow step (−0.8 on the
+  costumes' materials) never shows in a concert. `concertFaceShadow` (memberToon.ts) sets those on a concert's
+  members (a live that lists timelines) when their model is built (`buildModel`: stage rigs and the costume picker's
+  previews), so the 14 concerts without lighting files, segments a
+  partial one lacks, and the plain floor view (where tracks don't apply) look as the rest; where a track exists it
+  writes the same values. An inference for the lives the dump lacks, approved on seeing it: without it, Kozue in Trick &
+  Cute (fes-20231030, 905–907 s, arms raised over a tipped-back head) had a hard painted shadow across her mouth and
+  under her bangs ([before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/live-concert-face-shadow-2026-12-19.png);
+  the broadcast has the curtain closed there, and no close-ups once it opens). Body,
+  skin and hair tracks vary by song and aren't inferred. With×MEETS rooms (no timelines) keep the materials' values.
 - **Avatar tracks** (CharacterLighting): `AvatarRendererTrack.useAvatarPartsSelector` picks either
   every material slot of the character's renderers in `modelPartCategoryIndexes`
   (`Inspix.CharacterMeshCategory` 0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye, from the prefab's
@@ -1119,9 +1264,29 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     (receivers, pools, then members and layer 25) with a full-resolution depth pass of the receivers
     (camera layers, redrawn only when the view changes; pools depth-tested GreaterEqual against it).
     `RS_DensyokuLight_2508` (sRGB(_BaseColor) × texture × intensity × dim, overlay
-    with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
+    with a world-space noise texture; Blend SrcAlpha One). Every Densyoku version is its own Shader Graph
+    program (read 2026-12-18; until then the viewer drew them all with 2508's, which left the texture-less
+    ones black and the rest without their noise): `RS_DensyokuLight_2510` (竜胆祭's two dodecahedrons,
+    `Densyoku2510/Densyoku_9`/`_10`) is sRGB(_BaseColor) × texture × intensity × dim;
+    `RS_DensyokuSphereLight_2603` the same × 0.7, Cull Off; `RS_DensyokuLight_2506` (the bulbs and star
+    outlines of stages 35, 37 and 39, Cull Off; `_Intensity` 0.75 on the eight stage-35 lights the viewer draws, 20
+    on the `Baloon`/`demsyoku` ones it has no mesh for) has no texture: a = sRGB × (1 − (1 − N·V)^0.51)
+    × intensity, colour = a + dim × (3 sRGB + a − 1); the first `RS_DensyokuLight` (hall 26's hanging tubes)
+    is sRGB × (1 − (1 − N·V)^0.15) × intensity × the red of three texels of `Light_Emit2504` gathered
+    round the uv (r, g, b from the left-top, right-top and right-bottom ones), alpha = the first × dim.
+    Checked on 撫子祭 (1600 s: the white star outline over the banners, which main drew black) and 竜胆祭
+    (708.5, 710, 5895.8 s: the dodecahedrons glow as in the broadcast); hall 26's tubes now glow (103期3月度 500, 1500 s)
+    but weren't compared with a broadcast (its MRS-era lives have no stream camera to line a shot up with). The cones and pools are the scene's first
     content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
     and DstColor blends are unclamped on float targets there too).
+  - Texture sampling (read 2026-12-18): almost every DMX texture has no mip chain in the game (`m_MipCount`
+    1, filter Bilinear: 51 of 55 in 3d_stage_39, all the `Gobo*`, `RS_BeamTextures_*` and beam maps in
+    3d_stage_37; only the lens flares and `molelight2508` have mips), and 3d_stage_37's `carallon_gobos_*`,
+    `Misc_*-beam2` and `BeamWhite` clamp (wrap 1). The viewer loads them with three's defaults (generated
+    mips, trilinear, repeat). Matching the game (mip 0 only) moved BGP's 1477.5 s floor bands by under
+    0.3/255 and 竜胆祭's 708.5–5895.8 s frames by 0.1/255 on average (only cone and gobo edges, up to 8.7k
+    pixels changing by more than 8/255), so it isn't the pool brightness of #142/#143. Not ported:
+    `export_live_dmx.py` writes no mip count, filter or wrap yet (it needs that and a re-export).
   - Follow spots (`LightLookAtTrack`, `dmx/<timeline>.json` `lookAts`, `src/live/lightLookAt.ts`):
     each track (named after the fixture's scene path, bound by name at run time) turns one light onto a
     member's `HumanBodyBones` bone, or the weighted mean of several, over the cues' pan/tilt. The point
@@ -1393,11 +1558,24 @@ rest of the quality). RVAs are 5.1.0.
   character's parent. The penlight objects under the hands, with their own offsets, play no part: using them
   pointed every stick sideways and hid them behind the heads. The colour is a hash of the seat index (its place
   among its area's seats of its base) + the hand's salt into the area's colour list (the clip's, or the venue's
-  default; weights ignored, at most 20) × the emission texture × 2. The salt is the only difference between the two
+  default; at most 20) × the emission texture × 2. The salt is the only difference between the two
   programs: `AudiencePenlightLeft` 0xc8a (3210), `AudiencePenlightRight` 0x4d2 (1234), and
   `RenderPenlightMeshIndirect(isRightHand)` (0x501D784) draws `rightPenlightMesh` with `PenlightRightMaterial`, so a
   seat's two sticks pick independently (two colours on most seats; the viewer gave both hands 0xc8a until #56).
   hash × length is rounded to half precision before it becomes the index (Metal `half2(...)`, then `uint`).
+  Every entry gets the same share whatever its weight: `SetNextPenlightColorIfNeeded` (0x501F6BC) resizes a
+  `NativeList<Color>` to the list's length, copies each `ColorWithWeight`'s colour (offset 0x10; the weight at 0x20
+  is never read) and hands `ToArray()` to `PenlightColorsBufferData.SetValue` (re-checked 2026-12-18, #145). The
+  weights only feed `AudiencePenlightClip.GetColor` (0x4FE4DFC, its `LotteryWithWeight`), which
+  `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348; the call at 0x4FE54C4) uses to pick a shared material
+  for each `MeshRenderer` penlight it registered (`RegisterAudience`), not for the indirect crowd. So a live's mix is
+  its list: a member listed once has one entry's share.
+  The vertex program is the plain seat × relative-matrix transform (no widening of distant sticks), and every
+  `audienceLods` entry names the same two penlight meshes. The emission texture (`AudiencePenlight_Emit`, 256²,
+  ASTC 6×6) has 9 mips, filter Bilinear (nearest mip), and is flagged sRGB, so Unity filtered its mips in linear
+  space: the brightest row of mips 6 / 7 / 8 is 0.467 / 0.333 / 0.318 where three's own mips of the PNG give 0.377
+  / 0.277 / 0.226. On a 1920×1080 BGP wide shot that changes nothing measurable: the game's mips or sampling only
+  mip 0 move the yellow sticks' median by 0.01 at most (2026-12-18, #144).
 - **Colour changes** are seat by seat. `AudiencePenlightMixerBehaviour.ProcessFrame` (0x4FE5348) hands the current
   clip's colours (per area in area mode, the clip's own for areas it doesn't list) and `clamp01(clip time /
   (transitionFrameNoiseScale / 60))` to `UpdatePenlightColorWithTransition` (0x501EAB4); a new list makes the
@@ -1442,14 +1620,42 @@ rest of the quality). RVAs are 5.1.0.
   no `penlight_sachi` stamp; the archive keeps 3 chat messages). `LIVE_EXTRA_PENLIGHTS` adds her after the six at
   Izumi's value (0.15, 1.50, 1.23), the dump colour that reproduces the cyan (mid-stick (0.12, 1.0, 0.98)), to the
   live's list and every whole-roster clip (a song the whole roster sings takes the whole list: here every segment).
+  #145 (2026-12-18) found the 103rd-era broadcasts show Sayaka's sticks this cyan (below); the entry stays by the
+  user's call. In the viewer it gets 9.1% of the sticks, against the broadcast's ~16%.
+- **Sayaka's blue in 103期3月度 is commoner than in the broadcast** (#145, 2026-12-18, left as is by the user's call):
+  the broadcast crowd shows about 2% blue sticks; in the viewer Sayaka's entry gets 18.6%. The seven entries get
+  18.6 / 13.7 / 13.3 / 16.7 / 16.1 / 12.6 / 9.1% (Sayaka first, Sachi last), computed with the viewer's port of the
+  Metal hash (not checked in Unity): the index restarts for each area and base, so stage 26's 1,819 seats have only
+  101 distinct indexes (28 groups of 17–101 seats), and the low ones repeat in every group; with about 200 draws
+  (two hands) a spread of ±3–5 points around 1/7 is expected. The game's code
+  gives every entry the same share (above), so only the list could differ, and the 103rd's lists (2023-24) are in no
+  source. The 103rd-era broadcasts show Sayaka's sticks cyan, not blue: in the songs she sings with one other member
+  the crowd splits about half and half between cyan and the other singer's colour (KNOT, `fes-20231129` 1040 s: 15
+  cyan (median (0.17, 0.89, 0.92)), 27 red (Tsuzuri), 2 blue; 青とシャボン, `fes-20240131` 780 s: 37 cyan (0.21, 0.92,
+  0.95), 36 red, 9 blue or violet with stage light), while BGP's own clips, which list her blue, show blue sticks
+  (`fes-20260330` 1880–3300 s). Read that way the cyan above would be hers, not Sachi's. The user decided Sayaka keeps
+  her colour (the dump's blue: the hall list (0, 0.38, 2.0), BGP's, her `penlight_sayaka` stamp (0.19, 0.49, 0.85))
+  in every live, so the list stays as above.
 - **抱きしめる花びら's finale in 103期3月度** (2026-12-15, approved by the user): the broadcast crowd turns all green,
   then all pink, near the song's end, one-colour clips like The Buds' 雪舞う空 white section (looked at: multicoloured
   at 1621 s, about a quarter green at 1622.5 s, mostly green at 1623.5 s, all green by 1625 s, median (0.22, 0.88,
   0.44), Kozue's colour; about half pink at 1643 s, mostly pink at 1644 s, median (0.93, 0.22, 0.95), Rurino's; no
-  crowd in shot 1639.5–1642.5 s or after 1656 s before the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
+  crowd in shot 1639.5–1642.5 s or 1661–1667 s; back, all pink, at 1669–1671 s, checked every 2 s on
+  2026-12-18; the song ends at 1676 s). `LIVE_EXTRA_CLIPS` adds them to the
   song's derived clips: Kozue's colour from 1620.5 s and Rurino's from 1640.5 s, 200-frame changes (by rate³: 22% /
   73% / 100% green at 1622.5 / 1623.5 / 1625 s, 42% / 100% pink at 1643 / 1644 s), the second until the song ends. In the viewer:
-  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The per-section colours of the 103rd and 104th lives (each MC's and
+  1630 s 95% green, 1652 s 97% pink (`compare_archive.py --view stand`). The green reads as a nod to Sachi (the
+  user, 2026-12-18): the song is the one the second-years made for her graduation, and she has no penlight colour in
+  the game data (`characters.tsv`'s `#77805e` is a grey olive; no stamp). The clip keeps Kozue's value, which
+  the green measures as. The pink after
+  it reads as sakura (the user, 2026-12-18: the song's petals, at her graduation). It stays Rurino's value, which is
+  what the broadcast shows: a vivid magenta-pink, not a pale cherry-blossom pink. Measured per stick (2026-12-18):
+  the finale's 215 sticks at 1645–1671 s have median (0.91, 0.27, 0.92), hue 298–300°. Rurino's own sticks measure
+  the same in the broadcasts: in ミルク (`fes-20240131`, Megumi and Rurino) (0.88, 0.24, 0.89), and in this live's
+  mixed crowd (抱きしめる花びら before the finale, Legato) (0.90, 0.17–0.25, 0.92), both at hue 295–300°. No other
+  stick colour sits there. In the viewer her value comes out at (1.0, 0.16, 0.90), hue 303–307°: a few degrees off and
+  more saturated, as every stick is next to the compressed, bloomed video. Whose colours the game's clips meant is
+  in no data, and no section of the song turns the crowd cyan (checked every 2 s, 1373–1676 s, #145). The per-section colours of the 103rd and 104th lives (each MC's and
   song's own clips; 蓮華祭 2300 s: green, teal and pink only) are in no source we have (checked 2026-12-15): their
   timelines (103期3月度's 8 ids) aren't in the iOS dump (both snapshots), the iOS or Android R2606002 catalogs (67–68
   timelines, the last three concerts) or the MEGA folder (no older catalogs; the 4.12.0–5.1.0 apps carry no
@@ -1659,7 +1865,51 @@ work, and the traps:
   FaceBonesCopier pairs are the donor's face bones with the outfit's body bones. Placement and
   humanScale follow the outfit body; the face JSON and expression remap follow the head
   (`Rig.faceCostume`). Anything baked into the outfit's `Cos` mesh (hats, hair ornaments modelled on the
-  costume) stays, and nothing of the donor's `Cos` comes along.
+  costume) stays, and nothing of the donor's `Cos` comes along. The scene-graph part is
+  `src/engine/headGraft.ts` since 2026-12-18 (#198), shared with the story reader (docs/story-reader.md "Cast
+  editor"); LiveStage keeps the looks and avatar-track slots.
+  - **The face rig takes the outfit body's neck and head lengths** (since 2026-12-18). The copier turns the face
+    rig's neck and head as the body's but left their offsets the donor's, so the face sat on the donor's neck
+    while the hair hung from the outfit's head: measured face-to-body head gaps of 2.8 mm (Kozue's head on
+    Kaho's uniform) to 14.7 mm (Ginko's head on Ceras's uniform), where the bangs covered Ginko's brows. With the
+    outfit body's offsets the gap is 0 and face and hair sit as on the donor.
+  - **The donor's hair cloth** (since 2026-12-18): before, the rig built only the outfit's cloth, so its own
+    (dropped) hair bones were simulated and the grafted hair hung stiff. `HeadGraft.cloth` builds the outfit's
+    cloth without the parts on bones only its dropped hair was weighted to, plus the donor's parts on the hair it
+    brought (MagicaCloth bone cloths by their roots, UTJ springs by bone; no costume has a mesh cloth on its hair),
+    with only the colliders those use. The donor's cloth nodes and colliders that aren't on the hair (the
+    `Extension_MagicaCloth_*` nodes under the hips, head and shoulder colliders) are grafted onto the outfit at
+    their rest offsets from the nearest driven bone, like the hair; the file's paths resolve against the donor as
+    loaded (`buildCostumePathResolver` before anything moves), so names both costumes share don't collide.
+  - **The head's material slots go with its meshes** (since 2026-12-19), matched by the materials they hold. The
+    Eye renderer has two materials (highlight, iris), so it loads as primitives `Eye_1`/`Eye_2` under the slot's
+    node `Eye`, and matching by mesh name kept the outfit's eye slots and left the head's out: the timelines'
+    avatar tracks lit the dropped eyes, and the grafted eyes drew under a white key light at intensity 1 inside a
+    blue-lit face (アイシイ at Bloom Garden Party 1480 s: `_KeyLightColor` (0.46, 0.81, 1), `_OverrideMainLightColor` 1, the
+    highlight's `_MainLightIntensity` 1.8 never arrived). Ceras's blue eyes read yellow-green and pink on Tsuzuri's
+    outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
+  - **She stands at the head's height** (since 2026-12-19, user's ask). Before, a grafted head rode on the outfit
+    owner's body: Ceras's head (humanScale 0.870) on Tsuzuri's outfit (0.978) stood 12% too tall, Hiromi's (0.975)
+    on Sayaka's (0.900) 8% too short. With s = head ÷ outfit humanScale (`bodyScale`), `buildModel` scales the
+    outfit's hips bone by s (the hips are placed in the root's space, so the recorded positions don't move), the
+    body's Head bone and each grafted hair run hung from another scaled bone (`HeadGraft.hairTops`) back by the
+    inverse (head and hair at their own size), and the face rig's neck and head offsets by s (the copier puts the face
+    rig at UpperChest at its own scale, so the face meets the scaled neck). Each scaled node carries the factor in
+    `userData.bodyScale`. `loadRig` poses the rig with a solver on `scaleBody(av, s)` (rest offsets below the hips
+    times s, those under the Head as they are, humanScale times s, kept in `humanScales` under the worn key), so the
+    pose, centre of mass, `boneWorld` (the timeline cameras' Target, aimed lights) and `jointBox` match the drawn body;
+    a head that doesn't graft leaves body and solver unscaled. MagicaCloth runs each cloth at the product of the
+    `bodyScale` tags above its chain's root (a mesh cloth's host): 1 for every other costume, whose thumbnails stay
+    byte-identical (reading the bones' world scales instead nudged every costume's cloth: native skeletons carry
+    non-unit scales). UTJ springs need nothing (their lengths are measured on the built model). BGP 1425 s, head bone
+    heights, solver and drawn body alike: Ceras 1.296 m (her own body 1.308 m, unscaled 1.457 m), Hiromi 1.473 m (own
+    1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's fixed shots were framed for the
+    original performer, so a shorter one sits lower in them.
+  - **A grafted head's hair cloth misses the game's proxy topology** (found 2026-12-19, on `main` since #198, scaled or
+    not): the donor's `Extension_MagicaCloth_*` node is carried under the outfit's hips at its rest offset from the
+    donor's, so its proxy vertices land centimetres from the hair bones, which hang from the outfit's head (Ceras's
+    head on Tsuzuri's outfit: BackHairLR 0/8, FrontHair 0/6, BackHairC 0/4 matched) and the cloth takes the
+    fallback topology. Follow-up #282.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
@@ -1671,18 +1921,59 @@ work, and the traps:
   fetched with the site as Referer, else 403) in the game's style: the white symbol at 0.95 scale on an 80 px
   disk of the icon's colour, which reproduces Izumi's game symbol from the site's 11. Those colours (Maika
   `#ff9300`, Aoi `#cfed7d`) are their member colours; the site's Izumi is exactly 1051's. Their prefabs carry every component a member's does (ExpressionSettings, SubBoneReference, the
-  same sub-bone order). Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
+  same sub-bone order). Since 2026-12-19 two story characters are picks too (`?cast=` letters `n`/`o`): Sachi (NPC
+  9007, masterdata character 1011 Ogami Sachi, colour `#77805e`; six costumes: winter and summer uniforms, gym
+  clothes, school coat, uniform without armband, autumn casual) and Hiromi (9011, a sub-character only, no colour:
+  the grey fallbacks; one costume, spring casual). `costumemodels.tsv` lists their costumes, so they need no
+  `EXTRA_COSTUMES` row, only what makes them loadable: avatars (`export_live_avatar.py`), cloth (Hiromi's
+  MagicaCloth through Unity and the topology probe, Sachi's UTJ springs from the prefabs), and faces. Their prefabs
+  have no ExpressionSettings and the bundles no expression controller for them, so `scripts/compose_live_face.py`
+  makes the face JSON from their story EmotionData (docs/data-not-from-the-dump.md). No charasymbol: their badges
+  are plain circles. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
   its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
   appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
   `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
-  driver in headless Chrome (about 20 s a costume). Upload with `upload_assets_gcs.sh live/costume-thumb`, or
-  just the changed files with `gcloud storage cp` and `update_asset_versions.py`. They're pictures of the viewer
-  at the time: nothing re-renders them when the viewer's posing or a costume's export changes. The 467 were
-  rendered 2026-12-09 to 12-11; `3d_costume_3018102201` again on 2026-12-15 after the hips fix above (it showed
-  her 0.85 m up, #52). A re-render of 8 others then matched the old pictures (mean difference 2/255).
+  driver in headless Chrome (all 467 in 17 minutes on 2026-12-18 against a local dev server serving the local
+  store, `VITE_ASSET_BASE_URL` unset; renders are byte-identical run to run). Upload with
+  `upload_assets_gcs.sh live/costume-thumb`, or just the changed files with `gcloud storage cp` and
+  `update_asset_versions.py`. The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
+  step (so the page's automatic quality or data saver can't change them) and plays the 2 s before t so the cloth has
+  settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
+  They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`
+  again on 2026-12-15 after the hips fix above (it showed her 0.85 m up, #52). On 2026-12-18 (#148) a re-render of all
+  467 differed visibly from 34 (`scripts/diff_costume_thumbs.py`'s thresholds below): capes, drapes and sleeves
+  hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
+  instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
+  900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching. The 34 were uploaded on 2026-12-18 (the
+  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`).
+- **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
+  so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
+  pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is
+  drawn by (`LiveStage.ts` and the modules it imports, followed automatically so a new import counts, minus a
+  listed set that can't reach a thumbnail: the venue, camera modes, the stand-ins; plus the driver, its runner and
+  three's version; `--files` lists them) and the asset folders it reads (`src/assetVersions.ts`: the costume's
+  `3d/costume/<id>/`, `live/cloth`, `live/face`, the hand item and fes-20251031's top folder and motion, lip and
+  sub chunks). CI fails when a PR changes an input of a checked picture, and when the recorded MD5s aren't the
+  bucket's (it recomputes `live/costume-thumb`'s version from them, as `update_asset_versions.py` does). Pictures
+  known to differ from a re-render but not uploaded yet only warn. When it fails:
+  1. Re-render into a folder of your own, not the store: `uv run scripts/costume_thumbs_receiver.py --out <dir>`,
+     a dev server on the local store, `node scripts/render_costume_thumbs.mjs --site <dev server>` (all of them
+     for a code change, `--ids` for costumes re-exported).
+  2. `uv run --with pillow --with numpy python -I scripts/diff_costume_thumbs.py --new <dir> --out <report dir>`:
+     what changed and a before/after sheet. A pixel counts as redrawn when nothing within 1 px of it in the other
+     picture is within 48/255; changed means more than 0.4% of the picture redrawn in patches (redrawn pixels whose
+     3×3 neighbours are too) or 2% at all, set by eye on the 2026-12-18 re-render: above it a cape, a drape or a coat
+     hem visibly hangs elsewhere; below it a hair strand or a hem a few pixels over, seen only side by side.
+  3. `node scripts/check_costume_thumbs.mjs --record <report dir>/report.json`: the ones that matched are recorded
+     with today's inputs, the changed ones as stale (CI warns about them).
+  4. Upload the changed ones (bucket write: ask first), regenerate `src/assetVersions.ts`, copy them into the store,
+     and record again: the uploaded pictures then count as checked.
+  Each picture is keyed on whole folders: re-uploading every cloth JSON (a new `live/cloth` version) flags all 467,
+  and so does any new file in `live/fes-20251031/` (karaoke, effects). A change outside the hashed files that still
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client
@@ -1704,6 +1995,10 @@ work, and the traps:
     drawing until release. A costume already on stage is cloned (`cloneRig`: shared geometry and textures; its
     own skeleton, materials and object-space binds, recorded per mesh by `bindObjectSpace`), so it needs no
     download or upload. Anything else is built by `buildModel` like a stage rig.
+  - **No cloth in the preview: hair and skirts at rest.** A clone takes the stage cloth's rest pose
+    (`CostumeCloth.restPose`: bone cloths, UTJ springs, rotation constraints) and a cloth skirt's original
+    geometry (`clothRestGeometry`), as a built model and the story reader's preview are. Before 2026-12-19 it kept
+    the stage's last cloth step: a costume picked mid-dance stood with its strands and train flung out (PR #286).
   - **The grid has one tile per series**, its hairstyles (catalog `hair` = masterdata 髪型) in a balloon, like
     Sekai's colours. The hairstyle numbers are per character (Sayaka's usual is 09), so a tile is tagged only
     when its hairstyle isn't her most common one.

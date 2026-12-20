@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
+import { MemberBadge } from "../components/MemberBadge";
 import { CostumePreview, type PreviewSource } from "./costumePreview";
 import { isTouch } from "./touch";
-import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+import { CAST_ORDER, characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 
 /**
@@ -33,25 +34,18 @@ export function useCostumeCatalog(enabled: boolean): CostumeCatalog | null {
   return catalog;
 }
 
-const CHARACTERS = Object.keys(CAST_NAMES_EN).map(Number);
+const CHARACTERS = CAST_ORDER;
 const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fallback;
 export const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 
 /**
- * A member's symbol (icon_charasymbol), on her colour while it loads. The game has symbols for
- * the 11 members only; Maika's and Aoi's (9012, 9013) are made in the same style from the official site's.
+ * A member's badge in the cast editor. The game has symbols for the 11 members only; here Maika's and Aoi's (9012,
+ * 9013) are made in the same style from the official site's (docs/data-not-from-the-dump.md); elsewhere their badge
+ * is the plain circle.
  */
 export function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
-  return (
-    <img
-      src={assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`)}
-      alt=""
-      width={size}
-      height={size}
-      className="shrink-0 rounded-full object-contain"
-      style={{ background: MEMBER_COLORS[cid] }}
-    />
-  );
+  const standIn = cid === 9012 || cid === 9013 ? assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`) : undefined;
+  return <MemberBadge characterId={cid} size={size} decorative src={standIn} />;
 }
 
 /**
@@ -65,11 +59,39 @@ export function costumeName(c: CatalogCostume, catalog: CostumeCatalog): { name:
   return { name: series?.en ?? c.nameJa, detail: [series?.ja, hair].filter(Boolean).join(" · ") };
 }
 
-/** Her row's label: "Kaho", or "Kaho (replaced with Ginko)" when her slot is drawn as another character. */
+/** Whose face her slot shows: a grafted head's, else the outfit's, else hers. */
+const faceOf = (slot: number, o: CastOverride | undefined) => (o?.head ? characterOf(o.head) : o?.costume ? characterOf(o.costume) : slot);
+
+/** The name of whoever her slot is drawn as when it isn't her, else null. */
+export function standInName(slot: number, o: CastOverride | undefined): string | null {
+  const who = faceOf(slot, o);
+  return who === slot ? null : nameOf(who);
+}
+
+/** Her label: "Kaho", or "Kaho (replaced with Ginko)" when her slot is drawn as another character. */
 export function castLabel(slot: number, name: string, o: CastOverride | undefined): string {
-  // whose face shows: a grafted head's, else the outfit's
-  const who = o?.head ? characterOf(o.head) : o?.costume ? characterOf(o.costume) : slot;
-  return who === slot ? name : `${name} (replaced with ${nameOf(who)})`;
+  const who = standInName(slot, o);
+  return who === null ? name : `${name} (replaced with ${who})`;
+}
+
+/**
+ * Her row's badge, with the stand-in's on its corner when her slot is drawn as another character (the words didn't
+ * fit beside her name on a phone; the row's second line names her, and screen readers get standInName after her name).
+ */
+export function CastBadge({ slot, override, dim }: { slot: number; override: CastOverride | undefined; dim: boolean }) {
+  const who = faceOf(slot, override);
+  return (
+    // dimmed as one, so her badge doesn't show through the stand-in's
+    <span aria-hidden className="relative mr-1.5 flex shrink-0" title={who === slot ? undefined : `Replaced with ${nameOf(who)}`} style={dim ? { opacity: 0.35 } : undefined}>
+      <MemberBadge characterId={slot} decorative />
+      {who !== slot && (
+        // ringed in the page's colour so it reads as a separate badge over hers
+        <span className="absolute -bottom-1 -right-1 flex rounded-full ring-2 ring-ink">
+          <MemberIcon cid={who} size={11} />
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** The row's second line: the costume she wears instead, and whose motion drives her. */
@@ -80,10 +102,10 @@ export function castDetail(slot: number, o: CastOverride | undefined, catalog: C
     const c = catalog?.costumes.find((x) => x.id === id);
     return c && catalog ? costumeName(c, catalog).name : id.replace("3d_costume_", "");
   };
-  const face = o.head ? characterOf(o.head) : o.costume ? characterOf(o.costume) : slot;
   if (o.costume) {
+    // her label doesn't name the stand-in (the row shows her as a badge), so this line does
     const owner = characterOf(o.costume);
-    parts.push(`${owner !== face ? `${nameOf(owner)}'s ` : ""}${label(o.costume)}`);
+    parts.push(`${owner !== slot ? `${nameOf(owner)}'s ` : ""}${label(o.costume)}`);
   }
   if (o.head) parts.push(`head & hair: ${nameOf(characterOf(o.head))}`);
   if (o.source !== undefined && o.source !== slot) parts.push(`dancing ${nameOf(o.source)}'s part`);
@@ -171,10 +193,7 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
               className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-slate-800 disabled:opacity-40 touch:py-2"
             >
               <MemberIcon cid={cid} />
-              <span className="flex-1 whitespace-nowrap">
-                {nameOf(cid)}
-                {cid === slot && <span className="ml-1 text-xs text-slate-500">(herself)</span>}
-              </span>
+              <span className="flex-1 whitespace-nowrap">{nameOf(cid)}</span>
               {/* the tick keeps its place on every row, so the menu is as wide as its longest name and no wider */}
               <Check size={13} className={cid === current ? "text-action" : "invisible"} />
             </button>
@@ -222,8 +241,6 @@ interface PickerProps {
   story?: boolean;
   /** Other words than the live's or the story's (the Project Sekai MV player: "Default", "this MV"). */
   words?: PickerWords;
-  /** Offer the head & hair tab (LiveStage.graftHead; the story reader's StageCanvas). */
-  heads?: boolean;
   /** Project Sekai stand-ins, as another "character" in the grid (the story reader). */
   pjsk?: PjskChoice;
 }
@@ -274,7 +291,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
  */
 export function CostumePickerDialog({
   slot, name, override, members, recorded, recordedNow = null, liveId, catalog, stage, onChange, onClose,
-  story = false, heads = true, pjsk, words: wordsProp,
+  story = false, pjsk, words: wordsProp,
 }: PickerProps & {
   /** The costume her slot wears at the moment (LiveStage.recordedCostume), for the preview. */
   recordedNow?: string | null;
@@ -354,7 +371,7 @@ export function CostumePickerDialog({
     if (c && catalog) return `${characterOf(c.id) !== slot ? `${nameOf(characterOf(c.id))}'s ` : ""}${costumeName(c, catalog).name}`;
     return tab === "head" ? "The outfit's own" : words.asRecorded;
   })();
-  const showHeads = heads && character !== PJSK;
+  const showHeads = character !== PJSK;
   const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
   const on = "ring-2 ring-action shadow-[0_0_0_4px_var(--tw-shadow-color)] shadow-action/15";
   const off = "ring-white/10 hover:ring-white/40";
@@ -458,8 +475,8 @@ export function CostumePickerDialog({
                       className={`${card} ${selected ? on : off}`}
                     >
                       <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
-                        <span className="px-2.5 pb-2 text-sm font-semibold leading-tight text-white">{m.name}</span>
-                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>}
+                        <span className="px-2.5 pb-2 text-sm font-medium leading-tight text-white">{m.name}</span>
+                        {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action-gradient px-1 text-[10px] font-medium uppercase tracking-wide text-white">wearing</span>}
                       </div>
                       <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">Project SEKAI</div>
                     </button>
@@ -514,7 +531,7 @@ export function CostumePickerDialog({
                           <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>{words.here}</span>
                         )}
                         {group.some((x) => x.id === worn) && (
-                          <span className="absolute right-1 top-1 rounded bg-action px-1 text-[10px] font-medium uppercase tracking-wide text-ink">wearing</span>
+                          <span className="absolute right-1 top-1 rounded bg-action-gradient px-1 text-[10px] font-medium uppercase tracking-wide text-white">wearing</span>
                         )}
                         {/* the name over the picture's foot, on a shade */}
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
@@ -616,7 +633,7 @@ export function CostumePickerDialog({
           )}
           <button
             onClick={() => wear()}
-            className="shrink-0 rounded-full bg-action px-5 py-1.5 font-semibold text-ink hover:brightness-110 sideways:min-h-11"
+            className="shrink-0 rounded-full bg-action-gradient px-5 py-1.5 font-medium text-white hover:brightness-110 sideways:min-h-11"
             title={changed ? "Wear what the preview shows" : "Close"}
           >
             {changed ? "Wear" : "Done"}
@@ -651,7 +668,7 @@ function StillPreview({ catalog, outfit, head, pjsk, overlay }: {
     >
       {pjsk ? (
         <div className="text-center">
-          <div className="text-xl font-semibold text-white">{pjsk.name}</div>
+          <div className="text-xl font-medium text-white">{pjsk.name}</div>
           <div className="mt-1 text-xs text-slate-400">Project SEKAI</div>
         </div>
       ) : has(outfit) ? (

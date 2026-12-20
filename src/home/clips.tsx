@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
+import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
+import { MemberBadge } from "../components/MemberBadge";
 import { fmtClock, jstDate } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 
@@ -131,14 +132,14 @@ function ClipVideo({ clip, loop, onEnded, className, frame, children }: {
   );
 }
 
-/** Each member on stage as her colour, with the names for a screen reader. */
+/** Each member on stage as her badge (her colour and symbol), with the names for a screen reader. */
 export function MemberRow({ ids }: { ids: number[] }) {
   const named = ids.filter((id) => MEMBER_COLORS[id]);
   if (!named.length) return null;
   return (
-    <span className="flex items-center gap-1" role="img" aria-label={`On stage: ${named.map((id) => MEMBER_NAMES_EN[id] ?? id).join(", ")}`}>
+    <span className="flex flex-wrap items-center gap-1" role="img" aria-label={`On stage: ${named.map((id) => CAST_NAMES_EN[id] ?? id).join(", ")}`}>
       {named.map((id) => (
-        <span key={id} className="h-2.5 w-2.5 rounded-full" style={{ background: MEMBER_COLORS[id] }} />
+        <MemberBadge key={id} characterId={id} decorative />
       ))}
     </span>
   );
@@ -155,7 +156,7 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
         return (
           <span
             key={`${s.start}`}
-            className={`absolute inset-y-0 ${current ? "bg-action" : "bg-muted/40"}`}
+            className={`absolute inset-y-0 ${current ? "bg-action-gradient" : "bg-muted/40"}`}
             style={{ left: at(s.start), width: `calc(${at(s.end)} - ${at(s.start)})` }}
           />
         );
@@ -208,7 +209,7 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
         <div className="flex items-start gap-3">
           <a href={clipLink(clip)} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
             {clip.song && (
-              <span className="block truncate font-jp text-base font-semibold text-fg">
+              <span className="block truncate font-jp text-base font-medium text-fg">
                 {clip.song.ja}
                 {clip.song.en !== clip.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip.song.en}</span>}
               </span>

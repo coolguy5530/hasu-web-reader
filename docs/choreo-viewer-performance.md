@@ -65,8 +65,8 @@ frame: `cpu` until update returns, `frame` until a 1-pixel readback returns (the
 in turn within each run (`--variants`), because other sessions kept the machine at load average ~40 that day:
 compare the numbers within one table, not with the ones above. "Phone class" is the Light preset at a 390 × 844
 DPR 3 portrait page (a 573 × 322 canvas) with CDP's CPU throttle at 4×; nothing here throttles the GPU. The dev
-server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip-stored GLBs with their
-`Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
+server reads the local store (`VITE_ASSET_BASE_URL=`; vite.config.ts serves its gzip- or Brotli-stored GLBs with
+their `Content-Encoding`). BGP 47:32, 11 members, 3D stage, front view:
 
 | per frame, median | desktop, Game (992 × 606) | phone class, Light |
 | --- | --- | --- |
@@ -169,6 +169,19 @@ camera presets); 撫子祭: 540 → 325. Frames match to < 0.02% of pixels. Fram
 barely moves (it isn't draw-call-bound there). Left: the ~80 track-driven hall renderers (the data
 texture above).
 
+**Track-driven renderers: measured, left out (2026-12-18).** The cheap version of the data texture needs no shader
+change: renderers copied from one material that the same renderer tracks write (same timelines, same tracks, in order)
+get the same writes in the same order, so they can share a batch drawn with the first one's material (tried as a
+~20-line change: `StageLighting.drivenMaterials` returning each material's list of tracks, added to `batchVenue`'s key;
+not kept). The visible opaque driven renderers (110 in BGP, 76 in 竜胆祭; #64's "~80" was an estimate) go into 39 and 36
+batches. A frame saves fewer draws than that, as renderers outside the view weren't drawn anyway. Measured with those
+batches switched back to their renderers in the same page, in turn (`live_perf.mjs --variants`): BGP 47:32 phone class
+(Light), 183 vs 226 draws, frame 40.4 vs 40.2 ms; 竜胆祭 69:45 Game, orbit cpu 5.5 ms batched vs 5.1 unbatched on the
+desktop and 27.4 vs 26.2 at phone class. A draw costs about 0.006 ms of CPU at 4× (un-batching all of #64's batches as
+well, 204 draws more than batched, was +1.3 ms), less than the extra batches' per-frame matrix sync and per-instance
+culling. Not merged. The full data texture would merge only ~20 more draws (one batch per source material) for shader
+changes on every driven property, so it isn't worth building either.
+
 ### D. Instance the moving lights
 
 The 146 beam cones share one shader, and so do the 134 pools. Draw each kind as one
@@ -261,6 +274,27 @@ functions of t. Run them in a Web Worker and post compact typed arrays (bone qua
 states) back each frame, double-buffered, so input and rendering never wait on them. Seeks become
 "ask the worker for t" without frame hitches.
 
+**Measured, not worth it (2026-12-18).** BGP 47:32, Game, headless Chrome on the M5 Max, desktop / 4× CPU:
+- the DMX engine (`DmxEngine.update`): 0.2 / 0.7 ms per playback frame. Its renderer half (uniforms, meshes), 0.3 / 1.3 ms,
+  has to stay with the scene. Light, what phones run by default, has the moving lights off: neither runs (only
+  `DmxRenderer.setTime`, for the mirror ball's dots).
+- a seek's catch-up (600 s back, 300 s on, 30 s back): 1.7–2.8 / 7–11 ms in one frame, already capped at `budgetMs`
+  (12 ms) a frame.
+- parsing a 60 s chunk once it's downloaded: motion 0.1 / ≤ 0.6 ms (typed-array views onto the download), lip ~0,
+  sub-bones 0.3 / 1.4 ms. The gzip is undone by the browser's network stack, off the main thread already.
+- the humanoid solve: E's 0.23 ms.
+
+A worker would take at most ~0.7 ms off a phone-class Game frame in playback, and the one ≤ 12 ms frame after a seek
+in Game, and nothing off Light, for a second copy of the engine's state posted across every frame. What H didn't list is
+the main thread's largest cost on phones today: the members' cloth (`src/engine/cloth.ts`; BGP 47:32 on 2026-12-18,
+phone class: 12 ms of a frame's 37 ms of CPU, frame 40 ms; desktop: 2.2 ms of 11 in the 2026-12-16 table). It is per
+member and deterministic, so workers could step members in parallel, but its inputs are the posed bones and its outputs
+go back into them before the draw: the frame would have to wait for the workers between posing and drawing, splitting
+`update(t)` in two around an asynchronous hand-off. The bones can go across as transferred buffers (no copy); sharing
+memory instead needs cross-origin isolation, which GitHub Pages can't send as headers (a service worker such as
+coi-serviceworker can add them, and every cross-origin asset would then need CORP). Not attempted; it needs the user's
+go-ahead (a worker architecture).
+
 ### I. Smaller, faster assets
 
 - **meshopt / Draco geometry and KTX2 (Basis) textures** for the venue (~24 MB gzip today) and
@@ -274,9 +308,103 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   attributes, which three then reads as normalized integers. Real savings on the texture side need a lossy re-encode
   (Basis UASTC with RDO, ETC1S, or coarser ASTC blocks), which changes the game's data and the GPU memory.
   The story reader's costume bytes before line 1 are in story-reader.md, "What a part downloads before its first line".
-- **Prefetch around the playhead and the loop region**, and keep motion chunks and GLBs in the
-  Cache API / IndexedDB so revisits and loop jumps never hit the network (signed URLs change, so key
-  the cache by asset path, not URL).
+  **What a costume is made of, and the lossless levers ranked** (2026-12-18, `scripts/costume_bytes.py`, local store
+  checked against `gs://hasu-archive-assets` by MD5). Over the wire an `_astc.glb` is about 75% textures, 19% geometry
+  (tangents, UVs, normals, positions, indices, in that order), 5% morph targets, 1% skin; for 3d_costume_1002102101,
+  4.59 MB as gzip: textures 3.28, geometry 1.03, morphs 0.19, skin 0.06. Per ASTC costume, as share of its gzip download:
+  1. **Brotli instead of gzip** (q11, 16 MB window; the same bytes once decoded, so no loader change): −21.5% on average
+     over 40 random costumes (5.09 → 3.99 MB; 16–43% per file), −7.9% for the plain `<id>.glb` (3.00 → 2.76 MB; its WebP
+     barely compresses). The window is what helps: gzip's 32 KB can't reach repeats across textures and meshes. zstd -19
+     with a long window gets less (4.05 MB where Brotli gets 3.71 for 3d_costume_1001102101). Brotli output has no
+     timestamp, so a re-upload of an unchanged file keeps its MD5 and directory version. **Adopted 2026-12-18:** GLBs are
+     stored `Content-Encoding: br` (`upload_assets_gcs.sh`, `scripts/glb_brotli.py`; asset-server.md, "Downloading"),
+     checked first on GCS, the CDN, Chrome and iPhone Safari with a test object. The 950 costume GLBs (11.13 GB raw)
+     are 2.92 GB as Brotli, uploaded that way on 2026-12-19 (with the 950 split files below, 1.77 GB). With Brotli costumes, 104-ep3-part3 had 19.99 MB before line 1's stage instead of
+     23.25 and was ready at 17.6 s instead of 19.9 (its gate still timed out); 103-ep17-part1 10.61 MB instead of 11.56,
+     11.8 s instead of 12.2.
+  2. **Mip level 0 of every texture deferred** (fetched after the first frame): −46 to −50% of the first download (six
+     costumes, under gzip or Brotli). Not lossless while it lasts: the members show their half-size mips until the top
+     level arrives. Split in two and both Brotli, the first part is 58–62% smaller than today's gzip `_astc.glb` (seven
+     costumes, e.g. 4.92 → 1.85 MB, level 0 1.90 MB after it), 1.1–1.3% more in all than one file. Served that way,
+     104-ep3-part3's costumes were in at 14.2 s instead of 27.2, its gate no longer timed out (ready at 16.3 s, 15.41 MB)
+     and its 12 s opening played; 103-ep17-part1 was ready at 10.5 s (9.05 MB). In the reader at desktop size (2×)
+     dropping level 0 changes 1.6–4.5% of a close-up's pixels, at phone size (390×844, 3×) 0.1–2.1%, almost all slightly.
+     **Built 2026-12-18 (the user approved the look):** `scripts/export_astc_split.py` (run by `export_astc.py`) writes
+     `<id>_astc_lo.glb` and `<id>_astc_mip0.glb`; `src/engine/deferredMip0.ts` puts level 0 back in place (each texture
+     sharing the data disposed, given the full chain in a new Source, uploaded again where it's next drawn, one texture a
+     frame). Checked: the split rebuilds every KTX2 of `_astc.glb` byte for byte (seven costumes, glTF JSON identical).
+     Same frame, three ways (whole `_astc.glb`; lo with level 0 refused; lo + level 0): in the reader, 104-ep3-part3 line 4
+     opened directly with the page clock frozen (desktop, 2×), the half-size frame differs from the whole one in 469,180
+     of 2.17 M pixels and lo + level 0 in 0; in the choreo viewer, fes-20251031 paused at 900 s with the camera on a
+     member's face, 628,019 and 0 of 4.65 M (two whole runs 0 apart). A frame where the half-size one doesn't differ
+     (members off screen, under a cover, or too small for level 0) checks nothing: the first tries were such frames. On the throttled phone (a local build, costumes
+     served as Brotli lo + level 0) 104-ep3-part3 was ready at 16.6 s with its opening played, and its three members'
+     level 0 came 9–10 s after the stage, by the opening's end; 103-ep17-part1 was ready at 11.0 s.
+     **On a slow connection, 256 px first (2026-12-19, the user's choice: "only on a slow connection").** Lower cuts of
+     the first download, five costumes under Brotli (3.69 MB a costume whole): half size (`_astc_lo.glb`) 1.88 MB (51%),
+     512 px 1.62 MB (44%), 256 px 1.15 MB (31%), 128 px 0.98 MB (27%); the costume without any texture data is 0.85 MB
+     (23%), the floor. The same close-up with only the first download: half size and 512 px look like the full textures,
+     at 256 px the costume's flower print and lace go blurry, at 128 px they smear (the face holds up: the eyes have their
+     own small textures and the outlines are geometry). So `export_astc_split.py` writes a second pair,
+     `<id>_astc_lo256.glb` (levels of 256 px and less) and `<id>_astc_top256.glb` (the rest, several levels a texture,
+     `bufferViews` in its entries), and the viewers take it when `slowConnection()` (`src/engine/slowLink.ts`: under
+     2 MB/s by the page's own downloads, the reader's existing `slowLink`, or data saver / 2g / 3g) says so, unless the
+     site kept a copy of the other pair (`assetCache.ts storedCopy`, so a revisit doesn't download the costume again).
+     Either pair is the whole costume's bytes; the bucket holds both (uploaded 2026-12-19: 475 costumes, both pairs; one
+     `_astc_top256.glb` didn't arrive in the first transfer and was uploaded again). A lo GLB whose top-levels file 404s
+     stays at its cut-down levels, so that costume's next loads take the half-size pair instead. A top-level download in flight is aborted when its
+     costume is freed (a part change, a costume unloaded while seeking: checked with "Next part" mid-download, which
+     plain #257 left downloading). BGP 47:32 on the throttled phone (`scripts/live_load.mjs`, production builds, two
+     runs each, identical to 0.03 s): all 11 members drawn at 45.0 s with the half-size files, 31.1 s with 256 px (81 s
+     with the whole `_astc.glb`), everything sharp at 85.3 s either way, 87.3 MB in all either way. Unthrottled, the
+     viewer takes the half-size pair. The 256 px path's last frame (on-air close-up, after its top levels) is 0 px off the
+     half-size path's. The reader, same phone (`story_load.mjs`), stage ready with the half-size files → 256 px:
+     103-ep17-part1 12.3 → 11.6 s, 105-ep6-part5 9.3 → 8.9 s; 104-ep3-part3 timed out (15 s gate, opening skipped) in all
+     three half-size runs and was in at 16.4 and 17.6 s with its opening played in two of three 256 px runs. In the third
+     the music hold (`holdGlbs`) let the GLBs go only at its 10 s limit, though the music was in by 8.6 s (seen once in
+     six runs, not explained). The reader gains less than the choreo viewer: a line shows one to three members, and
+     104-ep3-part3 waits on its set (`ppadv106_clubroom.glb`, 3.2 MB) too.
+  3. **The prefab's inactive meshes** (hidden by every viewer; `Hair_Ponytail_FesOnly`, `Loafer`, `EyeLens`): −0.1 to −7%
+     under gzip, but only −0.1 to −1.7% under Brotli, whose window already finds the FesOnly ponytail in the normal one.
+  4. **TEXCOORD_1** (the costume shaders feed `in_TEXCOORD1` zeros): −1.3 to −2.4% (gzip), −1.5 to −2% (Brotli).
+  5. zstd-supercompressed KTX2 (−6% under gzip, above) and lossless meshopt (bigger) lose to Brotli on the same bytes.
+- **Prefetch around the playhead and the loop region**: not done; the chunk loader keeps the chunks within 3 minutes
+  of the playhead (`chunkCache.ts`).
+- **Kept between visits** (#165, built 2026-12-19): the choreo viewer keeps what it fetches under `live/` (chunks,
+  venues and their textures, props, items, the live's JSON) and the costumes in the Cache API, as the reader has since
+  #216 (`src/assetCache.ts`; asset-server.md, "Asset versions and caching", for the budgets and what isn't kept). The
+  issue's premise was half right: a versioned signer link is the same for a whole 6-day window (asset-server.md),
+  so a desktop Chrome whose disk cache holds the files already didn't download them again; what re-downloaded was every
+  browser whose HTTP cache doesn't keep them (iPhone Safari keeps little, and phones' caches are small) and everyone
+  after the window rolls over. Measured with `scripts/live_cache.mjs` (production builds of main and of the change,
+  served from the local store by `scripts/slow_network_serve.mjs --kbps 9000 --rtt 170`, the signer's redirects and the
+  bucket's headers; iPhone viewport, CPU 4×, 3D stage on; fes-20260330 at 1100 s, B = fes-20251031; playback at 2×).
+  "HTTP cache off" is `Network.setCacheDisabled`, the stand-in for a phone or a new link window; "on" is a profile on
+  disk, a desktop Chrome. MB over the network, and when every member on stage had her model:
+
+  | | HTTP cache off: main | with the copies | HTTP cache on: main | with the copies |
+  | --- | --- | --- | --- | --- |
+  | (a) 友達になれる場所 (1100–1358 s) as an A–B loop, passes 2 and 3 | 40.7, 43.9 MB | **3.1, 2.4 MB** | 3.1, 2.4 MB | 3.1, 2.4 MB |
+  | (b) seek back 30 s after a minute, play 30 s | 0 MB | 0 MB | 0 MB | 0 MB |
+  | (c) the same link again | 65.7 MB, 21.6 s | **2.0 MB, 4.7 s** | 16.1 MB, 8.2 s | **0.6 MB, 3.1 s** |
+  | (d) A, B, then A again (the second A) | 65.7 MB, 22.3 s | **2.0 MB, 4.3 s** | 16.0 MB, 8.0 s | **0.4 MB, 3.1 s** |
+  | first visit (4 runs each, a fresh profile) | 65.7 MB, 21.8–22.4 s (sharp 43.5–44.2 s) | 65.7 MB, 21.8–22.4 s (sharp 42.7–44.2 s) | 65.7 MB, 21.9–22.7 s (sharp 43.9–44.8 s) | 65.7 MB, 22.0–22.3 s (sharp 43.8–44.6 s) |
+
+  - (a): main downloads each pass's chunks (22 MB) again and the costumes a phone freed 30 s after they left the stage
+    (`RIG_IDLE_MS`); with the copies passes 2 and 3 are the audio alone. (When pass 1 hasn't finished its downloads by the
+    wrap, at 2× on 9 Mbps, pass 2 finishes them: 23.4 MB in one earlier run, nothing downloaded twice.)
+  - (b): nothing either way; the chunks within 3 minutes are still in memory and the costumes on stage stay loaded.
+  - (c), (d): what's left is `audio.m4a` (`<audio>`, not kept) and the page's code; with the HTTP cache on, main
+    downloads the costumes again because the revisit is fast enough that `slowConnection()` picks the half-size pair
+    over the 256 px one it has (the copies' `storedCopy` keeps the first pick; it never matched the choreo viewer's
+    unversioned costume URLs until this change).
+  - What a visit stores: fes-20260330's first load 57.7 MB in 90 copies, the loop's song 86.9 MB, A and B 118.8 MB.
+  - The frame after a load (paused at 1100 s, members, venue and crowd in view), same Chrome set-up: main's and the
+    change's first loads, and the change's load from the copies, differ by 4–11 px of 2.96 M, 4 of them in the 3D view, as
+    two runs of main do.
+  - Two things on the test server that look like a slower first load and aren't (both noted in `live_cache.mjs`): a server that hasn't served the files yet compresses each on its first request (Brotli 11) and holds
+    every request meanwhile; and the shaper's first burst can make `slowConnection()` pick the half-size costumes (members
+    ~48 s instead of ~22 s), which main did in 5 of 29 loads too.
 
 ### J. Smaller things
 
@@ -290,9 +418,13 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   frame (median of three alternating runs), pixel-identical. A small win; most of the rest is the
   per-frame clip mixing and the save/restore of every written uniform.
 - Share programs: give equal material configurations the same `customProgramCacheKey` so three
-  doesn't compile duplicates (55 programs live at 47:32).
-- Split view renders the scene twice. In Light/Minimal, render the back view at half resolution.
-- Longer term: WebGPU renderer with render bundles for the static venue.
+  doesn't compile duplicates (55 programs live at 47:32, 2026-12-07). **Measured (2026-12-18): nothing to share.** BGP
+  47:32, Game: 87 programs live (the crowd, effects, flares and VLBs came since), from 87 distinct GLSL sources. The toon programs differ by real features (skinning, each face mesh's
+  morph target count, double-sided), and three already reuses one program for equal configurations.
+- Split view renders the scene twice. In Light/Minimal, render the back view at half resolution. Split view went with
+  #118 (see Quality above), so there's no back view left to shrink.
+- Longer term: WebGPU renderer with render bundles for the static venue. Not attempted: every custom `ShaderMaterial`
+  (toon, lightbake, DMX, effects) would have to be ported to TSL.
 
 ### K. Work out the world matrices once per frame
 
@@ -322,6 +454,31 @@ the scene with the frame number stepped back by one. 105-ep5-part4 line 34, head
 M5 Max (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442, 0.65–0.69 → 0.46 ms at 1704×786 (as
 cheap as no mask), byte-identical frames.
 
+### N. Leave hidden subtrees out of the world matrices
+
+**Done (2026-12-18).** K's one update a frame still walked every node, and ~40% of them are hidden: the costumes a
+member isn't wearing (each member's rigs stay loaded), members off stage, members `cull` hides out of view, the venue
+while it's off. BGP 47:32 has 9,092 nodes, 3,601 of them under a hidden object. `LiveStage.updateWorld()` now updates
+only the scene's visible top-level children; what poses a hidden rig brings the matrices it reads up to date itself
+(the cloth updates its model, items and `getWorldQuaternion` walk their chains), and a rig shown again is updated in
+the same frame's pass. `updateWorld` per playback frame, timed inside `update(t)` with the two versions alternating every
+20 frames over 480 (a wrapper on `updateWorld` in the page; load average 20–40 that day):
+
+| | before | after |
+| --- | --- | --- |
+| phone class, Light | 7.0 ms (p95 8.6), frame cpu 48.6 ms | 5.0 ms (p95 6.3), frame cpu 46.0 ms |
+| desktop, Game | 1.6 ms (p95 2.2), frame cpu 16.7 ms | 1.2 ms (p95 1.7), frame cpu 16.4 ms |
+
+Whole frames through `live_perf.mjs` moved within the day's noise (±3 ms between runs). Pixel-identical: playback
+sequences rendered both ways in one page, compared every 10–20 frames: BGP 47:32 front, mirrored, fan cam (6 members
+culled), the stream's camera for 10 s (Light, cuts and culling), members leaving (60:55) and coming back (64:26), on
+Light and Game; 竜胆祭 69:45 playing and orbiting. 0 px everywhere (竜胆祭's first run of a page differs from its later
+ones by the same pixels with or without the change). The deployed site and the branch through `compare_archive.py`
+(BGP 2852, 2900, 3872, 4100 s): 0 px.
+
+The rest of `updateWorld` is the visible members (~300 nodes each), which the cloth's own `model.updateMatrixWorld(true)`
+has already worked out once that frame, and the static venue (2,422 nodes, none moving in Light; the moving heads in Game).
+
 ## 3. Minimal as the data saver on mobile data (decided 2026-12-08, built 2026-12-16 as Practice, #137)
 
 Data, not GPU, is the cost on cellular. Stored sizes for fes-20260330: costumes 153 MB (22 ×
@@ -350,7 +507,8 @@ Decisions:
   - Whenever the viewer switches by itself, show a dismissible notice ("Data saver on (mobile
     data) · Turn off") so nothing changes silently.
 - **Separately, for everyone:** a path-keyed Cache API layer for motion, sub-bones, lip-sync and
-  GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download).
+  GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download). Built 2026-12-19
+  (#165; section 2.I, "Kept between visits", where the premise is corrected: versioned links are stable for 6 days).
 
 What was built (2026-12-16, #137; `src/live/dataSaver.ts`, `LiveViewer.tsx`). The preset called Minimal above is
 Practice in the Quality menu:
@@ -374,7 +532,8 @@ Practice in the Quality menu:
 - Measured on fes-20231030 (Android layout, 60 s playing from 600 s, local assets): 14.9 MB on Light (phones' Auto
   default) vs 8.3 MB with the data saver; the difference is the sub-bones (6.6 MB/min there). The plan's 200 MB vs
   35–40 MB compared a computer's background preload, which phones haven't done since lowMemory.
-- Not done: With×MEETS (no Practice there; phones open it on Light) and the Cache API layer (the last decision above, #165).
+- Not done: With×MEETS (no Practice there; phones open it on Light). The Cache API layer (the last decision above) was built
+  on 2026-12-19 (#165).
 
 Effort: detection + defaults + prompt + notice ~half a day; lazy costumes / no sub-bones / no venue
 autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
@@ -386,7 +545,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
 | 2 | ~~B. Scrub LOD~~ **done for the cloth (#167)**: phone-class scrub p95 70.7 → 46.2 ms; bloom, pools and resolution measured, no gain | high for scrubbing | low–medium | none at rest (a click's frame) |
 | 3 | ~~Quality presets + Auto (section 1)~~ **done (#30, Auto #43)** | high on weak machines | medium | opt-in |
-| 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; track-driven ones not yet | medium (camera moves) | low | none |
+| 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; ~~track-driven ones~~ measured: 43 fewer draws, no faster (slower on 竜胆祭), left out | medium (camera moves) | low | none |
 | 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |
 | 6 | ~~L. Posing without whole-model matrix updates~~ **done (#72, #73)** | medium (every frame, scales with members) | low | none |
 | 7 | ~~F. Skip unseen members, tiny members' outlines~~ **done in Light/Minimal (#67)** | high in close-ups | low–medium | outlines only |
@@ -394,7 +553,8 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 9 | ~~G. Skip bloom when nothing is bright~~ measured: ~0.15 ms on half the frames, not pixel-identical, skipped (G) | | | |
 | 10 | ~~Lighting tracks (J)~~ **done for the avatar tracks (#76)**: 0.42 → 0.34 ms; the venue's renderer tracks are ~0.07 ms | low | low | none |
 | — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
-| 11 | H, I, rest of J | varies | varies | none |
+| 11 | ~~H~~ measured: ≤ 0.7 ms a phone-class Game frame, nothing in Light, left out; I (#196); ~~rest of J~~ measured: no duplicate programs, split view gone | varies | varies | none |
+| 12 | ~~N. Hidden subtrees out of the world matrices~~ **done (2026-12-18)**: phone-class `updateWorld` 7.0 → 5.0 ms per frame | low–medium (every frame) | low | none |
 
 Ruled out: **half-resolution pool depth** (the game's `_LowResolutionDepthTex`). Measured no gain
 here (7.6 vs 7.8 ms per pass) because the pass is draw-call-bound, and it would add slight halos at

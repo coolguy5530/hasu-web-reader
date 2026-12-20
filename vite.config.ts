@@ -1,6 +1,7 @@
-import { closeSync, cpSync, existsSync, openSync, readSync, readdirSync } from "node:fs";
+import { closeSync, cpSync, existsSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -22,7 +23,12 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base: basePath,
-    define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
+    define: {
+      __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+      // the beta lane's build (services/beta/deploy-site.sh, docs/beta.md): the feedback button, no load reports
+      __BETA__: JSON.stringify(process.env.VITE_BETA === "1"),
+      __BETA_SHA__: JSON.stringify(process.env.VITE_BETA_SHA ?? ""),
+    },
     // When all /assets/* come from VITE_ASSET_BASE_URL, skip copying the multi-GB local
     // public/assets/ cache into dist/ and copy only PUBLIC_DIRS and the files at public/'s top level
     // (web app manifests, icon).
@@ -30,9 +36,10 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       {
-        // The local store keeps the bucket's gzip-encoded objects as stored where gcloud didn't decompress them
-        // (the stage GLBs, 2026-12-16): serve those with their Content-Encoding, as the bucket does, so the dev
-        // server can read public/assets/ (VITE_ASSET_BASE_URL unset) instead of failing to parse them.
+        // The local store keeps the bucket's encoded objects as stored where gcloud didn't decompress them (gzip:
+        // the stage GLBs, 2026-12-16; Brotli: any GLB downloaded since GLBs are stored that way, #196): serve those
+        // with their Content-Encoding, as the bucket does, so the dev server can read public/assets/
+        // (VITE_ASSET_BASE_URL unset) instead of failing to parse them.
         name: "gzip-stored-assets",
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
@@ -41,11 +48,21 @@ export default defineConfig(({ command, mode }) => {
               const path = url.startsWith(server.config.base) ? url.slice(server.config.base.length - 1) : url;
               const file = resolve(ROOT, "public", `.${path}`);
               if (file.startsWith(resolve(ROOT, "public", "assets") + sep) && /\.(glb|json)$/.test(path) && existsSync(file)) {
-                const head = Buffer.alloc(2);
+                const head = Buffer.alloc(4);
                 const fd = openSync(file, "r");
-                readSync(fd, head, 0, 2, 0);
+                const n = readSync(fd, head, 0, 4, 0);
                 closeSync(fd);
                 if (head[0] === 0x1f && head[1] === 0x8b) res.setHeader("Content-Encoding", "gzip");
+                // (Brotli has no magic: a GLB that isn't one as is). Browsers ask for br only over HTTPS: decode it here
+                // for a request that didn't (a phone on the LAN over plain http)
+                else if (n === 4 && path.endsWith(".glb") && head.toString("latin1") !== "glTF") {
+                  if (/\bbr\b/.test(String(req.headers["accept-encoding"] ?? ""))) res.setHeader("Content-Encoding", "br");
+                  else {
+                    res.setHeader("Content-Type", "model/gltf-binary");
+                    res.end(brotliDecompressSync(readFileSync(file)));
+                    return;
+                  }
+                }
               }
             } catch {
               // a malformed URL: Vite answers it
