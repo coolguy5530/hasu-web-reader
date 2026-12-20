@@ -199,7 +199,7 @@ is the accent, made a single shade at the user's word (the end of this section):
   (`#stageSettingsPanel`, `setStageSettingsOpen` in its `reader/index.js`, fetched 2026-12-17): under the buttons on
   the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc (taken first, so the CSS full
   screen stays), the focus back on the cog. A tap on the stage only closes it, as YouTube's settings sheet; a drag (the
-  free camera) leaves it open. Its second language and translation rows show only in full screen, as Cleista's
+  free camera) leaves it open. Its languages and translation rows show only in full screen, as Cleista's
   `stage-settings-fs-only`; the cog and the sliders never have both panels open. Until #195 the cog opened the panel under the progress bar outside full screen,
   below the picture; that panel is now only the sliders button's. On phones the popover starts with Mute.
 

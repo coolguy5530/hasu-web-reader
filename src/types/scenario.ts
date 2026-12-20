@@ -402,15 +402,15 @@ export type PrefetchMode = "off" | "next1" | "next5" | "all";
 export interface ReaderSettings {
   primaryTranslationId: string;
   showSubtitles: boolean;
-  showSecondaryLanguage: boolean;
-  subtitleLayout: "side-by-side" | "stacked" | "primary-only";
+  /** which languages the stage subtitles show: the translation and the Japanese, or one of them */
+  subtitleLanguages: "both" | "en" | "jp";
+  subtitleLayout: "side-by-side" | "stacked";
   textSpeed: number; // 1..5 (5 = instant)
   enable3DStage: boolean;
   stageResolution: StageResolution;
   cameraMode: "adv" | "orbit";
   autoPlayDelaySec: number;
   showFurigana: boolean;
-  hidePrimaryWhenTranslated: boolean;
   prefetchMode: PrefetchMode;
   pauseWhenHidden: boolean;
   removeRoundedCorners: boolean;
