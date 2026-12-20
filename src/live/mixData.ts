@@ -175,7 +175,9 @@ export const MIX_SONGS: Record<number, SongMix> = {
     // chart 105101; the 104期 / SAKURA / BGP charts' heart scores space the same
     bpm: 162,
     placements: [
-      { section: "1in", anchor: { gapAfter: "一緒に見たい" }, mix: "standard", layer: "mix", tier: "established", sources: ["hasumix-db", "kousotsu", "onshitsu"] },
+      // the verses open on a pickup (むねに, ここで: about 1.5 beats, where the alignment has it right: SAKURA's 2in), the bar
+      // line on 舞 / 出
+      { section: "1in", anchor: { gapAfter: "一緒に見たい", downbeat: "舞" }, mix: "standard", layer: "mix", tier: "established", sources: ["hasumix-db", "kousotsu", "onshitsu"] },
       {
         section: "1A",
         anchor: { at: { line: "もっと追いかけ", edge: "end" } },
@@ -195,7 +197,7 @@ export const MIX_SONGS: Record<number, SongMix> = {
         tier: "hardcore",
         sources: ["hasumix-db"],
       },
-      { section: "2in", anchor: { gapAfter: "DreamBelieversIbelieve" }, mix: "japanese", layer: "mix", tier: "established", sources: ["hasumix-db", "kousotsu", "onshitsu"] },
+      { section: "2in", anchor: { gapAfter: "DreamBelieversIbelieve", downbeat: "出会" }, mix: "japanese", layer: "mix", tier: "established", sources: ["hasumix-db", "kousotsu", "onshitsu"] },
       {
         section: "2A",
         anchor: { from: { line: "ここで出会えた" }, to: { line: "思いっきり飛ぶ", nth: 2, edge: "end" } },
