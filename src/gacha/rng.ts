@@ -63,11 +63,33 @@ export interface Drawn {
 }
 
 /** A purchase of `count` cards: card i is slot i. */
-export function drawPurchase(detail: GachaDetail, count: number, gift: boolean, int: IntSource = cryptoInt): Drawn[] {
+/** One card among the tier's cards that `keep` accepts, at their own odds relative to each other; null if none. */
+export function drawCardWhere(tier: GachaTier, keep: (series: number) => boolean, int: IntSource = cryptoInt): number | null {
+  const cards = tier.cards.filter(([series]) => keep(series));
+  const total = cards.reduce((a, [, odds]) => a + odds, 0);
+  if (!total) return null;
+  let r = int(total);
+  for (const [series, odds] of cards) {
+    if (r < odds) return series;
+    r -= odds;
+  }
+  return cards[cards.length - 1][0];
+}
+
+/**
+ * A purchase of `count` cards: card i is slot i. `guarantee` (the simulator's own mode, not the game's): when none of
+ * the cards is one it accepts (UR, BR or LR), the last card is drawn again among those of its slot, at their own odds.
+ */
+export function drawPurchase(detail: GachaDetail, count: number, gift: boolean, int: IntSource = cryptoInt, guarantee?: (series: number) => boolean): Drawn[] {
   const out: Drawn[] = [];
   for (let slot = 1; slot <= count; slot++) {
     const tier = tierFor(detail, slot);
     out.push({ series: drawCard(tier, int), slot, item: gift ? drawItem(tier, int) : null });
+  }
+  if (guarantee && out.length && !out.some((d) => guarantee(d.series))) {
+    const last = out[out.length - 1];
+    const series = drawCardWhere(tierFor(detail, last.slot), guarantee, int);
+    if (series !== null) last.series = series;
   }
   return out;
 }

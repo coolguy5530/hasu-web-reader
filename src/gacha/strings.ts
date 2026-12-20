@@ -91,6 +91,8 @@ export const STRINGS = {
     resetSave: "記録をリセット",
     resetConfirm: "引いたカード・SIsCa・履歴をすべて消しますか？",
     switchLang: "English",
+    guaranteeMode: "UR以上確定モード",
+    guaranteeNote: "毎回UR・BR・LRが1枚以上（このサイトだけのモード）",
     // confirm (TPopupGachaJewelConfirm)
     confirmTitle: "確認",
     confirmText: (cost: string, count: number) => `${cost}を使用して\nガチャを${count}回引きますか？`,
@@ -188,6 +190,8 @@ export const STRINGS = {
     resetSave: "Reset everything",
     resetConfirm: "Clear the cards you've pulled, the SIsCa spent and the history?",
     switchLang: "日本語",
+    guaranteeMode: "UR-or-better mode",
+    guaranteeNote: "At least one UR, BR or LR every pull (this site's own mode, not the game's)",
     confirmTitle: "Confirm",
     confirmText: (cost: string, count: number) => `Use ${cost}\nto pull ${count === 1 ? "once" : `${count} times`}?`,
     pull: "Pull",

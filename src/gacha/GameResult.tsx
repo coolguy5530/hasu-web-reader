@@ -6,6 +6,8 @@ import type { PulledCard } from "./state";
 import type { Strings } from "./strings";
 import { cardHover } from "./CardViewer";
 import { NOW_LOADING, useLoadingTask } from "./loading";
+import { MuteButton } from "./MuteButton";
+import { loadFailed } from "./telemetry";
 
 /**
  * GachaResultNewUI (the client's level4; layout from its prefab tree, docs/gacha.md): on ui_gacha_result_bg_image,
@@ -123,7 +125,7 @@ function Cell({ u, c, index, t, x, y, delay, onCard, onArt }: { u: number; c: Pu
         className="overflow-hidden transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         title={`${card.r} ${card.name}`}
       >
-        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={onArt} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={(e) => (loadFailed(e.currentTarget.src), onArt())} className="absolute inset-0 h-full w-full object-cover" />
         <img src={assetUrl(cardFrame(card))} alt="" className="absolute inset-0 h-full w-full" />
         <CardCorner u={u} card={card} />
       </button>
@@ -229,6 +231,7 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label={t.resultTitle}>
       <img src={ui("ui_gacha_result_bg_image")} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <MuteButton t={t} />
       <div className="relative h-full" style={{ width: 1080 * u }}>
         {/* Body: the column below the header (100) */}
         <div className="absolute inset-x-0" style={{ top: `calc(env(safe-area-inset-top) + ${100 * u}px)`, bottom: "env(safe-area-inset-bottom)" }}>

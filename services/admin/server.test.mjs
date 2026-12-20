@@ -262,7 +262,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -289,6 +289,9 @@ const ld = (await invoke({ url: "/api/loads?days=3", headers: session })).json()
 assert.equal(ld.days, 3);
 assert.deepEqual(ld.pages, {});
 assert.deepEqual(ld.prs, []);
+const gc = (await invoke({ url: "/api/gacha?days=3", headers: session })).json();
+assert.equal(gc.days, 3);
+assert.deepEqual(gc.sites, {});
 const rd = (await invoke({ url: "/api/reading?days=3", headers: session })).json();
 assert.equal(rd.readers, 0);
 const ev = (await invoke({ url: "/api/events?hours=24&severity=WARNING", headers: session })).json();

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { List, Menu, House, Volume2, VolumeX } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { bannerArt, topMedia, type GachaBanner, type GachaDetail } from "./catalog";
 import { HeaderPill, PointsRow, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 import { gachaSound, useSoundOn } from "./sound";
 import { NOW_LOADING, useLoadingTask } from "./loading";
+import { trackMedia } from "./telemetry";
 import { pointsOf, type GachaSave, type HistoryEntry } from "./state";
 import type { Strings } from "./strings";
 
@@ -53,6 +54,8 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
   const src = assetUrl(media.url);
   const [ready, setReady] = useState<string | null>(null);
   useLoadingTask("top", ready !== src, null, NOW_LOADING);
+  const track = useMemo(() => trackMedia(src), [src]);
+  useEffect(() => () => track.leave(), [track]);
   const bg = `absolute transition-opacity duration-500 ${ready === src ? "opacity-100" : "opacity-0"}`;
   const bgBox: CSSProperties = { left: "50%", top: `calc(50% + ${70 * u}px)`, width: 1440 * u, height: 2020 * u, transform: "translate(-50%, -50%)", objectFit: "cover" };
   return (
@@ -61,9 +64,9 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
       {/* GachaTopBackground: the movie (the featured cards' art in turn) or the still */}
       <img src={assetUrl(bannerArt(banner.id))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl" />
       {media.kind === "movie" ? (
-        <video key={src} src={src} muted autoPlay loop playsInline onCanPlay={() => setReady(src)} className={bg} style={bgBox} />
+        <video key={src} src={src} muted autoPlay loop playsInline onCanPlay={() => (track.shown(), setReady(src))} onError={track.failed} className={bg} style={bgBox} />
       ) : (
-        <img key={src} src={src} alt="" onLoad={() => setReady(src)} className={bg} style={bgBox} />
+        <img key={src} src={src} alt="" onLoad={() => (track.shown(), setReady(src))} onError={track.failed} className={bg} style={bgBox} />
       )}
 
       <div className="absolute inset-x-0 top-0" style={{ paddingTop: "env(safe-area-inset-top)" }}>

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { animGroup, cryptoInt, drawCard, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
+import { animGroup, cryptoInt, drawCard, drawCardWhere, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
 import { applyPull, emptySave, LIMIT_BREAK_CAP } from "./state.ts";
 
 const DATA = new URL("../../public/data/", import.meta.url);
@@ -124,4 +124,25 @@ test("1050317's guaranteed 10th card adds its notice's 解放Pt.×300, new or no
   assert.equal(cards[9].limitBreak, 300 + index.cards[tenth].lb);
   for (let i = 0; i < 40; i++) save = applyPull(save, index, b, d, drawn, ["paid", 3000]).save;
   assert.equal(save.lb[tenth], LIMIT_BREAK_CAP);
+});
+
+test("guarantee mode: a pull with no UR-class card gets its last card redrawn among them", () => {
+  const d = detail(1050323);
+  const urClass = (s) => ["UR", "BR", "LR"].includes(index.cards[s]?.r);
+  for (let i = 0; i < 300; i++) {
+    const ten = drawPurchase(d, 10, false, cryptoInt, urClass);
+    assert.ok(ten.some((c) => urClass(c.series)), "a 10-pull has a UR-class card");
+    const one = drawPurchase(d, 1, false, cryptoInt, urClass);
+    assert.ok(urClass(one[0].series), "a single pull is UR-class");
+  }
+  // the redraw keeps the UR-class cards' odds relative to each other
+  const tier = tierFor(d, 10);
+  const counts = new Map();
+  for (let i = 0; i < 20000; i++) {
+    const s = drawCardWhere(tier, urClass);
+    counts.set(s, (counts.get(s) ?? 0) + 1);
+  }
+  const ur = tier.cards.filter(([s]) => urClass(s));
+  const total = ur.reduce((a, [, o]) => a + o, 0);
+  for (const [s, o] of ur) assert.ok(Math.abs((counts.get(s) ?? 0) / 20000 - o / total) < 0.02, `${s}`);
 });
