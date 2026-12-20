@@ -11,7 +11,10 @@ import {
 import {
   EMPTY, filterAndSort, fromUrl, isFiltering, KINDS, LIMITED, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
 } from "./listState";
-import { drawPurchase } from "./rng";
+import { cryptoInt, drawPurchase } from "./rng";
+
+/** the rarities UR-or-better mode guarantees */
+const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
@@ -127,6 +130,22 @@ export default function GachaPage() {
   const [listOpen, setListOpen] = useState(false);
   const [searching, setSearching] = useState(!!initial.state.q);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // UR-or-better mode (the simulator's own): saved on the device
+  const [guarantee, setGuaranteeState] = useState(() => {
+    try {
+      return localStorage.getItem("gacha:guarantee") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setGuarantee = (on: boolean) => {
+    setGuaranteeState(on);
+    try {
+      localStorage.setItem("gacha:guarantee", on ? "1" : "0");
+    } catch {
+      // private mode: for this page only
+    }
+  };
   const [save, setSave] = useState<GachaSave>(loadSave);
   const [detail, setDetail] = useState<GachaDetail | null>(null);
   // a card opened big (CardViewer), over whatever is on screen
@@ -182,7 +201,9 @@ export default function GachaPage() {
     setLang(next);
   }, [lang]);
 
-  // the strip keeps the banner on screen in view
+  // which way the last prev / next went (the frame slides the next banner in from that side), 0 for a pick from the list
+  const slide = useRef(0);
+  // the strip keeps the banner on screen in view: a step glides it to the middle, anything else jumps there if it's off
   const stripRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // the list alone (scrollIntoView would scroll the page's fixed frame too)
@@ -190,10 +211,15 @@ export default function GachaPage() {
     const el = list?.querySelector<HTMLElement>(`[data-g="${banner?.id}"]`);
     if (!list || !el) return;
     const top = el.offsetTop - list.offsetTop;
-    if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTo({ top: top - (list.clientHeight - el.offsetHeight) / 2 });
-    }
+    const middle = top - (list.clientHeight - el.offsetHeight) / 2;
+    if (slide.current) list.scrollTo({ top: middle, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    else if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTo({ top: middle });
   }, [banner, stripOpen, shown, listOpen]);
+  // the slide is for the step that set it
+  useEffect(() => {
+    const id = setTimeout(() => (slide.current = 0), 400);
+    return () => clearTimeout(id);
+  }, [banner]);
 
   // GachaTopUI.OnButtonPrevBanner / OnButtonNextBanner, over the strip's order
   const step = useCallback(
@@ -201,6 +227,7 @@ export default function GachaPage() {
       if (!banner || !shown.length) return;
       const i = shown.findIndex((b) => b.id === banner.id);
       const next = shown[(i < 0 ? 0 : i + d + shown.length) % shown.length];
+      slide.current = d;
       setSelected(next.id);
     },
     [banner, shown],
@@ -228,7 +255,7 @@ export default function GachaPage() {
     (button: PullButton) => {
       if (!index || !banner || !detail) return;
       const before = pointsOf(save, banner);
-      let drawn = drawPurchase(detail, button.count, banner.price.gift);
+      let drawn = drawPurchase(detail, button.count, banner.price.gift, cryptoInt, guarantee ? (s) => URISH_R.has(index.cards[s]?.r) : undefined);
       if (FORCE && index.cards[FORCE]) drawn = drawn.map((d, i) => (i === drawn.length - 1 ? { ...d, series: FORCE } : d));
       const r = applyPull(save, index, banner, detail, drawn, button.cost);
       setSave(r.save);
@@ -242,7 +269,7 @@ export default function GachaPage() {
       notePull(r.cards.length);
       setDialog({ kind: "anim", button, cards: r.cards, reached, points: banner.exchange ? [before, after] : null, ownedBefore });
     },
-    [index, banner, detail, save],
+    [index, banner, detail, save, guarantee],
   );
 
   // the pull animation's shared files once the page is up; the banner's pack when its confirm opens (anim/assets.ts)
@@ -423,8 +450,14 @@ export default function GachaPage() {
           {/* the game's portrait frame at the height of the screen, its parts in canvas units scaled by height (the gacha
               canvas's CanvasScaler: 1080 × 1920, match height) */}
           <div className="relative h-full shrink-0 overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT), maxWidth: panel ? undefined : "100%" }}>
-            <TopBackground banner={banner} />
-            <GameTopScreen {...topProps} u={Math.min(view.h / 1920, (view.w - stripPx - 32) / 1080)} />
+            {/* a step slides the next banner in from the side it came from */}
+            <div
+              key={banner.id}
+              className={`absolute inset-0 ${slide.current > 0 ? "motion-safe:animate-[gachaSlideFromRight_320ms_ease-out_both]" : slide.current < 0 ? "motion-safe:animate-[gachaSlideFromLeft_320ms_ease-out_both]" : ""}`}
+            >
+              <TopBackground banner={banner} />
+              <GameTopScreen {...topProps} u={Math.min(view.h / 1920, (view.w - stripPx - 32) / 1080)} />
+            </div>
           </div>
           {panel && <InfoPanel banner={banner} index={index} t={t} onCard={setViewCard} />}
         </div>
@@ -456,6 +489,7 @@ export default function GachaPage() {
           }
         >
           <p className="whitespace-pre-line py-4 text-center font-jp text-sm leading-relaxed">{t.confirmText(costText(dialog.button.cost, t), dialog.button.count)}</p>
+          {guarantee && <p className="pb-2 text-center font-jp text-xs font-medium text-action">{t.guaranteeMode}</p>}
           <p className="pb-2 text-center font-jp text-xs text-white/60">
             {t.spent}: {save.sisca.toLocaleString()} → {(save.sisca + (dialog.button.cost[0] === "ticket" ? 0 : dialog.button.cost[1])).toLocaleString()}
           </p>
@@ -523,6 +557,17 @@ export default function GachaPage() {
             <MenuItem onClick={() => setDialog({ kind: "collection" })}>{t.collection}</MenuItem>
             <MenuItem onClick={() => setDialog({ kind: "history" })}>{t.history}</MenuItem>
             <MenuItem onClick={toggleLang}>{t.switchLang}</MenuItem>
+            <MenuItem onClick={() => setGuarantee(!guarantee)}>
+              <span className="flex items-center justify-between gap-3">
+                <span>
+                  {t.guaranteeMode}
+                  <span className="block text-[11px] text-white/55">{t.guaranteeNote}</span>
+                </span>
+                <span role="switch" aria-checked={guarantee} className={`relative h-5 w-9 shrink-0 rounded-full transition ${guarantee ? "bg-action-gradient" : "bg-white/20"}`}>
+                  <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${guarantee ? "left-[18px]" : "left-0.5"}`} />
+                </span>
+              </span>
+            </MenuItem>
             <MenuItem
               onClick={() => {
                 if (confirm(t.resetConfirm)) {

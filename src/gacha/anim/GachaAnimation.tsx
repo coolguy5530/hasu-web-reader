@@ -7,6 +7,7 @@ import { animGroup } from "../rng";
 import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
 import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
 import { GachaScene } from "./scene";
+import { MuteButton } from "../MuteButton";
 import { NOW_LOADING, useLoadingTask } from "../loading";
 import { loadAborted, loadFailed } from "../telemetry";
 import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type Timeline } from "./timeline";
@@ -586,6 +587,8 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           </div>
         )}
         {error && <p className="absolute inset-x-0 top-1/3 text-center font-jp text-sm text-white">{error}</p>}
+        {/* the sound on / off, out of the way of a UR / BR / LR movie */}
+        {!showMovie && <MuteButton t={s} />}
         {skipShown && (
           <button
             type="button"

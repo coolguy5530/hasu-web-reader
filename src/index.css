@@ -335,6 +335,16 @@ ruby > rt {
   to { opacity: 1; transform: none; }
 }
 
+/* the gacha's frame on a prev / next: the next banner sliding in (src/gacha/GachaPage.tsx) */
+@keyframes gachaSlideFromRight {
+  from { transform: translateX(22%); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes gachaSlideFromLeft {
+  from { transform: translateX(-22%); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
 /* the gacha's loading pill, when nothing reports progress (src/gacha/loading.tsx) */
 @keyframes gachaLoadSlide {
   from { transform: translateX(-100%); }
