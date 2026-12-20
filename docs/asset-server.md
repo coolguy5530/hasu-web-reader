@@ -64,7 +64,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.1 GB (51 Opus at 96 kbps since 2026-12-17, #196; 0.2 GB before) | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
-| `assets/official/` | 1 (2026-12-19) | < 0.1 GB | yes |
+| `assets/official/` | 3 (2026-12-19) | < 0.1 GB | yes |
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `tools/` | 183 | 0.7 GB | no |
@@ -128,7 +128,7 @@ story/
 sound/effects/se_adv_<name>_NNNN.webm      SEs
 bgm/bgm_adv_<mood>_NNNN.webm (+ older .mp3)  BGM; song BGMs are bgm_adv_<id>@<song>.webm
 assets/charaicon/charamini_icon_face_sd_<charId>_01.webp      speaker icons
-assets/official/member_<n>_face.webp  official-site art for members not in the game (front page Members row)
+assets/official/member_<n>_face.webp  the official site's member close-ups (front page Members row: the 106th term)
 ```
 
 Id formats (script ids `TTTEEEPP`, character ids, costume ids `3d_costume_1001<charId><variant>`)
