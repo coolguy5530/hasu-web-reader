@@ -21,7 +21,8 @@ import type { Strings } from "./strings";
  *    cellInterval of 0.37 apart (scrollOffset 0.5), each animated by its position p across the view
  *    (the GachaBannerCell clip: scale 0.8 → 1 → 0.8 and alpha 0.5 → 1 → 0.5, its anchor riding left to right with the
  *    pivot right to left), snapping in 0.3 s; prev / next (ui_gacha_main_swipe_left / right, 42 × 84 at ±30); the
- *    CommonCarouselIndicator's dots (16 × 16, 12 apart) at 20
+ *    CommonCarouselIndicator's dots (16 × 16, 12 apart) at 20: the game's carousel held the handful of banners on at the
+ *    time; this one holds every banner the list shows (215), too many for dots, so a scrubber stands there instead
  * Ours on top of the game's: home, the list (the site's banner list, search and filters) and the menu, in the header.
  */
 
@@ -29,8 +30,6 @@ const ui = (name: string) => assetUrl(`/assets/gacha/ui/${name}.webp`);
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 const CELL_INTERVAL = 0.37;
 const SCROLL_OFFSET = 0.5;
-/** the indicator shows a window of dots round the banner on screen (the game's carousel had a handful of banners) */
-const DOTS = 9;
 
 export interface PhoneTopProps {
   banners: GachaBanner[];
@@ -197,8 +196,15 @@ function Carousel({ banners, banner, u, onSelect, t }: { banners: GachaBanner[];
   };
 
   const near = banners.map((b, i) => ({ b, i })).filter(({ i }) => Math.abs(i - pos) < 2.2);
-  const first = Math.max(0, Math.min(banners.length - DOTS, index - Math.floor(DOTS / 2)));
-  const dots = banners.slice(first, first + DOTS);
+  // the scrubber: where the banner on screen is in the list; a tap or a drag along it goes there
+  const trackRef = useRef<HTMLDivElement>(null);
+  const scrubTo = (clientX: number) => {
+    const r = trackRef.current?.getBoundingClientRect();
+    if (!r || banners.length < 2) return;
+    const i = Math.round(Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * (banners.length - 1));
+    if (i !== Math.round(posRef.current)) snapTo(i);
+  };
+  const at = banners.length > 1 ? index / (banners.length - 1) : 0;
   return (
     <div className="absolute inset-x-0" style={{ bottom: 16 * u, height: 280 * u }}>
       {/* ui_common_carousel_base (sliced 8 / 20) */}
@@ -252,11 +258,40 @@ function Carousel({ banners, banner, u, onSelect, t }: { banners: GachaBanner[];
       <button type="button" onClick={() => go(1)} aria-label={t.next} title={t.next} disabled={index >= banners.length - 1} className={`absolute top-1/2 z-10 -translate-y-1/2 disabled:opacity-30 ${FOCUS}`} style={{ right: 30 * u, width: 42 * u, height: 84 * u }}>
         <img src={ui("ui_gacha_main_swipe_right")} alt="" className="h-full w-full" />
       </button>
-      {/* CommonCarouselIndicator */}
-      <div className="absolute inset-x-0 flex justify-center" style={{ bottom: 20 * u, height: 40 * u, gap: 12 * u, alignItems: "center" }} aria-hidden>
-        {dots.map((b) => (
-          <img key={b.id} src={ui(b.id === banner.id ? "ui_common_carousel_on" : "ui_common_carousel_off")} alt="" style={{ width: 16 * u, height: 16 * u }} />
-        ))}
+      {/* where CommonCarouselIndicator's dots were: a scrubber over the whole list, and the count */}
+      <div className="absolute inset-x-0 flex items-center justify-center" style={{ bottom: 4 * u, height: 32 * u, gap: 18 * u }}>
+        <div
+          ref={trackRef}
+          role="slider"
+          tabIndex={0}
+          aria-label={t.title}
+          aria-valuemin={1}
+          aria-valuemax={banners.length}
+          aria-valuenow={index + 1}
+          aria-valuetext={`${index + 1} / ${banners.length}: ${banner.title}`}
+          onPointerDown={(e) => {
+            (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+            scrubTo(e.clientX);
+          }}
+          onPointerMove={(e) => e.buttons && scrubTo(e.clientX)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") go(-1);
+            else if (e.key === "ArrowRight") go(1);
+            else return;
+            e.preventDefault();
+          }}
+          className={`relative flex touch-none items-center ${FOCUS}`}
+          style={{ width: 460 * u, height: 32 * u }}
+        >
+          <span className="absolute inset-x-0 rounded-full bg-[#5E6C75]/25" style={{ height: 8 * u }} />
+          <span
+            className="absolute rounded-full bg-[#ff8aca] shadow"
+            style={{ left: `calc(${at * 100}% - ${at * 64 * u}px)`, width: 64 * u, height: 14 * u }}
+          />
+        </div>
+        <span className="font-sans tabular-nums text-[#5E6C75]" style={{ fontSize: 22 * u, minWidth: 110 * u }}>
+          {index + 1} / {banners.length}
+        </span>
       </div>
     </div>
   );
