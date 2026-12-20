@@ -689,7 +689,9 @@ async function renderKaraoke() {
       b.onclick = async () => {
         const to = row.querySelector("[data-to]");
         try {
-          await api(`/api/fixes/${row.dataset.id}`, { method: "POST", body: { action: b.dataset.act, ...(to ? { to: Number(to.value) } : {}) } });
+          // the line's other reports, for the server to merge (accept) or put back to review (reopen)
+          const group = [...row.closest(".fix-group").querySelectorAll("tr.fix")].map((r) => r.dataset.id);
+          await api(`/api/fixes/${row.dataset.id}`, { method: "POST", body: { action: b.dataset.act, group, ...(to ? { to: Number(to.value) } : {}) } });
           renderKaraoke();
         } catch (e) {
           alert(e.message);

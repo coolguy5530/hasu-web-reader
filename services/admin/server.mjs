@@ -502,8 +502,9 @@ export function createAdminHandler({
         const one = /^\/api\/fixes\/([^/]+)$/.exec(path);
         if (req.method === "POST" && one) {
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
-          const { action, to } = await readJsonBody(req);
-          const report = await fixes.review(one[1], { action, to: typeof to === "number" ? to : undefined, by: email });
+          const { action, to, group } = await readJsonBody(req);
+          const ids = Array.isArray(group) ? group.filter((g) => typeof g === "string").slice(0, 500) : null;
+          const report = await fixes.review(one[1], { action, to: typeof to === "number" ? to : undefined, by: email, group: ids });
           if (!report) return send(res, 404, { error: "not found" });
           log("NOTICE", `karaoke fix ${one[1]} ${report.status} by ${email}`, { event: "admin-karaoke-fix", email, id: one[1], status: report.status });
           return send(res, 200, report);

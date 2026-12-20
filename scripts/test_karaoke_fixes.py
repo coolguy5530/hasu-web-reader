@@ -54,11 +54,9 @@ class ApplyFixes(unittest.TestCase):
     def test_timing_fix_is_absolute_and_idempotent(self):
         d = doc()
         f = fix(kind="time", to=12.6)
-        notes = kf.apply_fixes(d, [f])
-        self.assertTrue(notes[0].startswith("applied"))
+        self.assertEqual(kf.apply_fixes(d, [f])[0]["status"], "applied")
         once = json.loads(json.dumps(d))
-        notes = kf.apply_fixes(d, [f])
-        self.assertTrue(notes[0].startswith("already so"), notes)
+        self.assertEqual(kf.apply_fixes(d, [f])[0]["status"], "already")
         self.assertEqual(d, once)
         self.assertEqual(kf.first_mora(d["songs"][0]["lines"][1]), 12.6)
 
@@ -73,14 +71,15 @@ class ApplyFixes(unittest.TestCase):
     def test_refuses_to_pass_the_same_words(self):
         d = doc()
         before = json.loads(json.dumps(d))
-        notes = kf.apply_fixes(d, [fix(kind="time", to=15.5)])
-        self.assertIn("same words", notes[0])
+        res = kf.apply_fixes(d, [fix(kind="time", to=15.5)])
+        self.assertEqual(res[0]["status"], "skipped")
+        self.assertIn("same words", res[0]["note"])
         self.assertEqual(d, before)
 
     def test_missing_line_is_skipped(self):
         d = doc()
-        notes = kf.apply_fixes(d, [fix(kind="singers", c=[], n=5)])
-        self.assertIn("not found", notes[0])
+        res = kf.apply_fixes(d, [fix(kind="singers", c=[], n=5)])
+        self.assertIn("not found", res[0]["note"])
 
 
 class LocalRun(unittest.TestCase):
@@ -93,6 +92,9 @@ class LocalRun(unittest.TestCase):
                       "kind": "time", "to": 12.7, "final": {"to": 12.65}, "note": "a note", "device": "phone",
                       "reviewedAt": "2026-12-19T01:05:00Z"}
             (tmp / "fixes" / "karaoke" / f"{report['id']}.json").write_text(json.dumps(report))
+            # one the script refuses: past the third "Just do it"
+            bad = {**report, "id": "20261219T010204Z-abcdef02", "final": {"to": 15.6}}
+            (tmp / "fixes" / "karaoke" / f"{bad['id']}.json").write_text(json.dumps(bad))
             kf.save_json(tmp / "assets" / "live" / "fes-x" / "karaoke.json", doc())
             log_was = kf.LOG
             kf.LOG = tmp / "log.json"
@@ -100,6 +102,7 @@ class LocalRun(unittest.TestCase):
                 kf.main_args(["pull", "--from-dir", str(tmp / "fixes")])
                 log = json.loads(kf.LOG.read_text())
                 self.assertEqual(log["fes-x"][0]["to"], 12.65, "the reviewer's adjusted time")
+                self.assertEqual(len(log["fes-x"]), 2)
                 self.assertNotIn("note", log["fes-x"][0], "nothing from the sender goes in the public log")
                 self.assertNotIn("device", log["fes-x"][0])
                 kf.main_args(["apply", "--assets", str(tmp / "assets")])
@@ -108,6 +111,33 @@ class LocalRun(unittest.TestCase):
                 kf.main_args(["upload", "--assets", str(tmp / "assets"), "--from-dir", str(tmp / "fixes")])
                 marked = json.loads((tmp / "fixes" / "karaoke" / f"{report['id']}.json").read_text())
                 self.assertEqual(marked["status"], "applied")
+                skipped = json.loads((tmp / "fixes" / "karaoke" / f"{bad['id']}.json").read_text())
+                self.assertEqual(skipped["status"], "accepted", "a fix that wasn't applied isn't marked applied")
+            finally:
+                kf.LOG = log_was
+
+
+class PullSync(unittest.TestCase):
+    def test_rereviewed_and_reopened_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            d = tmp / "fixes" / "karaoke"
+            d.mkdir(parents=True)
+            line = {"s": 12.5, "e": 14.0, "t0": 12.9, "c": [1032], "text": "Just do it", "n": 1}
+            a = {"id": "20261219T000001Z-0000000a", "status": "accepted", "live": "fes-x", "songId": 7, "songStart": 10, "line": line,
+                 "kind": "time", "to": 12.7, "reviewedAt": "2026-12-19T00:00:00Z"}
+            b = {**a, "id": "20261219T000002Z-0000000b", "kind": "singers", "c": [1031], "names": {"1031": "Kaho"}}
+            for r in (a, b):
+                (d / f"{r['id']}.json").write_text(json.dumps(r))
+            log_was = kf.LOG
+            kf.LOG = tmp / "log.json"
+            try:
+                kf.main_args(["pull", "--from-dir", str(tmp / "fixes")])
+                (d / f"{a['id']}.json").write_text(json.dumps({**a, "final": {"to": 12.8}}))  # reopened, accepted at 12.8
+                (d / f"{b['id']}.json").write_text(json.dumps({**b, "status": "rejected"}))
+                kf.main_args(["pull", "--from-dir", str(tmp / "fixes")])
+                log = json.loads(kf.LOG.read_text())
+                self.assertEqual([(f["id"], f.get("to")) for f in log["fes-x"]], [(a["id"], 12.8)])
             finally:
                 kf.LOG = log_was
 

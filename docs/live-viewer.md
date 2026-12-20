@@ -729,17 +729,22 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   - *Abuse.* Origin check, 2 KB bodies, 20 an hour per sender and 500 a day per instance (in memory; senders are HMACs
     of the IP with a per-process salt, never logged or stored), no note longer than 200 characters, and nothing changes
     without review. Cloud Run's request lines for the route are kept out of the logs like the load reports'
-    (`services/monitoring/setup.sh`). The note shows only on the private admin site, never in the repo.
+    (`services/monitoring/setup.sh`). The note shows only on the private admin site, never in the repo. Pages on
+    localhost get a 403 from the real signer (a dev server's `.env.local` points at it), so test sends don't reach the
+    queue; a local signer with `FIXES_LOCAL_DIR` takes them.
   - *Reviewing* (hasu-admin's **Karaoke** tab, `docs/monitoring.md`): reports grouped by line, each with **Preview**,
     which opens the viewer a few seconds before the line with the fix applied (`live.html?live=…&t=…&kfix=<s>:t<to>` or
-    `<s>:c<id>.<id>`; a "Fix preview" pill says so), the time adjustable before **Accept**, and **Reject**. Accepting one
-    marks the other new reports of the same kind on that line `merged`.
-  - *Applying* (`scripts/karaoke_fixes.py`): `pull` adds the accepted reports to `scripts/karaoke_fixes.json` (the
-    committed log: line, change, report id, date; nothing from the sender); `apply` downloads each live's
+    `<s>:c<id>.<id>`; a "Fix preview" pill says so), the time adjustable before **Accept** (within 3 s and short of the same
+    words sung again, which the report carries as `prevSame` / `nextSame`), **Reject** and **Reopen**. Accepting one marks
+    the other new reports of the same kind on that line `merged`; reopening it puts them back to review.
+  - *Applying* (`scripts/karaoke_fixes.py`): `pull` brings `scripts/karaoke_fixes.json` (the committed log: line,
+    change, report id, date; nothing from the sender) in step with the reviews: accepted reports in, re-reviewed ones
+    updated, reopened or rejected ones out (applied ones stay); `apply` downloads each live's
     `karaoke.json` fresh from the bucket into `public/assets/` and applies the log (lines found by song, text and `n`;
     a fixed line keeps the report ids in `fx`); after the user's OK, `upload --yes` sends them with
-    `upload_assets_gcs.sh` (new `src/assetVersions.ts`) and marks the reports applied; `pr` commits the log and the
-    versions. The fix shows once that PR deploys. `karaoke_align.py` applies the log again after re-timing a song. The
+    `upload_assets_gcs.sh` (new `src/assetVersions.ts`) and marks applied only the reports whose fix is in the file (a
+    skipped one stays accepted, and `apply` says why); `pr`, on a branch of your own, commits the log and the versions
+    and lists that upload's fixes. The fix shows once that PR deploys. `karaoke_align.py` applies the log again after re-timing a song. The
     viewer's preview and the script apply a fix the same way (`scripts/karaoke_fixes_cases.json`, tested in CI by both).
   - *Trying it locally* (2026-12-19's round trip): a worktree `public/assets` whose folders link to the main store except
     the live's own `karaoke.json` (a copy), then `PORT=8099 KARAOKE_LOCAL_ASSETS=$PWD/public/assets FIXES_LOCAL_DIR=<dir>

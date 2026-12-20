@@ -117,7 +117,8 @@ export function KaraokeFixSheet({
     ? null
     : tab === "time"
       ? shift ? { s: line.s, text: fixLineText(line), kind: "time", to: Math.round((firstMoraTime(line) + shift) * 100) / 100 } : null
-      : sameSet(singers, line.c ?? []) ? null : { s: line.s, text: fixLineText(line), kind: "singers", c: singers };
+      // a line with a mid-line hand-off (runs with their own singers) changes even to its line's own `c`
+      : sameSet(singers, line.c ?? []) && !line.runs.some((r) => r.c) ? null : { s: line.s, text: fixLineText(line), kind: "singers", c: singers };
 
   const fixKey = fix ? JSON.stringify(fix) : "";
   useEffect(() => onPreview(fix), [fixKey]); // eslint-disable-line react-hooks/exhaustive-deps

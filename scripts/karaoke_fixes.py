@@ -32,6 +32,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "scripts" / "karaoke_fixes.json"
+# the last upload's fixes, for `pr` to list
+LAST_BATCH = Path.home() / ".cache" / "hasu-web-reader" / "karaoke-fixes" / "last-batch.json"
 CASES = ROOT / "scripts" / "karaoke_fixes_cases.json"
 CACHE = Path.home() / ".cache" / "hasu-web-reader" / "karaoke-fixes"
 FIXES_BUCKET = "gs://hasu-archive-fixes"
@@ -84,33 +86,38 @@ def find_line(doc: dict[str, Any], fix: dict[str, Any]) -> tuple[dict[str, Any],
     return None
 
 
-def apply_fixes(doc: dict[str, Any], fixes: list[dict[str, Any]]) -> list[str]:
-    """Applies the fixes to `doc` in place; returns a line about each one (applied, already so, or skipped)."""
-    notes = []
+def apply_fixes(doc: dict[str, Any], fixes: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """
+    Applies the fixes to `doc` in place. Returns one result per fix: {id, status, note}, status "applied", "already"
+    (the file has it already) or "skipped" (its line isn't there, or the change is out of bounds).
+    """
+    results = []
     for fix in fixes:
         found = find_line(doc, fix)
         label = f"{fix['id']} {fix['songId']} 「{fix['text']}」"
+        done = lambda status, note: results.append({"id": fix["id"], "status": status, "note": note})  # noqa: E731
         if not found:
-            notes.append(f"skipped {label}: line not found")
+            done("skipped", f"skipped {label}: line not found")
             continue
         song, i = found
         line = song["lines"][i]
         change = {"kind": fix["kind"], **({"to": fix["to"]} if fix["kind"] == "time" else {"c": fix["c"]})}
         if fix["kind"] == "time":
             if abs(fix["to"] - first_mora(line)) > MAX_SHIFT_S + 0.5:
-                notes.append(f"skipped {label}: {fix['to']} is over {MAX_SHIFT_S} s from the line ({first_mora(line)})")
+                done("skipped", f"skipped {label}: {fix['to']} is over {MAX_SHIFT_S} s from the line ({first_mora(line)})")
                 continue
             same = sorted((first_mora(l) for l in song["lines"] if l is not line and line_text(l) == fix["text"]))
             if any(min(first_mora(line), fix["to"]) <= t <= max(first_mora(line), fix["to"]) for t in same):
-                notes.append(f"skipped {label}: it would pass the same words sung again")
+                done("skipped", f"skipped {label}: it would pass the same words sung again")
                 continue
         was = {k: v for k, v in line.items() if k != "fx"}
         fixed = apply_to_line(was, change)
         song["lines"][i] = {**fixed, "fx": sorted(set(line.get("fx", [])) | {fix["id"]})}
-        notes.append(f"{'already so' if fixed == was else 'applied'} {label}: {describe(fix)}")
+        same_already = fixed == was
+        done("already" if same_already else "applied", f"{'already so' if same_already else 'applied'} {label}: {describe(fix)}")
     for song in doc["songs"]:
         song["lines"].sort(key=lambda l: l["s"])
-    return notes
+    return results
 
 
 def describe(fix: dict[str, Any]) -> str:
@@ -120,7 +127,10 @@ def describe(fix: dict[str, Any]) -> str:
 
 
 def pending_path(assets: Path | None) -> Path:
-    """What apply changed and upload still has to send: {live: [report ids]}."""
+    """
+    What apply left for upload: {"upload": [lives whose karaoke.json changed], "ids": {live: [report ids in the file]}}.
+    Only fixes that are in the file (applied, or there already) are marked applied; skipped ones stay accepted.
+    """
     return assets / ".karaoke-fixes-pending.json" if assets else CACHE / "pending.json"
 
 
@@ -148,30 +158,56 @@ def report_dir(from_dir: Path | None) -> Path:
     return dest
 
 
+def log_entry(r: dict[str, Any]) -> dict[str, Any]:
+    """A report as the public log keeps it: its line and the reviewed change, nothing from the sender."""
+    final = r.get("final") or {}
+    entry = {
+        "id": r["id"], "songId": r["songId"], "songStart": r["songStart"], "n": r["line"]["n"], "text": r["line"]["text"],
+        "s": r["line"]["s"], "kind": r["kind"],
+        **({"to": final.get("to", r.get("to"))} if r["kind"] == "time" else {"c": final.get("c", r.get("c"))}),
+        "accepted": (r.get("reviewedAt") or "")[:10],
+    }
+    if r["kind"] == "singers":
+        entry["names"] = {str(k): v for k, v in (r.get("names") or {}).items() if int(k) in entry["c"]}
+    return entry
+
+
 def cmd_pull(args: argparse.Namespace) -> None:
+    """The log in step with the reviews: accepted reports added, or updated if re-reviewed; reopened or rejected ones out."""
     log = load_log()
-    known = {f["id"] for fixes in log.values() for f in fixes}
-    added = 0
+    reports = {}
     for p in sorted(report_dir(args.from_dir).glob("*.json")):
         r = json.loads(p.read_text(encoding="utf-8"))
+        reports[r["id"]] = r
+    added = changed = removed = 0
+    for live in list(log):
+        kept = []
+        for f in log[live]:
+            r = reports.get(f["id"])
+            if r is None or r.get("status") == "applied":
+                kept.append(f)  # (applied: in the bucket's karaoke.json; a review can't reopen it)
+            elif r.get("status") == "accepted":
+                new = log_entry(r)
+                if new != f:
+                    changed += 1
+                    print(f"~ {live} {describe(new)} 「{new['text']}」 ({f['id']}, re-reviewed)")
+                kept.append(new)
+            else:
+                removed += 1
+                print(f"- {live} 「{f['text']}」 ({f['id']}, now {r.get('status')})")
+        log[live] = kept
+    known = {f["id"] for fixes in log.values() for f in fixes}
+    for r in reports.values():
         if r.get("status") != "accepted" or r["id"] in known:
             continue
-        final = r.get("final") or {}
-        entry = {
-            "id": r["id"], "songId": r["songId"], "songStart": r["songStart"], "n": r["line"]["n"], "text": r["line"]["text"],
-            "s": r["line"]["s"], "kind": r["kind"],
-            **({"to": final.get("to", r.get("to"))} if r["kind"] == "time" else {"c": final.get("c", r.get("c"))}),
-            "accepted": (r.get("reviewedAt") or "")[:10],
-        }
-        if r["kind"] == "singers":
-            entry["names"] = {str(k): v for k, v in (r.get("names") or {}).items() if int(k) in entry["c"]}
+        entry = log_entry(r)
         log.setdefault(r["live"], []).append(entry)
         added += 1
         print(f"+ {r['live']} {describe(entry)} 「{entry['text']}」 ({r['id']})")
     for fixes in log.values():
         fixes.sort(key=lambda f: f["id"])
-    save_json(LOG, dict(sorted(log.items())))
-    print(f"{added} new accepted fix(es) in {LOG}")
+    save_json(LOG, {k: v for k, v in sorted(log.items()) if v})
+    print(f"{added} added, {changed} updated, {removed} removed in {LOG}")
 
 
 def cmd_apply(args: argparse.Namespace) -> None:
@@ -179,7 +215,7 @@ def cmd_apply(args: argparse.Namespace) -> None:
     lives = args.live or sorted(log)
     assets = args.assets or ROOT / "public" / "assets"
     pending_file = pending_path(args.assets)
-    pending = json.loads(pending_file.read_text()) if pending_file.exists() else {}
+    pending = json.loads(pending_file.read_text()) if pending_file.exists() else {"upload": [], "ids": {}}
     for live in lives:
         fixes = log.get(live, [])
         if not fixes:
@@ -191,17 +227,20 @@ def cmd_apply(args: argparse.Namespace) -> None:
             gcloud("storage", "cp", f"{ASSET_BUCKET}/live/{live}/karaoke.json", str(path), "--quiet")
         doc = json.loads(path.read_text(encoding="utf-8"))
         before = json.dumps(doc, ensure_ascii=False)
-        notes = apply_fixes(doc, fixes)
-        for n in notes:
-            print(f"  {live}: {n}")
+        results = apply_fixes(doc, fixes)
+        for res in results:
+            print(f"  {live}: {res['note']}")
+        in_file = {res["id"] for res in results if res["status"] != "skipped"}
+        if in_file:
+            pending["ids"][live] = sorted(in_file | set(pending["ids"].get(live, [])))
         if json.dumps(doc, ensure_ascii=False) == before:
             print(f"  {live}: no change")
             continue
         save_json(path, doc)
-        pending[live] = sorted({f["id"] for f in fixes} | set(pending.get(live, [])))
+        pending["upload"] = sorted(set(pending["upload"]) | {live})
         print(f"  wrote {path}")
     save_json(pending_file, pending, indent=2)
-    if pending and not args.assets:
+    if pending["upload"] and not args.assets:
         print("Next: show the user what changed, and with their OK: uv run scripts/karaoke_fixes.py upload --yes")
 
 
@@ -232,24 +271,31 @@ def cmd_upload(args: argparse.Namespace) -> None:
         # a local run: nothing goes to the bucket, the local reports are marked
         if not (args.assets and args.from_dir):
             sys.exit("A local run needs both --assets and --from-dir.")
-        for ids in pending.values():
+        for ids in pending.get("ids", {}).values():
             mark_applied(ids, args.from_dir)
         pending_file.unlink(missing_ok=True)
-        print(f"marked {sum(len(v) for v in pending.values())} report(s) applied in {args.from_dir}")
+        print(f"marked {sum(len(v) for v in pending.get('ids', {}).values())} report(s) applied in {args.from_dir}")
         return
-    if not pending:
+    if not pending.get("ids"):
         sys.exit("Nothing to upload: run apply first.")
-    if not args.yes:
+    if pending["upload"] and not args.yes:
         sys.exit("This writes to the asset bucket: run it with --yes once the user has said so.")
-    for live in pending:
+    for live in pending["upload"]:
         subprocess.run([str(ROOT / "scripts" / "upload_assets_gcs.sh"), f"live/{live}/karaoke.json"], check=True)
-    for live, ids in pending.items():
+    for ids in pending["ids"].values():
         mark_applied(ids, None)
+    save_json(LAST_BATCH, pending["ids"], indent=2)
     pending_file.unlink()
     print("Uploaded. Next: uv run scripts/karaoke_fixes.py pr")
 
 
 def cmd_pr(args: argparse.Namespace) -> None:
+    branch = subprocess.run(["git", "branch", "--show-current"], cwd=ROOT, check=True, text=True, capture_output=True).stdout.strip()
+    if branch in ("", "main", "master", "beta"):
+        sys.exit(f"On {branch or 'a detached HEAD'}: switch to a branch of your own off origin/main first.")
+    if not LAST_BATCH.exists():
+        sys.exit("No uploaded batch to describe: run upload first.")
+    batch = {i for ids in json.loads(LAST_BATCH.read_text()).values() for i in ids}
     log = load_log()
     changed = subprocess.run(["git", "status", "--porcelain", "scripts/karaoke_fixes.json", "src/assetVersions.ts"],
                              cwd=ROOT, check=True, text=True, capture_output=True).stdout.split("\n")
@@ -257,7 +303,7 @@ def cmd_pr(args: argparse.Namespace) -> None:
     if not files:
         sys.exit("Nothing to commit.")
     applied = [f"- `{live}` 「{f['text']}」: {describe(f)} (`{f['id']}`)" for live, fixes in log.items() for f in fixes
-               if f["accepted"] >= args.since]
+               if f["id"] in batch]
     title = f"Karaoke: viewers' fixes ({len(applied)} line{'s' if len(applied) != 1 else ''})"
     body = "\n".join(["Reviewed fixes from viewers, applied to karaoke.json and uploaded (`scripts/karaoke_fixes.py`).", "",
                       *applied, "", "This PR carries the fix log and the new asset versions, so the files show once it's deployed."])
@@ -265,6 +311,7 @@ def cmd_pr(args: argparse.Namespace) -> None:
     subprocess.run(["git", "commit", "-m", title], cwd=ROOT, check=True)
     subprocess.run(["git", "push", "-u", "origin", "HEAD"], cwd=ROOT, check=True)
     subprocess.run(["gh", "pr", "create", "--title", title, "--body", body], cwd=ROOT, check=True)
+    LAST_BATCH.unlink()
 
 
 def main_args(argv: list[str] | None = None) -> None:
@@ -279,8 +326,7 @@ def main_args(argv: list[str] | None = None) -> None:
     p.add_argument("--yes", action="store_true")
     p.add_argument("--assets", type=Path, help="a local run: apply --assets' folder (nothing is uploaded)")
     p.add_argument("--from-dir", type=Path)
-    p = sub.add_parser("pr", help="commit the log and versions, open a PR")
-    p.add_argument("--since", default="", help="list fixes accepted on or after this date (YYYY-MM-DD)")
+    sub.add_parser("pr", help="commit the log and versions, open a PR (lists the last upload's fixes)")
     args = ap.parse_args(argv)
     {"pull": cmd_pull, "apply": cmd_apply, "upload": cmd_upload, "pr": cmd_pr}[args.cmd](args)
 
