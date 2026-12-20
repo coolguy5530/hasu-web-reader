@@ -229,11 +229,15 @@ live/
     home/                  the front page (src/Home.tsx): image_home_wallpaper_default.webp (the game's default
                            wallpaper, 1600 px) and its easter egg, Project SEKAI's stamp0488 (sekai_stamp0488.webp). Also
                            the game home menu's launcher_1_0.webp / launcher_2_0.webp (on the beta, the Lives and Story
-                           tabs' buttons into their viewers) and its footer button's ui_footer_menubtn_line.png, which
-                           nothing uses since that menu was dropped; ~330 KB. The beta's tabs (src/home/HomeTabs.tsx,
+                           tabs' buttons into their viewers) and its footer button's ui_footer_menubtn_line.png (196
+                           bytes, the beta's MENU button); ~330 KB. The beta's navigation (src/home/HomeNav.tsx,
                            scripts/export_home_tabs_ui.py, 2026-12-20): the five tab icons
                            tab_icon_{lives,story,characters,gacha,sekai}.png and the screens' title bar ui_common_title_bg.png (the
-                           Story row's heading); 6 files, ~14 KB
+                           Story row's heading); 6 files, ~14 KB. The beta's home menu, **to upload** (only in the main
+                           checkout's public/assets so far, 2026-12-20): ui_homemenu_contentwindow_kado60.png (6,206 bytes),
+                           ui_homemenu_batch_feslive.png (8,007), ui_homemenu_batch_withmeets.png (10,585) and
+                           ui_homemenu_collection_icon.webp (17,820); 4 files, 42,618 bytes. (The exporter writes
+                           ui_footer_menubtn_line.png as RGBA, 187 bytes with the same pixels: keep the bucket's.)
     face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
                            (the icon_face_* atlas bundle, each sprite on its full 256 px canvas), plus
                            icon_face_<id>_01_{64,96,128,192}.webp: Lanczos-shrunk copies for the dial's
