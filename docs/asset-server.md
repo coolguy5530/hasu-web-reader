@@ -541,8 +541,8 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
-0. `POST /load-report` and `POST /read-report`: a browser's load or reading report (docs/monitoring.md, "Load
-   reports", "Read reports"; `loadReport.mjs`), logged as a `load-report` / `read-report` event and answered 204. Needs an allowed `Origin`; localhost origins
+0. `POST /load-report`, `POST /read-report` and `POST /gacha-report` (since revision 00014, 2026-12-19): a browser's load, reading or gacha report (docs/monitoring.md, "Load
+   reports", "Read reports", the Gacha tab; `loadReport.mjs`), logged as a `load-report` / `read-report` / `gacha-report` event and answered 204. Needs an allowed `Origin`; localhost origins
    (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
    413; at most 120 are logged per instance per minute.
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
