@@ -585,6 +585,28 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10, and Blo
   Gemini also invented whole With×MEETS-style MCs over the pre-show music and the dark transitions (客電,
   `*todark`, `dark`: Silero 0.00 and no lip sync, as nobody is on stage), which the VAD guard drops
   (372 lines; BGP keeps 474 transcript lines, all in the MCs, which become 476 cues after formatting).
+- **Flash also invents dialogue over speech** (the `check` stage, 2026-12-20): wm-20251218's chunk 2/29
+  (59–119 s) is a minute nobody spoke ("今日、なんと12月14日!" on a 12-18 stream, colds, 始まりました 46 s
+  early) while the members introduce themselves; the same audio and prompt sent again came back right,
+  so it's a failed request, not the audio. The VAD guard can't catch it (there is speech). The check
+  transcribes the VAD's speech again with SenseVoice (sherpa-onnx `sense-voice-zh-en-ja-ko-yue-int8-2024-07-17`,
+  CPU, ~40 s per stream; the 2025-09-09 build is a Cantonese fine-tune) and scores each Gemini chunk
+  (`run.log`'s chunk plan, 60 s where it has none, e.g. chunks a resumed run loaded from checkpoints) by the
+  share of its text, in kana, that SenseVoice has too (speech runs over 15 s are decoded in 15 s pieces). Over the
+  84 ALST streams (2,316 chunks with 20+ kana; measured while runs over 15 s were cut to their first 15 s, 8% of
+  the speech; on wm-20251218 real chunks score up to 0.1 higher since, the made-up one the same): real talk 0.36–0.95, made-up chunks 0.00–0.24, about 9 of
+  them over speech, almost all a stream's opening minute (60–120 s, after the opening music) or a long
+  stretch of laughter, plus ~30 short greetings or sign-offs over music. Songs, chants and tongue
+  twisters also score 0.20–0.28 (SenseVoice garbles singing), so a chunk under `CHECK_MIN` (0.3: 79
+  chunks in 47 streams) is transcribed again (`retry/`, up to 2 times): kept if a retry passes, or
+  repeats the first try both ways at 0.6+ (a retry that hears next to nothing passes too; made-up talk differs each time: wm-20251218's waiting music
+  gave three conversations in three tries), else replaced by SenseVoice's lines, or dropped where it
+  heard none (`check.json`; `transcript_gemini.json` keeps the first transcript). `--audit` only scores.
+  gemini-transcribe-1 (Google's speech-to-text model, $0.18/h, tried 2026-12-20 on wm-20251218) made
+  nothing up and scored higher, but merges overlapping lines (one 12 s line for two speakers and their
+  うんうん) and mishears names; its `custom_vocabulary` with the profile's 210 terms swapped members' full
+  names (乙宗梢 for 安養寺姫芽, 村野さやか for 徒町小鈴) where no vocabulary got them right, and 8 terms
+  of the stream's own cast got every name right.
 - **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
   the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
   classifier (sherpa-onnx CAM++ + ERes2NetV2, the models the subtitler uses) trained on the
@@ -689,9 +711,11 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   inside the slice opens one 0.2–1% of it).
 - **Hand fixes** (`scripts/karaoke_ass.py`): export a song to Aegisub `.ass` (`\kf` morae, karaskel `#` furigana,
   one style per member) and import the edited timings and singers back.
-- **Fixes from viewers** (#113, 2026-12-19; in the beta build only until the user says go: `KARAOKE_FIXES_ON` in
-  `src/live/KaraokeFixSheet.tsx`). Decided with the user that day: the signer and a private bucket, anonymous with an
-  optional note, reviewed on the admin site, applied by a script that uploads only after the user's OK for each batch.
+- **Fixes from viewers** (#113, 2026-12-19; for everyone since 2026-12-20, after a day in the beta: `KARAOKE_FIXES_ON`
+  in `src/live/KaraokeFixSheet.tsx` is on wherever there's a signer to send to). Decided with the user that day: the signer and a private bucket, anonymous with an
+  optional note, reviewed on the admin site, applied by a script that uploads only after the user's OK for each batch. Live in the beta since
+  2026-12-20 (the user's OK): `gs://hasu-archive-fixes` made, signer `00016-spr`, hasu-admin `00009-kgd`, the log
+  exclusion widened, beta `b90080aa`.
   - *Sending one.* With the lyrics on, ⚑ beside the play bar's ♪ pauses and opens a sheet on the line just sung (it
     also lists the two before it, and the next when it's already up). **Timing** nudges the whole line earlier or later
     in 0.1 s steps (3 s at most), and Play hears it with the nudge; **Singer** picks members of that live, or Everyone.
@@ -728,7 +752,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
     the live's own `karaoke.json` (a copy), then `PORT=8099 KARAOKE_LOCAL_ASSETS=$PWD/public/assets FIXES_LOCAL_DIR=<dir>
     node services/asset-signer/server.mjs`, the admin with the same `FIXES_LOCAL_DIR` and
     `KARAOKE_PREVIEW_URL=http://localhost:5173/` (`docs/monitoring.md`, "Local run"), and `VITE_ASSET_BASE_URL=
-    VITE_KARAOKE_FIXES=1 VITE_KARAOKE_FIX_URL=http://localhost:8099/karaoke-fix npx vite`; then `pull --from-dir <dir>`,
+    VITE_KARAOKE_FIX_URL=http://localhost:8099/karaoke-fix npx vite`; then `pull --from-dir <dir>`,
     `apply --assets public/assets`, `upload --assets public/assets --from-dir <dir>` (marks them, uploads nothing). Never
     `vite build` with that linked `public/assets`.
 - **Drawing** (`src/live/karaokeCanvas.ts`, also used by MP4 export): one 2D canvas, two pre-rendered bitmaps per

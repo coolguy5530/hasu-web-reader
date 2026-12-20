@@ -118,10 +118,6 @@ All 228 MVs play their dances, camera, faces, vocals, stage, effects and post ef
 picker (no head tab) and `writePose`.
 **Front-page tabs** (`agents/home-tabs`, 2026-12-20, only in `beta` for now: it holds beta-only rows): Lives, Story,
 Characters, Gacha and SEKAI across the top of the front page (docs/ui.md, "Tabs").
-**Karaoke fixes from viewers** (#113): the ⚑ beside the lyrics button is in the beta build only (`KARAOKE_FIXES_ON`
-in `src/live/KaraokeFixSheet.tsx`, `__BETA__`), so its code can sit on `main`; going to everyone is dropping `__BETA__`
-from that line. It needs `services/fixes/setup.sh` and the signer and hasu-admin redeployed first (`docs/live-viewer.md`,
-"Fixes from viewers").
 
 ## Deploying the service
 

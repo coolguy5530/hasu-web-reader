@@ -88,6 +88,13 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
+- **With×MEETS subtitles: the check on 46 more streams, and the 61 MRS streams** (#312) (2026-12-20, after #311;
+  `docs/live-viewer.md`, "Flash also invents dialogue over speech"). The `check` stage flagged 79 chunks in 47 ALST
+  streams; only wm-20251218 is rerun and uploaded. The 61 MRS With×MEETS (2023-11 to 2025-05-19) have no subtitles: 23
+  are transcribed (`.inspect-tmp/withmeets-subs/mrs-done.txt`), the other 38 stopped when the Gemini key's prepaid credit
+  ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
+  uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
+  score the same or higher since).
 - **Serve the live chunks compressed** (#302) (2026-12-19, found measuring #165): the bucket stores the motion, lip and
   sub-bone `.bin` chunks without `Content-Encoding`, so a minute of a live downloads 4.0–5.4 MB (fes-20251031, fes-20260330,
   whole lives: 472 and 410 MB) where gzip -6 makes it 1.7–2.4 MB (200 and 180 MB). A first visit, every minute played and every live
