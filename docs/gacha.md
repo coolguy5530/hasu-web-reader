@@ -322,6 +322,15 @@ whether it has a UR get movie, its home movies, and the banners that featured it
 - **Hover** (`src/gacha/CardViewer.tsx`, `cardHover()` + `CardHoverLayer`): a fine pointer over a card (the results,
   the featured cards, the rates, history, exchange and collection lists, the card page) shows the art beside its home
   movie. A click (a tap on a phone) opens the card viewer: as a popup in the gacha page, so a result stays behind it.
+  Its picture is one box size for every view (min(56vh, 110vw) on a phone, min(70vh, 640 px) beside the details), and
+  a switch keeps the view on screen until the next has a frame: a picture decoded, a movie playing with enough in to go on
+  (it plays hidden until it can play through, then goes back to its start and shows; after 3 s from its start if it's
+  playing at all, at once paused on its first frame where autoplay is refused, after 8 s whatever it has), with the gacha's own loading pill (loading.tsx's look: 「Now Loading」 and the
+  movie's downloaded fraction, or the sliding bar for a picture) in the box's bottom-right corner while it waits, after
+  200 ms and for at least 400 ms, so a tap on a slow link shows it was taken (the user's ask, 2026-12-20); the card page
+  does the same (`src/gacha/cardMedia.tsx`). Until 2026-12-20 each switch remounted the media, so the box went empty
+  (only the blurred backdrop) for 1–7 frames and resized between the landscape art and the portrait movies, and a get
+  movie that started before it had buffered sat on its white first frame (the user's report).
 - **The cards** (`cards.html`, and each card's own page `card/<series>.html`, asked for on 2026-12-19): stats at any
   level, both skill sets, voices, how it was given out, the game's list filters and sorts; `docs/card-viewer.md`. The
   popup links to the card's page.
