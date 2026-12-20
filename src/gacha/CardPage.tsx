@@ -5,6 +5,7 @@ import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
+import { CardCorner } from "./CardCorner";
 import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
@@ -701,6 +702,7 @@ function MemberStrip({ list, current, cards, onOpen }: { list: number[]; current
               <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
                 <img src={assetUrl(thumb(s))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                 <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
+                <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
               </span>
               <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{c.name}</span>
             </button>

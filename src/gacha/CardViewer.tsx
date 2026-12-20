@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Sparkles, X } from "luci
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
 import { NAMES_EN } from "./listState";
+import { CardCorner } from "./CardCorner";
 import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, thumb, type CardEntry, type CardsFile } from "./cards";
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
@@ -258,6 +259,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
             <div className="relative w-16 shrink-0 overflow-hidden rounded" style={{ aspectRatio: "512 / 704" }}>
               <img src={assetUrl(thumb(series))} alt="" className="absolute inset-0 h-full w-full object-cover" />
               <img src={assetUrl(frameOf(card))} alt="" className="absolute inset-0 h-full w-full" />
+              <CardCorner sk={card.sk} mood={card.mo} ap={card.ap} />
             </div>
             <div className="min-w-0">
               <div className={`text-sm font-bold ${RARITY_TEXT[card.r] ?? "text-white/80"}`}>{card.r}</div>
