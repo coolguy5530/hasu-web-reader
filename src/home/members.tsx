@@ -20,11 +20,13 @@ const BASE = import.meta.env.BASE_URL;
  * logos, and for DOLLCHESTRA, whose unit logo is black and lost on the dark page, the game's white one from its gacha
  * banners (image_gacha_unit_logo_102, scripts/export_character_ui.py). The wide ones are 28 px tall; Edel Note's
  * square emblem 44 px, which it needs to read. Every heading is as tall as the tallest, logos centred at its foot, so
- * the cards' tops line up across the groups.
+ * the cards' tops line up across the groups. On the front page's light mode (src/home/theme.ts) DOLLCHESTRA's is its
+ * unit logo again (`light`), which reads there and the white one doesn't.
  */
-const LOGOS: Record<string, { url: string; w: number; h: number; tall?: boolean }> = {
+type Logo = { url: string; w: number; h: number; tall?: boolean };
+const LOGOS: Record<string, Logo & { light?: Logo }> = {
   "101": { url: unitLogoUrl("101"), w: 636, h: 193 },
-  "102": { url: unitLogoUrl("102", "gacha"), w: 720, h: 130 },
+  "102": { url: unitLogoUrl("102", "gacha"), w: 720, h: 130, light: { url: unitLogoUrl("102"), w: 720, h: 131 } },
   "103": { url: unitLogoUrl("103"), w: 413, h: 242 },
   "105": { url: unitLogoUrl("105"), w: 266, h: 263, tall: true },
 };
@@ -49,13 +51,14 @@ const NO_COLOUR = "#94a3b8";
 
 /**
  * Each group's box, in its members' colours (the game has no unit colour: UnitsRecord has none): a band of each along
- * the top, and a wash of them left to right, so each colour sits over her card, fading towards the names.
+ * the top, and a wash of them left to right, so each colour sits over her card, fading towards the names (to the page's
+ * dark, or in light mode to white: --home-unit-fade, src/index.css).
  */
 function unitBox(colours: string[]): CSSProperties {
   const bands = colours.map((c, i) => `${c} ${(i / colours.length) * 100}% ${((i + 1) / colours.length) * 100}%`).join(", ");
   const wash = colours.length > 1 ? colours.map((c) => `${c}40`).join(", ") : `${colours[0]}40, ${colours[0]}40`;
   return {
-    backgroundImage: `linear-gradient(to right, ${bands}), linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.45)), linear-gradient(to right, ${wash})`,
+    backgroundImage: `linear-gradient(to right, ${bands}), linear-gradient(to bottom, transparent, var(--home-unit-fade)), linear-gradient(to right, ${wash})`,
     backgroundSize: "100% 3px, 100% 100%, 100% 100%",
     backgroundRepeat: "no-repeat",
   };
@@ -75,6 +78,21 @@ function DrawnCard({ ja, face, inactive }: { ja: string; face: string; inactive?
         <span lang="ja" className="absolute inset-x-0 bottom-0 flex h-[26.5cqw] items-center justify-center font-jp text-[10.8cqw] font-medium text-white">{ja}</span>
       </span>
     </span>
+  );
+}
+
+/** A unit's logo, and its light-mode one where it has one (only the shown one loads: a lazy image that isn't drawn isn't fetched). */
+function UnitLogo({ logo, alt }: { logo: Logo & { light?: Logo }; alt: string }) {
+  const img = (l: Logo, className = "") => (
+    <img src={assetUrl(l.url)} alt={alt} loading="lazy" width={l.w} height={l.h} className={`${l.tall ? "h-11" : "h-7"} w-auto ${className}`} />
+  );
+  return logo.light ? (
+    <>
+      {img(logo, "light:hidden")}
+      {img(logo.light, "hidden light:block")}
+    </>
+  ) : (
+    img(logo)
   );
 }
 
@@ -109,10 +127,10 @@ export function MembersRow({ className, style }: { className?: string; style?: C
         className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
       >
         {UNITS.map((u) => (
-          <div key={u.en} style={unitBox([...u.members.map((m) => MEMBER_COLORS[m.cid] ?? NO_COLOUR), ...(NOT_IN_GAME[u.en] ?? []).map(() => NO_COLOUR)])} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10">
+          <div key={u.en} style={unitBox([...u.members.map((m) => MEMBER_COLORS[m.cid] ?? NO_COLOUR), ...(NOT_IN_GAME[u.en] ?? []).map(() => NO_COLOUR)])} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10 light:bg-surface light:ring-line">
             <div className="mb-2 flex h-11 items-end justify-center">
               {u.logo && LOGOS[u.logo] ? (
-                <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className={`${LOGOS[u.logo].tall ? "h-11" : "h-7"} w-auto`} />
+                <UnitLogo logo={LOGOS[u.logo]} alt={u.en} />
               ) : (
                 // the 106th term has no unit, so no logo
                 <p className="flex items-baseline gap-1.5 whitespace-nowrap text-xs">

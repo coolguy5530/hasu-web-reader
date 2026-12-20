@@ -10,6 +10,20 @@
     <link rel="icon" href="%BASE_URL%favicon.png" type="image/png" />
     <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
     <meta name="theme-color" content="#0b0e14" />
+    <script>
+      // The front page's light mode (src/home/theme.ts), set before the first paint so the page doesn't flash dark. The
+      // front page only: a reader link (the same parameters as src/main.tsx) or the credits keep the dark look.
+      try {
+        var q = new URLSearchParams(location.search);
+        var reader = ["story", "script", "line", "menu", "resume", "cast"].some(function (k) { return q.has(k); });
+        if (localStorage.getItem("home:theme") === "light" && !reader && q.get("credits") !== "1") {
+          document.documentElement.setAttribute("data-theme", "light");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f7f8f8");
+        }
+      } catch (e) {
+        // storage blocked: dark
+      }
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />

@@ -14,6 +14,37 @@
   line-gap-override: 8.92%;
 }
 
+/* The colour tokens (tailwind.config.js, docs/ui.md "Tokens"), as rgb channels so opacity modifiers work. Dark is
+   every page's look; `data-theme="dark"` brings it back inside a light page (the entrance's scrim, over a photo). */
+:root,
+[data-theme="dark"] {
+  --c-ink: 11 14 20; /* #0b0e14 */
+  --c-surface: 19 26 38; /* #131a26 */
+  --c-line: 35 44 59; /* #232c3b */
+  --c-fg: 237 240 245; /* #edf0f5 */
+  --c-muted: 152 162 179; /* #98a2b3 */
+  --c-action: 157 184 255; /* #9db8ff */
+  /* the Members row's boxes fade towards their names (src/home/members.tsx) */
+  --home-unit-fade: rgb(0 0 0 / 0.45);
+}
+/* The front page's light mode (src/home/theme.ts; docs/ui.md "Light mode"), in the game's own UI colours, from its
+   5.1.0 APK's prefabs (.inspect-tmp/game-buttons/notes.md): set on the front page's <html> only, so no other page can
+   take it. Where a game colour fails as text it's the nearest one of the game's that passes (docs/ui.md). */
+[data-theme="light"] {
+  color-scheme: light;
+  --c-ink: 247 248 248; /* #f7f8f8: the inset panels, and the 活動記録 screen's ImgBack */
+  --c-surface: 255 255 255; /* #ffffff: the popup cards */
+  --c-line: 231 233 234; /* #e7e9ea: lines, the tab bar's foot and separators */
+  --c-fg: 50 50 50; /* #323232: the chip labels (12.1:1 on ink) */
+  --c-muted: 94 108 117; /* #5e6c75: the body text and labels (5.1:1 on ink); the slate #9cacb4 is 2.2:1 */
+  --c-action: 115 161 255; /* #73a1ff: the flat accent; 2.4:1, so text in it takes `light:` fg or muted */
+  --home-unit-fade: rgb(255 255 255 / 0.6);
+}
+/* index.html's body is dark on every page; the light front page's too, before React draws it */
+[data-theme="light"] body {
+  background-color: rgb(var(--c-ink));
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -27,6 +58,16 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #3b4963;
+}
+/* the light front page's: its page, the game's inactive-tab grey #d3d4d4 and its slate #9cacb4 */
+[data-theme="light"] ::-webkit-scrollbar-track {
+  background: #f7f8f8;
+}
+[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: #d3d4d4;
+}
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: #9cacb4;
 }
 
 /* Cleista-style heavy dark text outline + drop shadow for frameless stage subtitles */

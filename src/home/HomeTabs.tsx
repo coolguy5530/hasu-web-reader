@@ -8,7 +8,9 @@ import { assetUrl } from "../remoteAssets";
  * the tab's 140 units tall, and each tab a line icon over a Poppins label, in the game's #65defc -> #938aff gradient when
  * chosen, as that screen's ui_idolmeet_tab_icon_*. The game's bar is white; this one takes the page's dark tokens (the
  * user, 2026-12-20, as with the Story row), the unchosen tabs in `muted` where the game's _gray twins are #9cacb4. The
- * icons are the game's own (scripts/export_home_tabs_ui.py).
+ * icons are the game's own (scripts/export_home_tabs_ui.py). In light mode (src/home/theme.ts) the bar is the game's: white,
+ * #e7e9ea foot and separators (`line`), the unchosen icons #9cacb4; the labels are the nearest of the game's text colours
+ * that read on white (#9cacb4 and the gradient are 2.3:1 and under): `muted` #5e6c75, and `fg` #323232 for the chosen one.
  */
 
 const UI = "/assets/live/ui/home";
@@ -62,7 +64,7 @@ export function HomeTabs({ tab, onChange, className, style }: { tab: HomeTab; on
     // the bar across the screen, stuck to the top as the page scrolls (under a notch too), its foot line running on past
     // the tabs to the screen's edges
     <div
-      className={`sticky top-0 z-30 border-b-2 border-line bg-ink/90 pt-[env(safe-area-inset-top)] backdrop-blur-md ${className ?? ""}`}
+      className={`sticky top-0 z-30 border-b-2 border-line bg-ink/90 pt-[env(safe-area-inset-top)] backdrop-blur-md light:bg-surface/90 ${className ?? ""}`}
       style={style}
     >
       <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="mx-auto flex max-w-5xl md:px-6">
@@ -85,15 +87,15 @@ export function HomeTabs({ tab, onChange, className, style }: { tab: HomeTab; on
               {on ? (
                 <img src={icon} alt="" draggable={false} className="h-[22px] w-7 object-contain" />
               ) : (
-                // the _gray twin: the same icon's shape, here in `muted`
+                // the _gray twin: the same icon's shape, here in `muted` (light: the twin's own #9cacb4)
                 <span
                   aria-hidden
-                  className="h-[22px] w-7 bg-muted"
+                  className="h-[22px] w-7 bg-muted light:bg-game-gray"
                   style={{ mask: `url(${icon}) center / contain no-repeat`, WebkitMask: `url(${icon}) center / contain no-repeat` }}
                 />
               )}
               <span
-                className={`font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${on ? "bg-game-grad bg-clip-text text-transparent" : "text-muted"}`}
+                className={`font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${on ? "bg-game-grad bg-clip-text text-transparent light:bg-none light:text-fg" : "text-muted"}`}
               >
                 {t.label}
               </span>

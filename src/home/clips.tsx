@@ -253,9 +253,9 @@ export function FeaturedStream({ live, clip, label, startLink }: { live: LiveInd
     return (
       <a href={startLink} className="group block">
         {live.thumbnail ? (
-          <img src={assetUrl(`/assets/${live.thumbnail}`)} alt="" loading="lazy" className="aspect-video w-full rounded-lg bg-surface object-cover" />
+          <img src={assetUrl(`/assets/${live.thumbnail}`)} alt="" loading="lazy" className="aspect-video w-full rounded-lg bg-surface light:bg-line object-cover" />
         ) : (
-          <span className="block aspect-video w-full rounded-lg bg-surface" />
+          <span className="block aspect-video w-full rounded-lg bg-surface light:bg-line" />
         )}
         <span className="mt-2 block text-xs text-muted">{label}</span>
         <span lang="ja" className="mt-0.5 block font-jp font-medium leading-snug group-hover:underline group-hover:underline-offset-4">

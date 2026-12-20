@@ -21,7 +21,11 @@ const CENTRED_PX = 8;
  * (1080 units = 100cqw), with floors where the game's text would be too small on a phone. The colours are the front
  * page's own (docs/ui.md "Tokens"): the game's light screen (ImgBack #f7f8f8, band #bccffc, text #73a1ff) looked out of
  * place on the page, so the row sits on `ink`, the band is `surface`, lines are `line`, the periwinkle is `action` and
- * secondary text `muted` (the user, 2026-12-18). From the scene:
+ * secondary text `muted` (the user, 2026-12-18). In the front page's light mode (src/home/theme.ts) it's the game's screen
+ * again: the page's #f7f8f8, the band #bccffc with its white line and diamonds (#bccffc-bordered), the month lines #73a1fc,
+ * the cards' shadow black at 6% (ButtonShadow); the game's white years and #73a1ff months don't read on those (1.5:1,
+ * 2.4:1), so they're `fg` (#323232, the nearest game text colour that does), and "Reading" is the game's selected-tab slate
+ * #5d6c75 with white text (quality_setting_tab_on). From the scene:
  *  - the year band (ActivityRecordYearScroll, 100 units tall): each year in Poppins Regular (50 units, spacing -2)
  *    over a line (5 units) with a diamond under it; a centred scroller showing three years (cellInterval 0.33), the
  *    selected one at scale 1 and full opacity, the others at 0.85 (ActivityRecordYearCellScroll); the triangles
@@ -224,14 +228,14 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
         onTouchCancel={() => setTouching(false)}
         className="-mx-5 mt-3 overflow-hidden [container-type:inline-size] md:mx-0">
         {terms.length > 1 && (
-          <div className="relative flex h-11 items-stretch bg-surface md:rounded-lg" role="group" aria-label="Jump to a year">
+          <div className="relative flex h-11 items-stretch bg-surface md:rounded-lg light:bg-game-band" role="group" aria-label="Jump to a year">
             <button type="button" onClick={() => goTo(terms[termIndex - 1]?.first)} disabled={termIndex === 0} aria-label="Earlier year" className="group z-10 flex w-11 shrink-0 items-center justify-center disabled:opacity-30">
               <Triangle className="-rotate-90" />
             </button>
             {/* three cells across, the selected one in the middle (the game's year scroller), sliding along */}
             <div className="relative min-w-0 flex-1 overflow-hidden">
               {/* the line the years sit on, 24.5 of the band's 100 units below its middle */}
-              <span aria-hidden className="absolute inset-x-0 top-[74.5%] h-[max(1.5px,0.46cqw)] -translate-y-1/2 bg-line" />
+              <span aria-hidden className="absolute inset-x-0 top-[74.5%] h-[max(1.5px,0.46cqw)] -translate-y-1/2 bg-line light:bg-white" />
               <div
                 className="absolute inset-y-0 flex transition-[left] duration-300 ease-out motion-reduce:transition-none"
                 style={{ width: `${(terms.length * 100) / 3}%`, left: `${((1 - termIndex) * 100) / 3}%` }}
@@ -249,12 +253,12 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                       className="relative flex h-full flex-1 items-start justify-center focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action"
                     >
                       <span
-                        className={`mt-[3px] whitespace-nowrap font-poppins text-[max(15px,4.6cqw)] leading-none tracking-[-0.04em] transition duration-300 motion-reduce:transition-none ${on ? "text-fg" : "scale-[0.85] text-muted"}`}
+                        className={`mt-[3px] whitespace-nowrap font-poppins text-[max(15px,4.6cqw)] leading-none tracking-[-0.04em] transition duration-300 motion-reduce:transition-none ${on ? "text-fg" : "scale-[0.85] text-muted light:text-fg"}`}
                       >
                         {t.label}
                       </span>
                       {/* the diamond on the line, under the year */}
-                      <span aria-hidden className={`absolute left-1/2 top-[74.5%] h-[max(7px,1.85cqw)] w-[max(7px,1.85cqw)] -translate-x-1/2 -translate-y-1/2 rotate-45 border-[1.5px] border-surface transition duration-300 motion-reduce:transition-none ${on ? "bg-action" : "scale-[0.85] bg-muted"}`} />
+                      <span aria-hidden className={`absolute left-1/2 top-[74.5%] h-[max(7px,1.85cqw)] w-[max(7px,1.85cqw)] -translate-x-1/2 -translate-y-1/2 rotate-45 border-[1.5px] border-surface transition duration-300 motion-reduce:transition-none light:border-game-band light:bg-white ${on ? "bg-action" : "scale-[0.85] bg-muted"}`} />
                     </button>
                   );
                 })}
@@ -316,9 +320,9 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                   {/* the heading: the month over the line (which runs on into the neighbours'), the state mark on it,
                       the parts read under it on the centred card */}
                   <div className="relative flex flex-col items-center">
-                    <span className="max-w-full truncate font-poppins text-[max(13px,4.26cqw)] leading-tight text-action">{s.monthText || s.yearText}</span>
+                    <span className="max-w-full truncate font-poppins text-[max(13px,4.26cqw)] leading-tight text-action light:text-fg">{s.monthText || s.yearText}</span>
                     <span className="relative mt-[0.8cqw] flex h-[max(14px,3.7cqw)] w-full items-center justify-center">
-                      <span aria-hidden className={`absolute inset-y-1/2 h-[max(1.5px,0.56cqw)] -translate-y-1/2 bg-line ${i === 0 ? "left-1/2" : "-left-[4.3cqw]"} ${i === series.length - 1 ? "right-1/2" : "-right-[4.3cqw]"}`} />
+                      <span aria-hidden className={`absolute inset-y-1/2 h-[max(1.5px,0.56cqw)] -translate-y-1/2 bg-line light:bg-game-accent ${i === 0 ? "left-1/2" : "-left-[4.3cqw]"} ${i === series.length - 1 ? "right-1/2" : "-right-[4.3cqw]"}`} />
                       <StateMark done={read === s.parts.length && read > 0} />
                     </span>
                     <span className={`mt-[0.4cqw] font-poppins text-[max(11px,2.4cqw)] tabular-nums leading-tight text-muted transition-opacity duration-300 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden={!on}>
@@ -341,11 +345,11 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                       goTo(s);
                     }}
                     aria-label={`${here ? "Continue reading " : ""}${s.yearText} ${s.monthText}: ${s.titleEn ?? s.title}`}
-                    className={`relative mt-[1.6cqw] block overflow-hidden rounded-[3.05cqw] bg-surface shadow-[0_2.9cqw_0_rgba(0,0,0,0.35)] transition-opacity duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${on ? "opacity-100" : "opacity-60"}`}
+                    className={`relative mt-[1.6cqw] block overflow-hidden rounded-[3.05cqw] bg-surface shadow-[0_2.9cqw_0_rgba(0,0,0,0.35)] transition-opacity light:shadow-[0_2.9cqw_0_rgba(0,0,0,0.06)] duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${wide ? "aspect-[1000/380]" : "aspect-[657/1115]"} ${on ? "opacity-100" : "opacity-60"}`}
                   >
                     <img src={assetUrl(s.card!)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
                     {here && (
-                      <span className="absolute left-[2.4cqw] top-[2.4cqw] rounded-full bg-action px-2 py-0.5 font-poppins text-[max(10px,2.2cqw)] font-medium leading-tight text-ink">Reading</span>
+                      <span className="absolute left-[2.4cqw] top-[2.4cqw] rounded-full bg-action px-2 py-0.5 font-poppins text-[max(10px,2.2cqw)] font-medium leading-tight text-ink light:bg-game-slate light:text-white">Reading</span>
                     )}
                     {/* the lower 400 of 1115 units: black from 0 to 45%, starting 12% in; the title and the synopsis on it */}
                     <span className={`absolute inset-x-0 bottom-0 flex flex-col justify-end bg-[linear-gradient(to_bottom,rgba(0,0,0,0)_12%,rgba(0,0,0,0.45))] px-[3.9cqw] text-white ${wide ? "top-0 pb-[1.6cqw]" : "h-[36%] pb-[3.2cqw]"}`}>
@@ -372,7 +376,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
               type="button"
               onClick={() => setView((v) => ({ ...v, id: shown.id, more: !v.more }))}
               aria-expanded={view.more}
-              className="-ml-2 mr-auto inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+              className="-ml-2 mr-auto inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-action hover:underline hover:underline-offset-4 light:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
             >
               {view.more ? "Less" : "More"}
             </button>
@@ -394,7 +398,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                 onClick={() => goTo(latest)}
                 disabled={latest.id === shown.id}
                 aria-label="Go to the latest chapter"
-                className="flex h-11 items-center rounded-full px-5 font-poppins text-sm font-medium text-action ring-1 ring-line hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-action disabled:invisible"
+                className="flex h-11 items-center rounded-full px-5 font-poppins text-sm font-medium text-action ring-1 ring-line light:text-fg hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-action disabled:invisible"
               >
                 → NOW
               </button>
@@ -416,7 +420,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                       <PartThumb part={p} lazy className="aspect-[828/238] w-full rounded-md" />
                       <span className="mt-1 flex items-center gap-1 text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">
                         <span className="truncate">{p.label}</span>
-                        {library.progress[p.scriptId]?.finished && <span aria-label="read" className="text-action">✓</span>}
+                        {library.progress[p.scriptId]?.finished && <span aria-label="read" className="text-action light:text-fg">✓</span>}
                       </span>
                     </a>
                   </li>

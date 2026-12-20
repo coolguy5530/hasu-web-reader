@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Moon, Sun } from "lucide-react";
 import { assetUrl, dataUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
@@ -12,6 +12,7 @@ import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
 import { HomeTabs, panelId, tabId, useHomeTab } from "./home/HomeTabs";
 import { SekaiMvs } from "./home/sekai";
+import { useHomeTheme } from "./home/theme";
 
 /**
  * The site's front page: what it is, then four tabs (src/home/HomeTabs.tsx), each with its viewer's button from the
@@ -21,7 +22,8 @@ import { SekaiMvs } from "./home/sekai";
  * members in 3D (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from
  * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports.
- * docs/ui.md has the reasons for the layout.
+ * docs/ui.md has the reasons for the layout. The sun / moon by the title turns the page light, in the game's own light
+ * colours (src/home/theme.ts; docs/ui.md "Light mode").
  */
 const BASE = import.meta.env.BASE_URL;
 /** The front page's pictures from the game (and the easter egg's stamp). */
@@ -139,6 +141,7 @@ export default function Home() {
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   const [resume] = useState<PartProgress | null>(() => lastRead());
+  const [light, toggleLight] = useHomeTheme();
   const [tab, setTab] = useHomeTab(resume !== null);
   // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
   const [today] = useState(jstToday);
@@ -246,7 +249,8 @@ export default function Home() {
             }}
             className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
+          {/* dark in light mode too: the white title sits on it, over the photo */}
+          <div data-theme="dark" className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
           <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-medium text-white motion-safe:animate-intro-rise" style={{ animationDelay: `${TITLE_AT_MS}ms` }}>
             Hasunosora Archive
           </p>
@@ -254,7 +258,19 @@ export default function Home() {
       )}
 
       <header className={`mx-auto max-w-5xl px-5 pb-4 pt-6 md:px-6 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
-        <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
+          {/* light or dark (src/home/theme.ts): the sun to go light, the moon to go back */}
+          <button
+            type="button"
+            onClick={toggleLight}
+            aria-pressed={light}
+            aria-label="Light mode"
+            className="-mr-2.5 -mt-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action md:-mt-1"
+          >
+            {light ? <Moon size={20} aria-hidden /> : <Sun size={20} aria-hidden />}
+          </button>
+        </div>
         {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
         <p className="mt-1 max-w-2xl text-[15px] leading-snug">
           If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
@@ -356,11 +372,11 @@ export default function Home() {
                                   src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
                                   alt=""
                                   loading="lazy"
-                                  className="aspect-video w-24 shrink-0 rounded-md bg-surface object-cover md:w-28"
+                                  className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover md:w-28"
                                 />
                               ) : (
                                 // the archive has no thumbnail for it (the 2023 lives)
-                                <span className="aspect-video w-24 shrink-0 rounded-md bg-surface md:w-28" />
+                                <span className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line md:w-28" />
                               )}
                               <span className="min-w-0 flex-1">
                                 <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
@@ -387,14 +403,15 @@ export default function Home() {
 
           {tab === "story" && (
             <div className="space-y-10 px-5 md:px-0">
-              <div className="grid gap-6 md:grid-cols-[minmax(0,420px)_minmax(0,1fr)] md:items-center md:gap-12">
+              {/* minmax(0, …) columns, so a long chapter title in Continue reading truncates instead of widening the page */}
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[minmax(0,420px)_minmax(0,1fr)] md:items-center md:gap-12">
                 {/* ?menu=1: the reader on its chapter menu, as the game's 活動記録 button opened it */}
                 <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} />
                 {/* not for a part the index no longer has */}
                 {resume && (!story || resumedPart) && (
                   // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
                   <a href={`${BASE}?resume=1`} className="group flex items-center gap-3">
-                    {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface" />}
+                    {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface light:bg-line" />}
                     <span className="min-w-0">
                       <span className="block text-xs text-muted">Continue reading</span>
                       <span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : " "}</span>

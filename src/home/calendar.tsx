@@ -161,9 +161,9 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, classNa
             <li key={l.viewer!.id}>
               <a href={fromTheStart(l.viewer!.id, cal)} className="group flex items-center gap-3">
                 {src ? (
-                  <img src={src} alt="" loading="lazy" className="aspect-video w-28 shrink-0 rounded-md bg-surface object-cover" />
+                  <img src={src} alt="" loading="lazy" className="aspect-video w-28 shrink-0 rounded-md bg-surface light:bg-line object-cover" />
                 ) : (
-                  <span className="aspect-video w-28 shrink-0 rounded-md bg-surface" />
+                  <span className="aspect-video w-28 shrink-0 rounded-md bg-surface light:bg-line" />
                 )}
                 <span className="min-w-0">
                   <span className="block text-xs text-muted">{anniversaryLabel(l.liveStart!, today)}</span>
