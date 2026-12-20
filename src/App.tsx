@@ -254,7 +254,7 @@ export default function App() {
   const [settings, setSettings] = useState<ReaderSettings>({
     primaryTranslationId: DEFAULT_TRANSLATION_ORDER[0],
     showSubtitles: true,
-    showSecondaryLanguage: true,
+    subtitleLanguages: "both",
     subtitleLayout: "side-by-side",
     textSpeed: 3,
     enable3DStage: true,
@@ -262,7 +262,6 @@ export default function App() {
     cameraMode: "adv",
     autoPlayDelaySec: 0.8,
     showFurigana: true,
-    hidePrimaryWhenTranslated: false,
     prefetchMode: "next5",
     pauseWhenHidden: true,
     removeRoundedCorners: false,
@@ -1340,7 +1339,7 @@ export default function App() {
   useLayoutEffect(() => subRefitRef.current(), [
     currentTurn?.index,
     settings.primaryTranslationId,
-    settings.showSecondaryLanguage,
+    settings.subtitleLanguages,
     settings.subtitleLayout,
     settings.showFurigana,
   ]);
@@ -1382,16 +1381,28 @@ export default function App() {
     </label>
   );
 
+  // the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
+  const subtitleLanguageOptions = (
+    <>
+      <option value="both">English + 日本語</option>
+      <option value="en">English</option>
+      <option value="jp">日本語</option>
+    </>
+  );
+  const pickSubtitleLanguages = (value: string) =>
+    setSettings((s) => ({ ...s, subtitleLanguages: value as ReaderSettings["subtitleLanguages"] }));
+
   // the stage subtitles, with the first `chars` characters of the line shown
   const subtitleGrid = (chars: number) => (
     <div
       className={`cleista-dialogue-grid ${
-        showDualCanvasSubtitles && !novelLine && settings.subtitleLayout === "side-by-side"
+        showTranslationSubtitle && showJapaneseSubtitle && settings.subtitleLayout === "side-by-side"
           ? "is-dual"
           : ""
       }`}
     >
       {/* Left: Primary Language (Translation) with Speaker Underline Accent */}
+      {showTranslationSubtitle && (
       <div>
         {(activeTranslation.speaker || currentTurn.speakerEn) && (
           <div>
@@ -1410,9 +1421,10 @@ export default function App() {
           {activeTranslation.text.slice(0, chars)}
         </p>
       </div>
+      )}
 
       {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
-      {showDualCanvasSubtitles && !novelLine && (
+      {showJapaneseSubtitle && (
         <div className="font-jp">
           {currentTurn.speakerJp && (
             <div>
@@ -1441,15 +1453,14 @@ export default function App() {
     </div>
   );
 
-  const showDualCanvasSubtitles =
-    settings.showSecondaryLanguage &&
-    settings.subtitleLayout !== "primary-only" &&
-    !settings.hidePrimaryWhenTranslated;
-
   // A novel line's Japanese is on the novel page over the picture (NovelPage); the subtitles carry only its translation,
-  // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists)
+  // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists) or Japanese only is picked
   const novelLine = currentTurn.type === "novel";
-  const showSubtitleOverlay = !novelLine || Object.keys(currentTurn.translations).length > 0;
+  const showTranslationSubtitle = settings.subtitleLanguages !== "jp";
+  const showJapaneseSubtitle =
+    settings.subtitleLanguages !== "en" && settings.subtitleLayout !== "primary-only" && !novelLine;
+  const showSubtitleOverlay =
+    !novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0);
   const novelPageLines = (turn: DialogueTurn | undefined) =>
     turn?.novel ? scenario.turns.slice(turn.novel.pageStart, turn.index + 1) : [];
   // (the page is the game's picture, not a subtitle: the subtitle toggle leaves it)
@@ -1709,21 +1720,15 @@ export default function App() {
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                      Second language
+                      Languages
                     </label>
                     <select
-                      aria-label="Second language"
-                      value={settings.showSecondaryLanguage ? "jp" : "off"}
-                      onChange={(e) =>
-                        setSettings((s) => ({
-                          ...s,
-                          showSecondaryLanguage: e.target.value === "jp",
-                        }))
-                      }
+                      aria-label="Languages"
+                      value={settings.subtitleLanguages}
+                      onChange={(e) => pickSubtitleLanguages(e.target.value)}
                       className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-slate-100"
                     >
-                      <option value="jp">日本語 (Official JP)</option>
-                      <option value="off">Off (Primary only)</option>
+                      {subtitleLanguageOptions}
                     </select>
                   </div>
                 </div>
@@ -2408,20 +2413,14 @@ export default function App() {
                     {isFullscreen && (
                     <>
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-300">Second language:</span>
+                      <span className="text-slate-300">Languages:</span>
                       <select
-                        aria-label="Second language:"
-                        value={settings.showSecondaryLanguage ? "jp" : "off"}
-                        onChange={(e) =>
-                          setSettings((s) => ({
-                            ...s,
-                            showSecondaryLanguage: e.target.value === "jp",
-                          }))
-                        }
+                        aria-label="Languages:"
+                        value={settings.subtitleLanguages}
+                        onChange={(e) => pickSubtitleLanguages(e.target.value)}
                         className="rounded-lg border border-white/20 bg-slate-900/90 px-2 py-1 text-slate-100"
                       >
-                        <option value="off">Off</option>
-                        <option value="jp">日本語 (JP)</option>
+                        {subtitleLanguageOptions}
                       </select>
                     </div>
 
@@ -2748,7 +2747,7 @@ export default function App() {
             {/* 3. Inline Collapsible Reading Settings Panel (exact pjsk.cleista.cc drawer style) */}
             {settingsOpen && (
               <div className="rounded-2xl border border-slate-800/90 bg-[#0c1420] p-4 sm:p-5 text-xs text-slate-300 shadow-xl space-y-4">
-                {/* Row 1: Text speed, Second language, Translation source */}
+                {/* Row 1: Text speed, Languages, Translation source */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                   <div
                     className="flex items-center gap-2.5"
@@ -2774,24 +2773,15 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div
-                    className="flex items-center gap-2"
-                    title="Show a second language alongside the primary text."
-                  >
-                    <span className="text-slate-400">Second language:</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-400">Languages:</span>
                     <select
-                      aria-label="Second language:"
-                      value={settings.showSecondaryLanguage ? "jp" : "off"}
-                      onChange={(e) =>
-                        setSettings((s) => ({
-                          ...s,
-                          showSecondaryLanguage: e.target.value === "jp",
-                        }))
-                      }
+                      aria-label="Languages:"
+                      value={settings.subtitleLanguages}
+                      onChange={(e) => pickSubtitleLanguages(e.target.value)}
                       className="rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 text-slate-100 font-medium"
                     >
-                      <option value="off">Off</option>
-                      <option value="jp">日本語 (JP)</option>
+                      {subtitleLanguageOptions}
                     </select>
                   </div>
 
@@ -2815,7 +2805,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Row 2: Subtitles, Furigana, Hide Primary Language, Prefetch, 3D Characters & Resolution */}
+                {/* Row 2: Subtitles, Furigana, Prefetch, 3D Characters & Resolution */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                   <label className="inline-flex items-center gap-2 cursor-pointer">
                     <input
@@ -2839,21 +2829,6 @@ export default function App() {
                       className="game-check h-4 w-4 rounded"
                     />
                     <span>Show Furigana (Ruby)</span>
-                  </label>
-
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.hidePrimaryWhenTranslated}
-                      onChange={(e) =>
-                        setSettings((s) => ({
-                          ...s,
-                          hidePrimaryWhenTranslated: e.target.checked,
-                        }))
-                      }
-                      className="game-check h-4 w-4 rounded"
-                    />
-                    <span>Hide Second Language on stage</span>
                   </label>
 
                   <div
