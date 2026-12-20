@@ -163,8 +163,9 @@ with a box that finds a title in English or Japanese (katakana and hiragana alik
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
 No covers: the bucket has none of the songs' jackets. Each tab's way into its viewer is the game home menu's own button:
 the lives' スクールアイドルコネクト (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`) pictures, drawn with their glow
-spilling past the column so the button's body lines up with it, the collection's コレクション button for the character viewer,
-and the gacha's own launcher pictures (already the Gacha section).
+spilling past the column so the button's body lines up with it, and the gacha's own launcher pictures (already the Gacha
+section). The character viewer's is a plain button in the game's gradient: the home menu's コレクション picture was tried
+first, but it fades to black on its right and looked smudged on the dark page (the user chose the plain button, 2026-12-20).
 
 The bar follows the game's own, with the user's "reuse assets from the game": the layout of the CommonTabButton strip on its
 ARCHIVES screen (level28's TabButtons, `.inspect-tmp/game-buttons/notes.md`), a foot line under every tab and the chosen

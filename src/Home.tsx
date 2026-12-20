@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ChevronRight } from "lucide-react";
 import { assetUrl, dataUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
@@ -14,7 +15,7 @@ import { SekaiMvs } from "./home/sekai";
 
 /**
  * The site's front page: what it is, then four tabs (src/home/HomeTabs.tsx), each with its viewer's button from the
- * game's home menu. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
+ * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. Characters: the
  * members in 3D (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
@@ -414,8 +415,15 @@ export default function Home() {
 
           {tab === "characters" && (
             <div className="space-y-10 px-5 md:px-0">
-              {/* the home menu's コレクション button (the game's members are in its collection) */}
-              <MenuButton href={`${BASE}characters.html`} src={`${HOME_UI}/ui_homemenu_collection_icon.png`} label="Character viewer" w={360} h={210} className="w-[180px]" />
+              {/* a plain button in the game's gradient (the home menu's コレクション picture fades to black on its right, which
+                  smudged on the dark page: the user chose this, 2026-12-20) */}
+              <a
+                href={`${BASE}characters.html`}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+              >
+                Open the character viewer
+                <ChevronRight size={16} aria-hidden />
+              </a>
               <MembersRow />
             </div>
           )}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the game's icons for the front page's tabs (src/home/HomeTabs.tsx), and the button the Characters tab opens with.
+"""Export the game's icons for the front page's tabs (src/home/HomeTabs.tsx).
 
 They are built into the client, not in the asset bundles: the APK's data.unity3d (resources.assets and the scenes'
 sharedassets). Each sprite is written at its full sprite rect.
@@ -11,8 +11,7 @@ screen's tabs (ui_idolmeet_tab_icon_*), which has none for these sections:
 - characters: the collection screen's school idol star (ui_collection_icon_schoolidol),
 - gacha: the collection screen's card list (ui_collection_icon_cardlist),
 - sekai (Project SEKAI's MVs): the MUSIC VIDEO tab's note (ui_idolmeet_tab_icon_musicvideo, its label cut off).
-An icon with a label under it is cut to its top band: the rows down to the first fully transparent row. And the home
-menu's collection button (コレクション), the Characters tab's way into the character viewer.
+An icon with a label under it is cut to its top band: the rows down to the first fully transparent row.
 
 Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
@@ -39,9 +38,6 @@ SPRITES = {
     "ui_collection_icon_schoolidol": ("tab_icon_characters", False),
     "ui_collection_icon_cardlist": ("tab_icon_gacha", False),
     "ui_idolmeet_tab_icon_musicvideo": ("tab_icon_sekai", True),
-    # the home menu's collection button (コレクション), which opens the character viewer from its tab, as the lives and
-    # story tabs open theirs with the home menu's own buttons (launcher_1_0 / launcher_2_0, already in live/ui/home/)
-    "ui_homemenu_collection_icon": ("ui_homemenu_collection_icon", False),
 }
 
 
