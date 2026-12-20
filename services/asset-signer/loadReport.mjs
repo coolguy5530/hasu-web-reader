@@ -162,12 +162,32 @@ export function createReportLimit(maxPerMin = 120, clock = () => Date.now()) {
   };
 }
 
-function originHost(headers) {
+/** The request's Origin host, lower case, or null (none, or not a URL). */
+export function originHost(headers) {
   try {
     return new URL(headers.origin).hostname.toLowerCase();
   } catch {
     return null;
   }
+}
+
+/**
+ * The request body if it's at most `max` bytes; "too big" past that; null if the client went away mid-body (a phone
+ * losing signal: nothing to answer, and never an unhandled rejection).
+ */
+export async function readCappedBody(req, max) {
+  let size = 0;
+  const chunks = [];
+  try {
+    for await (const c of req) {
+      size += c.length;
+      if (size > max) return "too big";
+      chunks.push(c);
+    }
+  } catch {
+    return null;
+  }
+  return Buffer.concat(chunks);
 }
 
 /**
@@ -195,22 +215,13 @@ export function createReportHandler({
     // sendBeacon always sends Origin with a POST; Referer isn't needed
     const host = originHost(req.headers);
     if (!host || !allowed.has(host)) return done(403);
-    let size = 0;
-    const chunks = [];
-    try {
-      for await (const c of req) {
-        size += c.length;
-        if (size > MAX_BODY) return done(413);
-        chunks.push(c);
-      }
-    } catch {
-      // the client went away mid-body (a phone losing signal): nothing to answer, and never an unhandled rejection
-      return;
-    }
+    const body = await readCappedBody(req, MAX_BODY);
+    if (body === "too big") return done(413);
+    if (!body) return;
     if (ignored.has(host)) return done(204);
     let report;
     try {
-      report = sanitize(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      report = sanitize(JSON.parse(body.toString("utf8")));
     } catch {
       report = null;
     }

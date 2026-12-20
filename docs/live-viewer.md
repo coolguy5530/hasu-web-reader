@@ -711,6 +711,50 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   inside the slice opens one 0.2–1% of it).
 - **Hand fixes** (`scripts/karaoke_ass.py`): export a song to Aegisub `.ass` (`\kf` morae, karaskel `#` furigana,
   one style per member) and import the edited timings and singers back.
+- **Fixes from viewers** (#113, 2026-12-19; for everyone since 2026-12-20, after a day in the beta: `KARAOKE_FIXES_ON`
+  in `src/live/KaraokeFixSheet.tsx` is on wherever there's a signer to send to). Decided with the user that day: the signer and a private bucket, anonymous with an
+  optional note, reviewed on the admin site, applied by a script that uploads only after the user's OK for each batch. Live in the beta since
+  2026-12-20 (the user's OK): `gs://hasu-archive-fixes` made, signer `00016-spr`, hasu-admin `00009-kgd`, the log
+  exclusion widened, beta `b90080aa`.
+  - *Sending one.* With the lyrics on, ⚑ beside the play bar's ♪ pauses and opens a sheet on the line just sung (it
+    also lists the two before it, and the next when it's already up). **Timing** nudges the whole line earlier or later
+    in 0.1 s steps (3 s at most), and Play hears it with the nudge; **Singer** picks members of that live, or Everyone.
+    The karaoke draws the draft while the sheet is open (`applyKaraokeFixes`, `src/live/karaokeFix.ts`); nobody else
+    sees it. A note (200 characters) is optional. Send posts it to the signer's `POST /karaoke-fix`
+    (`services/asset-signer/karaokeFix.mjs`; a GitHub issue link is offered if the signer can't be reached).
+  - *What a fix is.* Its line by start and text (unique in every karaoke.json on 2026-12-19: 4,356 lines in 20 files),
+    and what the line should be, not how far off it was: `to`, when its first mora starts, or `c`, its singers. So it
+    can be applied twice and still means the same after a re-alignment. The signer checks it against the live's
+    own `karaoke.json` and `index.json` members (read from the asset bucket, cached 10 minutes), refuses a timing fix
+    that would move a line past the same words sung again ("Just do it" comes three times in 5 s in fes-20240429's
+    Identity), and stores the line as it really is, with which time those words come in the song (`n`).
+  - *Abuse.* Origin check, 2 KB bodies, 20 an hour per sender and 500 a day per instance (in memory; senders are HMACs
+    of the IP with a per-process salt, never logged or stored), no note longer than 200 characters, and nothing changes
+    without review. Cloud Run's request lines for the route are kept out of the logs like the load reports'
+    (`services/monitoring/setup.sh`). The note shows only on the private admin site, never in the repo. Pages on
+    localhost get a 403 from the real signer (a dev server's `.env.local` points at it), so test sends don't reach the
+    queue; a local signer with `FIXES_LOCAL_DIR` takes them.
+  - *Reviewing* (hasu-admin's **Karaoke** tab, `docs/monitoring.md`): reports grouped by line, each with **Preview**,
+    which opens the viewer a few seconds before the line with the fix applied (`live.html?live=…&t=…&kfix=<s>:t<to>` or
+    `<s>:c<id>.<id>`; a "Fix preview" pill says so), the time adjustable before **Accept** (within 3 s and short of the same
+    words sung again, which the report carries as `prevSame` / `nextSame`), **Reject** and **Reopen**. Accepting one marks
+    the other new reports of the same kind on that line `merged`; reopening it puts them back to review.
+  - *Applying* (`scripts/karaoke_fixes.py`): `pull` brings `scripts/karaoke_fixes.json` (the committed log: line,
+    change, report id, date; nothing from the sender) in step with the reviews: accepted reports in, re-reviewed ones
+    updated, reopened or rejected ones out (applied ones stay); `apply` downloads each live's
+    `karaoke.json` fresh from the bucket into `public/assets/` and applies the log (lines found by song, text and `n`;
+    a fixed line keeps the report ids in `fx`); after the user's OK, `upload --yes` sends them with
+    `upload_assets_gcs.sh` (new `src/assetVersions.ts`) and marks applied only the reports whose fix is in the file (a
+    skipped one stays accepted, and `apply` says why); `pr`, on a branch of your own, commits the log and the versions
+    and lists that upload's fixes. The fix shows once that PR deploys. `karaoke_align.py` applies the log again after re-timing a song. The
+    viewer's preview and the script apply a fix the same way (`scripts/karaoke_fixes_cases.json`, tested in CI by both).
+  - *Trying it locally* (2026-12-19's round trip): a worktree `public/assets` whose folders link to the main store except
+    the live's own `karaoke.json` (a copy), then `PORT=8099 KARAOKE_LOCAL_ASSETS=$PWD/public/assets FIXES_LOCAL_DIR=<dir>
+    node services/asset-signer/server.mjs`, the admin with the same `FIXES_LOCAL_DIR` and
+    `KARAOKE_PREVIEW_URL=http://localhost:5173/` (`docs/monitoring.md`, "Local run"), and `VITE_ASSET_BASE_URL=
+    VITE_KARAOKE_FIX_URL=http://localhost:8099/karaoke-fix npx vite`; then `pull --from-dir <dir>`,
+    `apply --assets public/assets`, `upload --assets public/assets --from-dir <dir>` (marks them, uploads nothing). Never
+    `vite build` with that linked `public/assets`.
 - **Drawing** (`src/live/karaokeCanvas.ts`, also used by MP4 export): one 2D canvas, two pre-rendered bitmaps per
   line as K-STAGE (`utau.link/karaoke`) does: unsung white with a dark border, sung in the singer's colour (amber
   for units and the group) with a white border, every stroke drawn before every fill so thick borders never cover a

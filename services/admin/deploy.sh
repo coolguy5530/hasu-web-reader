@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy hasu-admin, the private monitoring site (server.mjs), to Cloud Run (project hasu-archive).
 # Its service account reads logs and metrics, and reads/writes objects in the beta bucket only (its Testers and
-# Feedback tabs, docs/beta.md); it has no access to the asset buckets.
+# Feedback tabs, docs/beta.md) and the karaoke fixes bucket (Karaoke tab); it has no access to the asset buckets.
 set -euo pipefail
 
 PROJECT="${GCP_PROJECT:-hasu-archive}"
@@ -31,6 +31,13 @@ done
 BETA_BUCKET="${BETA_BUCKET:-hasu-archive-beta}"
 if gcloud storage buckets describe "gs://${BETA_BUCKET}" --project="$PROJECT" >/dev/null 2>&1; then
   gcloud storage buckets add-iam-policy-binding "gs://${BETA_BUCKET}" --project="$PROJECT" \
+    --member="serviceAccount:${SA_EMAIL}" --role="roles/storage.objectUser" >/dev/null
+fi
+
+# viewers' karaoke fixes (services/fixes/setup.sh makes the bucket): the Karaoke tab lists and reviews them
+FIXES_BUCKET="${FIXES_BUCKET:-hasu-archive-fixes}"
+if gcloud storage buckets describe "gs://${FIXES_BUCKET}" --project="$PROJECT" >/dev/null 2>&1; then
+  gcloud storage buckets add-iam-policy-binding "gs://${FIXES_BUCKET}" --project="$PROJECT" \
     --member="serviceAccount:${SA_EMAIL}" --role="roles/storage.objectUser" >/dev/null
 fi
 
