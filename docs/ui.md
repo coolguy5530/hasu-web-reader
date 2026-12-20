@@ -180,7 +180,9 @@ nearest line icons in the same style: the With×STATION tab's video camera (live
 mask over `muted`.
 
 The open tab is in the address (`?tab=lives|story|characters|gacha|sekai`, replaced, not pushed, so Back leaves the page);
-without it, Lives, for everyone (the user, 2026-12-20: not Story for someone part-way through a part). Only the open tab's panel is mounted, so the
+without it, Lives, for everyone (the user, 2026-12-20: not Story for someone part-way through a part). On a wide screen the Story tab keeps the 活動記録 row at a phone's width (440 px at most) with the button and Continue reading
+beside it: the row is the game's phone screen in `cqw`, and across the whole panel its years and cards grew huge and the year
+labels ran into their diamonds (the user, 2026-12-20). Only the open tab's panel is mounted, so the
 montage's videos and the members' cards load when their tab opens. The entrance plays onto Lives only (its wallpaper
 settles into the montage). Arrow keys, Home and End move between tabs (WAI-ARIA tabs). Five tabs fit across a 360 px phone with the labels at 10 px
 ("CHARACTERS" is about 66 px in a 72 px tab); the SEKAI tab's accessible name is "Project SEKAI MVs".
