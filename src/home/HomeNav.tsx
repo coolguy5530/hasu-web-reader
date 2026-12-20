@@ -673,23 +673,20 @@ export function GameMenu({
     };
   }, [primed]);
 
-  // leaving the page (a box's link, Back): the menu shut at once and the page's scroll freed, so a page restored from the
-  // back-forward cache never comes back with the menu open over a locked page
+  // a page restored from the back-forward cache (Back after a box's link): the menu shut at once, no tween, and the page's
+  // scroll freed, so it never comes back open over a locked page. Nothing happens as the page is left: a closing tween
+  // there only got as far as starting before the next page replaced it (the user, 2026-12-20)
   useEffect(() => {
     const shut = (e: PageTransitionEvent) => {
-      if (e.type === "pageshow" && !e.persisted) return;
+      if (!e.persisted) return;
       onClose(false);
       setShown(false);
       const html = document.documentElement;
       html.style.overflow = "";
       html.style.scrollbarGutter = "";
     };
-    window.addEventListener("pagehide", shut);
     window.addEventListener("pageshow", shut);
-    return () => {
-      window.removeEventListener("pagehide", shut);
-      window.removeEventListener("pageshow", shut);
-    };
+    return () => window.removeEventListener("pageshow", shut);
   }, [onClose]);
 
   const gachaTop = BOX.top + 2 * BOX.h + BOX.gap1 + BOX.gap2;
@@ -784,9 +781,9 @@ export function GameMenu({
   const unit = wide
     ? `min(${WIDE_U}px, calc((100dvh - ${HEADER_PX + 24}px) / ${panelH}))`
     : `min(calc(min(100vw, 540px) / 1080), calc((100dvh - ${BAR_PX + 24}px - env(safe-area-inset-bottom)) / ${panelH}))`;
-  // a box's link closes the menu as it goes (the 3D Viewer's switches the tab in place); a new-tab click leaves it open
+  // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the 3D Viewer's switches
+  // the tab in place and closes it; a new-tab click leaves it open
   const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
-  const leave = (e: React.MouseEvent) => plain(e) && onClose(false);
   const toTab = (t: HomeTab) => (e: React.MouseEvent) => {
     if (!plain(e)) return;
     e.preventDefault();
@@ -854,7 +851,6 @@ export function GameMenu({
             h={BOX.h}
             href={`${BASE}live.html`}
             label="スクールアイドルコネクト: every Fes×LIVE and With×MEETS"
-            onClick={leave}
             pic={{ src: assetUrl(`${UI}/launcher_1_0.webp`), ...LAUNCHER_PIC }}
           >
             {/* its badges at its top right, as SchoolConnectBadgeChanger shows them (one at a time in the game: here both,
@@ -870,7 +866,6 @@ export function GameMenu({
             h={BOX.h}
             href={`${BASE}?menu=1`}
             label="活動記録: the story, every chapter"
-            onClick={leave}
             pic={{ src: assetUrl(`${UI}/launcher_2_0.webp`), ...LAUNCHER_PIC }}
           />
           {__BETA__ && launcher && (
@@ -881,7 +876,6 @@ export function GameMenu({
               href={sharePath(BASE, launcher.gacha)}
               label={`Gacha: ${launcher.title}, this day in ${launcher.year}`}
               title={launcher.title}
-              onClick={leave}
               pic={{
                 src: assetUrl(`/assets/gacha/launcher/${launcher.image}.webp`),
                 ...GACHA_PIC,
