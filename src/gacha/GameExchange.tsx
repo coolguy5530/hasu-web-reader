@@ -329,7 +329,7 @@ function ExchangeConfirm({ item, series, index, t, onCancel, onExchange }: {
 export function ExchangeReach({ points, t, onCancel, onExchange }: { points: number; t: Strings; onCancel: () => void; onExchange: () => void }) {
   const u = useCanvasUnit();
   return (
-    <TPopup u={u} w={1062} h={862} sprite="m" title={t.reachTitle} titleY={68} animate label={t.reachTitle} onBack={onCancel}>
+    <TPopup u={u} w={1062} h={862} sprite="m" title={t.reachTitle} titleY={68} animate onWindow label={t.reachTitle} onBack={onCancel}>
       {/* Body: 128 narrower, 424 shorter, 52 above the middle */}
       <div style={{ ...rect(u, 64, 160, 934, 438), ...sliced(u, "ui_common_base_gray", 28, 28, 28, 28), boxSizing: "border-box" }} />
       <span

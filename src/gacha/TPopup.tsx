@@ -75,7 +75,7 @@ function onEscape(e: KeyboardEvent) {
   top.back.current();
 }
 
-export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack, children }: {
+export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack, onWindow, children }: {
   u: number;
   w: number;
   h: number;
@@ -86,6 +86,8 @@ export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack,
   animate: boolean;
   label: string;
   onBack: () => void;
+  /** centred on the window even on a wide screen (over the result, which fills it) */
+  onWindow?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -122,7 +124,9 @@ export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack,
         aria-label={label}
         onClick={(e) => e.stopPropagation()}
         className="relative shrink-0 outline-none"
-        style={{ width: w * u, height: h * u }}
+        // on a wide screen, centred on the game's frame (GachaPage's --gacha-popup-x; unset on a phone): `translate`, so
+        // the open animation's transform scales it in place
+        style={{ width: w * u, height: h * u, translate: onWindow ? undefined : "calc(var(--gacha-popup-x, 50vw) - 50vw) 0" }}
       >
         <div className="pointer-events-none absolute inset-0" style={{ ...frame, boxSizing: "border-box" }} />
         <Label style={{ ...JP, ...rect(u, 22, titleY - 32, w - 44, 64), color: "#fff", fontSize: 42 * u }}>{title}</Label>
