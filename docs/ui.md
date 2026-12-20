@@ -180,7 +180,10 @@ nearest line icons in the same style: the With×STATION tab's video camera (live
 mask over `muted`.
 
 The open tab is in the address (`?tab=lives|story|characters|gacha|sekai`, replaced, not pushed, so Back leaves the page);
-without it, Lives, for everyone (the user, 2026-12-20: not Story for someone part-way through a part). On a wide screen the Story tab keeps the 活動記録 row at a phone's width (440 px at most) with the button and Continue reading
+without it, Lives, for everyone (the user, 2026-12-20: not Story for someone part-way through a part). The Story tab's heading is the game's own on its 活動記録 screen (`level24`'s SceneTitle): its title bar `ui_common_title_bg`
+(the gradient with diamonds in its right 200 units, kept at their size as the game 9-slices it) with 活動記録 in white Noto Sans JP
+Medium on the left, full width on a phone; the count line under it. "Story" went: the tab says it (the user asked for the heading
+to look like the game's, 2026-12-20). On a wide screen the Story tab keeps the 活動記録 row at a phone's width (440 px at most) with the button and Continue reading
 beside it: the row is the game's phone screen in `cqw`, and across the whole panel its years and cards grew huge and the year
 labels ran into their diamonds (the user, 2026-12-20). Only the open tab's panel is mounted, so the
 montage's videos and the members' cards load when their tab opens. The entrance plays onto Lives only (its wallpaper

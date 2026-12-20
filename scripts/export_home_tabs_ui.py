@@ -11,7 +11,9 @@ screen's tabs (ui_idolmeet_tab_icon_*), which has none for these sections:
 - characters: the collection screen's school idol star (ui_collection_icon_schoolidol),
 - gacha: the collection screen's card list (ui_collection_icon_cardlist),
 - sekai (Project SEKAI's MVs): the MUSIC VIDEO tab's note (ui_idolmeet_tab_icon_musicvideo, its label cut off).
-An icon with a label under it is cut to its top band: the rows down to the first fully transparent row.
+An icon with a label under it is cut to its top band: the rows down to the first fully transparent row. And the
+screens' title bar, ui_common_title_bg (1080 x 100, its diamonds in the right 200, which the game 9-slices), for the
+Story tab's heading.
 
 Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
@@ -38,6 +40,8 @@ SPRITES = {
     "ui_collection_icon_schoolidol": ("tab_icon_characters", False),
     "ui_collection_icon_cardlist": ("tab_icon_gacha", False),
     "ui_idolmeet_tab_icon_musicvideo": ("tab_icon_sekai", True),
+    # the screens' title bar (SceneTitle on 活動記録, level24), the Story row's heading (src/home/story.tsx)
+    "ui_common_title_bg": ("ui_common_title_bg", False),
 }
 
 

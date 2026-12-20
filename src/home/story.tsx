@@ -199,13 +199,19 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
   const latest = series.reduce<StoryIndexSeries | undefined>((last, s) => (s.segment === 0 ? s : last), undefined);
   return (
     <section className={className} style={style}>
-      <a href={`${BASE}?menu=1`} className="group block">
-        <h2 className="flex items-baseline gap-2">
-          <span className="text-lg font-medium group-hover:underline group-hover:underline-offset-4">Story</span>
-          <span className="font-jp text-sm text-muted">活動記録</span>
+      {/* the heading is the game's own on this screen: its SceneTitle bar (ui_common_title_bg, 1080 x 100, the diamonds in
+          the right 200 units kept at their size as the game 9-slices it) with 活動記録 in white Noto Sans JP Medium on the
+          left (level24; the tab above already says Story in English). Full width on a phone, like the game's */}
+      <a href={`${BASE}?menu=1`} className="group -mx-5 block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action md:mx-0">
+        <h2
+          lang="ja"
+          className="flex h-10 items-center pl-5 font-jp text-base font-medium text-white transition group-hover:brightness-110 md:pl-4"
+          style={{ borderImage: `url(${assetUrl("/assets/live/ui/home/ui_common_title_bg.png")}) 0 200 0 0 fill / 0 80px 0 0 stretch` }}
+        >
+          活動記録
         </h2>
-        <span className="mt-0.5 block text-sm text-muted">{summary}</span>
       </a>
+      <p className="mt-2 text-sm text-muted">{summary}</p>
 
       {/* the game's screen in the front page's colours, on the page like the sections around it; full width on a phone like
           the montage */}

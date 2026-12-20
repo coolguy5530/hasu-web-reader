@@ -232,7 +232,8 @@ live/
                            tabs' buttons into their viewers) and its footer button's ui_footer_menubtn_line.png, which
                            nothing uses since that menu was dropped; ~330 KB. The beta's tabs (src/home/HomeTabs.tsx,
                            scripts/export_home_tabs_ui.py, 2026-12-20): the five tab icons
-                           tab_icon_{lives,story,characters,gacha,sekai}.png; 5 files, ~9 KB
+                           tab_icon_{lives,story,characters,gacha,sekai}.png and the screens' title bar ui_common_title_bg.png (the
+                           Story row's heading); 6 files, ~14 KB
     face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
                            (the icon_face_* atlas bundle, each sprite on its full 256 px canvas), plus
                            icon_face_<id>_01_{64,96,128,192}.webp: Lanczos-shrunk copies for the dial's
