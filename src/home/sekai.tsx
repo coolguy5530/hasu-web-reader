@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
-import { dataUrl } from "../remoteAssets";
+import { fold } from "../gacha/listState";
+import { fmtClock } from "../live/format";
+import { useData } from "./useData";
 
 /**
  * The front page's Project SEKAI tab (beta): the song MVs the MV player plays (live.html?mv=<id>, docs/pjsk-mv.md),
@@ -12,35 +14,17 @@ import { dataUrl } from "../remoteAssets";
 type MvRow = [number, string, string | null, number, number];
 
 const BASE = import.meta.env.BASE_URL;
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-/** For the search: lower case, full-width forms folded, katakana as hiragana, no spaces */
-const fold = (s: string) =>
-  s
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
-    .replace(/\s+/g, "");
+/** For the search: the gacha list's fold, and katakana as hiragana (song titles mix them: ロキ, ろき) */
+const foldKana = (s: string) => fold(s).replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
 export function SekaiMvs({ linkClass }: { linkClass: string }) {
-  const [mvs, setMvs] = useState<MvRow[] | null | "failed">(null);
+  const index = useData<{ mvs: MvRow[] }>("pjsk_mv_index.json");
+  const mvs = index === "failed" || index === null ? index : index.mvs;
   const [query, setQuery] = useState("");
-  useEffect(() => {
-    let live = true;
-    fetch(dataUrl("pjsk_mv_index.json"))
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d: { mvs: MvRow[] }) => live && setMvs(d.mvs))
-      .catch((e) => {
-        console.warn("pjsk_mv_index.json:", e);
-        if (live) setMvs("failed");
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
   const shown = useMemo(() => {
     if (!Array.isArray(mvs)) return [];
-    const q = fold(query);
-    return q ? mvs.filter(([, name, title]) => fold(name).includes(q) || (title !== null && fold(title).includes(q))) : mvs;
+    const q = foldKana(query);
+    return q ? mvs.filter(([, name, title]) => foldKana(name).includes(q) || (title !== null && foldKana(title).includes(q))) : mvs;
   }, [mvs, query]);
 
   return (
@@ -81,7 +65,7 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
                     {title && <span className="block truncate font-jp text-xs text-muted">{name}</span>}
                   </span>
                   <span className="shrink-0 text-right text-xs tabular-nums text-muted">
-                    {clock(seconds)}
+                    {fmtClock(seconds, seconds)}
                     <span className="block">{dancers === 1 ? "1 dancer" : `${dancers} dancers`}</span>
                   </span>
                 </a>

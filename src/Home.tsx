@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronRight } from "lucide-react";
-import { assetUrl, dataUrl } from "./remoteAssets";
+import { assetUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
@@ -12,6 +12,7 @@ import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
 import { HomeTabs, panelId, tabId, useHomeTab } from "./home/HomeTabs";
 import { SekaiMvs } from "./home/sekai";
+import { loaded, useData } from "./home/useData";
 
 /**
  * The site's front page: what it is, then four tabs (src/home/HomeTabs.tsx), each with its viewer's button from the
@@ -110,36 +111,38 @@ const RISE_STEP_MS = 110;
 const RISES = 7;
 const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
-/** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
-function useData<T>(file: string): T | null | "failed" {
-  const [data, setData] = useState<T | null | "failed">(null);
-  useEffect(() => {
-    let live = true;
-    fetch(dataUrl(file))
-      .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d) => live && setData(d))
-      .catch((e) => {
-        console.warn(`${file}:`, e);
-        if (live) setData("failed");
-      });
-    return () => {
-      live = false;
-    };
-  }, [file]);
-  return data;
-}
-const loaded = <T,>(d: T | null | "failed"): T | null => (d === "failed" ? null : d);
-
 export default function Home() {
-  const storyData = useData<StoryIndex>("story_index.json");
-  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json");
-  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json");
-  const cal = loaded(useData<HomeCalendar>("home_calendar.json"));
+  const [resume] = useState<PartProgress | null>(() => lastRead());
+  const [tab, setTab] = useHomeTab(resume !== null);
+  // each file once its tab is first opened (useData)
+  const storyData = useData<StoryIndex>("story_index.json", tab === "story");
+  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
+  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
+  const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
-  const [resume] = useState<PartProgress | null>(() => lastRead());
-  const [tab, setTab] = useHomeTab(resume !== null);
+  // the header, under which the tab bar sits until it sticks to the top
+  const headerRef = useRef<HTMLElement>(null);
+  /**
+   * Another tab: its panel from its top. Once the bar has stuck (the page scrolled past the header), the page goes back
+   * up to where the bar sticks, or the new panel would open part-way down (or at the clamped end of a short one).
+   */
+  const openTab = (t: typeof tab) => {
+    setTab(t);
+    const h = headerRef.current;
+    const stickAt = h ? h.offsetTop + h.offsetHeight : 0;
+    if (window.scrollY > stickAt) window.scrollTo({ top: stickAt });
+  };
+  // keyboard focus and in-page scrolls stop below the stuck bar, not under it (WCAG 2.4.11): its 56 px, the 2 px foot and
+  // the notch's safe area
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.scrollPaddingTop = "calc(58px + env(safe-area-inset-top))";
+    return () => {
+      root.style.scrollPaddingTop = "";
+    };
+  }, []);
   // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
   const [today] = useState(jstToday);
   // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first.
@@ -227,7 +230,8 @@ export default function Home() {
   const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
   const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
-  const missing = [storyData, liveData].some((d) => d === "failed");
+  // about the open tab's own lists only
+  const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
 
   return (
     <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
@@ -253,7 +257,7 @@ export default function Home() {
         </div>
       )}
 
-      <header className={`mx-auto max-w-5xl px-5 pb-4 pt-6 md:px-6 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
+      <header ref={headerRef} className={`mx-auto max-w-5xl px-5 pb-4 pt-6 md:px-6 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
         <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
         {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
         <p className="mt-1 max-w-2xl text-[15px] leading-snug">
@@ -262,7 +266,7 @@ export default function Home() {
         <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
       </header>
 
-      <HomeTabs tab={tab} onChange={setTab} className={rise(1).className} style={rise(1).style} />
+      <HomeTabs tab={tab} onChange={openTab} className={rise(1).className} style={rise(1).style} />
 
       <div className="mx-auto max-w-5xl md:px-6">
         {missing && (
@@ -296,6 +300,7 @@ export default function Home() {
               {/* on a phone these come after the montage (the lives' button, the featured With×MEETS, this week); on a
                   wide screen they sit beside the concerts */}
               <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
+                {/* the way into the archive list, there even when live_index.json doesn't load */}
                 <MenuButton
                   href={`${BASE}live.html`}
                   src={`${HOME_UI}/launcher_1_0.webp`}
@@ -377,10 +382,6 @@ export default function Home() {
                     </ol>
                   </>
                 )}
-                {/* always there, so the lives stay reachable when the list doesn't load */}
-                <a href={`${BASE}live.html`} className={`mt-3 inline-block py-2 text-sm ${TEXT_LINK}`}>
-                  {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
-                </a>
               </section>
             </div>
           )}

@@ -29,8 +29,8 @@ from pathlib import Path
 import UnityPy
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT / "public" / "assets" / "live" / "ui" / "home"
+# the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), also from a worktree
+DEFAULT_OUT = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live" / "ui" / "home"
 # sprite -> (file name, cut the label off)
 SPRITES = {
     "ui_idolmeet_tab_icon_withstation": ("tab_icon_lives", True),

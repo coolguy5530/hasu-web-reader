@@ -12,7 +12,7 @@ import { assetUrl } from "../remoteAssets";
  */
 
 const UI = "/assets/live/ui/home";
-export const HOME_TABS = [
+const ALL_TABS = [
   { id: "lives", label: "Lives" },
   { id: "story", label: "Story" },
   { id: "characters", label: "Characters" },
@@ -20,7 +20,9 @@ export const HOME_TABS = [
   // Project SEKAI's MVs (the MV player, live.html?mv=); short so five fit across a 360 px phone
   { id: "sekai", label: "SEKAI", name: "Project SEKAI MVs" },
 ] as const;
-export type HomeTab = (typeof HOME_TABS)[number]["id"];
+export type HomeTab = (typeof ALL_TABS)[number]["id"];
+/** The character viewer, the gacha and the MV player are on the beta only (docs/beta.md), and so are their tabs */
+const HOME_TABS: readonly (typeof ALL_TABS)[number][] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id === "lives" || t.id === "story");
 
 const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
 
@@ -76,7 +78,8 @@ export function HomeTabs({ tab, onChange, className, style }: { tab: HomeTab; on
               role="tab"
               id={tabId(t.id)}
               aria-selected={on}
-              aria-controls={panelId(t.id)}
+              // only the open tab's panel is mounted
+              aria-controls={on ? panelId(t.id) : undefined}
               aria-label={"name" in t ? t.name : undefined}
               tabIndex={on ? 0 : -1}
               onClick={() => onChange(t.id)}
