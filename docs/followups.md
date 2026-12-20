@@ -67,7 +67,7 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Serve the live chunks compressed** (#ISSUE) (2026-12-19, found measuring #165): the bucket stores the motion, lip and
+- **Serve the live chunks compressed** (#302) (2026-12-19, found measuring #165): the bucket stores the motion, lip and
   sub-bone `.bin` chunks without `Content-Encoding`, so a minute of a live downloads 4.0–5.4 MB (fes-20251031, fes-20260330,
   whole lives: 472 and 410 MB) where gzip -6 makes it 1.7–2.4 MB (200 and 180 MB). A first visit, every minute played and every live
   not yet kept (`src/assetCache.ts`) would download 57–58% less. Needs the chunks re-uploaded `--gzip-local=bin` (or Brotli,
