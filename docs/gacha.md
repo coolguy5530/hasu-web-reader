@@ -176,15 +176,15 @@ them, both ticket-only 10-pulls (the notices: 「本ガチャを引いた累計�
 Added 2026-12-20 (`src/gacha/GameSelectTicket.tsx`, the menu's セレクトチケット交換所). A select ticket is an item
 (`ItemsRecord`, 3003001–3003053) that buys one card of its list.
 
-**The data** (`scripts/build_gacha_catalog.py` `select_tickets` → `public/data/gacha_select_tickets.json`, 50 KB):
-53 tickets (`SelectTicketSeriesRecord`: Id, ExchangeTicketName, Description, ExchangeTicketId = the item, OrderId,
-PickUpCardSeriesId_1..6, BgType, StartTime, EndTime, IsVisibleEndTime; dump.cs 429680) and 1,947 choices
-(`SelectTicketExchangeRateRecord`: ExchangeItemType 2 (a card) and quantity 1 on every row, the card a carddatas id),
-2 to 431 cards a ticket. 87 of their 445 cards were never in a gacha (83 GP PRIZE cards, 4 others): the file carries
-them in the card table's shape, and the page adds them to it when it loads (so the history and the collection show
-them). The game's own gacha voices for those 87 (`vo_card_<series>_gacha_0001` / `_0002`) aren't among the banks
-`export_gacha_sound.py` reads; the card pages' copies of the same two cues (`card-voice/<series>/gacha_000N`, 48 kb/s)
-stand in, with their durations (`cv`). Their ducking isn't known (no `duck` entry), so the BGM doesn't duck under them.
+**The data** (`scripts/build_gacha_catalog.py` `select_tickets` → `public/data/gacha_select_tickets.json`, 33 KB,
+loaded when the menu, the history or the exchange opens): 53 tickets (`SelectTicketSeriesRecord`: Id,
+ExchangeTicketName, Description, ExchangeTicketId = the item, OrderId, PickUpCardSeriesId_1..6, BgType, StartTime,
+EndTime, IsVisibleEndTime; dump.cs 429680) and 1,947 choices (`SelectTicketExchangeRateRecord`: ExchangeItemType 2 (a
+card) and quantity 1 on every row, the card a carddatas id), 2 to 431 cards a ticket. 87 of their 445 cards were never
+in a gacha (83 GP PRIZE cards, 4 others); they join `gacha_index.json`'s card table (432 → 519), so the exporters cover
+them: their skill icons, and their gacha voices, which `export_gacha_sound.py` now finds in their own `vo_card_<series>`
+sheets (no bank names a `_gacha_0001` sheet for them; the same two cues are in it, categories VO_system, so the BGM ducks
+to ×0.7 as for the others).
 
 **How the game gave them out**, where its masterdata says (the reward tables whose RewardType 3 item is a ticket):
 login bonuses (2 tickets), event missions (3), grade rewards (4), rhythm-game class missions (5), chapter points (1:
@@ -208,8 +208,8 @@ their prefabs (`resources.assets`; trees and tables in `.inspect-tmp/gacha156/se
   ください。」, then one 1024 × 267 row per ticket you hold (`ExchangeSelecTicketScrollCell.UpdateContent` 0x40C2694:
   the item's icon in its frame, the name in #73A1FF, 所持数 on `ui_common_base_gray`, 選択 on
   `ui_common_btn_160x70_positive`), 263 apart (cellSize 267, spacing −4). With none, 「使用可能なセレクトチケットが
-  ありません。」. The time left (`DayLeftFormat`: 「あと{0}日」) shows only where `IsVisibleEndTime` is 1 (ticket 1020001,
-  ended 2024-03-31): there's no clock here, so it's left out.
+  ありません。」. The time left (`DayLeftFormat`: 「あと{0}日」 on `ui_common_obi_pink_h32`) shows only where
+  `IsVisibleEndTime` is 1 (ticket 1020001, ended 2024-03-31): there's no clock here, so it's left out.
 - **The cards** (`TPopupShopSelectCardLayer`, `InitAsync` 0x410E250): the ticket's name in the band and a 1024 × 307
   row per card (`CardExchangeScrollCell.UpdateContent` 0x40C1638: CardView with its corner, name, rarity · style ·
   member, 詳細, 引き換え, 未所持), 303 apart. 詳細 opened `TPopupGpExchangeCardDetailUI`; here the card viewer with ‹ ›

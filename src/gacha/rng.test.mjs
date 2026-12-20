@@ -176,14 +176,12 @@ test("guarantee mode: a pull with no UR-class card gets its last card redrawn am
   for (const [s, o] of ur) assert.ok(Math.abs((counts.get(s) ?? 0) / 20000 - o / total) < 0.02, `${s}`);
 });
 
-test("select tickets: every choice is a card the table has; a ticket gives one card, a copy only its 解放Pt.", () => {
+test("select tickets: every choice is in the card table; a ticket gives one card, a copy only its 解放Pt.", () => {
   const file = JSON.parse(readFileSync(new URL("gacha_select_tickets.json", DATA)));
-  const cards = { ...file.cards, ...index.cards };
+  const cards = index.cards;
   assert.equal(file.tickets.length, 53);
   assert.equal(file.tickets.reduce((n, t) => n + t.cards.length, 0), 1947);
   for (const t of file.tickets) for (const s of t.cards) assert.ok(cards[s], `${t.id}: card ${s}`);
-  // no card in two tables
-  for (const s of Object.keys(file.cards)) assert.ok(!index.cards[s], s);
   const ticket = file.tickets.find((t) => t.id === 4030011);
   const series = ticket.cards[0];
   assert.equal(applySelectTicket(emptySave(), cards[series], ticket, series), null, "no ticket held");

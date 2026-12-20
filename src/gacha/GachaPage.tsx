@@ -25,7 +25,7 @@ import { PrizeList, PrizeReceived } from "./GamePrize";
 import { SelectTicketShop } from "./GameSelectTicket";
 import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
-import { addStandInVoices, bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
+import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
 import { notePull, trackMedia } from "./telemetry";
 import { prefetchAnimation, prefetchPack } from "./anim/assets";
@@ -166,24 +166,13 @@ export default function GachaPage() {
     setError(null);
     loadGachaIndex().then(setIndex, (e) => setError(String(e)));
   }, [attempt]);
-  // the select tickets, once the catalog is up: their cards no gacha had join the card table (the history and
-  // collection show them too), with their stand-in voices
+  // the select tickets: loaded when something needs them (the menu, the history, the exchange), so a shared link that
+  // only looks at a banner doesn't fetch them; a failed load is tried again the next time
   const [tickets, setTickets] = useState<SelectTicket[] | null>(null);
-  const ticketsMerged = useRef(false);
+  const wantTickets = dialog?.kind === "menu" || dialog?.kind === "history" || dialog?.kind === "select";
   useEffect(() => {
-    if (!index || ticketsMerged.current) return;
-    ticketsMerged.current = true;
-    loadSelectTickets().then(
-      (f) => {
-        addStandInVoices(f.cards);
-        setIndex((i) => (i ? { ...i, cards: { ...f.cards, ...i.cards }, members: { ...f.members, ...i.members } } : i));
-        setTickets(f.tickets);
-      },
-      () => {
-        ticketsMerged.current = false;
-      },
-    );
-  }, [index]);
+    if (wantTickets && !tickets) loadSelectTickets().then((f) => setTickets(f.tickets), () => {});
+  }, [wantTickets, tickets]);
   useEffect(() => storeSave(save), [save]);
   useEffect(() => {
     try {
@@ -279,8 +268,8 @@ export default function GachaPage() {
       // a card viewer on top handles its own Escape (closing just itself, not the result under it)
       if (viewCard) return;
       if (dialog) {
-        // the ticket list over the select-ticket exchange closes back to it
-        if (e.key === "Escape") setDialog(dialog.kind === "select" && dialog.get ? { kind: "select" } : null);
+        // the ticket list over the select-ticket exchange, and a ticket's card reveal, go back to the exchange
+        if (e.key === "Escape") setDialog((dialog.kind === "select" && dialog.get) || dialog.kind === "selectExchanging" ? { kind: "select" } : null);
         return;
       }
       if (e.key === "ArrowUp" || e.key === "ArrowLeft") step(-1);
@@ -679,7 +668,7 @@ export default function GachaPage() {
             <div className="flex justify-between py-1"><span className="text-white/70">{t.petal}</span><span className="tabular-nums">{save.petal.toLocaleString()}</span></div>
             <MenuItem onClick={() => setDialog({ kind: "collection" })}>{t.collection}</MenuItem>
             <MenuItem onClick={() => setDialog({ kind: "history" })}>{t.history}</MenuItem>
-            {tickets && <MenuItem onClick={() => setDialog({ kind: "select" })}>{t.selectShop}</MenuItem>}
+            <MenuItem onClick={() => setDialog({ kind: "select" })}>{t.selectShop}</MenuItem>
             <MenuItem onClick={toggleLang}>{t.switchLang}</MenuItem>
             <MenuItem onClick={() => setGuarantee(!guarantee)}>
               <span className="flex items-center justify-between gap-3">
@@ -1106,7 +1095,7 @@ function HistoryDialog({ save, index, tickets, t, onClose }: { save: GachaSave; 
                 <span className="truncate">{h.st ? `${t.selectShop}：${ticketNames.get(h.st) ?? h.st}` : (titles.get(h.g) ?? h.g)}</span>
                 <span className="shrink-0 tabular-nums">{new Date(h.at).toLocaleString()}</span>
               </div>
-              {h.cards.filter(([s]) => index.cards[s]).map(([s, isNew], j) => (
+              {h.cards.map(([s, isNew], j) => (
                 <CardLine key={j} series={s} index={index} t={t} extra={isNew ? <span className="shrink-0 rounded-sm bg-rose-500 px-1 text-[9px] font-bold">{t.isNew}</span> : null} />
               ))}
             </section>

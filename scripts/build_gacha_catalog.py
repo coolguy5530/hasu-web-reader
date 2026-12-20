@@ -462,27 +462,13 @@ def main() -> None:
             out["prizes"] = prizes[gid]
         (OUT_DIR / f"{gid}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
 
+    # the select tickets: their cards join the card table (87 of them were never in a gacha: GP PRIZE cards and a few
+    # others), so the result, the reveal, the history and the exporters (art, skill icons, voices) cover them
     gacha_cards = set(cards)
     tickets = select_tickets(add_card)
-    extra = sorted(set(cards) - gacha_cards)
-    used_extra = sorted({m for s in extra for m in cards[s]["m"]})
-    # these cards were never in a gacha, so export_gacha_sound.py has no gacha voices for them (their banks aren't
-    # among its vo_card_<series>_gacha sheets): the card pages' copies of the same cues stand in (card-voice/<series>/
-    # gacha_0001 / _0002), with their durations for the reveal's timing
-    voices = json.loads((ROOT / "public" / "assets" / "gacha" / "card-voice" / "voices.json").read_text(encoding="utf-8"))
-    for s in extra:
-        v = voices.get(str(s), {})
-        if "gacha_0001" in v and "gacha_0002" in v:
-            cards[s]["cv"] = [v["gacha_0001"], v["gacha_0002"]]
-    OUT_TICKETS.write_text(json.dumps({
-        "members": {str(m): member_ja[m] for m in used_extra},
-        "cards": {str(s): cards[s] for s in extra},
-        "tickets": tickets,
-    }, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"{len(tickets)} select tickets ({sum(len(t['cards']) for t in tickets)} choices, {len(extra)} cards no gacha had) -> "
+    OUT_TICKETS.write_text(json.dumps({"tickets": tickets}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"{len(tickets)} select tickets ({sum(len(t['cards']) for t in tickets)} choices, {len(set(cards) - gacha_cards)} cards no gacha had) -> "
           f"{OUT_TICKETS.relative_to(ROOT)} ({OUT_TICKETS.stat().st_size // 1024} KB)")
-    for s in extra:
-        del cards[s]
 
     # every card series, for the card viewer
     with_art: set[int] = set()

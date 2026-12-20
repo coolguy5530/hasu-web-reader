@@ -36,9 +36,6 @@ export interface GachaCard {
   unit?: number;
   /** where the pull crops its full art: CardCoordinatesRecord XCoord, YCoord, Scale for the CardGetAnimation scene */
   fc?: [number, number, number];
-  /** a card no gacha had (a select ticket's): its gacha voices are the card pages' copies (card-voice/<series>/
-   * gacha_0001, _0002), these their durations in seconds */
-  cv?: [number, number];
 }
 
 export type LimitedType = "spring" | "summer" | "autumn" | "winter" | "graduation" | "birthday" | "party" | "gp" | "collab";
@@ -200,9 +197,7 @@ export interface SelectTicket {
 }
 
 export interface SelectTicketFile {
-  members: Record<string, string>;
-  /** the cards no gacha had, in the card table's shape */
-  cards: Record<string, GachaCard>;
+  /** their cards are in gacha_index.json's card table (87 of them no gacha had) */
   tickets: SelectTicket[];
 }
 
