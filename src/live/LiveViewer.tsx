@@ -253,26 +253,23 @@ function save(key: string, value: string | null) {
   }
 }
 
-/** Where playback was in this tab, per live: a reload, Back or Forward comes back to it, not to the link's `t` (a fresh
- *  open, a shared link, still starts where the link says). Per tab, so two tabs of one live keep their own. */
-const positionKey = (liveId: string) => `live-viewer:position:${liveId}`;
+/** Where playback was, kept in the page's history entry: a reload, Back or Forward (and Safari restoring a killed tab)
+ *  comes back to it instead of the link's `t`. A fresh open, a shared link or an edited address is a new entry, so it
+ *  starts at `t`; each entry, and each tab, keeps its own place. */
+type SavedPosition = { live: string; t: number };
 
-function reloadedPosition(liveId: string): number | null {
-  try {
-    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    if (nav?.type !== "reload" && nav?.type !== "back_forward") return null;
-    const t = Number(sessionStorage.getItem(positionKey(liveId)));
-    return Number.isFinite(t) && t > 0 ? t : null;
-  } catch {
-    return null; // storage or the API unavailable: start as the link says
-  }
+function restoredPosition(liveId: string, duration: number): number | null {
+  const saved = (history.state as { livePosition?: SavedPosition } | null)?.livePosition;
+  if (!saved || saved.live !== liveId || !Number.isFinite(saved.t)) return null;
+  // at the end (watched to the last frame): start as the link says rather than on the end screen
+  return saved.t >= 0 && saved.t < duration - 1 ? saved.t : null;
 }
 
 function savePosition(liveId: string, t: number) {
   try {
-    sessionStorage.setItem(positionKey(liveId), t.toFixed(2));
+    history.replaceState({ ...(history.state as object | null), livePosition: { live: liveId, t: Math.round(t * 100) / 100 } }, "");
   } catch {
-    // not saved
+    // Safari limits replaceState calls; skip this one
   }
 }
 
@@ -1178,7 +1175,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
     const tl = (index.timelines as { start: number; label?: string }[]).find((x) => x.label?.startsWith(song ?? "aishii"));
-    const t0 = reloadedPosition(liveId) ?? (Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0));
+    const t0 = restoredPosition(liveId, index.duration) ?? (Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0));
     if (audioRef.current && !clockRef.current) clockRef.current = new PlaybackClock(audioRef.current);
     if (clockRef.current) clockRef.current.time = t0;
     setTime(t0);
@@ -1239,18 +1236,31 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [index, base, params]);
 
-  // the position, for a reload: once a second while the loop runs (below), and as the page goes
+  // the position, for a reload: every 2 s (a timer, so it runs on while a phone has the tab in the background, where
+  // the audio plays on and the page can be killed without a pagehide), when the page is hidden, and as it goes
   useEffect(() => {
-    const keep = () => clockRef.current && savePosition(liveId, clockRef.current.time);
+    let last = NaN;
+    const keep = () => {
+      const t = clockRef.current?.time;
+      if (t === undefined || t === last) return;
+      last = t;
+      savePosition(liveId, t);
+    };
+    const timer = setInterval(keep, 2000);
+    const onHide = () => document.visibilityState === "hidden" && keep();
+    document.addEventListener("visibilitychange", onHide);
     window.addEventListener("pagehide", keep);
-    return () => window.removeEventListener("pagehide", keep);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", keep);
+    };
   }, [liveId]);
 
   // render loop: the playback clock (audio when it plays, else silent) drives everything
   useEffect(() => {
     let raf = 0;
     let lastUi = 0;
-    let lastSaved = 0;
     let lastDraw = 0;
     let lastDiag = 0;
     let drawsSinceDiag = 0;
@@ -1304,10 +1314,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         if (!clipRenderRef.current && now - lastUi > 50) {
           lastUi = now;
           setTime(clock.time);
-          if (now - lastSaved > 1000) {
-            lastSaved = now;
-            savePosition(liveId, clock.time);
-          }
           setPlaying(!clock.paused);
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
@@ -1389,7 +1395,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [loopOn, loopA, loopB, fpsCap, liveId]);
+  }, [loopOn, loopA, loopB, fpsCap]);
 
   useEffect(() => {
     const a = audioRef.current;
