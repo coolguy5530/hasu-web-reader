@@ -6,6 +6,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex, type LimitedType } from "./catalog";
 import { NAMES_EN, LIMITED } from "./listState";
+import { CardCorner } from "./CardCorner";
 import { frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile } from "./cards";
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage, PAGE_TEXT } from "./CardPage";
@@ -372,6 +373,7 @@ export default function CardsPage() {
                       <div className="relative overflow-hidden rounded-md" style={{ aspectRatio: "512 / 704" }}>
                         <img src={assetUrl(thumb(k))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />
                         <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
+                        <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
                       </div>
                       <div className="mt-1 truncate font-jp text-[11px] leading-tight text-fg/90 group-hover:underline">{c.name}</div>
                       {f.sort && f.sort !== "rarity" && <div className="font-sans text-[10px] tabular-nums text-muted">{sortValue(f.sort, c, lang)}</div>}

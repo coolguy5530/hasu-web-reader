@@ -248,9 +248,11 @@ class CardDetails:
         sis_skill = skills.get(last["sis"][1] or "")
         rg_skill = skills.get(last["rg"][1] or "")
         # the list's filters and sorts, as the game's card list has them (FilterListStyle / Mood / SkillAP,
-        # CardSortModel.SortType): style, mood, the stats at the top of the last stage, the skill's AP
+        # CardSortModel.SortType): style, mood, the stats at the top of the last stage, the skill's AP; and the skill's
+        # icon, which CardView's top-left corner shows under that AP
         return {
             "st": out["style"], "mo": out["mood"], "x": last["s1"],
+            **({"sk": sis_skill["i"]} if sis_skill else {}),
             **({"ap": sis_skill["ap"] if isinstance(sis_skill["ap"], int) else sis_skill["ap"][-1]} if sis_skill and "ap" in sis_skill else {}),
             **({"rap": rg_skill["ap"] if isinstance(rg_skill["ap"], int) else rg_skill["ap"][-1]} if rg_skill and "ap" in rg_skill else {}),
             "sn": sorted({skills[k]["n"] for st in stages for k in st["sis"] + st["rg"] if k}),
