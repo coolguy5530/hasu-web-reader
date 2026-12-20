@@ -1590,9 +1590,9 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   null, two with every slot empty). Both exporters leave renderers with no bones or no materials out;
   exported, those floated by her head, the empty ones in three's default material (a black blob in 103
   Episode 8 Part 7).
-- cloth: 8 of the 356 story costumes have no `live/cloth/` file (the NPC costumes `1001900701`,
-  `1002900701`, `1004900701`, `1007900701`, `1008900701`, `2007900801`, `2007901101`, `2020900701`),
-  so their hair and skirts hang still. `export_live_cloth.py --ids` can export them (it needs Unity for
+- cloth: 1 of the 356 story costumes has no `live/cloth/` file (Tsukasa's `2007900801`), so her hair and
+  skirt hang still. Sachi's six and Hiromi's one were exported on 2026-12-19 when they became live cast picks
+  (Sachi's UTJ springs, Hiromi's MagicaCloth). `export_live_cloth.py --ids` can export them (it needs Unity for
   the MagicaCloth ones; see "Costume cloth" in `docs/live-viewer.md`).
 - Sachi's mini icon (`charamini_icon_face_sd_1011_01`): the game has none (`icon_face_sd_*`
   exists only for 1021–1052), so it needs a reader fallback

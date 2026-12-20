@@ -5,7 +5,8 @@ import { memberSymbolUrl } from "../live/memberSymbols";
 /**
  * A member as the karaoke marks its singers: a circle in her colour with her symbol inside (the game's
  * `icon_charasymbol_<id>.webp`, which is itself the symbol on a circle of her colour, so it covers the plain circle
- * exactly once it loads). Maika and Aoi (9012, 9013) have no symbol in the game's data: their circle stays plain.
+ * exactly once it loads). Maika, Aoi, Sachi and Hiromi (9012, 9013, 9007, 9011) have no symbol in the game's data: their
+ * circle stays plain.
  * Anyone without a colour (a story NPC) gets a grey circle.
  *
  * `decorative` hides it from screen readers where her name is written beside it; otherwise its accessible name is

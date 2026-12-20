@@ -5,7 +5,7 @@ import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { CostumePreview, type PreviewSource } from "./costumePreview";
 import { isTouch } from "./touch";
-import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+import { CAST_ORDER, characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 
 /**
@@ -34,7 +34,7 @@ export function useCostumeCatalog(enabled: boolean): CostumeCatalog | null {
   return catalog;
 }
 
-const CHARACTERS = Object.keys(CAST_NAMES_EN).map(Number);
+const CHARACTERS = CAST_ORDER;
 const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fallback;
 export const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 
