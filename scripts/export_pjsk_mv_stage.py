@@ -13,8 +13,10 @@ stage player reads (`pjsk-3d-stage/1`: stage.json + stage.glb, src/mv/stage/MvEn
                      blend / depth / cull state, render queue), nodes (id, active, rendererEnabled), roots (each binding's
                      prefab root), tracks and lightTracks (the stage and light timelines, live_pv/timeline/<mv>/stage and
                      /light: each clip's schedule and its curves as cubic segments, timeline_tracks), and a report.
-  <out>/tex/*.png    every texture a material uses; the MV's override textures (stage_override_texture/<mv>, when
-                     MusicVideoData.stageInfo.overrideTexture) replace the stage's by name.
+  <out>/tex/*.webp   every texture a material uses (quality 92; lossless for data textures), and *.ktx2 the game's
+                     own ASTC 6x6 blocks for the GPUs that take them (texture spec `ktx2`); the MV's override textures
+                     (stage_override_texture/<mv>, when MusicVideoData.stageInfo.overrideTexture) replace the stage's
+                     by name.
 
 Reuses export_live_stage.py's StageExporter for the meshes (primitive_set: Unity -> glTF axes, winding, UV v' = 1 - v)
 and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, the LiveMonitor
@@ -262,6 +264,9 @@ class MvStageExporter(StageExporter):
         self.out_dir = out_dir
         self.overrides = overrides  # texture name -> override Texture2D reader
         self.tex_files: dict[tuple, str] = {}
+        self.ktx2 = True  # the stage writes KTX2 for its ASTC textures; the effects (subclass) don't
+        self.ktx2_jobs: list = []
+        self.ktx2_of: dict[str, str] = {}
         self.mat_defs: dict[str, dict] = {}
         self.binding = "Stage"
         # per binding: CRC32 of a GameObject's path under the prefab root (an animation binding's path) -> its stageId
@@ -272,7 +277,16 @@ class MvStageExporter(StageExporter):
         self.mat_name: dict = {}  # Material reader key -> its stage.json name
         self.out.g.asset.generator = "hasu-web-reader export_pjsk_mv_stage.py (UnityPy)"
 
+    # textures that hold data rather than colour stay lossless (the ColorMap shaders' colour strips scroll to pick a
+    # light's colour, alpha maps and masks gate it)
+    DATA_HINTS = ("colormap", "alpha", "mask", "ramp", "noise", "lut", "_nml", "normal", "dot")
+
     def texture_file(self, tex_reader) -> str | None:
+        """A texture as tex/<name>.webp (quality 92, lossless for data textures, as export_costume.py; `exact` keeps the
+        colour under transparent texels, which bilinear filtering at cut-out edges samples), and, for the
+        stage's ASTC 6x6 textures (Unity format 50, the CDN's Android bundles), tex/<name>.ktx2 of the raw blocks
+        (export_astc.py's route: rows bottom-up as Unity stores them; written by write_ktx2()). Returns the WebP's uri;
+        ktx2_of maps it to the KTX2's."""
         tex = tex_reader.read()
         over = self.overrides.get(tex.m_Name)
         if over is not None:
@@ -284,15 +298,42 @@ class MvStageExporter(StageExporter):
             except Exception as ex:  # noqa: BLE001
                 self.notes.append(f"texture {tex.m_Name}: decode failed ({ex})")
                 return None
-            name = f"{tex.m_Name}.png"
-            n = 1
-            while name in self.tex_files.values():
+            stem, n = tex.m_Name, 1
+            while f"{stem}.webp" in self.tex_files.values():
                 n += 1
-                name = f"{tex.m_Name}_{n}.png"
+                stem = f"{tex.m_Name}_{n}"
             (self.out_dir / "tex").mkdir(parents=True, exist_ok=True)
-            img.save(self.out_dir / "tex" / name)
-            self.tex_files[key] = name
+            if any(h in tex.m_Name.lower() for h in self.DATA_HINTS):
+                img.save(self.out_dir / "tex" / f"{stem}.webp", "WEBP", lossless=True, exact=True, method=4)
+            else:
+                img.save(self.out_dir / "tex" / f"{stem}.webp", "WEBP", quality=92, method=4, exact=True)
+            self.tex_files[key] = f"{stem}.webp"
+            if self.ktx2 and int(tex.m_TextureFormat) == 50:
+                self.ktx2_jobs.append((stem, tex))
+                self.ktx2_of[f"tex/{stem}.webp"] = f"tex/{stem}.ktx2"
         return f"tex/{self.tex_files[key]}"
+
+    def write_ktx2(self) -> None:
+        """The queued ASTC textures as KTX2 (scripts/ktx2_write.mjs, export_astc.py's writer), every mip level."""
+        if not self.ktx2_jobs:
+            return
+        import tempfile  # noqa: PLC0415
+        from export_astc import astc_levels  # noqa: PLC0415
+        with tempfile.TemporaryDirectory(prefix="mv-ktx2-") as tmp:
+            jobs = []
+            for i, (stem, tex) in enumerate(self.ktx2_jobs):
+                levels = astc_levels(bytes(tex.get_image_data()), tex.m_Width, tex.m_Height, max(1, tex.m_MipCount))
+                paths = []
+                for k, data in enumerate(levels):
+                    p = Path(tmp) / f"{i}_{k}.bin"
+                    p.write_bytes(data)
+                    paths.append(str(p))
+                jobs.append({"out": str(self.out_dir / "tex" / f"{stem}.ktx2"), "format": "astc6x6", "width": tex.m_Width,
+                             "height": tex.m_Height, "levels": paths, "orientation": "ru"})
+            (Path(tmp) / "jobs.json").write_text(json.dumps(jobs))
+            import subprocess  # noqa: PLC0415
+            subprocess.run(["node", str(Path(__file__).resolve().parent / "ktx2_write.mjs"), str(Path(tmp) / "jobs.json")], check=True)
+        self.stats["ktx2 textures"] += len(self.ktx2_jobs)
 
     def material(self, mat_reader) -> int:
         key = (self.binding, ref_key(mat_reader))
@@ -318,6 +359,8 @@ class MvStageExporter(StageExporter):
             if uri:
                 sc, of = env.m_Scale, env.m_Offset
                 textures[slot] = {"uri": uri, "scale": [float(sc.x), float(sc.y)], "offset": [float(of.x), float(of.y)]}
+                if uri in self.ktx2_of:
+                    textures[slot]["ktx2"] = self.ktx2_of[uri]
         # names aren't unique: KILLER's camera decoration has two camera_def materials, the pink card and a 64 × 64
         # black placeholder (the player matches materials by name)
         name, n = f"{self.binding}/{m.m_Name}", 1
@@ -628,6 +671,7 @@ def main() -> None:
     g.scenes = [G.Scene(name="stage", nodes=[0])]
     g.scene = 0
     ex.out.save(a.out / "stage.glb")
+    ex.write_ktx2()
     # the stage and light timelines (live_pv/timeline/<mv>/stage, /light)
     tracks, light_tracks = [], []
     for part, resolve, dest in (("stage", ex.resolve_stage, tracks), ("light", resolve_light, light_tracks)):

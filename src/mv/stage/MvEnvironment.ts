@@ -22,6 +22,7 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { toonGlobals } from "../../engine/gameToonMaterial";
+import { astcSupported, costumeKtx2Loader } from "../../engine/astcSupport";
 import { createStageControllers, type ControllerDef } from "./controllers";
 import { createHeightFog, type HeightFog, type HeightFogJson } from "./heightFog";
 import { loadLensFlares, type LensFlares, type LensFlaresJson } from "./lensFlares";
@@ -29,6 +30,8 @@ import { animatedBool, blend, clipWeight, groupTracks, holdHandedOverTracks, sam
 
 interface TextureSpec {
   uri?: string;
+  /** the game's own ASTC 6x6 blocks as KTX2 (rows bottom-up, as Unity stores them), for GPUs with ASTC */
+  ktx2?: string;
   scale?: number[];
   offset?: number[];
 }
@@ -384,12 +387,20 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
   return m;
 }
 
-/** Unity _ST (scale, offset) -> three's texture transform for a glTF (v-flipped) UV. */
+/**
+ * Unity _ST (scale, offset) -> three's texture transform for a glTF (v-flipped) UV: t = 1 − (v_unity·s + o) for a
+ * top-down image (WebP), t = v_unity·s + o for Unity's bottom-up rows (the KTX2, userData.unityRows).
+ */
 function applyTransform(tex: THREE.Texture, spec: TextureSpec) {
   const s = spec.scale ?? [1, 1];
   const o = spec.offset ?? [0, 0];
-  tex.repeat.set(s[0], s[1]);
-  tex.offset.set(o[0], 1 - s[1] - o[1]);
+  if (tex.userData.unityRows) {
+    tex.repeat.set(s[0], -s[1]);
+    tex.offset.set(o[0], s[1] + o[1]);
+  } else {
+    tex.repeat.set(s[0], s[1]);
+    tex.offset.set(o[0], 1 - s[1] - o[1]);
+  }
 }
 
 interface NodeState {
@@ -580,7 +591,14 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     : null;
   /** A stage texture as the game samples it: raw texels, repeat-wrapped, its _ST, glTF's v (no flip). */
   const loadStageTexture = async (spec: TextureSpec & { uri: string }, channel = 0) => {
-    const tex = await texLoader.loadAsync(`${base}/${spec.uri}`);
+    // the game's ASTC blocks where the GPU takes them (a tenth of an RGBA texture's memory), else the WebP
+    const tex = spec.ktx2 && astcSupported()
+      ? await costumeKtx2Loader().loadAsync(`${base}/${spec.ktx2}`).then((t) => {
+        t.userData.unityRows = true;
+        if (t.mipmaps && t.mipmaps.length <= 1) t.minFilter = THREE.LinearFilter;
+        return t as THREE.Texture;
+      }).catch(() => texLoader.loadAsync(`${base}/${spec.uri}`))
+      : await texLoader.loadAsync(`${base}/${spec.uri}`);
     tex.flipY = false;
     tex.colorSpace = THREE.NoColorSpace; // raw: the game multiplies texels as stored
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

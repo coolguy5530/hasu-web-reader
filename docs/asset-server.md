@@ -346,7 +346,8 @@ scripts/update_store_manifest.sh
 `upload_assets_gcs.sh`:
 - mirrors `public/assets/<rel>` to `gs://hasu-archive-assets/<rel>` (`gcloud storage cp
   --recursive`);
-- gzip-encodes `.glb` and `.json` (`--gzip-local=glb,json`; GLBs shrink to about 60%);
+- gzip-encodes `.glb`, `.json` and `.ktx2` (`--gzip-local=glb,json,ktx2`; GLBs shrink to about 60%, the MV stages'
+  raw ASTC KTX2s to about 17%);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
   because asset URLs are versioned and versioned signed links stay identical for 6 days (see "Asset
   versions and caching"). Every object under the six public prefixes was set to this on 2026-12-09;

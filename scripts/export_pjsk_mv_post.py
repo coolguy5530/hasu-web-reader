@@ -5,7 +5,7 @@ the ported post player reads (`pjsk-mv-post/1`, src/mv/stage/MvPost.ts):
   <out>/post.json      fps, tracks (one per post-effect track and clip parameter: its value per frame, null where no
                        clip plays, and the clips' weights), the LUTs, the mesh flare textures, MusicVideoData.postEffectInfo
   <out>/post/lut_*.bin the LutClips' Texture3Ds, raw RGBA8 (16 × 16 × 16)
-  <out>/post/*.png     the mesh flare textures (live_pv/model/mesh_flare_para/textures/<mv>: MeshFlareParaTexData's three)
+  <out>/post/*.webp    the mesh flare textures (lossless) (live_pv/model/mesh_flare_para/textures/<mv>: MeshFlareParaTexData's three)
 
 From the camera timeline (live_pv/timeline/<mv>/camera): every track whose class ends in "Track" except Animation, Group
 and Marker tracks. A clip's parameters are the game's Sekai.Timeline.Common types: a BlendBase<T> (blendType,
@@ -246,8 +246,8 @@ def main() -> None:
                     if tex is None:
                         continue
                     t = tex.read()
-                    name = f"post/flare_{order}_{t.m_Name}.png"
-                    t.image.save(a.out / name)
+                    name = f"post/flare_{order}_{t.m_Name}.webp"
+                    t.image.save(a.out / name, "WEBP", lossless=True, exact=True, method=4)
                     flares.append({"id": f"{order}:{t.m_Name}", "order": order, "uri": name})
     elif any(k == "MeshFlareParaTrack" for k, _t, _m in found):
         notes.append(f"no live_pv/model/mesh_flare_para/textures/{mv} (pjsk_fetch.py get it): flares drawn without texture")

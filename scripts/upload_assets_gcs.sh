@@ -19,7 +19,8 @@
 # once (otherwise they can keep the old ones for up to 6 days). Upload only what changed: re-uploading
 # unchanged GLB/JSON still bumps their directory's version (gzip timestamps), costing re-downloads.
 #
-# GLB/JSON are stored gzip-encoded (GLBs shrink to ~60%); browsers decompress transparently.
+# GLB/JSON/KTX2 are stored gzip-encoded (GLBs shrink to ~60%, the MV stages' raw ASTC KTX2s to ~17%); browsers decompress
+# transparently.
 # The bucket is private (the signer hands out signed URLs) with CORS for GET/HEAD from any origin.
 set -euo pipefail
 
@@ -48,7 +49,7 @@ for rel in "$@"; do
   [ "$parent" != "." ] && dest="$BUCKET/$parent"
   echo "==> $rel  ->  $BUCKET/$rel"
   gcloud storage cp --recursive "$src" "$dest/" \
-    --gzip-local=glb,json \
+    --gzip-local=glb,json,ktx2 \
     --cache-control="$CACHE_CONTROL"
   # Python's mimetypes (used by gcloud) doesn't know .glb, and guesses video/webm for the
   # voice/SE clips, which are audio-only Opus.
