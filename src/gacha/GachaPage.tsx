@@ -201,6 +201,23 @@ export default function GachaPage() {
     setLang(next);
   }, [lang]);
 
+  // on a wide screen the popups centre on the game's frame, not the window: its centre as --gacha-popup-x on the page
+  // (GameDialog and the exchange's popups shift by it); the strip's slide moves the frame, so it's measured again after
+  const rootRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const measure = () => {
+      const f = frameRef.current?.getBoundingClientRect();
+      if (wide && f) root.style.setProperty("--gacha-popup-x", `${f.left + f.width / 2}px`);
+      else root.style.removeProperty("--gacha-popup-x");
+    };
+    measure();
+    const id = setTimeout(measure, 350);
+    return () => clearTimeout(id);
+  });
+
   // which way the last prev / next went (the frame slides the next banner in from that side), 0 for a pick from the list
   const slide = useRef(0);
   // the strip keeps the banner on screen in view: a step glides it to the middle, anything else jumps there if it's off
@@ -320,7 +337,7 @@ export default function GachaPage() {
     <OpenCard.Provider value={setViewCard}>
     <LoadingHub>
     <BgmLoading />
-    <div className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang} onPointerDown={() => gachaSound.unlock()}>
+    <div ref={rootRef} className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang} onPointerDown={() => gachaSound.unlock()}>
       {banner && wide && <Backdrop banner={banner} live />}
       {/* a phone: the game's own top screen (PhoneTop), the banner carousel and all; a wider screen: the strip of banners
           beside the game's portrait frame */}
@@ -449,7 +466,7 @@ export default function GachaPage() {
         <div className="absolute inset-y-0 right-0 flex justify-center gap-[clamp(16px,3vw,48px)] px-4 transition-[left] duration-300" style={{ left: stripOpen ? STRIP_W : "0px" }}>
           {/* the game's portrait frame at the height of the screen, its parts in canvas units scaled by height (the gacha
               canvas's CanvasScaler: 1080 × 1920, match height) */}
-          <div className="relative h-full shrink-0 overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT), maxWidth: panel ? undefined : "100%" }}>
+          <div ref={frameRef} className="relative h-full shrink-0 overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT), maxWidth: panel ? undefined : "100%" }}>
             {/* a step slides the next banner in from the side it came from */}
             <div
               key={banner.id}
@@ -847,6 +864,8 @@ function GameDialog({ title, children, footer, onClose, t, wide }: { title: stri
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
+        // centred on the game's frame where the page says where it is (--gacha-popup-x), else on the window
+        style={{ transform: "translateX(calc(var(--gacha-popup-x, 50vw) - 50vw))" }}
         className={`flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] text-white shadow-2xl outline-none ${wide ? "max-w-xl" : "max-w-sm"}`}
       >
         <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
