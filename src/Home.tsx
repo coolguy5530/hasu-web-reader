@@ -12,16 +12,17 @@ import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
 import { HomeTabs, panelId, tabId, useHomeTab } from "./home/HomeTabs";
 import { SekaiMvs } from "./home/sekai";
+import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 import { loaded, useData } from "./home/useData";
 
 /**
  * The site's front page: what it is, then four tabs (src/home/HomeTabs.tsx), each with its viewer's button from the
  * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
- * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. Characters: the
- * members in 3D (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
+ * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. 3D Viewer: a demo of
+ * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from
- * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports.
+ * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout.
  */
 const BASE = import.meta.env.BASE_URL;
@@ -119,6 +120,7 @@ export default function Home() {
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
+  const demo = loaded(useData<ViewerDemo>("home_viewer_demo.json", tab === "characters"));
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
@@ -420,15 +422,19 @@ export default function Home() {
 
           {tab === "characters" && (
             <div className="space-y-10 px-5 md:px-0">
-              {/* a plain button in the game's gradient (the home menu's コレクション picture fades to black on its right, which
-                  smudged on the dark page: the user chose this, 2026-12-20) */}
-              <a
-                href={`${BASE}characters.html`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
-              >
-                Open the character viewer
-                <ChevronRight size={16} aria-hidden />
-              </a>
+              {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
+              {demo ? (
+                <ViewerDemoStage demo={demo} />
+              ) : (
+                // no demo (home_viewer_demo.json missing or still coming): the viewer as it starts
+                <a
+                  href={`${BASE}characters.html`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                >
+                  Open the 3D viewer
+                  <ChevronRight size={16} aria-hidden />
+                </a>
+              )}
               <MembersRow />
             </div>
           )}

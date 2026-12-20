@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent }
 import { assetUrl } from "../remoteAssets";
 
 /**
- * The front page's tabs (beta): Lives, Story, Characters, Gacha and Project SEKAI, each switching the page below to its
+ * The front page's tabs (beta): Lives, Story, 3D Viewer, Gacha and Project SEKAI, each switching the page below to its
  * section. The bar is laid out as the game's CommonTabButton strip on its ARCHIVES screen (level28's TabButtons): a foot
  * line under every tab, the chosen tab's in the game's tab blue (ui_common_tab_base_on, #7cb5fd), a line between tabs 100 of
  * the tab's 140 units tall, and each tab a line icon over a Poppins label, in the game's #65defc -> #938aff gradient when
@@ -15,7 +15,8 @@ const UI = "/assets/live/ui/home";
 const ALL_TABS = [
   { id: "lives", label: "Lives" },
   { id: "story", label: "Story" },
-  { id: "characters", label: "Characters" },
+  // the character viewer (characters.html); the id stays "characters" so ?tab=characters links (and the icon) keep working
+  { id: "characters", label: "3D Viewer" },
   { id: "gacha", label: "Gacha" },
   // Project SEKAI's MVs (the MV player, live.html?mv=); short so five fit across a 360 px phone
   { id: "sekai", label: "SEKAI", name: "Project SEKAI MVs" },

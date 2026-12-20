@@ -153,19 +153,20 @@ note with a reload link when a data file fails to load (the old page stayed blan
 ### Tabs (beta, 2026-12-20, `src/home/HomeTabs.tsx`)
 
 On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs at the
-top to find your way around: **Lives**, **Story**, **Characters**, **Gacha**, and (the user's ask the same day) **SEKAI**, Project
+top to find your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; renamed 2026-12-20), **Gacha**, and (the user's ask the same day) **SEKAI**, Project
 SEKAI's MVs, which no page linked to before. They switch the page in place (the user's
 pick over tabs that link straight to the viewers) and on the front page only (the viewers keep their full screen). The
 title, tagline and footer stay around every tab. What each holds: Lives the montage, the featured With×MEETS, This week and
-the Fes×LIVE list; Story Continue reading and the 活動記録 row; Characters the Members row; Gacha this day's gacha
+the Fes×LIVE list; Story Continue reading and the 活動記録 row; 3D Viewer the viewer's demo (below) and the Members row; Gacha this day's gacha
 buttons and links to the simulator and the cards; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id,
 with a box that finds a title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
 No covers: the bucket has none of the songs' jackets. Each tab's way into its viewer is the game home menu's own button:
 the lives' スクールアイドルコネクト (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`) pictures, drawn with their glow
 spilling past the column so the button's body lines up with it, and the gacha's own launcher pictures (already the Gacha
-section). The character viewer's is a plain button in the game's gradient: the home menu's コレクション picture was tried
-first, but it fades to black on its right and looked smudged on the dark page (the user chose the plain button, 2026-12-20).
+section). The character viewer's way in is its demo (below); before it, a plain button in the game's gradient (the home menu's
+コレクション picture was tried first, but it fades to black on its right and looked smudged on the dark page: the user chose the
+plain button, 2026-12-20), which stays only as the fallback when the demo's data doesn't load.
 
 The bar follows the game's own, with the user's "reuse assets from the game": the layout of the CommonTabButton strip on its
 ARCHIVES screen (level28's TabButtons, `.inspect-tmp/game-buttons/notes.md`), a foot line under every tab and the chosen
@@ -188,7 +189,41 @@ beside it: the row is the game's phone screen in `cqw`, and across the whole pan
 labels ran into their diamonds (the user, 2026-12-20). Only the open tab's panel is mounted, so the
 montage's videos and the members' cards load when their tab opens. The entrance plays onto Lives only (its wallpaper
 settles into the montage). Arrow keys, Home and End move between tabs (WAI-ARIA tabs). Five tabs fit across a 360 px phone with the labels at 10 px
-("CHARACTERS" is about 66 px in a 72 px tab); the SEKAI tab's accessible name is "Project SEKAI MVs".
+("CHARACTERS" was about 66 px in a 72 px tab, "3D VIEWER" is narrower); the SEKAI tab's accessible name is "Project SEKAI MVs".
+The 3D Viewer tab keeps the id `characters` (`?tab=characters`, and its icon's file name), so links from before the rename work.
+
+#### The 3D Viewer demo (`src/home/viewerDemo.tsx`)
+
+The user's ask (2026-12-20): a clickable demo under the tab, like the Lives montage, showing what the viewer does (moving
+members around, changing motion and background, adding members), and a tap opens the same setup, as a tap on the montage
+opens the live it shows. Their picks: a screen recording of the real viewer UI (panels visible, a fake cursor and a ring on
+each tap), and a tap opens the scene on screen at that moment, not just the finished one.
+
+- **The recording**: `scripts/render_viewer_demo.mjs` drives `characters.html` (a beta build: `VITE_BETA=1`) in headless
+  system Chrome on the GPU through Playwright at 1280×720 and records it with CDP `Page.startScreencast`, then encodes it like
+  the Lives clips (H.264 960×540, CRF 30, silent, faststart) with a WebP poster of the finished scene. The storyboard runs
+  twice in one profile, a warm-up and the take, so costumes and pictures come from the cache; the moments an added member
+  is still loading are cut from the video (and the link timeline). The 2026-12-20 take: 48.3 s, 1,596,645 bytes, poster
+  67,248 bytes, JSON 5.6 kB (36 links). Its storyboard: Kaho alone (her pose, the stairwell, a view set by hand so adding
+  members doesn't re-frame) → Move, dragged 1.3 m left → Motion: 手を振 → 大きく手を振る → View: the cherry-blossom picture
+  (`bg=002`) → add Sayaka, ピース → 腕を伸ばしてピースサイン → add Rurino, 喜ぶ → 喜ぶ（全身） → close, turn the camera about 40°.
+- **The link timeline**: while it records, the page's `window.__characterLink()` (beta builds only, a hook in
+  `CharacterViewer.tsx`: `buildLink(state, true)`, what Copy link writes) is sampled five times a second against the
+  screencast's clock (both wall-clock seconds); each distinct link is kept from when it was first seen, in
+  `public/data/home_viewer_demo.json` (`links: [[t, "?c=…"], …]`, with the steps' start times for the captions and the
+  poster's time). The link holds the members, outfits, motions, faces, places, background and the camera; not the motions'
+  clocks (Copy link writes `t` only when paused), so the opened scene starts its motions from the top.
+- **The tab**: the demo in a 16:9 frame with the montage's player (`ClipVideo`: muted, looping, plays only on screen and in a
+  visible tab, the poster under reduced motion, a refused play or a failed video). A tap or click (Enter on keyboard focus)
+  opens `characters.html` with the link at the video's current time (read at the tap; before it has played, the poster's).
+  Beside it (below on a phone) "Open this scene" and the steps, the one playing lit; a step plays the demo from there. The
+  poster isn't the first frame, so it's left off while the video autoplays (it would flash the finished scene first).
+- **Re-recording**: start a local asset server over the main checkout's `public/assets` that lets the browser cache, then a
+  dev server: `VITE_BETA=1 VITE_ASSET_BASE_URL=http://127.0.0.1:<port> npx vite --port 5399`, then
+  `node scripts/render_viewer_demo.mjs --site http://127.0.0.1:5399/` (holds the heavy-browser lock). It writes the video and
+  poster into the local store (`live/clips/`, the bucket path) and the JSON into `public/data/`; upload the two files
+  (`docs/asset-server.md`) and commit the JSON together, as the timeline is only right for its own video. Pull frames into a
+  contact sheet and watch it before uploading: a changed panel layout or a slow costume can leave a step mis-tapped.
 
 ## Archive list (`src/live/LiveBrowser.tsx`)
 

@@ -255,6 +255,11 @@ live/
                                                 hand-picked moments (render_home_clips.mjs; docs/live-viewer.md,
                                                 "Front page clips"). Also 128 unused wm-*-line / wm-*-room clips from
                                                 a dropped try on 2026-12-17 (about 20 MB), kept at the user's word
+  clips/viewer-demo.mp4 + viewer-demo.webp      TO UPLOAD (needs the user's OK; in the local store only, 2026-12-20):
+                                                the beta front page's 3D Viewer demo, a screen recording of the
+                                                character viewer, silent H.264 960×540, and its finished scene as the
+                                                poster (render_viewer_demo.mjs; docs/ui.md, "Tabs"). Its link timeline
+                                                ships with the site (public/data/home_viewer_demo.json)
   effect_forms.json
 ```
 

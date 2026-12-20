@@ -740,6 +740,14 @@ export default function CharacterViewer() {
   };
   const linkStateRef = useRef(linkState);
   linkStateRef.current = linkState;
+  // the beta build only: the scene's whole link (what Copy link writes), which scripts/render_viewer_demo.mjs samples while
+  // it records the front page's 3D Viewer demo, so a tap on the demo opens the scene on screen at that moment
+  useEffect(() => {
+    if (!__BETA__ || !stage) return;
+    const w = window as unknown as { __characterLink?: () => string };
+    w.__characterLink = () => buildLink(linkStateRef.current(), true);
+    return () => void delete w.__characterLink;
+  }, [stage]);
 
   // the scene is kept in the browser whenever the page is left or hidden (a phone's tab may be closed while hidden),
   // to come back to; a fresh start keeps nothing

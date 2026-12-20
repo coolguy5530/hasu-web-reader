@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
@@ -62,15 +62,30 @@ function useAutoplay(): boolean {
   return ok;
 }
 
+/** What a clip's player shows: its video and poster, and a key that's new for each clip. */
+export interface ClipMedia {
+  id: string;
+  src: string;
+  poster: string;
+  /**
+   * The poster isn't the video's first frame (the 3D Viewer demo's is its finished scene): it then shows only when the
+   * clip doesn't play by itself (reduced motion, a refusal, a failed video), not as the frame before playback starts.
+   */
+  posterNotFirst?: boolean;
+}
+const clipMedia = (c: HomeClip): ClipMedia => ({ id: c.id, src: clipVideo(c), poster: clipPoster(c) });
+
 /**
  * A muted clip that plays while it's on screen (and the tab is visible), from its poster (its first frame, so a new clip
  * doesn't flash). `onEnded` with `loop` off moves a montage on. Play is refused by iPhones in Low Power Mode: then the
- * play button, as without autoplay.
+ * play button, as without autoplay. `videoRef` and `onTimeUpdate` let a caller follow the clip's clock.
  */
-function ClipVideo({ clip, loop, onEnded, className, frame, children }: {
-  clip: HomeClip;
+export function ClipVideo({ media, loop, onEnded, onTimeUpdate, videoRef, className, frame, children }: {
+  media: ClipMedia;
   loop: boolean;
   onEnded?: () => void;
+  onTimeUpdate?: (t: number) => void;
+  videoRef?: RefObject<HTMLVideoElement>;
   className: string;
   /** the montage's frame, which the front page's entrance settles into (data-frame) */
   frame?: boolean;
@@ -78,7 +93,8 @@ function ClipVideo({ clip, loop, onEnded, className, frame, children }: {
 }) {
   const auto = useAutoplay();
   const box = useRef<HTMLDivElement>(null);
-  const ref = useRef<HTMLVideoElement>(null);
+  const ownRef = useRef<HTMLVideoElement>(null);
+  const ref = videoRef ?? ownRef;
   const [want, setWant] = useState(auto);
   const [playing, setPlaying] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
@@ -100,15 +116,15 @@ function ClipVideo({ clip, loop, onEnded, className, frame, children }: {
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => document.removeEventListener("visibilitychange", sync);
-  }, [want, onScreen, clip.id]);
+  }, [want, onScreen, media.id, ref]);
   return (
     <div ref={box} data-frame={frame || undefined} className={`relative overflow-hidden bg-black ${className}`}>
       <video
         // a new element per clip: its poster shows at once, and the old one's frames can't linger
-        key={clip.id}
+        key={media.id}
         ref={ref}
-        src={clipVideo(clip)}
-        poster={clipPoster(clip)}
+        src={media.src}
+        poster={media.posterNotFirst && want ? undefined : media.poster}
         muted
         playsInline
         loop={loop}
@@ -116,6 +132,7 @@ function ClipVideo({ clip, loop, onEnded, className, frame, children }: {
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={onEnded}
+        onTimeUpdate={onTimeUpdate && ((e) => onTimeUpdate(e.currentTarget.currentTime))}
         className="absolute inset-0 h-full w-full object-cover"
         aria-hidden
       />
@@ -198,7 +215,7 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
         e.preventDefault();
       }}
     >
-      <ClipVideo clip={clip} loop={!!held || clips.length < 2} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
+      <ClipVideo media={clipMedia(clip)} loop={!!held || clips.length < 2} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
         <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
           <span className="sr-only">
             Open {clip.name} at {time}
@@ -272,7 +289,7 @@ export function FeaturedStream({ live, clip, label, startLink }: { live: LiveInd
   return (
     // an upright stream's clip beside the line; a landscape one above it
     <figure className={clip.portrait ? "flex gap-4" : "flex flex-col gap-3"}>
-      <ClipVideo clip={clip} loop className={clip.portrait ? "aspect-[9/16] w-28 shrink-0 rounded-lg md:w-32" : "aspect-video w-full rounded-lg"}>
+      <ClipVideo media={clipMedia(clip)} loop className={clip.portrait ? "aspect-[9/16] w-28 shrink-0 rounded-lg md:w-32" : "aspect-video w-full rounded-lg"}>
         <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
           <span className="sr-only">Open {clip.name} at {fmtClock(clip.t, clip.duration)}</span>
         </a>
