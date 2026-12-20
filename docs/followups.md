@@ -278,7 +278,9 @@ Other sessions have these. Check before starting something that overlaps.
   several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
   each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
   window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the
-  costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
+  costume, hats, ornaments, comes with it). The live viewer scales a grafted head's body to the head's owner (#280);
+  `CostumeKit` has had it since 2026-12-20, but this viewer still keeps the outfit's body height: scaling it here
+  needs the viewer's pose solver changed too. Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
   or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
   (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.

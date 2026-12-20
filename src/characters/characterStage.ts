@@ -190,6 +190,9 @@ export const FLOOR_LIMITS = { height: 2, tilt: 60 };
 export type CanvasLine = [{ x: number; y: number }, { x: number; y: number }];
 /** How far to the right of the rightmost member another one comes on (m), as Cleista's 0.62 m with room for skirts. */
 const MEMBER_SPACING = 0.7;
+/** A press that moves less than this (CSS px) before it's let go is a tap, not a drag. */
+const TAP_PX = 8;
+
 /** A drag along the floor seen from this low (degrees) runs along a tilted plane, so it doesn't fly to the horizon. */
 const DRAG_MIN_ANGLE = 30;
 
@@ -318,7 +321,11 @@ export class CharacterStage {
   private fanCamOn = false;
   /** Move on: dragging her moves her, dragging the ring turns her (else drags turn the view). */
   private moveMode = false;
-  private dragging: { id: number; kind: "move" | "turn" | "lift"; from: Place; grab: { x: number; y: number; z: number }; angle: number; plane: THREE.Plane } | null = null;
+  /** `tap`: where a press on her with Move off began; she stays put until it's a drag, and a click turns Move on. */
+  private dragging: {
+    id: number; kind: "move" | "turn" | "lift"; from: Place; grab: { x: number; y: number; z: number }; angle: number; plane: THREE.Plane;
+    tap?: { x: number; y: number } | null;
+  } | null = null;
   /** The live's audio as the clock while a performance plays (song seconds, null while it isn't playing). */
   private externalClock: (() => number | null) | null = null;
   private raf = 0;
@@ -1518,9 +1525,9 @@ export class CharacterStage {
     if (!ray) return;
     if (!this.current) return;
     if (!this.draggable) {
-      // a close shot, Move off: drags turn the view, and a tap on another member chooses her
-      const other = this.actors.length > 1 ? this.actorAt(ray, true) : null;
-      if (other) this.tapping = { id: e.pointerId, x: e.clientX, y: e.clientY, actor: other };
+      // a close shot, Move off: drags turn the view, and a tap on a member chooses her and turns Move on
+      const her = this.actorAt(ray, false);
+      if (her) this.tapping = { id: e.pointerId, x: e.clientX, y: e.clientY, actor: her };
       return;
     }
     let at = this.placeAt;
@@ -1550,7 +1557,7 @@ export class CharacterStage {
     const her = onRing ? null : this.actorAt(ray, false);
     if (!onRing && !her) return; // a drag anywhere else turns the view
     if (her && her !== this.sel && !this.moveMode) {
-      // another member, Move off: a tap chooses her (a drag still turns the view), as Cleista's
+      // another member, Move off: a tap chooses her and turns Move on (a drag still turns the view), as Cleista's
       this.tapping = { id: e.pointerId, x: e.clientX, y: e.clientY, actor: her };
       return;
     }
@@ -1568,6 +1575,7 @@ export class CharacterStage {
       id: e.pointerId, kind: onRing ? "turn" : "move", from: { ...at }, plane,
       grab: { x: grab.x - at.x, y: 0, z: grab.z - at.z },
       angle: p ? Math.atan2(p.x - at.x, p.z - at.z) : 0,
+      tap: this.moveMode ? null : { x: e.clientX, y: e.clientY },
     };
   };
 
@@ -1589,6 +1597,10 @@ export class CharacterStage {
       return;
     }
     if (e.pointerId !== g.id) return;
+    if (g.tap) {
+      if (Math.hypot(e.clientX - g.tap.x, e.clientY - g.tap.y) < TAP_PX) return; // still a click
+      g.tap = null;
+    }
     const ray = this.ray(e);
     if (!ray) return;
     if (g.kind === "lift") {
@@ -1613,12 +1625,21 @@ export class CharacterStage {
     const t = this.tapping;
     if (t && e.pointerId === t.id) {
       this.tapping = null;
-      if (Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8 && this.actors.includes(t.actor)) this.pick(t.actor);
+      if (Math.hypot(e.clientX - t.x, e.clientY - t.y) < TAP_PX && this.actors.includes(t.actor)) this.tapped(t.actor);
     }
-    if (!this.dragging || e.pointerId !== this.dragging.id) return;
+    const g = this.dragging;
+    if (!g || e.pointerId !== g.id) return;
     this.dragging = null;
-    this.onPlace?.(this.place);
+    if (g.tap) this.tapped(this.sel); // pressed and let go without moving her
+    else this.onPlace?.(this.place);
   };
+
+  /** A click on a member (not a drag): she's chosen, and Move comes on (the user's ask, 2026-12-20). */
+  private tapped(a: Actor) {
+    if (a !== this.sel) this.pick(a);
+    else this.pickedAt = performance.now(); // nor does it hide the controls
+    if (!this.moveMode) this.onMoveTap?.();
+  }
 
   /** Whether a ray meets the ring round her feet (shown with Move on only), and where it meets the floor she's on. */
   private overRing(ray: THREE.Ray, at: Place): { onRing: boolean; p: THREE.Vector3 | null } {
@@ -1628,7 +1649,7 @@ export class CharacterStage {
     return { onRing: this.moveMode && d >= RING.inner * 0.8 && d <= RING.grab, p };
   }
 
-  /** A press on another member that may be a tap (choosing her) rather than a drag of the view. */
+  /** A press on a member that may be a tap (choosing her, Move on) rather than a drag of the view. */
   private tapping: { id: number; x: number; y: number; actor: Actor } | null = null;
 
   /** The member a ray meets (the selected one first), or with `othersOnly` only one who isn't selected. */
@@ -1711,6 +1732,8 @@ export class CharacterStage {
 
   /** A member was chosen on the stage (tapped, or grabbed with Move on): her id. */
   onPick: ((id: string) => void) | null = null;
+  /** A member was clicked with Move off: the page turns Move on. */
+  onMoveTap: (() => void) | null = null;
 
   /** Where a ray meets the drag's plane, carried back onto the floor (dragPlane). */
   private floorAt(ray: THREE.Ray, plane: THREE.Plane, anchor: Place): { x: number; z: number } | null {

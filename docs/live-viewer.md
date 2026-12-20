@@ -2228,7 +2228,11 @@ copy a link. Linked from the front page's footer.
   placed about her: she stands where the story's characters stand while it's shown (the median of their
   positions), facing as they mostly do (180°), so the story's camera side is the viewer's front. For 4 sets that put
   her behind a shelf, under the ground or off the floor (110, 153, 168, 236) the median of the characters seen at each
-  dialogue line is used instead. Left out: 152, 222, 295 and 123 (no spot from the scripts has anything behind her),
+  dialogue line is used instead. Her feet then go on the set's floor (2026-12-20, the user's report that the club
+  room's floor was over hers): the characters' heights vary from set to set (the club rooms' sit 0–25 cm under its
+  floor, the dorm corridors' and Sayaka's room 212's up to 30 cm over it), so `loadStorySet` moves the set up or down
+  to the upward surface straight under or over her spot nearest her feet, within 31 cm (further off it's a chair
+  or a bed: Kaho's chair 42 cm up, Rurino's bed 47 cm down, which stay). Left out: 152, 222, 295 and 123 (no spot from the scripts has anything behind her),
   156 (no character is ever in it), and 117, 118 and 260 (a few loose pieces the story shows with another set).
   Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
   `room=<prop number>_<name>` (`room=139_courtyard`).
@@ -2345,7 +2349,9 @@ copy a link. Linked from the front page's footer.
   still turn the view). That works with Move off too wherever her feet are on the screen (added 2026-12-18 at the user's
   ask; Cleista's viewer, its `stage.js` read that day, does it only with more than one on the stage, but the user
   expected it alone too): a tap on another member chooses her where a drag on her still turns the view, and a close
-  shot, which she fills, keeps its drags for turning the view. The ring shows with Move on only (the user's call, the
+  shot, which she fills, keeps its drags for turning the view. A click on any member (pressed and let go within 8 px,
+  the chosen one too, in any shot) chooses her and turns Move on (2026-12-20, the user's ask); a press on her with
+  Move off moves her only once it has gone 8 px, so a click doesn't nudge her. The ring shows with Move on only (the user's call, the
   same day: it had shown whenever she could be dragged), so turning her by the ring is Move's; Move also adds the handle
   and the floor grid, and moves her in any shot. A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
   She can be lifted off the floor, 0–3 m (added 2026-12-18 at the user's ask, to sit her on something or line her up
