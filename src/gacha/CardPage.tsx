@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Pause, Play, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCw, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, type CardEntry, type CardsFile } from "./cards";
-import { Segmented } from "./CardViewer";
+import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
 import {
   apAt,
@@ -39,7 +39,7 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 export const PAGE_TEXT = {
   ja: {
-    back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる",
+    back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる", rotate: "回転",
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", show: "表示", version: "特訓", get: "獲得演出", training: "特訓演出",
     stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stageLong: (e: number) => (e === 0 ? "特訓前" : `特訓${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
     stat: ["スマイル", "ピュア", "クール", "メンタル"],
@@ -58,7 +58,7 @@ export const PAGE_TEXT = {
     credit: null as ReactNode,
   },
   en: {
-    back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close",
+    back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close", rotate: "Rotate",
     before: "Before training", after: "After training", art: "Art", home: "Home", show: "Show", version: "Training", get: "Get movie", training: "Training movie",
     stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stageLong: (e: number) => (e === 0 ? "Untrained" : `Trained ×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
     stat: ["Smile", "Pure", "Cool", "Mental"],
@@ -404,7 +404,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           </div>
         </div>
       </div>
-      {zoom && <Zoom src={assetUrl(fullArt(artId))} alt={card.name} close={p.close} onClose={() => setZoom(false)} />}
+      {zoom && <Zoom src={assetUrl(fullArt(artId))} alt={card.name} close={p.close} rotateLabel={p.rotate} upright={isVertical(card)} onClose={() => setZoom(false)} />}
     </div>
   );
 }
@@ -711,16 +711,63 @@ function MemberStrip({ list, current, cards, onOpen }: { list: number[]; current
   );
 }
 
-/** The art full screen, pinch-zoomable (the browser's own zoom on the image). */
-function Zoom({ src, alt, close, onClose }: { src: string; alt: string; close: string; onClose: () => void }) {
+/**
+ * The art full screen, pinch-zoomable (the browser's own zoom on the image), and turnable a quarter at a time (the button
+ * or R): it turns clockwise over 0.35 s, its size following so it always fits the screen (on its side, the image's width
+ * is held to the screen's height). A vertical card's art (BR: stored a quarter turn round) opens upright.
+ */
+function Zoom({ src, alt, close, rotateLabel, upright, onClose }: { src: string; alt: string; close: string; rotateLabel: string; upright: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  // degrees turned so far: it only ever adds a quarter, so the turn always animates clockwise
+  const [turn, setTurn] = useState(upright ? 90 : 0);
+  const sideways = turn % 180 !== 0;
+  // the screen and the image's shape: the picture keeps its upright fit and one transform carries the turn and the scale
+  // to the sideways fit, so the two move together (sizes that animate on their own overshoot the screen mid-turn)
+  const [view, setView] = useState({ w: innerWidth, h: innerHeight });
+  const [aspect, setAspect] = useState(1280 / 830);
+  useEffect(() => {
+    const on = () => setView({ w: innerWidth, h: innerHeight });
+    addEventListener("resize", on);
+    return () => removeEventListener("resize", on);
+  }, []);
+  const fitW = Math.min(view.w, view.h * aspect); // upright: the width it gets
+  const sideW = Math.min(view.h, view.w * aspect); // on its side: its width runs up the screen
+  const scale = sideways ? sideW / fitW : 1;
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "r" || e.key === "R") setTurn((t) => t + 90);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
   return (
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex items-center justify-center overflow-auto bg-black outline-none" onClick={onClose}>
-      <img src={src} alt={alt} className="max-h-full max-w-full object-contain" style={{ touchAction: "pinch-zoom" }} />
-      <button type="button" onClick={onClose} aria-label={close} title={close} className={`fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ${FOCUS}`}>
-        <X size={18} />
-      </button>
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={onClose}>
+      <img
+        src={src}
+        alt={alt}
+        onClick={(e) => e.stopPropagation()}
+        onLoad={(e) => e.currentTarget.naturalHeight && setAspect(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+        className="max-w-none transition-transform duration-[350ms] ease-out motion-reduce:transition-none"
+        style={{ touchAction: "pinch-zoom", width: fitW, height: fitW / aspect, transform: `rotate(${turn}deg) scale(${scale})` }}
+      />
+      <div className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setTurn((t) => t + 90);
+          }}
+          aria-label={rotateLabel}
+          title={`${rotateLabel} (R)`}
+          className={`flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ${FOCUS}`}
+        >
+          <RotateCw size={18} />
+        </button>
+        <button type="button" onClick={onClose} aria-label={close} title={close} className={`flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ${FOCUS}`}>
+          <X size={18} />
+        </button>
+      </div>
     </div>
   );
 }
