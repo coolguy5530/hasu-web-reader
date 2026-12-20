@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { LiveStage } from "./LiveStage";
+import type { ShotStage } from "./captureStage";
 
 const MAX_SIDE = 16384;
 const MAX_AREA = 120e6;
@@ -125,7 +126,7 @@ function shrink(src: ImageData, w: number, h: number, ss: number): ImageData {
  * using tiled `camera.setViewOffset`, then save as PNG or copy to the clipboard.
  */
 export async function captureStagePng(
-  stage: LiveStage,
+  stage: ShotStage,
   opts: {
     region?: ShotRegion | null;
     scale: number;

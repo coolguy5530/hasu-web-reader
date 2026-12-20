@@ -81,6 +81,8 @@ export interface MvPost {
     renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, t: number, glowing: THREE.Object3D[],
     decoration: THREE.Object3D | null, fog?: HeightFog | null, lens?: LensFlares | null,
   ): void;
+  /** leave the bloom out (a tiled screenshot: each tile would blur its own edges); the rest of the post pass stays */
+  noBloom: boolean;
   dispose(): void;
 }
 
@@ -575,7 +577,8 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
     return { out, flares };
   };
 
-  return {
+  const post: MvPost = {
+    noBloom: false,
     render(renderer, scene, camera, t, glowing, decoration, fog = null, lens = null) {
       // the camera decoration: after the post effects (the game's default), before them while a clip says so
       const decorationBefore = (data.cameraDecorationBoundary?.schedules ?? []).some(
@@ -601,7 +604,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       const { out, flares } = sample(t);
 
       const bl = out.LegacyBloomTrack ?? {};
-      const intensity = typeof bl.intensity === "number" ? bl.intensity : bloomDefault;
+      const intensity = post.noBloom ? 0 : typeof bl.intensity === "number" ? bl.intensity : bloomDefault;
       const scatter = typeof bl.scatter === "number" ? bl.scatter : 2;
       if (intensity > 0) brightPass(renderer, scene, camera, glowing);
 
@@ -781,4 +784,5 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       identityLut.dispose();
     },
   };
+  return post;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Film, X } from "lucide-react";
-import type { LiveStage } from "./LiveStage";
+import type { ExportStage } from "./captureStage";
 import { fmtSec } from "./format";
 import { downloadBlob } from "./screenshot";
 import { lastSubMode, type SubMode, type Subtitles } from "./subtitles";
@@ -80,7 +80,7 @@ export default function VideoExportDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  stage: LiveStage | null;
+  stage: ExportStage | null;
   portrait: boolean;
   phone: boolean;
   duration: number;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { StreamTargetChunk } from "mediabunny";
-import type { LiveStage } from "./LiveStage";
+import type { ExportStage } from "./captureStage";
 import { MEMBER_COLORS } from "./memberColors";
 import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
 import { drawKaraoke, loadKaraokeFonts } from "./karaokeCanvas";
@@ -282,7 +282,7 @@ export interface VideoExportResult {
   totalMs: number;
 }
 
-export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions): Promise<VideoExportResult> {
+export async function exportLiveVideo(stage: ExportStage, opts: VideoExportOptions): Promise<VideoExportResult> {
   const support = videoExportSupport();
   if (!support.ok) throw new Error(`This browser lacks ${support.missing.join(", ")}`);
 
