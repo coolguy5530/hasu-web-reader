@@ -6,7 +6,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { jstDate } from "../live/format";
 import {
-  bannerArt, cardArt, itemFrame, itemIcon, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail,
+  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail,
   type GachaIndex, type GachaPrize, type LimitedType, type SelectTicket,
 } from "./catalog";
 import {
@@ -82,7 +82,7 @@ type Dialog =
   | { kind: "collection" }
   | { kind: "menu" }
   // the select-ticket exchange (GameSelectTicket.tsx), with the simulator's own ticket list over it (`get`)
-  | { kind: "select"; get?: boolean }
+  | { kind: "select" }
   | { kind: "selectExchanging"; card: PulledCard; ownedBefore: Set<number> };
 
 interface PullButton {
@@ -287,8 +287,8 @@ export default function GachaPage() {
       // a card viewer on top handles its own Escape (closing just itself, not the result under it)
       if (viewCard) return;
       if (dialog) {
-        // the ticket list over the select-ticket exchange, and a ticket's card reveal, go back to the exchange
-        if (e.key === "Escape") setDialog((dialog.kind === "select" && dialog.get) || dialog.kind === "selectExchanging" ? { kind: "select" } : null);
+        // a ticket's card reveal goes back to the exchange
+        if (e.key === "Escape") setDialog(dialog.kind === "selectExchanging" ? { kind: "select" } : null);
         return;
       }
       if (e.key === "ArrowUp" || e.key === "ArrowLeft") step(-1);
@@ -634,7 +634,8 @@ export default function GachaPage() {
           save={save}
           t={t}
           onClose={() => setDialog(null)}
-          onGet={() => setDialog({ kind: "select", get: true })}
+          gachaTitle={(g) => titles.get(g) ?? String(g)}
+          onTake={(tk) => setSave((s) => addItems(s, [[tk.item, 1]]))}
           viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
           onExchange={(ticket, series) => {
             const r = applySelectTicket(save, index.cards[series], ticket, series);
@@ -646,16 +647,6 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "select" && !tickets && <TicketsLoading />}
-      {dialog?.kind === "select" && dialog.get && tickets && (
-        <TicketGetDialog
-          tickets={tickets}
-          save={save}
-          titles={titles}
-          t={t}
-          onTake={(item) => setSave((s) => addItems(s, [[item, 1]]))}
-          onClose={() => setDialog({ kind: "select" })}
-        />
-      )}
       {dialog?.kind === "selectExchanging" && banner && index && (
         // CardExchangAsync: the card's reveal alone (PlayCardAnimation), then both popups close: back to the tickets
         <Suspense fallback={<AnimationLoading />}>
@@ -1146,47 +1137,3 @@ function CollectionDialog({ save, index, t, onClose }: { save: GachaSave; index:
   );
 }
 
-/**
- * The simulator's own way to get select tickets (docs/gacha.md, "Select tickets"): the game gave them out as login
- * bonuses, mission and grade rewards, a gacha's pull-count prize, the item exchange, anniversary gifts and shop packs;
- * here they're free. Each row says where the game's data has it come from (the reward tables that name the ticket's
- * item); the gifts and packs came from the server, which no dump has.
- */
-function TicketGetDialog({ tickets, save, titles, t, onTake, onClose }: {
-  tickets: SelectTicket[];
-  save: GachaSave;
-  titles: Map<number, string>;
-  t: Strings;
-  onTake: (item: number) => void;
-  onClose: () => void;
-}) {
-  const gacha = (id: number) => titles.get(id) ?? String(id);
-  return (
-    <GameDialog title={t.selectGet} onClose={onClose} t={t} wide footer={<GameButton onClick={onClose}>{t.close}</GameButton>}>
-      <p className="py-1 font-jp text-[11px] leading-relaxed text-white/60">{t.selectGetNote}</p>
-      {tickets.map((tk) => (
-        <div key={tk.id} className="flex items-center gap-2 border-b border-white/10 py-2 last:border-0">
-          <span className="relative h-10 w-10 shrink-0">
-            <img src={assetUrl(itemFrame(tk.r))} alt="" className="absolute inset-0 h-full w-full" />
-            <img src={assetUrl(itemIcon(tk.item))} alt="" loading="lazy" className="absolute inset-[6.25%] h-[87.5%] w-[87.5%]" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-jp text-xs">{tk.name}</span>
-            <span className="block font-jp text-[10px] leading-snug text-white/55">
-              {tk.from ? tk.from.map((src) => t.selectFrom(src, gacha)).join(" / ") : t.selectFromUnknown}
-            </span>
-          </span>
-          <span className="shrink-0 font-sans text-xs tabular-nums text-white/70">×{save.items[tk.item] ?? 0}</span>
-          <button
-            type="button"
-            onClick={() => onTake(tk.item)}
-            aria-label={`${t.selectTake}: ${tk.name}`}
-            className={`shrink-0 rounded-full px-3 py-1 font-jp text-xs font-bold text-white shadow hover:brightness-110 ${GAME_GRADIENT} ${FOCUS}`}
-          >
-            {t.selectTake}
-          </button>
-        </div>
-      ))}
-    </GameDialog>
-  );
-}

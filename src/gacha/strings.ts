@@ -147,7 +147,6 @@ export const STRINGS = {
     selectShop: "セレクトチケット交換所",
     selectHistory: (ticket: string) => `セレクトチケット交換所：${ticket}`,
     selectPick: "使用したいセレクトチケットを選択してください。",
-    selectEmpty: "使用可能なセレクトチケットがありません。",
     selectHeld: "所持数 ",
     selectChoose: "選択",
     selectConfirmTitle: "セレクトチケット使用確認",
@@ -156,8 +155,6 @@ export const STRINGS = {
     selectAsk: "を引き替えますか？",
     selectOwnedNote: (pt: number) => ` ※所持済みカードのため、解放 Pt. ${pt}pt に変換されます。`,
     // the simulator's own: taking tickets (the game gave them out; here they're free)
-    selectGet: "チケットを受け取る",
-    selectGetNote: "ゲームではログインボーナスやミッション、記念のプレゼントなどで配られたチケットです。ここでは自由に受け取れます。下は、データに残っている配布元です。",
     selectTake: "受け取る",
     selectFromUnknown: "配布元はデータにありません",
     selectFrom: (src: TicketSource, gacha: (id: number) => string) =>
@@ -286,7 +283,6 @@ export const STRINGS = {
     selectShop: "Select ticket exchange",
     selectHistory: (ticket: string) => `Select ticket exchange: ${ticket}`,
     selectPick: "Pick the select ticket to use.",
-    selectEmpty: "You have no select tickets.",
     selectHeld: "Held ",
     selectChoose: "Pick",
     selectConfirmTitle: "Use a select ticket",
@@ -294,8 +290,6 @@ export const STRINGS = {
     selectSpend: (item: string) => `Spend a ${item.toLowerCase()}`,
     selectAsk: "to get this card?",
     selectOwnedNote: (pt: number) => `You have this card: it becomes ${pt} limit break pt.`,
-    selectGet: "Get tickets",
-    selectGetNote: "The game gave these out as login bonuses, mission rewards, anniversary gifts and more. Here you can take them freely. Below is where the game's data says each came from.",
     selectTake: "Take",
     selectFromUnknown: "Where it came from isn't in the data",
     selectFrom: (src: TicketSource, gacha: (id: number) => string) =>

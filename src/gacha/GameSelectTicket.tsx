@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronLeft, Gift } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, itemFrame, itemIcon, type GachaCard, type GachaIndex, type SelectTicket } from "./catalog";
 import { cardHover, hideCardHover } from "./CardViewer";
@@ -61,12 +61,13 @@ function CardArt({ u, series, card, x, y, w, h }: { u: number; series: number; c
 }
 
 /** ui_common_btn_160x70_positive, 186 × 96, its text 30 px white (TextTemp / TextDetailsView / TextExchange). */
-function ShopButton({ u, x, y, onClick, children }: { u: number; x: number; y: number; onClick: () => void; children: ReactNode }) {
+function ShopButton({ u, x, y, disabled, onClick, children }: { u: number; x: number; y: number; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`transition active:scale-95 ${FOCUS}`}
+      disabled={disabled}
+      className={`transition enabled:active:scale-95 disabled:opacity-50 ${FOCUS}`}
       style={{ ...rect(u, x, y, 186, 96), background: `url("${ui("ui_common_btn_160x70_positive")}") center / 100% 100% no-repeat` }}
     >
       <Label style={{ ...JP, position: "absolute", inset: 0, color: "#F7F8F8", fontSize: 30 * u }}>{children}</Label>
@@ -74,12 +75,28 @@ function ShopButton({ u, x, y, onClick, children }: { u: number; x: number; y: n
   );
 }
 
-/** ExchangeSelecTicketScrollCell (1024 × 267; UpdateContent 0x40C2694): icon, name, 所持数, 選択. */
-function TicketCell({ u, ticket, held, t, onChoose }: { u: number; ticket: SelectTicket; held: number; t: Strings; onChoose: () => void }) {
+/** a ticket row's height: the game's 267, plus the simulator's line saying where the ticket came from */
+const TICKET_H = 267 + 40;
+
+/**
+ * ExchangeSelecTicketScrollCell (1024 × 267; UpdateContent 0x40C2694): icon, name, 所持数, 選択. The game listed only the
+ * tickets you held; here every ticket is listed, and with none held the row has the simulator's own 受け取る beside
+ * 所持数 (one ticket a tap; the game gave them out as rewards, gifts and packs) and 選択 waits, greyed. Under it, one line
+ * says where the game's data has the ticket come from.
+ */
+function TicketCell({ u, ticket, held, from, t, onChoose, onTake }: {
+  u: number;
+  ticket: SelectTicket;
+  held: number;
+  from: string;
+  t: Strings;
+  onChoose: () => void;
+  onTake: () => void;
+}) {
   return (
-    <div className="relative shrink-0" style={{ width: 1024 * u, height: 267 * u }}>
+    <div className="relative shrink-0" style={{ width: 1024 * u, height: TICKET_H * u }}>
       <CellBack u={u} />
-      {/* ItemIconCommon: 120 × 120 at x 52, centred */}
+      {/* ItemIconCommon: 120 × 120 at x 52, centred on the game's 267 */}
       <ItemIcon u={u} ticket={ticket} x={52} y={73.5} size={120} />
       {/* TextItemName: 560.91 × 86 at (212, 40), TMP auto 20–32, #73A1FF, top left, two lines */}
       <span
@@ -93,8 +110,23 @@ function TicketCell({ u, ticket, held, t, onChoose }: { u: number; ticket: Selec
         <Label align="left" style={{ ...JP, position: "absolute", left: 25 * u - 28 * u, top: -28 * u, bottom: -28 * u, fontSize: 26 * u }}>{t.selectHeld}</Label>
         <Label align="right" style={{ ...JP, position: "absolute", right: 25 * u - 28 * u, top: -28 * u, bottom: -28 * u, fontSize: 32 * u }}>{held}</Label>
       </div>
+      {held < 1 && (
+        // ours: take one (the exchange's 140 × 80 button, beside 所持数)
+        <button
+          type="button"
+          onClick={onTake}
+          aria-label={`${t.selectTake}: ${ticket.name}`}
+          className={`transition active:scale-95 ${FOCUS}`}
+          style={{ ...rect(u, 212 + 320 + 16, 267 - 44 - 77 - 1.5, 150, 80), background: `url("${ui("ui_common_btn_140x80_positive")}") center / 100% 100% no-repeat` }}
+        >
+          <Label style={{ ...JP, position: "absolute", inset: 0, color: "#F7F8F8", fontSize: 26 * u }}>{t.selectTake}</Label>
+        </button>
+      )}
       {/* ButtonExchange: 186 × 96, right 40, its top 40 above the ShopItem panel's middle */}
-      <ShopButton u={u} x={1024 - 40 - 186} y={81.5} onClick={onChoose}>{t.selectChoose}</ShopButton>
+      <ShopButton u={u} x={1024 - 40 - 186} y={81.5} disabled={held < 1} onClick={onChoose}>{t.selectChoose}</ShopButton>
+      <span className="absolute truncate" style={{ ...JP, left: 52 * u, right: 52 * u, top: 248 * u, fontSize: Math.max(10, 24 * u), lineHeight: `${36 * u}px`, color: "#8A969D" }}>
+        {from}
+      </span>
     </div>
   );
 }
@@ -154,14 +186,16 @@ function useEscape(onBack: () => void, active: boolean) {
   }, [active]);
 }
 
-export function SelectTicketShop({ tickets, index, save, t, onClose, onGet, viewer, onExchange }: {
+export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose, onTake, viewer, onExchange }: {
   tickets: SelectTicket[];
   index: GachaIndex;
   save: GachaSave;
   t: Strings;
+  /** a gacha's title, for a ticket that was a pull-count prize */
+  gachaTitle: (id: number) => string;
   onClose: () => void;
-  /** the simulator's own: take tickets (the game gave them out) */
-  onGet: () => void;
+  /** the simulator's own: take one of a ticket (the game gave them out) */
+  onTake: (ticket: SelectTicket) => void;
   /** the card viewer, with the list's ‹ › and 引き換え (TPopupGpExchangeCardDetailUI in the game) */
   viewer: (p: { series: number; onClose: () => void; nav: { prev: () => void; next: () => void }; action: { label: string; disabled: boolean; onClick: () => void } }) => ReactNode;
   onExchange: (ticket: SelectTicket, series: number) => void;
@@ -170,8 +204,8 @@ export function SelectTicketShop({ tickets, index, save, t, onClose, onGet, view
   const [open, setOpen] = useState<SelectTicket | null>(null);
   const [detailAt, setDetailAt] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<{ series: number; from: number | null } | null>(null);
-  // the game lists the tickets you hold (SelectTicketExchangeGetList), in the server's order: here the masterdata's
-  const held = tickets.filter((tk) => (save.items[tk.item] ?? 0) > 0);
+  // the game listed the tickets you held (SelectTicketExchangeGetList), in the server's order: here all of them, in the
+  // masterdata's
   const cards = open ? open.cards.filter((s) => index.cards[s]) : [];
   useEscape(() => (open ? setOpen(null) : onClose()), detailAt === null && !confirm);
   useEffect(() => hideCardHover, [open]);
@@ -192,23 +226,13 @@ export function SelectTicketShop({ tickets, index, save, t, onClose, onGet, view
           </button>
           <span className="font-jp text-white" style={{ fontSize: 42 * u, fontWeight: 500 }}>{t.selectShop}</span>
         </div>
-        {/* ours: take tickets (the game gave them out), at the title bar's right */}
-        <button
-          type="button"
-          onClick={onGet}
-          className={`absolute flex items-center gap-1 rounded-full bg-white/90 px-3 font-jp text-[#5E6C75] shadow hover:bg-white ${FOCUS}`}
-          style={{ right: 24 * u, top: 18 * u, height: Math.max(28, 64 * u), fontSize: Math.max(11, 26 * u) }}
-        >
-          <Gift size={Math.max(12, 28 * u)} aria-hidden />
-          {t.selectGet}
-        </button>
         {/* Btns: selectticketbanner (the list) or selectticketNamebanner (a ticket's cards), #73A1FF, 88 high, 480 down */}
         <div className="absolute inset-x-0 flex items-center justify-center" style={{ top: 480 * u, height: 88 * u, background: BLUE }}>
           <span className="truncate text-center" style={{ ...JP, color: "#fff", fontSize: (open ? fit(open.name, 32, 20, 960) : 32) * u, padding: `0 ${60 * u}px` }}>
             {open ? open.name : t.selectPick}
           </span>
         </div>
-        {/* the scroll view: from 604 (the ticket list) or 598 (the cards) down, cells 263 / 303 apart (cellSize + spacing −4),
+        {/* the scroll view: from 604 (the ticket list) or 598 (the cards) down, cells 263 (here 303, with the source line) / 303 apart (cellSize + spacing −4),
             30 of padding after the last */}
         <div
           key={open?.id ?? "list"}
@@ -231,15 +255,19 @@ export function SelectTicketShop({ tickets, index, save, t, onClose, onGet, view
                 />
                 </Spaced>
               ))
-            : held.map((tk, i) => (
+            : tickets.map((tk, i) => (
                 <Spaced key={tk.id} u={u} first={i === 0}>
-                  <TicketCell u={u} ticket={tk} held={save.items[tk.item]} t={t} onChoose={() => setOpen(tk)} />
+                  <TicketCell
+                    u={u}
+                    ticket={tk}
+                    held={save.items[tk.item] ?? 0}
+                    from={tk.from ? tk.from.map((src) => t.selectFrom(src, gachaTitle)).join(" / ") : t.selectFromUnknown}
+                    t={t}
+                    onChoose={() => setOpen(tk)}
+                    onTake={() => onTake(tk)}
+                  />
                 </Spaced>
               ))}
-          {!open && held.length === 0 && (
-            // emptyText (shop_select_ticket_shop_empty_message), 500 below the scroll view's top
-            <Label style={{ ...JP, position: "absolute", left: 0, right: 0, top: (500 - 24) * u, height: 56 * u, fontSize: 36 * u }}>{t.selectEmpty}</Label>
-          )}
         </div>
       </div>
       {/* the card viewer from 詳細 closes alone (the page's Escape would close the shop under it) */}
