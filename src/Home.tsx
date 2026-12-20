@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronRight, Moon, Sun } from "lucide-react";
-import { assetUrl, dataUrl } from "./remoteAssets";
+import { assetUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
@@ -10,20 +10,23 @@ import { fmtClock, jstDate } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
 import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
-import { HomeTabs, panelId, tabId, useHomeTab } from "./home/HomeTabs";
+import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { SekaiMvs } from "./home/sekai";
+import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
+import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
 
 /**
- * The site's front page: what it is, then four tabs (src/home/HomeTabs.tsx), each with its viewer's button from the
+ * The site's front page: what it is, then its sections as tabs (src/home/HomeNav.tsx: in the header on a wide screen,
+ * in a bar at the foot on a phone, with the game's MENU and its home menu), each with its viewer's button from the
  * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
- * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. Characters: the
- * members in 3D (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
+ * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. 3D Viewer: a demo of
+ * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from
- * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports.
- * docs/ui.md has the reasons for the layout. The sun / moon by the title turns the page light, in the game's own light
- * colours (src/home/theme.ts; docs/ui.md "Light mode").
+ * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json, home_viewer_demo.json), so they follow the exports.
+ * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
+ * the page light, in the game's own light colours (src/home/theme.ts; docs/ui.md "Light mode").
  */
 const BASE = import.meta.env.BASE_URL;
 /** The front page's pictures from the game (and the easter egg's stamp). */
@@ -112,37 +115,45 @@ const RISE_STEP_MS = 110;
 const RISES = 7;
 const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
-/** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
-function useData<T>(file: string): T | null | "failed" {
-  const [data, setData] = useState<T | null | "failed">(null);
-  useEffect(() => {
-    let live = true;
-    fetch(dataUrl(file))
-      .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d) => live && setData(d))
-      .catch((e) => {
-        console.warn(`${file}:`, e);
-        if (live) setData("failed");
-      });
-    return () => {
-      live = false;
-    };
-  }, [file]);
-  return data;
-}
-const loaded = <T,>(d: T | null | "failed"): T | null => (d === "failed" ? null : d);
-
 export default function Home() {
-  const storyData = useData<StoryIndex>("story_index.json");
-  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json");
-  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json");
-  const cal = loaded(useData<HomeCalendar>("home_calendar.json"));
+  const [resume] = useState<PartProgress | null>(() => lastRead());
+  const [tab, setTab] = useHomeTab();
+  const [light, toggleLight] = useHomeTheme();
+  // each file once its tab is first opened (useData)
+  const storyData = useData<StoryIndex>("story_index.json", tab === "story");
+  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
+  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
+  const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
+  const demo = loaded(useData<ViewerDemo>("home_viewer_demo.json", tab === "characters"));
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
-  const [resume] = useState<PartProgress | null>(() => lastRead());
-  const [light, toggleLight] = useHomeTheme();
-  const [tab, setTab] = useHomeTab(resume !== null);
+  // tabs in the header (wide) or in the bar at the foot (phone)
+  const wide = useWide();
+  // the panel, whose top a new tab opens at
+  const panelRef = useRef<HTMLDivElement>(null);
+  /**
+   * Another tab: its panel from its top. Once the page has scrolled past the panel's top, it goes back up to it (under the
+   * wide header), or the new panel would open part-way down (or at the clamped end of a short one). The menu closes.
+   */
+  const openTab = (t: typeof tab) => {
+    menu.close(false);
+    setTab(t);
+    const p = panelRef.current;
+    const top = p ? p.getBoundingClientRect().top + window.scrollY - (wide ? HEADER_PX : 0) : 0;
+    if (window.scrollY > top) window.scrollTo({ top });
+  };
+  const menu = useGameMenu(wide, openTab);
+  // keyboard focus and in-page scrolls stop clear of the wide header and the phone's bar, not under them (WCAG 2.4.11)
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.scrollPaddingTop = wide ? `${HEADER_PX}px` : "";
+    root.style.scrollPaddingBottom = wide ? "" : `calc(${BAR_PX}px + env(safe-area-inset-bottom))`;
+    return () => {
+      root.style.scrollPaddingTop = "";
+      root.style.scrollPaddingBottom = "";
+    };
+  }, [wide]);
   // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
   const [today] = useState(jstToday);
   // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first.
@@ -230,10 +241,26 @@ export default function Home() {
   const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
   const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
-  const missing = [storyData, liveData].some((d) => d === "failed");
+  // about the open tab's own lists only
+  const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
+
+  // light or dark (src/home/theme.ts): the sun to go light, the moon to go back. In the wide header before MENU; on a phone
+  // at the right of the title (the bar at the foot has no slot for it)
+  const themeButton = (
+    <button
+      type="button"
+      onClick={toggleLight}
+      aria-pressed={light}
+      aria-label="Light mode"
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${wide ? "self-center" : "-mr-2.5 -mt-1.5"}`}
+    >
+      {light ? <Moon size={20} aria-hidden /> : <Sun size={20} aria-hidden />}
+    </button>
+  );
 
   return (
-    <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
+    // on a phone, room at the foot for the bar (BAR_PX), so nothing ends under it
+    <div className="min-h-screen bg-ink pb-[calc(56px+env(safe-area-inset-bottom)+2.5rem)] text-fg supports-[height:100dvh]:min-h-dvh md:pb-10">
       {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
@@ -257,28 +284,36 @@ export default function Home() {
         </div>
       )}
 
-      <header className={`mx-auto max-w-5xl px-5 pb-4 pt-6 md:px-6 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
-        <div className="flex items-start justify-between gap-3">
-          <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
-          {/* light or dark (src/home/theme.ts): the sun to go light, the moon to go back */}
-          <button
-            type="button"
-            onClick={toggleLight}
-            aria-pressed={light}
-            aria-label="Light mode"
-            className="-mr-2.5 -mt-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action md:-mt-1"
-          >
-            {light ? <Moon size={20} aria-hidden /> : <Sun size={20} aria-hidden />}
-          </button>
-        </div>
-        {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
-        <p className="mt-1 max-w-2xl text-[15px] leading-snug">
+      {wide && (
+        <WideHeader
+          tab={tab}
+          onChange={openTab}
+          menu={
+            <>
+              {themeButton}
+              {menu.button}
+            </>
+          }
+          className={rise(0).className}
+          style={rise(0).style}
+        />
+      )}
+      {/* the title on a phone (in the header on a wide screen) and the site's tagline (also every page's link-preview
+          description, in index.html / live.html) */}
+      <div className={`mx-auto max-w-5xl px-5 pt-6 md:px-6 ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
+        {!wide && (
+          <div className="mb-1 flex items-start justify-between gap-3">
+            <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
+            {themeButton}
+          </div>
+        )}
+        <p className="max-w-2xl text-[15px] leading-snug">
           If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
         </p>
         <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
-      </header>
-
-      <HomeTabs tab={tab} onChange={setTab} className={rise(1).className} style={rise(1).style} />
+      </div>
+      {!wide && <PhoneTabBar tab={tab} onChange={openTab} menu={menu.button} className={rise(1).className} style={rise(1).style} />}
+      {menu.menu}
 
       <div className="mx-auto max-w-5xl md:px-6">
         {missing && (
@@ -292,7 +327,14 @@ export default function Home() {
         )}
 
         {/* only the open tab's panel is mounted: the montage's videos and the members' cards load when their tab opens */}
-        <div role="tabpanel" id={panelId(tab)} aria-labelledby={tabId(tab)} className="pt-6 md:pt-8">
+        <div
+          ref={panelRef}
+          role="tabpanel"
+          id={panelId(tab)}
+          // the 3D Viewer has no tab in the phone's bar (the menu's コレクション opens it)
+          {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": "3D Viewer" })}
+          className="pt-6 md:pt-8"
+        >
           {tab === "lives" && (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
               {/* not risen in the entrance: the wallpaper settles into it */}
@@ -312,6 +354,7 @@ export default function Home() {
               {/* on a phone these come after the montage (the lives' button, the featured With×MEETS, this week); on a
                   wide screen they sit beside the concerts */}
               <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
+                {/* the way into the archive list, there even when live_index.json doesn't load */}
                 <MenuButton
                   href={`${BASE}live.html`}
                   src={`${HOME_UI}/launcher_1_0.webp`}
@@ -393,20 +436,19 @@ export default function Home() {
                     </ol>
                   </>
                 )}
-                {/* always there, so the lives stay reachable when the list doesn't load */}
-                <a href={`${BASE}live.html`} className={`mt-3 inline-block py-2 text-sm ${TEXT_LINK}`}>
-                  {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
-                </a>
               </section>
             </div>
           )}
 
           {tab === "story" && (
-            <div className="space-y-10 px-5 md:px-0">
-              {/* minmax(0, …) columns, so a long chapter title in Continue reading truncates instead of widening the page */}
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[minmax(0,420px)_minmax(0,1fr)] md:items-center md:gap-12">
+            // the 活動記録 row is the game's phone screen in its 1080-unit canvas (src/home/story.tsx), so it keeps a phone's
+            // width: blown up to a wide screen its years and cards grew huge and the year labels ran into their diamonds.
+            // On a wide screen the button and Continue reading sit beside it. minmax(0, …) columns on a phone too, so a long
+            // chapter title in Continue reading truncates instead of widening the page
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] md:items-start md:gap-12 md:px-0">
+              <div className="space-y-6 md:col-start-2 md:row-start-1">
                 {/* ?menu=1: the reader on its chapter menu, as the game's 活動記録 button opened it */}
-                <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} />
+                <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} className="max-w-[420px]" />
                 {/* not for a part the index no longer has */}
                 {resume && (!story || resumedPart) && (
                   // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
@@ -426,21 +468,26 @@ export default function Home() {
                 series={chapters}
                 reading={resumedPart?.s.id ?? null}
                 summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
+                className="mx-auto w-full max-w-[440px] md:col-start-1 md:row-start-1 md:mx-0"
               />
             </div>
           )}
 
           {tab === "characters" && (
             <div className="space-y-10 px-5 md:px-0">
-              {/* a plain button in the game's gradient (the home menu's コレクション picture fades to black on its right, which
-                  smudged on the dark page: the user chose this, 2026-12-20) */}
-              <a
-                href={`${BASE}characters.html`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
-              >
-                Open the character viewer
-                <ChevronRight size={16} aria-hidden />
-              </a>
+              {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
+              {demo ? (
+                <ViewerDemoStage demo={demo} />
+              ) : (
+                // no demo (home_viewer_demo.json missing or still coming): the viewer as it starts
+                <a
+                  href={`${BASE}characters.html`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                >
+                  Open the 3D viewer
+                  <ChevronRight size={16} aria-hidden />
+                </a>
+              )}
               <MembersRow />
             </div>
           )}

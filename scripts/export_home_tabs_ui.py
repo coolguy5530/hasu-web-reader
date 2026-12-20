@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the game's icons for the front page's tabs (src/home/HomeTabs.tsx).
+"""Export the game's icons and home-menu sprites for the front page's navigation (src/home/HomeNav.tsx).
 
 They are built into the client, not in the asset bundles: the APK's data.unity3d (resources.assets and the scenes'
 sharedassets). Each sprite is written at its full sprite rect.
@@ -11,9 +11,17 @@ screen's tabs (ui_idolmeet_tab_icon_*), which has none for these sections:
 - characters: the collection screen's school idol star (ui_collection_icon_schoolidol),
 - gacha: the collection screen's card list (ui_collection_icon_cardlist),
 - sekai (Project SEKAI's MVs): the MUSIC VIDEO tab's note (ui_idolmeet_tab_icon_musicvideo, its label cut off).
-An icon with a label under it is cut to its top band: the rows down to the first fully transparent row.
+An icon with a label under it is cut to its top band: the rows down to the first fully transparent row. And the
+screens' title bar, ui_common_title_bg (1080 x 100, its diamonds in the right 200, which the game 9-slices), for the
+Story tab's heading.
 
-Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
+The home menu (HeadFootCanvas's Footer/HomeMenu, src/home/HomeNav.tsx), at full size:
+- ui_footer_menubtn_line: the MENU button's two lines (100 x 6),
+- ui_homemenu_contentwindow_kado60: the menu's window (164 x 164, 9-sliced 80 all round),
+- ui_homemenu_batch_feslive / ui_homemenu_batch_withmeets: スクールアイドルコネクト's badges (280 x 48, 330 x 48),
+- ui_homemenu_collection_icon: the コレクション picture (360 x 210, fading out to its right), as WebP.
+
+Writes <out>/<name>.png (or .webp where the name says so); upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
 Usage:
   uv run python -I scripts/export_home_tabs_ui.py .inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk
@@ -29,8 +37,8 @@ from pathlib import Path
 import UnityPy
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT / "public" / "assets" / "live" / "ui" / "home"
+# the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), also from a worktree
+DEFAULT_OUT = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live" / "ui" / "home"
 # sprite -> (file name, cut the label off)
 SPRITES = {
     "ui_idolmeet_tab_icon_withstation": ("tab_icon_lives", True),
@@ -38,6 +46,15 @@ SPRITES = {
     "ui_collection_icon_schoolidol": ("tab_icon_characters", False),
     "ui_collection_icon_cardlist": ("tab_icon_gacha", False),
     "ui_idolmeet_tab_icon_musicvideo": ("tab_icon_sekai", True),
+    # the screens' title bar (SceneTitle on 活動記録, level24), the Story row's heading (src/home/story.tsx)
+    "ui_common_title_bg": ("ui_common_title_bg", False),
+    # the home menu (HomeMenu on HeadFootCanvas), the front page's MENU and its window (src/home/HomeNav.tsx)
+    "ui_footer_menubtn_line": ("ui_footer_menubtn_line", False),
+    "ui_homemenu_contentwindow_kado60": ("ui_homemenu_contentwindow_kado60", False),
+    "ui_homemenu_batch_feslive": ("ui_homemenu_batch_feslive", False),
+    "ui_homemenu_batch_withmeets": ("ui_homemenu_batch_withmeets", False),
+    # a picture rather than a line icon: WebP like the launcher pictures (17.8 kB against 49 kB as PNG)
+    "ui_homemenu_collection_icon": ("ui_homemenu_collection_icon.webp", False),
 }
 
 
@@ -84,10 +101,14 @@ def main() -> None:
         if cut:
             img = top_band(img)
         buf = io.BytesIO()
-        img.save(buf, "PNG", optimize=True)
-        (args.out / f"{name}.png").write_bytes(buf.getvalue())
+        if name.endswith(".webp"):
+            img.save(buf, "WEBP", quality=90, method=6)
+        else:
+            name += ".png"
+            img.save(buf, "PNG", optimize=True)
+        (args.out / name).write_bytes(buf.getvalue())
         b = sprite.m_Border
-        print(f"{name}.png {img.width}x{img.height}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
+        print(f"{name} {img.width}x{img.height}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
         found.add(sprite.m_Name)
     missing = set(SPRITES) - found
     if missing:

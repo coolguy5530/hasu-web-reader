@@ -33,14 +33,14 @@ def main() -> None:
     mvs = []
     cutins = 0
     for f in files:
-        mv = json.loads(f.read_text())
+        mv = json.loads(f.read_text(encoding="utf-8"))
         if not mv.get("vocals"):
             cutins += 1
             continue
         name, title = mv["name"], mv.get("title")
         mvs.append([mv["id"], name, title if title and title != name else None, round(mv["duration"]), len(mv["positions"])])
     mvs.sort(key=lambda m: m[0])
-    OUT.write_text(json.dumps({"format": "pjsk-mv-index/1", "mvs": mvs}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    OUT.write_text(json.dumps({"format": "pjsk-mv-index/1", "mvs": mvs}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"{OUT.relative_to(ROOT)}: {len(mvs)} MVs ({cutins} cut-ins left out)")
 
 
