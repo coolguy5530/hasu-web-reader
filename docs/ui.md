@@ -217,9 +217,10 @@ lines switch without moving.
   `src/home/gacha.tsx`, the Gacha tab's rule: the running launcher rows' highest Id) and opens that gacha in the simulator
   (`gacha/<id>.html`); its data and picture load when MENU is first pointed at, focused or opened (not on every page
   load), the box joining once the picture has decoded (a moment after the window opens on a slow link), and without them
-  the slot goes and the window closes up; a failed data fetch is tried again next time. A box that leaves the page closes
-  the menu as it goes, and a page leaving (`pagehide`) or restored from the back-forward cache (`pageshow`) has the menu
-  shut and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
+  the slot goes and the window closes up; a failed data fetch is tried again next time. A box that leaves the page leaves the
+  menu as it is while the next page loads (a closing tween there only started before the page changed, which looked broken:
+  the user, 2026-12-20); a page restored from the back-forward cache (`pageshow`, `persisted`) has the menu shut at once,
+  no tween, and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
   the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
   the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
   96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
