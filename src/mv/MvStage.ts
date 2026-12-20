@@ -436,15 +436,16 @@ export class MvStage implements PreviewSource {
   }
 
   /**
-   * The camera to follow: the main camera's track, or the sub camera's where the main camera is one parked frame (MVs
-   * 0212, 0325 park it on a screen in the stage, which shows the sub camera; with no stage, the sub camera is the
-   * picture).
+   * The camera to follow: the main camera's track. Where that is one parked frame (MVs 0212, 0325 park it on a screen
+   * in the stage, which shows the sub camera, as the official 0212 video does), the sub camera's instead while the
+   * stage and its sub-camera monitors aren't shown, so the dance is still the picture.
    */
   private cameraTrack(t: number) {
     const { track, subTrack } = this.meta!.camera;
     const main = activeClip(track, t);
     const parked = main && (this.meta!.camera.clips[main.clip]?.frames ?? 2) <= 1;
-    return parked && subTrack?.length ? subTrack : track;
+    const screen = this.showStage && this.env?.hasSubMonitors && this.sub;
+    return parked && subTrack?.length && !screen ? subTrack : track;
   }
 
   private pose(s: Slot, t: number) {

@@ -221,7 +221,10 @@ position.
   The character light (`setLight`) waits for the stage's light tracks; dancers are neutral until phase 4.
 - `cast.ts`: the default cast is the vocal's singers through the cast swap's pairs, read the other way round, then
   the next members not yet cast, each in her most-worn stage costume.
-- **MVs 0212 (星空のメロディー) and 0325 (豚になってyeahyeah) film through the sub camera.** Their `main_camera` clip
+- **MVs 0212 (星空のメロディー) and 0325 (豚になってyeahyeah) film through the sub camera** (2026-12-19: with the stage
+  shown, the player keeps the parked main camera, which looks at a "練習日" practice board whose screen shows the sub
+  camera, as the official 0212 video does, `.inspect-tmp/pjsk-mv/spot/0212b/grid.jpg`; without the stage it follows the
+  sub camera as below). Their `main_camera` clip
   is one constant frame: `mainCam` parked 27 m off, below the floor, turned 90°, with no parameter node. The stage
   presumably shows the sub camera on a screen in front of it. Their `sub_camera_<id>` clip films the dance over the
   whole song, laid out like the main camera's: `subCam`'s position and Euler rotation, and a parameter node's position
