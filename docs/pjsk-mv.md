@@ -278,6 +278,10 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
     `SekaiCharacterDirectionalLight`). All 30 attribute hashes in KILLER's light timeline resolve.
 - **Sizes:** KILLER has 207 tracks and 139 light tracks (stage.json 0.7 MB). ROKI has 2,200 tracks (3.1 MB, 134 KB
   gzipped, which is how the bucket serves JSON).
+- **Camera decoration scale:** `CameraDecoration.LateUpdate` (RVA 0x64D9E44) sets the root's `localScale` every frame
+  to Distance (0.15) × tan(fov / 2) of the FOV at 16:9 (`SekaiCameraAspect.CalculateInvertVerticalFov`), replacing the
+  prefab's own: 0015's letterbox root is 0.01 in the prefab, and kept, its bars sat small in the middle of the frame;
+  replaced, they're the official video's black bands at the top and bottom (`.inspect-tmp/pjsk-mv/spot/0015b/`).
 - **Camera decoration:** the bundle holds the prefab, `decoration` (the container's `decoration.prefab`, on the
   game's `Sekai/Live/CameraProp/*` shaders), and its FBX's import (`stage_21_0474_Cinema`, on URP Lit placeholder
   materials whose `_BaseMap` is a 64 × 64 black square from `camera_decoration/0036`); the exporter takes `decoration`,
