@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
 import type { GachaBanner } from "./catalog";
 import type { HistoryEntry } from "./state";
@@ -162,16 +162,30 @@ export function TopButton({ u, w = 214, onClick, disabled, children }: { u: numb
 export function TimePill({ u, banner, t, width = 495 }: { u: number; banner: GachaBanner; t: Strings; width?: number }) {
   const text = !banner.start ? t.noDates : banner.end ? `${gameTime(banner.start)} 〜 ${gameTime(banner.end)}` : t.open;
   const box = width - 65;
+  const textRef = useRef<HTMLSpanElement>(null);
+  // TextMeshPro's auto-size: the largest size from 10 to 24 at which the one line fits the box, measured on the text as
+  // drawn (again once the fonts are in)
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.fontSize = `${24 * u}px`;
+      el.style.fontSize = `${Math.max(10, Math.min(24, (24 * box * u) / Math.max(1, el.scrollWidth))) * u}px`;
+    };
+    fit();
+    let live = true;
+    document.fonts?.ready.then(() => live && fit());
+    return () => void (live = false);
+  }, [text, box, u]);
+  // the children's x from the pill's left edge, not from inside its sliced border
+  const x = (n: number) => (n - SLICE.ui_gacha_main_change_base) * u;
   return (
     <div className="relative shrink-0 opacity-90" style={{ ...sliced("ui_gacha_main_change_base", u), width: width * u, height: 56 * u }}>
-      <span
-        className="absolute top-1/2 -translate-y-1/2 text-center"
-        style={{ ...NUM, left: 10 * u, width: box * u, fontSize: fitSize(text, box, 10, 24) * u, lineHeight: 1, whiteSpace: "nowrap" }}
-      >
+      <span ref={textRef} className="absolute top-1/2 -translate-y-1/2 text-center" style={{ ...NUM, left: x(10), width: box * u, lineHeight: 1, whiteSpace: "nowrap" }}>
         {text}
       </span>
       {banner.end && (
-        <span className="absolute top-1/2 -translate-y-1/2 text-right" style={{ ...JP, left: (box + 10) * u, width: 44 * u, fontSize: 22 * u, lineHeight: 1 }}>
+        <span className="absolute top-1/2 -translate-y-1/2 text-right" style={{ ...JP, left: x(box + 10), width: 44 * u, fontSize: 22 * u, lineHeight: 1 }}>
           {t.until}
         </span>
       )}
@@ -183,16 +197,6 @@ export function TimePill({ u, banner, t, width = 495 }: { u: number; banner: Gac
 function gameTime(iso: string): string {
   const d = new Date(iso);
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-let measure: CanvasRenderingContext2D | null = null;
-/** TextMeshPro's auto-size: the largest size from `min` to `max` at which one line fits `width` (Poppins Medium). */
-function fitSize(text: string, width: number, min: number, max: number): number {
-  measure ??= document.createElement("canvas").getContext("2d");
-  if (!measure) return max;
-  measure.font = '500 100px Poppins, "Poppins Fallback", sans-serif';
-  const w = measure.measureText(text).width / 100;
-  return w > 0 ? Math.max(min, Math.min(max, width / w)) : max;
 }
 
 /** GroupGuaranteePoints: 600 × 48, 「カード引き換えPt.」 and the points, with ButtonExchangeByPoint (371 × 92) beside it. */
