@@ -164,11 +164,70 @@ them, both ticket-only 10-pulls (the notices: 「本ガチャを引いた累計�
 - **Receiving** (`ReceiveItem` → `GachaSetPrizeReceive`, then `TPopupGachaPrizeReceivedDialog`, 1062 × 1200,
   `InitAsync` 0x4C068D4): 「プレゼント受取」, 「以下のプレゼントを受け取りました。」, the items listed with their icons and
   「{name}   (×{n})」 (`GachaPrizeReceivedScrollCell.UpdateContent` 0x4BC1CB8) on `ui_common_popup_gray_obi`, and OK
-  back to the list. The simulator keeps no items, so it only marks the prize received; the dialog's 「所持上限のため…」
+  back to the list. The simulator keeps the items as held items (`GachaSave.items`; since the select tickets, 2026-12-20,
+  1050408's 100-pull URセレクトチケット can be used in the セレクトチケット交換所); the dialog's 「所持上限のため…」
   line never comes up. The notices let prizes be received only while the banner ran; here, as the points, they stay.
 - **Assets:** the 77 prize items' icons (`gacha/item/<id>.webp`, 256 px, 0.76 MB; `export_gacha_art.py --set gift`,
   which now also looks past the newer item atlas for the growth items and tickets) and the two sprites above
   (`gacha/ui/`).
+
+## Select tickets
+
+Added 2026-12-20 (`src/gacha/GameSelectTicket.tsx`, the menu's セレクトチケット交換所). A select ticket is an item
+(`ItemsRecord`, 3003001–3003053) that buys one card of its list.
+
+**The data** (`scripts/build_gacha_catalog.py` `select_tickets` → `public/data/gacha_select_tickets.json`, 23 KB,
+loaded when the menu, the history or the exchange opens): 53 tickets (`SelectTicketSeriesRecord`: Id,
+ExchangeTicketName, Description, ExchangeTicketId = the item, OrderId, PickUpCardSeriesId_1..6, BgType, StartTime,
+EndTime, IsVisibleEndTime; dump.cs 429680) and 1,947 choices (`SelectTicketExchangeRateRecord`: ExchangeItemType 2 (a
+card) and quantity 1 on every row, the card a carddatas id), 2 to 431 cards a ticket. 87 of their 445 cards were never
+in a gacha (83 GP PRIZE cards, 4 others); they join `gacha_index.json`'s card table (432 → 519), so the exporters cover
+them: their skill icons and their gacha voices (`export_gacha_sound.py`, as every card's: their banks hold the
+`_gacha_0001` / `_0002` cues, VO_system, so the BGM ducks to ×0.7), which their card pages then use too.
+
+**How the game gave them out**, where its masterdata says (the reward tables whose RewardType 3 item is a ticket):
+login bonuses (2 tickets), event missions (3), grade rewards (4), rhythm-game class missions (5), chapter points (1:
+the 103-105 Trilogy ticket, 10,000 points in each of three chapters), the item exchange (5: クリスタルティア ×200, the
+Edel Note membership ticket ×1) and one gacha's pull-count prize (`gachaprizedatas` 105040801001: 100 pulls on 1050408
+give 3003028). 35 of the 53 aren't in any table: the anniversary gifts, the memberships and the shop's packs came from
+the server, which no dump has. The simulator has no logins, missions or shop, so the exchange's ticket list (below)
+hands out any ticket itself: a small 受け取る in each row while you hold none of it (one a tap; the user's call,
+2026-12-20, in place of a separate site dialog), and one line in the row says where the data has it come from (or
+「配布元はデータにありません」 for the 35). A pull-count prize that gives a ticket adds it to the same held items (`GachaSave.items`, by item id); a save
+that received 1050408's 100-pull prize before then gets its ticket once the ticket data loads (`prizeItems`).
+
+**Where they were used:** the shop's セレクトチケット交換所 (shop 7001, `ShopType` 8). The gacha screen listed a ticket
+too (`GachaInfoData.InfoType` 1, `image_selectticket_banner_<id>` / `_top_<id>`, `GachaTopUI.SetGachaInfoUI` 0x4BDB428
+hiding 詳細 / 履歴 and showing 説明), but its one button (`GroupSelectGachaSalesPeriodButtons`, while the server said
+`IsSaleSelectTicket`) went to the shop (`OnButtonBuySelectTicket` 0x4BDC41C → `SceneChanger.ChangeScene(18)`), and its
+own card list (`TPopupGachaSelectTicketList`) is only reopened coming back from a card's detail
+(`OnBackSelectTicketExchangeDetail`): no 5.1.0 code opens it first. The simulator uses the shop's screens, laid out from
+their prefabs (`resources.assets`; trees and tables in `.inspect-tmp/gacha156/select/trees/`) with their sprites:
+- **The ticket list** (`TPopupShopItemLayer`'s `ExchangeSelectTicketScrollView`): the title bar 「セレクトチケット交換所」,
+  the shop's banner (`ShopsRecord.GetShopBannerImageAddress`: `image_shop_banner_7001`, which in the final data, like
+  every exchange shop's, is a plain "linklike.store" picture), the #73A1FF band 「使用したいセレクトチケットを選択して
+  ください。」, then a row per ticket (`ExchangeSelecTicketScrollCell.UpdateContent` 0x40C2694: 1024 × 267, the item's
+  icon in its frame, the name in #73A1FF, 所持数 on `ui_common_base_gray`, 選択 on `ui_common_btn_160x70_positive`; cells
+  263 apart, cellSize 267 and spacing −4). The game listed only the tickets you held (and 「使用可能なセレクトチケットが
+  ありません。」 with none); the simulator lists all 53, each row 40 taller for its source line, with 受け取る (the
+  exchange's 140 × 80 button) beside 所持数 and 選択 greyed while you hold none. The time left (`DayLeftFormat`: 「あと{0}日」 on `ui_common_obi_pink_h32`) shows only where
+  `IsVisibleEndTime` is 1 (ticket 1020001, ended 2024-03-31): there's no clock here, so it's left out.
+- **The cards** (`TPopupShopSelectCardLayer`, `InitAsync` 0x410E250): the ticket's name in the band and a 1024 × 307
+  row per card (`CardExchangeScrollCell.UpdateContent` 0x40C1638: CardView with its corner, name, rarity · style ·
+  member, 詳細, 引き換え, 未所持), 303 apart. 詳細 opened `TPopupGpExchangeCardDetailUI`; here the card viewer with ‹ ›
+  through the list and 引き換え, as the point exchange does.
+- **The confirm** (`TPopupGpExchangeConfirm`, shared with GP PRIZE; `InitAsync` 0x40F65A0): 「セレクトチケット使用確認」,
+  the card (204 × 280), 「セレクトチケットを消費して」 (`shop_select_ticket_exchange_confirm_text` with
+  `shop_select_ticket_item_name`), its name and rarity row, 「を引き替えますか？」 (the prefab's own 替), the ticket's
+  icon and count before → after, and for a card you have 「※所持済みカードのため、解放 Pt. {0}pt に変換されます。」 with its
+  `limitbreakmaterialrate` value: a copy gives its 解放Pt. and no petal coins.
+- **After 引き換える** (`CardExchangAsync`: `GachaSetSelectTicketExchange`, then `PlayCardAnimation` with the card's
+  style movie BGM, which no `stylemovies` row overrides, so the default; then `ClosePopups` closes the confirm and the
+  card list): the card's reveal alone (`GachaAnimation`'s `cardOnly`), then back to the ticket list. The history keeps
+  it as the ticket's.
+- Texts are the client's (`TextManager..cctor`; all 1,529 `Add(key, text)` pairs resolved by
+  `.inspect-tmp/gacha156/select/texts.py`). Left out (#299): the shop scene's own footer and BGM (the gacha's top BGM
+  keeps playing), the time left, and the ticket entries in the gacha list.
 
 ## Art
 

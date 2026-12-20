@@ -90,6 +90,8 @@ SPRITES = {
     # the pull-count prizes (GachaPrizePoints, TPopupGachaPrizeList / GachaPrizeListItem, TPopupGachaPrizeReceivedDialog)
     "ui_common_badgeicone": "プライズ's badge when a prize can be received",
     "ui_common_popup_gray_obi": "the received dialog's list band (sliced)",
+    # the select-ticket exchange (the shop's セレクトチケット交換所: ExchangeSelecTicketScrollCell, CardExchangeScrollCell)
+    "ui_common_btn_160x70_positive": "選択 / 詳細 / 引き換え (186 × 96)",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",

@@ -164,6 +164,42 @@ function loader<T>(file: string): () => Promise<T> {
 
 export const loadGachaIndex = loader<GachaIndex>("gacha_index.json");
 
+/** Where the game gave a select ticket out, from the reward tables that name its item (build_gacha_catalog.py
+ * select_tickets): a login bonus (`n` its name), an event mission, a grade (`v`), a rhythm-game class mission (`n` the
+ * class, `v` 1 clears / 2 total score / 3 high score), a chapter's points (`n`, `v`), a gacha's pull-count prize
+ * (`g` the gacha, `v` the pulls) or the item exchange (`n` the item paid, `v` how many). */
+export interface TicketSource {
+  k: "login" | "mission" | "grade" | "class" | "chapter" | "prize" | "exchange";
+  n?: string;
+  v?: number;
+  g?: number;
+  /** the prize (GachaPrizesRecord.Id) */
+  p?: number;
+  day?: number;
+}
+
+/** A select ticket (SelectTicketSeriesRecord) and the cards it can be exchanged for (SelectTicketExchangeRateRecord). */
+export interface SelectTicket {
+  id: number;
+  /** its item (ExchangeTicketId: icon_item_<id>) and the item's rarity (its icon frame) */
+  item: number;
+  r: number;
+  name: string;
+  /** card series, in the masterdata's order */
+  cards: number[];
+  from?: TicketSource[];
+}
+
+export interface SelectTicketFile {
+  /** their cards are in gacha_index.json's card table (87 of them no gacha had) */
+  tickets: SelectTicket[];
+}
+
+export const loadSelectTickets = loader<SelectTicketFile>("gacha_select_tickets.json");
+/** A select ticket's icon (icon_item_<id>, export_gacha_art.py gift) and its rarity frame. */
+export const itemIcon = (id: number) => `/assets/gacha/item/${id}.webp`;
+export const itemFrame = (rarity: number) => `/assets/gacha/item/frame_${rarity}.webp`;
+
 const details = new Map<number, () => Promise<GachaDetail>>();
 export function loadGachaDetail(id: number): Promise<GachaDetail> {
   if (!details.has(id)) details.set(id, loader<GachaDetail>(`gacha/${id}.json`));

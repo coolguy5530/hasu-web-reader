@@ -16,7 +16,7 @@ import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCan
  * built-in ones (TextManager..cctor, 5.1.0 RVA 0x419E1A8). Rects below are from each popup's top left, y down.
  */
 
-const styleIcon = (style: number) => assetUrl(`/assets/gacha/icon/style/${style}.webp`);
+export const styleIcon = (style: number) => assetUrl(`/assets/gacha/icon/style/${style}.webp`);
 /** FOT-RODINPRO-EB (the small buttons' TMP font) isn't a web font: Noto Sans JP Bold stands in */
 const RODIN: CSSProperties = { fontFamily: '"Noto Sans JP", sans-serif', fontWeight: 700, color: "#F7F8F8" };
 
@@ -40,7 +40,7 @@ function SmallButton({ u, cx, cy, on, onClick, children }: { u: number; cx: numb
 }
 
 /** The card's style (CardDatasRecord.Style: the frame's second number, image_card_frame_small_<rarity>_<style>). */
-const styleOf = (card: GachaCard) => Number(card.f.split("_")[1]) || 0;
+export const styleOf = (card: GachaCard) => Number(card.f.split("_")[1]) || 0;
 
 /**
  * CardView (156 × 212 here; `scale` its width over 156): the card's middle-vertical art in its small frame, with the
@@ -81,7 +81,7 @@ const canExchange = (item: Item) => item.have >= item.entry.price && (item.left 
  * Escape while the card viewer is open over the list: just the viewer (the page's own Escape would close the list
  * under it too).
  */
-function DetailEscape({ onClose }: { onClose: () => void }) {
+export function DetailEscape({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
