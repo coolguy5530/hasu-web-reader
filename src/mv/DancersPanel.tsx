@@ -1,10 +1,10 @@
 /**
- * Who dances each position of a Project Sekai MV, and in what: a row per position (member, costume) that opens the
- * site's costume picker (CastEditor.tsx's CostumePickerDialog, with the MV's words and no motion choice). "Default"
+ * Who dances each position of a Project Sekai MV, and in what: the player's side panel's list (as the Fes×LIVE viewer's
+ * Members list), a row per position (member, costume) that opens the site's costume picker (CastEditor.tsx's CostumePickerDialog, with the MV's words and no motion choice). "Default"
  * puts the position's default costume back (cast.ts); a row's other button empties the position.
  */
 import { useState } from "react";
-import { UserMinus, X } from "lucide-react";
+import { UserMinus } from "lucide-react";
 import { CAST_NAMES_EN } from "../live/memberColors";
 import { CostumePickerDialog, MemberIcon, costumeName, type PickerWords } from "../live/CastEditor";
 import { characterOf, type CostumeCatalog } from "../live/wardrobe";
@@ -17,13 +17,12 @@ const WORDS: PickerWords = {
   many: (n) => `${n} costumes`,
 };
 
-export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose }: {
+export function DancersPanel({ cast, defaults, catalog, stage, onChange }: {
   cast: (string | null)[];
   defaults: (string | null)[];
   catalog: CostumeCatalog | null;
   stage: PreviewSource | null;
   onChange: (position: number, costume: string | null) => void;
-  onClose: () => void;
 }) {
   const [picking, setPicking] = useState<number | null>(null);
   const label = (costume: string | null) => {
@@ -31,27 +30,21 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose
     return c && catalog ? costumeName(c, catalog).name : costume ?? "Tap to put someone here";
   };
   return (
-    <div className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-line bg-surface/95 backdrop-blur">
-      <div className="flex items-center justify-between border-b border-line px-3 py-2">
-        <span className="text-sm font-semibold">Dancers</span>
-        <button aria-label="Close" onClick={onClose} className="rounded-md p-1 text-muted hover:text-fg">
-          <X size={16} />
-        </button>
-      </div>
-      <ol className="flex-1 overflow-y-auto">
+    <>
+      <ol className="-mx-3">
         {cast.map((costume, i) => {
           const cid = costume ? characterOf(costume) : null;
           return (
-            <li key={i} className="flex items-center hover:bg-ink/60">
+            <li key={i} className="flex items-center hover:bg-slate-800/60">
               <button
                 onClick={() => setPicking(i)}
                 className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
               >
-                <span className="w-5 text-right font-mono text-xs text-muted">{i + 1}</span>
+                <span className="w-5 text-right font-mono text-xs text-slate-500">{i + 1}</span>
                 {cid ? <MemberIcon cid={cid} size={22} /> : <span className="h-[22px] w-[22px]" />}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{cid ? CAST_NAMES_EN[cid] ?? `#${cid}` : "Nobody"}</span>
-                  <span className="block truncate text-xs text-muted">{label(costume)}</span>
+                  <span className="block truncate text-slate-200">{cid ? CAST_NAMES_EN[cid] ?? `#${cid}` : "Nobody"}</span>
+                  <span className="block truncate text-xs text-slate-400">{label(costume)}</span>
                 </span>
               </button>
               {costume && (
@@ -59,7 +52,7 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose
                   aria-label={`Empty position ${i + 1}`}
                   title="Nobody here"
                   onClick={() => onChange(i, null)}
-                  className="mr-2 rounded-md p-1.5 text-muted hover:text-fg touch:p-2.5"
+                  className="mr-2 rounded-md p-1.5 text-slate-400 hover:text-white touch:p-2.5"
                 >
                   <UserMinus size={15} />
                 </button>
@@ -78,12 +71,11 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, onClose
           liveId=""
           catalog={catalog}
           stage={stage}
-         
           words={WORDS}
           onChange={(o) => onChange(picking, o.costume ?? defaults[picking] ?? null)}
           onClose={() => setPicking(null)}
         />
       )}
-    </div>
+    </>
   );
 }

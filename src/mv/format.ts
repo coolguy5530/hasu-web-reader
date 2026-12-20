@@ -38,7 +38,12 @@ export interface MvVocal {
   id: number;
   type: string;
   assetbundleName: string;
+  /** the singers that are game characters (ids; outside characters such as GUMI aren't here) */
   characters: number[];
+  /** every singer's English name, outside characters too (pjsk_mv_package.py; files packaged before 2026-12-20 lack it) */
+  singers?: string[];
+  /** the game's label, e.g. "VIRTUAL SINGER ver." */
+  caption?: string | null;
 }
 
 /** A camera clip's length; `off`: [first, last] frame of each run where the camera doesn't draw (KILLER's sub camera's
@@ -62,7 +67,11 @@ export interface MvJson {
    * track: the MainCamera's clips; subTrack: the SubCamera's (what the stage's monitors show; the picture itself in MVs
    * whose main camera is one parked frame, 0212 and 0325). Both clips' files have the same layout.
    */
-  camera: { track: TimelineClip[]; subTrack?: TimelineClip[]; clips: Record<string, CameraClipInfo> };
+  camera: {
+    track: TimelineClip[]; subTrack?: TimelineClip[]; clips: Record<string, CameraClipInfo>;
+    /** the sub camera's render target [width, height] (cameraInfo's custom size, else the game's 256 x 128) */
+    subTarget?: [number, number];
+  };
   /** still: a layer (no joint moves 5 cm, e.g. a bone-scale clip on a second Character track), not a dance */
   motions: Record<string, { frames: number; fps: number; still: boolean }>;
   faces: Record<string, { frames: number; fps: number; shapes: string[] }>;

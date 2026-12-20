@@ -11,7 +11,7 @@ if (__BETA__) {
   betaEarly();
   void import("../beta").then((m) => m.installBeta());
 }
-installRemoteAssets();
+installRemoteAssets(true); // (and keep the live's chunks, costumes and venue: assetCache.ts)
 
 // live.html?live=<id> opens that live, ?mv=<id> a Project Sekai MV (docs/pjsk-mv.md); without either, the Fes×LIVE
 // browser is the page (which then doesn't download three.js and the viewers).

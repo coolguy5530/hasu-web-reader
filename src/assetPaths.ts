@@ -25,3 +25,20 @@ export function requestUrl(input: RequestInfo | URL): string {
 export function requestSignal(input: RequestInfo | URL, init?: RequestInit): AbortSignal | undefined {
   return init?.signal ?? (input instanceof Request ? input.signal : undefined);
 }
+
+/**
+ * Append `v=<version of the file's directory>` (src/assetVersions.ts, scripts/update_asset_versions.py).
+ * The signer keys its signed URLs on it, so after a re-export is uploaded and the versions redeployed,
+ * the browser asks for URLs it has never cached instead of serving old copies (a versioned signed link
+ * stays the same for a 6-day window, and the bucket's objects are cached for 7 days).
+ */
+export function versioned(path: string): string {
+  const q = path.indexOf("?");
+  const file = q < 0 ? path : path.slice(0, q);
+  // only files (a name with an extension): a directory base (a prop's textureDir, `/assets/live/costume`)
+  // gets joined with file names, and those URLs are versioned when they come through here
+  const slash = file.lastIndexOf("/");
+  if (slash < 0 || !file.slice(slash + 1).includes(".") || /[?&]v=/.test(path)) return path;
+  const v = dirVersion(file);
+  return v ? `${path}${q < 0 ? "?" : "&"}v=${v}` : path;
+}

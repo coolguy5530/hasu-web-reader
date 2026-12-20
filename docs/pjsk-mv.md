@@ -204,8 +204,22 @@ position.
 
 ## The player (`live.html?mv=<id>`, `src/mv/`; phase 3, not linked yet)
 
-- `MvViewer.tsx`: the page. It has the header, the dancers panel (`DancersPanel.tsx`: the site's costume picker with
-  the words "Default" and "this MV"), the vocal picker, the play bar, and the MV or free camera. Links are
+- `MvViewer.tsx`: the page, laid out and driven like the Fes×LIVE viewer (user, 2026-12-20: "unify the UI … UX too
+  including hotkeys and controls"). The two share `live/playerChrome.tsx` (breakpoints, safe-area insets, skip buttons
+  and their flash, the double tap, the speed slider, full screen, the controls' auto-hide), `stageTaps.ts`, `ShareButton` (`param="mv"`) and
+  `ShortcutsDialog`. Wide screens: header, the stage beside a side panel, the play bar along the bottom; phones: the
+  controls over the picture (play and the skips in its middle, time … gear, full screen in one row, the scrub bar on
+  its bottom edge), fading while it plays. A tap shows or hides them, a double tap on a side third skips 5 s. Keys as
+  the live viewer's: Space, ← / → (Shift: 1 s), `,` / `.` frames, `[` / `]` and Z (hold) speed, A / B / L / C loop,
+  M mirror (a flipped canvas, which leaves the post effects and sub-camera feeds alone), H Hide UI, `?`; camera 1 free,
+  6 the MV's own (the live viewer's 6 is the stream's camera). Speed, volume, mute and mirror are kept
+  (`mv-viewer:settings`). The side panel lists the dancers (`DancersPanel.tsx`: the site's costume picker with the
+  words "Default" and "this MV") and the vocals: the game's caption and every singer, from musicVocals (packaged
+  since 2026-12-20; `pjsk_mv_package.py --vocals-only` rewrites them). A vocal's `characters` holds game characters only:
+  168 vocal credits are outside characters (GUMI, IA, flower, …) whose ids overlap the game's, and 0019's original
+  (flower, id 3) used to cast Honami's pair. Not ported: Screenshot, Export
+  MP4, the camera dial. Checked 2026-12-20 with `.inspect-tmp/pjsk-mv/tools/ui_behaviour.mjs` (18 key and tap checks,
+  desktop and a 390 × 844 touch phone) and `ui_shots.mjs` (next to a Fes×LIVE). Links are
   `?mv=<id>&vocal=<ab>&cast=<code>.<code>…&t=<s>`. The `<audio>` element is the clock. Past the song's end (the
   timeline runs on: 0002's camera to 126.6 s) and where the vocal can't play (the VS Code browser has no AAC), the
   clock runs on wall time, so the MV plays silently rather than not at all.
@@ -292,12 +306,16 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   = timeline time − 7.00 s by the sekai vocal's loudness, r = 0.983): the pink "準備中…" intro card (0–10.8 s, where
   `Cinema21_07`'s track turns the backdrop off) and the "ご視聴ありがとうございました！" end card from 102.9 s match. The camera
   matches shot for shot at 63.5–66.5 s and 79–81 s; at 80 s it frames lower (no CameraAdjustment yet).
+- **The sub camera's target** (`LiveMonitorManager.CreateSubCameraRenderTexture`, RVA 0x562AAE8):
+  `cameraInfo.subCameraCustomWidth` × `Height` for SubCameraResolution Custom (1), else 256 × 128 (Default, 99 of the
+  143 MVs with a sub camera setting; most of the 35 with a SubCamera track use a custom 1536 × 768). The package writes
+  it as `camera.subTarget`; the monitors center-crop the feed to 16:9 by rows or by columns.
 - **Monitors** (2026-12-19): stage.json `monitors` lists each `LiveMonitor` component (8 in KILLER) with its node, its
   settings as serialized (`imageType` 0 the main camera's picture, 1 the sub camera's, 2 its own texture as a sheet;
   brightness, fade, colours, intensity), the renderer's material slots on a Monitor shader, and the indices of the
   tracks that animate its fields (KILLER's `main_monitor_01`: `brightness`).
-- **The sub camera's picture** (`MvStage.renderSubFeed`): where a monitor shows it, the sub camera renders into a
-  1280 × 768 target (`cameraInfo.subCameraCustomWidth` × `Height`) at its clip's own FOV, before the main pass, and holds
+- **The sub camera's picture** (`MvStage.renderSubFeed`): while a monitor shows it on screen (`wantsSubFeed`), the sub
+  camera renders into the game's target at its clip's own FOV, before the main pass, and holds
   its last frame while it's off, with the rig prefab's clear colour and near / far planes ("The game's camera rigs").
   The monitors on the main camera get the previous finished frame (`copyMainFeed`).
   - The rig is `SubCamera / subCam / {Camera, CamParam, target}` (prefab: all at the identity but `CamParam` z 0.35;

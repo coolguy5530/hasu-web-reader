@@ -15,6 +15,23 @@ import VideoExportDialog from "./VideoExportDialog";
 import { exportLiveVideo } from "./videoExport";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./ShortcutsDialog";
 import { fmt, fmtClock } from "./format";
+import {
+  DOUBLE_TAP_MS,
+  RATES,
+  SAFE_BELOW_BAR,
+  SAFE_BOTTOM,
+  SAFE_LEFT,
+  SAFE_TOP_LEFT,
+  SAFE_TOP_RIGHT,
+  SeekFlash,
+  SkipButton,
+  SpeedSlider,
+  skipFor,
+  useAutoHideChrome,
+  useFullscreen,
+  usePhone,
+  useSeekFlash,
+} from "./playerChrome";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
@@ -69,7 +86,6 @@ import type { PlayerCamera } from "./player/state";
 
 const ASSET_BASE = assetUrl("/assets/live");
 
-const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 /** The "swipe to look around" tip comes up this long after the first load has faded into the live, and stays this long. */
 const LOOK_TIP_DELAY_MS = 800;
 const LOOK_TIP_MS = 5000;
@@ -82,15 +98,10 @@ const ORBIT_TOUCH_ROTATE = 3;
  * 8192-frame buffer; 2026-12-18).
  */
 const AUDIO_WAIT_GRACE_MS = 800;
-/** tailwind.config's `wide`: the side-by-side layout. */
-const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
 /** tailwind.config.js's `short` screen: too short for the stacked layout to pin the stage. */
 const SHORT_QUERY = "(max-height: 519px)";
-const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
 const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
-/** The skip buttons' and arrow keys' step in seconds: 5, or 1 with Shift. */
-const skipFor = (shift: boolean) => (shift ? 1 : 5);
 /**
  * The first load's gate gives up on what's still missing after this and shows the live anyway (the spinners take
  * over); Cleista's reader waits 15 s for its first line, a live's costumes and venue are larger.
@@ -98,21 +109,6 @@ const skipFor = (shift: boolean) => (shift ? 1 : 5);
 const GATE_TIMEOUT_MS = 20000;
 /** The gate's cover fades out over this (Cleista fades its black cover in about a second). */
 const GATE_FADE_MS = 700;
-/** A second tap within this of the first is a double tap (Android's ViewConfiguration.DOUBLE_TAP_TIMEOUT). */
-const DOUBLE_TAP_MS = 300;
-/**
- * Full screen's overlays sit at least 12 px (1 rem at the bottom) in from each edge, and clear of an iPhone's
- * status bar, notch, rounded corners and home indicator (env(safe-area-inset-*), with viewport-fit=cover):
- * on phones the camera row's Front button ran off the left edge, and the transport sat on the home indicator.
- */
-const SAFE_TOP_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))]";
-const SAFE_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))]";
-/** Below the full-screen camera bar (its buttons are about 2.5 rem tall on touch screens). */
-const SAFE_BELOW_BAR = "top-[calc(max(0.75rem,env(safe-area-inset-top))+3rem)]";
-const SAFE_TOP_RIGHT =
-  "left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))]";
-const SAFE_BOTTOM =
-  "pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] wide:pl-[max(1rem,env(safe-area-inset-left))] wide:pr-[max(1rem,env(safe-area-inset-right))]";
 
 /** Costumes still being set up: the render loop's "busy" (phones load them as needed). */
 function modelsLoading(stage: LiveStage): boolean {
@@ -275,7 +271,6 @@ function savePosition(liveId: string, t: number) {
 }
 
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
-const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
 /** The lines of the note on what this live is missing from the game data that were dismissed (per live, JSON). */
 const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liveId}`;
 /**
@@ -289,8 +284,6 @@ const DATA_NOTES = {
 };
 type DataNote = keyof typeof DATA_NOTES | "motionGaps";
 const GAPS_NOTE = "Motion for portions of this live is missing from the archive.";
-const fullscreenElement = () =>
-  document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
 export default function LiveViewer({ liveId }: { liveId: string }) {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -681,19 +674,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // full screen: the element's own when the browser allows it, else (iPhone Safari) the page's whole
   // window ("fake"); either way just the stage, with the transport over it fading out while it plays
   const rootRef = useRef<HTMLDivElement>(null);
-  const [fs, setFs] = useState<"native" | "fake" | null>(null);
-  const [homeTip, setHomeTip] = useState(false);
+  const { fs, toggleFullscreen, homeTip, dismissHomeTip } = useFullscreen(rootRef, portrait);
   // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
   /** A phone (touch and not the wide layout): the play bar is one row, like YouTube's mobile player. */
-  const [phone, setPhone] = useState(isPhone);
-  useEffect(() => {
-    // the window crossing the wide breakpoint, or the pointer changing (a tablet's keyboard and trackpad)
-    const mqs = [matchMedia(WIDE_QUERY), matchMedia("(pointer: coarse)")];
-    const on = () => setPhone(isPhone());
-    for (const mq of mqs) mq.addEventListener("change", on);
-    return () => mqs.forEach((mq) => mq.removeEventListener("change", on));
-  }, []);
+  const phone = usePhone();
   useEffect(() => {
     const mq = matchMedia("(max-width: 429px)");
     const on = () => setNarrow(mq.matches);
@@ -713,7 +698,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
-  const [chromeShown, setChromeShown] = useState(true);
+  const { chromeShown, pokeChrome, hideChrome } = useAutoHideChrome();
   /** The keyboard shortcuts dialog (? or the keyboard button) is open. */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
@@ -737,16 +722,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const chromeTimerRef = useRef(0);
-  const pokeChrome = useCallback(() => {
-    setChromeShown(true);
-    window.clearTimeout(chromeTimerRef.current);
-    chromeTimerRef.current = window.setTimeout(() => setChromeShown(false), 3000);
-  }, []);
-  const hideChrome = useCallback(() => {
-    window.clearTimeout(chromeTimerRef.current);
-    setChromeShown(false);
-  }, []);
   /** Hide UI: the open menus close (they'd stay over the picture, or swallow the tap meant to bring the UI back). */
   const hideUi = useCallback(() => {
     setGearOpen(false);
@@ -768,54 +743,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * hidden before it (or the whole UI, with Hide UI), and whether it skipped. */
   const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; photo: boolean; skipped: boolean } | null>(null);
   useEffect(() => {
-    const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
-    document.addEventListener("fullscreenchange", sync);
-    document.addEventListener("webkitfullscreenchange", sync);
-    return () => {
-      document.removeEventListener("fullscreenchange", sync);
-      document.removeEventListener("webkitfullscreenchange", sync);
-    };
-  }, []);
-  useEffect(() => {
-    if (fs !== "fake") return;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFs(null);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = overflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [fs]);
-  useEffect(() => {
     if (overlay) pokeChrome();
   }, [fs, overlay, playing, pokeChrome]);
-  const toggleFullscreen = () => {
-    if (fs === "native") {
-      const d = document as unknown as { exitFullscreen?: () => Promise<void>; webkitExitFullscreen?: () => void };
-      void (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
-      return;
-    }
-    if (fs === "fake") return setFs(null);
-    const el = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | undefined }) | null;
-    if (!el) return;
-    const fake = () => {
-      setFs("fake");
-      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
-      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
-      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
-    };
-    const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
-    if (!req) return fake();
-    const done = req.call(el);
-    // phones turn to the stream's shape like a video app: sideways, or upright for an upright stream
-    // (Android; browsers that can't lock refuse quietly)
-    const lock = () => {
-      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.(portrait ? "portrait" : "landscape").catch(() => {});
-    };
-    if (done) done.then(lock, fake);
-    else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
-  };
   // the controls stay up while the gear panel is open
   const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen;
   // once the gate is gone and the lighting is known (so the note doesn't grow a line later)
@@ -1599,31 +1528,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * Skip by delta seconds with a YouTube-style "‹ −5" flash on that side of the stage; skips the same
    * way while it's still showing add up (−5, −10, …).
    */
-  const [seekFlash, setSeekFlash] = useState<{ amount: number; n: number; fading: boolean } | null>(null);
+  const [seekFlash, flashSeek] = useSeekFlash();
   /** repeat: a held key's auto-repeat, which adds to the total without popping the flash in again */
   const seekBy = (delta: number, repeat = false) => {
     const clock = clockRef.current;
     if (!clock) return;
     const from = clock.time;
     seek(from + delta);
-    const moved = clock.time - from; // less than delta at either end of the live
-    if (Math.abs(moved) < 0.05) return;
-    setSeekFlash((f) => ({
-      amount: f && Math.sign(f.amount) === Math.sign(moved) ? f.amount + moved : moved,
-      n: (f?.n ?? 0) + (repeat && f ? 0 : 1),
-      fading: false,
-    }));
+    flashSeek(clock.time - from, repeat); // less than delta at either end of the live
   };
-  // shown 0.6 s after the last skip, then faded out
-  useEffect(() => {
-    if (!seekFlash) return;
-    const fade = window.setTimeout(() => setSeekFlash((f) => f && { ...f, fading: true }), 600);
-    const clear = window.setTimeout(() => setSeekFlash(null), 850);
-    return () => {
-      window.clearTimeout(fade);
-      window.clearTimeout(clear);
-    };
-  }, [seekFlash?.n, seekFlash?.amount]);
 
   // a finger's tap on the stage, as in the YouTube app: with the controls over the picture (full screen,
   // phones) it shows them, or hides them if they're up; a double tap on the left or right third skips back
@@ -2532,20 +2445,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             )}
           </div>
-          {seekFlash && (
-            <div
-              className={`pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 ${seekFlash.amount < 0 ? "left-[4%]" : "right-[4%]"}`}
-            >
-              <div
-                key={seekFlash.n} // pops in again on every tap
-                className={`flex animate-seek-pop items-center gap-0.5 rounded-full bg-black/40 px-2 py-0.5 text-sm font-medium text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
-              >
-                {seekFlash.amount < 0 && <ChevronLeft size={16} strokeWidth={2.5} />}
-                {seekFlash.amount < 0 ? `−${Math.round(-seekFlash.amount)}` : `+${Math.round(seekFlash.amount)}`}
-                {seekFlash.amount > 0 && <ChevronRight size={16} strokeWidth={2.5} />}
-              </div>
-            </div>
-          )}
+          <SeekFlash flash={seekFlash} />
           {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
               left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
           {/* the row spans the stage so it can wrap, but only its buttons take taps: the rest of it is still stage */}
@@ -2783,10 +2683,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>For true full screen, add this page to your Home Screen (Share → Add to Home Screen).</span>
                   <button
-                    onClick={() => {
-                      setHomeTip(false);
-                      localStorage.setItem(HOME_TIP_STORAGE_KEY, "1");
-                    }}
+                    onClick={dismissHomeTip}
                     className="p-1.5 text-slate-500 hover:text-slate-200"
                     aria-label="Dismiss"
                   >
@@ -3532,29 +3429,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   );
 }
 
-/** A ±seconds skip button: the circular arrow with the step inside it, popping when the step changes. */
-function SkipButton({ seconds, onClick, large = false }: { seconds: number; onClick: (e: React.MouseEvent) => void; large?: boolean }) {
-  const back = seconds < 0;
-  const n = Math.abs(seconds);
-  const Icon = back ? RotateCcw : RotateCw;
-  // pop only once the step has changed, not when the page first draws the buttons
-  const first = useRef(n);
-  const changed = useRef(false);
-  changed.current ||= n !== first.current;
-  return (
-    <button
-      onClick={onClick}
-      className={large ? "rounded-full bg-black/35 p-2 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" : "text-slate-300 hover:text-white touch:p-2.5"}
-      aria-label={`${back ? "Back" : "Forward"} ${n} second${n === 1 ? "" : "s"}`}
-      title={`${back ? "Back" : "Forward"} ${n} s (${back ? "←" : "→"}); hold Shift for 1 s`}
-    >
-      <span key={n} className={`relative flex items-center justify-center ${changed.current ? "animate-skip-pop" : ""}`}>
-        <Icon size={large ? 30 : 24} strokeWidth={1.75} />
-        <span className={`absolute pt-px font-medium leading-none ${large ? "text-[11px]" : "text-[9px]"}`}>{n}</span>
-      </span>
-    </button>
-  );
-}
 
 /**
  * The diagnostics panel (?debug=1, the sidebar's Performance & diagnostics button, G, the notices' Details /
@@ -3735,64 +3609,6 @@ interface DiagSample {
 }
 
 /** A checkbox row in the View panel, with its title as touch-screen help. */
-/**
- * Phones' speed control (the gear panel), like YouTube's and Netflix's: the speed in large type, a slider
- * that snaps to RATES with a notch and label at each, and − / + a notch at a time. The notches are evenly
- * spaced by index, not value, so 0.1× and 0.25× aren't crammed together.
- */
-function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
-  const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
-  const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
-  // the notches sit under the thumb's centre, which travels half a thumb (7 px: .game-range's 14 px thumb) in from each end
-  const notch = (k: number) => `calc(7px + (100% - 14px) * ${k / (RATES.length - 1)})`;
-  return (
-    <div>
-      <div className="mb-1 flex items-center justify-between">
-        <button onClick={() => at(i - 1)} disabled={i === 0} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Slower">
-          <Minus size={14} />
-        </button>
-        <span className="font-mono text-lg font-medium text-slate-100">{RATES[i]}×</span>
-        <button onClick={() => at(i + 1)} disabled={i === RATES.length - 1} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Faster">
-          <Plus size={14} />
-        </button>
-      </div>
-      <div className="relative">
-        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-0">
-          {RATES.map((r, k) => (
-            <span
-              key={r}
-              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-action" : "bg-slate-500"}`}
-              style={{ left: notch(k) }}
-            />
-          ))}
-        </div>
-        <GameRange
-          min={0}
-          max={RATES.length - 1}
-          step={1}
-          value={i}
-          onChange={(e) => at(Number(e.target.value))}
-          className="relative h-6 w-full"
-          aria-label="Speed"
-          aria-valuetext={`${RATES[i]}×`}
-        />
-      </div>
-      <div className="relative h-4 text-[10px] text-slate-400">
-        {RATES.map((r, k) => (
-          <button
-            key={r}
-            onClick={() => at(k)}
-            className={`absolute -translate-x-1/2 ${k === i ? "font-medium text-action" : ""}`}
-            style={{ left: notch(k) }}
-            tabIndex={-1}
-          >
-            {r}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** YouTube's CC button: "CC" in an outlined box, a red bar under it while subtitles are on. */
 function CcIcon({ on }: { on: boolean }) {

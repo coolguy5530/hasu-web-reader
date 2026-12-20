@@ -16,6 +16,11 @@ layout under pjsk/mv/<id>/, written to the main checkout's public/assets/ (the s
                       the camera is off (`off`).
   vocal/<ab>.m4a      as exported
 
+mv.json's vocals come from the game's musicVocals (the master data pjsk_fetch.py writes to --master): `characters` is
+the singers that are game characters (ids for the default cast, cast.ts), `singers` every singer's English name, outside
+characters too (outsideCharacters: GUMI, IA, …, whose ids overlap the game characters'), and `caption` the game's label
+("VIRTUAL SINGER ver."). --vocals-only rewrites just that in the packaged mv.json files.
+
   uv run --with numpy python -I scripts/pjsk_mv_package.py --export <dir> --out <public/assets/pjsk/mv> (<id>... | --all)
 """
 from __future__ import annotations
@@ -35,6 +40,30 @@ MAIN_CAM = zlib.crc32(b"mainCam")
 SUB_CAM = zlib.crc32(b"subCam")
 SUB_CAM_CAMERA = zlib.crc32(b"subCam/Camera")
 CHAR_TRACK = re.compile(r"^Character(\d+)(?:_(Female|Male))?$")
+DEFAULT_MASTER = Path.home() / "github" / "hasu-web-reader" / "data-inspect" / "pjsk" / "master"
+
+
+class Vocals:
+    """mv.json's vocals from the master data (musicVocals, gameCharacters, outsideCharacters)."""
+
+    def __init__(self, master: Path):
+        load = lambda name: json.loads((master / f"{name}.json").read_text(encoding="utf-8"))
+        self.rows = {v["id"]: v for v in load("musicVocals")}
+        self.names = {("game_character", c["id"]): c["givenName"] for c in load("gameCharacters")}
+        self.names |= {("outside_character", c["id"]): c["name"] for c in load("outsideCharacters")}
+
+    def __call__(self, vocals: list[dict]) -> list[dict]:
+        out = []
+        for v in vocals:
+            row = self.rows[v["id"]]
+            chars = sorted(row["characters"], key=lambda c: c["seq"])
+            out.append({
+                "id": v["id"], "type": v["type"], "assetbundleName": v["assetbundleName"],
+                "characters": [c["characterId"] for c in chars if c["characterType"] == "game_character"],
+                "singers": [self.names.get((c["characterType"], c["characterId"]), f"#{c['characterId']}") for c in chars],
+                "caption": row.get("caption"),
+            })
+        return out
 
 
 def off_runs(on: list | None) -> list:
@@ -140,7 +169,16 @@ def sub_camera(d: dict, a: np.ndarray) -> np.ndarray:
     return np.concatenate([pos, rot, fov[:, None], focus[:, None]], axis=1)
 
 
-def package(src: Path, dest: Path) -> dict:
+def sub_target(data: dict) -> list[int]:
+    """The sub camera's render target, [width, height]: LiveMonitorManager.CreateSubCameraRenderTexture (RVA 0x562AAE8)
+    takes cameraInfo.subCameraCustomWidth / Height for SubCameraResolution Custom (1), else 256 x 128."""
+    ci = data.get("cameraInfo") or {}
+    if ci.get("subCameraResolution") == 1 and ci.get("subCameraCustomWidth") and ci.get("subCameraCustomHeight"):
+        return [int(ci["subCameraCustomWidth"]), int(ci["subCameraCustomHeight"])]
+    return [256, 128]
+
+
+def package(src: Path, dest: Path, vocals: Vocals) -> dict:
     m = json.loads((src / "mv.json").read_text())
     if not m.get("complete"):
         raise ValueError("export not complete")
@@ -236,10 +274,10 @@ def package(src: Path, dest: Path) -> dict:
                       | {"motionType": ci["motionInfo"]["motionType"], "uniqueCharacterIds": ci["motionInfo"]["uniqueCharacterIds"]}
                       for ci in data["characterInfos"]],
         "tracks": tracks,
-        "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras},
+        "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras, "subTarget": sub_target(data)},
         "motions": motions,
         "faces": faces,
-        "vocals": m["vocals"],
+        "vocals": vocals(m["vocals"]),
         "cutin": {"parent": cut.get("ParentId") or None, "children": cut.get("ChildIds") or []},
         "sources": m["sources"],
     }
@@ -251,14 +289,26 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ids", nargs="*")
     ap.add_argument("--all", action="store_true")
-    ap.add_argument("--export", type=Path, required=True)
+    ap.add_argument("--export", type=Path, help="pjsk_mv_export.py's store (not needed with --vocals-only)")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--master", type=Path, default=DEFAULT_MASTER)
+    ap.add_argument("--vocals-only", action="store_true", help="rewrite only the vocals of the packaged mv.json files")
     a = ap.parse_args()
-    ids = sorted(p.parent.name for p in a.export.glob("*/mv.json")) if a.all else a.ids
+    if not a.vocals_only and not a.export:
+        ap.error("--export is needed unless --vocals-only")
+    ids = sorted(p.parent.name for p in (a.out if a.vocals_only else a.export).glob("*/mv.json")) if a.all else a.ids
+    vocals = Vocals(a.master)
     failed = []
     for n, mv in enumerate(ids, 1):
         try:
-            package(a.export / mv, a.out / mv)
+            if a.vocals_only:
+                f = a.out / mv / "mv.json"
+                out = json.loads(f.read_text(encoding="utf-8"))
+                out["vocals"] = vocals(out["vocals"])
+                f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+                print(f"[{mv}] {n}/{len(ids)} vocals", flush=True)
+                continue
+            package(a.export / mv, a.out / mv, vocals)
             print(f"[{mv}] {n}/{len(ids)} packaged", flush=True)
         except Exception as e:
             print(f"[{mv}] {n}/{len(ids)} failed: {e}", flush=True)

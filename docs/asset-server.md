@@ -532,26 +532,41 @@ How long browsers keep a file:
   changes a link mid-window (one extra download).
 - **Unversioned requests** (pages from before versioning): 1-hour links re-signed every 45
   minutes and a 15-minute 302, so at most about an hour.
-- **The site's own copies** (`src/assetCache.ts`, #165, 2026-12-17): versioned fetches of costumes, motions, emotions,
-  props, tears, cloth JSON, reverbs and BGM (`3d/{costume,motions,emotions,ppadv,tears}/`, `live/cloth/`,
-  `story/reverb/`, `bgm/`) are kept in the Cache API (`hasu-assets-v1`), keyed by the URL the page asks for
-  (`<signer>/<path>?v=…`, before the redirect), and served from there next time. Unlike the HTTP cache they
-  survive the 6-day window's new links and the browser's own eviction (iPhone Safari keeps little; Safari does
-  still delete a site's storage after 7 days without a visit). **A copy is used for as long as its directory's `v`
-  stays the same**, so a file overwritten without new versions stays stale in these copies indefinitely, not 7 days;
-  regenerating `src/assetVersions.ts` after every upload is what moves them on. GLBs and JSON are stored gzipped again
-  (`CompressionStream`; fetch hands the page the decoded body, and an ASTC costume decoded is 4–5× its download) and
-  decompressed as they're read; BGM and reverbs, compressed already, are stored as they are; a browser without
-  `CompressionStream` keeps nothing. Once the origin's storage passes 200 MB (three to six parts; or half its quota if
-  that's less; `navigator.storage.estimate`, checked 30 s after the first kept file and
-  after new copies), the least recently used copies go until it's a fifth under. When each was last used is in
-  localStorage (`hasu-assets-v1.lastUsed`, merged across tabs), with the time it was stored in a header to fall back
-  on. A copy isn't deleted just for being another version: a tab still on the previous deploy would delete the new
-  deploy's copies and the two would trade downloads. `<audio>` (voices, SEs, and
-  the BGM where there's no Web Audio, which then downloads twice), `TextureLoader` images and the live viewer's
-  chunks aren't kept; the live viewer keeps nothing (only the reader's entry point, `src/main.tsx`, asks for copies:
-  `installRemoteAssets(true)`). A copy that won't read is dropped and fetched again. Files served from the copies make
-  no network request, so the load reports (#197) don't count them. Reload latest files empties the cache.
+- **The site's own copies** (`src/assetCache.ts`, #165; the story reader since 2026-12-17, the choreo viewer since
+  2026-12-19): versioned fetches of costumes, motions, emotions, props, tears, cloth JSON, reverbs and BGM
+  (`3d/{costume,motions,emotions,ppadv,tears}/`, `story/reverb/`, `bgm/`) and everything the choreo viewer fetches under
+  `live/` (motion, lip and sub-bone chunks, venues and their textures, props, items, the live's JSON; not `.m4a`, `.mp4`
+  or `.m3u8`) are kept in the Cache API (`hasu-assets-v1`), keyed by the URL the page asks for (`<signer>/<path>?v=…`,
+  before the redirect), and served from there next time. Unlike the HTTP cache they survive the 6-day window's new links
+  and the browser's own eviction (iPhone Safari keeps little; Safari does still delete a site's storage after 7 days
+  without a visit). **A copy is used for as long as its directory's `v` stays the same**, so a file overwritten without
+  new versions stays stale in these copies indefinitely, not 7 days; regenerating `src/assetVersions.ts` after every
+  upload is what moves them on. GLBs, JSON and chunks are stored gzipped (`CompressionStream`; fetch hands the page the
+  decoded body, an ASTC costume decoded is 4–5× its download, and the bucket serves `.bin` chunks unencoded, 2.3× their
+  gzip) and decompressed as they're read; BGM, reverbs and images, compressed already, are stored as they are; a browser
+  without `CompressionStream` keeps nothing. The choreo viewer's `TextureLoader` images (under `live/`: a venue's
+  lightmaps, gobos and crowd atlas, and a GLB's own images on iPhone Safari, where GLTFLoader loads them with an `<img>`)
+  are fetched and shown from a blob URL so they're kept too, and a copy that won't decode is dropped (`installImageCopies`
+  in `remoteAssets.ts`); the reader's still load as `<img>`. **Two budgets**, least recently used first,
+  checked 30 s after the first kept file and after new copies: a live's chunks get 150 MB (about an hour of a live,
+  1.7–2.4 MB a minute stored), by sizes recorded as they're stored (`hasu-assets-v1.size`); everything else 200 MB of the
+  origin's storage less the chunks (`navigator.storage.estimate`; three to six story parts, or about three lives' venues
+  and costumes, 50–60 MB a live); and the whole stays under half the origin's quota. Each is trimmed to a fifth under.
+  Files the page has used are never deleted; chunks go by when they were played, the page's too. Once a copy fails with
+  `QuotaExceededError` nothing more is stored (or compressed) until the next tidying, 30 s on; reads go on. Without
+  `navigator.storage.estimate` (Safari before 17) the chunks' budget still holds, by their recorded sizes. When each
+  copy was last used is in localStorage (`hasu-assets-v1.lastUsed`, merged across tabs), with the time it was stored in a
+  header to fall back on. A copy isn't deleted just for being another version: a tab still on the previous deploy would
+  delete the new deploy's copies and the two would trade downloads. Why one store with two budgets rather than one per
+  viewer: costumes are the same files in both viewers (#121), and a live's chunks are what would otherwise push a
+  reader's parts out (fes-20251031's two hours are 200 MB of chunks stored). `<audio>` (voices, SEs, a live's `audio.m4a`, and the
+  BGM where there's no Web Audio, which then downloads twice) and the reader's backgrounds and stills aren't kept. Both
+  entry points ask for copies (`installRemoteAssets(true)` in `src/main.tsx` and `src/live/main.tsx`). A copy that won't
+  read is dropped and fetched again. Private windows: without the Cache API, or where `caches.open` refuses (Firefox),
+  everything comes from the network; a private window's small quota caps the copies at half of it. Files served from the
+  copies make no network request, so the load reports (#197) don't count them. Reload latest files empties the cache.
+  Measured in docs/choreo-viewer-performance.md, "Kept between visits" (`scripts/live_cache.mjs`); the checks of the
+  budgets and fallbacks are `scripts/asset_cache_check.mjs`.
 
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
 the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies, and

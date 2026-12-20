@@ -188,16 +188,17 @@ def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[d
     timelines = [tt for o in env.objects if o.type.name == "MonoBehaviour"
                  for tt in [o.read_typetree()] if script(tt) == "TimelineAsset"]
 
-    def walk(pid: int, index: str):
+    def walk(pid: int, index: str, muted: bool = False):
         tr = objs[pid].read_typetree()
         kind, name = script(tr), tr["m_Name"]
+        muted = muted or bool(tr.get("m_Muted"))  # a muted group mutes the tracks under it
         for k, child in enumerate(tr.get("m_Children", [])):
-            walk(child["m_PathID"], f"{index}.{k}")
+            walk(child["m_PathID"], f"{index}.{k}", muted)
         if kind != "AnimationTrack":
             if kind != "GroupTrack":
                 skipped[f"{kind} {name!r}"] += 1
             return
-        if tr.get("m_Muted"):
+        if muted:
             notes.append(f"{label}: track {name!r} muted, left out")
             return
         if tr.get("m_InfiniteClip", {}).get("m_PathID"):
@@ -386,7 +387,7 @@ class MvStageExporter(StageExporter):
             d["alphaTest"] = float(floats.get("_Cutoff", 0.5))
         d["renderQueue"] = queue
         self.mat_defs[name] = d
-        self.mat_name[ref_key(mat_reader)] = name
+        self.mat_name[(self.binding, ref_key(mat_reader))] = name
         gm = G.Material(name=name, doubleSided=d.get("side") == "double",
                         pbrMetallicRoughness=G.PbrMetallicRoughness(metallicFactor=0.0, roughnessFactor=1.0),
                         alphaMode="BLEND" if d.get("transparent") else "MASK" if "alphaTest" in d else "OPAQUE",
@@ -566,7 +567,8 @@ class MvStageExporter(StageExporter):
                 controls = {k: v for k, v in tt.items() if not k.startswith("m_")}
                 fields = set(typetree_field_names(tt).values()) | {"behaviourEnabled"}
                 mats = self.node_materials.get(sid, [])
-                slots = [{"slot": i, "material": self.mat_name.get(ref_key(m))} for i, m in enumerate(mats)
+                binding = sid.split(":", 1)[0]
+                slots = [{"slot": i, "material": self.mat_name.get((binding, ref_key(m)))} for i, m in enumerate(mats)
                          if "Monitor" in (self.shader_of(m) or "")]
                 out.append({"node": sid, "enabled": bool(tt.get("m_Enabled", 1)), "imageType": controls.get("imageType", 0),
                             "materialSlots": [x for x in slots if x["material"]], "controls": controls,
