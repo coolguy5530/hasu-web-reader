@@ -292,8 +292,7 @@ Other sessions have these. Check before starting something that overlaps.
   (79, 2026-12-20, `docs/live-viewer.md` "Rooms"); 8 are left out for want of a spot with a backdrop or for being
   pieces (152, 222, 295, 123, 156, 117, 118, 260): a spot from the story's camera instead of its characters might
   bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
-  materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader; room tiles are names only (no
-  thumbnails). Not built.
+  materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader. Not built.
 - **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
   story line and the speaker's name over the saved picture, in outlined text as llll-view's
   `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line

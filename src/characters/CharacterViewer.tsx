@@ -20,7 +20,7 @@ import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, DEFAULT_BACKGROUND, TOP_BACKGROUNDS, TRANSPARENT_BACKGROUND, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
-import { ROOMS, storySet, storySetLinkId } from "./room";
+import { ROOMS, storySetLinkId } from "./room";
 import { STORY_SETS } from "./storySets";
 import { OWN_BACKGROUND, keepOwnPicture, ownPicture } from "./ownPicture";
 import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
@@ -138,6 +138,16 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 /** A background's picker tile (scripts/make_background_thumbs.py): 256 x 144, where the background is about 1940 x 1100. */
 const bgThumbUrl = (id: string) => assetUrl(`/assets/story/backgrounds/thumbs/${id}.webp`);
+/** A 3D room's picker tile (scripts/render_room_thumbs.mjs): 256 x 144, the room from the front without her. */
+const roomThumbUrl = (id: string) => assetUrl(`/assets/3d/room_thumbs/${id}.webp`);
+/** The Room section's tiles: the With×MEETS rooms, then the story's sets by kind (storySets.ts). */
+const ROOM_GROUPS: { label: string; rooms: { id: string; name: string }[] }[] = [
+  { label: "With×MEETS", rooms: ROOMS },
+  ...[...new Set(STORY_SETS.map((x) => x.group))].map((g) => ({
+    label: g,
+    rooms: STORY_SETS.filter((x) => x.group === g).map((x) => ({ id: storySetLinkId(x), name: x.name })),
+  })),
+];
 
 /** Text and lines on the light windows (docs/ui.md's ink, and a grey at 5.9:1 on white). */
 const WINDOW = "bg-white text-[#1b2230]";
@@ -2095,35 +2105,29 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Room</h3>
         <p className={`mb-1.5 text-xs ${SOFT_TEXT}`}>The With×MEETS rooms and the story's sets, in 3D around her.</p>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
-          {ROOMS.map((r) => (
-            <button
-              key={r.id}
-              onClick={() => onRoom(room === r.id ? null : r.id)}
-              aria-pressed={room === r.id}
-              className={`flex min-h-[44px] items-center justify-center gap-1 rounded-md bg-[#f0f2f5] px-2 text-center font-jp text-xs hover:bg-game-pale ${pickedRing(room === r.id)}`}
-            >
-              {roomLoading === r.id && <Loader2 size={12} className="shrink-0 animate-spin motion-reduce:animate-none" />}
-              {r.name}
-            </button>
+        <div className="space-y-3">
+          {ROOM_GROUPS.map((g) => (
+            <div key={g.label}>
+              <h4 className={`mb-1 text-xs ${SOFT_TEXT}`}>{g.label}</h4>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+                {g.rooms.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => onRoom(room === r.id ? null : r.id)}
+                    aria-pressed={room === r.id}
+                    title={r.name}
+                    className={`relative aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(room === r.id)}`}
+                  >
+                    <img src={roomThumbUrl(r.id)} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+                    <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 truncate bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-0.5 pt-2 text-left font-jp text-[10px] leading-tight text-white">
+                      {roomLoading === r.id && <Loader2 size={10} className="shrink-0 animate-spin motion-reduce:animate-none" aria-label="Loading" />}
+                      <span className="truncate">{r.name}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
-        </div>
-        {/* the story's sets (storySets.ts), many: a list by kind */}
-        <div className="mt-2 flex items-center gap-2">
-          <select
-            value={room && storySet(room) ? room : ""}
-            onChange={(e) => onRoom(e.target.value || null)}
-            aria-label="A set from the story"
-            className={`min-h-[44px] min-w-0 flex-1 rounded-lg border bg-white px-2 text-sm ${room && storySet(room) ? "border-game-accent" : "border-[#c9d0db]"}`}
-          >
-            <option value="">Story sets…</option>
-            {[...new Set(STORY_SETS.map((x) => x.group))].map((g) => (
-              <optgroup key={g} label={g}>
-                {STORY_SETS.filter((x) => x.group === g).map((x) => <option key={x.id} value={storySetLinkId(x)}>{x.name}</option>)}
-              </optgroup>
-            ))}
-          </select>
-          {roomLoading && storySet(roomLoading) && <Loader2 size={16} className="shrink-0 animate-spin motion-reduce:animate-none" aria-label="Loading the set" />}
         </div>
       </div>
       <div>

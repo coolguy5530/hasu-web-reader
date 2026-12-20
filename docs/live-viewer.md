@@ -2219,9 +2219,11 @@ copy a link. Linked from the front page's footer.
   needs the live viewer's stage lighting. A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
   **The story's sets** (2026-12-19/20, the user's ask: the scripts' `adv_` sets are 3D rooms): 79 of the story props
-  numbered 100–299 that the scripts show with `prop_show` (`3d/ppadv/`), less loose furniture, in a list by kind
-  under the rooms (Club, School, Members' homes, Out and about; `src/characters/storySets.ts`, made by
-  `scripts/make_story_sets.py`). Each is drawn as the story reader draws it (`prepareRawProp`, the sets' lightbake
+  numbered 100–299 that the scripts show with `prop_show` (`3d/ppadv/`), less loose furniture, in tiles by kind
+  under the With×MEETS rooms (Club, School, Members' homes, Out and about; `src/characters/storySets.ts`, made by
+  `scripts/make_story_sets.py`). Every room's tile is a picture of it (2026-12-20, the user's ask: like the 2D
+  backgrounds' tiles), rendered in the viewer from the front without her, over light grey, cropped to the room
+  (`3d/room_thumbs/`, `scripts/render_room_thumbs.mjs`). Each is drawn as the story reader draws it (`prepareRawProp`, the sets' lightbake
   through `src/engine/storyPropLighting.ts`, shared with StageCanvas), at its most common `prop_show` transform,
   placed about her: she stands where the story's characters stand while it's shown (the median of their
   positions), facing as they mostly do (180°), so the story's camera side is the viewer's front. For 4 sets that put
