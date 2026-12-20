@@ -91,6 +91,8 @@ export interface GachaBanner {
   exchange?: [number, number];
   /** the 10th card's guaranteed rarity */
   guaranteed?: string;
+  /** GachaStartBgm: the pull's own BGM (6 banners), bgm_gacha_start_<id:D7> */
+  startBgm?: number;
 }
 
 export interface GachaIndex {
