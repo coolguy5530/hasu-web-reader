@@ -58,6 +58,8 @@ const t0 = Date.now();
 const brotli = promisify(brotliCompress);
 const gzipBuf = promisify(gzipAsync);
 const bodies = new Map();
+/** A live's motion, lip and sub-bone chunks (glb_brotli.py is_chunk). */
+const CHUNK = /\/live\/[^/]+\/(motion|lip|sub)\/chunk_[^/]*\.bin$/;
 /**
  * A file's body as served, compressed once and kept. Off the event loop (zlib's thread pool): Brotli at quality 11 takes
  * seconds a costume, and done synchronously it held every response on the link (105-ep6-part6's eleven costumes: 25 s
@@ -76,7 +78,7 @@ function body(file, gzip) {
         if (raw.subarray(0, 4).toString("latin1") !== "glTF") return raw;
         return brotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11, [zlibConstants.BROTLI_PARAM_LGWIN]: 24 } });
       }
-      return gzipBuf(raw, { level: 6 });
+      return gzipBuf(raw, { level: CHUNK.test(file) ? 9 : 6 });
     })();
     bodies.set(key, b);
   }
@@ -184,7 +186,8 @@ server.on("request", async (req, res) => {
   if (resolve(file) !== root && !resolve(file).startsWith(root + sep)) return send(res, 404, cors, Buffer.alloc(0), meta);
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
-  const gzip = isAsset ? /\.(glb|json|bin)$/.test(file) : /\.(json|js|css|html)$/.test(file);
+  // (a live's chunks as the bucket stores them since #302: gzip level 9, glb_brotli.py gzip_chunk; other .bin files plain)
+  const gzip = isAsset ? /\.(glb|json)$/.test(file) || CHUNK.test(file) : /\.(json|js|css|html)$/.test(file);
   const encoded = gzip && !(PROBE && file.endsWith("index.html"));
   let buf;
   try {

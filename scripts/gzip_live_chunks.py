@@ -12,8 +12,10 @@ unencoded: a minute of a live downloaded 4.0-5.4 MB where gzip makes it 1.7-2.4.
 Per object, against the store's file:
 - already stored as gzip_chunk makes it (same MD5): left alone (so a run that stopped can be run again);
 - unencoded, and the same bytes as the store's (MD5): uploaded gzipped;
-- gzip-encoded some other way: uploaded again only if it was last written within `--ours-between` (an earlier run of this
-  script, from the same store; 2026-12-20's first run gzipped with gcloud's `--gzip-local`, whose header holds the time);
+- gzip-encoded some other way: uploaded again only if it was last written within `--ours-between`, the window of an
+  earlier run of this script from the same store (2026-12-20's first run gzipped with gcloud's `--gzip-local`, whose
+  header holds the time). Its content isn't checked (that would mean downloading it), so use it only for a window nobody
+  else wrote chunks in: the 2026-12-20 recovery (18:00-20:25 UTC) was checked, every chunk's last write fell in it;
 - anything else (missing from the store, different from it, written by someone else): left alone and reported, since a
   stale store must never overwrite a newer export.
 Only what the bucket has is uploaded (the store also has side quests' chunks). Afterwards it checks every chunk is stored
@@ -27,15 +29,16 @@ import base64
 import hashlib
 import json
 import shutil
+import zlib
 import subprocess
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from glb_brotli import gzip_chunk  # noqa: E402  (the one definition of how a chunk is stored)
+from glb_brotli import gzip_chunk, is_chunk  # noqa: E402  (the one definition of a chunk and how it's stored)
 
 BUCKET = "gs://hasu-archive-assets"
 CACHE_CONTROL = "public, max-age=604800"  # upload_assets_gcs.sh's
@@ -55,8 +58,7 @@ def list_chunks(prefix: str) -> list[dict]:
          "--format=json(name,size,md5_hash,content_encoding,update_time)"],
         capture_output=True, text=True, check=True,
     )
-    return [o for o in json.loads(out.stdout or "[]")
-            if o["name"].rsplit("/", 1)[-1].startswith("chunk_") and o["name"].rsplit("/", 2)[-2] in ("motion", "lip", "sub")]
+    return [o for o in json.loads(out.stdout or "[]") if is_chunk(Path(o["name"]))]
 
 
 def md5_b64(data: bytes) -> str:
@@ -72,11 +74,6 @@ def pack(path: str) -> tuple[str, bytes] | None:
     return md5_b64(raw), gzip_chunk(raw)
 
 
-def packed_md5(path: str) -> str | None:
-    p = pack(path)
-    return p and md5_b64(p[1])
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="live/", help="a folder under the bucket (default: every live)")
@@ -84,13 +81,18 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     prefix = a.only.rstrip("/") + "/"  # (a folder: live/fes-20231030 isn't live/fes-20231030-2)
+    # (a time without an offset is UTC, as gcloud's update_time is)
     ours = [datetime.fromisoformat(t) for t in a.ours_between] if a.ours_between else None
+    if ours:
+        ours = [t if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in ours]
+    print(f"zlib {zlib.ZLIB_RUNTIME_VERSION} (the bucket's chunks were gzipped with 1.2.12: another may deflate differently)")
     store = store_root()
     by_dir: dict[str, list[dict]] = defaultdict(list)
     for o in list_chunks(prefix):
         by_dir[o["name"].rsplit("/", 1)[0]].append(o)
     print(f"{sum(len(v) for v in by_dir.values())} chunks in {len(by_dir)} folders under {BUCKET}/{prefix}", flush=True)
     reported: list[str] = []
+    expected: dict[str, str] = {}  # name -> the MD5 its object should have once this run is done
     sent = sent_bytes = 0
     pool = ProcessPoolExecutor()
     for d in sorted(by_dir):
@@ -101,7 +103,8 @@ def main() -> None:
                 continue
             raw_md5, packed = p
             md5 = o.get("md5_hash")
-            if md5 == md5_b64(packed):
+            expected[o["name"]] = md5_b64(packed)
+            if md5 == expected[o["name"]]:
                 continue
             if o.get("content_encoding") != "gzip":
                 ok = md5 == raw_md5
@@ -123,11 +126,13 @@ def main() -> None:
         stage.mkdir(parents=True)
         for name, packed in todo:
             (stage / name).write_bytes(packed)
-        subprocess.run(
+        r = subprocess.run(
             ["gcloud", "storage", "cp", "--content-encoding=gzip", f"--cache-control={CACHE_CONTROL}",
              *(str(stage / name) for name, _ in todo), f"{BUCKET}/{d}/"],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            capture_output=True, text=True,
         )
+        if r.returncode:
+            sys.exit(f"gcloud storage cp failed for {d} (run again to resume):\n{r.stderr[-2000:]}")
         shutil.rmtree(stage)
     print(f"{sent} chunks uploaded ({sent_bytes / 1e9:.2f} GB), {len(reported)} left alone", flush=True)
     for r in reported[:50]:
@@ -135,8 +140,8 @@ def main() -> None:
     if a.dry_run:
         return
     after = list_chunks(prefix)
-    wrong = [o["name"] for o, m in zip(after, pool.map(packed_md5, [str(store / o["name"]) for o in after], chunksize=64))
-             if o.get("content_encoding") != "gzip" or o.get("md5_hash") != m]
+    # (against this run's own encodings: no second gzip of the store)
+    wrong = [o["name"] for o in after if o.get("content_encoding") != "gzip" or o.get("md5_hash") != expected.get(o["name"])]
     print(f"check: {len(after)} chunks, {len(after) - len(wrong)} stored as gzip_chunk makes them, "
           f"{sum(int(o['size']) for o in after) / 1e9:.2f} GB stored", flush=True)
     for n in wrong[:20]:

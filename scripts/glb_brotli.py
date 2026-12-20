@@ -62,8 +62,18 @@ def is_chunk(path: Path) -> bool:
 
 
 def gzip_chunk(data: bytes) -> bytes:
-    """A chunk as the bucket stores it: gzip level 9 without a timestamp or file name, so the same bytes every time."""
+    """A chunk as the bucket stores it: gzip level 9 without a timestamp or file name, so the same bytes every time, with the
+    same zlib: another build (zlib-ng, another platform's) can deflate differently, and every chunk it uploads would get a
+    new MD5 and its folder a new version. The bucket's were made by this Mac's uv Python (zlib 1.2.12, 2026-12-20)."""
     return gzip.compress(data, compresslevel=9, mtime=0)
+
+
+def gzip_file(src: str, dst: str) -> tuple[str, int, int]:
+    data = Path(src).read_bytes()
+    out = gzip_chunk(data)
+    Path(dst).parent.mkdir(parents=True, exist_ok=True)
+    Path(dst).write_bytes(out)
+    return src, len(data), len(out)
 
 
 def files_under(src: Path) -> list[Path]:
@@ -75,17 +85,15 @@ def files_under(src: Path) -> list[Path]:
 def stage(src: Path, glb_out: Path, rest_out: Path, gz_out: Path | None = None) -> None:
     base = src.parent  # outputs keep src's own name: <glb_out>/<name>/…, as `gcloud storage cp --recursive` copies
     jobs = []
-    rest = chunks = 0
+    chunk_jobs = []
+    rest = 0
     for f in files_under(src):
         rel = f.relative_to(base)
         if f.suffix == ".glb":
             jobs.append((str(f), str(glb_out / rel)))
             continue
-        if gz_out is not None and is_chunk(f.resolve()):
-            dst = gz_out / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(gzip_chunk(f.read_bytes()))
-            chunks += 1
+        if gz_out is not None and is_chunk(f):
+            chunk_jobs.append((str(f), str(gz_out / rel)))
             continue
         dst = rest_out / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -96,12 +104,14 @@ def stage(src: Path, glb_out: Path, rest_out: Path, gz_out: Path | None = None) 
         rest += 1
     raw = packed = 0
     with ProcessPoolExecutor(min(10, os.cpu_count() or 1)) as ex:
+        chunked = list(ex.map(gzip_file, *zip(*chunk_jobs), chunksize=16)) if chunk_jobs else []
         for i, (_, a, b) in enumerate(ex.map(compress, *zip(*jobs)) if jobs else [], 1):
             raw += a
             packed += b
             if i % 50 == 0:
                 print(f"  {i}/{len(jobs)} GLBs", file=sys.stderr)
-    print(f"staged {len(jobs)} GLBs ({raw / 1e9:.2f} GB raw, {packed / 1e9:.2f} GB Brotli), {chunks} chunks and {rest} other files")
+    print(f"staged {len(jobs)} GLBs ({raw / 1e9:.2f} GB raw, {packed / 1e9:.2f} GB Brotli), {len(chunked)} chunks "
+          f"({sum(a for _, a, _ in chunked) / 1e9:.2f} GB raw, {sum(b for *_, b in chunked) / 1e9:.2f} GB gzip) and {rest} other files")
 
 
 def decode(paths: list[str]) -> None:
