@@ -59,11 +59,36 @@ export function costumeName(c: CatalogCostume, catalog: CostumeCatalog): { name:
   return { name: series?.en ?? c.nameJa, detail: [series?.ja, hair].filter(Boolean).join(" · ") };
 }
 
-/** Her row's label: "Kaho", or "Kaho (replaced with Ginko)" when her slot is drawn as another character. */
-export function castLabel(slot: number, name: string, o: CastOverride | undefined): string {
-  // whose face shows: a grafted head's, else the outfit's
+/** Whose face her slot shows (a grafted head's, else the outfit's) when it isn't hers, else null. */
+function standInOf(slot: number, o: CastOverride | undefined): number | null {
   const who = o?.head ? characterOf(o.head) : o?.costume ? characterOf(o.costume) : slot;
-  return who === slot ? name : `${name} (replaced with ${nameOf(who)})`;
+  return who === slot ? null : who;
+}
+
+/** Her label: "Kaho", or "Kaho (replaced with Ginko)" when her slot is drawn as another character. */
+export function castLabel(slot: number, name: string, o: CastOverride | undefined): string {
+  const who = standInOf(slot, o);
+  return who === null ? name : `${name} (replaced with ${nameOf(who)})`;
+}
+
+/**
+ * Her row's badge, with the stand-in's on its corner when her slot is drawn as another character (the words didn't
+ * fit beside her name on a phone).
+ */
+export function CastBadge({ slot, override, dim }: { slot: number; override: CastOverride | undefined; dim: boolean }) {
+  const who = standInOf(slot, override);
+  const label = who === null ? undefined : `Replaced with ${nameOf(who)}`;
+  return (
+    <span className="relative mr-1 shrink-0" title={label} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}>
+      <MemberBadge characterId={slot} decorative style={dim ? { opacity: 0.35 } : undefined} />
+      {who !== null && (
+        // ringed in the page's colour so it reads as a separate badge over hers
+        <span className="absolute -bottom-1 -right-1.5 flex rounded-full ring-2 ring-[#0b0e14]" style={dim ? { opacity: 0.35 } : undefined}>
+          <MemberIcon cid={who} size={11} />
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** The row's second line: the costume she wears instead, and whose motion drives her. */

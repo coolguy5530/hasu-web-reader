@@ -6,7 +6,6 @@ import {
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
 import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
-import { MemberBadge } from "../components/MemberBadge";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
@@ -40,7 +39,7 @@ import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type Pe
 import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
-import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
+import { CastBadge, CostumePicker, MemberMenu, castDetail, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 import { GameRange } from "../components/GameRange";
@@ -2700,10 +2699,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
               // menu and the costume picker render inside it
               <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
-                <MemberBadge characterId={m.characterId} decorative className="mr-1" style={off || away ? { opacity: 0.35 } : undefined} />
+                <CastBadge slot={m.characterId} override={o} dim={off || away} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
-                    {castLabel(m.characterId, m.name, o)}
+                    {m.name}
                     {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
                   </span>
                   {detail && <span className="block truncate text-[11px] text-action/70" title={detail}>{detail}</span>}
