@@ -113,7 +113,7 @@ const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 export default function Home() {
   const [resume] = useState<PartProgress | null>(() => lastRead());
-  const [tab, setTab] = useHomeTab(resume !== null);
+  const [tab, setTab] = useHomeTab();
   // each file once its tab is first opened (useData)
   const storyData = useData<StoryIndex>("story_index.json", tab === "story");
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
