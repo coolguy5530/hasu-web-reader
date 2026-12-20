@@ -121,8 +121,11 @@ calls; `OverwriteFromMaster` is empty in 5.1.0), e.g. `gacha_popup_exchange_list
   reveal alone (`GetCardAnimationSceneController.PlayCardAnimation`, no pack) and then the result screen with
   `IsExchange` set, which hides もう1回引く and (the points having gone down) the points row: one card and OK, back to
   the top screen. The simulator does the same (`GachaAnimation`'s `cardOnly`).
-- **詳細** opened the game's own full-screen card detail (`OnSelectExchangeItem` → `GachaExchangeCardDetailUI`, a
-  carousel through the list with its own 引き換え); here it opens the site's card viewer.
+- **詳細** opened the game's own full-screen card detail (`OnSelectExchangeItem` → `GachaExchangeCardDetailUI`: the card's
+  detail screen plus ‹ › through the list (`_prevButton` / `_nextButton`) and its own 引き換え (`_exchangeButtonOn` /
+  `_exchangeButtonOff`)). Here it opens the site's card viewer (art, movies, voices, the card's page) with those three
+  added, the user's pick on 2026-12-19 over rebuilding the game's detail screen: ‹ › (and the arrow keys) step through
+  the list, 引き換え (grey when the points don't cover it) opens the confirm, whose キャンセル goes back to the viewer.
 - **The reached popup** (1062 × 862; `TPopupGachaExchangeReach.Initialize` 0x4C02508): 930 ms after the result's cards
   come in (after 次へ when there's a gift bonus), 「引き換えPt.が貯まりました。…(後からでも実行できます)」 and the points
   after the pull (`ExchangePointAfter`). Its locked twin `TPopupGachaExchangeMax` never shows: `ExchangePointLockFlag`

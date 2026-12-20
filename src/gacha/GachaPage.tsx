@@ -523,7 +523,7 @@ export default function GachaPage() {
           save={save}
           t={t}
           onClose={() => setDialog(null)}
-          onDetail={setViewCard}
+          viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
           onExchange={(entry) => {
             // GachaSceneController.ExchangeDirection: the popups close, the card's reveal plays alone
             // (PlayCardAnimation: no pack) and the result comes up with OK alone

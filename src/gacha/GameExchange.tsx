@@ -74,6 +74,26 @@ interface Item {
   owned: boolean;
 }
 
+/** 引き換え is live when UserHaveNum ≥ ExchangePrice and (ExchangeLimit < 1 or RemainingExchangeNum > 0). */
+const canExchange = (item: Item) => item.have >= item.entry.price && (item.left === null || item.left > 0);
+
+/**
+ * Escape while the card viewer is open over the list: just the viewer (the page's own Escape would close the list
+ * under it too).
+ */
+function DetailEscape({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+    };
+    addEventListener("keydown", onKey, true);
+    return () => removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return null;
+}
+
 /**
  * GachaExchangeListItem.Initialize (0x4BBEB0C): the card, its name (#73A1FF), rarity, style icon and member, the cost,
  * the times left (「あと{0}回」, or 「無制限」 when RemainingExchangeNum is negative), 未所持 when you don't have it, 詳細,
@@ -90,7 +110,7 @@ function Cell({ u, item, index, series, t, onDetail, onExchange }: {
   onExchange: () => void;
 }) {
   const { card, entry } = item;
-  const can = item.have >= entry.price && (item.left === null || item.left > 0);
+  const can = canExchange(item);
   const style = styleOf(card);
   const chara = card.m.map((m) => t.memberName(m, index.members[m] ?? "")).join("＆");
   return (
@@ -128,21 +148,25 @@ function Cell({ u, item, index, series, t, onDetail, onExchange }: {
 /**
  * TPopupGachaExchangeList (InitAsync 0x4C00714): 「引き換え対象カード」, the cards in a scroll view on ui_common_base_gray
  * and キャンセル. The game lists them in the server's order (GachaGetGuaranteePointList, no sort in the client); here the
- * masterdata's (exchangepointrate Id). Its 詳細 opened the game's own card detail screen (GachaExchangeCardDetailUI); here
- * the site's card viewer. 引き換え opens the confirm over the list.
+ * masterdata's (exchangepointrate Id). 引き換え opens the confirm over the list. 詳細 opened the game's own card detail
+ * screen (OnSelectExchangeItem → GachaExchangeCardDetailUI: the card, ‹ › through the list, its own 引き換え); here the
+ * site's card viewer with the same ‹ › and 引き換え, whose confirm goes back to it on キャンセル.
  */
-export function ExchangeList({ banner, detail, index, save, t, onClose, onDetail, onExchange }: {
+export function ExchangeList({ banner, detail, index, save, t, onClose, viewer, onExchange }: {
   banner: GachaBanner;
   detail: GachaDetail;
   index: GachaIndex;
   save: GachaSave;
   t: Strings;
   onClose: () => void;
-  onDetail: (series: number) => void;
+  /** the card viewer, with the list's ‹ › and 引き換え */
+  viewer: (p: { series: number; onClose: () => void; nav: { prev: () => void; next: () => void }; action: { label: string; disabled: boolean; onClick: () => void } }) => ReactNode;
   onExchange: (entry: ExchangeEntry) => void;
 }) {
   const u = useCanvasUnit();
-  const [confirm, setConfirm] = useState<Item | null>(null);
+  // the confirm, and the card detail it came from (back there on キャンセル)
+  const [confirm, setConfirm] = useState<{ item: Item; from: number | null } | null>(null);
+  const [detailAt, setDetailAt] = useState<number | null>(null);
   const id = banner.exchange?.[0];
   const have = pointsOf(save, banner);
   const items: { series: number; item: Item }[] = detail.exchange.flatMap((entry) => {
@@ -158,7 +182,7 @@ export function ExchangeList({ banner, detail, index, save, t, onClose, onDetail
         {/* Body: 960 wide, 424 shorter than the popup, 60 above its middle */}
         <div style={{ ...rect(u, 51, 152, 960, 1298), ...sliced(u, "ui_common_base_gray", 28, 28, 28, 28), boxSizing: "border-box" }} />
         <ScrollList u={u} x={51} y={152} w={960} h={1298}>
-          {items.map(({ series, item }) => (
+          {items.map(({ series, item }, i) => (
             <Cell
               key={series}
               u={u}
@@ -166,22 +190,44 @@ export function ExchangeList({ banner, detail, index, save, t, onClose, onDetail
               index={index}
               series={series}
               t={t}
-              onDetail={() => onDetail(series)}
-              onExchange={() => setConfirm(item)}
+              onDetail={() => setDetailAt(i)}
+              onExchange={() => setConfirm({ item, from: null })}
             />
           ))}
         </ScrollList>
         {/* Footer: 312 high, padding 64, ButtonCancel 518 × 158 centred */}
         <BigButton u={u} x={(1062 - 518) / 2} y={1722 - 312 + 64} w={518} onClick={onClose}>{t.cancel}</BigButton>
       </TPopup>
+      {detailAt !== null && items[detailAt] && <DetailEscape onClose={() => setDetailAt(null)} />}
+      {detailAt !== null &&
+        items[detailAt] &&
+        viewer({
+          series: items[detailAt].series,
+          onClose: () => setDetailAt(null),
+          nav: {
+            prev: () => setDetailAt((i) => (i === null ? i : (i - 1 + items.length) % items.length)),
+            next: () => setDetailAt((i) => (i === null ? i : (i + 1) % items.length)),
+          },
+          action: {
+            label: t.exchangeButton,
+            disabled: !canExchange(items[detailAt].item),
+            onClick: () => {
+              setConfirm({ item: items[detailAt].item, from: detailAt });
+              setDetailAt(null);
+            },
+          },
+        })}
       {confirm && (
         <ExchangeConfirm
-          item={confirm}
-          series={confirm.entry.card}
+          item={confirm.item}
+          series={confirm.item.entry.card}
           index={index}
           t={t}
-          onCancel={() => setConfirm(null)}
-          onExchange={() => onExchange(confirm.entry)}
+          onCancel={() => {
+            setDetailAt(confirm.from);
+            setConfirm(null);
+          }}
+          onExchange={() => onExchange(confirm.item.entry)}
         />
       )}
     </>
