@@ -49,7 +49,10 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
   4g|slow4g|none] [--override substr=file]`, then `--table run.json ...` (story-reader.md, "What a part downloads before
   its first line"). Against a branch, measure a production build (`npm run build`, `npx vite preview`), not `npm run dev`.
 - How much memory the story reader holds over a long read (parts read in one page, as a phone does): `scripts/story_memory.mjs
-  --url <link> [--parts 4] [--every 25]`, then `--table before.json after.json` (story-reader.md, "Memory on phones"). In
+  --url <link> [--parts 4] [--every 25] [--timeline 500]`, then `--table before.json after.json` (story-reader.md, "Memory on
+  phones"; `--timeline` also samples every 500 ms without a forced GC, garbage included). It takes
+  `scripts/slow_network_serve.mjs`'s HTTPS links too (unshaped without `--kbps`), which serve the main checkout's store to
+  any production build built for it. In
   Safari, a page its tab reloaded after the process was killed reads `back_forward` as its navigation type; the story
   diagnostics panel shows it, with the AudioContext's state.
 - Frame costs of the choreo viewer: `scripts/live_perf.mjs` (playback, a scrub and an orbit, CPU and GPU time per
@@ -214,6 +217,31 @@ be there (`npm run cache-assets -- <scriptId>`).
   time ("One heavy thing at a time" above): reuse the booted one, and shut yours down when the check is done.
 - `uv run --with numpy scripts/story_audio_dropouts.py <name>.pcm` counts dropouts (exact digital silence inside a sound)
   and writes `<name>.wav` to listen to; the Chrome runs keep theirs as `<name>.pcm` too.
+- Safari with its memory alongside (#193): `python3 -I scripts/story_audio_sim.py --udid <udid> --dist <dist> --story
+  <slug> --kbps 1600 --rtt 150 --secs 120 --name <name> --lite [--notify org.WebKit.lowMemory --notify-every 2]
+  [--nocache] [--no-tap]` does a whole run (sandbox off): empties Safari's caches and website data, serves the build,
+  samples the device's WebContent, GPU and Networking processes' physical footprint every 250 ms from the Mac
+  (`scripts/sim_webkit_memory.py`, libproc's `proc_pid_rusage`; `footprint` needs root), opens the part, taps "Click to start
+  with sound" and Auto (points, iPhone 18 Pro portrait), and keeps `<name>-page.jsonl`, `-requests.jsonl`, `-mem.jsonl`
+  and `.pcm`. `uv run --with numpy scripts/story_audio_memory_report.py <out>/<name>` lines memory up with late renders,
+  dropouts, stalls and pressure posts. Build for its port: `VITE_ASSET_BASE_URL=https://127.0.0.1:5393/a`. Another session's
+  server may hold 5293. A build of a worktree whose `node_modules` is a symlink to the main checkout's needs
+  `npx vite build --configLoader runner` (the default loader writes into `node_modules`, outside the sandbox).
+  - `--lite` (`probe-lite` in the URL) leaves out the probe's AudioWorklets. The site uses none, and in WebKit a worklet
+    moves the graph's rendering onto its own thread with its own JS heap. Late renders then come from the audio clock
+    alone (`clock-lag`: `ctx.currentTime` falling behind `performance.now()`, sampled every 200 ms; `clock` every 10 s
+    with the cumulative lag). It undercounts: freezing the tab's WebContent for 300 ms (`kill -STOP`) showed as 50–66 ms
+    of lag each time, because the render thread catches up most of a stall (2026-12-19), so single stalls under ~80 ms
+    don't trip its 20 ms threshold, though many small ones add up in the cumulative lag.
+  - `--notify org.WebKit.lowMemory` posts WebKit's simulated memory pressure in the device (`xcrun simctl spawn <udid>
+    notifyutil -p …`, which every WebKit process listens for in `MemoryPressureHandlerCocoa.mm`): a synchronous critical
+    release, a full GC and cache purges. `org.WebKit.memoryWarning` is the non-critical one. The Mac's simulator can't
+    compress the tab's memory or jetsam it the way a phone does.
+  - `--nocache` (`probe-nocache`) hides the Cache API, so `assetCache.ts` keeps no copies.
+- The server compresses each file once, off its event loop. Until 2026-12-19 it Brotli-compressed GLBs (quality 11)
+  synchronously, which stopped the whole link for 25 s on 105-ep6-part6's eleven costumes, and Safari failed the BGM's
+  fetch ("TypeError: Load failed") after about 13 s without a byte. The page then fell back to `<audio loop>`, a test
+  artefact. Runs before that date with many new costumes had such a pause.
 - Headless Chrome with `--mute-audio` runs its AudioContext at 24 kHz; without it, 48 kHz like the phones.
 
 ## Phones
