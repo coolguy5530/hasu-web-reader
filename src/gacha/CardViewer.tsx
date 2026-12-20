@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
@@ -108,12 +108,14 @@ const homeMovie = (id: number) => `/assets/gacha/ur-home/${id}.mp4`;
 export const isVertical = (card: CardEntry) => card.r === "BR" || card.r === "mBR";
 
 /** A card's full art filling its box's width: landscape, or a vertical card turned upright in a portrait box. */
-function CardArt({ id, vertical, alt = "", className = "" }: { id: number; vertical: boolean; alt?: string; className?: string }) {
-  if (!vertical) return <img src={assetUrl(fullArt(id))} alt={alt} className={`block w-full object-cover ${className}`} style={{ aspectRatio: "1280 / 830" }} />;
+function CardArt({ id, vertical, alt = "", className = "", onReady }: { id: number; vertical: boolean; alt?: string; className?: string; onReady?: () => void }) {
+  const ready = useImageReady(onReady);
+  if (!vertical) return <img ref={ready} src={assetUrl(fullArt(id))} alt={alt} className={`block w-full object-cover ${className}`} style={{ aspectRatio: "1280 / 830" }} />;
   // the landscape image sized to the box turned on its side (its width the box's height), rotated about its centre
   return (
     <div className={`relative w-full overflow-hidden ${className}`} style={{ aspectRatio: "830 / 1280" }}>
       <img
+        ref={ready}
         src={assetUrl(fullArt(id))}
         alt={alt}
         className="absolute max-w-none"
@@ -144,6 +146,67 @@ function Caption({ card, cards, lang }: { card: CardEntry; cards: CardsFile; lan
 // the viewer
 
 type View = { kind: "art"; after: boolean } | { kind: "home"; after: boolean } | { kind: "get" };
+/** what the viewer's picture shows: a full art, a home movie, or a part of the get movie */
+type Layer = { key: string; kind: "art" | "home"; id: number } | { key: string; kind: "get"; part: "in" | "loop" };
+
+/** A ref for an <img> that calls `onReady` once it's decoded (or failed), so it can be shown without a blank frame. */
+function useImageReady(onReady?: () => void) {
+  const cb = useRef(onReady);
+  cb.current = onReady;
+  return useCallback((img: HTMLImageElement | null) => {
+    if (!img || !cb.current) return;
+    const done = () => cb.current?.();
+    const decode = () => void img.decode().then(done, done);
+    if (img.complete) decode();
+    else {
+      img.addEventListener("load", decode, { once: true });
+      img.addEventListener("error", done, { once: true });
+    }
+  }, []);
+}
+
+/**
+ * A movie in the viewer's box, `onReady` once it's playing with enough of it in to go on without stopping
+ * (canplaythrough): a get movie opens on white, and one that started before it had buffered sat on that white frame
+ * (1.5 s on the user's link, 2026-12-20). After 3 s it's shown anyway, and on an error.
+ */
+function ViewVideo({ src, loop, onReady, onEnded, onPlaying }: { src: string; loop: boolean; onReady: () => void; onEnded?: () => void; onPlaying?: () => void }) {
+  const ready = useRef({ playing: false, through: false });
+  const cb = useRef(onReady);
+  cb.current = onReady;
+  const check = () => ready.current.playing && ready.current.through && cb.current();
+  useEffect(() => {
+    const id = setTimeout(() => cb.current(), 3000);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <video
+      src={src}
+      muted
+      autoPlay
+      loop={loop}
+      playsInline
+      onPlaying={() => {
+        ready.current.playing = true;
+        check();
+        onPlaying?.();
+      }}
+      onCanPlayThrough={() => {
+        ready.current.through = true;
+        check();
+      }}
+      onEnded={onEnded}
+      onError={() => cb.current()}
+      className="h-full w-full object-contain"
+    />
+  );
+}
+
+/** A landscape full art fitted in the viewer's box. */
+function ArtImage({ id, alt, onReady }: { id: number; alt: string; onReady: () => void }) {
+  const ready = useImageReady(onReady);
+  return <img ref={ready} src={assetUrl(fullArt(id))} alt={alt} className="h-full w-full object-contain" />;
+}
 
 /**
  * A card, big: its art before / after training, its home movie, its UR get movie (intro, then the loop, as the pull
@@ -167,6 +230,9 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
   const [cards, setCards] = useState<CardsFile | null>(null);
   const [view, setView] = useState<View>({ kind: "art", after: false });
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
+  // the picture on screen (it stays until the wanted one has a frame), and the wanted one's key, for the reveal
+  const [shown, setShown] = useState<Layer | null>(null);
+  const wantedKey = useRef("");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     loadCards().then(setCards, () => {});
@@ -204,6 +270,18 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
   const after = view.kind !== "get" && view.after;
   const home = homeFor(card, after);
   const hasAfter = card.art.length > 1;
+  const artId = after ? card.art[card.art.length - 1] : card.art[0];
+  const wanted: Layer =
+    view.kind === "get"
+      ? { key: `${series}:get:${getPart}`, kind: "get", part: getPart }
+      : view.kind === "home" && home
+        ? { key: `${series}:home:${home}`, kind: "home", id: home }
+        : { key: `${series}:art:${artId}`, kind: "art", id: artId };
+  // the one on screen, and the wanted one loading under it (invisible) until it has a frame
+  const layers = shown && shown.key !== wanted.key ? [shown, wanted] : [wanted];
+  const reveal = (l: Layer) => setShown((s) => (s?.key === l.key ? s : l.key === wantedKey.current ? l : s));
+  wantedKey.current = wanted.key;
+  const shownArt = shown?.kind === "art" ? shown.id : artId;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2 sm:p-4" onClick={onClose} lang={lang}>
@@ -216,33 +294,33 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-[#0b0e14] text-fg shadow-2xl outline-none ring-1 ring-white/10 md:flex-row"
       >
-        {/* the picture: art (landscape) or a movie (portrait), over the art blurred */}
-        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{ minHeight: "min(56vw, 60vh)" }}>
-          <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-          {view.kind === "art" &&
-            (isVertical(card) ? (
-              <div className="relative h-full max-h-[70vh]" style={{ aspectRatio: "830 / 1280" }}>
-                <CardArt id={after ? card.art[card.art.length - 1] : card.art[0]} vertical alt={card.name} />
-              </div>
-            ) : (
-              <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt={card.name} className="relative max-h-[70vh] w-full object-contain" />
-            ))}
-          {view.kind === "home" && home && (
-            <video key={home} src={assetUrl(homeMovie(home))} muted autoPlay loop playsInline className="relative max-h-[70vh] h-full object-contain" />
-          )}
-          {view.kind === "get" && (
-            <video
-              key={getPart}
-              src={assetUrl(getMovie(series, getPart))}
-              muted
-              autoPlay
-              playsInline
-              loop={getPart === "loop"}
-              onEnded={() => getPart === "in" && setGetPart("loop")}
-              onPlaying={() => getPart === "in" && gachaSound.movieStarted()}
-              className="relative max-h-[70vh] h-full object-contain"
-            />
-          )}
+        {/* the picture: art (landscape) or a movie (portrait), over the art blurred. One box size for every view, so
+            switching doesn't resize the popup, and the view on screen stays until the next one has its first frame (a
+            movie that has started playing, a picture decoded), so a switch never shows an empty box */}
+        <div className="relative h-[min(56vh,110vw)] min-h-0 w-full shrink overflow-hidden bg-black md:h-[min(70vh,640px)] md:w-auto md:flex-1">
+          <img src={assetUrl(fullArt(shownArt))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
+          {layers.map((l) => (
+            <div key={l.key} className="absolute inset-0 flex items-center justify-center" style={l.key === shown?.key || !shown ? undefined : { opacity: 0.01 }}>
+              {l.kind === "art" &&
+                (isVertical(card) ? (
+                  <div className="relative h-full" style={{ aspectRatio: "830 / 1280" }}>
+                    <CardArt id={l.id} vertical alt={card.name} onReady={() => reveal(l)} />
+                  </div>
+                ) : (
+                  <ArtImage id={l.id} alt={card.name} onReady={() => reveal(l)} />
+                ))}
+              {l.kind === "home" && <ViewVideo src={assetUrl(homeMovie(l.id))} loop onReady={() => reveal(l)} />}
+              {l.kind === "get" && (
+                <ViewVideo
+                  src={assetUrl(getMovie(series, l.part))}
+                  loop={l.part === "loop"}
+                  onEnded={() => l.part === "in" && setGetPart("loop")}
+                  onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
+                  onReady={() => reveal(l)}
+                />
+              )}
+            </div>
+          ))}
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
           </button>
