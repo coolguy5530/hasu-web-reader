@@ -7,7 +7,7 @@ import { useLiveLighting } from "../live/memberToon";
 import { setToonTime } from "../engine/gameToonMaterial";
 import { createSubBoneController } from "../engine/subBoneController";
 import { storyMotionClipList, storyMotionClock, type StoryMotionClock } from "../engine/storyMotion";
-import { retargetMotionClips } from "../engine/UberToonMaterial";
+import { restHipsHeight, retargetMotionClips } from "../engine/UberToonMaterial";
 import type { CostumeCloth } from "../engine/cloth";
 import { FaceRig, blinkAt, type FaceJson, type Mouth } from "../live/face";
 import type { AvatarJson } from "../live/humanoid";
@@ -16,7 +16,7 @@ import { TEXTURE_CAP_PX } from "../live/textureCap";
 import { isTouch } from "../live/touch";
 import { characterOf, outfitOf } from "../live/wardrobe";
 import { assetUrl } from "../remoteAssets";
-import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
+import { qrot, scaleBody, toGltfT, type HumanoidSolver } from "../live/humanoid";
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
 import { SelectionOutline } from "./selectionOutline";
@@ -1767,8 +1767,9 @@ export class CharacterStage {
     if (!p) {
       const settled: Promise<Shown | null> = (async () => {
         const outfit = outfitOf(key);
-        const av = await this.kit.avatar(outfit);
-        const built = await this.kit.buildModel(key, av, "viewer", "#ffffff");
+        const outfitAv = await this.kit.avatar(outfit);
+        // a grafted head's body stands at the head's height, as in the live viewer (CostumeKit.bodyScale, #280)
+        const built = await this.kit.buildModel(key, outfitAv, "viewer", "#ffffff", await this.kit.bodyScale(key, outfitAv));
         if (!built) return null;
         if (this.disposed) {
           built.cloth?.dispose();
@@ -1777,6 +1778,14 @@ export class CharacterStage {
         }
         this.kit.applyLook(built.looks, false);
         const model = built.model;
+        // the scaled body (a head that didn't graft leaves it as it was): a performance's solver poses it, its
+        // humanScale lifting the hips to match (scaleBody), and a story motion's hips go up or down with it, as
+        // retargetMotionClips scales them by the rest hips' height, which the hips bone's own scale doesn't move
+        const av = built.bodyScale !== 1 ? scaleBody(outfitAv, built.bodyScale) : outfitAv;
+        if (built.bodyScale !== 1) {
+          const hips = restHipsHeight(model);
+          if (hips) model.userData.restHipsHeight = hips * built.bodyScale;
+        }
         model.traverse((o) => {
           if (!(o as THREE.Mesh).isMesh) return;
           o.frustumCulled = false; // skinned bounds don't follow the motion

@@ -2269,7 +2269,13 @@ copy a link. Linked from the front page's footer.
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
-  costume kept on a phone, three elsewhere (as the costume picker's preview).
+  costume kept on a phone, three elsewhere (as the costume picker's preview). A grafted head's body stands at the head's height, as in
+  the choreo viewer (2026-12-20, the user's ask: the same in every viewer; "She stands at the head's height" above):
+  `CostumeKit.bodyScale` into `buildModel`, a performance's solver on `scaleBody(av, s)`, and the model's
+  `restHipsHeight` times s so `retargetMotionClips` lifts or lowers a story motion's hips with the body. Standing
+  motion: Ceras's head on Tsuzuri's outfit 1.296 m (her own 1.308 m, before 1.457 m), Hiromi's on Sayaka's 1.464 m (own
+  1.451 m, before 1.351 m), feet 6 to 9 cm as each body's own; a performance (fes-20260330, 40 s) Hiromi's head 1.161 m
+  against her own 1.146 m.
 - **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
   `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
   her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 12 frames a second of
