@@ -223,7 +223,7 @@ card renderer's 7.2 × 9.9 units), the UR cut-in backgrounds (`image_gacha_effec
 
 `src/gacha/anim/`: `timeline.ts` evaluates a timeline (Unity's Hermite keys with stepped keys; clip windows, time scale
 and clip-in; extrapolation only filling the gaps between a track's clips, as Timeline does; activation, control and
-oneshot activation tracks, the effect sub-timelines those start; markers; a property the playing clip doesn't animate keeps the value an earlier clip on the same track left it at, as the footage shows for the pack's tap wait, where `pack_entry_loop` has no alpha curve and the sprite's stored alpha is 0), tested in `timeline.test.mjs`. `scene.ts`
+oneshot activation tracks, the effect sub-timelines those start; markers; a property the playing clip doesn't animate keeps the value an earlier clip on the same track left it at, on / off states included, as the footage shows twice: through the pack's tap wait, where `pack_entry_loop` has no alpha curve and the sprite's stored alpha is 0, the pack stays; and once it's opened, where `pack_open` switches `pack_01` off and `card_set` doesn't animate it, it stays gone), tested in `timeline.test.mjs`. `scene.ts`
 builds the scene in three.js (z and the x / y rotations flipped for the handedness, Unity's ZXY euler order, sprites
 as quads in sorting-layer / order, additive or normal blending). `GachaAnimation.tsx` plays a pull with the 5.1.0
 code's state machines: the pack (group Single or Multi; the tap wait on EntryLoop; Upgrade always jumped over to OpenIn;
@@ -316,10 +316,23 @@ card art.
 **Sound** (`scripts/export_gacha_sound.py` → `gacha/sound/`, `gacha/voice/`, `gacha/sound.json`; `src/gacha/sound.ts`),
 exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:
 - The BGMs, looped at their waves' loop points: `bgm_gacha_home_0001` on the top screen, `bgm_gacha_start_0001` for the
-  animation, `bgm_gacha_result_0001` on the result (`BgmPlayManager.PlayGacha*`, always with 1). A banner's own
-  `bgm_gacha_start_<GachaStartBgm:D7>` (6 banners set one) isn't among the dump's banks, so those play the default.
+  animation, `bgm_gacha_result_0001` on the result (`BgmPlayManager.PlayGacha*`, always with 1).
+- A banner's own animation BGM (added 2026-12-19, from a tester's "the BGP ones had a different song"): six banners set
+  `GachaSeriesRecord.GachaStartBgm` (the index's `startBgm`), and `InitializeGachaAnimation` (0x4BE5090) then preloads
+  `bgm_gacha_start_<id:D7>.acb` and passes that cue to `PlayGachaStart`, which plays it if `SoundManager.IsExistCue`
+  finds it, else the default. The sheets' cues carry a suffix (`bgm_gacha_start_1040051@graduation_0001`):
+  `SoundManager.SetCueNameDictionary` splits each cue name at `@` and `GetCueNameOffset` looks the short name up through
+  it. 1040051 (88 s, loop from 13.6 s): 2024 GRADUATION and its AFTER (1040423, 1040425), 2025 GRADUATION PERIOD
+  (1050511); 10500501 (`@graduation_0002`, 231 s, loop from 25.6 s, AcbVolume 0.28): 102ND LEGENDARY -Bloom Garden
+  Party- (1050510) and 2025 GRADUATION VOL.5 (1050509); 10501101 (`@party_0001`, 99 s): 2025 PARTY! (1050307). Until
+  then the exporter looked for the exact name, missed the suffixed sheets and wrote that the dump didn't have them; and
+  `export_bgm.find_awb` paired these sheets' own embedded AFS2 header (`AwbFile`) with an unrelated stream bank, so it
+  now reads only `StreamAwbAfs2Header` (of the raw-cri's 1,519 ACBs only these three pair differently). The page
+  fetches a banner's track once the banner shows (up to 2.8 MB; by its confirm it would still be loading on a phone); a
+  track that can't load falls back to the default, as `PlayGachaStart` does. The point exchange's card reveal
+  (`cardOnly`) keeps the default.
 - The 10 `se_gacha_*` effects, played by the timelines' PlaySeMaker markers and the card info's first tick.
-- Each card's two gacha voices (`vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
+- Each card's two gacha voices (mono Opus at 96 kb/s since 2026-12-19 evening, 48 before: 22.6 dB SNR against the HCA decode, 12.6 above 5 kHz; `vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
   music cards (mUR) have no voice bank in the dump, so their cut-in moves on at once, as the game's would on a voice
   that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
   Start), StartToEnd (R at 2.083 s, SR at 2.9 s) the start voice, then the get voice 1.5 s after it ends.

@@ -339,6 +339,9 @@ def main() -> None:
             b["exchange"] = [exchange_id, int(r[7])]
         if guaranteed:
             b["guaranteed"] = guaranteed[0]
+        # the pull's own BGM (GachaStartBgm: bgm_gacha_start_<id:D7>, InitializeGachaAnimation); 0 plays the default
+        if int(r[29]):
+            b["startBgm"] = int(r[29])
         banners.append(b)
         out = {"id": gid, "title": d["title"], "tiers": tiers, "notice": notice,
                "exchange": exchange.get(exchange_id, []) if exchange_id else []}

@@ -287,7 +287,7 @@ The card pages (#156, docs/card-viewer.md) add four folders, exported and upload
 | Folder | What | Size |
 | --- | --- | ---: |
 | `icon/` | `skill/<SkillIcon>` (1,596, 144 px, WebP q90), `style/`, `mood/`, `member/` (lossless) — `scripts/export_card_icons.py` | 13 MB |
-| `card-voice/` | every card voice line but the gacha's two (`<series>/<cue>.webm`, Opus 24 kb/s, 538 banks: 3,377 files, the 4,225 cues less the gacha lines already in `voice/`) and `voices.json` — `scripts/export_card_voices.py` | 242 MB |
+| `card-voice/` | every card voice line but the gacha's two (`<series>/<cue>.webm`, Opus 48 kb/s since 2026-12-19 evening (24 before), 538 banks: 3,377 files, the 4,225 cues less the gacha lines already in `voice/`) and `voices.json` — `scripts/export_card_voices.py` | ~475 MB |
 | `ur-training/` | the training movies, `<series>_in` / `_loop` (354 cards, H.264 CRF 30, 720 wide) — `export_gacha_movies.py --set urtraining` | 787 MB |
 | `og/` | each card's link-preview picture (`<series>.jpg`, 1200 × 630), the one prefix served to any origin (`PUBLIC_PREFIXES`, below) — `scripts/export_card_og.py` | 66 MB |
 

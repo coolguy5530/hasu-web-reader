@@ -4,7 +4,7 @@ import type { GachaIndex } from "../catalog";
 import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
-import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
+import { gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
 import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
 import { GachaScene } from "./scene";
 import { MuteButton } from "../MuteButton";
@@ -146,13 +146,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     let raf = 0;
     let last = performance.now();
     let cancelled = false;
-    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded, then the start BGM plays (the
-    // banner's own GachaStartBgm, bgm_gacha_start_<id:D7>, set on 6 banners, isn't among the dump's banks)
+    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded, then the start BGM plays: the
+    // banner's own when it sets one (GachaStartBgm, 6 banners: the graduations, BGP's LEGENDARY, 2025 PARTY!)
     gachaSound.preload([
       ...SES.map(sePath),
       ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)]),
     ]);
-    gachaSound.playBgm("bgm_gacha_start_0001");
+    gachaSound.playBgm(cardOnly ? startBgm(undefined) : startBgm(index.banners.find((b) => b.id === bannerId)?.startBgm), startBgm(undefined));
     // every pulled card's art and movie intro while the pack plays (assets.ts)
     prefetchPull(cards, index);
     Promise.all([loadScene(), loadArtGeo(), loadSoundJson()]).then(
@@ -313,8 +313,12 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             // PackAnimationPlayer
             const from = packT;
             const was = stateAt(packStates, packT);
-            if (tap && was.state === 2) packBroke = true;
             let t = packT + dt;
+            // a tap breaks the AwaitTapClip: it stops looping and sets the time to its end (Break: SetTime(end))
+            if (tap && was.state === 2 && !packBroke) {
+              packBroke = true;
+              t = Math.max(t, was.end);
+            }
             // EntryLoop: the AwaitTapClip loops until a tap breaks it (the state it was in: past its end, the time's
             // own state is already Open)
             if (was.state === 2 && !packBroke && t >= was.end - 1e-6) t = was.start + ((t - was.start) % (was.end - was.start));

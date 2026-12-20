@@ -99,7 +99,7 @@ AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled.
 
 Exported 2026-12-19 and uploaded the same day (by the user, from the worktree, which also copied them into the main
 checkout's store): `icon/` (13 MB), `card-voice/`
-(242 MB, Opus 24 kb/s: the user's pick from samples at 48 / 32 / 24 / 16 kb/s; 48 was 450 MB), `ur-training/` (787 MB), `og/` (66 MB). The signer's `PUBLIC_PREFIXES` (`gacha/og/`) is live since revision
+(Opus 48 kb/s since the evening of 2026-12-19, about 475 MB: 24 kb/s, the first pick from samples at 48 / 32 / 24 / 16, kept 1.1 dB SNR above 5 kHz against the HCA decode, so the user moved it up), `ur-training/` (787 MB), `og/` (66 MB). The signer's `PUBLIC_PREFIXES` (`gacha/og/`) is live since revision
 `hasu-asset-signer-00013-8dt` (`docs/asset-server.md`).
 
 Not done: the after-training middle-vertical art for the list (only the first card's is exported), and the card's
