@@ -7,6 +7,8 @@ import type { Strings } from "./strings";
 import { cardHover } from "./CardViewer";
 import { NOW_LOADING, useLoadingTask } from "./loading";
 import { ExchangeReach } from "./GameExchange";
+import { MuteButton } from "./MuteButton";
+import { loadFailed } from "./telemetry";
 
 /**
  * GachaResultNewUI (the client's level4; layout from its prefab tree, docs/gacha.md): on ui_gacha_result_bg_image,
@@ -75,6 +77,31 @@ function GiftCell({ u, item: [name, count, rank, id, rarity], x, y, size }: { u:
   );
 }
 
+const skill = (name: string) => assetUrl(`/assets/gacha/skill/${name}.webp`);
+
+/**
+ * CardView's top-left corner (CardView.Initialize: SetSpriteAssetText): the skill's AP cost in the card's mood's digits
+ * (one glyph per digit, centred on (35.6, 34) of the 290 × 394 card) over its skill icon (64.9 × 64.2 at (−1.5, 63.3)).
+ * The digits' size and spacing follow TextMeshPro's autosize in the 71.2 × 68.1 box (font size 54.3 for one digit,
+ * 45.6 for two; each glyph 1.05 × that, 0.51 × that apart), worked out from TMP's layout rules rather than read off the game.
+ */
+export function CardCorner({ u, card }: { u: number; card: GachaIndex["cards"][string] }) {
+  const digits = card.ap === undefined ? [] : String(card.ap).split("");
+  const f = digits.length > 1 ? 45.6 : 54.3;
+  const sq = 1.05 * f;
+  const step = 0.51 * f;
+  const x0 = 35.6 - (sq + step * (digits.length - 1)) / 2;
+  return (
+    <>
+      {card.sk && <img src={skill(String(card.sk))} alt="" className="absolute" style={{ left: -1.5 * u, top: 63.3 * u, width: 64.9 * u, height: 64.2 * u }} />}
+      {card.md &&
+        digits.map((d, i) => (
+          <img key={i} src={skill(`ap_${card.md}_${d}`)} alt={i === 0 ? `AP ${card.ap}` : ""} className="absolute" style={{ left: (x0 + i * step) * u, top: (34 - sq / 2) * u, width: sq * u, height: sq * u }} />
+        ))}
+    </>
+  );
+}
+
 /** GachaCardResultCell, 290 × 444: shadow, CardView (art + frame), ImageNew, GachaPrizeResult0/1. */
 function Cell({ u, c, index, t, x, y, delay, onCard, onArt }: { u: number; c: PulledCard; index: GachaIndex; t: Strings; x: number; y: number; delay: number; onCard: (s: number) => void; onArt: () => void }) {
   const card = index.cards[c.series];
@@ -96,12 +123,13 @@ function Cell({ u, c, index, t, x, y, delay, onCard, onArt }: { u: number; c: Pu
         type="button"
         onClick={() => onCard(c.series)}
         {...cardHover(c.series)}
-        style={{ ...box(u, 0, -25, 290, 394), borderRadius: 12 * u }}
+        style={{ ...box(u, 0, -25, 290, 394), borderRadius: (394 / 22) * u }}
         className="overflow-hidden transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         title={`${card.r} ${card.name}`}
       >
-        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={onArt} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={(e) => (loadFailed(e.currentTarget.src), onArt())} className="absolute inset-0 h-full w-full object-cover" />
         <img src={assetUrl(cardFrame(card))} alt="" className="absolute inset-0 h-full w-full" />
+        <CardCorner u={u} card={card} />
       </button>
       {c.isNew && <img src={ui("ui_common_new_batch")} alt={t.isNew} style={{ position: "absolute", left: 0, top: 396 * u, width: 96 * u, height: 48 * u }} />}
       {c.limitBreak > 0 && (
@@ -215,6 +243,7 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label={t.resultTitle}>
       <img src={ui("ui_gacha_result_bg_image")} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <MuteButton t={t} />
       <div className="relative h-full" style={{ width: 1080 * u }}>
         {/* Body: the column below the header (100) */}
         <div className="absolute inset-x-0" style={{ top: `calc(env(safe-area-inset-top) + ${100 * u}px)`, bottom: "env(safe-area-inset-bottom)" }}>

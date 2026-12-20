@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
-import { Play, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Play, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
 import { NAMES_EN } from "./listState";
@@ -11,8 +11,8 @@ import { gachaSound } from "./sound";
 /**
  * A card's art and animation (#156): the hover preview (the full art before training beside its home movie, the art
  * animated as the game's home screen loops it) wherever a card is listed, and the card viewer (art before / after
- * training, the home movie, the UR get movie, its banners), opened by a click: in the gacha page as a popup, so a
- * result stays behind it, and as cards.html?c=<series>.
+ * training, the home movie, the UR get movie, its banners), opened by a click in the gacha page as a popup, so a
+ * result stays behind it; it links to the card's own page (card/<series>.html, CardPage).
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
@@ -22,13 +22,13 @@ const VIEWER = {
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", get: "獲得演出", close: "閉じる",
     show: "表示", version: "特訓",
     featured: "ピックアップされたガチャ", pool: "排出されたガチャ", none: "ガチャには登場しません", owned: (d: string) => `${d}に獲得`,
-    notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`,
+    notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
   },
   en: {
     before: "Before training", after: "After training", art: "Art", home: "Home", get: "Get movie", close: "Close",
     show: "Show", version: "Training",
     featured: "Featured on", pool: "In the pool of", none: "Not in any gacha", owned: (d: string) => `Pulled ${d}`,
-    notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`,
+    notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
   },
 };
 
@@ -75,17 +75,20 @@ export function CardHoverLayer({ lang }: { lang: Lang }) {
   }, [h, cards]);
   const card = h && cards?.cards[h.series];
   if (!h || !card) return null;
+  // the animated version where the card has one (its home movie, portrait), else the art (portrait for a vertical card)
   const movie = homeFor(card, false);
-  const W = movie ? 520 : 420;
-  const H = 300;
+  const vertical = isVertical(card);
+  const W = movie ? 240 : vertical ? 260 : 420;
+  const H = (movie ? W * 16 / 9 : vertical ? W * 1280 / 830 : W * 830 / 1280) + 52;
   const left = Math.min(h.x + 18, innerWidth - W - 8);
   const top = h.y + 18 + H > innerHeight ? Math.max(8, h.y - H - 18) : h.y + 18;
   return (
     <div className="pointer-events-none fixed z-50 overflow-hidden rounded-lg bg-[#0b0e14]/95 shadow-2xl ring-1 ring-white/15" style={{ left, top, width: W }} lang={lang}>
-      <div className="flex">
-        <img src={assetUrl(fullArt(card.art[0]))} alt="" className="block min-w-0 flex-1 object-cover" style={{ aspectRatio: "1280 / 830" }} />
-        {movie && <video key={movie} src={assetUrl(homeMovie(movie))} muted autoPlay loop playsInline className="block w-[118px] shrink-0 object-cover" />}
-      </div>
+      {movie ? (
+        <video key={movie} src={assetUrl(homeMovie(movie))} muted autoPlay loop playsInline className="block w-full object-cover" style={{ aspectRatio: "9 / 16" }} />
+      ) : (
+        <CardArt id={card.art[0]} vertical={vertical} />
+      )}
       <Caption card={card} cards={cards} lang={lang} />
       <div className="px-2.5 pb-2 font-jp text-[10px] text-white/50">{VIEWER[lang].view}</div>
     </div>
@@ -93,6 +96,29 @@ export function CardHoverLayer({ lang }: { lang: Lang }) {
 }
 
 const homeMovie = (id: number) => `/assets/gacha/ur-home/${id}.mp4`;
+
+/**
+ * A BR (or mBR) card's full art is a vertical picture stored a quarter turn anticlockwise (image_card_full is 1280 × 830
+ * for every card; its portrait crop, image_card_middle_vertical, stands upright): it's drawn turned back, in portrait.
+ * No flag in the card data says so; the art does, on every BR checked (2026-12-19).
+ */
+export const isVertical = (card: CardEntry) => card.r === "BR" || card.r === "mBR";
+
+/** A card's full art filling its box's width: landscape, or a vertical card turned upright in a portrait box. */
+function CardArt({ id, vertical, alt = "", className = "" }: { id: number; vertical: boolean; alt?: string; className?: string }) {
+  if (!vertical) return <img src={assetUrl(fullArt(id))} alt={alt} className={`block w-full object-cover ${className}`} style={{ aspectRatio: "1280 / 830" }} />;
+  // the landscape image sized to the box turned on its side (its width the box's height), rotated about its centre
+  return (
+    <div className={`relative w-full overflow-hidden ${className}`} style={{ aspectRatio: "830 / 1280" }}>
+      <img
+        src={assetUrl(fullArt(id))}
+        alt={alt}
+        className="absolute max-w-none"
+        style={{ width: `${(1280 / 830) * 100}%`, height: `${(830 / 1280) * 100}%`, left: `${((1 - 1280 / 830) / 2) * 100}%`, top: `${((1 - 830 / 1280) / 2) * 100}%`, transform: "rotate(90deg)" }}
+      />
+    </div>
+  );
+}
 
 function Caption({ card, cards, lang }: { card: CardEntry; cards: CardsFile; lang: Lang }) {
   return (
@@ -182,7 +208,14 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
         {/* the picture: art (landscape) or a movie (portrait), over the art blurred */}
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{ minHeight: "min(56vw, 60vh)" }}>
           <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-          {view.kind === "art" && <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt={card.name} className="relative max-h-[70vh] w-full object-contain" />}
+          {view.kind === "art" &&
+            (isVertical(card) ? (
+              <div className="relative h-full max-h-[70vh]" style={{ aspectRatio: "830 / 1280" }}>
+                <CardArt id={after ? card.art[card.art.length - 1] : card.art[0]} vertical alt={card.name} />
+              </div>
+            ) : (
+              <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt={card.name} className="relative max-h-[70vh] w-full object-contain" />
+            ))}
           {view.kind === "home" && home && (
             <video key={home} src={assetUrl(homeMovie(home))} muted autoPlay loop playsInline className="relative max-h-[70vh] h-full object-contain" />
           )}
@@ -223,6 +256,11 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
               </div>
             </div>
           </div>
+          {/* the card's own page: stats, skills, voices (card/<series>.html) */}
+          <a href={`${import.meta.env.BASE_URL}card/${series}.html`} className={`flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-gradient font-jp text-xs font-medium text-white ${FOCUS}`}>
+            {v.page}
+            <ArrowUpRight size={14} aria-hidden />
+          </a>
           {/* the views: what to show (art, home movie, get movie) and, where there are two, before / after training */}
           <div className="flex flex-col items-start gap-2">
             {(card.home?.length || card.movie) && (
@@ -271,7 +309,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
 }
 
 /** One choice of several, as one pill split into segments (the chosen one in the game's gradient). */
-function Segmented<T extends string>({ label, value, options, onChange }: {
+export function Segmented<T extends string>({ label, value, options, onChange }: {
   label: string;
   value: T;
   options: { value: T; label: string; icon?: React.ReactNode }[];

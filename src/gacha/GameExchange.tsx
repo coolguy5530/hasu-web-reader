@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, type GachaBanner, type GachaCard, type GachaDetail, type GachaIndex } from "./catalog";
 import { cardHover } from "./CardViewer";
+import { CardCorner } from "./GameResult";
 import { pointsOf, type GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
@@ -42,14 +43,15 @@ function SmallButton({ u, cx, cy, on, onClick, children }: { u: number; cx: numb
 const styleOf = (card: GachaCard) => Number(card.f.split("_")[1]) || 0;
 
 /**
- * CardView (156 × 212): the card's middle-vertical art in its small frame. The game's also has the skill icon and
- * cost, which come from the card's skill data (not in the gacha catalog: left out, as on the result screen).
+ * CardView (156 × 212 here; `scale` its width over 156): the card's middle-vertical art in its small frame, with the
+ * skill icon and cost in its corner (GameResult's CardCorner, drawn in the 290-wide CardView's units).
  */
-function CardArt({ u, series, card, style }: { u: number; series: number; card: GachaCard; style: CSSProperties }) {
+function CardArt({ u, scale = 1, series, card, x, y }: { u: number; scale?: number; series: number; card: GachaCard; x: number; y: number }) {
   return (
-    <div style={{ ...style, borderRadius: 8 * u }} className="overflow-hidden" {...cardHover(series)}>
+    <div style={{ ...rect(u, x, y, 156 * scale, 212 * scale), borderRadius: 8 * scale * u }} className="overflow-hidden" {...cardHover(series)}>
       <img src={assetUrl(cardArt(series))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
       <img src={assetUrl(cardFrame(card))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
+      <CardCorner u={(u * scale * 156) / 290} card={card} />
     </div>
   );
 }
@@ -95,7 +97,7 @@ function Cell({ u, item, index, series, t, onDetail, onExchange }: {
     <div className="relative shrink-0" style={{ width: 924 * u, height: 274 * u }}>
       {/* BackgroundImage: ui_common_base_white (sliced 36, a soft shadow round it) tinted #F7F8F8 */}
       <div className="absolute inset-0" style={{ ...sliced(u, "ui_common_base_white", 36, 36, 36, 36), boxSizing: "border-box", filter: "brightness(0.97)" }} />
-      <CardArt u={u} series={series} card={card} style={rect(u, 32, 30, 156, 212)} />
+      <CardArt u={u} series={series} card={card} x={32} y={30} />
       <Label align="left" style={{ ...JP, ...rect(u, 212, 32, 680, 64), color: "#73A1FF", fontSize: fit(card.name, 36, 16, 680) * u }}>
         {card.name}
       </Label>
@@ -249,7 +251,7 @@ function ExchangeConfirm({ item, series, index, t, onCancel, onExchange }: {
     <TPopup u={u} w={1062} h={1250} sprite="m" title={t.exchangeConfirmTitle} titleY={71} animate={false} label={t.exchangeConfirmTitle} onBack={onCancel}>
       <div style={{ ...rect(u, 51, 151, 960, 851.3), ...sliced(u, "ui_common_base_gray", 28, 28, 28, 28), boxSizing: "border-box" }} />
       {/* CardView: centre-anchored at (−119, 440), pivot top left, scale 1.5 */}
-      <CardArt u={u} series={series} card={card} style={rect(u, 531 - 119, 625 - 440, 156 * 1.5, 212 * 1.5)} />
+      <CardArt u={u} scale={1.5} series={series} card={card} x={531 - 119} y={625 - 440} />
       <Label style={{ ...JP, ...rect(u, 81, 548, 900, line), fontWeight: 400, fontSize: 36 * u }}>{before}</Label>
       <Label style={{ ...JP, ...rect(u, 81, 548 + line * 4, 900, line), fontWeight: 400, fontSize: 36 * u }}>{after}</Label>
       {/* CardName: 680 × 64 at 1.4× from (−471, −613.22), centred */}

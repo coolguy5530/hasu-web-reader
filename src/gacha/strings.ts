@@ -90,6 +90,8 @@ export const STRINGS = {
     resetSave: "記録をリセット",
     resetConfirm: "引いたカード・SIsCa・履歴をすべて消しますか？",
     switchLang: "English",
+    guaranteeMode: "UR以上確定モード",
+    guaranteeNote: "毎回UR・BR・LRが1枚以上（このサイトだけのモード）",
     // confirm (TPopupGachaJewelConfirm; the game's texts: gacha_payment_confirm, gacha_popup_confirm_text_message_*)
     confirmTitle: "ガチャ確認",
     confirmSisca: (n: number, count: number, paid: boolean) =>
@@ -198,6 +200,8 @@ export const STRINGS = {
     resetSave: "Reset everything",
     resetConfirm: "Clear the cards you've pulled, the SIsCa spent and the history?",
     switchLang: "日本語",
+    guaranteeMode: "UR-or-better mode",
+    guaranteeNote: "At least one UR, BR or LR every pull (this site's own mode, not the game's)",
     confirmTitle: "Confirm pull",
     confirmSisca: (n: number, count: number, paid: boolean) =>
       [`Spend ${n.toLocaleString()} SIsCa`, `to pull ${count === 1 ? "once" : `${count} times`}?`, ...(paid ? [] : ["Free SIsCa is spent first."])],

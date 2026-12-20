@@ -1,0 +1,260 @@
+"""The card page's data (#156, docs/card-viewer.md), called by build_gacha_catalog.py for every card series it lists.
+
+Writes public/data/cards/<series>.json: each training stage (carddatas, one row per EvolveTimes) with its level range
+and stats, the skills of both game modes at every level, the card's voice lines and movies, and how it was given out
+besides the gacha (GP prize exchange, select tickets). Returns the few fields the list filters and sorts on, which go
+into cards.json.
+
+The masterdata tables are read with their record class's fields from dump.cs (the columns are the backing fields in
+declaration order, docs/game-data.md), so the code names columns instead of counting them.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections import defaultdict
+from functools import cache
+from pathlib import Path
+
+from build_live_index import DATA
+from import_kachagain_skills import template
+
+ROOT = Path(__file__).resolve().parent.parent
+MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
+DUMP = DATA / "data-inspect" / "client-dump-5.1.0" / "dump.cs"
+RES_CATALOG = DATA / "data-inspect" / "mega-metadata" / "ios" / "R2606002" / "manifest.sqlite"
+OUT = ROOT / "public" / "data" / "cards"
+# English skill text (kachagain's card list; scripts/import_kachagain_skills.py), credited on the page
+GACHA_VOICE = ROOT / "public" / "assets" / "gacha" / "voice"
+SKILLS_EN = ROOT / "data_cache" / "kachagain_skills_en.json"
+
+# The voice cues in a card's bank (vo_card_<series>.acb), in the order the page lists them. stylevoices names the
+# three a live plays (ライブ開始, スキル発動, スペシャルアピール発動); the rest are named by where the game plays them:
+# the gacha (gacha_0001 at the card's cut-in, 0002 when it's shown; docs/gacha.md), training (TrainingCardDetailPanel's
+# cueVoiceTraining) and the card's voice message (cueVoiceMessage, 「ボイスメッセージ」).
+VOICE_ORDER = ["gacha_0001", "gacha_0002", "livestart_0001", "skill_0001", "spappeal_0001", "spappeal_0101",
+               "spduet_0101", "training_0001", "message_0001"]
+
+
+@cache
+def _dump() -> str:
+    return DUMP.read_text(encoding="utf-8")
+
+
+def fields(cls: str) -> list[str]:
+    m = re.search(r"public sealed class %s : MasterdataRecordBase.*?\n\{(.*?)\n\t// Properties" % re.escape(cls), _dump(), re.S)
+    if not m:
+        raise SystemExit(f"{cls}: not in {DUMP}")
+    return re.findall(r"<(\w+)>k__BackingField", m[1])
+
+
+def table(name: str) -> list[dict[str, str]]:
+    """A masterdata table as dicts, keyed by its record class's fields (`carddatas` → CardDatasRecord). Split on tabs,
+    never with the csv module (docs/gacha.md)."""
+    path = MASTER / f"{name.lower()}.tsv"
+    cols = fields(f"{name}Record")
+    out = []
+    for line in path.read_text(encoding="utf-8").split("\n")[1:]:  # the header row is column hashes
+        if line:
+            v = line.split("\t")
+            if len(v) != len(cols):
+                raise SystemExit(f"{path.name}: {len(v)} columns, {name}Record has {len(cols)}")
+            out.append(dict(zip(cols, v)))
+    return out
+
+
+def _skill_text(rows: list[dict], text: str, *extra: str) -> dict:
+    """One skill's levels: its text at each level, and the AP where it has one, written once when every level has the
+    same. Rows come sorted by level (a center skill has a row per effect at each level: the first holds the text)."""
+    by_level: dict[int, dict] = {}
+    for r in rows:
+        by_level.setdefault(int(r["SkillLevel"]), r)
+    levels = [by_level[k] for k in sorted(by_level)]
+    out: dict = {"t": [r[text] for r in levels]}
+    for key, col in zip(("ap",), extra):
+        vals = [int(r[col]) for r in levels]
+        out[key] = vals[0] if len(set(vals)) == 1 else vals
+    if len(set(out["t"])) == 1:
+        out["t"] = out["t"][:1]
+    return out
+
+
+class CardDetails:
+    """Reads the tables once; `write(series, entry)` writes one card's file and returns its list fields."""
+
+    def __init__(self, banner_dates: dict[int, str]):
+        self.banner_dates = banner_dates
+        self.rarity = {int(r["Id"]): r for r in table("CardRarities")}
+        self.datas: dict[int, list[dict]] = defaultdict(list)
+        for r in table("CardDatas"):
+            self.datas[int(r["CardSeriesId"])].append(r)
+        for rows in self.datas.values():
+            rows.sort(key=lambda r: int(r["EvolveTimes"]))
+        self.card_skill_series = {r["Id"]: r for r in table("CardSkillSeries")}
+        self.card_skills: dict[str, list[dict]] = defaultdict(list)
+        for r in table("CardSkills"):
+            self.card_skills[r["CardSkillSeriesId"]].append(r)
+        self.center_skills: dict[str, list[dict]] = defaultdict(list)
+        for r in table("CenterSkills"):
+            self.center_skills[r["CenterSkillSeriesId"]].append(r)
+        self.rhythm_skills: dict[str, list[dict]] = defaultdict(list)
+        for r in table("RhythmGameSkills"):
+            self.rhythm_skills[r["RhythmGameSkillSeriesId"]].append(r)
+        # a center 特性 is a row per effect (smile, pure, cool, …), all with the same name and text
+        self.center_attrs: dict[str, list[dict]] = defaultdict(list)
+        for r in table("CenterAttributes"):
+            self.center_attrs[r["CenterAttributeSeriesId"]].append(r)
+        for d in (self.card_skills, self.center_skills, self.rhythm_skills):
+            for rows in d.values():
+                rows.sort(key=lambda r: (int(r["SkillLevel"]), int(r.get("OrderId") or 0)))
+        self.style_voices = {r["VoiceName"]: r["Name"] for r in table("StyleVoices")}
+        self.style_movies: dict[int, list[dict]] = defaultdict(list)
+        for r in table("StyleMovies"):
+            self.style_movies[int(r["CardSeriesId"])].append(r)
+
+        con = sqlite3.connect(f"file:{RES_CATALOG}?mode=ro", uri=True)
+        labels = {r[0] for r in con.execute("select label from record")}
+        self.training_movie = {int(m[1]) for l in labels if (m := re.fullmatch(r"picture_ur_training_(\d{7})_in\.usm", l))}
+        self.voice_banks = {int(m[1]) for l in labels if (m := re.fullmatch(r"vo_card_(\d{7})\.acb", l))}
+        # the cues each bank holds, from scripts/export_card_voices.py's run, and kachagain's English: without them every
+        # card file would quietly lose its voices or English, so a checkout without them stops here
+        voices_json = ROOT / "public" / "assets" / "gacha" / "card-voice" / "voices.json"
+        for need, how in ((voices_json, "scripts/export_card_voices.py, or the bucket's gacha/card-voice/voices.json"),
+                          (SKILLS_EN, "scripts/import_kachagain_skills.py")):
+            if not need.exists():
+                raise SystemExit(f"{need.relative_to(ROOT)} is missing (from {how}); the card files need it")
+        self.voices = json.loads(voices_json.read_text(encoding="utf-8"))
+        self.skills_en = json.loads(SKILLS_EN.read_text(encoding="utf-8"))
+
+        # GP prize exchange (gpprizeexchanges: a card, ProductItemType 2, for MaterialItemNum GP coins from StartTime)
+        self.gp: dict[int, list[dict]] = defaultdict(list)
+        for r in table("GpPrizeExchanges"):
+            if r["ProductItemType"] == "2":
+                self.gp[int(r["ProductItemId"]) // 10].append({"cost": int(r["MaterialItemNum"]), "from": r["StartTime"][:10]})
+        # select tickets (selectticketseries + selectticketexchangerate: the cards a ticket could be exchanged for)
+        tickets = {r["Id"]: r for r in table("SelectTicketSeries")}
+        self.tickets: dict[int, list[dict]] = defaultdict(list)
+        for r in table("SelectTicketExchangeRate"):
+            if r["ExchangeItemType"] != "2":
+                continue
+            t = tickets[r["SelectTicketSeriesId"]]
+            entry = {"name": t["ExchangeTicketName"], "from": t["StartTime"][:10]}
+            # tickets that never expired end in 2035 or 2038 (placeholders, as GachaSeriesRecord's 2035)
+            if int(t["EndTime"][:4]) < 2035:
+                entry["to"] = t["EndTime"][:10]
+            s = int(r["ExchangeItemId"]) // 10
+            if entry not in self.tickets[s]:
+                self.tickets[s].append(entry)
+
+    def _card_skill(self, sid: str, skills: dict) -> str | None:
+        if sid == "0" or sid not in self.card_skill_series:
+            return None
+        if sid not in skills:
+            s = self.card_skill_series[sid]
+            skills[sid] = {"n": s["Name"], "i": int(s["SkillIcon"]), **_skill_text(self.card_skills[sid], "Description", "SkillCost")}
+            if s["IsExSpecialAppeal"] == "1":
+                skills[sid]["ex"] = 1
+        return sid
+
+    def _center(self, sid: str, skills: dict) -> str | None:
+        rows = self.center_skills.get(sid)
+        if not rows:
+            return None
+        key = f"c{sid}"
+        skills.setdefault(key, {"n": rows[0]["CenterSkillName"], **_skill_text(rows, "Description")})
+        return key
+
+    def _rhythm(self, sid: str, skills: dict) -> str | None:
+        rows = self.rhythm_skills.get(sid)
+        if not rows:
+            return None
+        key = f"r{sid}"
+        skills.setdefault(key, {"n": rows[0]["RhythmGameSkillName"], **_skill_text(rows, "Description", "ConsumeAP")})
+        return key
+
+    def _attr(self, sid: str, skills: dict) -> str | None:
+        rows = self.center_attrs.get(sid)
+        if not rows:
+            return None
+        key = f"a{sid}"
+        skills.setdefault(key, {"n": rows[0]["CenterAttributeName"], "t": [rows[0]["Description"]]})
+        return key
+
+    def _english(self, series: int, stages: list[dict], skills: dict[str, dict]) -> dict:
+        """kachagain's name and skills for the card: each skill matched to the card's skill of that slot and icon (the
+        special appeal's series changes with training, so one entry can fit several), kept where template() finds it
+        describes the game's 5.1.0 text."""
+        raw = self.skills_en.get(str(series))
+        if not raw:
+            return {}
+        out: dict[str, dict] = {}
+        for slot, icon, name, text in raw["skills"]:
+            for sid in {st["sis"][slot] for st in stages if st["sis"][slot]}:
+                if skills[sid].get("i") == icon and (tpl := template(text, skills[sid]["t"])):
+                    out[sid] = {"n": name, "t": tpl}
+        return {"en": {"name": raw["name"], "skills": dict(sorted(out.items()))}}
+
+    def write(self, series: int, entry: dict) -> dict:
+        rows = self.datas[series]
+        rarity = self.rarity[int(rows[0]["Rarity"])]
+        skills: dict[str, dict] = {}
+        stages = []
+        for r in rows:
+            e = int(r["EvolveTimes"])
+            top = int(rarity[f"Evolution{e}_MaxLevel"])
+            # UserOwnCard.GetLevelBoundaries (5.1.0 RVA 0x46F5B64): a stage runs from the previous stage's top level to
+            # its own; from 1 at EvolveTimes 0, and at 1 for DR, BR and mBR (Rarity 8, 9, 99), whose cards start there
+            # (an LR, which starts at 1 too, still counts from Evolution0_MaxLevel, 0); CalculateParam (0x46F5A30)
+            # interpolates the stats between them
+            first = e == 0 or (e == 1 and int(rows[0]["Rarity"]) in (8, 9, 99))
+            stage = {
+                "e": e, "lv": [1 if first else int(rarity[f"Evolution{e - 1}_MaxLevel"]), top],
+                "s0": [int(r[f"Initial{k}"]) for k in ("Smile", "Pure", "Cool", "Mental")],
+                "s1": [int(r[f"Max{k}"]) for k in ("Smile", "Pure", "Cool", "Mental")],
+                # School Idol Stage: スペシャルアピール, スキル, 特性; rhythm game: センタースキル, スキル, センター特性
+                "sis": [self._card_skill(r["SpecialAppealSeriesId"], skills), self._card_skill(r["SkillSeriesId"], skills),
+                        self._card_skill(r["AttributeId"], skills)],
+                "rg": [self._center(r["CenterSkillSeriesId"], skills), self._rhythm(r["RhythmGameSkillSeriesId"], skills),
+                       self._attr(r["CenterAttributeSeriesId"], skills)],
+            }
+            stages.append(stage)
+
+        # [cue, stylevoices' name, 1 where the file is the gacha's own gacha/voice/<series>_<1|2>.webm]
+        voices = []
+        for cue in VOICE_ORDER:
+            if cue in self.voices.get(str(series), {}):
+                g = re.fullmatch(r"gacha_000([12])", cue)
+                in_gacha = bool(g) and (GACHA_VOICE / f"{series}_{g[1]}.webm").exists()
+                voices.append([cue, self.style_voices.get(f"vo_card_{series}_{cue}")] + ([1] if in_gacha else []))
+        movies = [m["Name"] for m in sorted(self.style_movies.get(series, []), key=lambda m: int(m["MovieType"]))]
+        gacha_dates = sorted(d for g in entry.get("pool", []) + entry.get("fb", []) if (d := self.banner_dates.get(g)))
+        out = {
+            "style": int(rows[0]["Style"]), "mood": int(rows[0]["Mood"]),
+            "stages": stages, "skills": skills,
+            **({"voices": voices, "voiceLen": self.voices[str(series)]} if voices else {}),
+            **({"training": 1} if series in self.training_movie else {}),
+            **({"movies": movies} if movies else {}),
+            **({"gp": self.gp[series]} if series in self.gp else {}),
+            **({"tickets": self.tickets[series]} if series in self.tickets else {}),
+            **({"firstGacha": gacha_dates[0][:10]} if gacha_dates else {}),
+            **self._english(series, stages, skills),
+        }
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / f"{series}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+
+        last = stages[-1]
+        sis_skill = skills.get(last["sis"][1] or "")
+        rg_skill = skills.get(last["rg"][1] or "")
+        # the list's filters and sorts, as the game's card list has them (FilterListStyle / Mood / SkillAP,
+        # CardSortModel.SortType): style, mood, the stats at the top of the last stage, the skill's AP
+        return {
+            "st": out["style"], "mo": out["mood"], "x": last["s1"],
+            **({"ap": sis_skill["ap"] if isinstance(sis_skill["ap"], int) else sis_skill["ap"][-1]} if sis_skill and "ap" in sis_skill else {}),
+            **({"rap": rg_skill["ap"] if isinstance(rg_skill["ap"], int) else rg_skill["ap"][-1]} if rg_skill and "ap" in rg_skill else {}),
+            "sn": sorted({skills[k]["n"] for st in stages for k in st["sis"] + st["rg"] if k}),
+            **({"d": out["firstGacha"]} if "firstGacha" in out else {}),
+            **({"gp": 1} if series in self.gp else {}),
+            **({"tk": 1} if series in self.tickets else {}),
+        }

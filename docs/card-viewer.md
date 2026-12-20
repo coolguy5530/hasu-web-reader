@@ -1,0 +1,106 @@
+# The card pages (#156)
+
+A page for each card at its own address, and the list of every card, asked for on 2026-12-19 ("a full card viewer
+page, not just the modal"). Stacks on the gacha simulator (`docs/gacha.md`, branch `agents/156-gacha`). In the beta lane
+since 2026-12-19 (`beta` ed33cb19, the user's request; `docs/beta.md`).
+
+## Addresses
+
+- `cards.html`: every card. The list's search, filters and sort are in the query (`q`, `m`, `r`, `lt`, `st`, `mo`,
+  `ap`, `src`, `own`, `sort`, `dir=asc`).
+- `card/<series>.html`: one card, over the same list (the query keeps the list, so prev / next step through it as
+  filtered). The build writes one per card (`vite.config.ts`, `sharePages`): the built `cards.html` with the card's
+  name, rarity and member as its title and description and `gacha/og/<series>.jpg` as its link preview, so a link
+  pasted into a chat shows the card (the user's pick, 2026-12-19). The dev server answers these paths with
+  `cards.html`. `cards.html?c=<series>`, the first version's links, still opens the card.
+- The gacha's card popup (`CardViewer`, over a result) links to the card's page.
+
+## What the references do (surveyed 2026-12-19)
+
+- **sekai.best** (Project SEKAI): art tabs (normal / trimmed / trained), a list of label: value rows with links,
+  the skill with a level slider, stats with a card-level slider, side stories. No prev / next. On the list: grid /
+  agenda / comfy views, a filter panel, sort by id / rarity / release / power; filters kept in localStorage.
+- **hamproductions/llll** (UI ideas only; no assets from it): before and after art side by side, rarity and style
+  icons, a 2×2 stat grid, a limit-break select that changes every number, tabs for the two game modes with the skills.
+- **kachagain**: one table per card (art before / after, source, style, mood, skills as "12..30%" ranges); phones get
+  separate pages with portrait crops.
+- **wikiwiki llll_wiki**: card info, stats at several levels, the スクステ and スクショウ skills as Lv.1–14 tables,
+  voices, related cards.
+- **Hearthstone** (the official library, hearthpwn, HearthstoneTopDecks): big art next to linked facts, related
+  cards; the official library steps prev / next through the filtered list (arrow keys, swipe), filters in the address.
+
+## The data
+
+`scripts/build_gacha_catalog.py` calls `scripts/card_details.py`, which writes `public/data/cards/<series>.json`
+(about 1.6 KB gzipped each) and adds the list's fields to `cards.json`. It reads the 5.1.0 masterdata with each table's
+record class fields from `dump.cs`:
+
+| What | Where |
+| --- | --- |
+| Training stages: one `carddatas` row per `EvolveTimes` (0–4; DR, BR, LR start at 1) | `CardDatasRecord` (dump.cs 405672) |
+| Stats: スマイル / ピュア / クール / メンタル at the stage's first and top level (`Initial*`, `Max*`); `BeatPoint` is 100 on all 2,695 rows, so it isn't shown | `carddatas` |
+| Level ranges: each stage's top level (UR 60 / 80 / 100 / 110 / 120; LR and DR 100–140) | `cardrarities` `Evolution<n>_MaxLevel` |
+| School Idol Stage: スペシャルアピール (`SpecialAppealSeriesId`, changes with training), スキル (`SkillSeriesId`), 特性 (`AttributeId`): name, icon, AP (`SkillCost`), text at Lv.1–14 | `cardskillseries`, `cardskills` |
+| Rhythm game: センタースキル, スキル (`ConsumeAP`, which drops with training: Dream Believers 11 → 8), センター特性 (a row per effect, one text) | `centerskills`, `rhythmgameskills`, `centerattributes` |
+| Style (`Style` 1–4: Performer / Moodmaker / Cheerleader / Trickstar, `FilterListStyle`) and mood (`Mood` 1–3: Happy / Neutral / Mellow, `FilterListMood`) | `carddatas` |
+| Voices: the cues of the card's bank `vo_card_<series>.acb` (538 cards): `gacha_0001/0002`, `livestart_0001`, `skill_0001`, `spappeal_0001` (the last three named in `stylevoices`), on some cards `spappeal_0101` and `spduet_0101`, and `training_0001` / `message_0001` (`TPopupTrainingVoicePlayer`'s two buttons; 「ボイスメッセージ」) | raw CRI banks |
+| Movies: the home movies and get movie (`docs/gacha.md`) and `picture_ur_training_<series>_in/_loop` (354 cards) | raw USM |
+| How it was given out: the gacha banners (first date = the earliest banner start), GP PRIZE exchange (`gpprizeexchanges`: GP PRIZE交換チケット ×n from a date), select tickets (`selectticketseries` + `selectticketexchangerate`; end dates in 2035 and 2038 are "never closed" placeholders) | those tables |
+
+**Stats at a level** follow the game's code: `UserOwnCard.GetLevelBoundaries` (5.1.0 RVA 0x46F5B64) gives a stage's
+range as the previous stage's top level to its own (from 1 at stage 0, and at stage 1 for DR, BR and mBR, whose cards
+start there; an LR also starts at stage 1 but counts from its `Evolution0_MaxLevel`, 0), and
+`CalculateParam` (0x46F5A30) is `initial + ceil((max − initial) / (hi − lo) × (level − lo))`, the initial value
+where the range is empty. Limit break changes neither the stats nor the level cap (`GetStyleLevelRange`, 0x43EC1DC,
+returns the same range). The page's level slider runs over the chosen stage's range.
+
+Not in the dump, so left out: a release date (`cardseries.StartTime` is the placeholder 2022-12-31 15:00 on 531 of
+551 series; the page says when the card was first in a gacha instead), and how the 26 DR cards were given out (the
+page says the data doesn't have it).
+
+**English skill text** (the user's pick, 2026-12-19): kachagain's card list (`kachagain.com/linklike/cards.php`,
+367 cards, School Idol Stage skills only), credited and linked under the skills. `scripts/import_kachagain_skills.py`
+saves their entries as they are (`data_cache/kachagain_skills_en.json`); the catalog build (`card_details.py`)
+matches each of their skills by kind and icon file (their `icon_skill_<id>` is the game's `SkillIcon`) and keeps it
+only where it describes the game's 5.1.0 effect: as many "a..b" ranges as numbers that change with the level, each
+within rounding (max(0.5, 10 %)) of the game's Lv.1 and Lv.14 values. 1,634 of 1,756 match; the rest (effects the game
+changed after kachagain wrote them up, e.g. Sayaka's Dream Believers スキル, which became グルーヴィブーステッドアトラクト)
+show the game's Japanese. The page fills each range with the game's own number at the chosen level. Their English card
+names come along (shown under the Japanese name in English). Rhythm-game skills stay Japanese.
+
+## The page
+
+`src/gacha/CardPage.tsx`, data helpers in `src/gacha/cardDetail.ts`:
+
+- Header: back to the list, the name, its place in the list, prev / next (arrow keys; a horizontal swipe on the art).
+- The art (landscape, full width on a phone) with 特訓前 / 特訓後 and a full-screen view, and a row of thumbnails:
+  イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
+  movies play the intro, then loop).
+- Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
+  with their icons, limited type, pulled in this browser's gacha.
+- ステータス: the training stage (as the game counts it), a level slider over its range, the four stats (bars against
+  the highest value any card has).
+- スキル: スクールアイドルステージ / リズムゲーム (the game's `StatusViewSwitch`), a skill-level slider, each skill's
+  icon, name, AP and text with the game's numbers highlighted.
+- ボイス: each line with its length; one plays at a time.
+- 入手: first in a gacha, GP PRIZE, the banners that featured it and had it in their pool (links into the gacha),
+  select tickets (three, then the rest on a tap).
+- The member's other cards, then prev / next.
+- On a wide screen the picture and the voices / how to get are on the left, the facts, stats and skills on the right.
+
+## The list
+
+`src/gacha/CardsPage.tsx`: by member when unsorted (rarest first), with the search (card, member and skill names), the
+member row, the rarity chips, and the game's own card-list filter popup look (`GamePopup`): rarity, style, mood, skill
+AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled. Sorts after the game's
+`CardSortModel.SortType`: rarity, each stat, AP, plus the first gacha; a sorted list shows the value under each card.
+
+## Assets
+
+Exported 2026-12-19 and uploaded the same day (by the user, from the worktree, which also copied them into the main
+checkout's store): `icon/` (13 MB), `card-voice/`
+(242 MB, Opus 24 kb/s: the user's pick from samples at 48 / 32 / 24 / 16 kb/s; 48 was 450 MB), `ur-training/` (787 MB), `og/` (66 MB). The signer's `PUBLIC_PREFIXES` (`gacha/og/`) is live since revision
+`hasu-asset-signer-00013-8dt` (`docs/asset-server.md`).
+
+Not done: the after-training middle-vertical art for the list (only the first card's is exported), and the card's
+special appeal cut-in (`special_appeal_effect_<card id>`, a Timeline).

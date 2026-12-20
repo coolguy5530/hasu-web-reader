@@ -7,7 +7,9 @@ import { animGroup } from "../rng";
 import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
 import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
 import { GachaScene } from "./scene";
+import { MuteButton } from "../MuteButton";
 import { NOW_LOADING, useLoadingTask } from "../loading";
+import { loadAborted, loadFailed } from "../telemetry";
 import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type Timeline } from "./timeline";
 
 /**
@@ -88,8 +90,11 @@ interface CardRun {
   ready: boolean;
 }
 
-export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDone }: {
+export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDone, cardOnly = false }: {
   bannerId: number;
+  /** the card's reveal alone, no pack (GetCardAnimationSceneController.PlayCardAnimation, 0x4BE16D8: the point
+   * exchange's ExchangeDirection plays it for the card taken) */
+  cardOnly?: boolean;
   cards: PulledCard[];
   index: GachaIndex;
   /** card series you had before this pull (the code's OwnedCardIds) */
@@ -176,7 +181,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         const gate: Promise<unknown>[] = [];
         gate.push(loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj)));
         // SetPackSprites: the banner's pack, at its sprites' sizes and pivots (pack/<id>/pack.json)
-        gate.push(
+        if (!cardOnly) gate.push(
           loadPackGeo(bannerId).then((geo) => {
             if (!geo || cancelled || !scene) return;
             const art = (k: string) => {
@@ -197,7 +202,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           const sp = data.sprites[`card_set_back_sprite_${name}`];
           return { url: `/assets/gacha/anim/${sp.file}`, w: sp.w, h: sp.h, pivot: sp.pivot, ppu: sp.ppu };
         };
-        CARD_SET_BACK.forEach((id, i) => gate.push(scene!.setSprite(id, back(i < cards.length ? index.cards[cards[i].series].r : "R"))));
+        if (!cardOnly) CARD_SET_BACK.forEach((id, i) => gate.push(scene!.setSprite(id, back(i < cards.length ? index.cards[cards[i].series].r : "R"))));
 
         // which cards play after a Skip: not ones you already had below UR (CardAnimationPlayer.PlayAsync)
         const plays = (i: number) => {
@@ -485,7 +490,12 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         void Promise.all(gate.map((g) => g.catch(() => {}))).then(() => {
           if (cancelled) return;
           setLoading(null);
-          setPhase({ kind: "pack" });
+          if (cardOnly) {
+            // PlayCardAnimation: straight to the card's own timeline
+            const i = nextCard(0);
+            if (i < 0) return finish();
+            run = startCard(i);
+          } else setPhase({ kind: "pack" });
           last = performance.now();
           raf = requestAnimationFrame(frame);
         });
@@ -511,6 +521,16 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   const movieUrl = card && phase.kind === "card" && phase.movie ? assetUrl(urMovie(card.series, phase.movie)) : null;
   const showMovie = movieUrl && movieUrl !== movieFailed;
   useLoadingTask("card", loading === null && (waiting || (!!showMovie && movieWaiting)), null, NOW_LOADING);
+  // a UR movie the card moved on from before it could play: cut off
+  const moviePlaying = useRef(false);
+  useEffect(() => {
+    moviePlaying.current = false;
+    if (!showMovie || !movieUrl) return;
+    const url = movieUrl;
+    return () => {
+      if (!moviePlaying.current) loadAborted(url);
+    };
+  }, [showMovie, movieUrl]);
 
   return (
     <div
@@ -545,9 +565,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             loop={phase.kind === "card" && phase.movie === "loop"}
             onEnded={() => movieEndedRef.current()}
             onWaiting={() => setMovieWaiting(true)}
-            onPlaying={() => setMovieWaiting(false)}
+            onPlaying={() => {
+              moviePlaying.current = true;
+              setMovieWaiting(false);
+            }}
             onLoadStart={() => setMovieWaiting(true)}
             onError={() => {
+              loadFailed(movieUrl!);
               // a movie that won't load: an intro counts as ended, a loop leaves the scene showing
               if (phase.kind === "card" && phase.movie === "in") movieEndedRef.current();
               else setMovieFailed(movieUrl);
@@ -560,12 +584,19 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         {phase.kind === "card" && phase.info > 0 && info && (
           <div className="absolute" style={{ left: 72 * u, bottom: `calc(env(safe-area-inset-bottom) + ${110 * u}px)`, opacity: phase.info }}>
             <img src={assetUrl(animArt(cardInfoName(info.ch, info.f)))} alt="" style={{ width: 544 * u, height: 128 * u }} onError={(e) => (e.currentTarget.style.display = "none")} />
-            <div className="font-jp font-bold text-white drop-shadow" style={{ fontSize: 40 * u, marginTop: 8 * u }}>
-              {info.name}
+            {/* CardName: "[name]" in the character's colour (GachaCardInfo.SetInfo), FOT-RodinPro B 42 (Noto Sans JP here)
+                with its GachaInfoText material's white outline (_OutlineColor white, _OutlineWidth 0.4, _FaceDilate 0.3) */}
+            <div
+              className="whitespace-nowrap font-jp font-bold"
+              style={{ fontSize: 42 * u, marginTop: 8 * u, color: info.col ?? "#000", letterSpacing: `${-0.045}em`, WebkitTextStroke: `${9 * u}px #fff`, paintOrder: "stroke fill" }}
+            >
+              [{info.name}]
             </div>
           </div>
         )}
         {error && <p className="absolute inset-x-0 top-1/3 text-center font-jp text-sm text-white">{error}</p>}
+        {/* the sound on / off, out of the way of a UR / BR / LR movie */}
+        {!showMovie && <MuteButton t={s} />}
         {skipShown && (
           <button
             type="button"

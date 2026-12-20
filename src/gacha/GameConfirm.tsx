@@ -10,13 +10,15 @@ import { BigButton, JP, Label, rect, sliced, TPopup, ui, useCanvasUnit } from ".
  * 968 high. Left out: 特定商取引法に基づく表示 (a link to the shop's legal page, Body −274) and the not-enough-SIsCa
  * warning and charge button (the simulator has no wallet).
  */
-export function PullConfirm({ cost, count, points, ready, t, onCancel, onPull }: {
+export function PullConfirm({ cost, count, points, ready, note, t, onCancel, onPull }: {
   cost: HistoryEntry["cost"];
   count: number;
   /** the exchange points now, when the banner has an exchange */
   points: number | null;
   /** the banner's rates have loaded */
   ready: boolean;
+  /** the site's own UR-or-better mode, when it's on (in the place of the game's 特定商取引法 link) */
+  note?: string;
   t: Strings;
   onCancel: () => void;
   onPull: () => void;
@@ -38,6 +40,7 @@ export function PullConfirm({ cost, count, points, ready, t, onCancel, onPull }:
           </span>
         ))}
       </div>
+      {note && <Label style={{ ...JP, ...rect(u, 111, 425, 840, 72), color: "#73A1FF", fontSize: 30 * u }}>{note}</Label>}
       {/* ImageGuaranteePoints: 720 × 48 (ui_gacha_result10_continue_change_box, sliced 26), 420 below Body's top */}
       {points !== null && (
         <div style={{ ...rect(u, 171, 571, 720, 48), ...sliced(u, "ui_gacha_result10_continue_change_box", 26, 0, 26, 0), boxSizing: "border-box" }}>

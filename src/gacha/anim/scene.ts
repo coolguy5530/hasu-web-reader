@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { assetUrl } from "../../remoteAssets";
+import { loadFailed } from "../telemetry";
 import { hash, STEP, SystemSim, type CameraBasis, type SystemJson } from "../../live/particles";
 import { cachedTexture, SystemDraw } from "../../live/timelineEffects";
 import type { Pose, SceneJson, SceneNode } from "./timeline";
@@ -154,7 +155,7 @@ export class GachaScene {
           slot.mesh.material.needsUpdate = true;
         }
       },
-      () => {},
+      () => loadFailed(s.url),
     );
   }
 

@@ -24,6 +24,22 @@ export interface CardEntry {
   fb?: number[];
   /** banners whose pool had it */
   pool?: number[];
+  // what the list filters and sorts on (scripts/card_details.py), as the game's card list (FilterList*, CardSortModel):
+  /** style (1 Performer, 2 Moodmaker, 3 Cheerleader, 4 Trickstar) and mood (1 Happy, 2 Neutral, 3 Mellow) */
+  st: number;
+  mo: number;
+  /** スマイル, ピュア, クール, メンタル at the top of the last training stage */
+  x: number[];
+  /** AP of its School Idol Stage skill and its rhythm-game skill, at the last stage */
+  ap?: number;
+  rap?: number;
+  /** its skill names, both modes, for the search */
+  sn: string[];
+  /** first in a gacha (YYYY-MM-DD) */
+  d?: string;
+  /** given out as a GP PRIZE exchange, for a select ticket */
+  gp?: 1;
+  tk?: 1;
 }
 
 export interface CardsFile {
