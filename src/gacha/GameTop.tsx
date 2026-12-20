@@ -204,7 +204,7 @@ function gameTime(iso: string): string {
  * GachaPrizePoints is the same row for the pull-count prizes: 「引いた回数」, the count and 「プライズ」, whose CircleBadge
  * (ui_common_badgeicone, 32 × 32, 11 in from the button's top right) shows while a prize can be received.
  */
-export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, button = t.exchangeByPoint, badge, badgeLabel }: {
+export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, button = t.exchangeByPoint, badge, badgeLabel, disabled }: {
   u: number;
   points: number;
   onExchange: () => void;
@@ -213,6 +213,8 @@ export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, 
   button?: string;
   badge?: boolean;
   badgeLabel?: string;
+  /** not yet pressable (the banner's detail hasn't come) */
+  disabled?: boolean;
 }) {
   return (
     <div className="relative flex items-center" style={{ height: 92 * u }}>
@@ -225,8 +227,9 @@ export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, 
       <button
         type="button"
         onClick={onExchange}
+        disabled={disabled}
         aria-label={badge && badgeLabel ? `${button} (${badgeLabel})` : undefined}
-        className="relative -ml-[2%] flex items-center justify-center transition active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        className="relative -ml-[2%] flex items-center justify-center transition enabled:active:scale-95 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         style={{ ...sliced("ui_gacha_main_change_point_base", u), width: 371 * u, height: 92 * u }}
       >
         <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1 }}>{button}</span>
@@ -237,10 +240,14 @@ export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, 
   );
 }
 
-/** How tall PointsRoot is in units for a banner (PointsRoot.height below): 0 with neither row. */
+/** A points row's height (its button, 92) and how far the next one overlaps it (30 between the 48-high bars). */
+const ROW_H = 92;
+const ROW_OVERLAP = ROW_H - 48 - 30;
+
+/** How tall PointsRoot is in units for a banner: 0 with neither row. */
 export const pointsRootHeight = (banner: GachaBanner) => {
   const rows = (banner.exchange ? 1 : 0) + (banner.prize ? 1 : 0);
-  return rows ? 92 * rows - 14 * (rows - 1) : 0;
+  return rows ? ROW_H * rows - ROW_OVERLAP * (rows - 1) : 0;
 };
 
 /**
@@ -256,16 +263,19 @@ export function PointsRoot({ u, banner, detail, save, t, onOpen }: {
   onOpen: (kind: "exchange" | "prizes") => void;
 }) {
   if (!banner.exchange && !banner.prize) return null;
-  const ready = !!detail?.prizes?.some((p) => canReceive(save, banner, p));
+  // the detail can still be the last banner's for a render after a switch
+  const prizes = detail?.id === banner.id ? detail.prizes : undefined;
+  const ready = !!prizes?.some((p) => canReceive(save, banner, p));
   return (
     <div className="flex flex-col">
       {banner.exchange && <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />}
       {banner.prize && (
-        <div style={{ marginTop: banner.exchange ? -14 * u : 0 }}>
+        <div style={{ marginTop: banner.exchange ? -ROW_OVERLAP * u : 0 }}>
           <PointsRow
             u={u}
             points={playsOf(save, banner)}
-            onExchange={() => detail?.prizes && onOpen("prizes")}
+            onExchange={() => onOpen("prizes")}
+            disabled={!prizes}
             t={t}
             label={t.prizeCount}
             button={t.prizeButton}

@@ -374,7 +374,9 @@ Other sessions have these. Check before starting something that overlaps.
   with sound, the result, extras (SIsCa tally, exchange points, history, collection) and the card viewer. Its 2.2 GB of
   files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19). Left: gift bonus
   icons, the card face cropped from the full art
-  (CardFullFocusView3d's per-card coordinates), a recorded LR pull, select tickets.
+  (CardFullFocusView3d's per-card coordinates), a recorded LR pull, select tickets. The pull-count prizes (PR #294,
+  2026-12-20) wait on an upload, the user's call: 77 item icons (`gacha/item/`, 0.76 MB) and two sprites plus `ui.json`
+  (`gacha/ui/`), in the local store; until then their pictures don't load from the bucket.
 - **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
   docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
   Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since

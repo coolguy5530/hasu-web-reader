@@ -132,13 +132,9 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
     wanted = {f"icon_item_{i:07d}": f"item/{i}.webp" for i in items}
     wanted |= {f"icon_itemframe_item_{r:02d}": f"item/frame_{r}.webp" for r in sorted(set(items.values()))}
     wanted |= {f"ui_gacha_icon_giftbonus_{g}": f"item/grade_{g}.webp" for g in range(1, 7)}
-    # the newer item atlas first (the bundle index keeps the older copy of the gift icons), then the index's bundle for
-    # anything it doesn't have (the prizes' growth items and tickets are in other atlases)
+    # the newer item atlas first (the bundle index keeps the older copy of the gift icons), then the index's bundles for
+    # whatever it didn't have (the prizes' growth items and tickets are in other atlases), found once it's been read
     bundles = [GIFT_ITEM_ATLAS]
-    for name in wanted:
-        path = index.bundle_path(name)
-        if path and path not in bundles:
-            bundles.append(path)
     done: set[str] = set()
     found, total = 0, 0
     for path in bundles:
@@ -165,6 +161,11 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
             total += dest.stat().st_size
             found += 1
             print(f"{sp.m_Name}: {img.size[0]}x{img.size[1]} -> {rel}")
+        if path == GIFT_ITEM_ATLAS:
+            for name in wanted.keys() - done:
+                more = index.bundle_path(name)
+                if more and more not in bundles:
+                    bundles.append(more)
     if found != len(wanted):
         print(f"[WARN] gift: {found} of {len(wanted)} found")
     return total

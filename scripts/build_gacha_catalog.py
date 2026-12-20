@@ -219,6 +219,10 @@ def main() -> None:
     item_rows = {int(r[0]): r for r in tsv("items.tsv")}
     prize_items: dict[int, list[list]] = defaultdict(list)
     for r in tsv("gachaprizedatas.tsv"):
+        # ItemType 1 (items) and 3 (スタイルPt., the select ticket) both name an items.tsv row in 5.1.0 (their own
+        # ItemType column is 3 for those two too); anything else would need another table
+        if r[2] not in ("1", "3") or int(r[3]) not in item_rows:
+            sys.exit(f"gachaprizedatas {r[0]}: ItemType {r[2]}, item {r[3]} isn't an items.tsv row")
         it = item_rows[int(r[3])]
         prize_items[int(r[1])].append([int(r[3]), int(r[4]), int(it[5]), it[1].replace("\xa0", " ")])
     prizes: dict[int, list[list]] = defaultdict(list)

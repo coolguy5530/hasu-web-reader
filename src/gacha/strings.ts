@@ -115,7 +115,6 @@ export const STRINGS = {
     // rates (a webview in the game, not in the dump: drawn from its data)
     slots: (min: number, max: number) => (min === max ? `${min}枚目` : `${min}〜${max}枚目`),
     ratesNote: "ゲームではWebページで表示されていた内容を、データから表示しています。",
-    // exchange list and confirm (TPopupGachaExchangeList, GachaExchangeListItem, TPopupGachaExchangeConfirm)
     // pull-count prizes (GachaPrizePoints, TPopupGachaPrizeList, TPopupGachaPrizeReceivedDialog; TextManager)
     prizeCount: "引いた回数",
     prizeButton: "プライズ",
@@ -126,6 +125,7 @@ export const STRINGS = {
     prizeReady: "受け取れるプライズがあります",
     receivedTitle: "プレゼント受取",
     receivedText: "以下のプレゼントを受け取りました。",
+    // exchange list and confirm (TPopupGachaExchangeList, GachaExchangeListItem, TPopupGachaExchangeConfirm)
     exchangeTitle: "引き換え対象カード",
     exchangeCost: "必要引き換えPt.",
     exchangeLeftTitle: "引き換え可能回数",

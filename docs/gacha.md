@@ -152,7 +152,9 @@ them, both ticket-only 10-pulls (the notices: 「本ガチャを引いた累計�
   the 48-high bars: 「引いた回数」, the count, and 「プライズ」 on the same button sprite as the exchange's, with a
   CircleBadge (`ui_common_badgeicone`, 32 × 32, 11 in from the button's top right) while a prize can be received:
   `UpdatePrizeBadge` (0x4BDAF60) looks for one of the banner's prizes with `GachaPlayCount` ≤ the count that isn't in
-  `ReceivedGachaPrizeList`.
+  `ReceivedGachaPrizeList`. With both rows (1050318) PointsRoot, centred 375 up, reaches from 290 to 460: over the
+  select buttons' bottom (447) and the carousel's top (296) by a few units, as the game's own rects put it. プライズ is
+  greyed until the banner's detail (with its prizes) has loaded.
 - **The list** (`TPopupGachaPrizeList`, 1062 × 1722; `InitAsync` 0x4C05324): 「プライズ一覧」, the banner's prizes by
   `OrderId` (the received ones too), each a `GachaPrizeListItem` (`Initialize` 0x4BC066C): 「{0}回」 (`gacha_prize_text`,
   #73A1FF), the items in a 4-wide grid of 120 cells (each a CommonItemIcon with the Small label: ×N in a 32-high pill) and

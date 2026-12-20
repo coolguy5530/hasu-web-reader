@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
 import type { GachaBanner, GachaPrize } from "./catalog";
 import { ScrollList } from "./GameExchange";
-import { canReceive, playsOf, type GachaSave } from "./state";
+import { playsOf, type GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
 
@@ -106,7 +106,7 @@ export function PrizeList({ banner, prizes, save, t, onClose, onReceive }: {
       <div style={{ ...rect(u, 51, 152, 960, 1298), ...sliced(u, "ui_common_base_gray", 28, 28, 28, 28), boxSizing: "border-box" }} />
       <ScrollList u={u} x={51} y={152} w={960} h={1298}>
         {prizes.map((p) => (
-          <Cell key={p[0]} u={u} prize={p} plays={plays} received={p[0] in save.prizes} t={t} onReceive={() => canReceive(save, banner, p) && onReceive(p)} />
+          <Cell key={p[0]} u={u} prize={p} plays={plays} received={p[0] in save.prizes} t={t} onReceive={() => onReceive(p)} />
         ))}
       </ScrollList>
       {/* Footer: 312 high, padding 64, ButtonCancel 518 × 158 centred */}

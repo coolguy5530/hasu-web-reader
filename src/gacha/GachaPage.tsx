@@ -31,7 +31,7 @@ import { prefetchAnimation, prefetchPack } from "./anim/assets";
 // the pull animation (three.js), loaded at the first pull
 const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
 import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
-import { HeaderPill, PointsRoot, pointsRootHeight, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { HeaderPill, PointsRoot, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
 /**
  * The gacha simulator (#156, docs/gacha.md), laid out like Project SEKAI's gacha screen (ScreenLayerGachaSelect in
@@ -561,7 +561,7 @@ export default function GachaPage() {
           }}
         />
       )}
-      {dialog?.kind === "prizes" && banner && detail?.prizes && (
+      {dialog?.kind === "prizes" && banner && detail?.id === banner.id && detail.prizes && (
         <PrizeList
           banner={banner}
           prizes={detail.prizes}
@@ -803,7 +803,7 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
       </div>
       {/* Body/Bottom: PointsRoot over the select buttons (GroupNormalGachaButtons, 880 wide) */}
       <div className="absolute inset-x-0 flex flex-col items-center" style={{ bottom: `calc(env(safe-area-inset-bottom) + ${30 * u}px)`, gap: 16 * u }}>
-        {pointsRootHeight(banner) > 0 && (
+        {(banner.exchange || banner.prize) && (
           <div className="pointer-events-auto">
             <PointsRoot u={u} banner={banner} detail={detail} save={save} t={t} onOpen={onOpen} />
           </div>
