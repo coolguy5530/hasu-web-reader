@@ -1,5 +1,5 @@
 import { useLayoutEffect, type CSSProperties } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAROUSEL_ARROW, useCarouselPaging } from "../components/scrollCarousel";
 import { UNITS, cardUrl, unitLogoUrl } from "../characters/cast";
@@ -30,11 +30,23 @@ const LOGOS: Record<string, { url: string; w: number; h: number; tall?: boolean 
 };
 
 /**
+ * Members who joined after the game ended, so the dump has no card, colour or model for them: the 106th term's Mion
+ * Shinowa (紫輪 みおん). Her card is drawn in the shape of the game's (frame, grey name plate) around a face crop of the
+ * official site's visual (assets/official/), greyed out as not in the game, and opens her page on the official site
+ * (user's request, 2026-12-19; docs/data-not-from-the-dump.md).
+ */
+const NOT_IN_GAME: Record<string, { ja: string; en: string; face: string; href: string }[]> = {
+  "106th term": [
+    { ja: "紫輪 みおん", en: "Mion Shinowa", face: "/assets/assets/official/member_14_face.webp", href: "https://www.lovelive-anime.jp/hasunosora/member/14/" },
+  ],
+};
+const NO_COLOUR = "#94a3b8";
+
+/**
  * Each group's box, in its members' colours (the game has no unit colour: UnitsRecord has none): a band of each along
  * the top, and a wash of them left to right, so each colour sits over her card, fading towards the names.
  */
-function unitBox(cids: number[]): CSSProperties {
-  const colours = cids.map((cid) => MEMBER_COLORS[cid] ?? "#94a3b8");
+function unitBox(colours: string[]): CSSProperties {
   const bands = colours.map((c, i) => `${c} ${(i / colours.length) * 100}% ${((i + 1) / colours.length) * 100}%`).join(", ");
   const wash = colours.length > 1 ? colours.map((c) => `${c}40`).join(", ") : `${colours[0]}40, ${colours[0]}40`;
   return {
@@ -75,7 +87,7 @@ export function MembersRow({ className, style }: { className?: string; style?: C
         className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
       >
         {UNITS.map((u) => (
-          <div key={u.en} style={unitBox(u.members.map((m) => m.cid))} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10">
+          <div key={u.en} style={unitBox([...u.members.map((m) => MEMBER_COLORS[m.cid] ?? NO_COLOUR), ...(NOT_IN_GAME[u.en] ?? []).map(() => NO_COLOUR)])} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10">
             <div className="mb-2 flex h-11 items-end justify-center">
               {u.logo && LOGOS[u.logo] ? (
                 <img src={assetUrl(LOGOS[u.logo].url)} alt={u.en} loading="lazy" width={LOGOS[u.logo].w} height={LOGOS[u.logo].h} className={`${LOGOS[u.logo].tall ? "h-11" : "h-7"} w-auto`} />
@@ -98,6 +110,24 @@ export function MembersRow({ className, style }: { className?: string; style?: C
                       <img src={assetUrl(cardUrl(m))} alt="" loading="lazy" width={263} height={323} className="-ml-[9%] h-auto w-[118%] max-w-none" />
                     </span>
                     <span className="mt-1 block truncate text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">{m.en.split(" ")[0]}</span>
+                  </a>
+                </li>
+              ))}
+              {NOT_IN_GAME[u.en]?.map((m) => (
+                // container: the card's frame, border and plate in the sprite's proportions (its frame 223 × 283 px of
+                // the 263 × 323 sprite, 12 px down), so it lines up with the game's cards beside it
+                <li key={m.en} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0 [container-type:inline-size]">
+                  <a href={m.href} target="_blank" rel="noopener noreferrer" aria-label={`${m.ja} ${m.en}, not in the game (official site)`} className="group block focus-visible:outline-none">
+                    <span className="block pb-[12.56%] pt-[5.38%]">
+                      <span className="relative block aspect-[223/283] overflow-hidden rounded-[6.3cqw] bg-[#9a9a9a] opacity-60 shadow-[0_1.8cqw_9cqw_rgb(226_226_226/0.45)] grayscale transition-opacity group-hover:opacity-90 group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action">
+                        <img src={assetUrl(m.face)} alt="" loading="lazy" width={230} height={233} className="absolute left-[1.35cqw] top-[1.35cqw] h-[98.65cqw] w-[97.3cqw] rounded-t-[5cqw] object-cover" />
+                        <span lang="ja" className="absolute inset-x-0 bottom-0 flex h-[26.5cqw] items-center justify-center font-jp text-[10.8cqw] font-medium text-white">{m.ja}</span>
+                      </span>
+                    </span>
+                    <span className="mt-1 flex items-center gap-1 text-xs text-muted group-hover:text-fg">
+                      <span className="truncate group-hover:underline group-hover:underline-offset-4">{m.en.split(" ")[0]}</span>
+                      <ExternalLink size={11} className="shrink-0" aria-hidden />
+                    </span>
                   </a>
                 </li>
               ))}
