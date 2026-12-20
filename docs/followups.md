@@ -67,12 +67,12 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Cache API layer for live chunks and costumes** (#165) (left over from #137's plan, 2026-12-16): the data saver itself is
-  built (Practice on mobile data, `docs/choreo-viewer-performance.md` section 3); still open is caching motion,
-  sub-bones, lip-sync and GLBs by path, since signed URLs change on every request and loops re-download them.
-  Since 2026-12-17 the story reader's files (costumes, motions, props, BGM and their JSON) are kept in the Cache API
-  (`src/assetCache.ts`; `docs/asset-server.md`, "Asset versions and caching"); the live viewer's per-stream chunks
-  (motion, sub-bones, lip-sync, camera) and `<audio>` voices aren't yet.
+- **Serve the live chunks compressed** (#ISSUE) (2026-12-19, found measuring #165): the bucket stores the motion, lip and
+  sub-bone `.bin` chunks without `Content-Encoding`, so a minute of a live downloads 4.0–5.4 MB (fes-20251031, fes-20260330,
+  whole lives: 472 and 410 MB) where gzip -6 makes it 1.7–2.4 MB (200 and 180 MB). A first visit, every minute played and every live
+  not yet kept (`src/assetCache.ts`) would download 57–58% less. Needs the chunks re-uploaded `--gzip-local=bin` (or Brotli,
+  as the GLBs) and the versions regenerated: a bucket write of every live's chunks **(ask)**. Browsers decode it
+  transparently; the chunk loader reads `arrayBuffer()` and doesn't look at the encoding.
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience

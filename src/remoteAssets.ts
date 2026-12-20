@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { cachingFetch } from "./assetCache";
+import { cachingFetch, keepsCopy } from "./assetCache";
 import { dirVersion, requestMethod, requestSignal, requestUrl } from "./assetPaths";
 
 /**
@@ -217,7 +217,49 @@ function installFetchRetry() {
   };
 }
 
-/** `keepCopies`: keep the story's files in the Cache API (assetCache.ts); the story reader's entry point asks for it. */
+/**
+ * Images three.js loads with an <img> (TextureLoader: a venue's lightmaps, gobos and crowd atlas, which is also how
+ * GLTFLoader loads a GLB's own images on iPhone Safari) never reach fetch, so the site's copies (assetCache.ts) didn't
+ * have them: 4.6 MB of fes-20260330's venue came down again on every visit (2026-12-19). An image the copies keep is
+ * fetched instead and shown from a blob URL (revoked once loaded, as GLTFLoader does with a GLB's own images); others
+ * load as before.
+ */
+function installImageCopies() {
+  const load = THREE.ImageLoader.prototype.load;
+  THREE.ImageLoader.prototype.load = function (this: THREE.ImageLoader, url, onLoad, onProgress, onError) {
+    const resolved = this.manager.resolveURL((this.path ?? "") + url);
+    if (!keepsCopy(resolved) || THREE.Cache.get(resolved) !== undefined) return load.call(this, url, onLoad, onProgress, onError);
+    const image = document.createElementNS("http://www.w3.org/1999/xhtml", "img") as HTMLImageElement;
+    const fail = (e: unknown) => {
+      onError?.(e);
+      this.manager.itemError(resolved);
+      this.manager.itemEnd(resolved);
+    };
+    this.manager.itemStart(resolved);
+    window
+      .fetch(resolved)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}: ${resolved}`))))
+      .then((blob) => {
+        const src = URL.createObjectURL(blob);
+        image.addEventListener("load", () => {
+          URL.revokeObjectURL(src);
+          THREE.Cache.add(resolved, image);
+          onLoad?.(image);
+          this.manager.itemEnd(resolved);
+        }, { once: true });
+        image.addEventListener("error", (e) => {
+          URL.revokeObjectURL(src);
+          fail(e);
+        }, { once: true });
+        image.src = src;
+      })
+      .catch(fail);
+    return image;
+  };
+}
+
+/** `keepCopies`: keep the files the viewers load again in the Cache API (assetCache.ts); the story reader's and the choreo
+ * viewer's entry points ask for it. */
 export function installRemoteAssets(keepCopies = false) {
   installFetchRetry(); // underneath everything below
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
@@ -227,6 +269,7 @@ export function installRemoteAssets(keepCopies = false) {
   const nativeFetch = keepCopies ? cachingFetch(BASE, window.fetch.bind(window), refreshing) : window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
     nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
+  if (keepCopies) installImageCopies();
   if (BASE) {
     console.info(
       `[assets] ${PREFIXES.length ? PREFIXES.map((p) => `/assets/${p}*`).join(", ") : "all /assets/*"} -> ${BASE}`

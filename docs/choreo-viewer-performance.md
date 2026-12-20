@@ -368,9 +368,40 @@ go-ahead (a worker architecture).
      under gzip, but only −0.1 to −1.7% under Brotli, whose window already finds the FesOnly ponytail in the normal one.
   4. **TEXCOORD_1** (the costume shaders feed `in_TEXCOORD1` zeros): −1.3 to −2.4% (gzip), −1.5 to −2% (Brotli).
   5. zstd-supercompressed KTX2 (−6% under gzip, above) and lossless meshopt (bigger) lose to Brotli on the same bytes.
-- **Prefetch around the playhead and the loop region**, and keep motion chunks and GLBs in the
-  Cache API / IndexedDB so revisits and loop jumps never hit the network (signed URLs change, so key
-  the cache by asset path, not URL).
+- **Prefetch around the playhead and the loop region**: not done; the chunk loader keeps the chunks within 3 minutes
+  of the playhead (`chunkCache.ts`).
+- **Kept between visits** (#165, built 2026-12-19): the choreo viewer keeps what it fetches under `live/` (chunks,
+  venues and their textures, props, items, the live's JSON) and the costumes in the Cache API, as the reader has since
+  #216 (`src/assetCache.ts`; asset-server.md, "Asset versions and caching", for the budgets and what isn't kept). The
+  issue's premise was half right: a versioned signer link is the same for a whole 6-day window (asset-server.md),
+  so a desktop Chrome whose disk cache holds the files already didn't download them again; what re-downloaded was every
+  browser whose HTTP cache doesn't keep them (iPhone Safari keeps little, and phones' caches are small) and everyone
+  after the window rolls over. Measured with `scripts/live_cache.mjs` (production builds of main and of the change,
+  served from the local store by `scripts/slow_network_serve.mjs --kbps 9000 --rtt 170`, the signer's redirects and the
+  bucket's headers; iPhone viewport, CPU 4×, 3D stage on; fes-20260330 at 1100 s, B = fes-20251031; playback at 2×).
+  "HTTP cache off" is `Network.setCacheDisabled`, the stand-in for a phone or a new link window; "on" is a profile on
+  disk, a desktop Chrome. MB over the network, and when every member on stage had her model:
+
+  | | HTTP cache off: main | with the copies | HTTP cache on: main | with the copies |
+  | --- | --- | --- | --- | --- |
+  | (a) 友達になれる場所 (1100–1358 s) as an A–B loop, passes 2 and 3 | 40.7, 43.9 MB | 23.4, **2.5 MB** | 3.1, 2.4 MB | 3.1, 2.4 MB |
+  | (b) seek back 30 s after a minute, play 30 s | 0 MB | 0 MB | 0 MB | 0 MB |
+  | (c) the same link again | 65.7 MB, 21.6 s | **2.0 MB, 5.0 s** | 16.1 MB, 8.2 s | **0.5 MB, 3.4 s** |
+  | (d) A, B, then A again (the second A) | 65.7 MB, 22.3 s | **1.8 MB, 4.8 s** | 16.0 MB, 8.0 s | **0.6 MB, 4.0 s** |
+  | first visit | FIRSTOFF | | FIRSTON | |
+
+  - (a): main downloads each pass's chunks (22 MB) again and the costumes a phone freed 30 s after they left the stage
+    (`RIG_IDLE_MS`). With the copies, pass 2's 23.4 MB is pass 1's unfinished work (at 2× on 9 Mbps the song's costumes
+    and their top mip levels were still coming, one was aborted at the wrap, and so was chunk 23), not anything
+    downloaded twice; pass 3 is the audio alone.
+  - (b): nothing either way; the chunks within 3 minutes are still in memory and the costumes on stage stay loaded.
+  - (c), (d): what's left is `audio.m4a` (`<audio>`, not kept) and the page's code; with the HTTP cache on, main
+    downloads the costumes again because the revisit is fast enough that `slowConnection()` picks the half-size pair
+    over the 256 px one it has (the copies' `storedCopy` keeps the first pick; it never matched the choreo viewer's
+    unversioned costume URLs until this change).
+  - What a visit stores: fes-20260330's first load 57.7 MB in 90 copies, the loop's song 86.9 MB, A and B 118.8 MB.
+  - The frame after a load (paused at 1100 s, members, venue and crowd in view): main's, the change's first load and its
+    load from the copies are identical (0 px of 2.96 M; 4 px differ between any two runs, main's two included).
 
 ### J. Smaller things
 
@@ -473,7 +504,8 @@ Decisions:
   - Whenever the viewer switches by itself, show a dismissible notice ("Data saver on (mobile
     data) · Turn off") so nothing changes silently.
 - **Separately, for everyone:** a path-keyed Cache API layer for motion, sub-bones, lip-sync and
-  GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download).
+  GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download). Built 2026-12-19
+  (#165; section 2.I, "Kept between visits", where the premise is corrected: versioned links are stable for 6 days).
 
 What was built (2026-12-16, #137; `src/live/dataSaver.ts`, `LiveViewer.tsx`). The preset called Minimal above is
 Practice in the Quality menu:
@@ -497,7 +529,8 @@ Practice in the Quality menu:
 - Measured on fes-20231030 (Android layout, 60 s playing from 600 s, local assets): 14.9 MB on Light (phones' Auto
   default) vs 8.3 MB with the data saver; the difference is the sub-bones (6.6 MB/min there). The plan's 200 MB vs
   35–40 MB compared a computer's background preload, which phones haven't done since lowMemory.
-- Not done: With×MEETS (no Practice there; phones open it on Light) and the Cache API layer (the last decision above, #165).
+- Not done: With×MEETS (no Practice there; phones open it on Light). The Cache API layer (the last decision above) was built
+  on 2026-12-19 (#165).
 
 Effort: detection + defaults + prompt + notice ~half a day; lazy costumes / no sub-bones / no venue
 autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
