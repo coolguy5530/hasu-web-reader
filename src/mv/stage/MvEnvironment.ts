@@ -746,7 +746,11 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     // CameraDecoration.Setup: parented to the camera at localPosition forward × Distance (0.15 m), its prefab
     // position overwritten (a track on it still moves it)
     decoration.position.set(0, 0, CAMERA_DECORATION_DISTANCE);
+    // CameraDecoration.LateUpdate (RVA 0x64D9E44) sets the root's localScale every frame (the plane's scale here),
+    // replacing the prefab's own (0015's letterbox: 0.01)
+    decoration.scale.set(1, 1, 1);
     states.get(String(decorationId))!.rest.p.copy(decoration.position);
+    states.get(String(decorationId))!.rest.s.copy(decoration.scale);
   }
   const cameraCopies = (data.components ?? [])
     .filter((c) => c.class === "CopyTransform" && c.parameters?.parentNodeName === "mainCam")
@@ -1114,7 +1118,11 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
           decorationOffset.copy(decoration.position);
           decoration.position.set(0, 0, 0);
           plane.visible = mvCamera;
-          const k = CAMERA_DECORATION_DISTANCE * Math.tan((camera.fov * Math.PI) / 360);
+          // Distance × tan(fov / 2) of the FOV at 16:9 (SekaiCameraAspect.CalculateInvertVerticalFov undoes the widening
+          // on a narrower screen), so the decoration keeps its width
+          const v = (camera.fov * Math.PI) / 180;
+          const fov16x9 = camera.aspect >= 16 / 9 ? v : 2 * Math.atan((Math.tan(v / 2) * camera.aspect) / (16 / 9));
+          const k = CAMERA_DECORATION_DISTANCE * Math.tan(fov16x9 / 2);
           offsetM.makeTranslation(decorationOffset.x, decorationOffset.y, decorationOffset.z);
           m4.copy(root.matrixWorld).invert().multiply(camWorld).multiply(offsetM).decompose(plane.position, plane.quaternion, plane.scale);
           plane.scale.multiplyScalar(k);

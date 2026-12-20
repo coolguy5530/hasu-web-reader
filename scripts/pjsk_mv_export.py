@@ -203,14 +203,17 @@ def bake_and_sample(work: list[dict], bundles: Path, unity: Path, project: Path,
         run_unity(unity, project, "MvSample.Run", "MS_JOB", {"jobs": jobs}, logs / f"sample-{tag}.log")
 
 
-CAMERA, GAMEOBJECT = 20, 1  # generic binding typeIDs
+CAMERA, GAMEOBJECT, BEHAVIOUR = 20, 1, 114  # generic binding typeIDs
 FIELD_OF_VIEW, M_ENABLED, M_ISACTIVE = (zlib.crc32(s) for s in (b"field of view", b"m_Enabled", b"m_IsActive"))
+# SubCamera's switches (SubCamera.LateUpdate, RVA 0x561D194: activeTarget -> the Camera LookAt(target); useCameraParam ->
+# FOV = cameraParameter.localPosition.z x 100); both off in the SubCamera rig prefab
+ACTIVE_TARGET, USE_CAMERA_PARAM = zlib.crc32(b"activeTarget"), zlib.crc32(b"useCameraParam")
 
 
 def camera_fields(w: dict) -> None:
-    """For each camera clip that animates its Camera component (KILLER's sub camera: `subCam/Camera`'s pose and the
-    Camera's own field of view, no parameter node), add to camera/<clip>.json the field of view per frame ("fov") and
-    whether the camera draws ("on": the Camera enabled and its GameObjects active), on MvSample's 60 fps frames."""
+    """For each camera clip that animates its Camera or SubCamera component, add to camera/<clip>.json, on MvSample's
+    60 fps frames: the Camera's field of view ("fov"), whether the camera draws ("on": the Camera enabled and its
+    GameObjects active), and SubCamera's "activeTarget" and "useCameraParam" switches."""
     env = UnityPy.load(str(w["src"]["camera"]))
     names = set(w["meta"]["clips"]["camera"]) | set(w["meta"]["clips"].get("subCamera", []))
     for o in env.objects:
@@ -220,7 +223,7 @@ def camera_fields(w: dict) -> None:
         if ct["m_Name"] not in names:
             continue
         binds = ct["m_ClipBindingConstant"]["genericBindings"]
-        if not any(b["typeID"] == CAMERA for b in binds):
+        if not any(b["typeID"] in (CAMERA, BEHAVIOUR, GAMEOBJECT) for b in binds):
             continue
         _, vals, _ = UA.decode_clip(ct, 60)
         rows, i = {}, 0
@@ -240,6 +243,10 @@ def camera_fields(w: dict) -> None:
         if fov:
             d["fov"] = [round(float(x), 4) for x in fov[0]]
         d["on"] = [int(x) for x in on]
+        for key, attr in (("activeTarget", ACTIVE_TARGET), ("useCameraParam", USE_CAMERA_PARAM)):
+            rs = [r for (_p, ty, at), r in rows.items() if ty == BEHAVIOUR and at == attr]
+            if rs:
+                d[key] = [int(v > 0.5) for v in vals[rs[0]]]
         path.write_text(json.dumps(d))
 
 
