@@ -293,13 +293,22 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   1280 × 768 target (`cameraInfo.subCameraCustomWidth` × `Height`) at its clip's own FOV, before the main pass, and holds
   its last frame while it's off, with the rig prefab's clear colour and near / far planes ("The game's camera rigs").
   The monitors on the main camera get the previous finished frame (`copyMainFeed`).
-  - Two sub camera layouts: 0212 and 0325 move `subCam` and a parameter node (FOV = z × 100), KILLER moves
-    `subCam/Camera` and animates the Camera's own `field of view` (30°), `m_Enabled` and `m_IsActive`.
-    `pjsk_mv_export.py` (export version 3) reads those fields from the clip itself (`camera_fields`, `UA.decode_clip`
-    at MvSample's 60 fps frames), and the package writes the FOV and the runs of frames the camera is off (`off`).
+  - The rig is `SubCamera / subCam / {Camera, CamParam, target}` (prefab: all at the identity but `CamParam` z 0.35;
+    `SubCamera.target` is that `target`, `activeTarget` and `useCameraParam` off). The 37 MVs with a sub camera clip
+    animate every combination (2026-12-19 survey): the root, `subCam` and `subCam/Camera` transforms, `target`,
+    `CamParam`, the Camera's `field of view`, `m_Enabled` and `m_IsActive`, SubCamera's `activeTarget` and
+    `useCameraParam`, CameraAdjustment on the root. `SubCamera.LateUpdate` (RVA 0x561D194): with `activeTarget` the
+    Camera's transform does `LookAt(target)`; with `useCameraParam` the FOV is `CamParam.localPosition.z × 100`;
+    otherwise the Camera's own. `pjsk_mv_export.py` (export version 3) reads the components' fields from the clip
+    itself (`camera_fields`, `UA.decode_clip` at MvSample's 60 fps frames); `pjsk_mv_package.py`'s `sub_camera`
+    composes root · subCam · Camera from the sampled local transforms (the prefab's rest where a node isn't animated),
+    turns to the target where `activeTarget` is on (not where `target` sits on the camera, as in 0212, 0325, 0498, 0540
+    and 103980–103983, which never move it: `Transform.LookAt` leaves a zero view vector alone), and writes the FOV,
+    the focus (`CamParam`'s scale.x under `useCameraParam`) and the runs of frames the camera is off (`off`).
+    CameraAdjustment on the sub camera isn't applied. 35 packaged MVs have a SubCamera track.
     `subCam`'s own rest pose (the rig prefab's) is the identity: KILLER's sub camera sits at x = 50 m
     (glTF), looking along −z, through the whole song.
-  - MVs exported before version 3 have no sub camera samples (KILLER was redone 2026-12-19); `--all` redoes the rest.
+  - All 228 MVs were re-exported at version 3 on 2026-12-19.
 - **Checked** against the official ROKI video (2026-12-18, `.inspect-tmp/pjsk-mv/stage4b/0002/grid.jpg`, 6 times):
   the room, its light and the animated floating ロックンロール text match at every time.
 - **Skinned meshes** (2026-12-19): a SkinnedMeshRenderer is a skinned glTF mesh whose joints are the prefab's own nodes

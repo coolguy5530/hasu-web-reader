@@ -37,6 +37,109 @@ SUB_CAM_CAMERA = zlib.crc32(b"subCam/Camera")
 CHAR_TRACK = re.compile(r"^Character(\d+)(?:_(Female|Male))?$")
 
 
+def off_runs(on: list | None) -> list:
+    """[first, last] frame of each run the camera is off (its Camera disabled or a GameObject inactive)."""
+    if not on or all(on):
+        return []
+    off, start = [], None
+    for f, v in enumerate(on + [1]):
+        if not v and start is None:
+            start = f
+        elif v and start is not None:
+            off.append([start, f - 1])
+            start = None
+    return off
+
+
+def qmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    ax, ay, az, aw = np.moveaxis(a, -1, 0)
+    bx, by, bz, bw = np.moveaxis(b, -1, 0)
+    return np.stack([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz], -1)
+
+
+def qrot(q: np.ndarray, v: np.ndarray) -> np.ndarray:
+    u, w = q[..., :3], q[..., 3:4]
+    t = 2 * np.cross(u, v)
+    return v + w * t + np.cross(u, t)
+
+
+def look_rotation(f: np.ndarray) -> np.ndarray:
+    """Unity's Quaternion.LookRotation(forward, Vector3.up) per row (Transform.LookAt's worldUp default)."""
+    z = f / np.maximum(np.linalg.norm(f, axis=-1, keepdims=True), 1e-9)
+    x = np.cross([0.0, 1.0, 0.0], z)
+    x /= np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-9)
+    y = np.cross(z, x)
+    m = np.stack([x, y, z], -1)  # columns: right, up, forward
+    out = np.zeros((len(f), 4))
+    for i, r in enumerate(m):
+        tr = r[0, 0] + r[1, 1] + r[2, 2]
+        if tr > 0:
+            s_ = np.sqrt(tr + 1) * 2
+            out[i] = [(r[2, 1] - r[1, 2]) / s_, (r[0, 2] - r[2, 0]) / s_, (r[1, 0] - r[0, 1]) / s_, s_ / 4]
+        elif r[0, 0] > r[1, 1] and r[0, 0] > r[2, 2]:
+            s_ = np.sqrt(1 + r[0, 0] - r[1, 1] - r[2, 2]) * 2
+            out[i] = [s_ / 4, (r[0, 1] + r[1, 0]) / s_, (r[0, 2] + r[2, 0]) / s_, (r[2, 1] - r[1, 2]) / s_]
+        elif r[1, 1] > r[2, 2]:
+            s_ = np.sqrt(1 + r[1, 1] - r[0, 0] - r[2, 2]) * 2
+            out[i] = [(r[0, 1] + r[1, 0]) / s_, s_ / 4, (r[1, 2] + r[2, 1]) / s_, (r[0, 2] - r[2, 0]) / s_]
+        else:
+            s_ = np.sqrt(1 + r[2, 2] - r[0, 0] - r[1, 1]) * 2
+            out[i] = [(r[0, 2] + r[2, 0]) / s_, (r[1, 2] + r[2, 1]) / s_, s_ / 4, (r[1, 0] - r[0, 1]) / s_]
+    return out
+
+
+SUB_ROOT, SUB_CAM_PARAM, SUB_TARGET = 0, zlib.crc32(b"subCam/CamParam"), zlib.crc32(b"subCam/target")
+# the SubCamera rig prefab's rest (the app's own data, docs/pjsk-mv.md, "The game's camera rigs"): every node at the
+# identity but CamParam (z 0.35); the Camera's field of view 30
+SUB_REST = {SUB_CAM_PARAM: (np.array([0.0, 0.0, 0.35]), np.array([0.0, 0.0, 0.0, 1.0]), np.ones(3))}
+SUB_FOV = 30.0
+
+
+def sub_camera(d: dict, a: np.ndarray) -> np.ndarray:
+    """The sub camera per frame, as SubCamera.LateUpdate (RVA 0x561D194) leaves its Camera: posed by the rig
+    (SubCamera root · subCam · subCam/Camera, each node's sampled local transform or the prefab's rest), turned to
+    LookAt(subCam/target) where activeTarget is on, FOV = CamParam.localPosition.z × 100 where useCameraParam is on,
+    otherwise the Camera's own field of view; focus CamParam's scale.x then, NaN otherwise. Unity axes."""
+    F = d["frames"]
+    idx = {h: i for i, h in enumerate(d["paths"])}
+
+    def local(h):
+        if h in idx:
+            r = a[:, idx[h]].astype(np.float64)
+            return r[:, 0:3], r[:, 3:7] / np.maximum(np.linalg.norm(r[:, 3:7], axis=1, keepdims=True), 1e-9), r[:, 7:10]
+        p, q, sc = SUB_REST.get(h, (np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0]), np.ones(3)))
+        return np.tile(p, (F, 1)), np.tile(q, (F, 1)), np.tile(sc, (F, 1))
+
+    def world(chain):
+        P, Q, S = np.zeros((F, 3)), np.tile([0.0, 0.0, 0.0, 1.0], (F, 1)), np.ones((F, 3))
+        for h in chain:
+            p, q, sc = local(h)
+            P = P + qrot(Q, S * p)
+            Q = qmul(Q, q)
+            S = S * sc
+        return P, Q
+
+    pos, rot = world([SUB_ROOT, SUB_CAM, SUB_CAM_CAMERA])
+    if "activeTarget" in d and any(d["activeTarget"]):
+        tpos, _ = world([SUB_ROOT, SUB_CAM, SUB_TARGET])
+        look = look_rotation(tpos - pos)
+        # Transform.LookAt leaves the rotation alone when the target is where the camera is (a zero view vector: the
+        # look rotation fails and nothing is set), as in the MVs that switch activeTarget on but never move `target`
+        # off the rig's subCam (0212, 0325, 0498, 0540, 103980-103983)
+        apart = np.linalg.norm(tpos - pos, axis=1) > 1e-5
+        on = (np.array(d["activeTarget"], bool)[:F] & apart)[:, None]
+        rot = np.where(on, look, rot)
+    fov = np.array(d["fov"], np.float64)[:F] if "fov" in d else np.full(F, SUB_FOV)
+    focus = np.full(F, np.nan)
+    if "useCameraParam" in d and any(d["useCameraParam"]):
+        pp, _, ps = local(SUB_CAM_PARAM)
+        use = np.array(d["useCameraParam"], bool)[:F]
+        fov = np.where(use, pp[:, 2] * 100, fov)
+        focus = np.where(use, ps[:, 0], focus)
+    return np.concatenate([pos, rot, fov[:, None], focus[:, None]], axis=1)
+
+
 def package(src: Path, dest: Path) -> dict:
     m = json.loads((src / "mv.json").read_text())
     if not m.get("complete"):
@@ -67,8 +170,14 @@ def package(src: Path, dest: Path) -> dict:
     for name, anchor in clips:
         d = json.loads((src / "camera" / f"{name}.json").read_text())
         a = np.array(d["data"], dtype=np.float32).reshape(d["frames"], len(d["paths"]), 10)
-        if anchor == SUB_CAM and anchor not in d["paths"] and SUB_CAM_CAMERA in d["paths"]:
-            anchor = SUB_CAM_CAMERA  # KILLER's layout: subCam/Camera posed, the Camera's own field of view
+        if anchor == SUB_CAM:
+            out = sub_camera(d, a)
+            out.astype("<f4").tofile(dest / "camera" / f"{name}.bin")
+            cameras[name] = {"frames": d["frames"], "fps": d["fps"]}
+            off = off_runs(d.get("on"))
+            if off:
+                cameras[name]["off"] = off
+            continue
         cam = d["paths"].index(anchor)
         # the parameter node: the other one (PostEffectV2.parameterTransform for the main camera, SubCamera.cameraParameter
         # for the sub camera), position.z × 100 = FOV, scale.x = focus
@@ -88,16 +197,8 @@ def package(src: Path, dest: Path) -> dict:
             out = np.concatenate([a[:, cam, 0:7], np.full((len(a), 2), np.nan, np.float32)], axis=1)
         out.astype("<f4").tofile(dest / "camera" / f"{name}.bin")
         cameras[name] = {"frames": d["frames"], "fps": d["fps"]}
-        on = d.get("on")
-        if on and not all(on):
-            # [first, last] frame of each run the camera is off (its Camera disabled or a GameObject inactive)
-            off, start = [], None
-            for f, v in enumerate(on + [1]):
-                if not v and start is None:
-                    start = f
-                elif v and start is not None:
-                    off.append([start, f - 1])
-                    start = None
+        off = off_runs(d.get("on"))
+        if off:
             cameras[name]["off"] = off
 
     for v in m["vocals"]:
