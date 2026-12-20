@@ -704,11 +704,11 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   Believers' 1in verse falls at grid beat 69.47 / 99.17 / 69.96 / 69.04 / 70.33 across its performances (every position
   in the bar, half a beat off in fes-20240429), though 1in and 2in agree within each one; snapping to it put the MIX on
   the off-beats there (the user, 2026-12-19). So a counted chant is counted from the line it leads into, at its bar
-  line: its first syllable, or the word a `gapAfter`'s `downbeat` names when the line opens on a pickup. Dream
-  Believers' verses do (むねに|舞, ここで|出: about 1.5 beats where the alignment gets it right, SAKURA's 2in; most
-  performances' alignment puts the pickup about 4.8 beats early, so ending on the first syllable came in a bar early).
-  With `downbeat` the 1in and 2in MIX end 232 beats (58 bars) apart in all seven performances. The other songs' pickups
-  aren't checked yet (one performance each, nothing to compare). Other rows wipe
+  line: its first syllable, or a `gapAfter`'s `barLine` (a word of that line and beats from it). Dream Believers' bar
+  line is 4 beats before 舞 / 出 (by ear, the user, 2026-12-19: on the first syllable it came in a little early, on 舞 a
+  bar late). Its first syllables' alignment wanders (むねに sits 4.7–5.0 beats before 舞 in most performances, 1.4 in
+  SAKURA's 2in), 舞's doesn't: from it the 1in and 2in MIX end 232 beats (58 bars) apart in all seven performances. The
+  other songs' bar lines aren't checked yet (one performance each, nothing to compare). Other rows wipe
   evenly (their tokens one share each).
   A lone uncounted chant's lead-in shows in the 3.2 s before it (inside its window when the previous placement leaves
   under 1.2 s, as 全方位キュン♡'s ending after its I love you), and the next MIX is previewed (dimmed, with its name)
