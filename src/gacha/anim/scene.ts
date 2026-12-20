@@ -59,6 +59,8 @@ interface SpriteSlot {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   /** the sprite's world size and pivot when drawn simple: [w, h, pivotX, pivotY] in units */
   geom: [number, number, number, number] | null;
+  /** the sprite last set, so a texture that arrives after a newer one doesn't replace it */
+  url: string | null;
   baseColor: THREE.Color;
   baseAlpha: number;
 }
@@ -67,7 +69,7 @@ interface SpriteSlot {
  * whose maskInteraction is 1 (inside) or 2 (outside) are tested against, as Unity draws them. */
 interface MaskSlot {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  geom: [number, number] | null;
+  url: string | null;
 }
 
 export interface RuntimeSprite {
@@ -148,7 +150,7 @@ export class GachaScene {
     mesh.visible = false;
     o.add(mesh);
     const c = n.color ?? [1, 1, 1, 1];
-    const slot: SpriteSlot = { node: n, mesh, geom: null, baseColor: new THREE.Color(c[0], c[1], c[2]), baseAlpha: c[3] };
+    const slot: SpriteSlot = { node: n, mesh, geom: null, url: null, baseColor: new THREE.Color(c[0], c[1], c[2]), baseAlpha: c[3] };
     this.sprites.set(n.id, slot);
     if (n.sprite && this.data.sprites[n.sprite]) {
       const s = this.data.sprites[n.sprite];
@@ -175,7 +177,7 @@ export class GachaScene {
     mesh.visible = false;
     mesh.renderOrder = -1e9;
     o.add(mesh);
-    this.masks.set(n.id, { mesh, geom: null });
+    this.masks.set(n.id, { mesh, url: null });
   }
 
   /** SpriteMask.sprite = … (at its own size about its pivot, as setSprite). */
@@ -185,11 +187,12 @@ export class GachaScene {
     const ppu = s.ppu ?? 100;
     const [px, py] = s.pivot ?? [0.5, 0.5];
     const [w, h] = [s.w / ppu, s.h / ppu];
-    slot.geom = [w, h];
+    slot.url = s.url;
     slot.mesh.scale.set(w, h, 1);
     slot.mesh.position.set((0.5 - px) * w, (0.5 - py) * h, 0);
     return texture(s.url).then(
       (t) => {
+        if (slot.url !== s.url || slot.mesh.material.map === t) return;
         slot.mesh.material.map = t;
         slot.mesh.material.needsUpdate = true;
       },
@@ -217,6 +220,7 @@ export class GachaScene {
     if (!s) {
       slot.mesh.material.map = null;
       slot.geom = null;
+      slot.url = null;
       slot.mesh.visible = false;
       return Promise.resolve();
     }
@@ -225,11 +229,12 @@ export class GachaScene {
     const [px, py] = s.pivot ?? [0.5, 0.5];
     const [w, h] = n.drawMode && n.size ? n.size : [s.w / ppu, s.h / ppu];
     slot.geom = [w, h, px, py];
+    slot.url = s.url;
     slot.mesh.scale.set(w, h, 1);
     slot.mesh.position.set((0.5 - px) * w, (0.5 - py) * h, 0);
     return texture(s.url).then(
       (t) => {
-        if (slot.geom && slot.geom[0] === w && slot.geom[1] === h) {
+        if (slot.url === s.url && slot.geom && slot.geom[0] === w && slot.geom[1] === h) {
           slot.mesh.material.map = t;
           slot.mesh.material.needsUpdate = true;
         }
@@ -428,7 +433,7 @@ export class GachaScene {
     for (const pl of this.playing.values()) pl.draw.dispose();
     this.playing.clear();
     for (const t of this.particleTextures.values()) t.dispose();
-    for (const slot of this.sprites.values()) {
+    for (const slot of [...this.sprites.values(), ...this.masks.values()]) {
       slot.mesh.geometry.dispose();
       slot.mesh.material.dispose();
     }

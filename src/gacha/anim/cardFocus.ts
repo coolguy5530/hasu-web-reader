@@ -39,6 +39,7 @@ export function cardFocus(
   const [mw, mh] = [mask.w / (mask.ppu ?? 100), mask.h / (mask.ppu ?? 100)];
   const axis = art.w / art.h < mask.w / mask.h ? 0 : 1;
   const c = extent(mw, mh, axis) / extent(aw, ah, axis);
+  // the offset divides the rect's pixels by a literal 100 (Apply's 0x42c80000), whatever the sprite's ppu
   return {
     pos: [((x / 1e6) * art.w) / 100 * c, ((y / 1e6) * art.h) / 100 * c, 0],
     scale: [scale * c, scale * c, 1],

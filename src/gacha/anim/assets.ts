@@ -1,5 +1,6 @@
 import { assetUrl } from "../../remoteAssets";
 import type { GachaIndex } from "../catalog";
+import { fullArt } from "../cards";
 import { bgmPath, fetchWithProgress, gachaSound, loadSoundJson } from "../sound";
 import { loadFailed } from "../telemetry";
 import type { PulledCard } from "../state";
@@ -55,9 +56,11 @@ export function loadPackGeo(bannerId: number): Promise<Geo | null> {
 }
 
 export const animArt = (name: string) => `/assets/gacha/anim-art/${name}.webp`;
-/** the card's face in the pull: its first card's full art (image_card_full, written 1280 × 830 of its 1728 × 1120), which
- * CardFullFocusView3d crops (cardFocus.ts) */
-export const cardFace = (cardId: number) => `/assets/gacha/card-full/${cardId}.webp`;
+/** the card's face in the pull: its first card's full art (image_card_full), which CardFullFocusView3d crops
+ * (cardFocus.ts) */
+export const cardFace = fullArt;
+/** that art's sprite: 1728 × 1120 px at 100 a unit for every gacha card's first card (5.1.0, checked 2026-12-19; the
+ * bucket's copies are 1280 × 830), which the crop's fit and offset are worked out from */
 export const CARD_FULL = { w: 1728, h: 1120, ppu: 100 };
 export const effectBgName = (ebg: number) => `image_gacha_effect_bg_${String(ebg).padStart(5, "0")}`;
 export const cardInfoName = (chara: number, frame: string) => `image_gacha_cardinfo_${chara}_${frame.slice(0, 2)}`;

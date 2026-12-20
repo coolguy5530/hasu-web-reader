@@ -217,8 +217,11 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           return -1;
         };
         // card_open_front's rotation when Apply measures the bounds: every clip that turns it ends where it's stored,
-        // (0, 0, 5), the state the first card starts from
+        // (0, 0, 5), the state the first card starts from; its ancestors are all at identity (scene.json, 5.1.0), so
+        // that's its world rotation too
         const focusEuler = data.nodes.find((n) => n.id === CARD_FOCUS)?.euler ?? [0, 0, 0];
+        // the last card whose face was set (an earlier one's art arriving late leaves the crop alone)
+        let faceSet = 0;
         const art = (name: string) => {
           const [w, h, px, py, ppu] = artGeo[name] ?? [720, 990, 0.5, 0.5, 100];
           return { url: animArt(name), w, h, pivot: [px, py] as [number, number], ppu };
@@ -231,12 +234,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           const back = art("image_gacha_card_back");
           const face = { url: cardFace(c.c), ...CARD_FULL };
           const f = cardFocus(face, back, c.fc, focusEuler);
-          scene!.setTransform(CARD_FRONT, f.pos, f.scale);
+          const mine = ++faceSet;
           return Promise.all([
             scene!.setSprite(CARD_BACK, back),
             scene!.setMaskSprite(CARD_FOCUS, back),
             scene!.setSprite(CARD_FOCUS_BG, back),
-            scene!.setSprite(CARD_FRONT, face),
+            // the crop moves with the art it's for, once that's on
+            scene!.setSprite(CARD_FRONT, face).then(() => mine === faceSet && scene!.setTransform(CARD_FRONT, f.pos, f.scale)),
             c.ebg ? scene!.setSprite(UR_CUT_IN, art(effectBgName(c.ebg))) : null,
             c.unit ? scene!.setSprite(UR_LOGO, art(`image_gacha_unit_logo_${c.unit}`)) : null,
           ]);
