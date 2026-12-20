@@ -185,21 +185,24 @@ class GachaSound {
   private progress = new Map<string, number>();
   /** BGM downloads that have finished, arrived or failed */
   private bgmSettled = new Set<string>();
+  /** BGMs being fetched and decoded for playing (buffer), until their AudioBuffer is ready or failed */
+  private decoding = new Set<string>();
 
   private notify() {
     this.listeners.forEach((fn) => fn());
   }
 
   /**
-   * The BGM the screen wants, while it's downloading: its download's progress, 0..1, or -1 when nothing is downloading
-   * (no BGM wanted, it's playing, its download hasn't started or has finished or failed, or the sound is off). Before
-   * the first tap too, when nothing can play yet: a shared link's first seconds are spent on it (prefetchAnimation).
+   * The BGM the screen wants, until it plays: its download's progress, 0..1, while it downloads (before the first tap
+   * too, when nothing can play yet: a shared link's first seconds are spent on it); null once it's in but still being
+   * decoded, after the tap (no progress to tell, so the bar slides); -1 when there's nothing to wait for (no BGM wanted,
+   * it's playing, it failed, the sound is off, or it's downloaded and only waiting for the first tap).
    */
-  bgmLoading(): number {
+  bgmLoading(): number | null {
     if (!this.on || !this.wantBgm || this.bgm) return -1;
     const path = bgmPath(this.wantBgm);
-    if (!this.bytes.has(path) || this.bgmSettled.has(path)) return -1;
-    return Math.round((this.progress.get(path) ?? 0) * 100) / 100;
+    if (this.bytes.has(path) && !this.bgmSettled.has(path)) return Math.round((this.progress.get(path) ?? 0) * 100) / 100;
+    return this.ctx && this.decoding.has(path) ? null : -1;
   }
 
   private buffer(path: string): Promise<AudioBuffer | null> {
@@ -210,6 +213,13 @@ class GachaSound {
       // decodeAudioData detaches the bytes: decode a copy, so a failed decode can't spoil the cache
       d = this.fetchBytes(path).then((b) => (b ? ctx.decodeAudioData(b.slice(0)).catch(() => null) : null));
       this.decoded.set(path, d);
+      if (path.startsWith(BGM_PREFIX)) {
+        this.decoding.add(path);
+        void d.finally(() => {
+          this.decoding.delete(path);
+          this.notify();
+        });
+      }
     }
     return d;
   }
@@ -223,7 +233,9 @@ class GachaSound {
     const ctx = this.ctx;
     const bus = this.bgmBus;
     if (!this.on || !ctx || !bus) {
-      // the BGM pill follows the wanted BGM before the first tap too
+      // before the first tap nothing can play, but the download can start now (the BGM pill follows it), so the music
+      // is in by the time the tap comes
+      if (this.on) void this.fetchBytes(bgmPath(id));
       this.notify();
       return;
     }
@@ -399,8 +411,8 @@ export function useSoundOn(): boolean {
   );
 }
 
-/** The wanted BGM's download progress while it isn't playing yet (gachaSound.bgmLoading), or -1. */
-export function useBgmLoading(): number {
+/** The wanted BGM's wait until it plays (gachaSound.bgmLoading): its download's progress, null while it's decoded, or -1. */
+export function useBgmLoading(): number | null {
   return useSyncExternalStore(
     (fn) => gachaSound.subscribe(fn),
     () => gachaSound.bgmLoading(),

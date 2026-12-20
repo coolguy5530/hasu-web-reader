@@ -456,8 +456,10 @@ download-screen posters (`image_download_os_*`), so the site keeps PJSK's placem
 pill in the bottom-right corner, "Now Loading" with a bar and percent (a sliding bar where nothing reports progress),
 shown after 200 ms (so cached loads don't flash; PJSK's loads are local and it shows at once) and kept 400 ms. It
 reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; since 2026-12-19 also before the first tap,
-while the shared-files prefetch (or the banner's own start BGM's preload) is fetching it, and no longer while it decodes or after its download failed; the animation and result BGMs are fetched
-ahead with the shared files), the top screen's movie or still, the pull's files before it starts (over a white screen,
+while the shared-files prefetch (or the banner's own start BGM's preload) is fetching it; since 2026-12-20 the download
+starts as soon as a screen wants its BGM, and after the first tap the bar stays, sliding, while the BGM decodes, until it
+plays: on a fast link the download was over before the pill's 200 ms, so the wait that remained, the decode, showed
+nothing; not after its download failed; the animation and result BGMs are fetched ahead with the shared files), the top screen's movie or still, the pull's files before it starts (over a white screen,
 as the game whites out while it loads: `NodeWhiteOutLoading`; the pull waits for the particles, the pack, the card
 backs and the first card), a card or UR movie still loading mid-pull (the card holds at its start), and the result's
 card art.
