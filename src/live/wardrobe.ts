@@ -84,6 +84,8 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
  * keep their letters.
  */
 const LETTERS = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 9012, 9013, 9007, 9011];
+/** Everyone the cast editor offers, in its order: the letter order (CAST_NAMES_EN's keys would sort numerically). */
+export const CAST_ORDER: readonly number[] = LETTERS;
 const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCode(97 + LETTERS.indexOf(cid)) : null);
 const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
 const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);

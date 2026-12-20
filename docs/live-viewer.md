@@ -1822,16 +1822,26 @@ work, and the traps:
     outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
   - **She stands at the head's height** (since 2026-12-19, user's ask). Before, a grafted head rode on the outfit
     owner's body: Ceras's head (humanScale 0.870) on Tsuzuri's outfit (0.978) stood 12% too tall, Hiromi's (0.975)
-    on Sayaka's (0.900) 8% too short. `buildModel` scales the outfit's hips bone by head ÷ outfit humanScale (the
-    hips are placed in the root's space, so the recorded positions don't move), the body's Head bone back by the
-    inverse (the grafted hair at its own size), and the face rig's neck and head offsets by it (the copier puts the
-    face rig at UpperChest at its own scale, so the face meets the scaled neck); `stageRoot` takes the hips' height
-    from the head's humanScale (`graftScales`, only once the body is scaled), the ground position from the recorded
-    costume's as before. MagicaCloth runs each cloth at its own world scale (a bone chain's parent's, a mesh cloth's
-    host's; it was the model's), as its team scale is its component's; UTJ springs need nothing (their lengths are
-    measured on the built model). BGP 1425 s, head bone heights: Ceras 1.289 m (her own body 1.308 m, unscaled
-    1.457 m), Hiromi 1.477 m (own 1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's
-    fixed shots were framed for the original performer, so a shorter one sits lower in them.
+    on Sayaka's (0.900) 8% too short. With s = head ÷ outfit humanScale (`bodyScale`), `buildModel` scales the
+    outfit's hips bone by s (the hips are placed in the root's space, so the recorded positions don't move), the
+    body's Head bone and each grafted hair run hung from another scaled bone (`HeadGraft.hairTops`) back by the
+    inverse (head and hair at their own size), and the face rig's neck and head offsets by s (the copier puts the face
+    rig at UpperChest at its own scale, so the face meets the scaled neck). Each scaled node carries the factor in
+    `userData.bodyScale`. `loadRig` poses the rig with a solver on `scaleBody(av, s)` (rest offsets below the hips
+    times s, those under the Head as they are, humanScale times s, kept in `humanScales` under the worn key), so the
+    pose, centre of mass, `boneWorld` (the timeline cameras' Target, aimed lights) and `jointBox` match the drawn body;
+    a head that doesn't graft leaves body and solver unscaled. MagicaCloth runs each cloth at the product of the
+    `bodyScale` tags above its chain's root (a mesh cloth's host): 1 for every other costume, whose thumbnails stay
+    byte-identical (reading the bones' world scales instead nudged every costume's cloth: native skeletons carry
+    non-unit scales). UTJ springs need nothing (their lengths are measured on the built model). BGP 1425 s, head bone
+    heights, solver and drawn body alike: Ceras 1.296 m (her own body 1.308 m, unscaled 1.457 m), Hiromi 1.473 m (own
+    1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's fixed shots were framed for the
+    original performer, so a shorter one sits lower in them.
+  - **A grafted head's hair cloth misses the game's proxy topology** (found 2026-12-19, on `main` since #198, scaled or
+    not): the donor's `Extension_MagicaCloth_*` node is carried under the outfit's hips at its rest offset from the
+    donor's, so its proxy vertices land centimetres from the hair bones, which hang from the outfit's head (Ceras's
+    head on Tsuzuri's outfit: BackHairLR 0/8, FrontHair 0/6, BackHairC 0/4 matched) and the cloth takes the
+    fallback topology. Follow-up #282.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,

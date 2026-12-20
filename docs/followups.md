@@ -17,6 +17,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **A grafted head's hair cloth misses the game's proxy topology** (2026-12-19, #282). The donor's cloth node is
+  carried under the outfit's hips, so its proxy vertices miss the hair bones (which hang from the outfit's head) and
+  the hair takes the fallback topology; on `main` since #198. Place the carried host by its relation to the hair
+  (`docs/live-viewer.md`, Cast editor). `headGraft.ts` is shared with the story reader.
 - **Head & hair graft: a donor's rigid hair pieces, and slots linked to looks** (2026-12-19, #273). `graftHead` drops
   every hair mesh of the outfit but takes only the donor's skinned ones, so a non-skinned hair piece outside the
   donor's `3d_face_*` would be lost (check first that one exists). And since #272 a slot follows the look whose

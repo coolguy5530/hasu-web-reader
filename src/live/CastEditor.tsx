@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { CAST_NAMES_EN, CAST_ORDER, MEMBER_COLORS } from "./memberColors";
+import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { CostumePreview, type PreviewSource } from "./costumePreview";
 import { isTouch } from "./touch";
-import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+import { CAST_ORDER, characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 
 /**

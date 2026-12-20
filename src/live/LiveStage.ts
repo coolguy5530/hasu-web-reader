@@ -154,6 +154,8 @@ export interface BuiltModel {
   faceCostume: string;
   face: FaceJson | null;
   cloth: CostumeCloth | null;
+  /** How much the outfit body is scaled to the grafted head's height (bodyScale; 1 without a graft). */
+  bodyScale: number;
 }
 
 /** A worn key's model for the costume picker's preview (LiveStage.previewModel), outside the stage's scene. */
@@ -1656,6 +1658,7 @@ export class LiveStage {
     if (!m.rigs.has(costume)) {
       const outfit = outfitOf(costume);
       const p = (async () => {
+        if (faceOf(costume) !== outfit) void this.avatar(faceOf(costume)).catch(() => null); // with the outfit's
         const av = await this.avatar(outfit);
         // a grafted head's body is posed at the head's height (bodyScale, buildModel)
         const s = await this.bodyScale(costume, av);
@@ -1699,6 +1702,11 @@ export class LiveStage {
         }
         if (built) {
           const { model } = built;
+          if (built.bodyScale !== s) {
+            // the head didn't graft: the outfit's own body and head, posed as such
+            rig.solver = new HumanoidSolver(av, this.index.twistDistribution !== false);
+            this.humanScales.delete(costume);
+          }
           rig.astc = built.astc;
           rig.looks = built.looks;
           rig.slots = built.slots;
@@ -1793,6 +1801,7 @@ export class LiveStage {
       faceCostume: outfit,
       face: null,
       cloth: null,
+      bodyScale: 1,
     };
     const own = liveFaceCopier(model);
     built.copyFaceBones = own?.copy ?? null;
@@ -1808,13 +1817,14 @@ export class LiveStage {
         graft = grafted.graft;
       }
     }
-    // A head key's body stands at the head's height (bodyScale): the hips bone scales the outfit body (the recorded
+    // A grafted head's body stands at the head's height (bodyScale; a head that doesn't graft leaves it as it is): the hips bone scales the outfit body (the recorded
     // positions stay put: applyPose places the hips in the root's space and leaves their scale), the body's Head bone
     // undoes it (the head and the hair hung from it at their own size), and so does each grafted hair bone hung from
     // another scaled bone. The face rig (put at UpperChest at its own scale by the copier) takes the scaled neck and
     // head lengths. The solver poses the same scaled body (scaleBody), and the cloth is built after, at each chain's
     // world scale (cloth.ts).
-    if (s !== 1) {
+    if (s !== 1 && graft) {
+      built.bodyScale = s;
       const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
       const hipsNode = byName(av.nodes[av.hips].name);
       const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
@@ -1829,19 +1839,12 @@ export class LiveStage {
         if (face) face.position.multiplyScalar(s);
       }
       model.updateMatrixWorld(true);
-      if (graft && donorAv) {
-        const prefix = THREE.PropertyBinding.sanitizeNodeName(donorAv.nodes[donorAv.hips].name).replace(/Hips$/, "");
-        const tops: THREE.Object3D[] = [];
-        model.traverse((n) => {
-          if (n.name.startsWith(prefix) && n.parent && !n.parent.name.startsWith(prefix) && !inSubtree(n, [graft!.faceRoot])) tops.push(n);
-        });
-        for (const n of tops) {
-          let ws = 1; // the scale this block gave the bone it hangs from
-          for (let p: THREE.Object3D | null = n.parent; p && p !== model; p = p.parent) ws *= p.userData.bodyScale ?? 1;
-          if (Math.abs(ws - 1) > 1e-3) scaleBy(n, 1 / ws);
-        }
-        model.updateMatrixWorld(true);
+      for (const n of graft.hairTops) {
+        let ws = 1; // the scale this block gave the bone it hangs from
+        for (let p: THREE.Object3D | null = n.parent; p && p !== model; p = p.parent) ws *= p.userData.bodyScale ?? 1;
+        if (Math.abs(ws - 1) > 1e-3) scaleBy(n, 1 / ws);
       }
+      model.updateMatrixWorld(true);
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
