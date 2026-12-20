@@ -1,6 +1,5 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
-import { jstDate } from "../live/format";
 import type { GachaBanner } from "./catalog";
 import type { HistoryEntry } from "./state";
 import type { Strings } from "./strings";
@@ -155,25 +154,49 @@ export function TopButton({ u, w = 214, onClick, disabled, children }: { u: numb
   );
 }
 
-/** GachaTimeBase: 495 × 56, the end time and 「まで」 (TextGachaTime, TextGachaTimeUnit). */
+/**
+ * GachaTimeBase: 495 × 56. GachaTopUI.SetGachaTimeText (0x4BDA2B4) writes TextGachaTime (430 × 36 at x 10, centred,
+ * Poppins Medium auto-sized 10–24) as `gacha_time_text`, 「{0} 〜 {1}」, the start and the end each in the device's
+ * local time as "yyyy/M/d H:mm"; TextGachaTimeUnit (44 wide at x 440, right-aligned) keeps its 「まで」.
+ */
 export function TimePill({ u, banner, t, width = 495 }: { u: number; banner: GachaBanner; t: Strings; width?: number }) {
-  const text = !banner.start ? t.noDates : banner.end ? jstEnd(banner.end) : t.open;
+  const text = !banner.start ? t.noDates : banner.end ? `${gameTime(banner.start)} 〜 ${gameTime(banner.end)}` : t.open;
+  const box = width - 65;
+  const textRef = useRef<HTMLSpanElement>(null);
+  // TextMeshPro's auto-size: the largest size from 10 to 24 at which the one line fits the box, measured on the text as
+  // drawn (again once the fonts are in)
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.fontSize = `${24 * u}px`;
+      el.style.fontSize = `${Math.max(10, Math.min(24, (24 * box * u) / Math.max(1, el.scrollWidth))) * u}px`;
+    };
+    fit();
+    let live = true;
+    document.fonts?.ready.then(() => live && fit());
+    return () => void (live = false);
+  }, [text, box, u]);
+  // the children's x from the pill's left edge, not from inside its sliced border
+  const x = (n: number) => (n - SLICE.ui_gacha_main_change_base) * u;
   return (
     <div className="relative shrink-0 opacity-90" style={{ ...sliced("ui_gacha_main_change_base", u), width: width * u, height: 56 * u }}>
-      <div className="absolute inset-y-0 flex items-center" style={{ left: -30 * u, right: -30 * u }}>
-        {/* TextGachaTime auto-sizes 10–24 */}
-        <span style={{ ...NUM, fontSize: Math.min(24, Math.max(10, (width - 65) / 9.5)) * u, lineHeight: 1, flex: 1, textAlign: "center", whiteSpace: "nowrap" }}>{text}</span>
-        {banner.end && <span style={{ ...JP, fontSize: 22 * u, lineHeight: 1 }}>{t.until}</span>}
-      </div>
+      <span ref={textRef} className="absolute top-1/2 -translate-y-1/2 text-center" style={{ ...NUM, left: x(10), width: box * u, lineHeight: 1, whiteSpace: "nowrap" }}>
+        {text}
+      </span>
+      {banner.end && (
+        <span className="absolute top-1/2 -translate-y-1/2 text-right" style={{ ...JP, left: x(box + 10), width: 44 * u, fontSize: 22 * u, lineHeight: 1 }}>
+          {t.until}
+        </span>
+      )}
     </div>
   );
 }
 
-/** The end as the game wrote such times, Japan time: "2025/12/05 11:59". (TextGachaTime's format wasn't traced.) */
-function jstEnd(iso: string): string {
-  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${jstDate(iso).replace(/\./g, "/")} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+/** C#'s DateTime.ToLocalTime().ToString("yyyy/M/d H:mm"): no zero padding but the minutes. */
+function gameTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 /** GroupGuaranteePoints: 600 × 48, 「カード引き換えPt.」 and the points, with ButtonExchangeByPoint (371 × 92) beside it. */

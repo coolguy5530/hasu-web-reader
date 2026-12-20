@@ -83,8 +83,8 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
   pivot x = 1 − p, so it rides in from off the left edge to off the right. Dragged, tapped, or stepped with the
   arrows (`ui_gacha_main_swipe_left/right`). It shows the filtered banners in the list's order, not just those on at
-  the time; the dots (`ui_common_carousel_on/off`) show a window of 9 around the banner on screen, as 215 dots wouldn't
-  fit. The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
+  the time; where the game had its dots (`CommonCarouselIndicator`, one per banner on at the time), a scrubber over the whole list
+  and an "N / total" count stand instead (2026-12-19: a window of dots over 215 banners didn't say where you were). The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
   closes it. A phone on its side gets the wide layout, the header scaled down with the frame.
 - **A pull:** the confirm (`TPopupGachaJewelConfirm`, `src/gacha/GameConfirm.tsx`, since 2026-12-19 the game's white popup
   like the exchange's below: 「ガチャ確認」, the game's message with the jewel, カード引き換えPt. before → after the pull, and
@@ -142,6 +142,10 @@ calls; `OverwriteFromMaster` is empty in 5.1.0), e.g. `gacha_popup_exchange_list
 banners with `BgType` 1; 17.6 MB) and `card/<series>.webp` (`image_card_middle_vertical_<card id>`, 512 × 704, all 432
 cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`): most series start at evolution 0
 (series × 10), but 34 (BR, LR and a few URs, e.g. 1021901 → 10219011) start at 1 and have no art at 0.
+`card/<series>_after.webp` (`--set card-after`, 2026-12-19) is the same for the series' last card, after training: the
+card list, the card page's strip and the viewer's thumbnail show it, as the game's list shows a card at its training
+stage (and the corner's AP is the last stage's); the result, the top screen and the exchange keep the untrained art,
+which is what a pull gives. 549, 48 MB, uploaded 2026-12-19. A few are the game's own sideways crops of a landscape art (1011501).
 
 ## Shared links
 

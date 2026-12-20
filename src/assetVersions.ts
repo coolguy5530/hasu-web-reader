@@ -1072,7 +1072,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "gacha/anim/sprites": "45ef4c09",
   "gacha/anim/textures": "454ab6a1",
   "gacha/banner": "1b1bdad5",
-  "gacha/card": "91388bb1",
+  "gacha/card": "794c0c56",
   "gacha/card-full": "c84c6b67",
   "gacha/card-voice": "91b7f994",
   "gacha/card-voice/1011501": "b7f37f25",
