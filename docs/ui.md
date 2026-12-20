@@ -182,7 +182,7 @@ The open tab is in the address (`?tab=lives|story|characters|gacha|sekai`, repla
 without it, Story for someone part-way through a part and Lives otherwise. Only the open tab's panel is mounted, so the
 montage's videos and the members' cards load when their tab opens. The entrance plays onto Lives only (its wallpaper
 settles into the montage). Arrow keys, Home and End move between tabs (WAI-ARIA tabs). Five tabs fit across a 360 px phone with the labels at 10 px
-(11 px from 375 px); the SEKAI tab's accessible name is "Project SEKAI MVs".
+("CHARACTERS" is about 66 px in a 72 px tab); the SEKAI tab's accessible name is "Project SEKAI MVs".
 
 ## Archive list (`src/live/LiveBrowser.tsx`)
 

@@ -93,7 +93,7 @@ export function HomeTabs({ tab, onChange, className, style }: { tab: HomeTab; on
                 />
               )}
               <span
-                className={`font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.03em] xs:text-[11px] ${on ? "bg-game-grad bg-clip-text text-transparent" : "text-muted"}`}
+                className={`font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${on ? "bg-game-grad bg-clip-text text-transparent" : "text-muted"}`}
               >
                 {t.label}
               </span>
