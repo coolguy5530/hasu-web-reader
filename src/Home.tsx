@@ -10,18 +10,20 @@ import { fmtClock, jstDate } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
 import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
-import { HomeTabs, panelId, tabId, useHomeTab } from "./home/HomeTabs";
+import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { SekaiMvs } from "./home/sekai";
+import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 import { loaded, useData } from "./home/useData";
 
 /**
- * The site's front page: what it is, then four tabs (src/home/HomeTabs.tsx), each with its viewer's button from the
+ * The site's front page: what it is, then its sections as tabs (src/home/HomeNav.tsx: in the header on a wide screen,
+ * in a bar at the foot on a phone, with the game's MENU and its home menu), each with its viewer's button from the
  * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
- * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. Characters: the
- * members in 3D (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
+ * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. 3D Viewer: a demo of
+ * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from
- * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports.
+ * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout.
  */
 const BASE = import.meta.env.BASE_URL;
@@ -119,30 +121,37 @@ export default function Home() {
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
+  const demoData = useData<ViewerDemo>("home_viewer_demo.json", tab === "characters");
+  const demo = loaded(demoData);
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
-  // the header, under which the tab bar sits until it sticks to the top
-  const headerRef = useRef<HTMLElement>(null);
+  // tabs in the header (wide) or in the bar at the foot (phone)
+  const wide = useWide();
+  // the panel, whose top a new tab opens at
+  const panelRef = useRef<HTMLDivElement>(null);
   /**
-   * Another tab: its panel from its top. Once the bar has stuck (the page scrolled past the header), the page goes back
-   * up to where the bar sticks, or the new panel would open part-way down (or at the clamped end of a short one).
+   * Another tab: its panel from its top. Once the page has scrolled past the panel's top, it goes back up to it (under the
+   * wide header), or the new panel would open part-way down (or at the clamped end of a short one). The menu closes.
    */
   const openTab = (t: typeof tab) => {
+    menu.close(false);
     setTab(t);
-    const h = headerRef.current;
-    const stickAt = h ? h.offsetTop + h.offsetHeight : 0;
-    if (window.scrollY > stickAt) window.scrollTo({ top: stickAt });
+    const p = panelRef.current;
+    const top = p ? p.getBoundingClientRect().top + window.scrollY - (wide ? HEADER_PX : 0) : 0;
+    if (window.scrollY > top) window.scrollTo({ top });
   };
-  // keyboard focus and in-page scrolls stop below the stuck bar, not under it (WCAG 2.4.11): its 56 px, the 2 px foot and
-  // the notch's safe area
+  const menu = useGameMenu(wide, openTab);
+  // keyboard focus and in-page scrolls stop clear of the wide header and the phone's bar, not under them (WCAG 2.4.11)
   useEffect(() => {
     const root = document.documentElement;
-    root.style.scrollPaddingTop = "calc(58px + env(safe-area-inset-top))";
+    root.style.scrollPaddingTop = wide ? `${HEADER_PX}px` : "";
+    root.style.scrollPaddingBottom = wide ? "" : `calc(${BAR_PX}px + env(safe-area-inset-bottom))`;
     return () => {
       root.style.scrollPaddingTop = "";
+      root.style.scrollPaddingBottom = "";
     };
-  }, []);
+  }, [wide]);
   // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
   const [today] = useState(jstToday);
   // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first.
@@ -234,7 +243,11 @@ export default function Home() {
   const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
 
   return (
-    <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
+    // on a phone, room at the foot for the bar (BAR_PX and its 1 px top border), so nothing ends under it
+    <div
+      className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh"
+      style={wide ? undefined : { paddingBottom: `calc(${BAR_PX + 1}px + env(safe-area-inset-bottom) + 2.5rem)` }}
+    >
       {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
@@ -257,16 +270,18 @@ export default function Home() {
         </div>
       )}
 
-      <header ref={headerRef} className={`mx-auto max-w-5xl px-5 pb-4 pt-6 md:px-6 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
-        <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
-        {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
-        <p className="mt-1 max-w-2xl text-[15px] leading-snug">
+      {wide && <WideHeader tab={tab} onChange={openTab} menu={menu.button} className={rise(0).className} style={rise(0).style} />}
+      {/* the title on a phone (in the header on a wide screen) and the site's tagline (also every page's link-preview
+          description, in index.html / live.html) */}
+      <div className={`mx-auto max-w-5xl px-5 pt-6 md:px-6 ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
+        {!wide && <h1 className="mb-1 text-2xl font-medium tracking-tight">Hasunosora Archive</h1>}
+        <p className="max-w-2xl text-[15px] leading-snug">
           If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
         </p>
         <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
-      </header>
-
-      <HomeTabs tab={tab} onChange={openTab} className={rise(1).className} style={rise(1).style} />
+      </div>
+      {!wide && <PhoneTabBar tab={tab} onChange={openTab} menu={menu.button} className={rise(1).className} style={rise(1).style} />}
+      {menu.menu}
 
       <div className="mx-auto max-w-5xl md:px-6">
         {missing && (
@@ -280,7 +295,14 @@ export default function Home() {
         )}
 
         {/* only the open tab's panel is mounted: the montage's videos and the members' cards load when their tab opens */}
-        <div role="tabpanel" id={panelId(tab)} aria-labelledby={tabId(tab)} className="pt-6 md:pt-8">
+        <div
+          ref={panelRef}
+          role="tabpanel"
+          id={panelId(tab)}
+          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it)
+          {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": "3D Viewer" })}
+          className="pt-6 md:pt-8"
+        >
           {tab === "lives" && (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
               {/* not risen in the entrance: the wallpaper settles into it */}
@@ -420,15 +442,24 @@ export default function Home() {
 
           {tab === "characters" && (
             <div className="space-y-10 px-5 md:px-0">
-              {/* a plain button in the game's gradient (the home menu's コレクション picture fades to black on its right, which
-                  smudged on the dark page: the user chose this, 2026-12-20) */}
-              <a
-                href={`${BASE}characters.html`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
-              >
-                Open the character viewer
-                <ChevronRight size={16} aria-hidden />
-              </a>
+              {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
+              {demo ? (
+                <ViewerDemoStage demo={demo} />
+              ) : demoData === null ? (
+                // the demo's data still coming: its 16:9 stage held, so the page doesn't jump when it arrives
+                <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)]" aria-hidden>
+                  <div className="-mx-5 aspect-video bg-black md:mx-0 md:rounded-lg" />
+                </div>
+              ) : (
+                // no demo (home_viewer_demo.json missing): the viewer as it starts
+                <a
+                  href={`${BASE}characters.html`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                >
+                  Open the 3D viewer
+                  <ChevronRight size={16} aria-hidden />
+                </a>
+              )}
               <MembersRow />
             </div>
           )}

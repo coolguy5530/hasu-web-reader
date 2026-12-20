@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the game's icons for the front page's tabs (src/home/HomeTabs.tsx).
+"""Export the game's icons and home-menu sprites for the front page's navigation (src/home/HomeNav.tsx).
 
 They are built into the client, not in the asset bundles: the APK's data.unity3d (resources.assets and the scenes'
 sharedassets). Each sprite is written at its full sprite rect.
@@ -11,7 +11,17 @@ screen's tabs (ui_idolmeet_tab_icon_*), which has none for these sections:
 - characters: the collection screen's school idol star (ui_collection_icon_schoolidol),
 - gacha: the collection screen's card list (ui_collection_icon_cardlist),
 - sekai (Project SEKAI's MVs): the MUSIC VIDEO tab's note (ui_idolmeet_tab_icon_musicvideo, its label cut off).
-An icon with a label under it is cut to its top band: the rows down to the first fully transparent row.
+An icon with a label under it is cut to its top band: the rows down to the first fully transparent row. And the
+screens' title bar, ui_common_title_bg (1080 x 100, its diamonds in the right 200, which the game 9-slices), for the
+Story tab's heading.
+
+The home menu (HeadFootCanvas's Footer/HomeMenu, src/home/HomeNav.tsx), at full size:
+- ui_footer_menubtn_line: the MENU button's two lines (100 x 6),
+- ui_homemenu_contentwindow_kado60: the menu's window (164 x 164, 9-sliced 80 all round),
+- ui_homemenu_batch_feslive / ui_homemenu_batch_withmeets: スクールアイドルコネクト's badges (280 x 48, 330 x 48),
+- the eight icon tiles' icons (Icons): ui_homemenu_{missionicon,presenticon,shopicon,collection,circleicon,
+  announceicon,friendicon} (their names drawn in under them) and SubMenu's four 72 x 72
+  ui_homemenu_{itemicon,soundsettingicon,settingicon,etcicon}_mini.
 
 Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
@@ -38,6 +48,25 @@ SPRITES = {
     "ui_collection_icon_schoolidol": ("tab_icon_characters", False),
     "ui_collection_icon_cardlist": ("tab_icon_gacha", False),
     "ui_idolmeet_tab_icon_musicvideo": ("tab_icon_sekai", True),
+    # the screens' title bar (SceneTitle on 活動記録, level24), the Story row's heading (src/home/story.tsx)
+    "ui_common_title_bg": ("ui_common_title_bg", False),
+    # the home menu (HomeMenu on HeadFootCanvas), the front page's MENU and its window (src/home/HomeNav.tsx)
+    "ui_footer_menubtn_line": ("ui_footer_menubtn_line", False),
+    "ui_homemenu_contentwindow_kado60": ("ui_homemenu_contentwindow_kado60", False),
+    "ui_homemenu_batch_feslive": ("ui_homemenu_batch_feslive", False),
+    "ui_homemenu_batch_withmeets": ("ui_homemenu_batch_withmeets", False),
+    # the window's eight icon tiles (Icons: Mission ... SubMenu), each icon at its own size
+    "ui_homemenu_missionicon": ("ui_homemenu_missionicon", False),
+    "ui_homemenu_presenticon": ("ui_homemenu_presenticon", False),
+    "ui_homemenu_shopicon": ("ui_homemenu_shopicon", False),
+    "ui_homemenu_collection": ("ui_homemenu_collection", False),
+    "ui_homemenu_circleicon": ("ui_homemenu_circleicon", False),
+    "ui_homemenu_announceicon": ("ui_homemenu_announceicon", False),
+    "ui_homemenu_friendicon": ("ui_homemenu_friendicon", False),
+    "ui_homemenu_itemicon_mini": ("ui_homemenu_itemicon_mini", False),
+    "ui_homemenu_soundsettingicon_mini": ("ui_homemenu_soundsettingicon_mini", False),
+    "ui_homemenu_settingicon_mini": ("ui_homemenu_settingicon_mini", False),
+    "ui_homemenu_etcicon_mini": ("ui_homemenu_etcicon_mini", False),
 }
 
 

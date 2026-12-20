@@ -473,6 +473,9 @@ Other sessions have these. Check before starting something that overlaps.
     `ui_homemenu_contentwindow_kado60` **(ask)** before uploading.
   - Screenshots (phone, small phone, desktop): docs bucket `docs/media/home-game-menu/`; landscape and interrupted
     close in `.inspect-tmp/home-menu/shots/`.
+  - 2026-12-20: its MENU button, window, tweens and banners were ported into the beta's navigation (branch
+    `agents/home-nav`, `src/home/HomeNav.tsx`, docs/ui.md "Navigation"): MENU in the phone's bottom bar and the wide
+    header, the menu over the site's own page. Not the wallpaper home screen or the footer's Back/Home.
   - The branch also removes #88's wallpaper entrance and has two fixes worth keeping either way: the front page's clips
     load only once on screen (`src/home/clips.tsx`), and `HOME_UI` lives in one place.
 
