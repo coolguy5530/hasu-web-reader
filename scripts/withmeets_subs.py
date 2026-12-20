@@ -15,6 +15,11 @@ time and turns its output into live/<id>/subs.json. Per stream (work files in
      batch) instead of Vertex AI; on a used-up quota or prepaid credit the batch stops starting streams,
      and a rerun resumes (finished chunks are checkpointed). On wm-20250529 Flash matched gemini-4-carbon on speech (0.80 similarity per 30 s,
      names as often right) but made up dialogue over music, which step 4 drops.
+  3b. check: SenseVoice (sherpa-onnx, CPU) transcribes the VAD's speech again, and each Gemini chunk is
+     scored by how much of its text SenseVoice heard too (CHECK_MIN). Gemini also makes up whole chunks
+     over speech, mostly a stream's opening minute: a chunk under CHECK_MIN is transcribed again, kept if
+     a retry passes or repeats the first try, else replaced by SenseVoice's lines → check.json
+     (--audit only scores the transcribed streams, changing nothing)
   4. who is speaking (Gemini's own labels are poor: on wm-20250529 a voice classifier trained on them
      sided with the lip sync on 77% of the lines they disagreed on). Per segment, the first of:
        a. the recording's lip sync (alst_export.py --faces: A, I, U, E, O per member at ~30 Hz, from
@@ -66,7 +71,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 BUCKET = "gs://hasu-archive-assets"
 WORK = ROOT / ".inspect-tmp" / "withmeets-subs"
-STAGES = ["transcribe", "lip", "format", "translate", "postprocess", "report", "subs"]
+STAGES = ["transcribe", "check", "lip", "format", "translate", "postprocess", "report", "subs"]
 
 # Cost guard for transcription. Prices per 1M tokens: Gemini 3.8 Flash on the Gemini API's paid tier
 # (December 2026 promo; $1.50 / $7.50 from 2027-01-01). Flash used 136k input and 77k output tokens
@@ -124,6 +129,18 @@ VOICE_BANK_CAP = 150
 # the subtitler's cached voice models (SUBTITLER_VOICE_MODELS), else a local copy
 VOICE_MODEL_DIRS = [*([Path(os.environ["SUBTITLER_VOICE_MODELS"])] if os.environ.get("SUBTITLER_VOICE_MODELS") else []),
                     ROOT / ".inspect-tmp/voice_models"]
+# Gemini also makes up dialogue over speech: on wm-20251218 its chunk 2/29 (59-119 s) is a minute of talk
+# nobody said (12月14日, colds, 始まりました 46 s early) while the members introduce themselves. The check
+# stage transcribes the VAD's speech again with SenseVoice (sherpa-onnx, CPU) and scores each Gemini chunk
+# by how much of its text, in kana, SenseVoice heard too. A chunk under CHECK_MIN is transcribed again
+# (CHECK_RETRIES times); if Gemini keeps failing, SenseVoice's lines take its place.
+ASR_MODEL = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
+ASR_MODEL_URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{ASR_MODEL}.tar.bz2"
+ASR_MAX_SECONDS = 15.0  # SenseVoice decodes one VAD region at a time; longer runs of speech are cut here
+CHECK_MIN = 0.3
+CHECK_MIN_CHARS = 20  # a chunk with less of Gemini's text than this (in kana) isn't scored
+CHECK_RETRIES = 2
+CHECK_SAME = 0.6  # a retry this close to the first try, both ways, is Gemini hearing the same thing again
 
 
 class CostGuard(Exception):
@@ -312,6 +329,176 @@ def speech_mask(audio: Path, cache: Path) -> np.ndarray:
     return speech
 
 
+def has_speech(seg: dict, speech: np.ndarray) -> bool:
+    """Whether the 20 s around a segment hold enough speech for it to be real (see NO_SPEECH_MIN)."""
+    a = max(0, int((seg["start_time"] - NO_SPEECH_PAD) * 100))
+    b = int((seg["end_time"] + NO_SPEECH_PAD) * 100)
+    return speech[a:b].mean() >= NO_SPEECH_MIN
+
+
+def asr_model() -> Path:
+    for d in VOICE_MODEL_DIRS:
+        if (d / ASR_MODEL / "model.int8.onnx").exists():
+            return d / ASR_MODEL
+    d = VOICE_MODEL_DIRS[-1]
+    d.mkdir(parents=True, exist_ok=True)
+    archive = d / f"{ASR_MODEL}.tar.bz2"
+    run(["curl", "-L", "--fail", "-o", archive, ASR_MODEL_URL])
+    run(["tar", "xjf", archive, "-C", d])
+    archive.unlink()
+    return d / ASR_MODEL
+
+
+def speech_regions(speech: np.ndarray, gap: float = 0.3) -> list[tuple[float, float]]:
+    """The VAD's speech as (start, end) seconds: runs closer than `gap` joined, up to ASR_MAX_SECONDS each."""
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], speech.astype(np.int8), [0]])))
+    runs = [(a / 100, b / 100) for a, b in zip(edges[::2], edges[1::2])]
+    out: list[list[float]] = []
+    for a, b in runs:
+        if out and a - out[-1][1] < gap and b - out[-1][0] <= ASR_MAX_SECONDS:
+            out[-1][1] = b
+        else:
+            out.append([a, b])
+    return [(a, min(b, a + ASR_MAX_SECONDS)) for a, b in out]
+
+
+def sense_voice(audio: Path, speech: np.ndarray, cache: Path) -> list[dict]:
+    """SenseVoice's text for each speech region, [{start_time, end_time, text}] (cached)."""
+    if cache.exists():
+        return json.loads(cache.read_text())
+    import sherpa_onnx
+
+    model = asr_model()
+    rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(model=str(model / "model.int8.onnx"), tokens=str(model / "tokens.txt"),
+                                                         language="ja", use_itn=True, num_threads=4)
+    sr = 16000
+    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    regions = speech_regions(speech)
+    out = []
+    for i in range(0, len(regions), 32):
+        batch = regions[i:i + 32]
+        streams = []
+        for a, b in batch:
+            st = rec.create_stream()
+            st.accept_waveform(sr, x[int(a * sr):int(b * sr)])
+            streams.append(st)
+        rec.decode_streams(streams)
+        out += [{"start_time": round(a, 2), "end_time": round(b, 2), "text": st.result.text.strip()}
+                for (a, b), st in zip(batch, streams) if st.result.text.strip()]
+    cache.write_text(json.dumps(out, ensure_ascii=False))
+    return out
+
+
+_kks = None
+
+
+def kana(text: str) -> str:
+    """Hiragana reading with punctuation and spaces removed, for comparing two transcripts."""
+    global _kks
+    if _kks is None:
+        import pykakasi
+
+        _kks = pykakasi.kakasi()
+    hira = "".join(p["hira"] for p in _kks.convert(unicodedata.normalize("NFKC", text)))
+    return re.sub(r"[^\wー]|_", "", hira).lower()
+
+
+def heard_share(gemini: str, other: str) -> float:
+    """How much of Gemini's text (in kana) the other transcript also has, 0-1."""
+    g, o = kana(gemini), kana(other)
+    if not g:
+        return 1.0
+    m = difflib.SequenceMatcher(None, g, o, autojunk=False)
+    return sum(b.size for b in m.get_matching_blocks()) / len(g)
+
+
+def chunk_windows(log: Path, duration: float) -> list[tuple[float, float]]:
+    """The Gemini chunks of the stream's full transcription, from run.log (the last full run; transcriptions
+    of a part, the check's retries, don't count), else 60 s windows."""
+    windows: list[tuple[float, float]] = []
+    full = False
+    for line in (log.read_text(errors="replace").splitlines() if log.exists() else []):
+        m = re.search(r"transcription planned \d+ chunk\(s\) across ([\d.]+)s", line)
+        if m:
+            full = float(m.group(1)) >= 0.9 * duration
+            if full:
+                windows = []
+            continue
+        m = re.search(r"Gemini chunk \d+/\d+ \[([\d.]+)s - ([\d.]+)s\] starting \(attempt 1/", line)
+        if m and full:
+            windows.append((float(m.group(1)), float(m.group(2))))
+    if windows:
+        return sorted(set(windows))
+    return [(t, min(t + 60.0, duration)) for t in np.arange(0, duration, 60.0)]
+
+
+def score_window(segs: list[dict], other: list[dict], a: float, b: float) -> dict:
+    """Gemini's heard lines in [a, b) against the other transcript's."""
+    mid = lambda s: (s["start_time"] + s["end_time"]) / 2
+    g = "".join(s["text"] for s in segs if a <= mid(s) < b)
+    o = "".join(s["text"] for s in other if a - 2 <= mid(s) < b + 2)  # a VAD region can straddle the edge
+    return {"start": a, "end": b, "chars": len(kana(g)), "score": round(heard_share(g, o), 3), "gemini": g, "other": o}
+
+
+def check_transcript(live_id: str, transcript: Path, live_dir: Path, work: Path, retry=None) -> dict:
+    """Score each Gemini chunk against SenseVoice and transcribe the ones under CHECK_MIN again
+    (`retry(a, b, n)` returns a transcript path for [a, b]); splices the replacements into the transcript
+    (the first run's kept as transcript_gemini.json). Without `retry` only scores (--audit): nothing is
+    written but SenseVoice's cache. Returns what it found."""
+    audio = live_dir / "audio.m4a"
+    speech = speech_mask(audio, work / "speech.npy")
+    other = sense_voice(audio, speech, work / "sensevoice.json")
+    original = work / "transcript_gemini.json"
+    if retry is not None and not original.exists():
+        original.write_bytes(transcript.read_bytes())
+    doc = json.loads((original if original.exists() else transcript).read_text())
+    duration = float(json.loads((live_dir / "index.json").read_text()).get("duration") or 0)
+    heard = lambda segs: [s for s in segs if has_speech(s, speech)]
+    mid = lambda s: (s["start_time"] + s["end_time"]) / 2
+    report = {"windows": [], "replaced": []}
+    segs = doc["segments"]
+    for a, b in chunk_windows(work / "run.log", duration):
+        w = score_window(heard(segs), other, a, b)
+        report["windows"].append({k: w[k] for k in ("start", "end", "chars", "score")})
+        if w["chars"] < CHECK_MIN_CHARS or w["score"] >= CHECK_MIN:
+            continue
+        fix = {"start": a, "end": b, "score": w["score"], "gemini": w["gemini"], "sensevoice": w["other"], "tries": []}
+        if retry is None:
+            report["replaced"].append(fix)
+            continue
+        new = None
+        for n in range(1, CHECK_RETRIES + 1):
+            path = retry(a, b, n)
+            cand = [s for s in json.loads(path.read_text())["segments"] if a <= mid(s) < b]
+            cw = score_window(heard(cand), other, a, b)
+            fix["tries"].append({"score": cw["score"], "chars": cw["chars"], "text": cw["gemini"]})
+            if cw["chars"] >= CHECK_MIN_CHARS and cw["score"] >= CHECK_MIN:
+                new, fix["by"] = cand, "gemini"
+                break
+            # made-up talk differs every time (wm-20251218's waiting music: three tries, three conversations);
+            # Gemini hearing the same again means SenseVoice is the one that misheard (a short, noisy line)
+            if heard_share(w["gemini"], cw["gemini"]) >= CHECK_SAME and heard_share(cw["gemini"], w["gemini"]) >= CHECK_SAME:
+                new, fix["by"] = [s for s in segs if a <= mid(s) < b], "gemini-again"
+                break
+        if new is None:
+            new = [{"text": s["text"], "start_time": s["start_time"], "end_time": s["end_time"], "speaker": None,
+                    "words": [{"word": s["text"], "start_time": s["start_time"], "end_time": s["end_time"], "speaker": None}],
+                    "kind": "segment", "asr": "sensevoice"} for s in other if a <= mid(s) < b]
+            fix["by"] = "sensevoice" if new else "dropped"
+        segs = [s for s in segs if not a <= mid(s) < b] + new
+        report["replaced"].append(fix)
+        print(f"{live_id}: {a:.1f}-{b:.1f} s scored {w['score']:.2f}, replaced by {fix['by']}", flush=True)
+    if retry is None:
+        return report
+    segs.sort(key=lambda s: s["start_time"])
+    doc["segments"] = segs
+    doc["words"] = [wd for s in segs for wd in s.get("words") or []]
+    transcript.write_text(json.dumps(doc, ensure_ascii=False))
+    return report
+
+
 def build_voice_bank() -> Path:
     """VOICE_BANK from every stream with 3D members whose speakers step already ran."""
     index = json.loads((ROOT / "public/data/live_index.json").read_text())["lives"]
@@ -374,9 +561,7 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     speech = speech_mask(live_dir / "audio.m4a", work / "speech.npy")
     heard, dropped = [], []
     for seg in segs:
-        a = max(0, int((seg["start_time"] - NO_SPEECH_PAD) * 100))
-        b = int((seg["end_time"] + NO_SPEECH_PAD) * 100)
-        (heard if speech[a:b].mean() >= NO_SPEECH_MIN else dropped).append(seg)
+        (heard if has_speech(seg, speech) else dropped).append(seg)
     stats["no_speech_dropped"] = len(dropped)
     stats["no_speech_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in dropped[:40]]
     segs = heard
@@ -713,7 +898,7 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
     smap = work / "speaker_map.toml"
     write_speaker_map(cids, smap)
     audio = live_dir / "audio.m4a"
-    f = {s: work / n for s, n in [("transcribe", "transcript.json"), ("lip", "transcript_lip.json"),
+    f = {s: work / n for s, n in [("transcribe", "transcript.json"), ("check", "check.json"), ("lip", "transcript_lip.json"),
                                   ("format", "formatted.json"), ("translate", "translated.json"),
                                   ("postprocess", "postprocessed.json"), ("report", "report.html"),
                                   ("subs", live_dir / "subs.json")]}
@@ -729,6 +914,21 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
             run(subtitler + ["transcribe", audio, "--backend", "gemini", "--gemini-model", a.gemini_model,
                            "--profile", a.profile, "--speaker-map", smap, "--out", f["transcribe"]], log, cwd=subtitler_dir)
             account(live_id, f["transcribe"], live_dir, a)
+            (work / "transcript_gemini.json").unlink(missing_ok=True)  # the check's copy of the old one
+        elif stage == "check":
+            def retry(start: float, end: float, n: int) -> Path:
+                # not priced by the cost guard: a minute of audio is about half a cent
+                out = work / "retry" / f"{start:.1f}-{end:.1f}_{n}.json"
+                if not out.exists():
+                    out.parent.mkdir(exist_ok=True)
+                    run(subtitler + ["transcribe", audio, "--backend", "gemini", "--gemini-model", a.gemini_model,
+                                   "--profile", a.profile, "--speaker-map", smap, "--start", f"{start:.2f}",
+                                   "--end", f"{end:.2f}", "--out", out], log, cwd=subtitler_dir)
+                return out
+            report = check_transcript(live_id, f["transcribe"], live_dir, work, retry)
+            f["check"].write_text(json.dumps(report, ensure_ascii=False, indent=1))
+            say(f"{live_id}: {len(report['replaced'])} of {len(report['windows'])} chunks under {CHECK_MIN}, "
+                f"now from {', '.join(x['by'] for x in report['replaced']) or 'nothing'}")
         elif stage == "lip":
             stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work, drop_songs=a.profile.endswith("feslive"))
             (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
@@ -788,20 +988,34 @@ def main() -> None:
     ap.add_argument("--upload", action="store_true", help="upload subs.json + index.json, refresh assetVersions.ts")
     ap.add_argument("--voice-bank", action="store_true",
                     help="first rebuild the voice bank from the streams with 3D members (for the ones without)")
+    ap.add_argument("--audit", action="store_true",
+                    help="only score the transcribed streams' chunks against SenseVoice (check_audit.json); change nothing")
     a = ap.parse_args()
     if a.voice_bank:
         build_voice_bank()
-    if not a.subtitler or not a.subtitler_cmd:
-        ap.error("set --subtitler/--subtitler-cmd (or SUBTITLER_DIR/SUBTITLER_CMD)")
-    subtitler_dir = Path(a.subtitler).expanduser().resolve()
-    # the hasu profile's vocab ends with all 163 song titles: let Gemini see them (about +$0.07 per hour)
-    os.environ.setdefault(f"{a.subtitler_cmd.upper()}_GEMINI_VOCAB_LIMIT", "250")
     lives = list(a.lives)
     if a.all:
         index = json.loads((ROOT / "public/data/live_index.json").read_text())["lives"]
         lives += [v["id"] for v in (x.get("viewer") for x in index) if v and v["id"].startswith("wm-") and v["id"] not in lives]
     if not lives:
         ap.error("name some live ids or pass --all")
+    if a.audit:
+        for live_id in lives:
+            work = WORK / live_id
+            if not (work / "transcript.json").exists():
+                print(f"{live_id}: not transcribed", flush=True)
+                continue
+            report = check_transcript(live_id, work / "transcript.json", ROOT / "public/assets/live" / live_id, work)
+            (work / "check_audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=1))
+            scores = sorted(w["score"] for w in report["windows"] if w["chars"] >= CHECK_MIN_CHARS)
+            print(f"{live_id}: {len(report['replaced'])} of {len(report['windows'])} chunks under {CHECK_MIN} "
+                  f"(lowest {', '.join(f'{x:.2f}' for x in scores[:3])})", flush=True)
+        return
+    if not a.subtitler or not a.subtitler_cmd:
+        ap.error("set --subtitler/--subtitler-cmd (or SUBTITLER_DIR/SUBTITLER_CMD)")
+    subtitler_dir = Path(a.subtitler).expanduser().resolve()
+    # the hasu profile's vocab ends with all 163 song titles: let Gemini see them (about +$0.07 per hour)
+    os.environ.setdefault(f"{a.subtitler_cmd.upper()}_GEMINI_VOCAB_LIMIT", "250")
 
     done: list[str] = []
     failed: dict[str, str] = {}

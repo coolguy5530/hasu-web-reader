@@ -1189,6 +1189,7 @@ pjsk = [
     { name = "sssekai" },
 ]
 subs = [
+    { name = "pykakasi" },
     { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scikit-learn", version = "1.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "sherpa-onnx" },
@@ -1224,6 +1225,7 @@ pjsk = [
     { name = "sssekai", specifier = ">=0.8.4" },
 ]
 subs = [
+    { name = "pykakasi", specifier = ">=2.3" },
     { name = "scikit-learn", specifier = ">=1.6" },
     { name = "sherpa-onnx", specifier = ">=1.12" },
 ]
