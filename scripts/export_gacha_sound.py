@@ -18,6 +18,7 @@ how far each card's voices duck the BGM (`duck`, from the cues' categories: scri
 Usage:
   uv run scripts/export_gacha_sound.py                    # everything
   uv run scripts/export_gacha_sound.py --sets voice --series 1021501 1032501 [--force]
+  (default series: every card in gacha_index.json, the select tickets' cards no gacha had among them)
 """
 
 from __future__ import annotations
@@ -95,7 +96,7 @@ def main() -> None:
     acbs, awbs = BGM.index_banks(args.banks)
     print(f"{len(acbs)} ACB, {len(awbs)} AWB banks in {args.banks}")
     series = args.series or sorted(json.loads(INDEX.read_text(encoding="utf-8"))["cards"])
-    wanted = ({SE_PROBE} if "se" in args.sets else set()) | ({voice_sheet(s) for s in series} if "voice" in args.sets else set())
+    wanted = ({SE_PROBE} if "se" in args.sets else set()) | ({n for s in series for n in (voice_sheet(s), f"vo_card_{s}")} if "voice" in args.sets else set())
     sheets = VO.sheet_index(acbs, wanted) if wanted else {}
     failed: list[str] = []
 
@@ -149,7 +150,9 @@ def main() -> None:
         sound.setdefault("duck", {})
         for s in series:
             dests = [OUT / "voice" / f"{s}_{k}.webm" for k in (1, 2)]
-            sheet = voice_sheet(s)
+            # the bank whose string table names the gacha cue; a card no gacha had (a select ticket's, the GP PRIZE ones)
+            # names only its sheet, vo_card_<series>, which holds the same two cues among its other lines
+            sheet = voice_sheet(s) if voice_sheet(s) in sheets else f"vo_card_{s}"
             # how far the BGM ducks under this card's voices: the ACF's ReactTable ducks BGM_common to ×0.7 under a
             # VO_system voice (BGM_system_ducking_01) and ×0.6 under VO_adv; VO_other and none don't duck
             if sheet in sheets:
