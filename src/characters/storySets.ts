@@ -6,7 +6,7 @@
  */
 export interface StorySet { id: string; name: string; group: string; at: number[]; turn: number[]; scale: number[]; stand: number[] }
 
-/** The story's 3D sets (79), by group then number. */
+/** The story's 3D sets (77), by group then number. */
 export const STORY_SETS: StorySet[] = [
   { id: "ppadv101_clubroom", name: "Club room \u00b7 101", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.15, -3.5] },
   { id: "ppadv102_clubroom", name: "Club room \u00b7 102", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.25, -2.0] },
@@ -61,9 +61,7 @@ export const STORY_SETS: StorySet[] = [
   { id: "ppadv212_sayakaroom", name: "Sayaka's room \u00b7 212", group: "Members' homes", at: [0.0, -1.25, -0.0], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.1, -1.0, -1.03] },
   { id: "ppadv213_sayakaroom", name: "Sayaka's room \u00b7 213", group: "Members' homes", at: [0.0, -1.25, -0.0], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.25, -2.0] },
   { id: "ppadv221_kozueroom", name: "Kozue's room", group: "Members' homes", at: [0.0, -1.25, -0.0], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [-0.225, -1.25, -0.395] },
-  { id: "ppadv232_tuzurihouse", name: "Tsuzuri's house \u00b7 232", group: "Members' homes", at: [0.077, -0.166, 0.36], turn: [90.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.1, -0.17, -1.03] },
-  { id: "ppadv234_tuzurihouse", name: "Tsuzuri's house \u00b7 234", group: "Members' homes", at: [0.11, 0.55, 2.49], turn: [90.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.04, 0.44, 0.74] },
-  { id: "ppadv236_tuzurihouse", name: "Tsuzuri's house \u00b7 236", group: "Members' homes", at: [-0.386, -1.074, -1.518], turn: [180.0, 90.0, 180.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.2, -2.0] },
+  { id: "ppadv236_tuzurihouse", name: "Tsuzuri's house", group: "Members' homes", at: [-0.386, -1.074, -1.518], turn: [180.0, 90.0, 180.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.2, -2.0] },
   { id: "ppadv241_megumiroom", name: "Megumi's room \u00b7 241", group: "Members' homes", at: [0.0, -1.25, -0.0], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.005, -1.25, -1.095] },
   { id: "ppadv242_megumiroom", name: "Megumi's room \u00b7 242", group: "Members' homes", at: [0.095, -2.3, -1.34], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.105, -1.25, -1.68] },
   { id: "ppadv244_megumiroom", name: "Megumi's room \u00b7 244", group: "Members' homes", at: [0.0, -1.25, -1.3], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.25, -2.25] },
