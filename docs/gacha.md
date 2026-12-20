@@ -176,15 +176,14 @@ them, both ticket-only 10-pulls (the notices: 「本ガチャを引いた累計�
 Added 2026-12-20 (`src/gacha/GameSelectTicket.tsx`, the menu's セレクトチケット交換所). A select ticket is an item
 (`ItemsRecord`, 3003001–3003053) that buys one card of its list.
 
-**The data** (`scripts/build_gacha_catalog.py` `select_tickets` → `public/data/gacha_select_tickets.json`, 33 KB,
+**The data** (`scripts/build_gacha_catalog.py` `select_tickets` → `public/data/gacha_select_tickets.json`, 23 KB,
 loaded when the menu, the history or the exchange opens): 53 tickets (`SelectTicketSeriesRecord`: Id,
 ExchangeTicketName, Description, ExchangeTicketId = the item, OrderId, PickUpCardSeriesId_1..6, BgType, StartTime,
 EndTime, IsVisibleEndTime; dump.cs 429680) and 1,947 choices (`SelectTicketExchangeRateRecord`: ExchangeItemType 2 (a
 card) and quantity 1 on every row, the card a carddatas id), 2 to 431 cards a ticket. 87 of their 445 cards were never
 in a gacha (83 GP PRIZE cards, 4 others); they join `gacha_index.json`'s card table (432 → 519), so the exporters cover
-them: their skill icons, and their gacha voices, which `export_gacha_sound.py` now finds in their own `vo_card_<series>`
-sheets (no bank names a `_gacha_0001` sheet for them; the same two cues are in it, categories VO_system, so the BGM ducks
-to ×0.7 as for the others).
+them: their skill icons and their gacha voices (`export_gacha_sound.py`, as every card's: their banks hold the
+`_gacha_0001` / `_0002` cues, VO_system, so the BGM ducks to ×0.7), which their card pages then use too.
 
 **How the game gave them out**, where its masterdata says (the reward tables whose RewardType 3 item is a ticket):
 login bonuses (2 tickets), event missions (3), grade rewards (4), rhythm-game class missions (5), chapter points (1:
@@ -193,7 +192,8 @@ Edel Note membership ticket ×1) and one gacha's pull-count prize (`gachaprizeda
 give 3003028). 35 of the 53 aren't in any table: the anniversary gifts, the memberships and the shop's packs came from
 the server, which no dump has. The simulator has no logins, missions or shop, so its own 「チケットを受け取る」 list (a
 site dialog, not the game's) hands out any ticket and says where the data has it come from (「配布元はデータにありません」
-for the 35). A pull-count prize that gives a ticket adds it to the same held items (`GachaSave.items`, by item id).
+for the 35). A pull-count prize that gives a ticket adds it to the same held items (`GachaSave.items`, by item id); a save
+that received 1050408's 100-pull prize before then gets its ticket once the ticket data loads (`prizeItems`).
 
 **Where they were used:** the shop's セレクトチケット交換所 (shop 7001, `ShopType` 8). The gacha screen listed a ticket
 too (`GachaInfoData.InfoType` 1, `image_selectticket_banner_<id>` / `_top_<id>`, `GachaTopUI.SetGachaInfoUI` 0x4BDB428
@@ -224,8 +224,8 @@ their prefabs (`resources.assets`; trees and tables in `.inspect-tmp/gacha156/se
   card list): the card's reveal alone (`GachaAnimation`'s `cardOnly`), then back to the ticket list. The history keeps
   it as the ticket's.
 - Texts are the client's (`TextManager..cctor`; all 1,529 `Add(key, text)` pairs resolved by
-  `.inspect-tmp/gacha156/select/texts.py`). Left out: the shop scene's own footer and BGM (the gacha's top BGM keeps
-  playing), the time left, and the ticket entries in the gacha list.
+  `.inspect-tmp/gacha156/select/texts.py`). Left out (#299): the shop scene's own footer and BGM (the gacha's top BGM
+  keeps playing), the time left, and the ticket entries in the gacha list.
 
 ## Art
 

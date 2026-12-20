@@ -162,7 +162,6 @@ def select_tickets(add_card) -> list[dict]:
     mission_name = {int(r[0]): r[1] for r in tsv("eventmissionseries.tsv")}
     grade_num = {int(r[0]): int(r[1]) for r in tsv("graderewards.tsv")}
     class_row = {int(r[0]): r for r in tsv("rhythmgameclassdatas.tsv")}
-    class_name = {int(r[0]): r[1] for r in tsv("rhythmgameclasses.tsv")}
     chapter_of = {int(r[0]): (int(r[1]), int(r[2])) for r in tsv("chapterpointrewards.tsv")}
     chapter_name = {int(r[0]): r[1] for r in tsv("chapters.tsv")}
     prize_of = {int(r[0]): (int(r[1]), int(r[2])) for r in tsv("gachaprizes.tsv")}
@@ -185,7 +184,7 @@ def select_tickets(add_card) -> list[dict]:
         if r[2] == "3":
             # RhythmGameClassDatasRecord: Id, Name, RhythmGameConditionType (1 clears, 2 total score, 3 high score), ClassesId
             c = class_row[int(r[1])]
-            add(int(r[3]), {"k": "class", "n": c[1], "v": int(c[2]), "c": class_name.get(int(c[3]), "")})
+            add(int(r[3]), {"k": "class", "n": c[1], "v": int(c[2])})
     for r in tsv("chapterpointrewarddetails.tsv"):  # Id, ChapterPointRewardsId, RewardType, RewardItemId, RewardNum
         if r[2] == "3":
             ch, pt = chapter_of[int(r[1])]
@@ -193,19 +192,17 @@ def select_tickets(add_card) -> list[dict]:
     for r in tsv("gachaprizedatas.tsv"):  # Id, GachaPrizeId, ItemType, ItemId, ItemNum
         if r[2] == "3":
             g, n = prize_of[int(r[1])]
-            add(int(r[3]), {"k": "prize", "g": g, "v": n})
+            # `p`: the prize (GachaPrizesRecord.Id), so a save that received it before prizes kept items gets its ticket
+            add(int(r[3]), {"k": "prize", "g": g, "v": n, "p": int(r[1])})
     for r in tsv("itemexchanges.tsv"):  # Id, Category, ProductItemType, ProductItemId, ProductItemNum, MaterialItemType, MaterialItemId, MaterialItemNum
         if r[2] == "3":
             add(int(r[3]), {"k": "exchange", "n": item_name.get(int(r[6]), ""), "v": int(r[7])})
     out = []
     for r in tsv("selectticketseries.tsv"):
         tid, item = int(r[0]), int(r[3])
-        start, end = utc(r[12]), utc(r[13])
-        t = {"id": tid, "item": item, "r": item_rarity.get(item, 0), "name": r[1], "desc": r[2], "order": int(r[4]),
-             "start": iso(start), "end": iso(end) if end.year < FAR_FUTURE else None, "bg": int(r[11]),
-             "pick": [int(x) for x in r[5:11] if int(x)], "cards": choices.get(tid, [])}
-        if r[14] == "1":
-            t["endShown"] = 1
+        # what the exchange shows: the name, the item's icon and frame, the cards (the time left, IsVisibleEndTime, is left
+        # out: there's no clock here)
+        t = {"id": tid, "item": item, "r": item_rarity.get(item, 0), "name": r[1], "cards": choices.get(tid, [])}
         if sources.get(item):
             t["from"] = sources[item]
         if not t["cards"]:

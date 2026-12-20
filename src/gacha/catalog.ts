@@ -173,6 +173,8 @@ export interface TicketSource {
   n?: string;
   v?: number;
   g?: number;
+  /** the prize (GachaPrizesRecord.Id) */
+  p?: number;
   day?: number;
 }
 
@@ -183,14 +185,6 @@ export interface SelectTicket {
   item: number;
   r: number;
   name: string;
-  desc: string;
-  order: number;
-  start: string;
-  end: string | null;
-  /** IsVisibleEndTime: the list shows the time left */
-  endShown?: 1;
-  bg: number;
-  pick: number[];
   /** card series, in the masterdata's order */
   cards: number[];
   from?: TicketSource[];

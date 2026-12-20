@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, itemFrame, itemIcon, type GachaCard, type GachaIndex, type SelectTicket } from "./catalog";
 import { cardHover, hideCardHover } from "./CardViewer";
 import { CardCorner } from "./CardCorner";
+import { DetailEscape, styleIcon, styleOf } from "./GameExchange";
 import type { GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
@@ -27,8 +28,6 @@ import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCan
 
 const BLUE = "#73A1FF";
 const LIST_BG = "#F7F8F8";
-const styleIcon = (style: number) => assetUrl(`/assets/gacha/icon/style/${style}.webp`);
-const styleOf = (card: GachaCard) => Number(card.f.split("_")[1]) || 0;
 
 /** The scroll views' spacing (−4: the cells overlap their 12-unit margins a little). */
 function Spaced({ u, first, children }: { u: number; first: boolean; children: ReactNode }) {
@@ -137,7 +136,7 @@ function CardCell({ u, series, card, owned, index, t, onDetail, onExchange }: {
  * Escape closes the top screen only (the game's Back): the card list over the ticket list, or the shop. A TPopup over
  * them (the confirm) takes its own Escape first.
  */
-function useEscape(onBack: () => void, active: boolean, onlyOnTop = true) {
+function useEscape(onBack: () => void, active: boolean) {
   const back = useRef(onBack);
   back.current = onBack;
   useEffect(() => {
@@ -146,13 +145,13 @@ function useEscape(onBack: () => void, active: boolean, onlyOnTop = true) {
       if (e.key !== "Escape") return;
       const dialogs = document.querySelectorAll('[role="dialog"]');
       const top = dialogs[dialogs.length - 1];
-      if (onlyOnTop && top && !top.hasAttribute("data-select-shop")) return;
+      if (top && !top.hasAttribute("data-select-shop")) return;
       e.stopPropagation();
       back.current();
     };
     addEventListener("keydown", on, true);
     return () => removeEventListener("keydown", on, true);
-  }, [active, onlyOnTop]);
+  }, [active]);
 }
 
 export function SelectTicketShop({ tickets, index, save, t, onClose, onGet, viewer, onExchange }: {
@@ -175,13 +174,7 @@ export function SelectTicketShop({ tickets, index, save, t, onClose, onGet, view
   const held = tickets.filter((tk) => (save.items[tk.item] ?? 0) > 0);
   const cards = open ? open.cards.filter((s) => index.cards[s]) : [];
   useEscape(() => (open ? setOpen(null) : onClose()), detailAt === null && !confirm);
-  // the card viewer from 詳細 closes alone (its own Escape would reach the page's, which closes the shop under it)
-  useEscape(() => setDetailAt(null), detailAt !== null, false);
   useEffect(() => hideCardHover, [open]);
-  // a ticket used up while its card list is open: back to the list
-  useEffect(() => {
-    if (open && !(save.items[open.item] > 0)) setOpen(null);
-  }, [open, save.items]);
 
   const column: CSSProperties = { width: 1080 * u, background: LIST_BG, translate: "calc(var(--gacha-popup-x, 50vw) - 50vw) 0" };
   return (
@@ -249,6 +242,8 @@ export function SelectTicketShop({ tickets, index, save, t, onClose, onGet, view
           )}
         </div>
       </div>
+      {/* the card viewer from 詳細 closes alone (the page's Escape would close the shop under it) */}
+      {open && detailAt !== null && cards[detailAt] !== undefined && <DetailEscape onClose={() => setDetailAt(null)} />}
       {open && detailAt !== null && cards[detailAt] !== undefined &&
         viewer({
           series: cards[detailAt],

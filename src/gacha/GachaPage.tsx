@@ -169,10 +169,29 @@ export default function GachaPage() {
   // the select tickets: loaded when something needs them (the menu, the history, the exchange), so a shared link that
   // only looks at a banner doesn't fetch them; a failed load is tried again the next time
   const [tickets, setTickets] = useState<SelectTicket[] | null>(null);
+  const [ticketTry, setTicketTry] = useState(0);
   const wantTickets = dialog?.kind === "menu" || dialog?.kind === "history" || dialog?.kind === "select";
   useEffect(() => {
-    if (wantTickets && !tickets) loadSelectTickets().then((f) => setTickets(f.tickets), () => {});
-  }, [wantTickets, tickets]);
+    if (!wantTickets || tickets) return;
+    let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    loadSelectTickets().then(
+      (f) => live && setTickets(f.tickets),
+      () => {
+        if (live) retry = setTimeout(() => setTicketTry((n) => n + 1), 3000);
+      },
+    );
+    return () => {
+      live = false;
+      clearTimeout(retry);
+    };
+  }, [wantTickets, tickets, ticketTry]);
+  // a save that received a prize before prizes kept their items (PR #294): its tickets, once
+  useEffect(() => {
+    if (!tickets || save.prizeItems) return;
+    const owed: [number, number][] = tickets.flatMap((tk) => (tk.from ?? []).filter((src) => src.p && src.p in save.prizes).map((): [number, number] => [tk.item, 1]));
+    setSave((s) => ({ ...addItems(s, owed), prizeItems: 1 }));
+  }, [tickets, save.prizeItems, save.prizes]);
   useEffect(() => storeSave(save), [save]);
   useEffect(() => {
     try {
@@ -626,6 +645,7 @@ export default function GachaPage() {
           }}
         />
       )}
+      {dialog?.kind === "select" && !tickets && <TicketsLoading />}
       {dialog?.kind === "select" && dialog.get && tickets && (
         <TicketGetDialog
           tickets={tickets}
@@ -754,6 +774,12 @@ const BannerList = ({ banners, selected, onSelect, t, scrollRef }: {
 );
 
 /** While the pull animation's code arrives: the white it loads behind, and the pill. */
+/** The select-ticket exchange waiting for its data: the loading pill over the screen as it was. */
+function TicketsLoading() {
+  useLoadingTask("tickets", true, null, NOW_LOADING);
+  return null;
+}
+
 function AnimationLoading() {
   useLoadingTask("pull-code", true, null, NOW_LOADING);
   return <div className="absolute inset-0 z-30 bg-white" />;
@@ -1092,7 +1118,7 @@ function HistoryDialog({ save, index, tickets, t, onClose }: { save: GachaSave; 
           {save.history.map((h, i) => (
             <section key={i} className="border-b border-white/10 py-2 last:border-0">
               <div className="flex items-baseline justify-between gap-2 font-jp text-[11px] text-white/60">
-                <span className="truncate">{h.st ? `${t.selectShop}：${ticketNames.get(h.st) ?? h.st}` : (titles.get(h.g) ?? h.g)}</span>
+                <span className="truncate">{h.st ? t.selectHistory(ticketNames.get(h.st) ?? String(h.st)) : (titles.get(h.g) ?? h.g)}</span>
                 <span className="shrink-0 tabular-nums">{new Date(h.at).toLocaleString()}</span>
               </div>
               {h.cards.map(([s, isNew], j) => (

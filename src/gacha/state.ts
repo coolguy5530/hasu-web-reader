@@ -62,11 +62,13 @@ export interface GachaSave {
   /** items held, by item id (ItemsRecord.Id): the select tickets taken (src/gacha/GameSelectTicket.tsx) and anything
    * else the simulator gives out (a pull-count prize adds its items here) */
   items: Record<string, number>;
+  /** received prizes' items are in `items` (a save from before that gets them added once: GachaPage) */
+  prizeItems?: 1;
   history: HistoryEntry[];
 }
 
 export function emptySave(): GachaSave {
-  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, history: [] };
+  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -91,6 +93,7 @@ export function loadSave(): GachaSave {
       plays: record(s.plays),
       prizes: record(s.prizes),
       items: record(s.items),
+      ...(s.prizeItems === 1 || !s.prizes || !Object.keys(s.prizes).length ? { prizeItems: 1 as const } : {}),
       history: Array.isArray(s.history) ? s.history.filter((h: HistoryEntry) => h && Array.isArray(h.cards)).slice(0, HISTORY_MAX) : [],
     };
   } catch {
