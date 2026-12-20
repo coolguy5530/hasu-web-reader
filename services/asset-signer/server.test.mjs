@@ -15,6 +15,8 @@ import {
   stableWindow,
 } from "./server.mjs";
 import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeGachaReport, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
+import { cleanNote, clientIp, createFixLimits, createKaraokeFixHandler, createLiveLines, parseFix } from "./karaokeFix.mjs";
+import { createFixStore } from "../shared/fixStore.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {}, body: reqBody } = {}) {
   let statusCode = 200;
@@ -470,5 +472,141 @@ for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/
   await invoke(bothHandler, { method: "POST", url, headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(body) });
 }
 assert.deepEqual(both.map((e) => e.event), ["load-report", "read-report"]);
+
+// 9. Karaoke fixes (#113): checked against the live's own karaoke.json and members, stored for review, nothing about
+// the sender kept
+/** An in-memory bucket with generations, as ../shared/gcp.mjs createStorage behaves. */
+function memStorage() {
+  const objects = new Map();
+  let gen = 1;
+  return {
+    objects,
+    async getJson(name) {
+      const o = objects.get(name);
+      return o ? { data: JSON.parse(o.body), generation: String(o.gen) } : null;
+    },
+    async put(name, body, _type, { ifGenerationMatch } = {}) {
+      const cur = objects.get(name);
+      if (ifGenerationMatch != null && String(ifGenerationMatch) !== String(cur ? cur.gen : 0)) throw Object.assign(new Error("412"), { status: 412 });
+      objects.set(name, { body, gen: ++gen });
+      return { name };
+    },
+    async list(prefix) {
+      return [...objects.keys()].filter((n) => n.startsWith(prefix)).sort().map((name) => ({ name }));
+    },
+  };
+}
+const mora = (t, r = "a") => ({ t, d: 0.2, r });
+const karaokeJson = {
+  songs: [{
+    songId: 675, titleJa: "月夜見海月", titleEn: "Tsukuyomi Kurage", start: 184.55, end: 432.99,
+    lines: [
+      { s: 207.21, e: 214.31, c: [1021], runs: [{ k: "水", m: [mora(207.61, "mi"), mora(207.81, "zu")] }, { k: "の", post: "　", m: [mora(208.01, "no")] }] },
+      { s: 215, e: 216, c: [1022], runs: [{ k: "Just do it", m: [mora(215.4)] }] },
+      { s: 217.5, e: 218.5, c: [1023], runs: [{ k: "Just do it", m: [mora(217.9)] }] },
+    ],
+  }],
+};
+const indexJson = { members: [{ characterId: 1021, name: "Kozue" }, { characterId: 1022, name: "Tsuzuri" }, { characterId: 1023, name: "Megumi" }] };
+let assetReads = 0;
+const liveLines = createLiveLines(async (path) => {
+  assetReads++;
+  return path === "live/fes-20241028/karaoke.json" ? karaokeJson : path === "live/fes-20241028/index.json" ? indexJson : null;
+});
+const fixBucket = memStorage();
+const fixLogs = [];
+let limitOk = true;
+const fixHandler = createSignerHandler({
+  signUrl,
+  karaokeFix: createKaraokeFixHandler({ allowedHosts: ["coolguy5530.github.io"], liveLines, store: createFixStore(fixBucket), allow: () => limitOk, log: (e) => fixLogs.push(e) }),
+});
+const postFix = (body, headers = { origin: "https://coolguy5530.github.io" }) =>
+  invoke(fixHandler, { method: "POST", url: "/karaoke-fix", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
+const timing = { v: 1, live: "fes-20241028", s: 207.21, text: "水の　", kind: "time", to: 207.31, t: 209.4, note: "starts\u0000 before\n her  voice", device: "phone", os: "ios", ua: "kept out" };
+
+const ok = await postFix(timing);
+assert.equal(ok.status, 201, ok.body);
+const [stored] = [...fixBucket.objects.values()].map((o) => JSON.parse(o.body));
+assert.equal(stored.id, JSON.parse(ok.body).id);
+assert.equal(stored.status, "new");
+assert.deepEqual(stored.line, { s: 207.21, e: 214.31, t0: 207.61, c: [1021], text: "水の　", n: 0, prevSame: null, nextSame: null });
+assert.equal(stored.to, 207.31);
+assert.equal(stored.note, "starts before her voice", "control characters and runs of spaces cleaned");
+assert.equal(stored.ua, undefined, "unknown fields dropped");
+assert.deepEqual(stored.names, { 1021: "Kozue" });
+assert.equal(fixLogs[0].event, "karaoke-fix");
+assert.equal(JSON.stringify(fixLogs).includes("starts"), false, "the note isn't logged");
+// a singer fix: members of this live only, and not what it is now
+assert.equal((await postFix({ ...timing, kind: "singers", c: [1023, 1022] })).status, 201);
+assert.deepEqual([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).c, [1022, 1023]);
+assert.equal((await postFix({ ...timing, kind: "singers", c: [1041] })).status, 400);
+assert.equal((await postFix({ ...timing, kind: "singers", c: [1021] })).status, 400);
+// the second "Just do it" is n 1, and can't be moved past the first or the third
+const jdi = { ...timing, s: 217.5, text: "Just do it" };
+assert.equal((await postFix({ ...jdi, to: 217.0 })).status, 201);
+assert.equal([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).line.n, 1);
+assert.equal((await postFix({ ...jdi, to: 215.3 })).status, 400);
+assert.deepEqual([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).line.prevSame, 215.4, "the bounds go with the report");
+// timing: at most 3 s, and an actual change
+assert.equal((await postFix({ ...timing, to: 211 })).status, 400);
+assert.equal((await postFix({ ...timing, to: 207.62 })).status, 400);
+// a line that isn't there (the lyrics changed), a live without lyrics, junk
+assert.equal((await postFix({ ...timing, text: "水の" })).status, 409);
+assert.equal((await postFix({ ...timing, live: "fes-20990101" })).status, 404);
+assert.equal((await postFix({ ...timing, live: "../x" })).status, 400);
+assert.equal((await postFix("not json")).status, 400);
+assert.equal((await postFix({ ...timing, note: "x".repeat(201) })).status, 400);
+assert.equal((await postFix({ ...timing, note: "x".repeat(3000) })).status, 413);
+assert.equal((await postFix(timing, { origin: "https://evil.example" })).status, 403);
+assert.equal((await postFix(timing, {})).status, 403);
+// a local page talking to the real signer: refused, nothing stored (a local signer passes ignoredHosts: [])
+const storedBefore = fixBucket.objects.size;
+const localFix = createSignerHandler({
+  signUrl,
+  karaokeFix: createKaraokeFixHandler({ allowedHosts: ["localhost"], liveLines, store: createFixStore(fixBucket), allow: () => true, log: () => {} }),
+});
+assert.equal((await invoke(localFix, { method: "POST", url: "/karaoke-fix", headers: { origin: "http://localhost:5173" }, body: JSON.stringify(timing) })).status, 403);
+assert.equal(fixBucket.objects.size, storedBefore);
+limitOk = false;
+assert.equal((await postFix(timing)).status, 429);
+limitOk = true;
+assert.equal(assetReads, 4, "one live's two files read once (cached), and the missing live's");
+// without a store configured
+assert.equal((await invoke(createSignerHandler({ signUrl }), { method: "POST", url: "/karaoke-fix", headers: { origin: "https://coolguy5530.github.io" }, body: "{}" })).status, 503);
+
+assert.equal(cleanNote(" a\tb\u200b c "), "a b c");
+assert.equal(cleanNote(5), null);
+assert.equal(parseFix({ ...timing, kind: "singers", c: [1.5] }), "who sings it?");
+// limits: 20 an hour per sender, 500 a day in all
+let nowMs = Date.parse("2026-12-19T10:00:00Z");
+const limits = createFixLimits({ perHour: 2, perDay: 3, clock: () => nowMs });
+assert.deepEqual([limits("1.1.1.1"), limits("1.1.1.1"), limits("1.1.1.1"), limits("2.2.2.2"), limits("3.3.3.3")], [true, true, false, true, false]);
+nowMs += 86_400_000;
+assert.equal(limits("1.1.1.1"), true, "a new day, and the hour has passed");
+// the client's address: the last that isn't private or Google's front end
+assert.equal(clientIp({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }), "203.0.113.9");
+assert.equal(clientIp({ "x-forwarded-for": "203.0.113.9, 35.191.2.3" }), "203.0.113.9");
+assert.equal(clientIp({}, "10.0.0.1"), "10.0.0.1");
+
+// the review (the admin site's Karaoke tab): accepting one merges the others on the same line and kind
+const fixStore = createFixStore(memStorage(), { clock: () => nowMs });
+const base = { live: "fes-20241028", songId: 675, songStart: 185, line: { s: 1, e: 2, t0: 1.4, c: [1021], text: "x", n: 0 } };
+const a = await fixStore.add({ ...base, kind: "time", to: 1.2 });
+const b = await fixStore.add({ ...base, kind: "time", to: 1.1 });
+const c = await fixStore.add({ ...base, kind: "singers", c: [] });
+assert.equal((await fixStore.review(a, { action: "accept", to: 1.15, by: "me" })).final.to, 1.15);
+const byId = Object.fromEntries((await fixStore.reports()).reports.map((r) => [r.id, r]));
+assert.equal(byId[b].status, "merged");
+assert.equal(byId[b].mergedInto, a);
+assert.equal(byId[c].status, "new", "another kind stays to review");
+await assert.rejects(fixStore.review(c, { action: "accept", to: 9 }).then(() => fixStore.review(a, { action: "accept", to: 9 })), /more than 3 s/);
+assert.equal((await fixStore.review(a, { action: "reopen" })).status, "new");
+assert.equal((await fixStore.reports()).reports.find((r) => r.id === b).status, "new", "reopening puts what it merged back to review");
+// an adjusted time can't pass the same words sung again; the admin's group limits the merge to the ids it shows
+const d = await fixStore.add({ ...base, line: { ...base.line, nextSame: 1.6 }, kind: "time", to: 1.5 });
+await assert.rejects(fixStore.review(d, { action: "accept", to: 1.7 }), /same words/);
+await fixStore.review(a, { action: "accept", group: [a] });
+assert.equal((await fixStore.reports()).reports.find((r) => r.id === b).status, "new", "not in the group: left alone");
+assert.equal(await fixStore.review("nope", { action: "reject" }), null);
 
 console.log("All asset-signer tests passed.");

@@ -344,6 +344,31 @@ assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
   assert.equal((await call({ method: "POST", url: "/api/beta/feedback/nope", headers: write, body: { blocker: true } })).status, 404);
 }
 
+// viewers' karaoke fixes: 503 without a bucket; with one, the reports and the review (../shared/fixStore.mjs, tested with
+// the signer)
+assert.equal((await invoke({ url: "/api/fixes", headers: session })).status, 503);
+{
+  const reviews = [];
+  const report = { id: "20261219T120000Z-0123abcd", status: "new", kind: "time", to: 1.2, line: { t0: 1.4 } };
+  const fixHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    previewUrl: "https://beta.run.app",
+    fixes: {
+      reports: async () => ({ reports: [report], total: 1 }),
+      review: async (id, r) => (reviews.push([id, r]), id === report.id ? { ...report, status: "accepted" } : null),
+    },
+  });
+  const call = (opts) => invokeWith(fixHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  assert.deepEqual((await call({ url: "/api/fixes", headers: session })).json(), { reports: [report], total: 1, previewUrl: "https://beta.run.app" });
+  assert.equal((await call({ url: "/api/fixes" })).status, 401);
+  const accepted = await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: write, body: { action: "accept", to: 1.25 } });
+  assert.equal(accepted.json().status, "accepted");
+  assert.deepEqual(reviews[0], [report.id, { action: "accept", to: 1.25, by: "me@example.com", group: null }]);
+  assert.equal((await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: { ...write, origin: "https://evil.example.com" }, body: { action: "accept" } })).status, 403);
+  assert.equal((await call({ method: "POST", url: "/api/fixes/nope", headers: write, body: { action: "reject" } })).status, 404);
+}
+
 // sign-out clears the cookie
 const out = await invoke({ method: "POST", url: "/auth/logout", headers: { ...session, ...json }, body: {} });
 assert.match(out.headers["set-cookie"], /Max-Age=0/);

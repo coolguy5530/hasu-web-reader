@@ -18,6 +18,10 @@ Other sessions have these. Check before starting something that overlaps.
 ## Choreo viewer (`live.html`)
 
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
+- **Viewers' fixes for subtitle speakers** (2026-12-20, #301). The karaoke's fix flow (#113: ⚑ sheet, signer, admin
+  review, `scripts/karaoke_fixes.py`) could take the With×MEETS and MC subtitles' speaker colours (`subs.json`), which
+  have the same machine-made speaker errors. Once the karaoke flow is live (`docs/live-viewer.md`, "Fixes from viewers").
+
 - **A grafted head's hair cloth misses the game's proxy topology** (2026-12-19, #282). The donor's cloth node is
   carried under the outfit's hips, so its proxy vertices miss the hair bones (which hang from the outfit's head) and
   the hair takes the fallback topology; on `main` since #198. Place the carried host by its relation to the hair

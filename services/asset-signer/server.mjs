@@ -1,6 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import { GACHA_REPORT_PATH, LOAD_REPORT_PATH, READ_REPORT_PATH, createGachaReportHandler, createLoadReportHandler, createReadReportHandler, createReportLimit } from "./loadReport.mjs";
+import { KARAOKE_FIX_PATH, createKaraokeFixHandler, createLiveLines } from "./karaokeFix.mjs";
+import { createFixStore } from "../shared/fixStore.mjs";
+import { createStorage } from "../shared/gcp.mjs";
 
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
@@ -450,6 +453,8 @@ export function createSignerHandler({
     allow: reportLimit,
     cors: CORS_HEADERS,
   }),
+  // POST /karaoke-fix (karaokeFix.mjs): a handler, or null where no fixes store is configured (answered 503)
+  karaokeFix = null,
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
@@ -514,6 +519,12 @@ export function createSignerHandler({
     if (rawPathname === LOAD_REPORT_PATH && req.method === "POST") return loadReport(req, res);
     if (rawPathname === READ_REPORT_PATH && req.method === "POST") return readReport(req, res);
     if (rawPathname === GACHA_REPORT_PATH && req.method === "POST") return gachaReport(req, res);
+    if (rawPathname === KARAOKE_FIX_PATH && req.method === "POST") {
+      if (karaokeFix) return karaokeFix(req, res);
+      res.writeHead(503, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" });
+      res.end('{"error":"fixes aren\'t being taken right now"}');
+      return;
+    }
 
     if (req.method === "OPTIONS") {
       if (!checkRequestOrigin(req.headers, allowedHosts)) {
@@ -581,10 +592,33 @@ export function createSignerHandler({
   };
 }
 
+/**
+ * The karaoke fix route's handler: the live's lines from the asset bucket, reports into FIXES_BUCKET. Local runs can
+ * use folders instead (never in the image): KARAOKE_LOCAL_ASSETS (a public/assets) and FIXES_LOCAL_DIR.
+ */
+async function karaokeFixFromEnv(allowedHosts, env = process.env) {
+  const local = env.NODE_ENV !== "production";
+  const { getAccessToken } = createMetadataAuth({ serviceAccountEmail: env.SERVICE_ACCOUNT_EMAIL || "" });
+  const dirStorage = async (dir) => (await import("../shared/dirStorage.mjs")).createDirStorage(dir);
+  const assets = local && env.KARAOKE_LOCAL_ASSETS ? await dirStorage(env.KARAOKE_LOCAL_ASSETS) : createStorage({ bucket: BUCKET, getAccessToken });
+  const fixes = local && env.FIXES_LOCAL_DIR ? await dirStorage(env.FIXES_LOCAL_DIR)
+    : env.FIXES_BUCKET ? createStorage({ bucket: env.FIXES_BUCKET, getAccessToken }) : null;
+  if (!fixes) return null;
+  return createKaraokeFixHandler({
+    allowedHosts,
+    // a local signer writing to a local folder takes local pages' fixes; the real one doesn't (karaokeFix.mjs)
+    ignoredHosts: local && env.FIXES_LOCAL_DIR ? [] : ["localhost", "127.0.0.1"],
+    liveLines: createLiveLines(async (path) => (await assets.getJson(path))?.data ?? null),
+    store: createFixStore(fixes),
+    cors: CORS_HEADERS,
+  });
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const signUrl = createUrlSigner();
   const allowedHosts = parseCsv(process.env.ALLOWED_HOSTS, DEFAULT_HOSTS);
-  const server = http.createServer(createSignerHandler({ signUrl, allowedHosts }));
+  const karaokeFix = await karaokeFixFromEnv(allowedHosts);
+  const server = http.createServer(createSignerHandler({ signUrl, allowedHosts, karaokeFix }));
   server.listen(PORT, () => {
     const via = process.env.SIGNING_MODE === "cdn" ? ` via ${process.env.CDN_BASE_URL}` : "";
     console.log(`[asset-signer] listening on :${PORT} for gs://${BUCKET}${via}`);
