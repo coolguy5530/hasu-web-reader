@@ -390,6 +390,15 @@ On a link opened at `t` the audio before `t` hasn't been downloaded, so the firs
 request. Before the change that held the picture ~200 ms on a 10 Mbps / 150 ms link, against ~15 ms for a skip into
 audio already played; the user's recording shows 1.5 s (`docs/followups.md`).
 
+**A reload keeps the position** (the user, 2026-12-19): the viewer keeps where playback is in the page's history entry
+(`history.state.livePosition`, every 2 s on a timer, when the page is hidden and on `pagehide`; the timer runs on in a
+background tab, where a phone plays the audio on and can kill the page without a `pagehide`), and a reload, Back or
+Forward (or Safari restoring a killed tab) starts there instead of at the link's `t`. A fresh open, a shared link or an
+edited address is a new entry, so it starts at `t`; each history entry and each tab keeps its own place. A position at
+the live's end isn't restored (no reopening on the end screen). wardrobe.ts's own replaceState keeps the state. Checked
+in headless Chrome: opened at 37:16, skipped to 37:36, reloaded at 37:36, home then Back at 37:36; the same link in a
+new tab at 37:16.
+
 ## With×MEETS (`withmeets_batch.py`)
 
 The With×MEETS streams (archive list `live_type` 2, 369 of them) were broadcast like the concerts,

@@ -253,6 +253,26 @@ function save(key: string, value: string | null) {
   }
 }
 
+/** Where playback was, kept in the page's history entry: a reload, Back or Forward (and Safari restoring a killed tab)
+ *  comes back to it instead of the link's `t`. A fresh open, a shared link or an edited address is a new entry, so it
+ *  starts at `t`; each entry, and each tab, keeps its own place. */
+type SavedPosition = { live: string; t: number };
+
+function restoredPosition(liveId: string, duration: number): number | null {
+  const saved = (history.state as { livePosition?: SavedPosition } | null)?.livePosition;
+  if (!saved || saved.live !== liveId || !Number.isFinite(saved.t)) return null;
+  // at the end (watched to the last frame): start as the link says rather than on the end screen
+  return saved.t >= 0 && saved.t < duration - 1 ? saved.t : null;
+}
+
+function savePosition(liveId: string, t: number) {
+  try {
+    history.replaceState({ ...(history.state as object | null), livePosition: { live: liveId, t: Math.round(t * 100) / 100 } }, "");
+  } catch {
+    // Safari limits replaceState calls; skip this one
+  }
+}
+
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
 /** The lines of the note on what this live is missing from the game data that were dismissed (per live, JSON). */
@@ -1155,7 +1175,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
     const tl = (index.timelines as { start: number; label?: string }[]).find((x) => x.label?.startsWith(song ?? "aishii"));
-    const t0 = Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0);
+    const t0 = restoredPosition(liveId, index.duration) ?? (Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0));
     if (audioRef.current && !clockRef.current) clockRef.current = new PlaybackClock(audioRef.current);
     if (clockRef.current) clockRef.current.time = t0;
     setTime(t0);
@@ -1215,6 +1235,27 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       stageRef.current = null;
     };
   }, [index, base, params]);
+
+  // the position, for a reload: every 2 s (a timer, so it runs on while a phone has the tab in the background, where
+  // the audio plays on and the page can be killed without a pagehide), when the page is hidden, and as it goes
+  useEffect(() => {
+    let last = NaN;
+    const keep = () => {
+      const t = clockRef.current?.time;
+      if (t === undefined || t === last) return;
+      last = t;
+      savePosition(liveId, t);
+    };
+    const timer = setInterval(keep, 2000);
+    const onHide = () => document.visibilityState === "hidden" && keep();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", keep);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", keep);
+    };
+  }, [liveId]);
 
   // render loop: the playback clock (audio when it plays, else silent) drives everything
   useEffect(() => {
