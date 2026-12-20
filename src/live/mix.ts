@@ -88,8 +88,10 @@ export interface SongMix {
   state: "placements" | "no-call" | "ura-only" | "unknown";
   /** Placements apply only to performances whose title contains this. */
   version?: string;
-  /** Tempo from the game's rhythm-game chart (`rhythmgame_chart_<musicId>`'s `Bpms`), for chants counted in beats; its
-   *  beats fall on song start + k × 60/bpm (each chart has one 4/4 entry at 0, and the song starts at the timeline's start). */
+  /** Tempo from the game's rhythm-game chart (`rhythmgame_chart_<musicId>`'s `Bpms`), for chants counted in beats. Only
+   *  the tempo: the beats are counted from the sung line a chant leads into, since the karaoke's song start isn't on the
+   *  music's grid (Dream Believers' 1in verse falls on every beat of the bar across its performances, and half a beat off
+   *  in fes-20240429). */
   bpm?: number;
   placements?: MixPlacement[];
 }
@@ -390,11 +392,10 @@ export function resolveSongMix(
     for (const [s, e, gap] of wins) items.push({ p, r, start: s, end: e, gap, inline: false });
   }
 
-  // a chant counted in beats (with the song's bpm) ends on the beat nearest the next line's start, its lead-in the beats
-  // before it, and the other placements in its gap fit before that lead-in; after the last line (an outro) it's counted
-  // forward instead: lead-in from the first beat after the line, then the chant
+  // a chant counted in beats (with the song's bpm) ends as the next line starts (its first syllable on the bar line), its
+  // lead-in the beats before it, and the other placements in its gap fit before that lead-in; after the last line (an
+  // outro) it's counted forward instead: lead-in from the line's end, then the chant
   const beat = sm.bpm ? 60 / sm.bpm : 0;
-  const onBeat = (t: number, round: (x: number) => number) => bounds.start + round((t - bounds.start) / beat) * beat;
   const leadBeats = (r: Item["r"]) => (r.leadIn ? rowWeight(r.leadIn) : 0);
   const mainBeats = (r: Item["r"]) => r.rows.reduce((n, row) => n + rowWeight(row), 0);
   const counts = (it: Item) => !!beat && isBeatTimed(it.r.rows) && (!it.r.leadIn || isBeatTimed([it.r.leadIn]));
@@ -411,10 +412,10 @@ export function resolveSongMix(
     const last = counted[counted.length - 1];
     if (last) {
       if ("outro" in last.p.anchor) {
-        last.start = onBeat(g[0].start, Math.ceil) + leadBeats(last.r) * beat;
+        last.start = g[0].start + leadBeats(last.r) * beat;
         last.end = last.start + mainBeats(last.r) * beat;
       } else {
-        last.end = onBeat(g[0].end, Math.round);
+        last.end = g[0].end;
         last.start = last.end - mainBeats(last.r) * beat;
         e0 = Math.min(e0, last.start - leadBeats(last.r) * beat);
       }
@@ -448,10 +449,9 @@ export function resolveSongMix(
     });
   }
 
-  // a counted chant over sung lines (混沌MIX over the 落ちサビ) ends on the beat nearest its window's end
+  // a counted chant over sung lines (混沌MIX over the 落ちサビ) ends at its window's end (the next line's start)
   for (const it of items) {
     if (it.gap || it.p.dur || !counts(it)) continue;
-    it.end = onBeat(it.end, Math.round);
     it.start = it.end - mainBeats(it.r) * beat;
     it.beat = true;
   }
