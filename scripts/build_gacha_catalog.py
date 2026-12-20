@@ -492,10 +492,24 @@ def main() -> None:
             for c, *_ in t["cards"]:
                 pool_of[c].append(gid)
     all_cards = {}
+    full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
+    one_art = 0
     for sid in sorted(series_info):
         art = sorted(c for c in ids_of[sid] if c in with_art)
         if not art:
             continue  # 1010400, 1010500: 「？？？」 placeholders with no art
+        homes = sorted(c for c in ids_of[sid] if c in home)
+        # a series whose first and last art are the same picture has no art of its own after training: the game ships it
+        # twice (every LR, DR and BR, whose art starts at evolution 1, and a few URs; 64 series in 5.1.0, byte-identical
+        # once exported, their two home movies the same frames too), so it gets one art, one home movie and no 特訓前 / 特訓後
+        # switch. Read off the exported full art (export_gacha_art.py --set full); without it both stay
+        if len(art) > 1:
+            a, b = full_art / f"{art[0]}.webp", full_art / f"{art[-1]}.webp"
+            if a.exists() and b.exists() and a.read_bytes() == b.read_bytes():
+                art, homes = art[:1], homes[:1]
+                one_art += 1
+            elif not (a.exists() and b.exists()):
+                print(f"[warn] {sid}: no exported full art to compare ({full_art}); keeping both", file=sys.stderr)
         name, desc, cid, rarity = series_info[sid]
         all_cards[str(sid)] = {
             "name": name, "m": members_of(cid, desc) if all(norm(p) in cid_of_name for p in desc.split("＆")) or "＆" not in desc else [cid],
@@ -503,7 +517,7 @@ def main() -> None:
             "lt": LIMITED.get(series_limited.get(sid, 0), None), "art": [art[0], art[-1]] if len(art) > 1 else art,
             **({"movie": 1} if sid in movies else {}),
             # its home movies (picture_ur_home), before and after training
-            **({"home": sorted(c for c in ids_of[sid] if c in home)} if any(c in home for c in ids_of[sid]) else {}),
+            **({"home": homes} if homes else {}),
             **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),
             **({"pool": pool_of[sid]} if pool_of.get(sid) else {}),
         }
@@ -512,7 +526,7 @@ def main() -> None:
     for sid, entry in all_cards.items():
         entry.update(details.write(int(sid), entry))
     OUT_CARDS.write_text(json.dumps({"members": {str(m): member_ja[m] for m in sorted({m for c in all_cards.values() for m in c["m"]}) if m in member_ja}, "cards": all_cards}, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"{len(all_cards)} card series -> {OUT_CARDS.relative_to(ROOT)} ({OUT_CARDS.stat().st_size // 1024} KB)")
+    print(f"{len(all_cards)} card series ({one_art} with one art) -> {OUT_CARDS.relative_to(ROOT)} ({OUT_CARDS.stat().st_size // 1024} KB)")
 
     used = sorted({m for c in cards.values() for m in c["m"]})
     index = {

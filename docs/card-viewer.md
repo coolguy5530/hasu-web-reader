@@ -74,7 +74,9 @@ names come along (shown under the Japanese name in English). Rhythm-game skills 
 `src/gacha/CardPage.tsx`, data helpers in `src/gacha/cardDetail.ts`:
 
 - Header: back to the list, the name, its place in the list, prev / next (arrow keys; a horizontal swipe on the art).
-- The art (landscape, full width on a phone) with 特訓前 / 特訓後 and a full-screen view (pinch to zoom; 回転 or R turns it a
+- The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
+  LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
+  still go through the stages) and a full-screen view (pinch to zoom; 回転 or R turns it a
   quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), and a row of thumbnails:
   イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop).
