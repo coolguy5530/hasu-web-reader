@@ -66,8 +66,43 @@ export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<T
     root.quaternion.set(turn.x, -turn.y, -turn.z, turn.w);
     root.scale.set(set.scale[0], set.scale[1], set.scale[2]);
   }
+  // her feet on the set's floor: the story's characters stand at heights that vary from set to set (the club rooms'
+  // 0 to 25 cm under their floor, the dorm corridors' up to 30 cm over it), so the set goes up or down to the floor
+  // under her spot (2026-12-20)
+  const floor = floorUnder(gltf.scene);
+  if (floor) for (const root of gltf.scene.children) root.position.y -= floor;
   gltf.scene.name = `set_${set.id}`;
   return gltf.scene;
+}
+
+/** How far a story set's floor may be from her feet to be taken for hers (m): beyond it, it's a chair or a bed. */
+const FLOOR_SNAP = 0.31;
+
+/**
+ * The height of the set's floor at her spot (the origin): of the surfaces facing up straight below or above it, the
+ * one nearest her feet, within FLOOR_SNAP; 0 where none is.
+ */
+function floorUnder(scene: THREE.Object3D): number {
+  scene.updateMatrixWorld(true);
+  const caster = new THREE.Raycaster(new THREE.Vector3(0, FLOOR_SNAP + 0.01, 0), new THREE.Vector3(0, -1, 0), 0, 2 * FLOOR_SNAP + 0.02);
+  const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+  const draws = (o: THREE.Object3D) => {
+    const m = (o as THREE.Mesh).material;
+    const first = Array.isArray(m) ? m[0] : m;
+    return !!first && first.visible && first.opacity > 0 && first.colorWrite;
+  };
+  const up = new THREE.Vector3();
+  let best = 0, bestD = Infinity;
+  for (const hit of caster.intersectObject(scene, true)) {
+    if (!hit.face || !shown(hit.object) || !draws(hit.object)) continue;
+    up.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+    if (Math.abs(up.y) < 0.7) continue; // a wall; a floor drawn from both sides may face either way
+    if (Math.abs(hit.point.y) < bestD) {
+      best = hit.point.y;
+      bestD = Math.abs(hit.point.y);
+    }
+  }
+  return best;
 }
 
 /**
