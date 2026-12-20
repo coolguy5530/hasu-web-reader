@@ -204,7 +204,7 @@ export default function VideoExportDialog({
   const smallerSizes = sizes
     .flatMap(([w, h, label], idx) => FRAME_RATES.map((f) => ({ w, h, f, label, idx })))
     .filter((c) => c.w * c.h <= width * height && c.f <= fps && !(c.w === width && c.f === fps))
-    .sort((a, b) => b.w * b.h * b.f - a.w * a.h * a.f);
+    .sort((a, b) => defaultBitrate(b.w, b.h, b.f) - defaultBitrate(a.w, a.h, a.f));
   const reachable = fitFloorAt(width, height, fps) || smallerSizes.some((c) => fitFloorAt(c.w, c.h, c.f));
   const tooLong = fitTarget && seconds > 0 && !fitFloorAt(width, height, fps);
   const fitHint = reachable && !fitsAt(width, height, fps);
@@ -262,8 +262,10 @@ export default function VideoExportDialog({
       });
       if (res.blob) downloadBlob(res.blob, outName);
       const mb = res.blob ? ` (${(res.blob.size / 1e6).toFixed(1)} MB)` : "";
-      const note = res.audioError ? ` — ${res.audioError}` : "";
-      onStatus(`Exported ${res.width}×${res.height} ${res.fps} fps MP4${mb}${note}`);
+      // an encoder that overshoots more than the margin allows (measured on one Mac's)
+      const over = fitTarget && res.blob && res.blob.size > SIZE_TARGET_BYTES;
+      const note = res.audioError ? ` — ${res.audioError}` : over ? ` — over ${SIZE_TARGET_MB} MB, try a smaller size` : "";
+      onStatus(`Exported ${res.width}×${res.height} ${res.fps} fps MP4${mb}${note}`, !!over);
       onClose();
     } catch (e) {
       if ((e as { name?: string })?.name === "AbortError") {
@@ -521,7 +523,7 @@ export default function VideoExportDialog({
                     ? "Try"
                     : fitTarget
                       ? `Soft at ${SIZE_TARGET_MB} MB${smaller ? ". Try" : ". A shorter range looks sharper."}`
-                      : `Over ${SIZE_TARGET_MB} MB for Discord. Try`}
+                      : `${estBytes > SIZE_TARGET_BYTES ? "Over" : "Close to"} ${SIZE_TARGET_MB} MB for Discord. Try`}
                 </span>
                 {smaller && (
                   <button

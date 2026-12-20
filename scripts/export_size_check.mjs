@@ -40,8 +40,9 @@ try {
   await page.evaluate(() => {
     window.__seen = [];
     new MutationObserver(() => {
-      const m = /Exported[^\n]*|Failed[^\n]*|Export canceled[^\n]*/.exec(document.body.innerText);
-      if (m && !window.__seen.includes(m[0])) window.__seen.push(m[0]);
+      // the status line, or the dialog's error box (an export that threw shows its message there)
+      const m = /Exported[^\n]*/.exec(document.body.innerText)?.[0] ?? document.querySelector('[role="dialog"] .bg-rose-950\\/60')?.textContent;
+      if (m && !window.__seen.includes(m)) window.__seen.push(m);
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
     window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle("out.mp4", { create: true });
   });
@@ -63,7 +64,7 @@ try {
   console.log(
     text.match(/Duration[^\n]*|Too long[^\n]*/)?.[0] ?? "(no estimate)",
     "|",
-    text.match(/(Over|Soft|Try)[^\n]*(\n(?!Close)[^\n]*){0,2}/)?.[0]?.replace(/\n/g, " ") ?? "no hint",
+    text.match(/(Over|Close to|Soft|Try)[^\n]*(\n(?!Close)[^\n]*){0,2}/)?.[0]?.replace(/\n/g, " ") ?? "no hint",
   );
   if (!process.env.DRY) {
 
@@ -72,7 +73,9 @@ try {
     await d.getByRole("button", { name: "Export MP4" }).click();
     await page.waitForFunction(() => window.__seen.length > 0, null, { timeout: 1_500_000, polling: 250 });
     await page.waitForTimeout(1000);
-    console.log("status:", (await page.evaluate(() => window.__seen)).join(" | "), `(${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+    const seen = await page.evaluate(() => window.__seen);
+    console.log("status:", seen.join(" | "), `(${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+    if (!seen[0].startsWith("Exported")) throw new Error("export failed");
     const dl = await Promise.race([download, new Promise((r) => setTimeout(() => r(null), 5000))]);
     if (dl) {
       await dl.saveAs(out);
