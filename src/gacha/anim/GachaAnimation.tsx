@@ -313,8 +313,12 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             // PackAnimationPlayer
             const from = packT;
             const was = stateAt(packStates, packT);
-            if (tap && was.state === 2) packBroke = true;
             let t = packT + dt;
+            // a tap breaks the AwaitTapClip: it stops looping and sets the time to its end (Break: SetTime(end))
+            if (tap && was.state === 2 && !packBroke) {
+              packBroke = true;
+              t = Math.max(t, was.end);
+            }
             // EntryLoop: the AwaitTapClip loops until a tap breaks it (the state it was in: past its end, the time's
             // own state is already Open)
             if (was.state === 2 && !packBroke && t >= was.end - 1e-6) t = was.start + ((t - was.start) % (was.end - was.start));

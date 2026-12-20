@@ -246,8 +246,9 @@ export function evaluate(scene: SceneJson, tl: Timeline, t: number, pose: Pose, 
     }
     const now = applying(track.clips, t);
     // what the clips playing now animate; a property only an earlier clip on the track animated keeps the value that
-    // clip left it at (the game's pack: pack_entry fades pack_01_sprite_full in from a stored alpha 0 and
-    // pack_entry_loop doesn't animate the alpha, yet the footage shows the pack through the tap wait)
+    // clip left it at, on / off states included (the game's pack: pack_entry fades pack_01_sprite_full in from a stored
+    // alpha 0 and pack_entry_loop doesn't animate the alpha, yet the footage shows the pack through the tap wait; and
+    // pack_open switches pack_01 off, which card_set doesn't animate, and the footage shows it gone once it's opened)
     const animated = new Set<string>();
     for (const c of now) {
       const clip = scene.clips[c.asset];
@@ -272,9 +273,11 @@ export function evaluate(scene: SceneJson, tl: Timeline, t: number, pose: Pose, 
       if (local === null) continue;
       for (const curve of clip.curves) {
         const node = curve.node ?? track.binding;
-        if (node === null || curve.prop === "m_IsActive" || animated.has(`${node}|${curve.prop}`)) continue;
+        if (node === null || animated.has(`${node}|${curve.prop}`)) continue;
         animated.add(`${node}|${curve.prop}`);
-        setProp(pose, node, curve.prop, evalCurve(curve.keys, local, curve.type !== "float"), 1);
+        const v = evalCurve(curve.keys, local, curve.type !== "float");
+        if (curve.prop === "m_IsActive") pose.active.set(node, v >= 0.5);
+        else setProp(pose, node, curve.prop, v, 1);
       }
     }
   }
