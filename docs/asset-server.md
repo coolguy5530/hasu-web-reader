@@ -354,7 +354,11 @@ GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; e
 as they're next uploaded, so the bucket holds both), and JSON and a live's motion, lip and sub-bone `.bin` chunks with
 `Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded by `scripts/gzip_live_chunks.py`, 15.56 GB
 raw, 6.74 GB stored; gzip -9 is 0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the
-Python tools plain chunks). Browsers decompress all of it. `gcloud storage cp` decompresses
+Python tools plain chunks). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
+or name), so the bucket's MD5 of a chunk is the MD5 of `gzip_chunk` of the store's file, not of the file itself: check a
+live's chunks in the store against the bucket with `uv run scripts/gzip_live_chunks.py --only live/<id> --dry-run` (it
+lists any that differ as "left alone"), not with `gcloud storage ls -L` MD5s, and don't `gcloud storage rsync` chunk
+folders down (it can't match them and downloads them all again; `cp` the files you need). Browsers decompress all of it. `gcloud storage cp` decompresses
 only gzip: a GLB comes down as Brotli bytes, so run `uv run scripts/glb_brotli.py decode <files>` on it
 (`cache_episode_assets.py` does). The costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
 (iOS 27 simulator): a Brotli test object came back with `Content-Encoding: br` and decoded to the exact GLB on all of
@@ -376,7 +380,8 @@ scripts/update_store_manifest.sh
   --recursive`);
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
-  than as gzip, a plain one 8%) and gzip-encodes `.json` and `.bin` (`--gzip-local=json,bin`; the chunks since #302);
+  than as gzip, a plain one 8%), gzip-encodes a live's chunks (`glb_brotli.py gzip_chunk`, the same bytes every time, sent
+  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` (`--gzip-local=json`);
 - removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
   (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
@@ -463,7 +468,7 @@ Paths in the bucket aren't versioned, so the URLs are:
   (10 minutes).
 
 Re-uploading JSON that didn't change still changes its directory's hash, because gzip writes a
-timestamp into the file (Brotli GLBs come out the same). That only costs one extra download.
+timestamp into the file (Brotli GLBs and gzipped chunks come out the same). That only costs one extra download.
 
 How long browsers keep a file:
 - **Versioned requests** (`?v=`, everything under the public prefixes): the signer signs `v` into the

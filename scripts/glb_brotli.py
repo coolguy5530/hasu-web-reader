@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GLBs in the bucket are stored Brotli-encoded (`Content-Encoding: br`, #196); this prepares and undoes that.
 
-    uv run scripts/glb_brotli.py stage <src> <glb_out> <rest_out>
+    uv run scripts/glb_brotli.py stage <src> <glb_out> <rest_out> [<gz_out>]
     uv run scripts/glb_brotli.py decode <file.glb> [...]
 
 stage: for a file or folder under public/assets, writes each .glb Brotli-compressed (quality 11, 16 MB window) to
@@ -11,6 +11,11 @@ window reaches repeats across a costume's textures and meshes, where gzip's 32 K
 21.5% smaller on average (40 costumes, 2026-12-18; docs/choreo-viewer-performance.md, "Smaller, faster assets"), and
 browsers hand the page the same bytes. Each output is decompressed and compared before it's kept. The output has no timestamp, so an unchanged GLB
 uploads with the same MD5 and doesn't bump its directory's version (src/assetVersions.ts).
+
+With <gz_out>, a live's motion, lip and sub-bone chunks (`live/<id>/{motion,lip,sub}/chunk_*.bin`) are written there
+gzip-compressed instead (#302: 57% smaller; gzip rather than Brotli so `gcloud storage cp` still downloads them plain for
+the Python tools), the same way every time (level 9, no timestamp or name: gzip_chunk), so an unchanged chunk keeps its
+MD5 too and a store's chunk can be checked against the bucket's (MD5 of gzip_chunk's output).
 
 decode: `gcloud storage cp` (and plain HTTP clients) save a Brotli-encoded object as stored; this decompresses, in
 place, every given GLB stored Brotli- or gzip-encoded (older uploads, and the stage GLBs gcloud left gzipped in the
@@ -50,20 +55,37 @@ def compress(src: str, dst: str) -> tuple[str, int, int]:
     return src, len(data), len(out)
 
 
+def is_chunk(path: Path) -> bool:
+    """A live's motion, lip or sub-bone chunk (stored gzip-encoded, #302)."""
+    p = path.parts
+    return path.suffix == ".bin" and path.name.startswith("chunk_") and len(p) >= 4 and p[-2] in ("motion", "lip", "sub") and "live" in p[:-3]
+
+
+def gzip_chunk(data: bytes) -> bytes:
+    """A chunk as the bucket stores it: gzip level 9 without a timestamp or file name, so the same bytes every time."""
+    return gzip.compress(data, compresslevel=9, mtime=0)
+
+
 def files_under(src: Path) -> list[Path]:
     if src.is_file():
         return [src]
     return sorted(Path(d) / f for d, _, fs in os.walk(src, followlinks=True) for f in fs)
 
 
-def stage(src: Path, glb_out: Path, rest_out: Path) -> None:
+def stage(src: Path, glb_out: Path, rest_out: Path, gz_out: Path | None = None) -> None:
     base = src.parent  # outputs keep src's own name: <glb_out>/<name>/…, as `gcloud storage cp --recursive` copies
     jobs = []
-    rest = 0
+    rest = chunks = 0
     for f in files_under(src):
         rel = f.relative_to(base)
         if f.suffix == ".glb":
             jobs.append((str(f), str(glb_out / rel)))
+            continue
+        if gz_out is not None and is_chunk(f.resolve()):
+            dst = gz_out / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(gzip_chunk(f.read_bytes()))
+            chunks += 1
             continue
         dst = rest_out / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +101,7 @@ def stage(src: Path, glb_out: Path, rest_out: Path) -> None:
             packed += b
             if i % 50 == 0:
                 print(f"  {i}/{len(jobs)} GLBs", file=sys.stderr)
-    print(f"staged {len(jobs)} GLBs ({raw / 1e9:.2f} GB raw, {packed / 1e9:.2f} GB Brotli) and {rest} other files")
+    print(f"staged {len(jobs)} GLBs ({raw / 1e9:.2f} GB raw, {packed / 1e9:.2f} GB Brotli), {chunks} chunks and {rest} other files")
 
 
 def decode(paths: list[str]) -> None:
@@ -103,8 +125,8 @@ def decode(paths: list[str]) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) == 5 and sys.argv[1] == "stage":
-        stage(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
+    if len(sys.argv) in (5, 6) and sys.argv[1] == "stage":
+        stage(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), Path(sys.argv[5]) if len(sys.argv) == 6 else None)
     elif len(sys.argv) >= 3 and sys.argv[1] == "decode":
         decode(sys.argv[2:])
     else:
