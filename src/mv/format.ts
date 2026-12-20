@@ -38,7 +38,12 @@ export interface MvVocal {
   id: number;
   type: string;
   assetbundleName: string;
+  /** the singers that are game characters (ids; outside characters such as GUMI aren't here) */
   characters: number[];
+  /** every singer's English name, outside characters too (pjsk_mv_package.py; files packaged before 2026-12-20 lack it) */
+  singers?: string[];
+  /** the game's label, e.g. "VIRTUAL SINGER ver." */
+  caption?: string | null;
 }
 
 /** A camera clip's length; `off`: [first, last] frame of each run where the camera doesn't draw (KILLER's sub camera's

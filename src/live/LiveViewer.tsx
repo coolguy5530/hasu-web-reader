@@ -16,7 +16,6 @@ import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./Shortcuts
 import { fmt, fmtClock } from "./format";
 import {
   DOUBLE_TAP_MS,
-  HOME_TIP_STORAGE_KEY,
   RATES,
   SAFE_BELOW_BAR,
   SAFE_BOTTOM,
@@ -26,10 +25,10 @@ import {
   SeekFlash,
   SkipButton,
   SpeedSlider,
-  WIDE_QUERY,
-  fullscreenElement,
-  isPhone,
   skipFor,
+  useAutoHideChrome,
+  useFullscreen,
+  usePhone,
   useSeekFlash,
 } from "./playerChrome";
 import { assetUrl } from "../remoteAssets";
@@ -601,19 +600,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // full screen: the element's own when the browser allows it, else (iPhone Safari) the page's whole
   // window ("fake"); either way just the stage, with the transport over it fading out while it plays
   const rootRef = useRef<HTMLDivElement>(null);
-  const [fs, setFs] = useState<"native" | "fake" | null>(null);
-  const [homeTip, setHomeTip] = useState(false);
+  const { fs, toggleFullscreen, homeTip, dismissHomeTip } = useFullscreen(rootRef, portrait);
   // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
   /** A phone (touch and not the wide layout): the play bar is one row, like YouTube's mobile player. */
-  const [phone, setPhone] = useState(isPhone);
-  useEffect(() => {
-    // the window crossing the wide breakpoint, or the pointer changing (a tablet's keyboard and trackpad)
-    const mqs = [matchMedia(WIDE_QUERY), matchMedia("(pointer: coarse)")];
-    const on = () => setPhone(isPhone());
-    for (const mq of mqs) mq.addEventListener("change", on);
-    return () => mqs.forEach((mq) => mq.removeEventListener("change", on));
-  }, []);
+  const phone = usePhone();
   useEffect(() => {
     const mq = matchMedia("(max-width: 429px)");
     const on = () => setNarrow(mq.matches);
@@ -625,7 +616,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * phones on the page too (play and the skips in the middle, the time, settings and full screen along the bottom).
    */
   const overlay = fs !== null || phone;
-  const [chromeShown, setChromeShown] = useState(true);
+  const { chromeShown, pokeChrome, hideChrome } = useAutoHideChrome();
   /** The keyboard shortcuts dialog (? or the keyboard button) is open. */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
@@ -649,16 +640,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const chromeTimerRef = useRef(0);
-  const pokeChrome = useCallback(() => {
-    setChromeShown(true);
-    window.clearTimeout(chromeTimerRef.current);
-    chromeTimerRef.current = window.setTimeout(() => setChromeShown(false), 3000);
-  }, []);
-  const hideChrome = useCallback(() => {
-    window.clearTimeout(chromeTimerRef.current);
-    setChromeShown(false);
-  }, []);
   /** Hide UI: the open menus close (they'd stay over the picture, or swallow the tap meant to bring the UI back). */
   const hideUi = useCallback(() => {
     setGearOpen(false);
@@ -680,54 +661,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * hidden before it (or the whole UI, with Hide UI), and whether it skipped. */
   const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; photo: boolean; skipped: boolean } | null>(null);
   useEffect(() => {
-    const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
-    document.addEventListener("fullscreenchange", sync);
-    document.addEventListener("webkitfullscreenchange", sync);
-    return () => {
-      document.removeEventListener("fullscreenchange", sync);
-      document.removeEventListener("webkitfullscreenchange", sync);
-    };
-  }, []);
-  useEffect(() => {
-    if (fs !== "fake") return;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFs(null);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = overflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [fs]);
-  useEffect(() => {
     if (overlay) pokeChrome();
   }, [fs, overlay, playing, pokeChrome]);
-  const toggleFullscreen = () => {
-    if (fs === "native") {
-      const d = document as unknown as { exitFullscreen?: () => Promise<void>; webkitExitFullscreen?: () => void };
-      void (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
-      return;
-    }
-    if (fs === "fake") return setFs(null);
-    const el = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | undefined }) | null;
-    if (!el) return;
-    const fake = () => {
-      setFs("fake");
-      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
-      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
-      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
-    };
-    const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
-    if (!req) return fake();
-    const done = req.call(el);
-    // phones turn to the stream's shape like a video app: sideways, or upright for an upright stream
-    // (Android; browsers that can't lock refuse quietly)
-    const lock = () => {
-      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.(portrait ? "portrait" : "landscape").catch(() => {});
-    };
-    if (done) done.then(lock, fake);
-    else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
-  };
   // the controls stay up while the gear panel is open
   const chromeHidden = overlay && !chromeShown && playing && !gearOpen && !camMenuOpen;
   // once the gate is gone and the lighting is known (so the note doesn't grow a line later)
@@ -2356,10 +2291,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>For true full screen, add this page to your Home Screen (Share → Add to Home Screen).</span>
                   <button
-                    onClick={() => {
-                      setHomeTip(false);
-                      localStorage.setItem(HOME_TIP_STORAGE_KEY, "1");
-                    }}
+                    onClick={dismissHomeTip}
                     className="p-1.5 text-slate-500 hover:text-slate-200"
                     aria-label="Dismiss"
                   >

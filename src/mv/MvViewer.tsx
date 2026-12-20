@@ -15,14 +15,12 @@ import { HomeLink } from "../components/HomeLink";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { GameRange } from "../components/GameRange";
 import { loadCostumeCatalog, type CostumeCatalog } from "../live/wardrobe";
-import { isTouch } from "../live/LiveStage";
 import { StageTaps } from "../live/stageTaps";
 import ShareButton from "../live/ShareButton";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "../live/ShortcutsDialog";
 import { fmt, fmtClock } from "../live/format";
 import {
   DOUBLE_TAP_MS,
-  HOME_TIP_STORAGE_KEY,
   RATES,
   SAFE_BOTTOM,
   SAFE_TOP_LEFT,
@@ -30,8 +28,9 @@ import {
   SeekFlash,
   SkipButton,
   SpeedSlider,
-  fullscreenElement,
   skipFor,
+  useAutoHideChrome,
+  useFullscreen,
   usePhone,
   useSeekFlash,
 } from "../live/playerChrome";
@@ -57,10 +56,15 @@ function loadSettings(): Settings {
   }
 }
 
+/** The link's parameters. Never throws: Safari refuses replaceState past about 100 calls in 10 s (SecurityError). */
 function setQuery(patch: Record<string, string | null>) {
   const q = new URLSearchParams(window.location.search);
   for (const [k, v] of Object.entries(patch)) (v === null ? q.delete(k) : q.set(k, v));
-  history.replaceState(null, "", `${window.location.pathname}?${q}`);
+  try {
+    history.replaceState(null, "", `${window.location.pathname}?${q}`);
+  } catch (e) {
+    console.warn("MV player: the link wasn't updated", e);
+  }
 }
 
 export default function MvViewer({ mvId }: { mvId: string }) {
@@ -116,25 +120,14 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const phone = usePhone();
   const phoneRef = useRef(phone);
   phoneRef.current = phone;
-  const [fs, setFs] = useState<"native" | "fake" | null>(null);
-  const [homeTip, setHomeTip] = useState(false);
+  const { fs, toggleFullscreen, homeTip, dismissHomeTip } = useFullscreen(rootRef);
   /** Hide UI: just the picture, until a tap, H or Escape */
   const [cleanView, setCleanView] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [gearOpen, setGearOpen] = useState(false);
   const gearRef = useRef<HTMLDivElement>(null);
   const overlay = fs !== null || phone;
-  const [chromeShown, setChromeShown] = useState(true);
-  const chromeTimerRef = useRef(0);
-  const pokeChrome = useCallback(() => {
-    setChromeShown(true);
-    window.clearTimeout(chromeTimerRef.current);
-    chromeTimerRef.current = window.setTimeout(() => setChromeShown(false), 3000);
-  }, []);
-  const hideChrome = useCallback(() => {
-    window.clearTimeout(chromeTimerRef.current);
-    setChromeShown(false);
-  }, []);
+  const { chromeShown, pokeChrome, hideChrome } = useAutoHideChrome();
   const hideUi = useCallback(() => {
     setGearOpen(false);
     setCleanView(true);
@@ -155,52 +148,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const rateRef = useRef(playRate);
 
   useEffect(() => {
-    const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
-    document.addEventListener("fullscreenchange", sync);
-    document.addEventListener("webkitfullscreenchange", sync);
-    return () => {
-      document.removeEventListener("fullscreenchange", sync);
-      document.removeEventListener("webkitfullscreenchange", sync);
-    };
-  }, []);
-  useEffect(() => {
-    if (fs !== "fake") return;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFs(null);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = overflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [fs]);
-  useEffect(() => {
     if (overlay) pokeChrome();
   }, [fs, overlay, playing, pokeChrome]);
-  const toggleFullscreen = () => {
-    if (fs === "native") {
-      const d = document as unknown as { exitFullscreen?: () => Promise<void>; webkitExitFullscreen?: () => void };
-      void (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
-      return;
-    }
-    if (fs === "fake") return setFs(null);
-    const el = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | undefined }) | null;
-    if (!el) return;
-    const fake = () => {
-      setFs("fake");
-      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
-      if (/iP(hone|od|ad)/.test(navigator.userAgent) && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
-    };
-    const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
-    if (!req) return fake();
-    const done = req.call(el);
-    // phones turn sideways like a video app (Android; browsers that can't lock refuse quietly)
-    const lock = () => {
-      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.("landscape").catch(() => {});
-    };
-    if (done) done.then(lock, fake);
-    else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
-  };
   // the gear panel closes on a tap or click outside it (a tap on the stage closes it through tapRef) and on Escape
   useEffect(() => {
     if (!gearOpen) return;
@@ -222,6 +171,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const stageMeta = useRef<MvJson | null>(null);
   stageMeta.current = meta;
   const duration = meta?.duration ?? 0;
+  const linkTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(linkTimer.current), []);
   const clockTime = () => {
     const w = wall.current;
     if (w) return w.from + ((performance.now() - w.at) / 1000) * rateRef.current;
@@ -272,7 +223,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       if (playingRef.current) wall.current = { from: t, at: performance.now() };
       else pending.current = t;
     }
-    setQuery({ t: t > 0 ? t.toFixed(1) : null });
+    window.clearTimeout(linkTimer.current);
+    linkTimer.current = window.setTimeout(() => setQuery({ t: t > 0 ? t.toFixed(1) : null }), 400);
   };
   const seekRef = useRef(seek);
   seekRef.current = seek;
@@ -322,7 +274,9 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   }, [playRate]);
   useEffect(() => {
     const a = audio.current;
-    if (a) a.volume = muted ? 0 : volume;
+    if (!a) return;
+    a.muted = muted; // iOS Safari ignores volume
+    a.volume = volume;
   }, [volume, muted, vocal]);
 
   // loop points, read by the frame loop
@@ -352,7 +306,10 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const clickRef = useRef(() => {});
   const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; clean: boolean; skipped: boolean } | null>(null);
   const cleanTapRef = useRef(0);
-  clickRef.current = () => cleanView && showControls();
+  clickRef.current = () => {
+    if (gearOpen) setGearOpen(false);
+    else if (cleanView) showControls();
+  };
   tapRef.current = (x, _y, now) => {
     if (gearOpen) return setGearOpen(false);
     const r = holder.current?.getBoundingClientRect();
@@ -503,7 +460,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         update({ rate: RATES[j] });
       } else if (k === "a") setPoint("A");
       else if (k === "b") setPoint("B");
-      else if (k === "l") setLoopOn((v) => !v);
+      else if (k === "l") loopA !== null && loopB !== null && setLoopOn((v) => !v);
       else if (k === "c") clearLoop();
       else if (k === "m") update({ mirror: !mirror });
       else if (k === "1") setMode("free");
@@ -573,14 +530,6 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const playLabel = playing ? "Pause (Space)" : "Play (Space)";
   const title = meta ? meta.title ?? meta.name : "";
 
-  if (error) {
-    return (
-      <div className="p-6 text-red-300">
-        Couldn't load this MV: {error}{" "}
-        <a href={`${BASE}?tab=sekai`} className="text-action underline hover:text-fg">All Project SEKAI MVs</a>
-      </div>
-    );
-  }
 
   const label_ = (text: string, inPanel: boolean) => <span className={inPanel ? "" : "hidden wide:inline"}>{text}</span>;
   const speedButtons = RATES.map((r) => (
@@ -692,7 +641,17 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           }
         >
           <div ref={holder} className="absolute inset-0" />
-          {(loading || !meta) && !cleanView && (
+          {error && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/80 p-6 text-center text-sm text-red-300">
+              <p>
+                Couldn't load this MV: {error}{" "}
+                <a href={`${BASE}?tab=sekai`} className="text-action underline hover:text-fg">
+                  All Project SEKAI MVs
+                </a>
+              </p>
+            </div>
+          )}
+          {(loading || !meta) && !error && !cleanView && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-action border-t-transparent" />
@@ -773,10 +732,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             <div className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+3.5rem)] z-10 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-xs text-slate-200 shadow-lg ring-1 ring-slate-700">
               <span>For true full screen, add this page to your Home Screen (Share → Add to Home Screen).</span>
               <button
-                onClick={() => {
-                  setHomeTip(false);
-                  localStorage.setItem(HOME_TIP_STORAGE_KEY, "1");
-                }}
+                onClick={dismissHomeTip}
                 className="p-1.5 text-slate-500 hover:text-slate-200"
                 aria-label="Dismiss"
               >
@@ -980,8 +936,10 @@ export default function MvViewer({ mvId }: { mvId: string }) {
                     onClick={() => changeVocal(v.assetbundleName)}
                     className={`flex w-full min-w-0 items-baseline gap-2 px-3 py-1.5 text-left touch:py-2.5 ${v.assetbundleName === vocal ? "bg-action/15 text-action" : "text-slate-200 hover:bg-slate-800/60"}`}
                   >
-                    <span className="shrink-0">{vocalTypeLabel(v.type)}</span>
-                    <span className={`min-w-0 truncate text-xs ${v.assetbundleName === vocal ? "text-action/80" : "text-slate-400"}`}>{vocalSingers(v.characters)}</span>
+                    <span className="shrink-0">{v.caption ?? vocalTypeLabel(v.type)}</span>
+                    <span className={`min-w-0 truncate text-xs ${v.assetbundleName === vocal ? "text-action/80" : "text-slate-400"}`}>
+                      {v.singers?.join(", ") ?? vocalSingers(v.characters)}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -1012,7 +970,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           const a = audio.current;
           if (a) {
             a.playbackRate = a.defaultPlaybackRate = rateRef.current;
-            a.volume = muted ? 0 : volume;
+            a.muted = muted;
+            a.volume = volume;
           }
           const t = pending.current;
           pending.current = null;

@@ -3,9 +3,10 @@
  * two behave alike: the layout's breakpoints, full screen's safe-area insets, the skip step and the double tap, the
  * skip buttons and the "‹ −5" flash a skip shows. YouTube is the reference (CLAUDE.md, "What this is for").
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, RotateCw } from "lucide-react";
 import { GameRange } from "../components/GameRange";
+import { isTouch } from "./touch";
 
 /** tailwind.config's `wide`: the side-by-side layout. */
 export const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
@@ -171,4 +172,85 @@ export function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate:
       </div>
     </div>
   );
+}
+
+/**
+ * Full screen: the element's own when the browser allows it, else (iPhone Safari) the page's whole window ("fake",
+ * with a one-time tip to add the page to the Home Screen for the real thing); either way just the stage, with the
+ * transport over it. Phones turn to the picture's shape like a video app (`portrait`: an upright stream).
+ */
+export function useFullscreen(rootRef: React.RefObject<HTMLElement | null>, portrait = false) {
+  const [fs, setFs] = useState<"native" | "fake" | null>(null);
+  const [homeTip, setHomeTip] = useState(false);
+  useEffect(() => {
+    const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("webkitfullscreenchange", sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (fs !== "fake") return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFs(null);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [fs]);
+  const toggleFullscreen = () => {
+    if (fs === "native") {
+      const d = document as unknown as { exitFullscreen?: () => Promise<void>; webkitExitFullscreen?: () => void };
+      void (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
+      return;
+    }
+    if (fs === "fake") return setFs(null);
+    const el = rootRef.current as (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | undefined }) | null;
+    if (!el) return;
+    const fake = () => {
+      setFs("fake");
+      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
+      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
+      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
+    };
+    const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
+    if (!req) return fake();
+    const done = req.call(el);
+    // phones turn to the stream's shape like a video app: sideways, or upright for an upright stream
+    // (Android; browsers that can't lock refuse quietly)
+    const lock = () => {
+      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.(portrait ? "portrait" : "landscape").catch(() => {});
+    };
+    if (done) done.then(lock, fake);
+    else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
+  };
+  const dismissHomeTip = () => {
+    setHomeTip(false);
+    localStorage.setItem(HOME_TIP_STORAGE_KEY, "1");
+  };
+  return { fs, toggleFullscreen, homeTip, setHomeTip, dismissHomeTip };
+}
+
+/**
+ * The controls over the picture fade 3 s after the last poke (a tap, the mouse moving), as in the YouTube app:
+ * `pokeChrome` shows them and restarts the timer, `hideChrome` hides them now.
+ */
+export function useAutoHideChrome() {
+  const [chromeShown, setChromeShown] = useState(true);
+  const timer = useRef(0);
+  const pokeChrome = useCallback(() => {
+    setChromeShown(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setChromeShown(false), 3000);
+  }, []);
+  const hideChrome = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setChromeShown(false);
+  }, []);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return { chromeShown, pokeChrome, hideChrome };
 }

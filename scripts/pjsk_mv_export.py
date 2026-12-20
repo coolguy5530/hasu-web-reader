@@ -158,7 +158,10 @@ def prepare(mv: str, bundles: Path, out: Path, vocals: list[dict], musics: dict,
         "cameraPaths": [{"hash": h, "name": forge(h)} for h in cam_paths],
         "subCameraPaths": [{"hash": h, "name": forge(h)} for h in sub_paths],
         "vocals": [{"id": v["id"], "type": v["musicVocalType"], "assetbundleName": v["assetbundleName"],
-                    "characters": [c["characterId"] for c in v["characters"]]} for v in vocals],
+                    # game characters only: an outside character's id (GUMI is 1) isn't a game character's
+                    # (pjsk_mv_package.py names both from the master data)
+                    "characters": [c["characterId"] for c in v["characters"] if c["characterType"] == "game_character"]}
+                   for v in vocals],
         "sources": hashes,
         "body": BODY,
         "face": FACE,

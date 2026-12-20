@@ -1,6 +1,7 @@
 /**
  * Project SEKAI's characters by game character id, as its EN master data's gameCharacters names them (given name;
- * MEIKO and KAITO have no other), for naming an MV's vocals (format.ts's vocal characters).
+ * MEIKO and KAITO have no other): the vocal list's names for an mv.json packaged before its vocals carried `singers`
+ * and `caption` (2026-12-20).
  */
 export const PJSK_NAMES: Record<number, string> = {
   1: "Ichika", 2: "Saki", 3: "Honami", 4: "Shiho",
