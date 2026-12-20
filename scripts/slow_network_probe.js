@@ -8,7 +8,19 @@
   const now = () => Math.round(performance.now());
   const short = (s) => decodeURIComponent((s || "").split("/").pop().split("?")[0]);
   const push = (e) => queue.push({ t: now(), ...e });
-  push({ ev: "boot", ua: navigator.userAgent.includes("iPhone") ? "ios" : "chrome" });
+  // (wall: the epoch time at t = 0, to line the log up with scripts/sim_webkit_memory.py's)
+  push({ ev: "boot", ua: navigator.userAgent.includes("iPhone") ? "ios" : "chrome", wall: Math.round(Date.now() - performance.now()) });
+  // the page's warnings (AudioMixer's "BGM decode failed, falling back to <audio loop>" and its error)
+  const origWarn = console.warn;
+  console.warn = function (...a) {
+    push({ ev: "warn", msg: a.map((x) => (x instanceof Error ? `${x.name}: ${x.message}` : String(x))).join(" ").slice(0, 300) });
+    return origWarn.apply(this, a);
+  };
+  // probe-nocache in the URL: no Cache API, so assetCache.ts keeps no copies (its fetches go straight to the network)
+  if (new URLSearchParams(location.search).has("probe-nocache")) {
+    Object.defineProperty(window, "caches", { value: undefined, configurable: true });
+    push({ ev: "probe-nocache" });
+  }
   const hooked = new WeakSet();
   const hook = (el) => {
     if (hooked.has(el)) return;
@@ -61,7 +73,8 @@
     const p = origFetch.call(this, input, init);
     if (audio) {
       push({ ev: "fetch", src: name });
-      p.then((r) => r.clone().arrayBuffer().then((b) => push({ ev: "fetched", src: name, ms: now() - t, bytes: b.byteLength }))).catch(() => {});
+      p.then((r) => r.clone().arrayBuffer().then((b) => push({ ev: "fetched", src: name, ms: now() - t, bytes: b.byteLength })))
+        .catch((e) => push({ ev: "fetch-failed", src: name, ms: now() - t, err: `${e?.name}: ${e?.message}` }));
     }
     return p;
   };
@@ -117,6 +130,32 @@
       }
       registerProcessor("rec", Rec);`;
       const ctx = this;
+      // Without a worklet (the page's URL has probe-lite): the site uses none, and in WebKit an AudioWorklet moves the
+      // graph's rendering onto its own thread, with a JS heap of its own to collect (#193). Late renders without it, from
+      // the main thread: the audio clock falls behind performance.now() by the time that didn't render, for good, so
+      // sampling it every 200 ms misses none however late the timer runs (a jump of more than 20 ms is one). Only then:
+      // with the worklet its own check counts them (underrun), and both would count each one twice
+      if (new URLSearchParams(location.search).has("probe-lite")) {
+        push({ ev: "probe-lite" });
+        let clockBase = null;
+        let lastLag = 0;
+        let clockTicks = 0;
+        this.addEventListener("statechange", () => (clockBase = null));
+        setInterval(() => {
+          if (ctx.state !== "running") return;
+          const lag = performance.now() - ctx.currentTime * 1000;
+          if (clockBase === null) {
+            clockBase = lag;
+            lastLag = 0;
+            return;
+          }
+          const d = Math.round(lag - clockBase);
+          if (d - lastLag > 20) push({ ev: "clock-lag", ms: d - lastLag, lag: d });
+          lastLag = Math.max(lastLag, d);
+          if (++clockTicks % 50 === 0) push({ ev: "clock", lag: d }); // (every 10 s: the check is alive)
+        }, 200);
+        return;
+      }
       const start = () => {
         if (ctx.__drift) return;
         ctx.__drift = true;
