@@ -384,24 +384,27 @@ go-ahead (a worker architecture).
 
   | | HTTP cache off: main | with the copies | HTTP cache on: main | with the copies |
   | --- | --- | --- | --- | --- |
-  | (a) 友達になれる場所 (1100–1358 s) as an A–B loop, passes 2 and 3 | 40.7, 43.9 MB | 23.4, **2.5 MB** | 3.1, 2.4 MB | 3.1, 2.4 MB |
+  | (a) 友達になれる場所 (1100–1358 s) as an A–B loop, passes 2 and 3 | 40.7, 43.9 MB | **3.1, 2.4 MB** | 3.1, 2.4 MB | 3.1, 2.4 MB |
   | (b) seek back 30 s after a minute, play 30 s | 0 MB | 0 MB | 0 MB | 0 MB |
-  | (c) the same link again | 65.7 MB, 21.6 s | **2.0 MB, 5.0 s** | 16.1 MB, 8.2 s | **0.5 MB, 3.4 s** |
-  | (d) A, B, then A again (the second A) | 65.7 MB, 22.3 s | **1.8 MB, 4.8 s** | 16.0 MB, 8.0 s | **0.6 MB, 4.0 s** |
-  | first visit (4 runs each, a fresh profile) | 65.7 MB, 21.9–22.7 s (sharp 43.9–44.8 s) | 65.7 MB, 22.0–22.3 s (sharp 43.8–44.6 s) | | |
+  | (c) the same link again | 65.7 MB, 21.6 s | **2.0 MB, 4.7 s** | 16.1 MB, 8.2 s | **0.6 MB, 3.1 s** |
+  | (d) A, B, then A again (the second A) | 65.7 MB, 22.3 s | **2.0 MB, 4.3 s** | 16.0 MB, 8.0 s | **0.4 MB, 3.1 s** |
+  | first visit (4 runs each, a fresh profile) | 65.7 MB, 21.8–22.4 s (sharp 43.5–44.2 s) | 65.7 MB, 21.8–22.4 s (sharp 42.7–44.2 s) | 65.7 MB, 21.9–22.7 s (sharp 43.9–44.8 s) | 65.7 MB, 22.0–22.3 s (sharp 43.8–44.6 s) |
 
   - (a): main downloads each pass's chunks (22 MB) again and the costumes a phone freed 30 s after they left the stage
-    (`RIG_IDLE_MS`). With the copies, pass 2's 23.4 MB is pass 1's unfinished work (at 2× on 9 Mbps the song's costumes
-    and their top mip levels were still coming, one was aborted at the wrap, and so was chunk 23), not anything
-    downloaded twice; pass 3 is the audio alone.
+    (`RIG_IDLE_MS`); with the copies passes 2 and 3 are the audio alone. (When pass 1 hasn't finished its downloads by the
+    wrap, at 2× on 9 Mbps, pass 2 finishes them: 23.4 MB in one earlier run, nothing downloaded twice.)
   - (b): nothing either way; the chunks within 3 minutes are still in memory and the costumes on stage stay loaded.
   - (c), (d): what's left is `audio.m4a` (`<audio>`, not kept) and the page's code; with the HTTP cache on, main
     downloads the costumes again because the revisit is fast enough that `slowConnection()` picks the half-size pair
     over the 256 px one it has (the copies' `storedCopy` keeps the first pick; it never matched the choreo viewer's
     unversioned costume URLs until this change).
   - What a visit stores: fes-20260330's first load 57.7 MB in 90 copies, the loop's song 86.9 MB, A and B 118.8 MB.
-  - The frame after a load (paused at 1100 s, members, venue and crowd in view): main's, the change's first load and its
-    load from the copies are identical (0 px of 2.96 M; 4 px differ between any two runs, main's two included).
+  - The frame after a load (paused at 1100 s, members, venue and crowd in view), same Chrome set-up: main's and the
+    change's first loads, and the change's load from the copies, differ by 4–11 px of 2.96 M, 4 of them in the 3D view, as
+    two runs of main do.
+  - Two things on the test server that look like a slower first load and aren't (both noted in `live_cache.mjs`): a server that hasn't served the files yet compresses each on its first request (Brotli 11) and holds
+    every request meanwhile; and the shaper's first burst can make `slowConnection()` pick the half-size costumes (members
+    ~48 s instead of ~22 s), which main did in 5 of 29 loads too.
 
 ### J. Smaller things
 

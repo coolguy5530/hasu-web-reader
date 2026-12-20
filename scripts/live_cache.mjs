@@ -19,7 +19,10 @@
 // DevTools' Fast 4G): unshaped, it writes a live's whole audio.m4a at once and the HTTP/2 connection fails, so `--net`
 // (DevTools' throttling on top) defaults to none. It compresses each file the first time it's asked for (Brotli 11 for the
 // GLBs the store keeps raw, seconds each) and can't take requests meanwhile: time nothing on a server that hasn't served
-// the same loads once (a cold one held a first load's costumes back by 6-15 s, 2026-12-20). `--spki` is its certificate's key hash (`openssl x509 -in cert.pem -pubkey
+// the same loads once (a cold one held a first load's costumes back by 6-15 s, 2026-12-20). And read first-load times
+// over several runs: the bucket's files are same-origin there, so Resource Timing sees them, and one that came out in the
+// shaper's first burst can make slowConnection() pick the half-size costumes over the 256 px ones (members ~48 s instead of
+// ~22 s; 5 of 29 loads on main, 2026-12-20). `--spki` is its certificate's key hash (`openssl x509 -in cert.pem -pubkey
 // -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`). `--shot dir`: a PNG of each load once in.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
