@@ -190,9 +190,10 @@ login bonuses (2 tickets), event missions (3), grade rewards (4), rhythm-game cl
 the 103-105 Trilogy ticket, 10,000 points in each of three chapters), the item exchange (5: クリスタルティア ×200, the
 Edel Note membership ticket ×1) and one gacha's pull-count prize (`gachaprizedatas` 105040801001: 100 pulls on 1050408
 give 3003028). 35 of the 53 aren't in any table: the anniversary gifts, the memberships and the shop's packs came from
-the server, which no dump has. The simulator has no logins, missions or shop, so its own 「チケットを受け取る」 list (a
-site dialog, not the game's) hands out any ticket and says where the data has it come from (「配布元はデータにありません」
-for the 35). A pull-count prize that gives a ticket adds it to the same held items (`GachaSave.items`, by item id); a save
+the server, which no dump has. The simulator has no logins, missions or shop, so the exchange's ticket list (below)
+hands out any ticket itself: a small 受け取る in each row while you hold none of it (one a tap; the user's call,
+2026-12-20, in place of a separate site dialog), and one line in the row says where the data has it come from (or
+「配布元はデータにありません」 for the 35). A pull-count prize that gives a ticket adds it to the same held items (`GachaSave.items`, by item id); a save
 that received 1050408's 100-pull prize before then gets its ticket once the ticket data loads (`prizeItems`).
 
 **Where they were used:** the shop's セレクトチケット交換所 (shop 7001, `ShopType` 8). The gacha screen listed a ticket
@@ -205,10 +206,11 @@ their prefabs (`resources.assets`; trees and tables in `.inspect-tmp/gacha156/se
 - **The ticket list** (`TPopupShopItemLayer`'s `ExchangeSelectTicketScrollView`): the title bar 「セレクトチケット交換所」,
   the shop's banner (`ShopsRecord.GetShopBannerImageAddress`: `image_shop_banner_7001`, which in the final data, like
   every exchange shop's, is a plain "linklike.store" picture), the #73A1FF band 「使用したいセレクトチケットを選択して
-  ください。」, then one 1024 × 267 row per ticket you hold (`ExchangeSelecTicketScrollCell.UpdateContent` 0x40C2694:
-  the item's icon in its frame, the name in #73A1FF, 所持数 on `ui_common_base_gray`, 選択 on
-  `ui_common_btn_160x70_positive`), 263 apart (cellSize 267, spacing −4). With none, 「使用可能なセレクトチケットが
-  ありません。」. The time left (`DayLeftFormat`: 「あと{0}日」 on `ui_common_obi_pink_h32`) shows only where
+  ください。」, then a row per ticket (`ExchangeSelecTicketScrollCell.UpdateContent` 0x40C2694: 1024 × 267, the item's
+  icon in its frame, the name in #73A1FF, 所持数 on `ui_common_base_gray`, 選択 on `ui_common_btn_160x70_positive`; cells
+  263 apart, cellSize 267 and spacing −4). The game listed only the tickets you held (and 「使用可能なセレクトチケットが
+  ありません。」 with none); the simulator lists all 53, each row 40 taller for its source line, with 受け取る (the
+  exchange's 140 × 80 button) beside 所持数 and 選択 greyed while you hold none. The time left (`DayLeftFormat`: 「あと{0}日」 on `ui_common_obi_pink_h32`) shows only where
   `IsVisibleEndTime` is 1 (ticket 1020001, ended 2024-03-31): there's no clock here, so it's left out.
 - **The cards** (`TPopupShopSelectCardLayer`, `InitAsync` 0x410E250): the ticket's name in the band and a 1024 × 307
   row per card (`CardExchangeScrollCell.UpdateContent` 0x40C1638: CardView with its corner, name, rarity · style ·
