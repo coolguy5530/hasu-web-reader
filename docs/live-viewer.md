@@ -684,8 +684,9 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   later ones saying their lead-in inside the gap, never past its end). A short call (stretched to 0.9 s or given a `dur`)
   stops where the next placement starts. **Counted in beats** (the user, 2026-12-19): スタンダード, 日本語 and アイヌ語
   ゼンキョウ carry beats per token, and so do their lead-ins: うりゃおい×4 two bars, five claps a bar, しゃー行くぞ a
-  bar, then the MIX's 16 beats (20 with ファイボ ワイパー), ending on the beat nearest the next sung line's start. In those
-  16 the words fall on beats 2 and 4 (the row's `rest: 1`, then two beats a word) and the last word starts on the last
+  bar, then the MIX's 16 beats (20 with ファイボ ワイパー), ending as the next sung line starts (its first syllable taken as
+  the bar line). In those 16 the words fall on beats 2 and 4 (the row's `rest: 1`, then each word said in a beat and a
+  beat's rest: parts `[1, -1]`) and the last word starts on the last
   bar's 2nd beat with its second half held to the verse (ジャー|ジャー, 化|繊: parts `[1, 2]`, drawn as a wipe path); its
   lead-in takes the 16 beats before, over the end of the line before if need be (never over another placement), and
   the gap's other placements fit before that. After the last line it's counted forward (lead-in from the first beat
@@ -698,10 +699,12 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   0x4AF1984); songs with no chart in the final catalog, from their heart score (`musicscore_<musicId>.csv`: in every
   charted song checked, one heart every 4 beats from beat 8). As of 2026-12-19: Dream Believers 162 (chart 105101),
   ド！ド！ド！ 197, 全方位キュン♡ 190, アイデンティティ 104期NEW 202 (chart 204101), ハッピー至上主義！ 173 (chart 103119);
-  ファンファーレ！！！ changes tempo (168, then 220 from 5.7 s) and has no counted chant. The beats fall on the song's
-  start + k × 60/bpm: each chart has one 4/4 entry at 0, the karaoke's song start is the timeline's, and folding the
-  sung syllables onto that grid clusters them (8th-note R 0.28–0.36 for Dream Believers and アイデンティティ, 0.1–0.2 for
-  the rest, against 0.01–0.09 at ±1–2 %), within about ±0.1 s. Other rows wipe evenly (their tokens one share each).
+  ファンファーレ！！！ changes tempo (168, then 220 from 5.7 s) and has no counted chant. Only the tempo is used: a grid
+  from the karaoke's song start (where each chart's single 4/4 entry at 0 would put it) isn't on the music. Dream
+  Believers' 1in verse falls at grid beat 69.47 / 99.17 / 69.96 / 69.04 / 70.33 across its performances (every position
+  in the bar, half a beat off in fes-20240429), though 1in and 2in agree within each one; snapping to it put the MIX on
+  the off-beats there (the user, 2026-12-19). So a counted chant is counted from the line it leads into. Other rows wipe
+  evenly (their tokens one share each).
   A lone uncounted chant's lead-in shows in the 3.2 s before it (inside its window when the previous placement leaves
   under 1.2 s, as 全方位キュン♡'s ending after its I love you), and the next MIX is previewed (dimmed, with its name)
   up to 7 s ahead. Outro chants carry a `dur` (12–24 s): a song's `end` can run on into the MC (162 s after Dream
