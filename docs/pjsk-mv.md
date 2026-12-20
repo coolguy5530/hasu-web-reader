@@ -204,8 +204,19 @@ position.
 
 ## The player (`live.html?mv=<id>`, `src/mv/`; phase 3, not linked yet)
 
-- `MvViewer.tsx`: the page. It has the header, the dancers panel (`DancersPanel.tsx`: the site's costume picker with
-  the words "Default" and "this MV"), the vocal picker, the play bar, and the MV or free camera. Links are
+- `MvViewer.tsx`: the page, laid out and driven like the Fes×LIVE viewer (user, 2026-12-20: "unify the UI … UX too
+  including hotkeys and controls"). The two share `live/playerChrome.tsx` (breakpoints, safe-area insets, skip buttons
+  and their flash, the double tap, the speed slider), `stageTaps.ts`, `ShareButton` (`param="mv"`) and
+  `ShortcutsDialog`. Wide screens: header, the stage beside a side panel, the play bar along the bottom; phones: the
+  controls over the picture (play and the skips in its middle, time … gear, full screen in one row, the scrub bar on
+  its bottom edge), fading while it plays. A tap shows or hides them, a double tap on a side third skips 5 s. Keys as
+  the live viewer's: Space, ← / → (Shift: 1 s), `,` / `.` frames, `[` / `]` and Z (hold) speed, A / B / L / C loop,
+  M mirror (a flipped canvas, which leaves the post effects and sub-camera feeds alone), H Hide UI, `?`; camera 1 free,
+  6 the MV's own (the live viewer's 6 is the stream's camera). Speed, volume, mute and mirror are kept
+  (`mv-viewer:settings`). The side panel lists the dancers (`DancersPanel.tsx`: the site's costume picker with the
+  words "Default" and "this MV") and the vocals (type and singers, `pjskNames.ts`). Not ported: Screenshot, Export
+  MP4, the camera dial. Checked 2026-12-20 with `.inspect-tmp/pjsk-mv/tools/ui_behaviour.mjs` (18 key and tap checks,
+  desktop and a 390 × 844 touch phone) and `ui_shots.mjs` (next to a Fes×LIVE). Links are
   `?mv=<id>&vocal=<ab>&cast=<code>.<code>…&t=<s>`. The `<audio>` element is the clock. Past the song's end (the
   timeline runs on: 0002's camera to 126.6 s) and where the vocal can't play (the VS Code browser has no AAC), the
   clock runs on wall time, so the MV plays silently rather than not at all.

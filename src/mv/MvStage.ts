@@ -101,7 +101,7 @@ export class MvStage implements PreviewSource {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(30, 1, MV_NEAR, MV_FAR);
-  private controls: OrbitControls;
+  readonly controls: OrbitControls;
   private resizeObserver: ResizeObserver;
   private meta: MvJson | null = null;
   private slots: Slot[] = [];
