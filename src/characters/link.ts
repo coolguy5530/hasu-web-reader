@@ -1,6 +1,7 @@
 import { cidOf, costumeCode, costumeFromCode, faceOf, letterOf, outfitOf, rigKey } from "../live/wardrobe";
 import { FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CameraView, type Floor, type Place, type Shot } from "./characterStage";
 import { DEFAULT_BACKGROUND } from "./cast";
+import { OWN_BACKGROUND } from "./ownPicture";
 
 /**
  * The character viewer's links: characters.html?c=331d1&m=00_30030&x=laugh&t=1.25&p=1&cam=…
@@ -13,8 +14,10 @@ import { DEFAULT_BACKGROUND } from "./cast";
  *  live, song, by   a recorded performance: the live's folder, the song's (or chapter's) place in its setlist from 0,
  *       and the performer's letter (as `cast` writes her: a Kozue … m Aoi)
  *  x    the expression (its key without `expression_`); b=0 turns the blink off
- *  bg   the story background behind her (its number, 119 for story_bg_image_119), or none; without it the default
- *  room a With×MEETS room around the members instead of a picture (its scene's number, 03 for 部室; room.ts)
+ *  bg   the story background behind her (its number, 119 for story_bg_image_119), none, or own (a picture of the
+ *       viewer's own, kept in her browser: ownPicture.ts); without it the default
+ *  room a With×MEETS room around the members instead of a picture (its scene's number, 03 for 部室), or a story set
+ *       (its prop id without ppadv, 139_courtyard; room.ts)
  *  fl   the floor's height (m), tilt forward and tilt to the side (degrees), to sit on the background's floor; level
  *       without it
  *  t    the motion clock (s); p=1 paused there
@@ -24,9 +27,10 @@ import { DEFAULT_BACKGROUND } from "./cast";
  *  cam  the view: target x,y,z, camera x,y,z, vertical field of view
  *  at   where she stands: x, z (m) and facing (degrees), and how high she's lifted (m) when she is
  *  fan=1  the fan cam (the game's idol camera on her) instead of a shot or view
- *  w    another member on the stage, one w each in the order they stand in the bar of faces: c~m~x~at~flags, her
+ *  w    another member on the stage, one w each in the order they stand in the bar of faces: c~m~x~at~flags~t, her
  *       costume, story motion, expression and place as above (empty where she has none), flags "i" for i=0 and "b"
- *       for b=0; the parameters above are the chosen member's
+ *       for b=0, and her own motion clock (s) where p=1 (each member's runs on its own); the parameters above are the
+ *       chosen member's
  *  si   where the chosen member comes in that order (0 first; without it, first)
  * The address bar keeps c, m, i, live, song, by, x, bg, room, fl, w and si as they change; Copy link adds the rest. The whole
  * link is also what the page keeps in the browser to come back to, and what a saved scene is (scenes.ts).
@@ -38,6 +42,8 @@ export interface OtherMember {
   expression: string | null;
   blink: boolean;
   place: Place;
+  /** Her motion clock (s), written with a paused one (`t`): null to start her motion from the beginning. */
+  time: number | null;
 }
 
 export interface LinkState {
@@ -92,7 +98,7 @@ export function parseLink(params: URLSearchParams): LinkState {
     place: parsePlace(params.get("at")),
     expression: params.get("x") ? `expression_${params.get("x")}` : null,
     background: parseBackground(params.get("bg")),
-    room: /^\d\d$/.test(params.get("room") ?? "") ? params.get("room") : null,
+    room: /^(\d\d|\d{3}_[a-z0-9_]+)$/.test(params.get("room") ?? "") ? params.get("room") : null,
     floor: parseFloor(params.get("fl")),
     blink: params.get("b") !== "0",
     time: num("t"),
@@ -135,9 +141,9 @@ function parsePlace(v: string | null): Place | null {
   return (at.length === 3 || at.length === 4) && at.every(Number.isFinite) ? { x: at[0], z: at[1], yaw: at[2], y: at[3] ?? 0 } : null;
 }
 
-/** One `w`: c~m~x~at~flags. */
+/** One `w`: c~m~x~at~flags~t. */
 function parseOther(v: string): OtherMember | null {
-  const [c, m, x, at, flags = ""] = v.split("~");
+  const [c, m, x, at, flags = "", t] = v.split("~");
   const worn = parseWorn(c);
   if (!worn) return null;
   const motion = parseMotion(m ?? null);
@@ -147,6 +153,7 @@ function parseOther(v: string): OtherMember | null {
     expression: x ? `expression_${x}` : null,
     blink: !flags.includes("b"),
     place: parsePlace(at ?? null) ?? { x: 0, z: 0, yaw: 0, y: 0 },
+    time: t && Number.isFinite(Number(t)) ? Math.max(0, Number(t)) : null,
   };
 }
 
@@ -165,6 +172,7 @@ const ANGLES: Angle[] = ["front", "left", "right", "side", "back", "above", "bel
 
 function parseBackground(v: string | null): string | null {
   if (v === "none") return null;
+  if (v === OWN_BACKGROUND) return OWN_BACKGROUND;
   return v && /^\d{1,3}$/.test(v) ? `story_bg_image_${v.padStart(3, "0")}` : DEFAULT_BACKGROUND;
 }
 
@@ -182,12 +190,13 @@ export function buildLink(s: LinkState, full: boolean): string {
     if (!s.motion.intro) q.push(["i", "0"]);
   }
   if (s.expression) q.push(["x", s.expression.replace(/^expression_/, "")]);
-  if (s.background !== DEFAULT_BACKGROUND) q.push(["bg", s.background ? s.background.replace("story_bg_image_", "") : "none"]);
+  if (s.background !== DEFAULT_BACKGROUND) q.push(["bg", s.background?.replace("story_bg_image_", "") ?? "none"]);
   if (s.room) q.push(["room", s.room]);
   if (s.floor.height || s.floor.pitch || s.floor.roll) q.push(["fl", [s.floor.height, s.floor.pitch, s.floor.roll].map((v) => round(v, 2)).join(",")]);
   for (const o of s.others) {
     const flags = (o.motion && !o.motion.intro ? "i" : "") + (o.blink ? "" : "b");
-    const fields = [wornCode(o.worn), o.motion?.id.replace(/^mot_/, "") ?? "", o.expression?.replace(/^expression_/, "") ?? "", placeCode(o.place), flags];
+    const fields = [wornCode(o.worn), o.motion?.id.replace(/^mot_/, "") ?? "", o.expression?.replace(/^expression_/, "") ?? "", placeCode(o.place), flags,
+      full && s.paused && o.time !== null ? round(o.time, 2) : ""];
     while (fields.length > 1 && !fields[fields.length - 1]) fields.pop();
     q.push(["w", fields.join("~")]);
   }

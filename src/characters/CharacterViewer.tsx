@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  Aperture, Bookmark, Check, Copy, Download, Focus, Keyboard, Link2, Loader2, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
+  Aperture, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
   RotateCcw, Search, Share2, Shirt, Smile, Trash2, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
@@ -18,9 +18,11 @@ import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, typ
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
-import { BACKGROUNDS, TOP_BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
+import { BACKGROUNDS, DEFAULT_BACKGROUND, TOP_BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
-import { ROOMS } from "./room";
+import { ROOMS, storySet, storySetLinkId } from "./room";
+import { STORY_SETS } from "./storySets";
+import { OWN_BACKGROUND, keepOwnPicture, ownPicture } from "./ownPicture";
 import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
 
@@ -289,7 +291,9 @@ export default function CharacterViewer() {
   const [motionLabel, setMotionLabel] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
   const [expression, setExpression] = useState<string | null>(initial.expression);
-  const [background, setBackground] = useState<string | null>(initial.background);
+  /** A picture of the viewer's own to stand the members in front of (ownPicture.ts): a link's bg=own without one shows the default. */
+  const [own, setOwn] = useState(ownPicture);
+  const [background, setBackground] = useState<string | null>(() => initial.background === OWN_BACKGROUND && !own ? DEFAULT_BACKGROUND : initial.background);
   /** The floor's height and tilt, to sit the members on the background picture's floor. */
   const [floor, setFloor] = useState<Floor>(initial.floor);
   /** A With×MEETS room around the members (the picture comes back when it's left), and the one still loading. */
@@ -450,7 +454,7 @@ export default function CharacterViewer() {
       const o = others[i < at ? i : i - 1];
       const r = otherRecord(o);
       void s.show(o.worn);
-      if (r.motion) void s.setMotion(r.motion.id, { intro: r.motion.intro });
+      if (r.motion) void s.setMotion(r.motion.id, { intro: r.motion.intro, at: o.time ?? 0 });
       s.setExpression(o.expression);
       s.setBlink(o.blink);
       s.setPlace(o.place);
@@ -651,7 +655,7 @@ export default function CharacterViewer() {
     if (stage && worn) void stage.show(worn);
   }, [stage, worn]);
 
-  useEffect(() => stage?.setBackground(room ? null : background), [stage, background, room]);
+  useEffect(() => stage?.setBackground(room ? null : background === OWN_BACKGROUND ? own : background), [stage, background, room, own]);
   useEffect(() => {
     if (!stage) return;
     let live = true;
@@ -718,7 +722,7 @@ export default function CharacterViewer() {
 
   /** The other members as the link writes them, and where the chosen one comes among them. */
   const othersState = (): { others: OtherMember[]; selIndex: number } => {
-    const places = new Map(stage?.members.map((m) => [m.id, m.place]));
+    const onStage = new Map(stage?.members.map((m) => [m.id, m]));
     const others: OtherMember[] = [];
     let selIndex = 0;
     for (const m of members) {
@@ -733,7 +737,8 @@ export default function CharacterViewer() {
         motion: r.motion ? { id: r.motion.id, intro: r.motion.intro } : null,
         expression: r.expression,
         blink: r.blink,
-        place: places.get(m.id) ?? { x: 0, z: 0, yaw: 0, y: 0 },
+        place: onStage.get(m.id)?.place ?? { x: 0, z: 0, yaw: 0, y: 0 },
+        time: onStage.get(m.id)?.time ?? null,
       });
     }
     return { others, selIndex };
@@ -1093,6 +1098,17 @@ export default function CharacterViewer() {
                   setRoom(null);
                   setBackground(id);
                 }}
+                own={own}
+                onOwnPicture={(file) => {
+                  keepOwnPicture(file).then(
+                    (url) => {
+                      setOwn(url);
+                      setRoom(null);
+                      setBackground(OWN_BACKGROUND);
+                    },
+                    () => setToast("Couldn't open that picture"),
+                  );
+                }}
                 onFloorGrid={setFloorGrid}
                 onResetPlace={() => stage?.setPlace({ x: 0, z: 0, yaw: 0, y: 0 })}
               />
@@ -1414,21 +1430,58 @@ function Chip({ on, onClick, children, label }: { on: boolean; onClick: () => vo
   );
 }
 
-/** Whose motions or lives a list shows: everyone, or one member (her badge and name), in a row that scrolls sideways. */
+/**
+ * Whose motions or lives a list shows: everyone, or one member (her badge and name). A dropdown of the chips (a row
+ * that scrolled sideways couldn't be scrolled with a mouse): it closes on a pick, a click outside or Escape.
+ */
 function MemberFilter({ members, value, onChange }: { members: number[]; value: number | null; onChange: (cid: number | null) => void }) {
-  const row = useSideScrollRow<HTMLDivElement>();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
+  const pick = (cid: number | null) => {
+    onChange(cid);
+    setOpen(false);
+  };
+  const label = (cid: number) => (
+    <>
+      <MemberBadge characterId={cid} size={18} decorative />
+      <span className="font-jp">{castMember(cid)?.ja.split(" ").pop()}</span>
+    </>
+  );
   return (
-    <div ref={row.ref} style={row.style} className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Whose">
-      <Chip on={value === null} onClick={() => onChange(null)}>All</Chip>
-      {members.map((cid) => {
-        const m = castMember(cid);
-        return (
-          <Chip key={cid} on={value === cid} onClick={() => onChange(cid)} label={m?.en}>
-            <MemberBadge characterId={cid} size={18} decorative />
-            <span className="font-jp">{m?.ja.split(" ").pop()}</span>
-          </Chip>
-        );
-      })}
+    <div ref={box} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-label={`Whose: ${value === null ? "everyone" : castMember(value)?.en ?? ""}`}
+        className="flex min-h-[40px] items-center gap-1.5 rounded-full bg-game-pale pl-3 pr-2 text-sm font-semibold text-game-accent hover:bg-[#e3f0ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-accent"
+      >
+        {value === null ? "All" : label(value)}
+        <ChevronDown size={16} className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-20 mt-1.5 flex w-max max-w-[min(22rem,calc(100vw-2rem))] flex-wrap gap-1.5 rounded-2xl bg-white p-2 shadow-lg ring-1 ring-black/5" role="group" aria-label="Whose">
+          <Chip on={value === null} onClick={() => pick(null)}>All</Chip>
+          {members.map((cid) => (
+            <Chip key={cid} on={value === cid} onClick={() => pick(cid)} label={castMember(cid)?.en}>{label(cid)}</Chip>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1937,10 +1990,13 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture }: {
+function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture }: {
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   background: string | null;
+  /** The viewer's own picture (a data URL), if she's given one, and a new one picked. */
+  own: string | null;
+  onOwnPicture: (file: File) => void;
   room: string | null;
   roomLoading: string | null;
   onRoom: (id: string | null) => void;
@@ -1961,7 +2017,7 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
   const [allBackgrounds, setAllBackgrounds] = useState(false);
   const shownBackgrounds = useMemo(() => {
     const top = BACKGROUNDS.slice(0, TOP_BACKGROUNDS);
-    return background && !top.includes(background) ? [...top, background] : top;
+    return background && background !== OWN_BACKGROUND && !top.includes(background) ? [...top, background] : top;
   }, [background]);
   // a story chapter's backgrounds, part by part, instead (the chapters load with the window)
   const [stories, setStories] = useState<Awaited<ReturnType<typeof loadStoryBackgrounds>> | null>(null);
@@ -2037,7 +2093,7 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
       </div>
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Room</h3>
-        <p className={`mb-1.5 text-xs ${SOFT_TEXT}`}>The With×MEETS rooms, in 3D around her.</p>
+        <p className={`mb-1.5 text-xs ${SOFT_TEXT}`}>The With×MEETS rooms and the story's sets, in 3D around her.</p>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
           {ROOMS.map((r) => (
             <button
@@ -2050,6 +2106,23 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
               {r.name}
             </button>
           ))}
+        </div>
+        {/* the story's sets (storySets.ts), many: a list by kind */}
+        <div className="mt-2 flex items-center gap-2">
+          <select
+            value={room && storySet(room) ? room : ""}
+            onChange={(e) => onRoom(e.target.value || null)}
+            aria-label="A set from the story"
+            className={`min-h-[44px] min-w-0 flex-1 rounded-lg border bg-white px-2 text-sm ${room && storySet(room) ? "border-game-accent" : "border-[#c9d0db]"}`}
+          >
+            <option value="">Story sets…</option>
+            {[...new Set(STORY_SETS.map((x) => x.group))].map((g) => (
+              <optgroup key={g} label={g}>
+                {STORY_SETS.filter((x) => x.group === g).map((x) => <option key={x.id} value={storySetLinkId(x)}>{x.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          {roomLoading && storySet(roomLoading) && <Loader2 size={16} className="shrink-0 animate-spin motion-reduce:animate-none" aria-label="Loading the set" />}
         </div>
       </div>
       <div>
@@ -2091,6 +2164,31 @@ function ViewPanel({ framing, fov, background, floorGrid, floor, room, roomLoadi
             >
               None
             </button>
+            {own && (
+              <button
+                onClick={() => onBackground(OWN_BACKGROUND)}
+                aria-pressed={background === OWN_BACKGROUND && !room}
+                aria-label="Your picture"
+                className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === OWN_BACKGROUND && !room)}`}
+              >
+                <img src={own} alt="" className="h-full w-full object-cover" />
+              </button>
+            )}
+            {/* a picture of her own: kept in this browser, not sent anywhere */}
+            <label className={`flex aspect-video cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md bg-game-pale text-xs text-game-accent hover:bg-[#e3f0ff] focus-within:outline focus-within:outline-2 focus-within:outline-game-accent`}>
+              <ImagePlus size={18} aria-hidden />
+              {own ? "Another picture" : "Your picture"}
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) onOwnPicture(f);
+                }}
+              />
+            </label>
             {(allBackgrounds ? BACKGROUNDS : shownBackgrounds).map(tile)}
           </div>
         )}
@@ -2330,6 +2428,11 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, sc
           </button>
         )}
       </div>
+      {/* the members alone, for fan works: no background or room */}
+      <label className="-mt-3 flex min-h-[44px] items-center gap-3 text-sm">
+        <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="h-5 w-5 accent-game-accent" />
+        Transparent background
+      </label>
       <button onClick={onShare} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-game-pale">
         <Link2 size={16} /> Copy link
       </button>
@@ -2354,10 +2457,6 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, sc
         <h3 className="mb-1.5 text-xs font-semibold">Size</h3>
         <Segmented options={[1, 2, 4].map((s) => ({ id: s, label: `${s}×` }))} value={scale} onChange={setScale} />
       </div>
-      <label className="flex min-h-[44px] items-center gap-3 text-sm">
-        <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="h-5 w-5 accent-game-accent" />
-        See-through background
-      </label>
     </div>
   );
 }

@@ -2146,7 +2146,11 @@ copy a link. Linked from the front page's footer.
   chapters and parts from `public/data/story_index.json`, each part's backgrounds from
   `public/data/story_backgrounds.json` (the same script, over the scenarios' `bgId`; 398 parts, 17 KB, loaded with the
   View window). She opens in front of
-  `story_bg_image_015` (the club room's door, 7188 lines).
+  `story_bg_image_015` (the club room's door, 7188 lines). **Your picture** (2026-12-19, a tester's ask for fan works):
+  a picture of one's own as the background, picked from the device, shrunk to 1920 px on its long side as a JPEG and
+  kept in that browser's localStorage (about 0.3–0.6 MB of its 5 MB), so a reload and the saved scenes keep it; it's
+  never uploaded. Links say `bg=own`, which opens on the default background where there's no picture of one's own
+  (`src/characters/ownPicture.ts`).
 - **Unshaded members** (2026-12-18, the user's pick): the character viewer draws members without the toon shader's
   shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built: `unshaded`
   in characterStage.ts), so they're lit all over at any light angle. Why: in Trick & Cute (fes-20231030, song 1) Kozue
@@ -2166,6 +2170,18 @@ copy a link. Linked from the front page's footer.
   them (ChLight white ×1 at (45, 180, 0)). 31 (八重咲ステージ_with用) is left out: the concert stage's lightbake shader
   needs the live viewer's stage lighting. A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
+  **The story's sets** (2026-12-19/20, the user's ask: the scripts' `adv_` sets are 3D rooms): 79 of the story props
+  numbered 100–299 that the scripts show with `prop_show` (`3d/ppadv/`), less loose furniture, in a list by kind
+  under the rooms (Club, School, Members' homes, Out and about; `src/characters/storySets.ts`, made by
+  `scripts/make_story_sets.py`). Each is drawn as the story reader draws it (`prepareRawProp`, the sets' lightbake
+  through `src/engine/storyPropLighting.ts`, shared with StageCanvas), at its most common `prop_show` transform,
+  placed about her: she stands where the story's characters stand while it's shown (the median of their
+  positions), facing as they mostly do (180°), so the story's camera side is the viewer's front. For 4 sets that put
+  her behind a shelf, under the ground or off the floor (110, 153, 168, 236) the median of the characters seen at each
+  dialogue line is used instead. Left out: 152, 222, 295 and 123 (no spot from the scripts has anything behind her),
+  156 (no character is ever in it), and 117, 118 and 260 (a few loose pieces the story shows with another set).
+  Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
+  `room=<prop number>_<name>` (`room=139_courtyard`).
 - **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a
   picture shot from above): Height (±2 m), Tilt forward and Tilt sideways (±30°) move the floor and all that stands on
   it, members, shadows, ring, handle and grid, as one group (`CharacterStage.setFloor`, its `ground`); the picture and
@@ -2259,12 +2275,16 @@ copy a link. Linked from the front page's footer.
   stage to choose her (with Move on, dragging one chooses and moves her). Every window, the keys and the ring / lift
   handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
   them in when one is chosen (her motion goes on, not restarted). The stage (`characterStage.ts`) holds an `Actor` per
-  member (her models, what drives her, her stand, shadow, expression); clock, camera, background and controls are
-  shared, and the clock runs on the chosen member's motion. At most 3 members on touch screens, 6 elsewhere (Cleista:
+  member (her models, what drives her, her stand, shadow, expression and her own motion clock); play / pause, speed,
+  camera, background and controls are shared. **Each member's motion runs on its own clock** (2026-12-19, the user's
+  ask): a motion starts from its beginning when it's picked, whatever the others are at, loops on its own length,
+  and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
+  one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. The auto
+  blink runs on each one's clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
   2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). A live is danced
   with one member on stage for now (the Lives tab says so with others on; adding someone takes the dancer back to her
   story motion). Links carry the group (`w`, `si`, below; 2026-12-18). Not yet (phase 3): line up, frame everyone, lock
-  places, a member on her own clock.
+  places.
 - **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
   among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
   viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth) and mouse gestures.
@@ -2308,14 +2328,16 @@ copy a link. Linked from the front page's footer.
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
   right. The lens slider is Photo Studio's (`src/live/photo.ts`).
-- **Save PNG** is `captureStagePng` (the choreo viewer's), with a see-through option: each tile drawn over black
+- **Save PNG** is `captureStagePng` (the choreo viewer's), with a Transparent background option (named so and moved up
+  under Save PNG on 2026-12-19, when a tester asked for transparent screenshots it already had): each tile drawn over black
   and over white and the alpha worked out from the difference (the canvas has no alpha, as LiveStage's, because
   the game's opaque shaders write alpha that isn't coverage).
 - **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept
   in the address bar; Copy link adds `t`/`p` (paused there), `s`, `r=0`, `b=0` and the view: `v`/`a` (the shot and
   angle, fitted again to the screen that opens the link, so a desktop's Full body is a phone's too), or `cam`
-  (target, camera, fov) once the view was moved by hand. With others on the stage each has a `w=c~m~x~at~flags` (her
-  costume, motion, expression and place; flags `i` for i=0 and `b` for b=0), in the order of the bar of faces, and `si`
+  (target, camera, fov) once the view was moved by hand. With others on the stage each has a `w=c~m~x~at~flags~t` (her
+  costume, motion, expression and place; flags `i` for i=0 and `b` for b=0; `t` her own clock, written with `p=1` as
+  `t` is), in the order of the bar of faces, and `si`
   says where the chosen member, whom the other parameters are about, comes among them; the address bar keeps them too.
   Old links (one member) read as before. A performance is danced alone, so a link with `live` drops any `w`.
   `src/characters/link.ts`.

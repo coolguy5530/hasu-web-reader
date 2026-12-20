@@ -269,8 +269,8 @@ Other sessions have these. Check before starting something that overlaps.
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
   built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
-  carry the group, coming back to the scene left and saved scenes built 2026-12-18; left: line up, frame everyone, lock
-  places, a member on her own clock; then phase 4, lives with
+  carry the group, coming back to the scene left and saved scenes built 2026-12-18, each member on her own clock
+  2026-12-19; left: line up, frame everyone, lock places; then phase 4, lives with
   several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
   each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
   window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the
@@ -284,9 +284,12 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
-- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): 31 (八重咲ステージ_with用)
-  and the concert stages need the live viewer's lightbake materials and stage lighting (`LiveStage`, stageLighting.ts),
-  not the room loader; room tiles are names only (no thumbnails). Not built.
+- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
+  (79, 2026-12-20, `docs/live-viewer.md` "Rooms"); 8 are left out for want of a spot with a backdrop or for being
+  pieces (152, 222, 295, 123, 156, 117, 118, 260): a spot from the story's camera instead of its characters might
+  bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
+  materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader; room tiles are names only (no
+  thumbnails). Not built.
 - **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
   story line and the speaker's name over the saved picture, in outlined text as llll-view's
   `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line
