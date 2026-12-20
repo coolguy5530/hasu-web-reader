@@ -136,19 +136,9 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
   // what this page has used: tidying never deletes those files (the part or live on screen), whatever else shares the
   // origin's storage; a live's chunks are deleted by when they were played, this page's too
   const session = new Set<string>();
-  // the copies the index lists (other tabs' too, re-read when one saves it) and this page's: only those are looked up, so
-  // a first visit never waits on the Cache API, whose lookups can queue behind copies still being stored as they download
-  // (Chrome: a costume asked for while the venue and chunks were being stored started 6-15 s late, 2026-12-20). A copy the
-  // index lost is downloaded and stored again.
-  let listed: Set<string> | null = fresh ? new Set() : null;
-  const isListed = (k: string) => k in used || (listed ??= new Set(Object.keys(readMap(INDEX_KEY)))).has(k);
-  window.addEventListener("storage", (e) => {
-    if (e.key === INDEX_KEY && !fresh) listed = null;
-  });
   const touch = (url: string) => {
     used[key(url)] = Date.now();
     session.add(key(url));
-    listed?.add(key(url));
     if (!saveTimer) saveTimer = window.setTimeout(save, 2000);
   };
   window.addEventListener("pagehide", save);
@@ -159,9 +149,7 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
       pruneTimer = 0;
       save();
       void opened?.then((c) => c && prune(c, key, session)).then((freed) => {
-        if (!freed) return;
-        full = false;
-        if (!fresh) listed = null; // (prune rewrote the index)
+        if (freed) full = false;
       });
     }, PRUNE_DELAY_MS);
   }
@@ -170,10 +158,11 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
     const url = requestUrl(input);
     const signal = requestSignal(input, init);
     if (signal?.aborted || !kept(url, input, init)) return next(input, init);
-    const cache = isListed(key(url)) ? await open() : null;
-    const hit = cache ? await cache.match(url, { ignoreVary: true }).catch(() => undefined) : undefined;
+    const cache = await open();
+    if (!cache) return next(input, init);
+    const hit = await cache.match(url, { ignoreVary: true }).catch(() => undefined);
     if (signal?.aborted) throw aborted(); // (aborted while the cache answered)
-    if (cache && hit) {
+    if (hit) {
       // read whole before answering: a copy that won't read or decompress (cut short, evicted under its entry) is
       // dropped and fetched again, and an abort meanwhile rejects as a network fetch's would
       try {
@@ -188,55 +177,48 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
       } catch (e) {
         if (signal?.aborted) throw e;
         void cache.delete(url).catch(() => false);
-        listed?.delete(key(url));
       }
     }
     const res = await next(input, init);
-    if (res.status === 200 && res.body && !full) void open().then((c) => keep(c, url, res.clone()));
+    if (res.status === 200 && res.body && !full) {
+      const copy = res.clone();
+      const headers = new Headers(copy.headers);
+      headers.set(STORED_AT, String(Date.now()));
+      // the body is stored decoded: the transfer's encoding and length no longer describe it
+      headers.delete("content-encoding");
+      headers.delete("content-length");
+      // streamed into the cache beside the page's own read (iPhone Safari takes a stream: iOS 27, 2026-12-17); gzip keeps
+      // well ahead of a phone's download, so the tee holds little of the body
+      let body: ReadableStream<Uint8Array> = copy.body!;
+      if (!AS_IS.test(key(url))) {
+        body = body.pipeThrough(new CompressionStream("gzip"));
+        headers.set(GZIPPED, "1");
+      }
+      const chunk = CHUNK.test(key(url));
+      let stored = 0;
+      if (chunk) {
+        body = body.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(part, out) {
+              stored += part.byteLength;
+              out.enqueue(part);
+            },
+          })
+        );
+      }
+      void cache
+        .put(url, new Response(body, { status: 200, statusText: copy.statusText, headers }))
+        .then(() => {
+          if (chunk) sizes[key(url)] = stored;
+          touch(url);
+        })
+        .catch((e: unknown) => {
+          if (e instanceof DOMException && e.name === "QuotaExceededError") full = true;
+        })
+        .finally(schedulePrune); // (a full store makes room for the next one)
+    }
     return res;
   };
-
-  /** Store a downloaded copy (`copy`, a clone of what the page reads), as the page reads its own. */
-  function keep(cache: Cache | null, url: string, copy: Response) {
-    if (!cache || full) {
-      void copy.body?.cancel();
-      return;
-    }
-    const headers = new Headers(copy.headers);
-    headers.set(STORED_AT, String(Date.now()));
-    // the body is stored decoded: the transfer's encoding and length no longer describe it
-    headers.delete("content-encoding");
-    headers.delete("content-length");
-    // streamed into the cache beside the page's own read (iPhone Safari takes a stream: iOS 27, 2026-12-17); gzip keeps
-    // well ahead of a phone's download, so the tee holds little of the body
-    let body: ReadableStream<Uint8Array> = copy.body!;
-    if (!AS_IS.test(key(url))) {
-      body = body.pipeThrough(new CompressionStream("gzip"));
-      headers.set(GZIPPED, "1");
-    }
-    const chunk = CHUNK.test(key(url));
-    let stored = 0;
-    if (chunk) {
-      body = body.pipeThrough(
-        new TransformStream<Uint8Array, Uint8Array>({
-          transform(part, out) {
-            stored += part.byteLength;
-            out.enqueue(part);
-          },
-        })
-      );
-    }
-    void cache
-      .put(url, new Response(body, { status: 200, statusText: copy.statusText, headers }))
-      .then(() => {
-        if (chunk) sizes[key(url)] = stored;
-        touch(url);
-      })
-      .catch((e: unknown) => {
-        if (e instanceof DOMException && e.name === "QuotaExceededError") full = true;
-      })
-      .finally(schedulePrune); // (a full store makes room for the next one)
-  }
 }
 
 function readMap(k: string): Index {
@@ -297,12 +279,10 @@ async function prune(cache: Cache, key: (url: string) => string, session: Set<st
     }
     chunks.sort((a, b) => a.at - b.at);
     files.sort((a, b) => a.at - b.at);
-    const dropped: string[] = [];
     const drop = async (e: { req: Request; k: string }) => {
       await cache.delete(e.req);
       freed = true;
       if (CHUNK.test(e.k)) chunkBytes -= sizeOf(e.k);
-      dropped.push(e.k);
     };
     // the chunks over their own budget
     if (chunkBytes > CHUNK_BYTES) while (chunks.length && chunkBytes > CHUNK_BYTES * 0.8) await drop(chunks.shift()!);
@@ -313,16 +293,6 @@ async function prune(cache: Cache, key: (url: string) => string, session: Set<st
       if (!all && !(trimFiles && usage - chunkBytes > FILE_BYTES * 0.8 && files.length)) break;
       const fileFirst = !all || !chunks.length || (files.length > 0 && files[0].at <= chunks[0].at);
       await drop(fileFirst ? files.shift()! : chunks.shift()!);
-    }
-    // (the deleted copies out of the index, so they aren't looked up; what other tabs saved meanwhile is kept)
-    if (dropped.length) for (const k of [INDEX_KEY, SIZE_KEY]) {
-      const now = readMap(k);
-      for (const p of dropped) delete now[p];
-      try {
-        localStorage.setItem(k, JSON.stringify(now));
-      } catch {
-        // as in save()
-      }
     }
   } catch {
     // tidying is best effort

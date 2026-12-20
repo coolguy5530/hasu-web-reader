@@ -388,7 +388,7 @@ go-ahead (a worker architecture).
   | (b) seek back 30 s after a minute, play 30 s | 0 MB | 0 MB | 0 MB | 0 MB |
   | (c) the same link again | 65.7 MB, 21.6 s | **2.0 MB, 5.0 s** | 16.1 MB, 8.2 s | **0.5 MB, 3.4 s** |
   | (d) A, B, then A again (the second A) | 65.7 MB, 22.3 s | **1.8 MB, 4.8 s** | 16.0 MB, 8.0 s | **0.6 MB, 4.0 s** |
-  | first visit | FIRSTOFF | | FIRSTON | |
+  | first visit (4 runs each, a fresh profile) | 65.7 MB, 21.9–22.7 s (sharp 43.9–44.8 s) | 65.7 MB, 22.0–22.3 s (sharp 43.8–44.6 s) | | |
 
   - (a): main downloads each pass's chunks (22 MB) again and the costumes a phone freed 30 s after they left the stage
     (`RIG_IDLE_MS`). With the copies, pass 2's 23.4 MB is pass 1's unfinished work (at 2× on 9 Mbps the song's costumes
