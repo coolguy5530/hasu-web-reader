@@ -11,7 +11,8 @@ since 2026-12-19 (`beta` ed33cb19, the user's request; `docs/beta.md`).
 - `card/<series>.html`: one card, over the same list (the query keeps the list, so prev / next step through it as
   filtered). The build writes one per card (`vite.config.ts`, `sharePages`): the built `cards.html` with the card's
   name, rarity and member as its title and description and `gacha/og/<series>.jpg` as its link preview, so a link
-  pasted into a chat shows the card (the user's pick, 2026-12-19). The dev server answers these paths with
+  pasted into a chat shows the card (the user's pick, 2026-12-19). A vertical card's (BR, mBR: 17) is portrait,
+  830 × 1280, its art turned upright (asked for 2026-12-19). The dev server answers these paths with
   `cards.html`. `cards.html?c=<series>`, the first version's links, still opens the card.
 - The gacha's card popup (`CardViewer`, over a result) links to the card's page.
 
@@ -73,7 +74,8 @@ names come along (shown under the Japanese name in English). Rhythm-game skills 
 `src/gacha/CardPage.tsx`, data helpers in `src/gacha/cardDetail.ts`:
 
 - Header: back to the list, the name, its place in the list, prev / next (arrow keys; a horizontal swipe on the art).
-- The art (landscape, full width on a phone) with 特訓前 / 特訓後 and a full-screen view, and a row of thumbnails:
+- The art (landscape, full width on a phone) with 特訓前 / 特訓後 and a full-screen view (pinch to zoom; 回転 or R turns it a
+  quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), and a row of thumbnails:
   イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop).
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
@@ -94,6 +96,11 @@ names come along (shown under the Japanese name in English). Rhythm-game skills 
 member row, the rarity chips, and the game's own card-list filter popup look (`GamePopup`): rarity, style, mood, skill
 AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled. Sorts after the game's
 `CardSortModel.SortType`: rarity, each stat, AP, plus the first gacha; a sorted list shows the value under each card.
+
+Each card is drawn as the game's CardView: the art, its rarity frame and the top-left corner, the School Idol Stage
+skill's AP in the mood's digits over its skill icon (`src/gacha/CardCorner.tsx`, cards.json `sk`, `ap`, `mo`; the
+last training stage's skill). The same corner is on the gacha result, the hover preview and the card page's strip
+(2026-12-19; until then only the result had it).
 
 ## Assets
 

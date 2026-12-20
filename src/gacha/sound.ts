@@ -26,6 +26,8 @@ export function loadSoundJson(): Promise<SoundJson | null> {
 }
 
 export const bgmPath = (id: string) => `/assets/gacha/sound/${id}.webm`;
+/** what every bgmPath starts with (the BGMs are bgm_gacha_*) */
+const BGM_PREFIX = bgmPath("bgm_").slice(0, -".webm".length);
 /** the pull's BGM (InitializeGachaAnimation, BgmPlayManager.PlayGachaStart): the banner's GachaStartBgm when it sets one
  * (GachaSeriesRecord.GetCueBGMGachaStartNameAddress, "bgm_gacha_start_{0:D7}"), else bgm_gacha_start_0001 */
 export const startBgm = (gachaStartBgm: number | undefined) =>
@@ -140,39 +142,64 @@ class GachaSound {
     this.notify();
   }
 
-  /** Fetch files ahead (decoded once the context exists). */
-  preload(paths: string[]): void {
-    for (const p of paths) this.fetchBytes(p);
+  /** Fetch files ahead (decoded once the context exists); settles when they've all arrived or failed. `onEach` reports
+   * each file's progress (0..1). */
+  preload(paths: string[], onEach?: (path: string, fraction: number) => void): Promise<void> {
+    return Promise.all(
+      paths.map((p) => {
+        if (onEach) this.watchers.set(p, (f) => onEach(p, f));
+        return this.fetchBytes(p).then(() => {
+          this.watchers.delete(p);
+          onEach?.(p, 1);
+        });
+      }),
+    ).then(() => {});
   }
+
+  /** per path, a listener for its download's progress (preload's onEach) */
+  private watchers = new Map<string, (fraction: number) => void>();
 
   private fetchBytes(path: string): Promise<ArrayBuffer | null> {
     let b = this.bytes.get(path);
     if (!b) {
       b = fetchWithProgress(assetUrl(path), (loaded, total) => {
         this.progress.set(path, total ? loaded / total : 0);
+        this.watchers.get(path)?.(total ? loaded / total : 0);
         if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
       })
         .then((buf) => (buf ? buf : (loadFailed(path), null)))
-        .catch(() => (loadFailed(path), null));
+        .catch(() => (loadFailed(path), null))
+        .finally(() => {
+          if (!path.startsWith(BGM_PREFIX)) return;
+          this.bgmSettled.add(path);
+          if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
+        });
       this.bytes.set(path, b);
+      // the BGM pill shows from the download's start (a response without a length reports progress only at its end)
+      if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
     }
     return b;
   }
 
   /** Download progress (0..1) by path */
   private progress = new Map<string, number>();
+  /** BGM downloads that have finished, arrived or failed */
+  private bgmSettled = new Set<string>();
 
   private notify() {
     this.listeners.forEach((fn) => fn());
   }
 
   /**
-   * The BGM the screen wants, while it isn't playing yet (downloading, then decoding): its download's progress, 0..1,
-   * or -1 when nothing is waiting (no BGM wanted, it's playing, or the sound is off or not started yet).
+   * The BGM the screen wants, while it's downloading: its download's progress, 0..1, or -1 when nothing is downloading
+   * (no BGM wanted, it's playing, its download hasn't started or has finished or failed, or the sound is off). Before
+   * the first tap too, when nothing can play yet: a shared link's first seconds are spent on it (prefetchAnimation).
    */
   bgmLoading(): number {
-    if (!this.on || !this.ctx || !this.wantBgm || this.bgm) return -1;
-    return Math.round((this.progress.get(bgmPath(this.wantBgm)) ?? 0) * 100) / 100;
+    if (!this.on || !this.wantBgm || this.bgm) return -1;
+    const path = bgmPath(this.wantBgm);
+    if (!this.bytes.has(path) || this.bgmSettled.has(path)) return -1;
+    return Math.round((this.progress.get(path) ?? 0) * 100) / 100;
   }
 
   private buffer(path: string): Promise<AudioBuffer | null> {
@@ -195,7 +222,11 @@ class GachaSound {
     if (this.bgm) return;
     const ctx = this.ctx;
     const bus = this.bgmBus;
-    if (!this.on || !ctx || !bus) return;
+    if (!this.on || !ctx || !bus) {
+      // the BGM pill follows the wanted BGM before the first tap too
+      this.notify();
+      return;
+    }
     void Promise.all([this.buffer(bgmPath(id)), loadSoundJson()]).then(([buf, json]) => {
       if (!buf && fallback && fallback !== id && this.wantBgm === id && !this.bgm && this.on) return this.playBgm(fallback);
       if (!buf || this.wantBgm !== id || this.bgm || !this.on) return;

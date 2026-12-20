@@ -45,6 +45,15 @@ function texture(url: string): Promise<THREE.Texture> {
   return p;
 }
 
+/** Load a run-time sprite's texture ahead (the pull's files before it starts: assets.ts loadPull); setSprite then finds
+ * it in the same cache. */
+export function preloadTexture(url: string): Promise<void> {
+  return texture(url).then(
+    () => {},
+    () => loadFailed(url),
+  );
+}
+
 interface SpriteSlot {
   node: SceneNode;
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;

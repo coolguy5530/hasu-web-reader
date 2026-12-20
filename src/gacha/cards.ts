@@ -30,6 +30,8 @@ export interface CardEntry {
   mo: number;
   /** スマイル, ピュア, クール, メンタル at the top of the last training stage */
   x: number[];
+  /** its School Idol Stage skill's icon at the last stage (icon_skill_<id>), for CardView's corner */
+  sk?: number;
   /** AP of its School Idol Stage skill and its rhythm-game skill, at the last stage */
   ap?: number;
   rap?: number;

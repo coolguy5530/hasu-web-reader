@@ -5,6 +5,9 @@
 - The featured cards (`PickUpCardSeriesId_1..6`, the game's order) fill the picture as equal panels, the full height:
   each card's middle-vertical art (gacha/card/<series>.webp, 512 × 704, what the game's top screen shows of them) cut
   to its panel; a single card, its full art before training (gacha/card-full/<card id>.webp, 1280 × 830) instead.
+  A single vertical card (BR, mBR: the birthday banners, 26; its full art a portrait picture stored a quarter turn
+  anticlockwise) makes the picture portrait, 830 × 1280, the art turned upright (the user's ask, 2026-12-19); the
+  build gives those pages that size (src/gacha/share.ts, shareImageSize).
   The five banners that feature no card (2023's MEMORY banners) show their top still (gacha/top/<id>.webp, a collage
   of the pool's cards); a banner with neither would show its banner art, blurred.
 - The banner (gacha/banner/<id>.webp, 480 × 168, the game's `image_gacha_banner_<id>` with its frame) at 1.35×, bottom
@@ -15,6 +18,7 @@ PUBLIC_PREFIXES, docs/asset-server.md), for the build's gacha/<id>.html (vite.co
 
 Usage:
   uv run python -I scripts/export_gacha_og.py [--store DIR] [--only ID,ID] [--force]
+(a picture already written is kept unless --force: after a layout change, run with --force)
 """
 
 from __future__ import annotations
@@ -27,7 +31,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 INDEX = ROOT / "public" / "data" / "gacha_index.json"
-W, H = 1200, 630
+PORTRAIT = (830, 1280)
+VERTICAL = ("BR", "mBR")
 BANNER_SCALE = 1.35
 MARGIN = 30
 GAP = 4  # the dark line between panels
@@ -43,9 +48,15 @@ def cover(img: Image.Image, w: int, h: int, top: float = 0.5) -> Image.Image:
 
 def compose(banner: dict, cards: dict, store: Path) -> Image.Image:
     gacha = store / "gacha"
-    out = Image.new("RGB", (W, H), (11, 14, 20))
     featured = [s for s in banner["featured"] if str(s) in cards]
-    if featured:
+    vertical = len(featured) == 1 and cards[str(featured[0])]["r"] in VERTICAL
+    W, H = PORTRAIT if vertical else (1200, 630)
+    out = Image.new("RGB", (W, H), (11, 14, 20))
+    if vertical:
+        art = Image.open(gacha / "card-full" / f"{cards[str(featured[0])]['c']}.webp").convert("RGB")
+        # a quarter turn clockwise: upright
+        out = cover(art.transpose(Image.Transpose.ROTATE_270), W, H)
+    elif featured:
         n = len(featured)
         for i, series in enumerate(featured):
             x0, x1 = round(i * W / n), round((i + 1) * W / n)
@@ -66,16 +77,18 @@ def compose(banner: dict, cards: dict, store: Path) -> Image.Image:
         else:
             out = cover(Image.open(gacha / "banner" / f"{banner['id']}.webp").convert("RGB"), W, H).filter(ImageFilter.GaussianBlur(18))
 
-    # a gradient from clear (45 % down) to 70 % black at the bottom, under the banner
-    shade = Image.new("L", (1, H))
-    for y in range(H):
-        t = max(0.0, (y - H * 0.45) / (H * 0.55))
-        shade.putpixel((0, y), round(178 * t * t))
-    out = Image.composite(Image.new("RGB", (W, H), (0, 0, 0)), out, shade.resize((W, H)))
-
     logo = Image.open(gacha / "banner" / f"{banner['id']}.webp").convert("RGBA")
     logo = logo.resize((round(logo.width * BANNER_SCALE), round(logo.height * BANNER_SCALE)), Image.LANCZOS)
     x, y = (W - logo.width) // 2, H - MARGIN - logo.height
+
+    # a gradient to 70 % black at the bottom, under the banner, from clear 45 % down (landscape) or 90 px above the banner
+    # (portrait, where 45 % down would shade half the art)
+    start = H * 0.45 if W > H else y - 90
+    shade = Image.new("L", (1, H))
+    for row in range(H):
+        t = max(0.0, (row - start) / (H - start))
+        shade.putpixel((0, row), round(178 * t * t))
+    out = Image.composite(Image.new("RGB", (W, H), (0, 0, 0)), out, shade.resize((W, H)))
     # a soft shadow under it
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     shadow.paste((0, 0, 0, 150), (x + 4, y + 8, x + 4 + logo.width, y + 8 + logo.height), logo.getchannel("A"))

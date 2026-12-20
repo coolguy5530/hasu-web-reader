@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, type GachaBanner, type GachaCard, type GachaDetail, type GachaIndex } from "./catalog";
 import { cardHover } from "./CardViewer";
-import { CardCorner } from "./GameResult";
+import { CardCorner } from "./CardCorner";
 import { pointsOf, type GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
@@ -44,14 +44,14 @@ const styleOf = (card: GachaCard) => Number(card.f.split("_")[1]) || 0;
 
 /**
  * CardView (156 × 212 here; `scale` its width over 156): the card's middle-vertical art in its small frame, with the
- * skill icon and cost in its corner (GameResult's CardCorner, drawn in the 290-wide CardView's units).
+ * skill icon and cost in its corner (CardCorner, which sizes itself to the card's box).
  */
 function CardArt({ u, scale = 1, series, card, x, y }: { u: number; scale?: number; series: number; card: GachaCard; x: number; y: number }) {
   return (
     <div style={{ ...rect(u, x, y, 156 * scale, 212 * scale), borderRadius: 8 * scale * u }} className="overflow-hidden" {...cardHover(series)}>
       <img src={assetUrl(cardArt(series))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
       <img src={assetUrl(cardFrame(card))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
-      <CardCorner u={(u * scale * 156) / 290} card={card} />
+      <CardCorner sk={card.sk} mood={card.md} ap={card.ap} />
     </div>
   );
 }

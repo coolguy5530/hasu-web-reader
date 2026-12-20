@@ -49,6 +49,16 @@ export function bannerShareText(b: GachaBanner, index: GachaIndex): { title: str
   };
 }
 
+/**
+ * A preview picture's size: 1200 × 630, or 830 × 1280 for a vertical card's (BR, mBR: its full art a portrait picture
+ * stored a quarter turn round, CardViewer's isVertical) and a banner whose one featured card is one
+ * (scripts/export_card_og.py, export_gacha_og.py; asked for 2026-12-19).
+ */
+export const VERTICAL_RARITIES = ["BR", "mBR"];
+export function shareImageSize(rarities: string[]): [number, number] {
+  return rarities.length === 1 && VERTICAL_RARITIES.includes(rarities[0]) ? [830, 1280] : [1200, 630];
+}
+
 /** For an HTML attribute (a newline kept as one, which Discord shows as a line break). */
 export function escapeAttr(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "&#10;");

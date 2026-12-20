@@ -159,7 +159,10 @@ writes the banner on screen as the path (`gacha/<id>.html?q=…`), so a copied a
 
 The picture: `gacha/og/banner/<id>.jpg`, 1200 × 630, `scripts/export_gacha_og.py`. The featured cards' middle-vertical
 art side by side, full height (a single card: its full art), the banner art at 1.35× bottom centre over a dark
-gradient; the five 2023 MEMORY banners that feature no card show their top still. 215 pictures, 30 MB (JPEG q82). The
+gradient; the five 2023 MEMORY banners that feature no card show their top still. A banner whose one featured card is
+vertical (BR / mBR, its full art stored a quarter turn round: the 26 birthday banners) gets a portrait picture,
+830 × 1280, the art upright and the banner over its foot (asked for 2026-12-19: "for embeds of vertical cards like this
+can we have a vertical embed"); the build writes each page's size (`shareImageSize`, src/gacha/share.ts). 215 pictures, 32 MB (JPEG q82). The
 signer serves `gacha/og/` to any origin (`PUBLIC_PREFIXES`, from the card pages, docs/card-viewer.md; live since signer
 revision 00013, and in this branch's `services/asset-signer` too, so a redeploy from it keeps it), as crawlers send no
 Origin. The build names the picture only once `gacha/og/banner` has a version in `src/assetVersions.ts` (so after the
@@ -293,8 +296,7 @@ before 2024-01-20. The NEW / PARTY badges on the button come from server flags n
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
 particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
 banner's pack sprites when its confirm opens; every pulled card's art and info plate, and a UR / LR card's cut-in
-background, unit logo and get-movie intro (a detached `<video preload="auto">`), right after the roll, while the pack's
-entry and tap wait play. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
+background, unit logo and get movies (intro and loop, downloaded whole and played from memory as blob URLs), plus the SEs, the cards' voices and the start BGM when the sound is on, all before the pull starts (`loadPull`, since 2026-12-19 at the user's request: as Link! Like! downloads the result's files right after the purchase, before the animation), behind the white loading screen and its pill. Measured on a production build at 4 Mbps: a single pull ready in 3.5 s, a 10-pull with a UR in 12.8 s, and no wait during the pull after that. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
 doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.
@@ -307,7 +309,8 @@ fraction) / count, never going down, shown when a batch must arrive before a scr
 download-screen posters (`image_download_os_*`), so the site keeps PJSK's placement with the game's gradient: one
 pill in the bottom-right corner, "Now Loading" with a bar and percent (a sliding bar where nothing reports progress),
 shown after 200 ms (so cached loads don't flash; PJSK's loads are local and it shows at once) and kept 400 ms. It
-reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; the animation and result BGMs are fetched
+reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; since 2026-12-19 also before the first tap,
+while the shared-files prefetch (or the banner's own start BGM's preload) is fetching it, and no longer while it decodes or after its download failed; the animation and result BGMs are fetched
 ahead with the shared files), the top screen's movie or still, the pull's files before it starts (over a white screen,
 as the game whites out while it loads: `NodeWhiteOutLoading`; the pull waits for the particles, the pack, the card
 backs and the first card), a card or UR movie still loading mid-pull (the card holds at its start), and the result's
