@@ -77,6 +77,19 @@ SPRITES = {
     "ui_common_icon_jewel": "SIsCa",
     "ui_common_title_bg": "the scene title bar (sliced)",
     "ui_itemlist_base_blue": "an item icon's count pill (CommonItemIcon's Default label, sliced): the gift bonus",
+    # the exchange popups (TPopupGachaExchangeList / Confirm / Reach, GachaExchangeListItem)
+    "ui_common_popup_l": "the list popup's frame, its blue title band drawn in (sliced)",
+    "ui_common_popup_m": "the confirm and reached popups' frame (sliced)",
+    "ui_common_base_gray": "a popup's Body (sliced)",
+    "ui_common_base_white": "a list cell's background (sliced)",
+    "ui_common_obi_pink_h40": "必要引き換えPt. / 引き換え可能回数 bands (sliced)",
+    "ui_common_btn_140x80_positive": "詳細 / 引き換え",
+    "ui_common_btn_140x80_gray": "引き換え, not enough points (sliced)",
+    "ui_common_mishoji_batch": "未所持",
+    "ui_common_scroll": "the list's scroll bar handle (sliced)",
+    # the pull-count prizes (GachaPrizePoints, TPopupGachaPrizeList / GachaPrizeListItem, TPopupGachaPrizeReceivedDialog)
+    "ui_common_badgeicone": "プライズ's badge when a prize can be received",
+    "ui_common_popup_gray_obi": "the received dialog's list band (sliced)",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",

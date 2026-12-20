@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUpRight, Play, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, thumb, type CardEntry, type CardsFile } from "./cards";
+import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, thumbTrained, type CardEntry, type CardsFile } from "./cards";
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
 import { gachaSound } from "./sound";
@@ -24,12 +24,14 @@ const VIEWER = {
     show: "表示", version: "特訓",
     featured: "ピックアップされたガチャ", pool: "排出されたガチャ", none: "ガチャには登場しません", owned: (d: string) => `${d}に獲得`,
     notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
+    prev: "前のカード", next: "次のカード",
   },
   en: {
     before: "Before training", after: "After training", art: "Art", home: "Home", get: "Get movie", close: "Close",
     show: "Show", version: "Training",
     featured: "Featured on", pool: "In the pool of", none: "Not in any gacha", owned: (d: string) => `Pulled ${d}`,
     notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
+    prev: "Previous card", next: "Next card",
   },
 };
 
@@ -147,7 +149,7 @@ type View = { kind: "art"; after: boolean } | { kind: "home"; after: boolean } |
  * A card, big: its art before / after training, its home movie, its UR get movie (intro, then the loop, as the pull
  * plays it), what it is and the banners it was on (links to the gacha), and whether you've pulled it here.
  */
-export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
+export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav, action }: {
   series: number;
   lang: Lang;
   save?: GachaSave;
@@ -156,6 +158,10 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
   onClose: () => void;
   /** the gacha page's address for a banner */
   gachaHref: (g: number) => string;
+  /** stepping through a list (the exchange's 詳細, like the game's GachaExchangeCardDetailUI _prevButton / _nextButton) */
+  nav?: { prev: () => void; next: () => void };
+  /** a button for the card (the exchange's 引き換え: _exchangeButtonOn, or the grey _exchangeButtonOff when disabled) */
+  action?: { label: string; disabled?: boolean; onClick: () => void };
 }) {
   const v = VIEWER[lang];
   const [cards, setCards] = useState<CardsFile | null>(null);
@@ -179,10 +185,14 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
     return () => gachaSound.endMoment();
   }, [view.kind, series]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (nav && e.key === "ArrowLeft") nav.prev();
+      else if (nav && e.key === "ArrowRight") nav.next();
+    };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, nav]);
   const card = cards?.cards[series];
   const owned = save?.owned[series];
   const banners = useMemo(() => {
@@ -236,12 +246,18 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
           </button>
+          {nav &&
+            ([["left-2", v.prev, nav.prev, ChevronLeft], ["right-2", v.next, nav.next, ChevronRight]] as const).map(([side, label, go, Icon]) => (
+              <button key={side} type="button" onClick={go} aria-label={label} title={label} className={`absolute ${side} top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
+                <Icon size={22} />
+              </button>
+            ))}
         </div>
         {/* what it is */}
         <div className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto p-4 md:w-80">
           <div className="flex items-start gap-3">
             <div className="relative w-16 shrink-0 overflow-hidden rounded" style={{ aspectRatio: "512 / 704" }}>
-              <img src={assetUrl(thumb(series))} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <img src={assetUrl(thumbTrained(series))} alt="" className="absolute inset-0 h-full w-full object-cover" />
               <img src={assetUrl(frameOf(card))} alt="" className="absolute inset-0 h-full w-full" />
               <CardCorner sk={card.sk} mood={card.mo} ap={card.ap} />
             </div>
@@ -258,6 +274,16 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref }: {
               </div>
             </div>
           </div>
+          {action && (
+            <button
+              type="button"
+              onClick={action.onClick}
+              disabled={action.disabled}
+              className={`h-10 rounded-full font-jp text-sm font-bold text-white enabled:bg-action-gradient disabled:bg-[#9cacb4] ${FOCUS}`}
+            >
+              {action.label}
+            </button>
+          )}
           {/* the card's own page: stats, skills, voices (card/<series>.html) */}
           <a href={`${import.meta.env.BASE_URL}card/${series}.html`} className={`flex h-10 items-center justify-center gap-1.5 rounded-full bg-action-gradient font-jp text-xs font-medium text-white ${FOCUS}`}>
             {v.page}

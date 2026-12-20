@@ -9,10 +9,11 @@
   columns are the record classes' fields in dump.cs order:
   gachaseries (GachaSeriesRecord: dates, order, pickups, BgType, exchange point id), giftbonusgachas / giftlessgachas /
   ticketonlygachas (prices), carddatas / cardseries / cardrarities (the cards), exchangepointrate (the exchange list),
-  petalcoinexchangerate and limitbreakmaterialrate (what a card you already have turns into).
+  petalcoinexchangerate and limitbreakmaterialrate (what a card you already have turns into), gachaprizes /
+  gachaprizedatas / items (the pull-count prizes).
 
 Writes public/data/gacha_index.json (the banner list and the card table), public/data/gacha/<id>.json (one
-banner's slots, gift bonus odds, notice and exchange list) and public/data/cards.json (every card series, for the
+banner's slots, gift bonus odds, notice, exchange list and pull-count prizes) and public/data/cards.json (every card series, for the
 card viewer, cards.html: name, members, rarity, frame, its art (the first and last card ids that have
 image_card_full: before and after it's trained; most series have three, the last two all but the same), whether it
 has a UR get movie, and the banners it was featured on or in the pool of, plus the fields the list filters and sorts on)
@@ -209,6 +210,25 @@ def main() -> None:
     for r in tsv("ticketonlygachas.tsv"):
         prices[int(r[0])] = {"gift": False, "ticket": [int(r[1]), int(r[2]), int(r[3])], **({"pops": {"ticket": int(r[5])}} if int(r[5]) else {})}
 
+    # Pull-count prizes, on the banners whose IsGachaPrize is 1 (1050318 and 1050408 in 5.1.0): GachaPrizesRecord (Id,
+    # GachaSeriesId, GachaPlayCount, OrderId) one per count, each with its GachaPrizeDatasRecord rows (Id, GachaPrizeId,
+    # ItemType, ItemId, ItemNum, OrderId). The prize list (TPopupGachaPrizeList.InitAsync 0x4C05324) orders a banner's
+    # prizes by OrderId and keeps each prize's items in their table order. Each item as [id, quantity, rarity, name]:
+    # its icon is icon_item_<id:D7> in icon_itemframe_item_<rarity:D2> (ItemsRecord.GetItemIconAddress 0x4ECAF6C,
+    # GetFrameItemAddress 0x4ECAEE8)
+    item_rows = {int(r[0]): r for r in tsv("items.tsv")}
+    prize_items: dict[int, list[list]] = defaultdict(list)
+    for r in tsv("gachaprizedatas.tsv"):
+        # ItemType 1 (items) and 3 (スタイルPt., the select ticket) both name an items.tsv row in 5.1.0 (their own
+        # ItemType column is 3 for those two too); anything else would need another table
+        if r[2] not in ("1", "3") or int(r[3]) not in item_rows:
+            sys.exit(f"gachaprizedatas {r[0]}: ItemType {r[2]}, item {r[3]} isn't an items.tsv row")
+        it = item_rows[int(r[3])]
+        prize_items[int(r[1])].append([int(r[3]), int(r[4]), int(it[5]), it[1].replace("\xa0", " ")])
+    prizes: dict[int, list[list]] = defaultdict(list)
+    for r in sorted(tsv("gachaprizes.tsv"), key=lambda r: int(r[3])):
+        prizes[int(r[1])].append([int(r[0]), int(r[2]), prize_items[int(r[0])]])
+
     # ExchangePointRateRecord: Id, ExchangePointId, ExchangeItemType (2: a card), ExchangeItemId (a carddatas id),
     # ExchangeItemQuantity, ExchangePrice, LimitedCount, StartTime, EndTime, GachaSeriesId, BonusItemQuantity
     exchange: dict[int, list[dict]] = defaultdict(list)
@@ -347,6 +367,10 @@ def main() -> None:
         }
         if exchange_id:
             b["exchange"] = [exchange_id, int(r[7])]
+        if r[30] == "1":
+            if not prizes.get(gid):
+                sys.exit(f"{gid}: IsGachaPrize but no gachaprizes rows")
+            b["prize"] = 1
         if guaranteed:
             b["guaranteed"] = guaranteed[0]
         # the pull's own BGM (GachaStartBgm: bgm_gacha_start_<id:D7>, InitializeGachaAnimation); 0 plays the default
@@ -357,6 +381,8 @@ def main() -> None:
                "exchange": exchange.get(exchange_id, []) if exchange_id else []}
         if bonus_lb:
             out["bonusLimitBreak"] = bonus_lb
+        if r[30] == "1":
+            out["prizes"] = prizes[gid]
         (OUT_DIR / f"{gid}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
 
     # every card series, for the card viewer

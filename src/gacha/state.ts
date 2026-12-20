@@ -1,5 +1,5 @@
 import type { GiftItem } from "./rng";
-import type { GachaBanner, GachaDetail, GachaIndex } from "./catalog";
+import type { GachaBanner, GachaDetail, GachaIndex, GachaPrize } from "./catalog";
 import type { Drawn } from "./rng";
 
 /**
@@ -9,6 +9,9 @@ import type { Drawn } from "./rng";
  *    rarity) and the card's 解放Pt. (limitbreakmaterialrate, per card), up to the caps the notices give
  *  - every card drawn is 1 引き換えPt. on its banner's exchange (shared by the banners with the same
  *    GachaExchangePointId); the points buy the exchange list's cards. They don't expire here: there's no clock
+ *  - on a banner with pull-count prizes, the cards drawn there (GachaSeries.UserSeriesExecCount, 引いた回数) and the
+ *    prizes received (ReceivedGachaPrizeList). The game's notices say the prizes could be received until the banner
+ *    closed; here, as the points, they stay
  *  - the SIsCa spent, and the pulls, newest first (the game's history came from its server; this keeps the last
  *    HISTORY_MAX)
  */
@@ -49,11 +52,15 @@ export interface GachaSave {
   points: Record<string, number>;
   /** exchanged cards: `${exchangeId}:${series}` → times */
   exchanged: Record<string, number>;
+  /** cards drawn on each banner with pull-count prizes (its id → count) */
+  plays: Record<string, number>;
+  /** prizes received: GachaPrizesRecord.Id → when (ms) */
+  prizes: Record<string, number>;
   history: HistoryEntry[];
 }
 
 export function emptySave(): GachaSave {
-  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, history: [] };
+  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, history: [] };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -75,6 +82,8 @@ export function loadSave(): GachaSave {
       lb: record(s.lb),
       points: record(s.points),
       exchanged: record(s.exchanged),
+      plays: record(s.plays),
+      prizes: record(s.prizes),
       history: Array.isArray(s.history) ? s.history.filter((h: HistoryEntry) => h && Array.isArray(h.cards)).slice(0, HISTORY_MAX) : [],
     };
   } catch {
@@ -118,6 +127,7 @@ export function applyPull(
     lb: { ...save.lb },
     points: { ...save.points },
     tickets: { ...save.tickets },
+    plays: { ...save.plays },
   };
   const cards: PulledCard[] = drawn.map((d) => {
     const card = index.cards[d.series];
@@ -141,6 +151,9 @@ export function applyPull(
     const id = String(banner.exchange[0]);
     next.points[id] = (next.points[id] ?? 0) + drawn.length;
   }
+  // 引いた回数 counts cards, not purchases: a 10-pull is 「10回引く」 and the prizes come every 10 on banners that only
+  // sell 10-pulls (the server kept the count, so this is read from the data, not the code)
+  if (banner.prize) next.plays[banner.id] = (next.plays[banner.id] ?? 0) + drawn.length;
   const [kind, amount, ticketId] = cost;
   if (kind === "sisca" || kind === "paid") next.sisca += amount;
   if (kind === "paid") next.paid += amount;
@@ -187,4 +200,22 @@ export function applyExchange(
   }
   next.history = [{ at: now, g: banner.id, cost: ["exchange", entry.price] as HistoryEntry["cost"], cards: [isNew ? [entry.card, 1] : [entry.card]] as HistoryEntry["cards"] }, ...save.history].slice(0, HISTORY_MAX);
   return { save: next, card: { series: entry.card, isNew, petal, limitBreak, item: null } };
+}
+
+/** Cards drawn on a banner with pull-count prizes (GachaTopUI.UpdatePrizePoint: 引いた回数). */
+export const playsOf = (save: GachaSave, banner: GachaBanner) => save.plays[banner.id] ?? 0;
+
+/**
+ * A prize that can be received now: reached and not yet received. GachaTopUI.UpdatePrizeBadge (0x4BDAF60) shows the
+ * プライズ button's badge while the banner has one.
+ */
+export const canReceive = (save: GachaSave, banner: GachaBanner, prize: GachaPrize) => playsOf(save, banner) >= prize[1] && !(prize[0] in save.prizes);
+
+/**
+ * One prize received (GachaPrizeListItem.ReceiveItem → GachaSetPrizeReceive): marked received. What the items were
+ * for (growth items, tickets) isn't part of the simulator, so they're only listed.
+ */
+export function receivePrize(save: GachaSave, banner: GachaBanner, prize: GachaPrize, now = Date.now()): GachaSave | null {
+  if (!canReceive(save, banner, prize)) return null;
+  return { ...save, prizes: { ...save.prizes, [prize[0]]: now } };
 }

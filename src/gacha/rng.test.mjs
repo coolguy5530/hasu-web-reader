@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { animGroup, cryptoInt, drawCard, drawCardWhere, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
-import { applyPull, emptySave, LIMIT_BREAK_CAP } from "./state.ts";
+import { applyExchange, applyPull, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
 
 const DATA = new URL("../../public/data/", import.meta.url);
 const index = JSON.parse(readFileSync(new URL("gacha_index.json", DATA)));
@@ -124,6 +124,35 @@ test("1050317's guaranteed 10th card adds its notice's 解放Pt.×300, new or no
   assert.equal(cards[9].limitBreak, 300 + index.cards[tenth].lb);
   for (let i = 0; i < 40; i++) save = applyPull(save, index, b, d, drawn, ["paid", 3000]).save;
   assert.equal(save.lb[tenth], LIMIT_BREAK_CAP);
+});
+
+test("pull-count prizes: 1050408 counts each card drawn; a prize is received once, after its count", () => {
+  const b = banner(1050408);
+  const d = detail(1050408);
+  assert.equal(b.prize, 1);
+  assert.deepEqual(d.prizes.map((p) => p[1]), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+  assert.equal(banner(1030101).prize, undefined);
+  const first = d.prizes[0];
+  const drawn = (n) => Array.from({ length: n }, (_, i) => ({ series: d.tiers[0].cards[0][0], slot: i + 1, item: null }));
+  let save = applyPull(emptySave(), index, b, d, drawn(9), ["ticket", 1, b.price.ticket[0]]).save;
+  assert.equal(playsOf(save, b), 9);
+  assert.equal(canReceive(save, b, first), false);
+  assert.equal(receivePrize(save, b, first), null);
+  save = applyPull(save, index, b, d, drawn(10), ["ticket", 1, b.price.ticket[0]]).save;
+  assert.equal(playsOf(save, b), 19);
+  save = receivePrize(save, b, first, 5);
+  assert.equal(save.prizes[first[0]], 5);
+  assert.equal(canReceive(save, b, first), false);
+  assert.equal(canReceive(save, b, d.prizes[1]), false);
+  // 1050318 has both: its exchange points and its count go up together; an exchanged card isn't a pull
+  const b2 = banner(1050318);
+  const d2 = detail(1050318);
+  let s2 = applyPull(emptySave(), index, b2, d2, drawn(10).map((c) => ({ ...c, series: d2.tiers[0].cards[0][0] })), ["ticket", 1, b2.price.ticket[0]]).save;
+  assert.equal(playsOf(s2, b2), 10);
+  assert.equal(s2.points[b2.exchange[0]], 10);
+  s2 = { ...s2, points: { [b2.exchange[0]]: 10_000 } };
+  s2 = applyExchange(s2, index, b2, d2.exchange[0]).save;
+  assert.equal(playsOf(s2, b2), 10);
 });
 
 test("guarantee mode: a pull with no UR-class card gets its last card redrawn among them", () => {
