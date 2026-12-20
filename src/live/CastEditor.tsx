@@ -165,10 +165,7 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
               className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-slate-800 disabled:opacity-40 touch:py-2"
             >
               <MemberIcon cid={cid} />
-              <span className="flex-1 whitespace-nowrap">
-                {nameOf(cid)}
-                {cid === slot && <span className="ml-1 text-xs text-slate-500">(herself)</span>}
-              </span>
+              <span className="flex-1 whitespace-nowrap">{nameOf(cid)}</span>
               {/* the tick keeps its place on every row, so the menu is as wide as its longest name and no wider */}
               <Check size={13} className={cid === current ? "text-action" : "invisible"} />
             </button>
