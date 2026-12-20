@@ -404,7 +404,7 @@ export interface ReaderSettings {
   showSubtitles: boolean;
   /** which languages the stage subtitles show: the translation and the Japanese, or one of them */
   subtitleLanguages: "both" | "en" | "jp";
-  subtitleLayout: "side-by-side" | "stacked" | "primary-only";
+  subtitleLayout: "side-by-side" | "stacked";
   textSpeed: number; // 1..5 (5 = instant)
   enable3DStage: boolean;
   stageResolution: StageResolution;

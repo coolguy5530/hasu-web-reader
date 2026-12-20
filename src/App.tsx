@@ -148,6 +148,15 @@ const LINE_START_TIMEOUT_MS = 2000;
 // in for this long, then holds until it's ready (a cached line's gate settles well within it)
 const VOICE_HOLD_MS = 150;
 
+// the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
+const SUBTITLE_LANGUAGE_OPTIONS = (
+  <>
+    <option value="both">English + 日本語</option>
+    <option value="en">English</option>
+    <option value="jp">日本語</option>
+  </>
+);
+
 export default function App() {
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
@@ -570,10 +579,15 @@ export default function App() {
     );
   }, [currentTurn, settings.primaryTranslationId]);
 
+  // the line has typed out once the languages on show have (a novel line's Japanese is on its page, always shown)
   const targetCharCount = useMemo(() => {
     if (!currentTurn) return 0;
-    return Math.max(activeTranslation.text.length, currentTurn.textJp.length);
-  }, [currentTurn, activeTranslation]);
+    const novel = currentTurn.type === "novel";
+    return Math.max(
+      settings.subtitleLanguages !== "jp" ? activeTranslation.text.length : 0,
+      settings.subtitleLanguages !== "en" || novel ? currentTurn.textJp.length : 0
+    );
+  }, [currentTurn, activeTranslation, settings.subtitleLanguages]);
 
   const isTypewriterDone = revealedChars >= targetCharCount;
 
@@ -1273,7 +1287,7 @@ export default function App() {
 
   // A phone's stage (the index.css short-stage rule): a line too tall for the space under the top buttons is
   // drawn smaller, to 85%, then without furigana and as small as it takes, instead of running up behind the
-  // buttons. Both languages always stay (a long English line once dropped the Japanese one, #194). Measured on
+  // buttons. The languages picked always stay (a long English line once dropped the Japanese one, #194). Measured on
   // an unseen copy of the whole line, so it's settled once per line, not letter by letter as the line types out.
   const subMeasureRef = useRef<HTMLDivElement>(null);
   const [subFit, setSubFit] = useState({ scale: 1, noRuby: false });
@@ -1381,14 +1395,6 @@ export default function App() {
     </label>
   );
 
-  // the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
-  const subtitleLanguageOptions = (
-    <>
-      <option value="both">English + 日本語</option>
-      <option value="en">English</option>
-      <option value="jp">日本語</option>
-    </>
-  );
   const pickSubtitleLanguages = (value: string) =>
     setSettings((s) => ({ ...s, subtitleLanguages: value as ReaderSettings["subtitleLanguages"] }));
 
@@ -1457,8 +1463,7 @@ export default function App() {
   // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists) or Japanese only is picked
   const novelLine = currentTurn.type === "novel";
   const showTranslationSubtitle = settings.subtitleLanguages !== "jp";
-  const showJapaneseSubtitle =
-    settings.subtitleLanguages !== "en" && settings.subtitleLayout !== "primary-only" && !novelLine;
+  const showJapaneseSubtitle = settings.subtitleLanguages !== "en" && !novelLine;
   const showSubtitleOverlay =
     !novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0);
   const novelPageLines = (turn: DialogueTurn | undefined) =>
@@ -1728,7 +1733,7 @@ export default function App() {
                       onChange={(e) => pickSubtitleLanguages(e.target.value)}
                       className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-slate-100"
                     >
-                      {subtitleLanguageOptions}
+                      {SUBTITLE_LANGUAGE_OPTIONS}
                     </select>
                   </div>
                 </div>
@@ -2420,7 +2425,7 @@ export default function App() {
                         onChange={(e) => pickSubtitleLanguages(e.target.value)}
                         className="rounded-lg border border-white/20 bg-slate-900/90 px-2 py-1 text-slate-100"
                       >
-                        {subtitleLanguageOptions}
+                        {SUBTITLE_LANGUAGE_OPTIONS}
                       </select>
                     </div>
 
@@ -2781,7 +2786,7 @@ export default function App() {
                       onChange={(e) => pickSubtitleLanguages(e.target.value)}
                       className="rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 text-slate-100 font-medium"
                     >
-                      {subtitleLanguageOptions}
+                      {SUBTITLE_LANGUAGE_OPTIONS}
                     </select>
                   </div>
 
