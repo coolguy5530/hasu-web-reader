@@ -451,8 +451,12 @@ exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices
   (`cardOnly`) keeps the default.
 - The 10 `se_gacha_*` effects, played by the timelines' PlaySeMaker markers and the card info's first tick.
 - Each card's two gacha voices (mono Opus at 96 kb/s since 2026-12-19 evening, 48 before: 22.6 dB SNR against the HCA decode, 12.6 above 5 kHz; `vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
-  music cards (mUR) have no voice bank in the dump, so their cut-in moves on at once, as the game's would on a voice
-  that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
+  music cards ハナ咲けばユメ駆ける, ペレニアル and 光の中で花咲いて (mUR 1921502, 1923501, 1931501, 1931502, 1933501,
+  1942502, 1951501, 1952501) have no voice bank in the game at all: the 5.1.0 resource catalog (R2606002
+  `manifest.sqlite`) lists their art, icons and special appeal effects but no `vo_card_<series>.acb`, which is the only
+  name `CardDatasRecord.GetAcbVoiceCardAddress` (0x4EBB8E8) asks for, and neither the iOS nor the Android dump nor
+  chocoie's archive (motion recordings only) has one (checked 2026-12-20; the six 今、過去、未来の三原色 music cards do have
+  theirs). So their cut-in moves on at once, as the game's would on a voice that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
   Start), StartToEnd (R at 2.083 s, SR at 2.9 s) the start voice, then the get voice 1.5 s after it ends.
 - The card info (`ShowCardInfo`): a timer due `CardInfoDisplayStartTimeSeconds` after its marker (milliseconds despite
   the name; 1 s without a movie setting; 17–43.5 s for the UR movies, so it comes up in the loop), then alpha + 0.2
