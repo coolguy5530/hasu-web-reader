@@ -390,6 +390,12 @@ On a link opened at `t` the audio before `t` hasn't been downloaded, so the firs
 request. Before the change that held the picture ~200 ms on a 10 Mbps / 150 ms link, against ~15 ms for a skip into
 audio already played; the user's recording shows 1.5 s (`docs/followups.md`).
 
+**A reload keeps the position** (the user, 2026-12-19): the viewer writes where playback is to sessionStorage
+(`live-viewer:position:<live>`, once a second and on `pagehide`), and a page loaded as a reload, Back or Forward
+(`PerformanceNavigationTiming.type`) starts there instead of at the link's `t`. A fresh open, a shared link, still starts
+at `t`; per tab, so two tabs of one live keep their own place. Checked in headless Chrome: opened at 37:16, skipped to
+37:36, reloaded at 37:36; the same link in a new tab at 37:16.
+
 ## With×MEETS (`withmeets_batch.py`)
 
 The With×MEETS streams (archive list `live_type` 2, 369 of them) were broadcast like the concerts,
