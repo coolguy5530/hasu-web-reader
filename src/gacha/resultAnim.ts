@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../remoteAssets";
 import { evalCurve, type Key } from "./anim/timeline";
+import { loadFailed } from "./telemetry";
 
 /**
  * The result screen's entrances and exits (#156, docs/gacha.md "The result's animations"): GachaResultNewUI's Animator
@@ -22,18 +23,32 @@ interface ResultAnimJson {
   clips: Record<ResultClipName, ResultClip>;
 }
 
+const ANIM_PATH = "/assets/gacha/ui/result_anim.json";
 let animPromise: Promise<ResultAnimJson | null> | null = null;
+/** the clips once loaded (null: they couldn't be), for a screen that mounts after the pull preloaded them */
+let animLoaded: ResultAnimJson | null | undefined;
 /** the clips (null if they can't load: the screen then shows without its animations) */
 export function loadResultAnim(): Promise<ResultAnimJson | null> {
-  animPromise ??= fetch(assetUrl("/assets/gacha/ui/result_anim.json")).then(
-    (r) => (r.ok ? (r.json() as Promise<ResultAnimJson>) : null),
-    () => null,
-  );
+  animPromise ??= fetch(assetUrl(ANIM_PATH))
+    .then((r) => (r.ok ? (r.json() as Promise<ResultAnimJson>) : null))
+    .then((a) => (a?.clips ? a : null))
+    .catch(() => null)
+    .then((a) => {
+      if (!a) loadFailed(ANIM_PATH);
+      animLoaded = a;
+      return a;
+    });
   return animPromise;
 }
 
 /** A property's value at the clip's current time, or `fallback` where the clip doesn't animate it. */
 export type Sample = (path: string, prop: string, fallback: number) => number;
+
+export interface ResultClipState {
+  at: Sample;
+  /** the clips have loaded (or failed to): until then nothing's position is known, so the screen waits */
+  ready: boolean;
+}
 
 const still: Sample = (_p, _q, fallback) => fallback;
 
@@ -42,20 +57,21 @@ const still: Sample = (_p, _q, fallback) => fallback;
  * plays). `onEnd` fires once when it has played through. With reduced motion, or without the clips, a clip is at its
  * end at once.
  */
-export function useResultClip(name: ResultClipName | null, playing: boolean, onEnd?: () => void): Sample {
-  const [anim, setAnim] = useState<ResultAnimJson | null | undefined>(undefined);
+export function useResultClip(name: ResultClipName | null, playing: boolean, onEnd?: () => void): ResultClipState {
+  const [anim, setAnim] = useState<ResultAnimJson | null | undefined>(animLoaded);
   // the time into the clip it was taken for: a new clip starts at 0 on its first render, not at the last one's time
   const [time, setTime] = useState<{ name: ResultClipName | null; t: number }>({ name, t: 0 });
   const t = time.name === name ? time.t : 0;
   const end = useRef(onEnd);
   end.current = onEnd;
   useEffect(() => {
+    if (anim !== undefined) return;
     let live = true;
     void loadResultAnim().then((a) => live && setAnim(a));
     return () => {
       live = false;
     };
-  }, []);
+  }, [anim]);
   const clip = name && anim ? anim.clips[name] : null;
   useEffect(() => {
     setTime({ name, t: 0 });
@@ -77,9 +93,13 @@ export function useResultClip(name: ResultClipName | null, playing: boolean, onE
     return () => cancelAnimationFrame(raf);
   }, [name, anim, clip, playing]);
   const curves = useMemo(() => new Map(clip?.curves.map((c) => [`${c.path}|${c.prop}`, c.keys])), [clip]);
-  if (!clip) return still;
-  return (path, prop, fallback) => {
-    const keys = curves.get(`${path}|${prop}`);
-    return keys ? evalCurve(keys, t) : fallback;
+  const ready = anim !== undefined;
+  if (!clip) return { at: still, ready };
+  return {
+    at: (path, prop, fallback) => {
+      const keys = curves.get(`${path}|${prop}`);
+      return keys ? evalCurve(keys, t) : fallback;
+    },
+    ready,
   };
 }

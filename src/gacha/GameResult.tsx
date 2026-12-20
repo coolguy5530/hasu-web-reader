@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
 import { CardCorner } from "./CardCorner";
 import { cardArt, cardFrame, type GachaIndex } from "./catalog";
@@ -223,6 +223,8 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   // without a gift bonus, at 次へ with one (b__53_2)
   const [stage, setStage] = useState<"cards" | "cardsOut" | "gifts">("cards");
   const [leaving, setLeaving] = useState(false);
+  // Result_In over (OnStateExit → SetPhase 3, Next): only then does 次へ take a tap
+  const [inDone, setInDone] = useState(false);
   const [reachAt, setReachAt] = useState<"cards" | "gifts" | null>(reached !== null ? (gifts.length ? "gifts" : "cards") : null);
   const [showReach, setShowReach] = useState(false);
   const single = cards.length === 1;
@@ -233,7 +235,7 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   useLoadingTask("result", stage === "cards" && arts < cards.length, arts / cards.length, NOW_LOADING);
   // the game has the art loaded before the result comes up: here the cards come in once it is
   const cardsIn = stage !== "cards" || arts >= cards.length;
-  const reachFrom = reachAt === "gifts" ? stage !== "cards" : reachAt === "cards" && cardsIn;
+  const reachFrom = !leaving && (reachAt === "gifts" ? stage !== "cards" : reachAt === "cards" && cardsIn);
   useEffect(() => {
     if (!reachFrom) return;
     const id = setTimeout(() => setShowReach(true), 930);
@@ -247,15 +249,21 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
       : stage === "cardsOut"
         ? `${one}GachaResult_Out`
         : `${one}GachaBonus_In`;
-  const at = useResultClip(clip, cardsIn, () => stage === "cardsOut" && !leaving && setStage("gifts"));
+  const { at, ready } = useResultClip(clip, cardsIn, () => {
+    if (leaving) return;
+    if (stage === "cards") setInDone(true);
+    else if (stage === "cardsOut") setStage("gifts");
+  });
+  const leaveTimer = useRef(0);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
   const leave = () => {
     if (leaving) return;
     setLeaving(true);
-    setTimeout(onTop, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 800);
+    leaveTimer.current = window.setTimeout(onTop, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 800);
   };
   const foot = footer(single);
-  const pointsAlpha = at(`${foot}/ImageExchangePointBack`, "m_Color.a", 1);
-  const afterAlpha = at(`${foot}/ImageExchangePointBack/TextExchangePointValueAfter`, "m_Color.a", 1);
+  // ImageExchangePointBack and its children each fade on their own curve (Unity's per-Graphic alpha)
+  const pt = (child: string, prop = "m_Color.a") => at(`${foot}/ImageExchangePointBack${child}`, prop, 1);
   const moreBase = single ? -400 : 20;
   const moreDy = at(`${foot}/GroupMoreButtons`, "m_AnchoredPosition.y", moreBase) - moreBase;
   const singleDx = at(SINGLE_GROUP, "m_AnchoredPosition.x", 0);
@@ -266,7 +274,7 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
       <img src={ui("ui_gacha_result_bg_image")} alt="" className="absolute inset-0 h-full w-full object-cover" />
       <MuteButton t={t} />
       {/* the canvas: what slides in from beyond its edges comes from off the game's screen */}
-      <div className="relative h-full overflow-hidden" style={{ width: 1080 * u }}>
+      <div className="relative h-full overflow-hidden" style={{ width: 1080 * u, visibility: ready ? undefined : "hidden" }}>
         {/* Body: the column below the header (100) */}
         <div className="absolute inset-x-0" style={{ top: `calc(env(safe-area-inset-top) + ${100 * u}px)`, bottom: "env(safe-area-inset-bottom)" }}>
           {stage !== "gifts" &&
@@ -301,22 +309,27 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
             <div
               className="absolute flex items-center"
               style={{
-                opacity: pointsAlpha,
                 left: `calc(50% - ${400 * u}px)`,
                 // single: centre-anchored in Body at y −190; ten: bottom-anchored at y 220
                 bottom: single ? `calc(50% - ${(190 + 24) * u}px)` : (220 - 24) * u,
                 width: 800 * u,
                 height: 48 * u,
-                borderStyle: "solid",
-                borderWidth: `0 ${26 * u}px`,
-                borderImage: `url("${ui("ui_gacha_result10_continue_change_box")}") 0 26 fill / 0 ${26 * u}px stretch`,
+                padding: `0 ${26 * u}px`,
               }}
             >
-              <span style={{ ...JP, fontSize: 26 * u, marginLeft: -6 * u }}>{t.exchangePoints}</span>
-              <span className="ml-auto" style={{ ...NUM, color: INK, fontSize: 30 * u }}>{points[0].toLocaleString()}</span>
-              <img src={ui("ui_gacha_result_10_continue_arrow")} alt="→" style={{ width: 16 * u, height: 24 * u, margin: `0 ${40 * u}px` }} />
-              {/* the after value comes in last (its own fade, inside the row's) */}
-              <span style={{ ...NUM, color: "#FF8ACA", fontSize: 32 * u, minWidth: 120 * u, textAlign: "right", opacity: pointsAlpha > 0.001 ? Math.min(1, afterAlpha / pointsAlpha) : 0 }}>
+              <div
+                className="absolute inset-0"
+                style={{
+                  opacity: pt(""),
+                  borderStyle: "solid",
+                  borderWidth: `0 ${26 * u}px`,
+                  borderImage: `url("${ui("ui_gacha_result10_continue_change_box")}") 0 26 fill / 0 ${26 * u}px stretch`,
+                }}
+              />
+              <span className="relative" style={{ ...JP, fontSize: 26 * u, marginLeft: -6 * u, opacity: pt("/TextExchangePointName", "m_fontColor.a") }}>{t.exchangePoints}</span>
+              <span className="relative ml-auto" style={{ ...NUM, color: INK, fontSize: 30 * u, opacity: pt("/TextExchangePointValueBefore") }}>{points[0].toLocaleString()}</span>
+              <img src={ui("ui_gacha_result_10_continue_arrow")} alt="→" className="relative" style={{ width: 16 * u, height: 24 * u, margin: `0 ${40 * u}px`, opacity: pt("/ImageExchangeImageArrow") }} />
+              <span className="relative" style={{ ...NUM, color: "#FF8ACA", fontSize: 32 * u, minWidth: 120 * u, textAlign: "right", opacity: pt("/TextExchangePointValueAfter") }}>
                 {points[1].toLocaleString()}
               </span>
             </div>
@@ -334,7 +347,7 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
               className="absolute inset-x-0 flex justify-center"
               style={{ bottom: single ? `calc(50% - ${400 * u}px)` : 20 * u, opacity: at(`${foot}/GroupNextButton/ButtonGachaNext`, "m_Color.a", 1) }}
             >
-              <GameButton u={u} onClick={() => stage === "cards" && cardsIn && setStage("cardsOut")}>{t.nextStep}</GameButton>
+              <GameButton u={u} onClick={() => stage === "cards" && inDone && setStage("cardsOut")}>{t.nextStep}</GameButton>
             </div>
           )}
         </div>

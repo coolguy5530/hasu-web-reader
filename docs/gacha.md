@@ -109,12 +109,15 @@ pull's states are the `OneShot…` ones):
 | 7 GiftBonusOutAnimation (OK: `WaitEnd` 0x4BC53E4, then the top screen 800 ms later) | `BonusItem_Out` → `GachaBonus_Out` (0.5 s; single 0.6 s) | gifts and points fade out, the buttons drop away. もう1回引く (`OnButtonGacha` 0x4BC38F0) calls `OnGacha` at once, no exit |
 
 `scripts/export_gacha_result_anim.py` reads the eight clips with `export_gacha_anim.py`'s AnimationClip decoder (largest
-key error against the stored curves 0.0022 units) and keeps the curves that move (positions, scale, alpha), 108.5 KB as
+key error against the stored curves 0.0022 units) and keeps their positions, scales and alphas, constant ones too (a
+constant curve holds its property for the whole state; nothing else in them moves but the icons' z scale), 134.5 KB as
 `gacha/ui/result_anim.json`; `src/gacha/resultAnim.ts` plays them with the pull's Hermite evaluator (`evalCurve`). A
 property the playing clip doesn't animate keeps the layout's value, so a finished `Result_In` holds cell 4 at x 372.3
 (the clip's end; the prefab and `Result_Out`'s start have 366). The cards start once their art is in (the game has it
-loaded before the screen); the clips load with the pull (`loadPull`). With reduced motion each clip is at its end at
-once and OK leaves without the 800 ms. The canvas column clips what's outside it, so on a wide screen the cards come in
+loaded before the screen), and the screen waits for the clips (loaded with the pull, `loadPull`; a failed load is
+reported and the screen shows without them); 次へ takes a tap once Result_In is over (SetPhase 3, Next), and the reached
+popup doesn't come up once OK has been tapped. With reduced motion each clip is at its end at
+once and OK leaves without the 800 ms. Each part of the points row fades on its own curve, as Unity's per-Graphic alpha. The canvas column clips what's outside it, so on a wide screen the cards come in
 from its edge as from the game's screen edge.
 
 ## The exchange

@@ -14,8 +14,9 @@ and the OneShot… states for a single pull); the states play these clips:
   OneShot…           OneShotGacha…           the same for a single pull's group
 
 The clips are read with export_gacha_anim.py's AnimationClip decoder (Unity keys [t, value, inSlope, outSlope], checked
-against the stored curves), each binding resolved under GachaResultNewUI. Only the curves that move are kept, and of
-colours only alpha.
+against the stored curves), each binding resolved under GachaResultNewUI. Positions, scales and alphas are kept,
+constant ones too (a constant curve still holds its property for the whole state); a curve of anything else that moves
+(another colour channel, an object's active flag) is reported, as the web port doesn't play it.
 
 Writes <out>/result_anim.json (default: the main checkout's public/assets/gacha/ui/, git-ignored; not uploaded):
   {"source": ..., "clips": {"<clip>": {"length": s, "curves": [{"path": relative to GachaResultNewUI, "prop", "keys"}]}}}
@@ -59,11 +60,16 @@ def main() -> None:
         root = scene.nodes[c["root"]]["path"]
         if not root.endswith("/GachaResultNewUI"):
             sys.exit(f"{name}: bound under {root}, not GachaResultNewUI")
-        curves = []
+        curves, skipped = [], []
         for cv in c["curves"]:
-            if cv.get("missing") or cv["prop"] not in KEEP or len({key[1] for key in cv["keys"]}) < 2:
-                continue
-            curves.append({"path": cv["path"], "prop": cv["prop"], "keys": cv["keys"]})
+            if cv.get("missing"):
+                skipped.append(f"{cv['path']} {cv['prop']} (no such object)")
+            elif cv["prop"] in KEEP:
+                curves.append({"path": cv["path"], "prop": cv["prop"], "keys": cv["keys"]})
+            elif cv["prop"] != "localScale.z" and len({key[1] for key in cv["keys"]}) > 1:  # (z: flat UI)
+                skipped.append(f"{cv['path']} {cv['prop']} (moves, not played)")
+        for x in skipped:
+            print(f"  [skip] {name}: {x}")
         out[name] = {"length": c["length"], "curves": curves}
         print(f"{name}: {c['length']} s, {len(curves)} of {len(c['curves'])} curves")
     missing = [n for n in CLIPS if n not in out]
