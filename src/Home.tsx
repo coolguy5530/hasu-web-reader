@@ -121,7 +121,8 @@ export default function Home() {
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
-  const demo = loaded(useData<ViewerDemo>("home_viewer_demo.json", tab === "characters"));
+  const demoData = useData<ViewerDemo>("home_viewer_demo.json", tab === "characters");
+  const demo = loaded(demoData);
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
@@ -242,8 +243,11 @@ export default function Home() {
   const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
 
   return (
-    // on a phone, room at the foot for the bar (BAR_PX), so nothing ends under it
-    <div className="min-h-screen bg-ink pb-[calc(56px+env(safe-area-inset-bottom)+2.5rem)] text-fg supports-[height:100dvh]:min-h-dvh md:pb-10">
+    // on a phone, room at the foot for the bar (BAR_PX and its 1 px top border), so nothing ends under it
+    <div
+      className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh"
+      style={wide ? undefined : { paddingBottom: `calc(${BAR_PX + 1}px + env(safe-area-inset-bottom) + 2.5rem)` }}
+    >
       {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
@@ -441,8 +445,13 @@ export default function Home() {
               {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
               {demo ? (
                 <ViewerDemoStage demo={demo} />
+              ) : demoData === null ? (
+                // the demo's data still coming: its 16:9 stage held, so the page doesn't jump when it arrives
+                <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)]" aria-hidden>
+                  <div className="-mx-5 aspect-video bg-black md:mx-0 md:rounded-lg" />
+                </div>
               ) : (
-                // no demo (home_viewer_demo.json missing or still coming): the viewer as it starts
+                // no demo (home_viewer_demo.json missing): the viewer as it starts
                 <a
                   href={`${BASE}characters.html`}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"

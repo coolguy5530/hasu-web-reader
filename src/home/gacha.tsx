@@ -51,8 +51,12 @@ let launcherJson: Promise<LauncherJson | null> | null = null;
 /** gacha_launcher.json, fetched once for the page (the Gacha tab and the home menu's gacha button share it). */
 export function loadLaunchers(): Promise<LauncherJson | null> {
   launcherJson ??= fetch(dataUrl("gacha_launcher.json"))
-    .then((r) => (r.ok ? (r.json() as Promise<LauncherJson>) : null))
-    .catch(() => null);
+    .then((r) => (r.ok ? (r.json() as Promise<LauncherJson>) : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .catch(() => {
+      // a failure isn't kept: the next call tries again
+      launcherJson = null;
+      return null;
+    });
   return launcherJson;
 }
 
