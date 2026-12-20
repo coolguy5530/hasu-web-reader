@@ -853,7 +853,43 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   not in the AFTER set's `3d_timeline_0031039304`, whose broadcast is backstage with no screens. Before the first
   segment the broadcast shows the まもなく開演 card, so whether the game had them on then can't be seen. In the broadcast's songs, opening (the
   schools' names) and results (the プレーオフ logo, 審査中) the screens play movies, a different one per song even
-  where four songs share `3d_timeline_0031019302`; none survives, so the viewer keeps them off. Stage 30 (2501) has
+  where four songs share `3d_timeline_0031019302`; none survives. Where the broadcast lets it, the viewer plays them
+  rebuilt from the archive video instead (`scripts/screen_recon.py`; the user's go-ahead 2026-12-16 for both stills and
+  every frame, 2026-12-20 for shipping the circle and stairs only). Since 2026-12-20 that's the exhibition's
+  ジョーショーキリュー and MC (`recon-fes-20250126-2-01.mp4`, `-04.mp4` in `live/screen/`, screens.json venue `clips` by live
+  time, on the materials' `_MainTex`; `venueScreens.ts` plays them like the timelines' clips); elsewhere, off. How:
+  - **The broadcast camera, every frame.** No MRS camera and no song timeline, so it's solved against the stage. A
+    render server over the viewer (`scripts/recon_render_server.mjs` + `recon_render_page.js`; colour, screen-uv,
+    depth and members-only passes, the members' joints at a time) gives the 3D. Within a shot, LoFTR (kornia, outdoor)
+    matches each frame to a reference frame whose depth is rendered once, then PnP with the focal (~0.5 s a frame,
+    stable through 30 s shots and lighting changes). A shot's first camera comes from a hand-picked anchor (panel
+    corners, `anchor`), the neighbouring shot's edge frame across the cut, a solved keyframe, or the members: rembg's
+    isnet-anime silhouettes against capsules at the recorded joints (a sweep around the group and each member), then
+    against the viewer's own render of them, polished by LoFTR against the viewer's frame. Every tracked shot must pass
+    an outline check (at 3 frames: ≥ 80% of the members' rendered outline on their silhouettes, ≥ 60% of silhouette on
+    outline, 2 px tolerance; hand-checked right cameras 0.85–1.00, wrong ones 0.48–0.63), or hold an anchor. Without
+    it, cross-cut matches chained wrong cameras through whole songs (KEY of Like "solved" 100%, every spot check off).
+    What doesn't work: the broadcast against plain viewer renders (lighting too different), keyframes across cuts
+    (rarely the same camera), the screens' silhouette alone (ambiguous). Checked coverage on 2026-12-19: MC 76%,
+    ジョーショーキリュー 36%, KEY of Like 20%, AURORA FLOWER 18%, バアドケージ 16%, the rest under 6%; the play-off's
+    opening and results (no members) need anchors.
+  - **Onto the movie.** Each solved frame's texels (the screens' uv0 rasterized from screens.json, 3D per texel) are
+    projected into the 1080p frame; a texel counts where the render's uv pass shows that same texel there, 6 render
+    pixels clear of anything in front. The shader's shading is divided out (AO × the dot mask's mean overlay, 0.79 / 0.91
+    / 0.99 per channel, less the reflection), so the viewer's RS_DomeDisplay puts the broadcast's look back. Gaps take
+    the nearest frame in time that saw the texel, held at most 3 s either way, then off (`compose --max-hold`); longer
+    and stale content showed over the broadcast's dark stretches (870 s).
+  - **Circle and stairs only** (`compose --panels Screen_Cycle,Stairs`): the side walls came out a patchwork (slightly
+    off cameras, held content, truss and lights the broadcast shows in front of them). Seams remain where content from
+    different moments meets.
+  The members' positions differ from the broadcast where the game carried them (Dream Believers' gondolas 1924–2094 s
+  and the centre stage 2098–2110 s, Edelied's raised platform): a timeline `CharacterMove` track (5.1.0
+  `CharacterMoveMixerBehaviour.ProcessFrame` → `MoveCharacters` 0x5011844 → `PositionController.UpdateAnchor` 0x4FCFD00 /
+  `SetPosition` 0x4FCFE6C) ties each member's anchor to a scene object (`Animation_gimmick`'s gondolas, `Naraku_center`
+  at z 27.09, `Naraku_main_big` / `_small`), and stage 30's song timelines (e.g. `3d_timeline_1041019301`, named in the
+  recording) are in no dump; the recording has no other position data (one root, (100, 0, 0), per costume; the
+  `CharacterPositionCommunicator`s never receive an RPC; checked 2026-12-20). That also weakens the members search there.
+  Stage 30 (2501) has
   no screen playable, clip or `.usm` in any dump (iOS index, the R2606002 raw catalog; `raw-cri` is ACB/AWB only), and
   masterdata `livemovies` has only seven `RC2410_*` rows (AUTUMN LINKED CARNIVAL's per-song movies, FFR/LTF/PRF/
   TKK/MKM/MC/OVT), none of them in a bundle. The timelines' renderer tracks also drive the screen materials (The

@@ -55,30 +55,22 @@ Other sessions have these. Check before starting something that overlaps.
   versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
   Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
-- **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
-  "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
-  to bring them back from the archive video, both needing the user's go-ahead (pixels off the broadcast, not only timing):
-  stills of the best wide shots warped onto the 1280 × 720 screen layout (`Sc_bg030_displayAO` shows it) and faded on the
-  broadcast's timing (good for the opening's names and the results' logo, a slideshow for songs; days); or every frame,
-  which needs the broadcast camera solved against the stage (no MRS camera, no song timelines; ~500 shots), members masked
-  from the viewer's own render, the AO and dot mask divided out, and the gaps the camera never shows filled (weeks; the
-  solved cameras would also give both lives an On air view). 7 songs, about 33 min.
-  **In progress, paused 2026-12-16** (user asked for both, then halted; branch `stage30-movies`, not merged):
-  `scripts/screen_recon.py` (shots, anchor, track, observe, compose, export) over a render server on the viewer
-  (`scripts/recon_render_server.mjs` + `recon_render_page.js`: colour, uv, depth, members passes; joints and members queries),
-  `export_live_screens.py` putting `recon-<live>-<NN>.mp4` clips on the venue screens, and `venueScreens.ts` playing them.
-  What works: a camera from hand-picked panel corners (`anchor`), frame-to-frame tracking within a shot (LoFTR + PnP with
-  depth from the last frame, ~0.5 s/frame, stable over 30 s shots), finding a shot's camera from the members (their
-  rembg isnet-anime silhouettes against capsules at their recorded joints, then LoFTR against the viewer's render: 3 of 5
-  test frames, failing on wide shots with small members), and copying a frame onto the screen layout with the shading
-  divided out. What doesn't: matching the broadcast against plain viewer renders (the lighting differs too much), keyframe
-  re-use across cuts (rarely the same camera), the screens' silhouette alone (ambiguous). Coverage when halted: KEY of
-  Like 42% of frames, other segments less; member-less shots (the playoff's opening and results) need anchors (one,
-  1331.2 s, from the silhouette refined off a rough guess). The viewer's members are off the broadcast at times (Dream
-  Believers ~2100 s: on the centre stage in the video, the main stage in the viewer), which also breaks the members
-  search there. Work files: `<main checkout>/.inspect-tmp/screen-recon/` (shots, anchors, poses per segment, shared
-  keyframes, `obs_00.mkv`). Not yet done: compose, the viewer check, docs, upload. Run notes: start render servers one
-  at a time (in zsh, word-split specs with `${=spec}`), `SSL_CERT_FILE` with the system keychain for the model downloads.
+- **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). Shipped
+  2026-12-20: the circle and stairs for the exhibition's ジョーショーキリュー and MC. Left: the other segments (checked camera
+  coverage on 2026-12-19: KEY of Like 20%, AURORA FLOWER 18%, バアドケージ 16%, the rest under 6%; the play-off's opening
+  and results have no members on stage and need hand anchors, `screen_recon.py anchor`), and the side walls (a patchwork).
+  Finding the camera after a cut is the limit; the members' formations being off where the game carried them (next
+  item) also weaken the members search. Work files in `<main checkout>/.inspect-tmp/screen-recon/` (shots, anchors,
+  poses, keyframes, observations); `run_all.sh` there runs one server and one tracker at a time (the heavy lock).
+
+- **Stage 30: members carried by the stage's lifts and gondolas** (#304) (2026-12-20, needs a decision). In the play-offs
+  the game moves members with a timeline `CharacterMove` track onto `Animation_gimmick`'s gondolas and lifts; those
+  timelines are in no dump, so the viewer keeps them where the recording puts them (`docs/live-viewer.md`, "Venue
+  screens"). Off in the viewer: Dream Believers 1924–2094 s (gondolas out over the crowd), 2098–2110 s (the centre stage,
+  ~26 m off), Edelied's raised platform (~2.7 m low). Fixes read off the video would be approved exceptions: the centre
+  stage (the lift's pose is in the dump; the window from the video), Edelied's lift (the game's own `Naraku_main_*_up`
+  clips, start times from the video), the gondolas (motion tracked from the video: invented, the biggest departure).
+  KEY of Like ~500 s spacing differs too, unexplained. Evidence and scripts: `<main checkout>/.inspect-tmp/formation-check/`.
 
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no

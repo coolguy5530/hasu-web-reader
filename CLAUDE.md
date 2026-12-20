@@ -27,7 +27,9 @@ choreo viewer, `live.html`), the way the game showed them.
   Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
   ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). And members' faces in the concerts
   whose lighting no dump has: without their shadow step, as every `ShadowFather_Face` track the dump has sets them
-  (`concertFaceShadow`; `docs/live-viewer.md`, "Concert faces"). Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  (`concertFaceShadow`; `docs/live-viewer.md`, "Concert faces"). And stage 30's screen movies, which no dump has, rebuilt
+  from the broadcast's own pixels where it shows them (`scripts/screen_recon.py`; `docs/live-viewer.md`, "Venue screens").
+  Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double

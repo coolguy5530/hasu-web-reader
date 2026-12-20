@@ -966,6 +966,12 @@ def cmd_compose(a):
         if not f_rgb.exists():
             continue
         out = wdir / f"clip_{s['index']:02d}_{a.mode}.mp4"
+        global MASK, MAX_HOLD
+        MAX_HOLD = a.max_hold
+        if a.panels:
+            from PIL import Image
+            MASK = wdir / "panels_mask.png"
+            Image.fromarray(np.repeat(panel_mask(a.live, a.panels.split(","))[..., None], 3, 2)).save(MASK)
         (compose_motion if a.mode == "motion" else compose_stills)(f_rgb, f_w, out, s)
         print(f"  wrote {out}", flush=True)
 
@@ -1020,6 +1026,7 @@ def compose_motion(f_rgb, f_w, out, s, chunk=240):
             use_b = bage < fa
             o = fs.copy()
             o[use_b] = bstate[use_b]
+            o[np.minimum(bage, fa) > MAX_HOLD * FPS] = 0  # not seen within MAX_HOLD s either way: off, not stale
             outs[k] = o
             bage[~seen] += 1
         part = tmp / f"{c0:07d}.mkv"
@@ -1031,10 +1038,30 @@ def compose_motion(f_rgb, f_w, out, s, chunk=240):
     finalize(sorted(parts), out)
 
 
+MAX_HOLD = 3.0  # s: compose --max-hold; a texel unseen for longer either way goes back to the screen's off look
+MASK: Path | None = None  # compose --panels: everything outside these screens stays black (the screen's off look)
+
+
+def panel_mask(live: str, panels: list[str]) -> np.ndarray:
+    """The screen layout's texels on the named screens (screens.json venue paths' last part, e.g. Screen_Cycle)."""
+    d = json.loads((STORE / "live" / live / "screens.json").read_text())
+    m = np.zeros((CH, CW), np.uint8)
+    for sc in d["venue"]["screens"]:
+        if sc["path"].split("/")[-1] not in panels:
+            continue
+        uv = np.array(sc["mesh"]["uv"], float).reshape(-1, 2)
+        for sub in sc["mesh"]["index"]:
+            for tri in np.array(sub).reshape(-1, 3):
+                pts = np.stack([uv[tri, 0] * CW, (1 - uv[tri, 1]) * CH], 1)
+                cv2.fillConvexPoly(m, np.round(pts * 8).astype(np.int32), 255, shift=3)
+    return m
+
+
 def finalize(parts, out):
     lst = out.with_suffix(".txt")
     lst.write_text("".join(f"file '{p}'\n" for p in parts))
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264",
+    masking = ["-loop", "1", "-i", str(MASK), "-filter_complex", "[0:v][1:v]blend=all_mode=multiply:shortest=1"] if MASK else []
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), *masking, "-c:v", "libx264",
                     "-profile:v", "main", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "slow", "-movflags", "+faststart",
                     "-an", str(out)], check=True)
 
@@ -1126,6 +1153,9 @@ def main():
         if name in ("track", "verify", "observe", "compose"):
             p.add_argument("--segments")
             p.add_argument("--redo", action="store_true")
+        if name == "compose":
+            p.add_argument("--panels", help="only these screens, e.g. Screen_Cycle,Stairs (the rest stays off)")
+            p.add_argument("--max-hold", type=float, default=3.0, help="seconds a texel is held from the nearest frame that saw it")
         if name in ("compose", "export"):
             p.add_argument("--mode", choices=("stills", "motion"), default="motion")
     a = ap.parse_args()
