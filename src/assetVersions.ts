@@ -1844,7 +1844,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "gacha/sound": "9703ca3e",
   "gacha/top": "480f9a7b",
   "gacha/top-movie": "ebca4ef2",
-  "gacha/ui": "19edd7cb",
+  "gacha/ui": "0a7b431f",
   "gacha/ur-get": "f60750d3",
   "gacha/ur-home": "64c6cb9c",
   "gacha/ur-training": "9ef7e7e3",

@@ -3,6 +3,7 @@ import type { GachaIndex } from "../catalog";
 import { fullArt } from "../cards";
 import { bgmPath, fetchWithProgress, gachaSound, loadSoundJson } from "../sound";
 import { loadFailed } from "../telemetry";
+import { loadResultAnim } from "../resultAnim";
 import type { PulledCard } from "../state";
 import type { ParticlesJson } from "./scene";
 import type { SceneJson } from "./timeline";
@@ -86,6 +87,7 @@ export function prefetchAnimation(): void {
     void loadParticles();
     void loadArtGeo();
     void loadSoundJson();
+    void loadResultAnim();
     // the BGMs, so the music comes with the screen instead of after it (sound.ts shows a bar while one is still loading)
     if (gachaSound.on) gachaSound.preload(["bgm_gacha_home_0001", "bgm_gacha_start_0001", "bgm_gacha_result_0001"].map(bgmPath));
     warmImages([animArt("image_gacha_card_back"), "/assets/gacha/ui/ui_gacha_btn_skip.webp"]);
@@ -134,7 +136,7 @@ export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgres
       },
     );
   };
-  const jobs: Promise<unknown>[] = [];
+  const jobs: Promise<unknown>[] = [track("result-anim", loadResultAnim())];
   const images = new Set<string>();
   const textures = new Set<string>();
   for (const c of new Set(cards.map((x) => x.series))) {

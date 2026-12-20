@@ -329,12 +329,6 @@ ruby > rt {
 }
 
 
-/* the gacha result's cards coming in (src/gacha/GameResult.tsx; the game's Result_In clip isn't exported yet) */
-@keyframes gachaCellIn {
-  from { opacity: 0; transform: translateY(16px) scale(0.96); }
-  to { opacity: 1; transform: none; }
-}
-
 /* the gacha's frame on a prev / next: the next banner sliding in (src/gacha/GachaPage.tsx) */
 @keyframes gachaSlideFromRight {
   from { transform: translateX(22%); opacity: 0; }
