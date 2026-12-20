@@ -106,6 +106,9 @@ has to be added there and redeployed.
                                   motion (8 to 36) in one strip of 96×120 frames, rendered in the viewer
                                   (scripts/render_motion_thumbs.mjs), about 47 KB each, 2,522 files, 109 MB; index.json
                                   gives each one's [length (s), frames], which the list plays its loop with
+  room_thumbs/<roomId>.webp       the character viewer's Room tiles (2026-12-20): each 3D room (03 for a With×MEETS
+                                  room, 139_courtyard for a story set) from the front without the member, cropped to the
+                                  room, 256 x 144 (scripts/render_room_thumbs.mjs), about 6 KB each, 93 files
   tears/3d_tears_<charId>/        11 tears prefabs ([涙生成], scripts/export_tears.py): <id>.glb (meshes, rig,
                                   toon materials), <id>.json (Animator controller, clips, particle systems),
                                   particle textures (.png)
