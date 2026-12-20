@@ -299,8 +299,7 @@ times, unlike the strip's April-to-March dividers).
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
 particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
 banner's pack sprites when its confirm opens; every pulled card's art and info plate, and a UR / LR card's cut-in
-background, unit logo and get-movie intro (a detached `<video preload="auto">`), right after the roll, while the pack's
-entry and tap wait play. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
+background, unit logo and get movies (intro and loop, downloaded whole and played from memory as blob URLs), plus the SEs, the cards' voices and the start BGM when the sound is on, all before the pull starts (`loadPull`, since 2026-12-19 at the user's request: as Link! Like! downloads the result's files right after the purchase, before the animation), behind the white loading screen and its pill. Measured on a production build at 4 Mbps: a single pull ready in 3.5 s, a 10-pull with a UR in 12.8 s, and no wait during the pull after that. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
 doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.

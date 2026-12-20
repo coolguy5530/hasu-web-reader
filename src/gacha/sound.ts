@@ -140,16 +140,29 @@ class GachaSound {
     this.notify();
   }
 
-  /** Fetch files ahead (decoded once the context exists). */
-  preload(paths: string[]): void {
-    for (const p of paths) this.fetchBytes(p);
+  /** Fetch files ahead (decoded once the context exists); settles when they've all arrived or failed. `onEach` reports
+   * each file's progress (0..1). */
+  preload(paths: string[], onEach?: (path: string, fraction: number) => void): Promise<void> {
+    return Promise.all(
+      paths.map((p) => {
+        if (onEach) this.watchers.set(p, (f) => onEach(p, f));
+        return this.fetchBytes(p).then(() => {
+          this.watchers.delete(p);
+          onEach?.(p, 1);
+        });
+      }),
+    ).then(() => {});
   }
+
+  /** per path, a listener for its download's progress (preload's onEach) */
+  private watchers = new Map<string, (fraction: number) => void>();
 
   private fetchBytes(path: string): Promise<ArrayBuffer | null> {
     let b = this.bytes.get(path);
     if (!b) {
       b = fetchWithProgress(assetUrl(path), (loaded, total) => {
         this.progress.set(path, total ? loaded / total : 0);
+        this.watchers.get(path)?.(total ? loaded / total : 0);
         if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
       })
         .then((buf) => (buf ? buf : (loadFailed(path), null)))

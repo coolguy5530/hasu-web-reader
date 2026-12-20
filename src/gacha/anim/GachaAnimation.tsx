@@ -4,8 +4,8 @@ import type { GachaIndex } from "../catalog";
 import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
-import { gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
-import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
+import { bgmPath, gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
+import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
 import { GachaScene } from "./scene";
 import { MuteButton } from "../MuteButton";
 import { NOW_LOADING, useLoadingTask } from "../loading";
@@ -44,6 +44,8 @@ const UR_LOGO = 9;
 
 /** the SEs InitializeGachaAnimation preloads (CriCueName.Gacha*) */
 const SES = ["se_gacha_start_0001", "se_gacha_start_0002", "se_gacha_start_0003", "se_gacha_turn_0001", "se_gacha_srget_0001", "se_gacha_rget_0001", "se_gacha_rareeffect_0001", "se_gacha_urturn_0001", "se_gacha_urstart_0001", "se_gacha_urget_0001"];
+/** loadPull's weight in the gate's bar against each of the scene's parts (it's most of the bytes) */
+const PULL_WEIGHT = 6;
 /** the players' objects (their marker tracks bind them) */
 const PACK_ROOT = 403;
 const CARD_ROOT = 4;
@@ -146,15 +148,11 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     let raf = 0;
     let last = performance.now();
     let cancelled = false;
-    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded, then the start BGM plays: the
-    // banner's own when it sets one (GachaStartBgm, 6 banners: the graduations, BGP's LEGENDARY, 2025 PARTY!)
-    gachaSound.preload([
-      ...SES.map(sePath),
-      ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)]),
-    ]);
-    gachaSound.playBgm(cardOnly ? startBgm(undefined) : startBgm(index.banners.find((b) => b.id === bannerId)?.startBgm), startBgm(undefined));
-    // every pulled card's art and movie intro while the pack plays (assets.ts)
-    prefetchPull(cards, index);
+    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded (with the rest of the pull's files:
+    // loadPull, in the gate below), then the start BGM plays: the banner's own when it sets one (GachaStartBgm, 6
+    // banners: the graduations, BGP's LEGENDARY, 2025 PARTY!)
+    const pullBgm = cardOnly ? startBgm(undefined) : startBgm(index.banners.find((b) => b.id === bannerId)?.startBgm);
+    gachaSound.playBgm(pullBgm, startBgm(undefined));
     Promise.all([loadScene(), loadArtGeo(), loadSoundJson()]).then(
       ([data, artGeo, sound]) => {
         if (cancelled) return;
@@ -487,11 +485,19 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           gachaSound.stopSe();
           onDone();
         };
-        // the gate: a bar with what has arrived, then the pull
+        // the gate: everything the pull plays, before it starts (Link! Like! downloads the result's files right after the
+        // purchase, before the animation): the scene's parts above, and every card's art, movies and sounds (loadPull,
+        // weighted as PULL_WEIGHT of the scene's parts, being most of the bytes); a bar with what has arrived
+        const audio = gachaSound.on
+          ? [bgmPath(pullBgm), ...SES.map(sePath), ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)])]
+          : [];
         let done = 0;
+        let pullShare = 0;
+        const update = () => !cancelled && setLoading((done + pullShare * PULL_WEIGHT) / (gate.length + PULL_WEIGHT));
         setLoading(0);
-        for (const g of gate) void g.finally(() => !cancelled && setLoading(++done / gate.length));
-        void Promise.all(gate.map((g) => g.catch(() => {}))).then(() => {
+        for (const g of gate) void g.finally(() => (done++, update()));
+        const pull = loadPull(cards, index, (f) => ((pullShare = f), update()), audio);
+        void Promise.all([...gate, pull].map((g) => g.catch(() => {}))).then(() => {
           if (cancelled) return;
           setLoading(null);
           if (cardOnly) {
@@ -522,7 +528,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   const card = phase.kind === "card" ? cards[phase.i] : null;
   const info = card ? index.cards[card.series] : null;
   const [movieFailed, setMovieFailed] = useState<string | null>(null);
-  const movieUrl = card && phase.kind === "card" && phase.movie ? assetUrl(urMovie(card.series, phase.movie)) : null;
+  const movieUrl = card && phase.kind === "card" && phase.movie ? movieSrc(urMovie(card.series, phase.movie)) : null;
   const showMovie = movieUrl && movieUrl !== movieFailed;
   useLoadingTask("card", loading === null && (waiting || (!!showMovie && movieWaiting)), null, NOW_LOADING);
   // a UR movie the card moved on from before it could play: cut off
