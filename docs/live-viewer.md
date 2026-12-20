@@ -591,13 +591,15 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10, and Blo
   so it's a failed request, not the audio. The VAD guard can't catch it (there is speech). The check
   transcribes the VAD's speech again with SenseVoice (sherpa-onnx `sense-voice-zh-en-ja-ko-yue-int8-2024-07-17`,
   CPU, ~40 s per stream; the 2025-09-09 build is a Cantonese fine-tune) and scores each Gemini chunk
-  (`run.log`'s chunk plan, else 60 s) by the share of its text, in kana, that SenseVoice has too. Over the
-  84 ALST streams (2,316 chunks with 20+ kana): real talk 0.36–0.95, made-up chunks 0.00–0.24, about 9 of
+  (`run.log`'s chunk plan, 60 s where it has none, e.g. chunks a resumed run loaded from checkpoints) by the
+  share of its text, in kana, that SenseVoice has too (speech runs over 15 s are decoded in 15 s pieces). Over the
+  84 ALST streams (2,316 chunks with 20+ kana; measured while runs over 15 s were cut to their first 15 s, 8% of
+  the speech; on wm-20251218 real chunks score up to 0.1 higher since, the made-up one the same): real talk 0.36–0.95, made-up chunks 0.00–0.24, about 9 of
   them over speech, almost all a stream's opening minute (60–120 s, after the opening music) or a long
   stretch of laughter, plus ~30 short greetings or sign-offs over music. Songs, chants and tongue
   twisters also score 0.20–0.28 (SenseVoice garbles singing), so a chunk under `CHECK_MIN` (0.3: 79
   chunks in 47 streams) is transcribed again (`retry/`, up to 2 times): kept if a retry passes, or
-  repeats the first try both ways at 0.6+ (made-up talk differs each time: wm-20251218's waiting music
+  repeats the first try both ways at 0.6+ (a retry that hears next to nothing passes too; made-up talk differs each time: wm-20251218's waiting music
   gave three conversations in three tries), else replaced by SenseVoice's lines, or dropped where it
   heard none (`check.json`; `transcript_gemini.json` keeps the first transcript). `--audit` only scores.
   gemini-transcribe-1 (Google's speech-to-text model, $0.18/h, tried 2026-12-20 on wm-20251218) made

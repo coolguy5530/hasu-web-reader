@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import functools
 import gzip
 import json
 import os
@@ -262,6 +263,13 @@ def voice_models() -> list[Path]:
     return [d / m for m in VOICE_MODELS]
 
 
+def pcm16k(audio: Path) -> np.ndarray:
+    """The stream's audio as 16 kHz mono float samples."""
+    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+
+
 def fingerprints(audio: Path, spans: list[tuple[float, float]], cache: Path) -> np.ndarray:
     """Unit voice embeddings (both models concatenated) per span, cached by span."""
     import sherpa_onnx
@@ -272,9 +280,7 @@ def fingerprints(audio: Path, spans: list[tuple[float, float]], cache: Path) -> 
     missing = list({k: sp for k, sp in zip(keys, spans) if k not in store}.items())
     if missing:
         print(f"fingerprinting {len(missing)} segments …", flush=True)
-        pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
-                             capture_output=True, check=True).stdout
-        x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+        x = pcm16k(audio)
         parts: dict[str, list] = {k: [] for k, _ in missing}
         for model in voice_models():
             ext = sherpa_onnx.SpeakerEmbeddingExtractor(sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(model), num_threads=4))
@@ -301,9 +307,7 @@ def speech_mask(audio: Path, cache: Path) -> np.ndarray:
         model.parent.mkdir(parents=True, exist_ok=True)
         run(["curl", "-L", "--fail", "-o", model, VAD_MODEL_URL])
     sr = 16000
-    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
-                         capture_output=True, check=True).stdout
-    x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    x = pcm16k(audio)
     cfg = sherpa_onnx.VadModelConfig()
     cfg.silero_vad.model = str(model)
     cfg.silero_vad.threshold = 0.5
@@ -336,7 +340,15 @@ def has_speech(seg: dict, speech: np.ndarray) -> bool:
     return speech[a:b].mean() >= NO_SPEECH_MIN
 
 
+_asr_lock = threading.Lock()
+
+
 def asr_model() -> Path:
+    with _asr_lock:  # --jobs: one download
+        return _asr_model()
+
+
+def _asr_model() -> Path:
     for d in VOICE_MODEL_DIRS:
         if (d / ASR_MODEL / "model.int8.onnx").exists():
             return d / ASR_MODEL
@@ -350,7 +362,8 @@ def asr_model() -> Path:
 
 
 def speech_regions(speech: np.ndarray, gap: float = 0.3) -> list[tuple[float, float]]:
-    """The VAD's speech as (start, end) seconds: runs closer than `gap` joined, up to ASR_MAX_SECONDS each."""
+    """The VAD's speech as (start, end) seconds: runs closer than `gap` joined, up to ASR_MAX_SECONDS each
+    (a longer run is split into pieces of that length)."""
     edges = np.flatnonzero(np.diff(np.concatenate([[0], speech.astype(np.int8), [0]])))
     runs = [(a / 100, b / 100) for a, b in zip(edges[::2], edges[1::2])]
     out: list[list[float]] = []
@@ -359,7 +372,7 @@ def speech_regions(speech: np.ndarray, gap: float = 0.3) -> list[tuple[float, fl
             out[-1][1] = b
         else:
             out.append([a, b])
-    return [(a, min(b, a + ASR_MAX_SECONDS)) for a, b in out]
+    return [(t, min(b, t + ASR_MAX_SECONDS)) for a, b in out for t in np.arange(a, b, ASR_MAX_SECONDS)]
 
 
 def sense_voice(audio: Path, speech: np.ndarray, cache: Path) -> list[dict]:
@@ -372,9 +385,7 @@ def sense_voice(audio: Path, speech: np.ndarray, cache: Path) -> list[dict]:
     rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(model=str(model / "model.int8.onnx"), tokens=str(model / "tokens.txt"),
                                                          language="ja", use_itn=True, num_threads=4)
     sr = 16000
-    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
-                         capture_output=True, check=True).stdout
-    x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    x = pcm16k(audio)
     regions = speech_regions(speech)
     out = []
     for i in range(0, len(regions), 32):
@@ -394,6 +405,7 @@ def sense_voice(audio: Path, speech: np.ndarray, cache: Path) -> list[dict]:
 _kks = None
 
 
+@functools.lru_cache(maxsize=4096)
 def kana(text: str) -> str:
     """Hiragana reading with punctuation and spaces removed, for comparing two transcripts."""
     global _kks
@@ -416,7 +428,7 @@ def heard_share(gemini: str, other: str) -> float:
 
 def chunk_windows(log: Path, duration: float) -> list[tuple[float, float]]:
     """The Gemini chunks of the stream's full transcription, from run.log (the last full run; transcriptions
-    of a part, the check's retries, don't count), else 60 s windows."""
+    of a part, the check's retries, don't count); 60 s windows where it has none."""
     windows: list[tuple[float, float]] = []
     full = False
     for line in (log.read_text(errors="replace").splitlines() if log.exists() else []):
@@ -429,9 +441,14 @@ def chunk_windows(log: Path, duration: float) -> list[tuple[float, float]]:
         m = re.search(r"Gemini chunk \d+/\d+ \[([\d.]+)s - ([\d.]+)s\] starting \(attempt 1/", line)
         if m and full:
             windows.append((float(m.group(1)), float(m.group(2))))
-    if windows:
-        return sorted(set(windows))
-    return [(t, min(t + 60.0, duration)) for t in np.arange(0, duration, 60.0)]
+    # a resumed run logs the chunks it loaded from checkpoints without their times: cover gaps with 60 s windows
+    out, t = [], 0.0
+    for a, b in sorted(set(windows)) + [(duration, duration)]:
+        out += [(g, min(g + 60.0, a)) for g in np.arange(t, a, 60.0) if a - g > 1.0]
+        if b > a:
+            out.append((a, b))
+        t = max(t, b)
+    return out
 
 
 def score_window(segs: list[dict], other: list[dict], a: float, b: float) -> dict:
@@ -474,7 +491,7 @@ def check_transcript(live_id: str, transcript: Path, live_dir: Path, work: Path,
             cand = [s for s in json.loads(path.read_text())["segments"] if a <= mid(s) < b]
             cw = score_window(heard(cand), other, a, b)
             fix["tries"].append({"score": cw["score"], "chars": cw["chars"], "text": cw["gemini"]})
-            if cw["chars"] >= CHECK_MIN_CHARS and cw["score"] >= CHECK_MIN:
+            if cw["chars"] < CHECK_MIN_CHARS or cw["score"] >= CHECK_MIN:  # passes, or hears next to nothing
                 new, fix["by"] = cand, "gemini"
                 break
             # made-up talk differs every time (wm-20251218's waiting music: three tries, three conversations);
@@ -915,6 +932,8 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
                            "--profile", a.profile, "--speaker-map", smap, "--out", f["transcribe"]], log, cwd=subtitler_dir)
             account(live_id, f["transcribe"], live_dir, a)
             (work / "transcript_gemini.json").unlink(missing_ok=True)  # the check's copy of the old one
+            for old in (work / "retry").glob("*.json"):  # and its retries of the old one's chunks
+                old.unlink()
         elif stage == "check":
             def retry(start: float, end: float, n: int) -> Path:
                 # not priced by the cost guard: a minute of audio is about half a cent
@@ -951,7 +970,10 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
                            "--video", audio, "--title", f"{live_id} {title}"], log, cwd=subtitler_dir)
         elif stage == "subs":
             tdoc = json.loads(f["transcribe"].read_text())
-            source = {"asr": (tdoc.get("metadata") or {}).get("model"), "mt": a.translator, "auto": True}
+            asr = (tdoc.get("metadata") or {}).get("model")
+            if any(seg.get("asr") == "sensevoice" for seg in tdoc["segments"]):
+                asr = f"{asr} + sensevoice"
+            source = {"asr": asr, "mt": a.translator, "auto": True}
             n = write_subs(f["postprocess"], f["subs"], cids, source, work)
             index_path = live_dir / "index.json"
             index = json.loads(index_path.read_text())
@@ -961,6 +983,7 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
             say(f"{live_id}: wrote {n} cues to {f['subs'].relative_to(ROOT)}")
         if stage == a.until:
             break
+        redo = min(redo, i + 1)  # what follows was made from this stage's old output
     return f["subs"].exists()
 
 
