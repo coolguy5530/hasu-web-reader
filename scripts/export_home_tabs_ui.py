@@ -19,7 +19,9 @@ The home menu (HeadFootCanvas's Footer/HomeMenu, src/home/HomeNav.tsx), at full 
 - ui_footer_menubtn_line: the MENU button's two lines (100 x 6),
 - ui_homemenu_contentwindow_kado60: the menu's window (164 x 164, 9-sliced 80 all round),
 - ui_homemenu_batch_feslive / ui_homemenu_batch_withmeets: スクールアイドルコネクト's badges (280 x 48, 330 x 48),
-- ui_homemenu_collection_icon: the コレクション picture (360 x 210, fading out to its right), as WebP.
+- the eight icon tiles' icons (Icons): ui_homemenu_{missionicon,presenticon,shopicon,collection,circleicon,
+  announceicon,friendicon} (their names drawn in under them) and SubMenu's four 72 x 72
+  ui_homemenu_{itemicon,soundsettingicon,settingicon,etcicon}_mini.
 
 Writes <out>/<name>.png (or .webp where the name says so); upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
@@ -53,8 +55,18 @@ SPRITES = {
     "ui_homemenu_contentwindow_kado60": ("ui_homemenu_contentwindow_kado60", False),
     "ui_homemenu_batch_feslive": ("ui_homemenu_batch_feslive", False),
     "ui_homemenu_batch_withmeets": ("ui_homemenu_batch_withmeets", False),
-    # a picture rather than a line icon: WebP like the launcher pictures (17.8 kB against 49 kB as PNG)
-    "ui_homemenu_collection_icon": ("ui_homemenu_collection_icon.webp", False),
+    # the window's eight icon tiles (Icons: Mission ... SubMenu), each icon at its own size
+    "ui_homemenu_missionicon": ("ui_homemenu_missionicon", False),
+    "ui_homemenu_presenticon": ("ui_homemenu_presenticon", False),
+    "ui_homemenu_shopicon": ("ui_homemenu_shopicon", False),
+    "ui_homemenu_collection": ("ui_homemenu_collection", False),
+    "ui_homemenu_circleicon": ("ui_homemenu_circleicon", False),
+    "ui_homemenu_announceicon": ("ui_homemenu_announceicon", False),
+    "ui_homemenu_friendicon": ("ui_homemenu_friendicon", False),
+    "ui_homemenu_itemicon_mini": ("ui_homemenu_itemicon_mini", False),
+    "ui_homemenu_soundsettingicon_mini": ("ui_homemenu_soundsettingicon_mini", False),
+    "ui_homemenu_settingicon_mini": ("ui_homemenu_settingicon_mini", False),
+    "ui_homemenu_etcicon_mini": ("ui_homemenu_etcicon_mini", False),
 }
 
 

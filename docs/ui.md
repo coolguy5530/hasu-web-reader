@@ -177,7 +177,7 @@ the page (one set of ids for the panel's `aria-labelledby`):
   footer is 160 of its 1080 units: 58 px on a 390 px phone), `ink` with the page's `line` along its top, no blur or
   translucency. Five slots: Lives · Story · MENU · Gacha · SEKAI. Each tab is a line icon over a 10 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
-  `_gray` twins are #9cacb4). The 3D Viewer has no slot: the menu's コレクション box opens it (`?tab=characters` still opens
+  `_gray` twins are #9cacb4). The 3D Viewer has no slot: the menu's Collection tile opens it (`?tab=characters` still opens
   it on a phone too, with no tab lit). The page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
   the bar, and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
@@ -209,29 +209,49 @@ lines switch without moving.
 
 - **What's in it.** The game's window (HomeMenuPanel, 964 × 1590 units) holds, from the top: スクールアイドルコネクト
   (`launcher_1_0`, the button 882 × 218, its top 42 under the window's), 活動記録 (`launcher_2_0`, 60 under it), the gacha
-  button (57 under that), the rhythm game's widget and eight icons. The site keeps the first three at the game's places
-  and puts the コレクション picture under the gacha button at the same 57, the window ending 42 under it (1,122 units tall):
+  button (57 under that), the rhythm game's widget (stamina, School Idol Stage and Show; 63 under the gacha button) and,
+  60 under the widget, the Icons grid (962 × 436 on the window's foot). The site keeps all but the widget (the rhythm game
+  isn't archived), the grid 60 under the gacha button (1,309 units tall; without the gacha box, 60 under 活動記録):
   スクールアイドルコネクト opens the archive list (`live.html`, both kinds); 活動記録 the reader's chapter menu (`?menu=1`);
   the gacha button shows the picture the game showed at this moment in the latest earlier year (`launchersOnThisDay` in
   `src/home/gacha.tsx`, the Gacha tab's rule: the running launcher rows' highest Id) and opens that gacha in the simulator
-  (`gacha/<id>.html`); without its data the slot goes and the window closes up; コレクション switches the page to the 3D
-  Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
+  (`gacha/<id>.html`); the box joins once its picture has decoded, and without its data the slot goes and the window
+  closes up; the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
   the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
   96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
 - **スクールアイドルコネクト's badges**: `ui_homemenu_batch_feslive` (280 × 48) and `ui_homemenu_batch_withmeets` (330 × 48),
   "本日配信", at the button's top right, 29 units over its top edge (TodayBadge's position, pivot top right). The game shows
   one at a time (SchoolConnectBadgeChanger, on a day with a show); the archive list has both kinds, so both show, the
   With×MEETS one at the game's place and the Fes×LIVE one 16 units to its left (the gap is ours).
-- **コレクション**: `ui_homemenu_collection_icon` (360 × 210, a lilac tile with the collection notebook and its label,
-  fading out to its right), left-aligned with the banners. No prefab in `data.unity3d` uses it (nor its partner picture
-  `ui_homemenu_collection_btn`, 496 × 237); the home menu's own Collection button is a 168 × 168 white tile with
-  `ui_homemenu_collection` (the notebook in the blue gradient) in the eight-icon grid. The tile picture was tried on the 3D
-  Viewer tab first and looked smudged where it faded into the dark page; on the window's white it fades into white as drawn.
-- **The window**: `ui_homemenu_contentwindow_kado60`, 9-sliced 80 all round, 13 units past the panel each way for its
-  shadow. The game's is white at 30 % over its 3D home; over the dark page that showed the page through as grey glass (the
-  user: no glass), so it's drawn on white (a rounded rectangle, radius 60 units, under the sprite, which adds its corners'
-  shadow). Behind it the game's dimming, HomeMenuBG, black at 14.9 %; a tap on it closes the menu (OnClickHomemenuBg), as
-  do Escape, MENU and picking a tab.
+- **The gacha box's badge**, "On this day in <year>" (the year of the picture shown; the user's ask, 2026-12-20). The game
+  has no such badge and its badges are pictures with their text drawn in, so it's HTML matched to
+  `ui_homemenu_batch_feslive`: a 48-unit pill with round ends (the sprite's are a 24-unit radius), its left-to-right
+  gradient #ff7433 → #fe5055 (sampled along the sprite's rows: (253,113,54) at x 24, (255,100,69) at 140, (254,83,82) at
+  256, linear), white Poppins Medium (the game's Latin face) at 30 units, which gives the sprite's 21-unit Latin cap height
+  ("Fes×LIVE", rows 14 to 34), 18 units each side as the sprite's text sits, and the same place on its box (29 over the top
+  edge, at the right). `.inspect-tmp/home-nav/grid/badges-side-by-side.png` sets it beside the two.
+- **The Icons grid** (the user, 2026-12-20: "the Collection button seems really out of place on its own. What normally
+  goes next to it in game? Add those buttons but disable clicking on the ones whose features we don't have"). The prefab's
+  HomeMenuCommonIcons, eight 168 × 168 tiles centred 84 and 312 units under the grid's top at x −357, −119, 119 and 357:
+  Mission, PresentBox, Shop, Collection; Circle, Announce, Friend, SubMenu. A tile is a white ProceduralImage with corners
+  of 40 (UniformModifier) over a 150 × 150 shadow, black at 11.76 % with its edge falling off over 50 (a CSS box-shadow
+  here; it hardly shows on the dark window), and its icon at the sprite's own size, nudged as the prefab places it
+  (Mission +1.5, Shop +4.5, Collection +2, Circle (+1, +5), Announce (+0.5, −2.5), Friend (+0.5, +0.5)). The icons have
+  their names drawn in under them (ミッション, プレゼント, ショップ, コレクション, サークル, お知らせ, フレンド). SubMenu holds
+  four 59 × 59 white mini tiles (corners 15, each over a 3.92 % black shadow) at ±34.5 with the 72 × 72 item, sound
+  setting, setting and other icons; its own base is white at 60 % in the game (shadow 20 %), which over this window's
+  `surface` would be grey (about #a1a3a8) and then greyer than its neighbours under the disabled overlay, so it's solid
+  white like the others. Collection is the one the site has: a link to the 3D Viewer tab, named "コレクション: the 3D
+  viewer", pressed and hovered as the boxes. The other seven are drawn as the game drew a button it hadn't opened yet
+  (ButtonStatusUnreleased): black at 40 % over the tile with a 168 × 70 band of #5e6c75 across its middle and a white
+  Noto Sans JP Medium 26 label on two lines. The game's label says 近日オープン予定 ("opening soon"); the game has closed,
+  so the band says "Not archived". They aren't links: `role="button"` with `aria-disabled`, out of the tab order, no hover
+  or press change, the default cursor; each is named, e.g. "ミッション (missions): not archived". The grid is a list.
+- **The window** is the page's own panel (`surface`, a `line` edge, a soft shadow) at the content sprite's 60-unit corners:
+  the game's (`ui_homemenu_contentwindow_kado60`) is white at 30 % over its bright 3D home; white on the dark page didn't
+  blend in (the user: "blend in with dark mode", 2026-12-20). Behind it HomeMenuBG, the game's black at 14.9 % made 60 %
+  here so the window stands off the dark page; a tap on it closes the menu (OnClickHomemenuBg), as do Escape, MENU and
+  picking a tab.
 - **Units.** On a phone, the game's canvas across the screen (1080 units, 540 px at most); the game draws the whole menu at
   95 % about the screen's centre, which lifts the window off the bar by 48 units, its bottom on the bar as the game's sits
   on its footer (`_panelHeight` 160 = the footer). On a wide screen, a 390 px phone's units (0.36 px: the window 347 px

@@ -12,7 +12,7 @@ import { launchersOnThisDay, loadLaunchers } from "./gacha";
  *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
  * - On a wide screen, the page's own header: the title, the five sections as text tabs, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
- * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the コレクション picture (the 3D
+ * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection: the 3D
  * Viewer, which has no slot in the phone's bar), with the game's open and close tweens and MENU's own clips.
  * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
  * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
@@ -34,7 +34,7 @@ type TabDef = (typeof ALL_TABS)[number];
 export type HomeTab = TabDef["id"];
 /** The character viewer, the gacha and the MV player are on the beta only (docs/beta.md), and so are their tabs */
 const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id === "lives" || t.id === "story");
-/** The phone's bar has four tab slots around MENU: the 3D Viewer is the menu's コレクション box there */
+/** The phone's bar has four tab slots around MENU: the 3D Viewer is the menu's Collection tile there */
 const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters");
 
 const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
@@ -381,15 +381,16 @@ export function WideHeader({
 // The menu: the game's HomeMenu
 
 /**
- * The window (HomeMenuPanel, 964 units wide; its content `ui_homemenu_contentwindow_kado60` 9-sliced 80, 13 units past
- * the panel each way for its shadow). The game's is 1590 tall, its boxes from the top: スクールアイドルコネクト (882 x 218,
- * its top 42 under the window's), 活動記録 60 under it, the gacha button 57 under that, then the rhythm game's widget and
- * eight icons. The site keeps the first three at the game's places and puts the コレクション picture (360 x 210) under the
- * gacha button at the same 57, the window ending 42 under it (as it starts 42 over the top banner).
+ * The window (HomeMenuPanel, 964 units wide, its corners the content sprite's 60). The game's is 1590 tall, its boxes
+ * from the top: スクールアイドルコネクト (882 x 218, its top 42 under the window's), 活動記録 60 under it, the gacha button
+ * 57 under that, then the rhythm game's widget (stamina, School Idol Stage and Show) and, 60 under the widget, the Icons
+ * grid (962 x 436, on the window's foot). The site keeps all but the widget, the grid 60 under the gacha button.
  */
 const PANEL_W = 964;
 const BOX = { w: 882, h: 218, top: 42, gap1: 60, gap2: 57, bottom: 42 };
-const COLLECTION = { w: 360, h: 210 };
+/** The Icons grid: 962 x 436 on the window's foot, eight 168 x 168 tiles (their centres 84 and 312 under its top) */
+const ICONS_H = 436;
+const ICONS_GAP = 60;
 /** スクールアイドルコネクト's badges (TodayBadge: 29 units over the button's top right corner, its pivot top right) */
 const BADGE_RISE = 29;
 const BADGE_GAP = 16;
@@ -426,13 +427,136 @@ function takeOver(el: Element, rest: { opacity: number; transform: string }) {
 
 const u = (n: number) => `calc(${n} * var(--u))`;
 
-/** A 9-sliced sprite (Image type Sliced): `slice` is top, right, bottom, left in the sprite's pixels (= units). */
-const sliced = (sprite: string, slice: number): CSSProperties => ({
-  borderStyle: "solid",
-  borderColor: "transparent",
-  borderWidth: u(slice),
-  borderImage: `url("${assetUrl(`${UI}/${sprite}.png`)}") ${slice} fill / ${u(slice)}`,
-});
+/**
+ * The Icons grid's tiles (HomeMenuCommonIcons), each a white 168 x 168 ProceduralImage (corner 40) over a soft black
+ * shadow (150 x 150 at 11.76 %, its edge falling off over 50), with its icon (its name drawn in under it) at the sprite's
+ * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the 3D viewer.
+ */
+type IconTile = { name: string; label: string; x: number; y: number; icon?: { sprite: string; w: number; h: number; dx: number; dy: number } };
+const ICON_TILES: IconTile[] = [
+  { name: "Mission", label: "ミッション (missions)", x: -357, y: 84, icon: { sprite: "missionicon", w: 138, h: 115, dx: 1.5, dy: 0 } },
+  { name: "PresentBox", label: "プレゼント (presents)", x: -119, y: 84, icon: { sprite: "presenticon", w: 141, h: 112, dx: 0, dy: 0 } },
+  { name: "Shop", label: "ショップ (shop)", x: 119, y: 84, icon: { sprite: "shopicon", w: 112, h: 107, dx: 4.5, dy: 0 } },
+  { name: "Collection", label: "コレクション: the 3D viewer", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
+  { name: "Circle", label: "サークル (circle)", x: -357, y: 312, icon: { sprite: "circleicon", w: 115, h: 125, dx: 1, dy: 5 } },
+  { name: "Announce", label: "お知らせ (notices)", x: -119, y: 312, icon: { sprite: "announceicon", w: 116, h: 110, dx: 0.5, dy: -2.5 } },
+  { name: "Friend", label: "フレンド (friends)", x: 119, y: 312, icon: { sprite: "friendicon", w: 106, h: 114, dx: 0.5, dy: 0.5 } },
+  // SubMenu: four mini tiles (items, sound settings, settings, the rest)
+  { name: "SubMenu", label: "アイテム・サウンド・設定・その他 (items, sound, settings and more)", x: 357, y: 312 },
+];
+/** SubMenu's mini tiles: 59 x 59 white (corner 15) at ±34.5, each over a 3.92 % black shadow, its 72 x 72 icon */
+const SUB_TILES = [
+  { sprite: "itemicon_mini", x: -34.5, y: -34.5 },
+  { sprite: "soundsettingicon_mini", x: 34.5, y: -34.5 },
+  { sprite: "settingicon_mini", x: -34.5, y: 34.5 },
+  { sprite: "etcicon_mini", x: 34.5, y: 34.5 },
+];
+const TILE = 168;
+
+/**
+ * The grid, `top` units under the window's top: a list of the eight tiles, Collection a link and the rest marked as
+ * not archived in the game's own look for a button it hadn't opened yet (ButtonStatusUnreleased: black at 40 % over the
+ * tile, a 168 x 70 band of #5e6c75 across its middle, the label in white Noto Sans JP Medium 26). The game's label is
+ * 近日オープン予定 ("opening soon"); the game has closed, so the band says what's true here.
+ */
+function IconGrid({ top, onCollection }: { top: number; onCollection: (e: React.MouseEvent) => void }) {
+  return (
+    <ul aria-label="More of the game's menu" className="absolute inset-x-0" style={{ top: u(top), height: u(ICONS_H) }}>
+      {ICON_TILES.map((t) => {
+        const live = t.name === "Collection";
+        const face = (
+          <>
+            {/* ButtonShadow: mostly under the tile, its soft edge showing round it */}
+            <span aria-hidden className="absolute rounded-[inherit]" style={{ inset: u(9), boxShadow: `0 0 ${u(50)} rgba(0,0,0,0.1176)` }} />
+            {/* ButtonBase: white; SubMenu's at 60 % in the game (over its bright home), solid here on the dark page */}
+            <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-white" />
+            {t.icon ? (
+              <img
+                src={assetUrl(`${UI}/ui_homemenu_${t.icon.sprite}.png`)}
+                alt=""
+                draggable={false}
+                className="absolute max-w-none"
+                style={{ width: u(t.icon.w), height: u(t.icon.h), left: `calc(50% + ${u(t.icon.dx - t.icon.w / 2)})`, top: `calc(50% - ${u(t.icon.dy + t.icon.h / 2)})` }}
+              />
+            ) : (
+              SUB_TILES.map((m) => (
+                <span
+                  key={m.sprite}
+                  aria-hidden
+                  className="absolute bg-white"
+                  style={{
+                    width: u(59),
+                    height: u(59),
+                    left: `calc(50% + ${u(m.x - 29.5)})`,
+                    top: `calc(50% + ${u(m.y - 29.5)})`,
+                    borderRadius: u(15),
+                    boxShadow: `0 0 ${u(20)} rgba(0,0,0,0.0392)`,
+                  }}
+                >
+                  <img
+                    src={assetUrl(`${UI}/ui_homemenu_${m.sprite}.png`)}
+                    alt=""
+                    draggable={false}
+                    className="absolute max-w-none"
+                    style={{ width: u(72), height: u(72), left: u(-6.5), top: u(-6.5) }}
+                  />
+                </span>
+              ))
+            )}
+          </>
+        );
+        const place = { left: `calc(50% + ${u(t.x - TILE / 2)})`, top: u(t.y - TILE / 2), width: u(TILE), height: u(TILE), borderRadius: u(40) };
+        return (
+          <li key={t.name} className="absolute" style={place}>
+            {live ? (
+              <a
+                href={`${BASE}?tab=characters`}
+                aria-label={t.label}
+                onClick={onCollection}
+                // pressed: ButtonCommon's tint (#c8c8c8, 78 %, 0.1 s); hovered, its highlight (#f5f5f5)
+                className="group absolute inset-0 rounded-[inherit] transition-[filter] duration-100 hover:brightness-[0.96] active:brightness-[0.784] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent"
+              >
+                {face}
+              </a>
+            ) : (
+              // not a link: no screen of the site behind it (not focusable, no hover or press)
+              <span role="button" aria-label={`${t.label}: not archived`} aria-disabled="true" className="absolute inset-0 cursor-default rounded-[inherit]">
+                {face}
+                <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-black/40" />
+                <span
+                  aria-hidden
+                  className="absolute inset-x-0 flex flex-col items-center justify-center bg-[#5e6c75] text-center font-jp font-medium text-white"
+                  // two lines, as the game's label (26 with its line spacing -40 %): one doesn't fit the tile's 168
+                  style={{ top: u(49), height: u(70), fontSize: u(26), lineHeight: 1.05 }}
+                >
+                  <span>Not</span>
+                  <span>archived</span>
+                </span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * A badge for a box's top right in the look of the game's 本日配信 ones (ui_homemenu_batch_*, text drawn in): a 48-unit
+ * pill in their left-to-right #ff7433 -> #fe5055 (sampled across ui_homemenu_batch_feslive: linear), white Poppins Medium
+ * at their Latin's 21-unit cap height (30 units), 18 units each side, as they sit (TodayBadge: 29 over the box's top edge).
+ */
+function TextBadge({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute right-0 flex items-center whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff7433] to-[#fe5055] font-poppins font-medium leading-none text-white"
+      style={{ top: u(-BADGE_RISE), height: u(48), padding: `0 ${u(18)}`, fontSize: u(30) }}
+    >
+      {children}
+    </span>
+  );
+}
 
 /** A box of the window: `top` units under the window's top, centred, `w` x `h`; its picture centred on it. */
 function MenuBox({
@@ -544,9 +668,10 @@ export function GameMenu({
   }, []);
 
   const gachaTop = BOX.top + 2 * BOX.h + BOX.gap1 + BOX.gap2;
-  const collectionTop = launcher ? gachaTop + BOX.h + BOX.gap2 : gachaTop;
+  // the Icons grid 60 under the last box (the gacha button, once its picture is in, or 活動記録)
+  const iconsTop = (launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2) + ICONS_GAP;
   // the gacha and the 3D viewer are on the beta only (docs/beta.md): elsewhere the window holds the two banners
-  const panelH = __BETA__ ? collectionTop + COLLECTION.h + BOX.bottom : gachaTop - BOX.gap2 + BOX.bottom;
+  const panelH = __BETA__ ? iconsTop + ICONS_H : gachaTop - BOX.gap2 + BOX.bottom;
 
   // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation)
   useEffect(() => {
@@ -739,24 +864,13 @@ export function GameMenu({
                 src: assetUrl(`/assets/gacha/launcher/${launcher.image}.webp`),
                 ...GACHA_PIC,
               }}
-            />
+            >
+              {/* the year it's from, in the look of the lives box's badges */}
+              <TextBadge>On this day in {launcher.year}</TextBadge>
+            </MenuBox>
           )}
-          {/* the 3D Viewer: the front page's tab, switched in place */}
-          {__BETA__ && (
-            <MenuBox
-              top={collectionTop}
-              w={COLLECTION.w}
-              h={COLLECTION.h}
-              left={(PANEL_W - BOX.w) / 2}
-              href={`${BASE}?tab=characters`}
-              label="コレクション: the 3D viewer"
-              onClick={toTab("characters")}
-              pic={{
-                src: assetUrl(`${UI}/ui_homemenu_collection_icon.webp`),
-                ...COLLECTION,
-              }}
-            />
-          )}
+          {/* the Icons grid; Collection opens the 3D Viewer tab in place */}
+          {__BETA__ && <IconGrid top={iconsTop} onCollection={toTab("characters")} />}
         </div>
       </div>
     </div>,
