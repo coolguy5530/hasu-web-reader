@@ -168,7 +168,8 @@ class GachaSound {
         .then((buf) => (buf ? buf : (loadFailed(path), null)))
         .catch(() => (loadFailed(path), null))
         .finally(() => {
-          this.arrived.add(path);
+          if (!path.includes("/bgm_")) return;
+          this.bgmSettled.add(path);
           if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
         });
       this.bytes.set(path, b);
@@ -178,22 +179,22 @@ class GachaSound {
 
   /** Download progress (0..1) by path */
   private progress = new Map<string, number>();
-  /** downloads that have finished (arrived or failed) */
-  private arrived = new Set<string>();
+  /** BGM downloads that have finished, arrived or failed */
+  private bgmSettled = new Set<string>();
 
   private notify() {
     this.listeners.forEach((fn) => fn());
   }
 
   /**
-   * The BGM the screen wants, while it isn't playing yet (downloading, then decoding): its download's progress, 0..1,
-   * or -1 when nothing is waiting (no BGM wanted, it's playing, or the sound is off). Before the first tap (no audio
-   * context yet, so nothing can play) it reports the download alone, which a shared link's first seconds are spent on.
+   * The BGM the screen wants, while it's downloading: its download's progress, 0..1, or -1 when nothing is downloading
+   * (no BGM wanted, it's playing, its download hasn't started or has finished or failed, or the sound is off). Before
+   * the first tap too, when nothing can play yet: a shared link's first seconds are spent on it (prefetchAnimation).
    */
   bgmLoading(): number {
     if (!this.on || !this.wantBgm || this.bgm) return -1;
     const path = bgmPath(this.wantBgm);
-    if (!this.ctx && this.arrived.has(path)) return -1;
+    if (!this.bytes.has(path) || this.bgmSettled.has(path)) return -1;
     return Math.round((this.progress.get(path) ?? 0) * 100) / 100;
   }
 
@@ -217,13 +218,7 @@ class GachaSound {
     if (this.bgm) return;
     const ctx = this.ctx;
     const bus = this.bgmBus;
-    if (!this.on) return;
-    if (!ctx || !bus) {
-      // before the first tap: download it now (it plays from unlock), so the music is in when sound can start
-      void this.fetchBytes(bgmPath(id));
-      this.notify();
-      return;
-    }
+    if (!this.on || !ctx || !bus) return;
     void Promise.all([this.buffer(bgmPath(id)), loadSoundJson()]).then(([buf, json]) => {
       if (!buf && fallback && fallback !== id && this.wantBgm === id && !this.bgm && this.on) return this.playBgm(fallback);
       if (!buf || this.wantBgm !== id || this.bgm || !this.on) return;

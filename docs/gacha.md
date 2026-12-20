@@ -262,8 +262,8 @@ fraction) / count, never going down, shown when a batch must arrive before a scr
 download-screen posters (`image_download_os_*`), so the site keeps PJSK's placement with the game's gradient: one
 pill in the bottom-right corner, "Now Loading" with a bar and percent (a sliding bar where nothing reports progress),
 shown after 200 ms (so cached loads don't flash; PJSK's loads are local and it shows at once) and kept 400 ms. It
-reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; from page load, since 2026-12-20: before
-the first tap, when nothing can play yet, it shows the download alone and goes once the file is in; the animation and result BGMs are fetched
+reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; since 2026-12-19 also before the first tap,
+while the shared-files prefetch is fetching it, and no longer while it decodes or after its download failed; the animation and result BGMs are fetched
 ahead with the shared files), the top screen's movie or still, the pull's files before it starts (over a white screen,
 as the game whites out while it loads: `NodeWhiteOutLoading`; the pull waits for the particles, the pack, the card
 backs and the first card), a card or UR movie still loading mid-pull (the card holds at its start), and the result's
