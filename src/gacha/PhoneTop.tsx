@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { List, Menu, House, Volume2, VolumeX } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { bannerArt, topMedia, type GachaBanner, type GachaDetail } from "./catalog";
-import { HeaderPill, PointsRow, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { HeaderPill, PointsRoot, pointsRootHeight, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 import { gachaSound, useSoundOn } from "./sound";
 import { NOW_LOADING, useLoadingTask } from "./loading";
 import { trackMedia } from "./telemetry";
-import { pointsOf, type GachaSave, type HistoryEntry } from "./state";
+import type { GachaSave, HistoryEntry } from "./state";
 import type { Strings } from "./strings";
 
 /**
@@ -41,7 +41,7 @@ export interface PhoneTopProps {
   buttons: { props: SelectButtonProps; cost: HistoryEntry["cost"] }[];
   onSelect: (id: number) => void;
   onButton: (i: number) => void;
-  onOpen: (kind: "rates" | "history" | "exchange" | "menu") => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu") => void;
   onList: () => void;
 }
 
@@ -117,14 +117,15 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
           {/* PointsRoot: centred at 375 (320 + 55) with 150 of padding on the right, so the 600-wide row's centre is at
               (width − 150) / 2 and its button (371) is centred 150 past its right end. A canvas narrower than the game's
               1080 scales the pair down to fit */}
-          {banner.exchange && (() => {
-            // the row and its button as PointsRow draws them: 600 + 371, the button overlapping by 2%
+          {pointsRootHeight(banner) > 0 && (() => {
+            // the rows and their buttons as PointsRow draws them: 600 + 371, the button overlapping by 2%; with both an
+            // exchange and prizes, two rows (PointsRoot), still centred at 375
             const total = 600 + 371 - 19;
             const k = Math.min(1, (canvasW - 20) / total);
             const left = Math.min(Math.max(10, (canvasW - 150) / 2 - 300 * k), canvasW - 10 - total * k);
             return (
-              <div className="absolute" style={{ bottom: (375 - 46 * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
-                <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />
+              <div className="absolute" style={{ bottom: (375 - (pointsRootHeight(banner) / 2) * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
+                <PointsRoot u={u} banner={banner} detail={detail} save={save} t={t} onOpen={onOpen} />
               </div>
             );
           })()}
