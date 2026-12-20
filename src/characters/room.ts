@@ -73,6 +73,8 @@ export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<T
   const spot = floorSpot(gltf.scene);
   if (!spot) throw new Error(`no floor to stand on in ${set.id}`);
   for (const root of gltf.scene.children) root.position.sub(spot);
+  // a clearer starting view (`view`): the set turned about her, as the camera walking round her
+  if (set.view) gltf.scene.rotation.y = THREE.MathUtils.degToRad(set.view);
   gltf.scene.name = `set_${set.id}`;
   return gltf.scene;
 }

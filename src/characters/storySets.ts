@@ -2,9 +2,10 @@
 
 /**
  * A story set: its prop id, a name and group for the list, its most common prop_show transform (Unity's) and where the
- * story's characters stand while it's shown (their median height and depth; across at 0).
+ * story's characters stand while it's shown (their median height and depth; across at 0); `view`, where there's one,
+ * turns the set about her (degrees) for a clearer starting view.
  */
-export interface StorySet { id: string; name: string; group: string; at: number[]; turn: number[]; scale: number[]; stand: number[] }
+export interface StorySet { id: string; name: string; group: string; at: number[]; turn: number[]; scale: number[]; stand: number[]; view?: number }
 
 /** The story's 3D sets (77), by group then number. */
 export const STORY_SETS: StorySet[] = [
@@ -14,7 +15,7 @@ export const STORY_SETS: StorySet[] = [
   { id: "ppadv105_clubroom", name: "Club room \u00b7 105", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.2, -1.25, -2.35] },
   { id: "ppadv106_clubroom", name: "Club room \u00b7 106", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.25, -2.585] },
   { id: "ppadv107_clubroom", name: "Club room \u00b7 107", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [-0.01, -1.05, -3.4] },
-  { id: "ppadv110_clubroom", name: "Club room \u00b7 110", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [1.8, -1.0, -5.5] },
+  { id: "ppadv110_clubroom", name: "Club room \u00b7 110", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [1.8, -1.0, -5.5], view: 135 },
   { id: "ppadv124_clubroom_9", name: "Club room 9 \u00b7 124", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.025, -1.175, -4.485] },
   { id: "ppadv125_clubroom_9", name: "Club room 9 \u00b7 125", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.475, -1.0, -4.5] },
   { id: "ppadv126_clubroom_9", name: "Club room 9 \u00b7 126", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.0, -2.0] },
