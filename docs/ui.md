@@ -150,6 +150,41 @@ Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?li
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
 note with a reload link when a data file fails to load (the old page stayed blank).
 
+### Tabs (beta, 2026-12-20, `src/home/HomeTabs.tsx`)
+
+On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs at the
+top to find your way around: **Lives**, **Story**, **Characters**, **Gacha**, and (the user's ask the same day) **SEKAI**, Project
+SEKAI's MVs, which no page linked to before. They switch the page in place (the user's
+pick over tabs that link straight to the viewers) and on the front page only (the viewers keep their full screen). The
+title, tagline and footer stay around every tab. What each holds: Lives the montage, the featured With×MEETS, This week and
+the Fes×LIVE list; Story Continue reading and the 活動記録 row; Characters the Members row; Gacha this day's gacha
+buttons and links to the simulator and the cards; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id,
+with a box that finds a title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
+(`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
+No covers: the bucket has none of the songs' jackets. Each tab's way into its viewer is the game home menu's own button:
+the lives' スクールアイドルコネクト (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`) pictures, drawn with their glow
+spilling past the column so the button's body lines up with it, and the gacha's own launcher pictures (already the Gacha
+section). The character viewer's is a plain button in the game's gradient: the home menu's コレクション picture was tried
+first, but it fades to black on its right and looked smudged on the dark page (the user chose the plain button, 2026-12-20).
+
+The bar follows the game's own, with the user's "reuse assets from the game": the layout of the CommonTabButton strip on its
+ARCHIVES screen (level28's TabButtons, `.inspect-tmp/game-buttons/notes.md`), a foot line under every tab and the chosen
+one's in the game's tab blue (`ui_common_tab_base_on`, #7cb5fd), a line between tabs 100 of the tab's 140 units tall, and
+each tab a line icon over a Poppins label, in the game's #65defc → #938aff gradient when chosen, as that screen's
+`ui_idolmeet_tab_icon_*`. The game's bar is white; a first version used its white sprites and the user asked for it to fit
+the dark page (2026-12-20, as with the Story row), so the bar is `ink` with the page's `line` and the unchosen tabs in
+`muted` (the game's `_gray` twins are #9cacb4). The game has no tab icons for these sections, so they are its
+nearest line icons in the same style: the With×STATION tab's video camera (lives), the home menu's collection notebook
+(story), the collection screen's school-idol star (characters) and card list (gacha), and the MUSIC VIDEO tab's note
+(SEKAI), cut from their labels by `scripts/export_home_tabs_ui.py`. The unchosen state is the same icon used as a CSS
+mask over `muted`.
+
+The open tab is in the address (`?tab=lives|story|characters|gacha|sekai`, replaced, not pushed, so Back leaves the page);
+without it, Story for someone part-way through a part and Lives otherwise. Only the open tab's panel is mounted, so the
+montage's videos and the members' cards load when their tab opens. The entrance plays onto Lives only (its wallpaper
+settles into the montage). Arrow keys, Home and End move between tabs (WAI-ARIA tabs). Five tabs fit across a 360 px phone with the labels at 10 px
+("CHARACTERS" is about 66 px in a 72 px tab); the SEKAI tab's accessible name is "Project SEKAI MVs".
+
 ## Archive list (`src/live/LiveBrowser.tsx`)
 
 The game's archive screen (`live.html` with no live, or over a live from the viewer's header), redone 2026-12-16

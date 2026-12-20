@@ -228,8 +228,11 @@ live/
                            data (data.unity3d resources.assets); 8 files, ~6 KB
     home/                  the front page (src/Home.tsx): image_home_wallpaper_default.webp (the game's default
                            wallpaper, 1600 px) and its easter egg, Project SEKAI's stamp0488 (sekai_stamp0488.webp). Also
-                           the game home menu's launcher_1_0.webp / launcher_2_0.webp and its footer button's
-                           ui_footer_menubtn_line.png, which nothing uses since that menu was dropped; ~330 KB
+                           the game home menu's launcher_1_0.webp / launcher_2_0.webp (on the beta, the Lives and Story
+                           tabs' buttons into their viewers) and its footer button's ui_footer_menubtn_line.png, which
+                           nothing uses since that menu was dropped; ~330 KB. The beta's tabs (src/home/HomeTabs.tsx,
+                           scripts/export_home_tabs_ui.py, 2026-12-20): the five tab icons
+                           tab_icon_{lives,story,characters,gacha,sekai}.png; 5 files, ~9 KB
     face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
                            (the icon_face_* atlas bundle, each sprite on its full 256 px canvas), plus
                            icon_face_<id>_01_{64,96,128,192}.webp: Lanczos-shrunk copies for the dial's

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { assetUrl, dataUrl } from "./remoteAssets";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ChevronRight } from "lucide-react";
+import { assetUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
@@ -9,14 +10,19 @@ import { fmtClock, jstDate } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
 import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
+import { HomeTabs, panelId, tabId, useHomeTab } from "./home/HomeTabs";
+import { SekaiMvs } from "./home/sekai";
+import { loaded, useData } from "./home/useData";
 
 /**
- * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
- * time: src/home/clips.tsx), the part left mid-way, the story, the members in 3D (src/home/members.tsx), the With×MEETS
- * whose anniversary is nearest, this week in
- * earlier years with the members' birthdays (src/home/calendar.tsx), and the concerts. Numbers come from public/data
- * (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports. docs/ui.md has
- * the reasons for the layout.
+ * The site's front page: what it is, then four tabs (src/home/HomeTabs.tsx), each with its viewer's button from the
+ * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
+ * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
+ * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. Characters: the
+ * members in 3D (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
+ * MVs (src/home/sekai.tsx). Numbers come from
+ * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports.
+ * docs/ui.md has the reasons for the layout.
  */
 const BASE = import.meta.env.BASE_URL;
 /** The front page's pictures from the game (and the easter egg's stamp). */
@@ -46,6 +52,37 @@ const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
 const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
 
 /**
+ * A button of the game's home menu, opening a viewer: the picture as the game drew it, glow and all, set out so the
+ * button's own body lines up with the column (the glow spills over the edges). Sizes in the picture's pixels.
+ */
+function MenuButton({ href, src, label, w, h, glow = 0, className = "", style }: {
+  href: string;
+  src: string;
+  label: string;
+  w: number;
+  h: number;
+  glow?: number;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const body = w - 2 * glow;
+  return (
+    <a href={href} aria-label={label} className={`group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${className}`} style={style}>
+      <img
+        src={assetUrl(src)}
+        alt=""
+        width={w}
+        height={h}
+        draggable={false}
+        // pressed: the game's ButtonCommon tint (pressed #c8c8c8, 78 %)
+        className="block h-auto max-w-none transition group-hover:brightness-110 group-active:brightness-[0.78]"
+        style={{ width: `${(100 * w) / body}%`, margin: `${(-100 * glow) / body}%` }}
+      />
+    </a>
+  );
+}
+
+/**
  * Whether the entrance plays: for an arrival from outside the site (a typed address, a shared link, a bookmark), at
  * most once a day; not on a reload, Back or Forward, nor coming back from the reader or the lives. `?intro=1` forces it.
  */
@@ -63,7 +100,7 @@ function shouldPlayIntro(): boolean {
 /**
  * The entrance: the game's home wallpaper full screen, drifting in (1.4 s from when it arrives) with the title rising
  * over it at 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise
- * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 9th starting 0.88 s after the first).
+ * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 7th starting 0.66 s after the first).
  */
 const TITLE_AT_MS = 500;
 const SETTLE_AT_MS = 1600;
@@ -71,42 +108,46 @@ const SETTLE_MS = 1000;
 const FADE_MS = 200;
 const RISE_FROM_MS = 1900;
 const RISE_STEP_MS = 110;
-const RISES = 9;
+const RISES = 7;
 const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
-/** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
-function useData<T>(file: string): T | null | "failed" {
-  const [data, setData] = useState<T | null | "failed">(null);
-  useEffect(() => {
-    let live = true;
-    fetch(dataUrl(file))
-      .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d) => live && setData(d))
-      .catch((e) => {
-        console.warn(`${file}:`, e);
-        if (live) setData("failed");
-      });
-    return () => {
-      live = false;
-    };
-  }, [file]);
-  return data;
-}
-const loaded = <T,>(d: T | null | "failed"): T | null => (d === "failed" ? null : d);
-
 export default function Home() {
-  const storyData = useData<StoryIndex>("story_index.json");
-  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json");
-  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json");
-  const cal = loaded(useData<HomeCalendar>("home_calendar.json"));
+  const [resume] = useState<PartProgress | null>(() => lastRead());
+  const [tab, setTab] = useHomeTab(resume !== null);
+  // each file once its tab is first opened (useData)
+  const storyData = useData<StoryIndex>("story_index.json", tab === "story");
+  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
+  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
+  const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
-  const [resume] = useState<PartProgress | null>(() => lastRead());
+  // the header, under which the tab bar sits until it sticks to the top
+  const headerRef = useRef<HTMLElement>(null);
+  /**
+   * Another tab: its panel from its top. Once the bar has stuck (the page scrolled past the header), the page goes back
+   * up to where the bar sticks, or the new panel would open part-way down (or at the clamped end of a short one).
+   */
+  const openTab = (t: typeof tab) => {
+    setTab(t);
+    const h = headerRef.current;
+    const stickAt = h ? h.offsetTop + h.offsetHeight : 0;
+    if (window.scrollY > stickAt) window.scrollTo({ top: stickAt });
+  };
+  // keyboard focus and in-page scrolls stop below the stuck bar, not under it (WCAG 2.4.11): its 56 px, the 2 px foot and
+  // the notch's safe area
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.scrollPaddingTop = "calc(58px + env(safe-area-inset-top))";
+    return () => {
+      root.style.scrollPaddingTop = "";
+    };
+  }, []);
   // today in Japan, for the calendar (once: a page left open over midnight keeps its day)
   const [today] = useState(jstToday);
-  // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first
-  const [intro, setIntro] = useState(shouldPlayIntro);
+  // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first.
+  // Only onto the Lives tab: the wallpaper settles into its montage
+  const [intro, setIntro] = useState(() => tab === "lives" && shouldPlayIntro());
   const [curtain, setCurtain] = useState(intro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
@@ -189,7 +230,8 @@ export default function Home() {
   const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
   const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
-  const missing = [storyData, liveData].some((d) => d === "failed");
+  // about the open tab's own lists only
+  const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
 
   return (
     <div className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh">
@@ -215,18 +257,20 @@ export default function Home() {
         </div>
       )}
 
-      <div className="mx-auto max-w-5xl md:px-6">
-        <header className={`px-5 pb-4 pt-6 md:px-0 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
-          <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
-          {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
-          <p className="mt-1 max-w-2xl text-[15px] leading-snug">
-            If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
-          </p>
-          <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
-        </header>
+      <header ref={headerRef} className={`mx-auto max-w-5xl px-5 pb-4 pt-6 md:px-6 md:pt-10 ${rise(0).className}`} style={rise(0).style}>
+        <h1 className="text-2xl font-medium tracking-tight md:text-3xl">Hasunosora Archive</h1>
+        {/* the site's tagline (also every page's link-preview description, in index.html / live.html) */}
+        <p className="mt-1 max-w-2xl text-[15px] leading-snug">
+          If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
+        </p>
+        <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
+      </header>
 
+      <HomeTabs tab={tab} onChange={openTab} className={rise(1).className} style={rise(1).style} />
+
+      <div className="mx-auto max-w-5xl md:px-6">
         {missing && (
-          <p role="status" className="mx-5 mb-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
+          <p role="status" className="mx-5 mt-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
             Part of the list didn’t load. Check your connection and{" "}
             <button type="button" onClick={() => location.reload()} className={TEXT_LINK}>
               reload the page
@@ -235,127 +279,172 @@ export default function Home() {
           </p>
         )}
 
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
-          {/* not risen in the entrance: the wallpaper settles into it */}
-          <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
-            <ClipStage
-              clips={stageClips}
-              preview={preview}
-              fallback={
-                // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
-                <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
-                  <img src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_42%]" />
-                </div>
-              }
-            />
-          </div>
+        {/* only the open tab's panel is mounted: the montage's videos and the members' cards load when their tab opens */}
+        <div role="tabpanel" id={panelId(tab)} aria-labelledby={tabId(tab)} className="pt-6 md:pt-8">
+          {tab === "lives" && (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
+              {/* not risen in the entrance: the wallpaper settles into it */}
+              <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
+                <ClipStage
+                  clips={stageClips}
+                  preview={preview}
+                  fallback={
+                    // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
+                    <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
+                      <img src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_42%]" />
+                    </div>
+                  }
+                />
+              </div>
 
-          {/* on a phone these come first (the part you were reading, the story, the members, the featured With×MEETS, this
-              week); on a wide screen they sit beside the concerts */}
-          <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
-            {/* not for a part the index no longer has */}
-            {resume && (!story || resumedPart) && (
-              // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
-              <a href={`${BASE}?resume=1`} className={`group flex items-center gap-3 ${rise(2).className}`} style={rise(2).style}>
-                {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface" />}
-                <span className="min-w-0">
-                  <span className="block text-xs text-muted">Continue reading</span>
-                  <span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : " "}</span>
-                  <span className="block text-xs text-muted">
-                    {resumedPart ? `${resumedPart.p.label} · ` : ""}line {resume.lineNumber} of {resume.totalTurns}
-                  </span>
-                </span>
-              </a>
-            )}
+              {/* on a phone these come after the montage (the lives' button, the featured With×MEETS, this week); on a
+                  wide screen they sit beside the concerts */}
+              <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
+                {/* the way into the archive list, there even when live_index.json doesn't load */}
+                <MenuButton
+                  href={`${BASE}live.html`}
+                  src={`${HOME_UI}/launcher_1_0.webp`}
+                  label={lives ? `All ${inViewer.length} lives, Fes×LIVE and With×MEETS` : "All lives"}
+                  w={978}
+                  h={314}
+                  glow={48}
+                  className={rise(2).className}
+                  style={rise(2).style}
+                />
 
-            <StoryCarousel
-              series={chapters}
-              reading={resumedPart?.s.id ?? null}
-              summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
-              className={rise(3).className}
-              style={rise(3).style}
-            />
+                {featured && (
+                  <section className={rise(3).className} style={rise(3).style}>
+                    <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
+                    <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
+                  </section>
+                )}
 
-            <MembersRow className={rise(4).className} style={rise(4).style} />
+                <ThisWeek
+                  lives={inViewer}
+                  cal={cal}
+                  clips={clips}
+                  skip={featured?.viewer?.id ?? null}
+                  today={today}
+                  calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
+                  className={rise(4).className}
+                  style={rise(4).style}
+                />
+              </aside>
 
-            {featured && (
-              <section className={rise(5).className} style={rise(5).style}>
-                <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
-                <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
+              {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
+                  only once the concerts are in */}
+              <section className={`md:col-start-1 md:row-start-2 ${rise(5).className}`} style={rise(5).style} onPointerLeave={() => setPreview(null)}>
+                {concerts.length > 0 && (
+                  <>
+                    <h2 className="flex items-baseline gap-2">
+                      <span className="text-lg font-medium">Fes×LIVE</span>
+                      <span className="text-sm text-muted">in 3D</span>
+                    </h2>
+                    <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
+                    <ol className="mt-3 divide-y divide-line border-y border-line">
+                      {concerts.map((l) => {
+                        const clip = posterOf(l.viewer!.id);
+                        // the stage shows what the list points at: a live's clip, or the montage again over a live without one.
+                        // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
+                        const id = clip ? l.viewer!.id : null;
+                        return (
+                          <li key={l.archiveId ?? l.name}>
+                            <a
+                              href={`${BASE}live.html?live=${encodeURIComponent(l.viewer!.id)}`}
+                              onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
+                              onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
+                              onBlur={() => setPreview(null)}
+                              className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                            >
+                              {clip || l.thumbnail ? (
+                                <img
+                                  src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
+                                  alt=""
+                                  loading="lazy"
+                                  className="aspect-video w-24 shrink-0 rounded-md bg-surface object-cover md:w-28"
+                                />
+                              ) : (
+                                // the archive has no thumbnail for it (the 2023 lives)
+                                <span className="aspect-video w-24 shrink-0 rounded-md bg-surface md:w-28" />
+                              )}
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
+                                <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
+                              </span>
+                              <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
+                                {l.viewer!.songs ? `${l.viewer!.songs} songs` : ""}
+                                <span className="block">{l.playingTime ? fmtClock(l.playingTime, l.playingTime) : ""}</span>
+                              </span>
+                            </a>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </>
+                )}
               </section>
-            )}
+            </div>
+          )}
 
-            <ThisWeek
-              lives={inViewer}
-              cal={cal}
-              clips={clips}
-              skip={featured?.viewer?.id ?? null}
-              today={today}
-              calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
-              className={rise(6).className} style={rise(6).style} />
-          </aside>
+          {tab === "story" && (
+            <div className="space-y-10 px-5 md:px-0">
+              <div className="grid gap-6 md:grid-cols-[minmax(0,420px)_minmax(0,1fr)] md:items-center md:gap-12">
+                {/* ?menu=1: the reader on its chapter menu, as the game's 活動記録 button opened it */}
+                <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} />
+                {/* not for a part the index no longer has */}
+                {resume && (!story || resumedPart) && (
+                  // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
+                  <a href={`${BASE}?resume=1`} className="group flex items-center gap-3">
+                    {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface" />}
+                    <span className="min-w-0">
+                      <span className="block text-xs text-muted">Continue reading</span>
+                      <span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : " "}</span>
+                      <span className="block text-xs text-muted">
+                        {resumedPart ? `${resumedPart.p.label} · ` : ""}line {resume.lineNumber} of {resume.totalTurns}
+                      </span>
+                    </span>
+                  </a>
+                )}
+              </div>
+              <StoryCarousel
+                series={chapters}
+                reading={resumedPart?.s.id ?? null}
+                summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
+              />
+            </div>
+          )}
 
-          {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
-              only once the concerts are in */}
-          <section className={`md:col-start-1 md:row-start-2 ${rise(7).className}`} style={rise(7).style} onPointerLeave={() => setPreview(null)}>
-            {concerts.length > 0 && (
-              <>
-                <h2 className="flex items-baseline gap-2">
-                  <span className="text-lg font-medium">Fes×LIVE</span>
-                  <span className="text-sm text-muted">in 3D</span>
-                </h2>
-                <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
-                <ol className="mt-3 divide-y divide-line border-y border-line">
-                  {concerts.map((l) => {
-                    const clip = posterOf(l.viewer!.id);
-                    // the stage shows what the list points at: a live's clip, or the montage again over a live without one.
-                    // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
-                    const id = clip ? l.viewer!.id : null;
-                    return (
-                      <li key={l.archiveId ?? l.name}>
-                        <a
-                          href={`${BASE}live.html?live=${encodeURIComponent(l.viewer!.id)}`}
-                          onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
-                          onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
-                          onBlur={() => setPreview(null)}
-                          className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
-                        >
-                          {clip || l.thumbnail ? (
-                            <img
-                              src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
-                              alt=""
-                              loading="lazy"
-                              className="aspect-video w-24 shrink-0 rounded-md bg-surface object-cover md:w-28"
-                            />
-                          ) : (
-                            // the archive has no thumbnail for it (the 2023 lives)
-                            <span className="aspect-video w-24 shrink-0 rounded-md bg-surface md:w-28" />
-                          )}
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
-                            <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
-                          </span>
-                          <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
-                            {l.viewer!.songs ? `${l.viewer!.songs} songs` : ""}
-                            <span className="block">{l.playingTime ? fmtClock(l.playingTime, l.playingTime) : ""}</span>
-                          </span>
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </>
-            )}
-            {/* always there, so the lives stay reachable when the list doesn't load */}
-            <a href={`${BASE}live.html`} className={`mt-3 inline-block py-2 text-sm ${TEXT_LINK}`}>
-              {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
-            </a>
-            {/* the gacha simulator (#156) is on the beta only until it goes to everyone (docs/beta.md) */}
-            {__BETA__ && <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} className="mt-8" />}
-          </section>
+          {tab === "characters" && (
+            <div className="space-y-10 px-5 md:px-0">
+              {/* a plain button in the game's gradient (the home menu's コレクション picture fades to black on its right, which
+                  smudged on the dark page: the user chose this, 2026-12-20) */}
+              <a
+                href={`${BASE}characters.html`}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+              >
+                Open the character viewer
+                <ChevronRight size={16} aria-hidden />
+              </a>
+              <MembersRow />
+            </div>
+          )}
+
+          {tab === "gacha" && (
+            <div className="px-5 md:px-0">
+              <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} />
+              <a href={`${BASE}cards.html`} className={`inline-block py-2 text-sm ${TEXT_LINK}`}>
+                Every card
+              </a>
+            </div>
+          )}
+
+          {tab === "sekai" && (
+            <div className="px-5 md:px-0">
+              <SekaiMvs linkClass={TEXT_LINK} />
+            </div>
+          )}
         </div>
-
-        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(8).className}`} style={rise(8).style}>
+        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(6).className}`} style={rise(6).style}>
           <p className="flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
