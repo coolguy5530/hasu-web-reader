@@ -13,6 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 const args = {};
 const argv = process.argv.slice(2);
@@ -53,6 +54,7 @@ async function main() {
   await withTimeout(fetch(`${receiver}/thumb/check`, { method: "OPTIONS" }), 5000, "receiver").catch(() => {
     throw new Error(`no receiver at ${receiver}: start scripts/costume_thumbs_receiver.py`);
   });
+  await holdHeavyLock("render_costume_thumbs.mjs"); // one heavy browser at a time on the Mac
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   proc = spawn(chrome, [
     ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),
