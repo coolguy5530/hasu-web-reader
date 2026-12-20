@@ -5,6 +5,9 @@
 - The featured cards (`PickUpCardSeriesId_1..6`, the game's order) fill the picture as equal panels, the full height:
   each card's middle-vertical art (gacha/card/<series>.webp, 512 × 704, what the game's top screen shows of them) cut
   to its panel; a single card, its full art before training (gacha/card-full/<card id>.webp, 1280 × 830) instead.
+  A single vertical card (BR, mBR: the birthday banners, 26; its full art a portrait picture stored a quarter turn
+  anticlockwise) makes the picture portrait, 830 × 1280, the art turned upright (the user's ask, 2026-12-19); the
+  build gives those pages that size (src/gacha/share.ts, shareImageSize).
   The five banners that feature no card (2023's MEMORY banners) show their top still (gacha/top/<id>.webp, a collage
   of the pool's cards); a banner with neither would show its banner art, blurred.
 - The banner (gacha/banner/<id>.webp, 480 × 168, the game's `image_gacha_banner_<id>` with its frame) at 1.35×, bottom
@@ -27,7 +30,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 INDEX = ROOT / "public" / "data" / "gacha_index.json"
-W, H = 1200, 630
+PORTRAIT = (830, 1280)
+VERTICAL = ("BR", "mBR")
 BANNER_SCALE = 1.35
 MARGIN = 30
 GAP = 4  # the dark line between panels
@@ -43,9 +47,15 @@ def cover(img: Image.Image, w: int, h: int, top: float = 0.5) -> Image.Image:
 
 def compose(banner: dict, cards: dict, store: Path) -> Image.Image:
     gacha = store / "gacha"
-    out = Image.new("RGB", (W, H), (11, 14, 20))
     featured = [s for s in banner["featured"] if str(s) in cards]
-    if featured:
+    vertical = len(featured) == 1 and cards[str(featured[0])]["r"] in VERTICAL
+    W, H = PORTRAIT if vertical else (1200, 630)
+    out = Image.new("RGB", (W, H), (11, 14, 20))
+    if vertical:
+        art = Image.open(gacha / "card-full" / f"{cards[str(featured[0])]['c']}.webp").convert("RGB")
+        # a quarter turn clockwise: upright
+        out = cover(art.transpose(Image.Transpose.ROTATE_270), W, H)
+    elif featured:
         n = len(featured)
         for i, series in enumerate(featured):
             x0, x1 = round(i * W / n), round((i + 1) * W / n)
