@@ -399,6 +399,9 @@ go-ahead (a worker architecture).
     over the 256 px one it has (the copies' `storedCopy` keeps the first pick; it never matched the choreo viewer's
     unversioned costume URLs until this change).
   - What a visit stores: fes-20260330's first load 57.7 MB in 90 copies, the loop's song 86.9 MB, A and B 118.8 MB.
+  - **Chunks gzip-encoded in the bucket** (#302, 2026-12-20; asset-server.md, "Downloading"): the same first visit
+    downloads 6.9 MB of chunks instead of 16.5 (55.9 MB in all instead of 65.7), the song's first pass 9.2 MB of chunks
+    instead of 21.9; what's stored doesn't change (the copies were gzipped already).
   - The frame after a load (paused at 1100 s, members, venue and crowd in view), same Chrome set-up: main's and the
     change's first loads, and the change's load from the copies, differ by 4–11 px of 2.96 M, 4 of them in the 3D view, as
     two runs of main do.

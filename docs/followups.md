@@ -86,12 +86,6 @@ Other sessions have these. Check before starting something that overlaps.
   ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
   uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
   score the same or higher since).
-- **Serve the live chunks compressed** (#302) (2026-12-19, found measuring #165): the bucket stores the motion, lip and
-  sub-bone `.bin` chunks without `Content-Encoding`, so a minute of a live downloads 4.0–5.4 MB (fes-20251031, fes-20260330,
-  whole lives: 472 and 410 MB) where gzip -6 makes it 1.7–2.4 MB (200 and 180 MB). A first visit, every minute played and every live
-  not yet kept (`src/assetCache.ts`) would download 57–58% less. Needs the chunks re-uploaded `--gzip-local=bin` (or Brotli,
-  as the GLBs) and the versions regenerated: a bucket write of every live's chunks **(ask)**. Browsers decode it
-  transparently; the chunk loader reads `arrayBuffer()` and doesn't look at the encoding.
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience

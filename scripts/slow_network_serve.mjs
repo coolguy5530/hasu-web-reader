@@ -6,7 +6,7 @@
 //   node scripts/slow_network_serve.mjs --dist .inspect-tmp/slow-network/dist --kbps 1600 --rtt 150 --probe
 //
 // /a/<path> answers 302 -> /s/<path>, as the signer redirects to the signed bucket URL; /s/<path> serves the shared
-// store's file (the main checkout's public/assets/) with the bucket's CORS, Cache-Control and gzip (GLB / JSON); the
+// store's file (the main checkout's public/assets/) with the bucket's CORS, Cache-Control and encoding (GLB / JSON / chunks); the
 // build's files get GitHub Pages' (max-age=600, gzip). `--probe` puts scripts/slow_network_probe.js first in index.html;
 // it posts the page's audio events to /__log. `--out` gets requests.jsonl (every response: when, how long, bytes, aborted)
 // and page.jsonl, emptied at start; the TLS key and certificate are made there once (trust cert.pem in the simulator:
@@ -184,7 +184,7 @@ server.on("request", async (req, res) => {
   if (resolve(file) !== root && !resolve(file).startsWith(root + sep)) return send(res, 404, cors, Buffer.alloc(0), meta);
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
-  const gzip = isAsset ? /\.(glb|json)$/.test(file) : /\.(json|js|css|html)$/.test(file);
+  const gzip = isAsset ? /\.(glb|json|bin)$/.test(file) : /\.(json|js|css|html)$/.test(file);
   const encoded = gzip && !(PROBE && file.endsWith("index.html"));
   let buf;
   try {
