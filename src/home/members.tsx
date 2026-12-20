@@ -10,7 +10,7 @@ const BASE = import.meta.env.BASE_URL;
 
 /**
  * The front page's Members row: the members as the game's own select cards (the sprites the character viewer's
- * member picker shows, live/ui/chara/), by unit in the game's order with the unit's name over each group, swiped
+ * member picker shows, live/ui/chara/; the 106th term's from the official site, OFFICIAL_FACES), by unit in the game's order with the unit's name over each group, swiped
  * sideways like the Story row (arrows where the pointer is a mouse). A card opens the character viewer on her
  * (characters.html?who=<her letter>, in the outfit the viewer gives her); the heading opens it as it starts.
  */
@@ -30,11 +30,16 @@ const LOGOS: Record<string, { url: string; w: number; h: number; tall?: boolean 
 };
 
 /**
- * Members who joined after the game ended, so the dump has no card, colour or model for them: the 106th term's Mion
- * Shinowa (紫輪 みおん). Her card is drawn in the shape of the game's (frame, grey name plate) around a face crop of the
- * official site's visual (assets/official/), greyed out as not in the game, and opens her page on the official site
- * (user's request, 2026-12-19; docs/data-not-from-the-dump.md).
+ * The official site's face close-ups from its member list (member/<n>_thumb.png, in assets/official/), drawn as cards
+ * in the shape of the game's (DrawnCard): for Maika and Aoi in place of their game cards, and for members who joined
+ * after the game ended, so the dump has no card, colour or model for them: the 106th term's Mion Shinowa (紫輪 みおん),
+ * greyed out as not in the game, opening her page on the official site (user's requests, 2026-12-19;
+ * docs/data-not-from-the-dump.md).
  */
+const OFFICIAL_FACES: Record<number, string> = {
+  9012: "/assets/assets/official/member_12_face.webp",
+  9013: "/assets/assets/official/member_13_face.webp",
+};
 const NOT_IN_GAME: Record<string, { ja: string; en: string; face: string; href: string }[]> = {
   "106th term": [
     { ja: "紫輪 みおん", en: "Mion Shinowa", face: "/assets/assets/official/member_14_face.webp", href: "https://www.lovelive-anime.jp/hasunosora/member/14/" },
@@ -54,6 +59,23 @@ function unitBox(colours: string[]): CSSProperties {
     backgroundSize: "100% 3px, 100% 100%, 100% 100%",
     backgroundRepeat: "no-repeat",
   };
+}
+
+/**
+ * A card drawn in the game's select card's proportions (its frame 223 × 283 px of the 263 × 323 sprite, 12 px down;
+ * 3 px border, grey name plate) around a picture, so it lines up with the sprites beside it. Its <li> is the container.
+ */
+function DrawnCard({ ja, face, inactive }: { ja: string; face: string; inactive?: boolean }) {
+  return (
+    <span className="block pb-[12.56%] pt-[5.38%]">
+      <span
+        className={`relative block aspect-[223/283] overflow-hidden rounded-[6.3cqw] bg-[#9a9a9a] shadow-[0_1.8cqw_9cqw_rgb(226_226_226/0.45)] group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action ${inactive ? "opacity-60 grayscale transition-opacity group-hover:opacity-90" : ""}`}
+      >
+        <img src={assetUrl(face)} alt="" loading="lazy" width={300} height={300} className="absolute left-[1.35cqw] top-[1.35cqw] h-[98.65cqw] w-[97.3cqw] rounded-t-[5cqw] object-cover" />
+        <span lang="ja" className="absolute inset-x-0 bottom-0 flex h-[26.5cqw] items-center justify-center font-jp text-[10.8cqw] font-medium text-white">{ja}</span>
+      </span>
+    </span>
+  );
 }
 
 export function MembersRow({ className, style }: { className?: string; style?: CSSProperties }) {
@@ -102,28 +124,25 @@ export function MembersRow({ className, style }: { className?: string; style?: C
             <ul className="flex gap-3" aria-label={u.en}>
               {u.members.map((m) => (
                 // 96 px, narrower where a box of three (3 cards, 2 gaps, its padding: 48 px) would overflow the row
-                <li key={m.cid} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0">
+                <li key={m.cid} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0 [container-type:inline-size]">
                   <a href={`${BASE}characters.html?who=${letterOf(m.cid)}`} aria-label={`${m.ja} ${m.en} in 3D`} className="group block focus-visible:outline-none">
-                    {/* the sprite has a transparent margin round its frame (its drop shadow): drawn wider than the column
-                        so the frame meets the column's edges and the name under it lines up */}
-                    <span className="block rounded-lg group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action">
-                      <img src={assetUrl(cardUrl(m))} alt="" loading="lazy" width={263} height={323} className="-ml-[9%] h-auto w-[118%] max-w-none" />
-                    </span>
+                    {OFFICIAL_FACES[m.cid] ? (
+                      <DrawnCard ja={m.ja} face={OFFICIAL_FACES[m.cid]} />
+                    ) : (
+                      // the sprite has a transparent margin round its frame (its drop shadow): drawn wider than the
+                      // column so the frame meets the column's edges and the name under it lines up
+                      <span className="block rounded-lg group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action">
+                        <img src={assetUrl(cardUrl(m))} alt="" loading="lazy" width={263} height={323} className="-ml-[9%] h-auto w-[118%] max-w-none" />
+                      </span>
+                    )}
                     <span className="mt-1 block truncate text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">{m.en.split(" ")[0]}</span>
                   </a>
                 </li>
               ))}
               {NOT_IN_GAME[u.en]?.map((m) => (
-                // container: the card's frame, border and plate in the sprite's proportions (its frame 223 × 283 px of
-                // the 263 × 323 sprite, 12 px down), so it lines up with the game's cards beside it
                 <li key={m.en} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0 [container-type:inline-size]">
                   <a href={m.href} target="_blank" rel="noopener noreferrer" aria-label={`${m.ja} ${m.en}, not in the game (official site)`} className="group block focus-visible:outline-none">
-                    <span className="block pb-[12.56%] pt-[5.38%]">
-                      <span className="relative block aspect-[223/283] overflow-hidden rounded-[6.3cqw] bg-[#9a9a9a] opacity-60 shadow-[0_1.8cqw_9cqw_rgb(226_226_226/0.45)] grayscale transition-opacity group-hover:opacity-90 group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-action">
-                        <img src={assetUrl(m.face)} alt="" loading="lazy" width={230} height={233} className="absolute left-[1.35cqw] top-[1.35cqw] h-[98.65cqw] w-[97.3cqw] rounded-t-[5cqw] object-cover" />
-                        <span lang="ja" className="absolute inset-x-0 bottom-0 flex h-[26.5cqw] items-center justify-center font-jp text-[10.8cqw] font-medium text-white">{m.ja}</span>
-                      </span>
-                    </span>
+                    <DrawnCard ja={m.ja} face={m.face} inactive />
                     <span className="mt-1 flex items-center gap-1 text-xs text-muted group-hover:text-fg">
                       <span className="truncate group-hover:underline group-hover:underline-offset-4">{m.en.split(" ")[0]}</span>
                       <ExternalLink size={11} className="shrink-0" aria-hidden />

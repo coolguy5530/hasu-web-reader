@@ -1064,7 +1064,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "3d/tears/3d_tears_1052": "84b6245f",
   "3d/tears/3d_tears_9007": "1db81c57",
   "assets/charaicon": "b946e373",
-  "assets/official": "5a18e286",
+  "assets/official": "b142cb79",
   "bgm": "7f3a55e5",
   "gacha": "36479a87",
   "gacha/anim": "7a31de16",
