@@ -768,6 +768,13 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
   docs bucket beyond what the docs link.
+- **The deployed signer and hasu-admin are built from `beta`, not `main`** (since 2026-12-19): the gacha's routes and
+  `gacha/` prefix (#156) and the karaoke fixes route (#113) are there and not on `main` yet. Deploy either service from
+  an up-to-date `origin/beta` (merge your branch into it first), and compare the running revision's env with yours.
+  On 2026-12-20 a signer deployed from `main` + #113 (`00015-t2l`) dropped `gacha/` (403 for about 6 minutes, until
+  traffic went back to `00014-bm9`), and its admin dropped the Gacha tab; both were redeployed from the merged `beta`
+  (`00016-spr`, `hasu-admin-00009-kgd`). A traffic move with `--to-revisions` pins it: the next deploy then needs
+  `gcloud run services update-traffic … --to-latest`.
 
 ## Keeping this doc current
 

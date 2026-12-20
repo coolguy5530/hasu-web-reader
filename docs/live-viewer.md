@@ -713,7 +713,9 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   one style per member) and import the edited timings and singers back.
 - **Fixes from viewers** (#113, 2026-12-19; in the beta build only until the user says go: `KARAOKE_FIXES_ON` in
   `src/live/KaraokeFixSheet.tsx`). Decided with the user that day: the signer and a private bucket, anonymous with an
-  optional note, reviewed on the admin site, applied by a script that uploads only after the user's OK for each batch.
+  optional note, reviewed on the admin site, applied by a script that uploads only after the user's OK for each batch. Live in the beta since
+  2026-12-20 (the user's OK): `gs://hasu-archive-fixes` made, signer `00016-spr`, hasu-admin `00009-kgd`, the log
+  exclusion widened, beta `b90080aa`.
   - *Sending one.* With the lyrics on, ⚑ beside the play bar's ♪ pauses and opens a sheet on the line just sung (it
     also lists the two before it, and the next when it's already up). **Timing** nudges the whole line earlier or later
     in 0.1 s steps (3 s at most), and Play hears it with the nudge; **Singer** picks members of that live, or Everyone.
