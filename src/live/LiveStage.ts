@@ -672,6 +672,7 @@ export class LiveStage {
         if (face !== undefined) this.faceReady.set(costume, face);
         this.invalidate();
       },
+      worn: () => this.wornScenes(),
       onTopMip: (scene) => {
         for (const m of this.members.values()) {
           for (const rig of m.ready.values()) if (rig.model === scene) rig.textureBytes = textureBytes(scene, rig.looks);
@@ -1735,7 +1736,8 @@ export class LiveStage {
       subBones: createSubBoneController(built.model),
       cutouts: cutoutsOf(built.looks),
       free: () => {
-        built.model.userData.__unloaded = true; // (its top mip level, if queued, is dropped)
+        // (its top mip levels, and its grafted head's, if queued, are dropped)
+        this.kit.unloaded(built.model);
         built.cloth?.dispose();
         this.freeParts([built.model], built.looks);
       },
@@ -2750,7 +2752,8 @@ export class LiveStage {
   private unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
-    model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
+    // its top mip levels, and its grafted head's, if still queued or downloading, are dropped
+    this.kit.unloaded(model);
     this.dropPjsk(rig.pjsk);
     rig.pjsk = null;
     rig.pjskWanted = null;
@@ -2877,9 +2880,28 @@ export class LiveStage {
     this.dirty = true;
   }
 
-  /** The lips and helper bones at t have arrived (or don't exist): what an offline render waits for besides motion. */
+  /**
+   * The lips and helper bones at t have arrived (or don't exist), and the costumes on stage have their textures' top
+   * mip level (deferredMip0.ts): what an offline render (Export MP4, live_capture.mjs) waits for besides motion.
+   */
   timedReady(t: number): boolean {
-    return this.lips.ready(t) && (!this.subBones || this.subs.ready(t));
+    return this.lips.ready(t) && (!this.subBones || this.subs.ready(t)) && !this.topMipsOnStage();
+  }
+
+  /** Whether a costume worn on stage still waits for its textures' top mip level (deferredMip0.ts). */
+  private topMipsOnStage(): boolean {
+    return this.kit.topMipsPendingFor(this.wornScenes());
+  }
+
+  /** The loaded GLBs' scenes drawn on stage: the members' models and the heads grafted onto them (their donors). */
+  private wornScenes(): Set<THREE.Object3D> {
+    const worn = new Set<THREE.Object3D>();
+    for (const m of this.members.values()) {
+      if (!m.present || !m.active?.model) continue;
+      worn.add(m.active.model);
+      for (const d of this.kit.scenesOf(m.active.model)) worn.add(d);
+    }
+    return worn;
   }
 
   /** Whether update(t) would draw a different frame from the last one (see `dirty`). */

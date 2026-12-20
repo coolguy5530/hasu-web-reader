@@ -74,13 +74,28 @@ let failed = false;
 
 const next = (page) => page.getByRole("button", { name: "Next line" }).first();
 
-/** the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most) */
+/**
+ * the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most), and
+ * its members' textures at full size (their top mip levels, src/engine/deferredMip0.ts, asked for as the stage settles:
+ * none running for a second; 60 s at most, then a warning)
+ */
 async function waitForStage(page) {
-  for (let i = 0; i < 1800; i++) {
-    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") return true;
+  for (let i = 0; ; i++) {
+    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") break;
+    if (i >= 1800) return false;
     await page.waitForTimeout(50);
   }
-  return false;
+  // none running for a whole second (a member loaded after the gate starts hers a little later), 60 s at most
+  let quiet = 0;
+  for (let i = 0; quiet < 20; i++) {
+    if (i >= 1200) {
+      console.warn("  the members' full-size textures didn't all arrive within 60 s: capturing anyway");
+      break;
+    }
+    quiet = (await page.evaluate(() => window.__topMips?.pending() ?? 0).catch(() => 0)) === 0 ? quiet + 1 : 0;
+    await page.waitForTimeout(50);
+  }
+  return true;
 }
 
 const pageNow = (page) => page.evaluate(() => performance.now());

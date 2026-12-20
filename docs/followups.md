@@ -320,7 +320,7 @@ Other sessions have these. Check before starting something that overlaps.
   and WebKit ignores `latencyHint`. Next: the user's screen recording with sound, and whether turning the 3D stage off
   makes it go away (load on the phone vs. the audio path).
 - **The slow-link test for the BGM-first hold, on a phone** (#213) (2026-12-18; docs/story-reader.md "Slow networks"):
-  `StageCanvas.slowLink` reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
+  `slowLink` (src/engine/slowLink.ts) reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
   link has no TCP slow start or loss, so whether a fast phone link with long round trips reads as slow (and pays about
   two round trips on line 1) isn't known. Check on a real iPhone (Safari's Resource Timing) on Wi-Fi and cellular.
 
