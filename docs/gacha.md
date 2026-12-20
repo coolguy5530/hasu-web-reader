@@ -83,8 +83,8 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
   pivot x = 1 − p, so it rides in from off the left edge to off the right. Dragged, tapped, or stepped with the
   arrows (`ui_gacha_main_swipe_left/right`). It shows the filtered banners in the list's order, not just those on at
-  the time; the dots (`ui_common_carousel_on/off`) show a window of 9 around the banner on screen, as 215 dots wouldn't
-  fit. The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
+  the time; where the game had its dots (`CommonCarouselIndicator`, one per banner on at the time), a scrubber over the whole list
+  and an "N / total" count stand instead (2026-12-19: a window of dots over 215 banners didn't say where you were). The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
   closes it. A phone on its side gets the wide layout, the header scaled down with the frame.
 - **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result, and the "reached" note when the points cross the next
   multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
