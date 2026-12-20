@@ -1924,12 +1924,6 @@ export class LiveStage {
       copy?.quaternion.copy(rest.quaternion);
       if (rest.position) copy?.position.copy(rest.position);
     }
-    // a cloth skirt's own geometry is the stage's deformed one: the clone takes the skirt's original
-    model.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      const rest = mesh.isMesh ? (mesh.geometry.userData.clothRestGeometry as THREE.BufferGeometry | undefined) : undefined;
-      if (rest) mesh.geometry = rest;
-    });
     // own materials (object space), sharing the stage's textures
     const materials: THREE.Material[] = [];
     const own = (m: THREE.Material) => {
@@ -1975,6 +1969,10 @@ export class LiveStage {
     model.traverse((o) => {
       const sk = (o as THREE.SkinnedMesh).skeleton;
       if (sk) skeletons.add(sk);
+      // a cloth skirt's own geometry is the stage's deformed one: the clone takes the skirt's original
+      const mesh = o as THREE.Mesh;
+      const rest = mesh.isMesh ? (mesh.geometry.userData.clothRestGeometry as THREE.BufferGeometry | undefined) : undefined;
+      if (rest) mesh.geometry = rest;
     });
     // while it's shown, unloading the rig must leave the geometry and textures they share (freeParts keeps them)
     this.clones.add(model);

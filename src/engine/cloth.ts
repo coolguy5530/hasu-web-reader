@@ -217,7 +217,7 @@ export interface CostumeCloth {
   dispose(): void;
   /**
    * The local poses of the nodes it moves (cloth bones, spring bones, RotationConstraints' nodes) as the costume was
-   * built, at rest: for a copy of a posed rig that has no cloth of its own (LiveStage.cloneRig).
+   * built, at rest (copies): for a copy of a posed rig that has no cloth of its own (LiveStage.cloneRig).
    */
   restPose(): ClothRestPose;
   /**
@@ -3441,9 +3441,9 @@ class RotationConstraints {
     for (const it of this.items) it.node.quaternion.copy(it.initial);
   }
 
-  /** The prefab's rotations, into `out`. */
+  /** The prefab's rotations, into `out` (copies). */
   addRest(out: ClothRestPose): void {
-    for (const it of this.items) out.set(it.node, { quaternion: it.initial });
+    for (const it of this.items) out.set(it.node, { quaternion: it.initial.clone() });
   }
 }
 
@@ -3488,7 +3488,7 @@ export function createCostumeCloth(
       restPose() {
         const out: ClothRestPose = new Map();
         constraints?.addRest(out);
-        for (const [node, quaternion] of utj.restRotations()) out.set(node, { quaternion });
+        utj.addRest(out);
         return out;
       },
     };
@@ -3621,7 +3621,7 @@ export function createCostumeCloth(
     restPose() {
       const out: ClothRestPose = new Map();
       constraints?.addRest(out);
-      for (const b of boneSims) for (const e of b.entries) out.set(e.node, { quaternion: e.restLocalQ, position: e.restLocalPos });
+      for (const b of boneSims) for (const e of b.entries) out.set(e.node, { quaternion: e.restLocalQ.clone(), position: e.restLocalPos.clone() });
       return out;
     },
   };

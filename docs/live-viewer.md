@@ -1951,6 +1951,10 @@ work, and the traps:
     drawing until release. A costume already on stage is cloned (`cloneRig`: shared geometry and textures; its
     own skeleton, materials and object-space binds, recorded per mesh by `bindObjectSpace`), so it needs no
     download or upload. Anything else is built by `buildModel` like a stage rig.
+  - **No cloth in the preview: hair and skirts at rest.** A clone takes the stage cloth's rest pose
+    (`CostumeCloth.restPose`: bone cloths, UTJ springs, rotation constraints) and a cloth skirt's original
+    geometry (`clothRestGeometry`), as a built model and the story reader's preview are. Before 2026-12-19 it kept
+    the stage's last cloth step: a costume picked mid-dance stood with its strands and train flung out (PR #286).
   - **The grid has one tile per series**, its hairstyles (catalog `hair` = masterdata 髪型) in a balloon, like
     Sekai's colours. The hairstyle numbers are per character (Sayaka's usual is 09), so a tile is tagged only
     when its hairstyle isn't her most common one.
