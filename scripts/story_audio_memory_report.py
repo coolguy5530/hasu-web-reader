@@ -1,11 +1,13 @@
 """A scripts/story_audio_sim.py run's memory next to its audio (#193): per `--step` seconds since the page opened, the
 largest WebContent process's and the GPU process's physical footprint, the line, and what went wrong in the audio then
-(dropouts in what the graph rendered, late renders (the probe's worklet, or the audio clock with probe-lite), main-thread stalls) and WebKit
-memory-pressure posts.
+(dropouts in what the graph rendered, late renders, main-thread stalls) and WebKit memory-pressure posts.
 
     uv run --with numpy scripts/story_audio_memory_report.py .inspect-tmp/slow-network/main-slow [--step 5]
 
-(the run's prefix: <prefix>-page.jsonl, <prefix>.pcm, <prefix>-mem.jsonl)
+(the run's prefix: <prefix>-page.jsonl, <prefix>.pcm, <prefix>-mem.jsonl). A dropout's time is the recording's frame
+counted from the recorder's start, so after the AudioContext was interrupted or suspended (a ctx-state in the log) the
+later ones show early by that long. Late renders: the worklet's `underrun`, or with probe-lite the audio clock's
+`clock-lag` (the probe logs one or the other).
 """
 
 import json
@@ -13,25 +15,17 @@ import sys
 
 import numpy as np
 
+from story_audio_dropouts import find_dropouts  # (scripts/, the script's own directory)
+
 argv = sys.argv[1:]
 args = [a for i, a in enumerate(argv) if not a.startswith("--") and not (i and argv[i - 1] == "--step")]
 step = float(sys.argv[sys.argv.index("--step") + 1]) if "--step" in sys.argv else 5.0
 
 
 def dropouts(pcm: str, rate: int) -> list[tuple[float, float]]:
-    """(seconds into the recording, ms) of each run of exact zeros inside a sound (story_audio_dropouts.py)."""
-    x = np.fromfile(pcm, dtype="<i2").astype(np.float32) / 32768
-    zero = x == 0
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], zero.astype(np.int8), [0]])))
-    ctx = int(0.005 * rate)
-    out = []
-    for s, e in zip(edges[::2], edges[1::2]):
-        if e - s < 32 or s < ctx or e + ctx > len(x):
-            continue
-        # (longer than 200 ms: a pause between sounds, the BGM on its <audio> fallback outside the graph)
-        if (e - s) / rate <= 0.2 and np.sqrt((x[s - ctx:s] ** 2).mean()) > 0.003 and np.sqrt((x[e:e + ctx] ** 2).mean()) > 0.003:
-            out.append((s / rate, (e - s) / rate * 1000))
-    return out
+    """story_audio_dropouts.py's dropouts in the run's recording, up to 200 ms long: longer silences are pauses between
+    sounds (or the BGM on its <audio> fallback, outside the graph)."""
+    return find_dropouts(np.fromfile(pcm, dtype="<i2").astype(np.float32) / 32768, rate, max_ms=200)
 
 
 for prefix in args:

@@ -133,26 +133,27 @@
       // Without a worklet (the page's URL has probe-lite): the site uses none, and in WebKit an AudioWorklet moves the
       // graph's rendering onto its own thread, with a JS heap of its own to collect (#193). Late renders without it, from
       // the main thread: the audio clock falls behind performance.now() by the time that didn't render, for good, so
-      // sampling it every 200 ms misses none however late the timer runs (a jump of more than 20 ms is one)
-      let clockBase = null;
-      let lastLag = 0;
-      let clockTicks = 0;
-      this.addEventListener("statechange", () => (clockBase = null));
-      setInterval(() => {
-        if (ctx.state !== "running") return;
-        const lag = performance.now() - ctx.currentTime * 1000;
-        if (clockBase === null) {
-          clockBase = lag;
-          lastLag = 0;
-          return;
-        }
-        const d = Math.round(lag - clockBase);
-        if (d - lastLag > 20) push({ ev: "clock-lag", ms: d - lastLag, lag: d });
-        lastLag = Math.max(lastLag, d);
-        if (++clockTicks % 50 === 0) push({ ev: "clock", lag: d }); // (every 10 s: the check is alive)
-      }, 200);
+      // sampling it every 200 ms misses none however late the timer runs (a jump of more than 20 ms is one). Only then:
+      // with the worklet its own check counts them (underrun), and both would count each one twice
       if (new URLSearchParams(location.search).has("probe-lite")) {
         push({ ev: "probe-lite" });
+        let clockBase = null;
+        let lastLag = 0;
+        let clockTicks = 0;
+        this.addEventListener("statechange", () => (clockBase = null));
+        setInterval(() => {
+          if (ctx.state !== "running") return;
+          const lag = performance.now() - ctx.currentTime * 1000;
+          if (clockBase === null) {
+            clockBase = lag;
+            lastLag = 0;
+            return;
+          }
+          const d = Math.round(lag - clockBase);
+          if (d - lastLag > 20) push({ ev: "clock-lag", ms: d - lastLag, lag: d });
+          lastLag = Math.max(lastLag, d);
+          if (++clockTicks % 50 === 0) push({ ev: "clock", lag: d }); // (every 10 s: the check is alive)
+        }, 200);
         return;
       }
       const start = () => {

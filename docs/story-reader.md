@@ -355,7 +355,7 @@ simulator on the same link (`docs/dev-environment.md`, "A slow phone network"), 
     MB, 683 → 558 MB) and tripled the main-thread stalls (up to 9–10 s). Over 170–200 s of audio a run, on both parts,
     there were 0 late renders and the audio clock's cumulative lag stayed within −10…+7 ms. Without pressure it was the
     same. The probe's own AudioWorklet gave 4 late renders (62–108 ms) in one of two runs, and none without it: in
-    WebKit a worklet moves the rendering onto its thread, so the probe now leaves it out (`--lite`). What the simulator
+    WebKit a worklet moves the rendering onto its thread, so measure with it left out (`--lite`, opt-in). What the simulator
     can't do is the phone's part: the Mac neither compresses the tab's memory nor jetsams it. So memory pressure remains
     a plausible mechanism (the slack is 2.7 ms), unproven, and the only way left to test it is the phone itself.
 

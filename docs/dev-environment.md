@@ -217,7 +217,7 @@ be there (`npm run cache-assets -- <scriptId>`).
   time ("One heavy thing at a time" above): reuse the booted one, and shut yours down when the check is done.
 - `uv run --with numpy scripts/story_audio_dropouts.py <name>.pcm` counts dropouts (exact digital silence inside a sound)
   and writes `<name>.wav` to listen to; the Chrome runs keep theirs as `<name>.pcm` too.
-- Safari with its memory alongside (#193): `python3 -I scripts/story_audio_sim.py --udid <udid> --dist <dist> --story
+- Safari with its memory alongside (#193): `uv run scripts/story_audio_sim.py --udid <udid> --dist <dist> --story
   <slug> --kbps 1600 --rtt 150 --secs 120 --name <name> --lite [--notify org.WebKit.lowMemory --notify-every 2]
   [--nocache] [--no-tap]` does a whole run (sandbox off): empties Safari's caches and website data, serves the build,
   samples the device's WebContent, GPU and Networking processes' physical footprint every 250 ms from the Mac

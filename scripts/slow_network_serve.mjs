@@ -20,6 +20,10 @@ import { fileURLToPath } from "node:url";
 import { brotliCompress, gzip as gzipAsync, constants as zlibConstants } from "node:zlib";
 import { promisify } from "node:util";
 
+// zlib's thread pool (4 by default) compresses the bodies: with eleven costumes' Brotli in it, a small JSON's gzip would
+// wait seconds for a thread, a delay no CDN serving stored files has. (Read when the pool starts: before any async work.)
+process.env.UV_THREADPOOL_SIZE ??= "32";
+
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? [...a, [v.slice(2), all[i + 1]?.startsWith("--") ? "1" : all[i + 1] ?? "1"]] : a), [])
 );
@@ -114,8 +118,9 @@ setInterval(() => {
   }
 }, 10);
 
+/** `meta.arrived`: when the request came in (ms since start), before its body was read or compressed. */
 function send(res, status, headers, buf, meta) {
-  const start = Date.now() - t0;
+  const start = meta.arrived ?? Date.now() - t0;
   const log = (extra) => appendFileSync(reqLog, JSON.stringify({ t: start, ms: Date.now() - t0 - start, status, ...extra, ...meta }) + "\n");
   setTimeout(() => {
     if (res.destroyed || res.closed) return;
@@ -141,7 +146,7 @@ const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: read
 server.on("request", async (req, res) => {
   const u = new URL(req.url, "https://x");
   const cors = { "access-control-allow-origin": "*" };
-  const meta = { path: decodeURIComponent(u.pathname).split("/").pop() || "/", range: req.headers.range };
+  const meta = { path: decodeURIComponent(u.pathname).split("/").pop() || "/", range: req.headers.range, arrived: Date.now() - t0 };
   if (u.pathname === "/__log" && req.method === "POST") {
     let data = "";
     req.on("data", (c) => (data += c));
@@ -180,7 +185,15 @@ server.on("request", async (req, res) => {
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
   const gzip = isAsset ? /\.(glb|json)$/.test(file) : /\.(json|js|css|html)$/.test(file);
-  let buf = await body(file, gzip && !(PROBE && file.endsWith("index.html")));
+  const encoded = gzip && !(PROBE && file.endsWith("index.html"));
+  let buf;
+  try {
+    buf = await body(file, encoded);
+  } catch (e) {
+    bodies.delete(`${file}|${encoded}`); // (unreadable now: read it again next time)
+    console.warn(`${file}: ${e}`);
+    return send(res, 500, cors, Buffer.alloc(0), meta);
+  }
   if (PROBE && file.endsWith("index.html")) buf = Buffer.from(buf.toString().replace("<head>", '<head><script src="/__probe.js"></script>'));
   const head = { ...cors, "content-type": types[extname(file)] ?? "application/octet-stream",
     "cache-control": isAsset ? "public, max-age=604800" : "max-age=600", "accept-ranges": "bytes" };

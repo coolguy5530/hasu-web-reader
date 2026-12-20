@@ -5,7 +5,7 @@ of WebKit's simulated memory-pressure notifications in the device every `--notif
 `org.WebKit.lowMemory` is a synchronous critical release, a full GC and cache purge in every WebKit process;
 `org.WebKit.memoryWarning` the non-critical one).
 
-    python3 -I scripts/sim_webkit_memory.py --udid <udid> --out mem.jsonl [--every 0.25] [--secs 180] \
+    uv run scripts/sim_webkit_memory.py --udid <udid> --out mem.jsonl [--every 0.25] [--secs 180] \
         [--notify org.WebKit.lowMemory --notify-every 2]
 
 Each line: {"wall": epoch ms, "procs": [{"pid", "kind", "footprintMB", "residentMB"}]}, and {"wall", "notify"} per post.
@@ -77,8 +77,10 @@ with open(args.out, "w") as f:
                              "residentMB": round(r.resident_size / 1e6, 1), "pageins": r.pageins})
         f.write(json.dumps({"wall": round(now * 1000), "procs": rows}) + "\n")
         if args.notify and now >= next_notify:
-            subprocess.run(["xcrun", "simctl", "spawn", args.udid, "notifyutil", "-p", args.notify], capture_output=True)
-            f.write(json.dumps({"wall": round(time.time() * 1000), "notify": args.notify}) + "\n")
+            # (not waited for: the sampling goes on through the release it sets off)
+            subprocess.Popen(["xcrun", "simctl", "spawn", args.udid, "notifyutil", "-p", args.notify],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            f.write(json.dumps({"wall": round(now * 1000), "notify": args.notify}) + "\n")
             next_notify = now + args.notify_every
         f.flush()
         time.sleep(max(0.0, args.every - (time.time() - now)))

@@ -7,7 +7,7 @@ line 1 is up and then Auto, lets it read for `--secs`, and keeps `<name>-page.js
 scripts/story_audio_memory_report.py lines them up.
 
     VITE_ASSET_BASE_URL=https://127.0.0.1:5393/a npx vite build --outDir <dist>
-    python3 -I scripts/story_audio_sim.py --udid <udid> --dist <dist> --story 103-ep3-part1 --kbps 1600 --rtt 150 \
+    uv run scripts/story_audio_sim.py --udid <udid> --dist <dist> --story 103-ep3-part1 --kbps 1600 --rtt 150 \
         --secs 120 --name main-slow [--lite] [--nocache] [--no-tap] [--notify org.WebKit.lowMemory --notify-every 2] [--port 5393] [--out DIR]
 
 Use a simulator no other session has booted (docs/dev-environment.md, "A slow phone network"); the taps are in points
@@ -72,7 +72,11 @@ def wait(pred, secs):
 
 # a clean Safari: no HTTP cache, no Cache API copies (#216), no service workers
 sh("xcrun", "simctl", "terminate", args.udid, "com.apple.mobilesafari")
-data = sh("xcrun", "simctl", "get_app_container", args.udid, "com.apple.mobilesafari", "data").stdout.strip()
+container = sh("xcrun", "simctl", "get_app_container", args.udid, "com.apple.mobilesafari", "data")
+data = container.stdout.strip()
+# (only inside the device's own Safari container: an empty answer would make these paths relative to here)
+if container.returncode != 0 or not os.path.isabs(data) or args.udid not in data:
+    sys.exit(f"no Safari data container for {args.udid}: {container.stderr.strip()}")
 for sub in ("Library/Caches", "tmp", "Library/WebKit"):
     shutil.rmtree(os.path.join(data, sub), ignore_errors=True)
 
