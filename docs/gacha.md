@@ -406,6 +406,12 @@ gacha (`public/data/gacha_launcher.json`, 13 KB, so the page doesn't load the ca
 picture. Unused in 5.1.0 (no call sites): `launcher_gacha_size2_*` and `launcher_gacha_filter_*`, probably the menu
 before 2024-01-20. The NEW / PARTY badges on the button come from server flags no dump has, so they're left out.
 
+**The calendar** (`calendar.html`, 2026-12-19; docs/ui.md "Calendar") shows every dated banner on its days, with a link
+into the simulator, and the simulator's wide info panel links a banner's opening day there. Its data is
+`public/data/gacha_calendar.json` (`write_calendar` in `build_gacha_catalog.py`): the banners' dates, kinds, limited
+types and members without the prices and cards, and the school years from `generations.tsv` (the game's own switch
+times, unlike the strip's April-to-March dividers).
+
 **Loading** (`src/gacha/anim/assets.ts`), after Project SEKAI's client (7.2.0, `~/.cache/sekai-re`; notes in
 `.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
