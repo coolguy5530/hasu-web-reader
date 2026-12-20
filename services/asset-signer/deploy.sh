@@ -30,6 +30,16 @@ gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
   --member="serviceAccount:${SA_EMAIL}" \
   --role="roles/iam.serviceAccountTokenCreator" >/dev/null
 
+# viewers' karaoke fixes (karaokeFix.mjs, docs/live-viewer.md): create objects in their bucket, never read, overwrite
+# or delete them (the admin site reviews them); skipped until the bucket exists (services/fixes/setup.sh)
+FIXES_BUCKET="${FIXES_BUCKET:-hasu-archive-fixes}"
+if gcloud storage buckets describe "gs://${FIXES_BUCKET}" --project="$PROJECT" >/dev/null 2>&1; then
+  gcloud storage buckets add-iam-policy-binding "gs://${FIXES_BUCKET}" \
+    --project="$PROJECT" \
+    --member="serviceAccount:${SA_EMAIL}" \
+    --role="roles/storage.objectCreator" >/dev/null
+fi
+
 for secret in "$SECRET_NAME" "$CDN_KEY_SECRET"; do
   gcloud secrets add-iam-policy-binding "$secret" \
     --project="$PROJECT" \
@@ -39,17 +49,23 @@ done
 
 # EXTRA_ALLOWED_HOSTS (comma-separated) is appended to env.yaml's ALLOWED_HOSTS for this deploy only,
 # e.g. a host that must keep working during a move but shouldn't be in the repo
-ENV_FILE="${DIR}/env.yaml"
+ENV_FILE="$(mktemp)"
+# the build context: this folder and ../shared (the fixes store and GCS helper, also used by services/admin/)
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$ENV_FILE" "$STAGE"' EXIT
 if [ -n "${EXTRA_ALLOWED_HOSTS:-}" ]; then
-  ENV_FILE="$(mktemp)"
-  trap 'rm -f "$ENV_FILE"' EXIT
   sed -E "s/^(ALLOWED_HOSTS: \"[^\"]*)\"/\1,${EXTRA_ALLOWED_HOSTS}\"/" "${DIR}/env.yaml" > "$ENV_FILE"
+else
+  cp "${DIR}/env.yaml" "$ENV_FILE"
 fi
+cp -R "$DIR" "$STAGE/asset-signer"
+cp -R "${DIR}/../shared" "$STAGE/shared"
+cp "${DIR}/Dockerfile" "$STAGE/Dockerfile"
 
 gcloud run deploy "$SERVICE" \
   --project="$PROJECT" \
   --region="$REGION" \
-  --source="$DIR" \
+  --source="$STAGE" \
   --service-account="$SA_EMAIL" \
   --allow-unauthenticated \
   --cpu=1 \
