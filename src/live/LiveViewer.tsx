@@ -246,6 +246,29 @@ function save(key: string, value: string | null) {
   }
 }
 
+/** Where playback was in this tab, per live: a reload, Back or Forward comes back to it, not to the link's `t` (a fresh
+ *  open, a shared link, still starts where the link says). Per tab, so two tabs of one live keep their own. */
+const positionKey = (liveId: string) => `live-viewer:position:${liveId}`;
+
+function reloadedPosition(liveId: string): number | null {
+  try {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (nav?.type !== "reload" && nav?.type !== "back_forward") return null;
+    const t = Number(sessionStorage.getItem(positionKey(liveId)));
+    return Number.isFinite(t) && t > 0 ? t : null;
+  } catch {
+    return null; // storage or the API unavailable: start as the link says
+  }
+}
+
+function savePosition(liveId: string, t: number) {
+  try {
+    sessionStorage.setItem(positionKey(liveId), t.toFixed(2));
+  } catch {
+    // not saved
+  }
+}
+
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
 /** The lines of the note on what this live is missing from the game data that were dismissed (per live, JSON). */
@@ -1081,7 +1104,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
     const tl = (index.timelines as { start: number; label?: string }[]).find((x) => x.label?.startsWith(song ?? "aishii"));
-    const t0 = Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0);
+    const t0 = reloadedPosition(liveId) ?? (Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0));
     if (audioRef.current && !clockRef.current) clockRef.current = new PlaybackClock(audioRef.current);
     if (clockRef.current) clockRef.current.time = t0;
     setTime(t0);
@@ -1129,10 +1152,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [index, base, params]);
 
+  // the position, for a reload: once a second while the loop runs (below), and as the page goes
+  useEffect(() => {
+    const keep = () => clockRef.current && savePosition(liveId, clockRef.current.time);
+    window.addEventListener("pagehide", keep);
+    return () => window.removeEventListener("pagehide", keep);
+  }, [liveId]);
+
   // render loop: the playback clock (audio when it plays, else silent) drives everything
   useEffect(() => {
     let raf = 0;
     let lastUi = 0;
+    let lastSaved = 0;
     let lastDraw = 0;
     let lastDiag = 0;
     let drawsSinceDiag = 0;
@@ -1185,6 +1216,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         if (!clipRenderRef.current && now - lastUi > 50) {
           lastUi = now;
           setTime(clock.time);
+          if (now - lastSaved > 1000) {
+            lastSaved = now;
+            savePosition(liveId, clock.time);
+          }
           setPlaying(!clock.paused);
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
@@ -1262,7 +1297,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [loopOn, loopA, loopB, fpsCap]);
+  }, [loopOn, loopA, loopB, fpsCap, liveId]);
 
   useEffect(() => {
     const a = audioRef.current;
