@@ -568,7 +568,7 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
   same stub in headless Chrome launched with the session's proxy as `scripts/headless_live.mjs` does (it has the
   AAC decoder the VS Code browser lacks, so the export gets its audio).
 - **Under 20 MB (Discord)** (2026-12-19): a checkbox in the export dialog that keeps the file under
-  `SIZE_TARGET_MB` (`videoExport.ts`; 20 MB as the user asked; Discord's free tier has been 10 MB since 2024), so a
+  `SIZE_TARGET_MB` (`videoExport.ts`; Discord's upload limit, 20 MB as of 2026-12-19, up from 10 MB), so a
   clip posts without re-encoding. The video bitrate is `(limit × 0.9 − 64 KB) × 8 / duration − the audio's 192 kbps`
   (`targetVideoBitrate`), never above the Quality setting's. With it off, an estimate over that budget ("Over" or
   "Close to 20 MB for Discord") gets a hint: the largest smaller size and frame rate that fits, or "Lower bitrate"

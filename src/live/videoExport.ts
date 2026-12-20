@@ -31,7 +31,7 @@ const AUDIO_RATE = 48_000;
 export const AUDIO_BITRATE = 192_000;
 
 /** The size the dialog's "Under 20 MB (Discord)" option keeps an export under, so it posts without re-encoding.
- *  20 MB as asked on 2026-12-19; Discord's free tier has been 10 MB since 2024. Decimal MB, under 20 MiB too. */
+ *  Discord's upload limit, 20 MB as of 2026-12-19 (it was 10 MB). Decimal MB, under 20 MiB too. */
 export const SIZE_TARGET_MB = 20;
 export const SIZE_TARGET_BYTES = SIZE_TARGET_MB * 1e6;
 // share of the target the encoder is asked for: its one-pass rate control overshoots (docs/asset-server.md,
