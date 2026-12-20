@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Checks src/assetCache.ts's budgets and its fallbacks in a real Chrome (#165):
 //   chunks   past the chunks' budget (150 MB by their recorded sizes), the least recently used chunks go, to 120 MB
-//   quota    past half the origin's quota (overridden to 60 MB), the least recently used copies go, to a fifth under
-//   full     a live loads with the quota overridden to 15 MB: copies stop when the storage is full, the live still loads
+//   quota    past half the origin's quota (60 MB), the least recently used copies go, to a fifth under
+//   full     a live loads with a 15 MB quota: copies stop when the storage is full, the live still loads
+// The quotas are the page's: navigator.storage.estimate reports them and Cache.put refuses with QuotaExceededError past
+// them (Chrome 150 ignores DevTools' Storage.overrideQuotaForOrigin: the quota stayed 10 GB, 2026-12-20).
 //   nocache  a live loads without the Cache API (`caches` undefined) and with caches.open refusing (Firefox's private
 //            windows), from the network
 //   node scripts/asset_cache_check.mjs --site https://127.0.0.1:5293 --base https://127.0.0.1:5293/a [--live fes-20251031]
@@ -39,13 +41,35 @@ const check = (ok, what) => {
 async function open(init) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await context.addInitScript(() => localStorage.setItem("live-viewer:data-saver", "0"));
-  if (init) await context.addInitScript(init);
+  if (Array.isArray(init)) await context.addInitScript(...init);
+  else if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const cdp = await context.newCDPSession(page);
-  return { context, page, cdp, errors };
+  return { context, page, errors };
 }
+
+/** An init script: the origin's quota is `quota` bytes (estimate says so; a put past it is refused, as a full store's). */
+const quotaOf = (quota) => [
+  (quota) => {
+    const estimate = StorageManager.prototype.estimate;
+    StorageManager.prototype.estimate = async function () {
+      return { ...(await estimate.call(this)), quota };
+    };
+    const put = Cache.prototype.put;
+    window.__puts = { tried: 0, refused: 0 };
+    Cache.prototype.put = async function (req, res) {
+      window.__puts.tried++;
+      if (((await estimate.call(navigator.storage)).usage ?? 0) > quota) {
+        window.__puts.refused++;
+        await res.body?.cancel();
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      }
+      return put.call(this, req, res);
+    };
+  },
+  quota,
+];
 
 /** Seed copies in the page's origin: `n` entries under `dir` of `bytes` random bytes each, last used in order (oldest first). */
 const seed = (page, o) =>
@@ -92,11 +116,10 @@ try {
   }
   {
     // quota: 6 files of 8 MB (random: they don't compress) under a 60 MB quota, so past half of it
-    const { context, page, cdp } = await open();
+    const { context, page } = await open(quotaOf(60e6));
     await page.goto(`${site}/live.html`);
     const dir = "3d/costume/check";
     await seed(page, { dir, n: 6, bytes: 8e6 });
-    await cdp.send("Storage.overrideQuotaForOrigin", { origin: site, quotaSize: 60e6 });
     await page.reload();
     await touchCache(page);
     await sleep(PRUNE_WAIT_MS);
@@ -106,14 +129,14 @@ try {
     await context.close();
   }
   {
-    // full: the quota overridden to 15 MB before the live loads
-    const { context, page, cdp, errors } = await open();
-    await page.goto(`${site}/live.html`);
-    await cdp.send("Storage.overrideQuotaForOrigin", { origin: site, quotaSize: 15e6 });
+    // full: a 15 MB quota while the live loads (its first load stores ~15 MB at 900 s without the venue)
+    const { context, page, errors } = await open(quotaOf(15e6));
     const ok = await loads(page, `${site}/live.html?live=${live}&t=900`);
-    await sleep(PRUNE_WAIT_MS);
+    await sleep(5000);
+    const puts = await page.evaluate(() => window.__puts);
     const { usage } = await left(page, "x");
-    check(ok && !errors.length && usage <= 15e6, `full: 15 MB quota -> the live loads (${ok}), ${(usage / 1e6).toFixed(1)} MB stored, ${errors.length} page errors ${errors.slice(0, 2).join(" | ")}`);
+    check(ok && !errors.length && puts.refused > 0 && usage <= 15e6 + 8e6,
+      `full: 15 MB quota -> the live loads (${ok}), ${(usage / 1e6).toFixed(1)} MB stored, ${puts.tried} copies tried, ${puts.refused} refused, ${errors.length} page errors ${errors.slice(0, 2).join(" | ")}`);
     await context.close();
   }
   for (const [name, init] of [
