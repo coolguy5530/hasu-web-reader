@@ -357,6 +357,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
+- **Calendar: a week view, a whole-期 overview, story chapters and events** (#275) (2026-12-19): the calendar page
+  (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
+  story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
+  Which of them and how is the user's call.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
