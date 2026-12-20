@@ -4,7 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, thumbTrained, type CardEntry, type CardsFile } from "./cards";
+import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, listThumb, type CardEntry, type CardsFile } from "./cards";
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
 import { gachaSound } from "./sound";
@@ -257,7 +257,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
         <div className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto p-4 md:w-80">
           <div className="flex items-start gap-3">
             <div className="relative w-16 shrink-0 overflow-hidden rounded" style={{ aspectRatio: "512 / 704" }}>
-              <img src={assetUrl(thumbTrained(series))} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <img src={assetUrl(listThumb(series, card))} alt="" className="absolute inset-0 h-full w-full object-cover" />
               <img src={assetUrl(frameOf(card))} alt="" className="absolute inset-0 h-full w-full" />
               <CardCorner sk={card.sk} mood={card.mo} ap={card.ap} />
             </div>

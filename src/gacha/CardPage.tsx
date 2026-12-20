@@ -6,7 +6,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, thumbTrained, type CardEntry, type CardsFile } from "./cards";
+import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
 import {
@@ -700,7 +700,7 @@ function MemberStrip({ list, current, cards, onOpen }: { list: number[]; current
           <li key={s} className="w-[84px] shrink-0">
             <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${c.name}`} className={`block w-full text-left ${FOCUS}`}>
               <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
-                <img src={assetUrl(thumbTrained(s))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                <img src={assetUrl(listThumb(s, c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                 <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
                 <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
               </span>
