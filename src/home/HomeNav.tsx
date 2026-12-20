@@ -648,8 +648,9 @@ export function GameMenu({
         }
       }}
     >
-      {/* HomeMenuBG: black at 14.9 %; a tap on it closes the menu (HomeMenu.OnClickHomemenuBg) */}
-      <div ref={bgRef} className="absolute inset-0 touch-none bg-black/[0.149]" onClick={() => onClose(true)} />
+      {/* HomeMenuBG; a tap on it closes the menu (HomeMenu.OnClickHomemenuBg). The game's is black at 14.9 % over its
+          bright 3D home; over this dark page that hardly showed, so it's darker here, to set the window off the page */}
+      <div ref={bgRef} className="absolute inset-0 touch-none bg-black/60" onClick={() => onClose(true)} />
       <div
         ref={panelRef}
         className="pointer-events-none absolute"
@@ -678,17 +679,10 @@ export function GameMenu({
           className={`pointer-events-auto absolute inset-0 ${wide ? "origin-top-right" : "origin-bottom"}`}
           style={{ scale: wide ? undefined : "0.95" }}
         >
-          {/* HomeMenuContent: drawn on white (the game's is white at 30 % over its 3D home; over this dark page that
-              showed the page through, grey) with the sprite's corners and shadow */}
-          <div aria-hidden className="absolute bg-white" style={{ inset: 0, borderRadius: u(60) }} />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute"
-            style={{
-              inset: u(-13),
-              ...sliced("ui_homemenu_contentwindow_kado60", 80),
-            }}
-          />
+          {/* HomeMenuContent: the game's window is white at 30 % over its bright 3D home; on this dark page it's the
+              page's own panel (`surface` with a `line` edge, the user: "blend in with dark mode"), at the sprite's 60-unit
+              corners, the game's boxes on it as they are */}
+          <div aria-hidden className="absolute border border-line bg-surface shadow-[0_8px_32px_rgba(0,0,0,0.5)]" style={{ inset: 0, borderRadius: u(60) }} />
           <MenuBox
             top={BOX.top}
             w={BOX.w}
