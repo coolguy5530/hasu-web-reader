@@ -1,4 +1,4 @@
-// The admin page: sign in, then Overview, Loads, Reading, Events, Feedback, Testers and Karaoke tabs fed by the server's /api
+// The admin page: sign in, then Overview, Loads, Reading, Viewer, Events, Feedback, Testers and Karaoke tabs fed by the server's /api
 // routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -426,6 +426,66 @@ async function renderReading() {
   wire();
 }
 
+// ---- Viewer: the character viewer's backgrounds and failures (the signer's viewer-report events) ----
+
+const BG_NAMES = { story: "Story", room: "Room", transparent: "Transparent", none: "None", own: "Your picture" };
+const FAIL_NAMES = {
+  background: "A background didn't load",
+  room: "A room didn't load",
+  ownOpen: "Couldn't open their picture",
+  ownStore: "Couldn't keep their picture",
+  sceneSave: "Couldn't save a scene",
+  sceneLoad: "Couldn't open a saved scene",
+};
+
+let viewerDays = 7;
+let viewerSeq = 0;
+async function renderViewer() {
+  const el = $("#viewer");
+  const seq = ++viewerSeq;
+  el.innerHTML = `<div class="toolbar">Last <select id="vw-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === viewerDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="vw-reload">Reload</button><span id="vw-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#vw-days").onchange = (e) => ((viewerDays = Number(e.target.value)), renderViewer());
+    $("#vw-reload").onclick = renderViewer;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/viewer?days=${viewerDays}`);
+  } catch (e) {
+    if (seq === viewerSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== viewerSeq) return;
+  $("#vw-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const perVisit = (n) => (o.visits ? (Math.round((10 * n) / o.visits) / 10).toString() : "–");
+  const panels = [`<div class="panel wide"><div class="stats">
+    <div class="stat"><b>${fmtInt(o.visits)}</b><span>visits</span></div>
+    <div class="stat"><b>${fmtDur(o.secs)}</b><span>open for, median</span></div>
+    <div class="stat"><b>${pct(o.uploaders, o.visits)}</b><span>uploaded their own picture (${fmtInt(o.uploads)} files)</span></div>
+    <div class="stat"><b>${fmtInt(o.crashCount)}</b><span>crashes</span></div>
+    ${Object.entries(o.devices).sort((a, b) => b[1] - a[1]).map(([d, n]) => `<div class="stat"><b>${pct(n, o.visits)}</b><span>${esc(d)}</span></div>`).join("")}
+  </div><p class="dim">One visit = one character viewer page, reported when it's hidden or closed. A crash sends its own report at once, counted under crashes, not visits. Localhost isn't counted.</p></div>`];
+  panels.push(`<div class="panel"><h2>Backgrounds picked</h2><table><tr><th>Kind</th><th class="num">Picks</th><th class="num">Per visit</th><th class="num">Visits</th></tr>${Object.entries(BG_NAMES)
+    .map(([k, name]) => {
+      const b = o.bg[k] ?? { picks: 0, visits: 0 };
+      return `<tr><td>${name}</td><td class="num">${fmtInt(b.picks)}</td><td class="num">${perVisit(b.picks)}</td><td class="num">${pct(b.visits, o.visits)}</td></tr>`;
+    })
+    .join("")}</table><p class="dim">Changes the viewer made. Visits: the share that picked that kind at least once.</p></div>`);
+  panels.push(`<div class="panel"><h2>What failed</h2><table><tr><th></th><th class="num">Times</th><th class="num">Visits hit</th></tr>${Object.entries(FAIL_NAMES)
+    .map(([k, name]) => {
+      const f = o.fails[k] ?? { count: 0, visits: 0 };
+      return `<tr><td${f.count ? ' class="sev-WARNING"' : ""}>${name}</td><td class="num">${fmtInt(f.count)}</td><td class="num">${pct(f.visits, o.visits)}</td></tr>`;
+    })
+    .join("")}</table></div>`);
+  panels.push(`<div class="panel"><h2>Opened from</h2>${rankTable(o.sites, { empty: "No visits." })}</div>`);
+  panels.push(`<div class="panel wide"><h2>Latest crashes</h2>${o.crashes.length ? `<table><tr><th>When</th><th>Message</th><th>Device</th><th class="num">Open for</th></tr>${o.crashes
+    .map((c) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(c.t)}</td><td>${esc(c.message)}</td><td>${esc(c.device ?? "")}</td><td class="num">${fmtDur(c.secs)}</td></tr>`)
+    .join("")}</table>` : `<p class="dim">None in this window.</p>`}</div>`);
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  wire();
+}
+
 // ---- Events ----
 
 async function renderEvents() {
@@ -703,7 +763,7 @@ async function renderKaraoke() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, viewer: renderViewer, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

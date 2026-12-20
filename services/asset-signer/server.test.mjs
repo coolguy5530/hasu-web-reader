@@ -14,7 +14,16 @@ import {
   signCdnUrl,
   stableWindow,
 } from "./server.mjs";
-import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
+import {
+  cleanCrash,
+  createLoadReportHandler,
+  createReadReportHandler,
+  createReportLimit,
+  createViewerReportHandler,
+  sanitizeLoadReport,
+  sanitizeReadReport,
+  sanitizeViewerReport,
+} from "./loadReport.mjs";
 import { cleanNote, clientIp, createFixLimits, createKaraokeFixHandler, createLiveLines, parseFix } from "./karaokeFix.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 
@@ -434,18 +443,69 @@ const readRes = await invoke(readHandler, { method: "POST", url: "/read-report",
 assert.equal(readRes.status, 204);
 assert.equal(readLogged[0].event, "read-report");
 assert.equal(readLogged[0].message, "read-report 103-ep1-part1 80/120 lines, 412 s");
-// the two routes share one cap
+// the report routes share one cap
 const both = [];
 const shared = createReportLimit(2, () => 0);
 const bothHandler = createSignerHandler({
   signUrl,
   loadReport: createLoadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
   readReport: createReadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
+  viewerReport: createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
 });
-for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/read-report", read]]) {
+for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/viewer-report", { page: "characters" }]]) {
   await invoke(bothHandler, { method: "POST", url, headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(body) });
 }
 assert.deepEqual(both.map((e) => e.event), ["load-report", "read-report"]);
+
+// 8b. Viewer reports: one visit to the character viewer; counts clamped to 0..1000, unknown keys dropped, WARNING when
+// something failed or crashed
+const viewer = {
+  page: "characters", device: "phone", secs: 312.4,
+  bg: { story: 3, room: 1, transparent: 0, none: 0, own: 2, sparkles: 9 },
+  ownUploads: 2,
+  fails: { background: 0, room: 0, ownOpen: 0, ownStore: 0, sceneSave: 0, sceneLoad: 0 },
+  crash: null, url: "https://x.example/?id=1", ua: "Safari",
+};
+const cleanViewer = {
+  page: "characters", device: "phone", secs: 312,
+  bg: { story: 3, room: 1, transparent: 0, none: 0, own: 2 },
+  ownUploads: 2,
+  fails: { background: 0, room: 0, ownOpen: 0, ownStore: 0, sceneSave: 0, sceneLoad: 0 },
+  crash: null,
+};
+assert.deepEqual(sanitizeViewerReport(viewer), cleanViewer);
+assert.equal(sanitizeViewerReport({ ...viewer, page: "story" }), null);
+assert.equal(sanitizeViewerReport("x"), null);
+const odd = sanitizeViewerReport({ page: "characters", device: "fridge", bg: { story: -4, room: 1e9, own: "5" }, fails: { room: 2.6 }, ownUploads: Infinity, crash: 42 });
+assert.equal(odd.device, "desktop");
+assert.equal(odd.secs, undefined);
+assert.deepEqual(odd.bg, { story: 0, room: 1000, transparent: 0, none: 0, own: 0 });
+assert.equal(odd.fails.room, 3);
+assert.equal(odd.ownUploads, 0);
+assert.equal(odd.crash, null);
+assert.equal(cleanCrash("TypeError: x is undefined\n    at https://h.example/a.js:1:2"), "TypeError: x is undefined");
+assert.equal(cleanCrash("Failed to load https://h.example/a.png?token=s3cret now"), "Failed to load <url> now");
+assert.equal(cleanCrash("  "), null);
+assert.equal(cleanCrash("e".repeat(500)).length, 200);
+const viewerLogged = [];
+const viewerHandler = createSignerHandler({
+  signUrl,
+  viewerReport: createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io", "hasu-beta-57nolsptda-uc.a.run.app", "localhost"], log: (e) => viewerLogged.push(e) }),
+});
+const postViewer = (body, origin = "https://hasu-beta-57nolsptda-uc.a.run.app") =>
+  invoke(viewerHandler, { method: "POST", url: "/viewer-report", headers: { origin }, body: typeof body === "string" ? body : JSON.stringify(body) });
+assert.equal((await postViewer(viewer)).status, 204);
+assert.deepEqual(viewerLogged[0], { severity: "INFO", message: "viewer-report phone 312 s", event: "viewer-report", site: "hasu-beta-57nolsptda-uc.a.run.app", ...cleanViewer });
+await postViewer({ ...viewer, fails: { ...viewer.fails, room: 1, sceneSave: 2 } });
+assert.equal(viewerLogged[1].severity, "WARNING");
+assert.equal(viewerLogged[1].message, "viewer-report phone 312 s, failed: room 1, sceneSave 2");
+await postViewer({ ...viewer, crash: "RangeError: Invalid array length" });
+assert.equal(viewerLogged[2].severity, "WARNING");
+assert.equal(viewerLogged[2].crash, "RangeError: Invalid array length");
+assert.equal((await postViewer(viewer, "http://localhost:5173")).status, 204); // ignored
+assert.equal((await postViewer(viewer, "https://evil.example.com")).status, 403);
+assert.equal((await postViewer(JSON.stringify(viewer) + " ".repeat(5000))).status, 413);
+assert.equal(viewerLogged.length, 3);
 
 // 9. Karaoke fixes (#113): checked against the live's own karaoke.json and members, stored for review, nothing about
 // the sender kept

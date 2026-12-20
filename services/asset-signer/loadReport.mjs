@@ -5,7 +5,9 @@
  *   Earlier pages in the tab that ended without closing (`ended`, src/tabEnds.ts) are logged as `tab-end` events,
  *   one each, for the log-based metric `hasu_tab_ends` and the Loads tab;
  * - `POST /read-report`: how far a reader got in a story part (src/readReport.ts), a `read-report` event for
- *   the Reading tab.
+ *   the Reading tab;
+ * - `POST /viewer-report`: one visit to the character viewer (backgrounds picked, what failed, a crash), a
+ *   `viewer-report` event for the Viewer tab, WARNING when something failed.
  *
  * Only whitelisted fields of known shapes are kept (sanitizeLoadReport): no IP, user agent, URL or id
  * of the visitor reaches the event. Reports from localhost pages are dropped, and each instance logs
@@ -14,6 +16,7 @@
 
 export const LOAD_REPORT_PATH = "/load-report";
 export const READ_REPORT_PATH = "/read-report";
+export const VIEWER_REPORT_PATH = "/viewer-report";
 const MAX_BODY = 4096;
 const MAX_MS = 600_000;
 
@@ -126,6 +129,46 @@ export function sanitizeReadReport(raw) {
   });
 }
 
+const VIEWER_BGS = ["story", "room", "transparent", "none", "own"];
+const VIEWER_FAILS = ["background", "room", "ownOpen", "ownStore", "sceneSave", "sceneLoad"];
+const MAX_COUNT = 1000;
+const MAX_CRASH = 200;
+const counts = (raw, keys) => Object.fromEntries(keys.map((k) => [k, int(raw?.[k], MAX_COUNT) ?? 0]));
+
+/**
+ * A crash's message: its first line, any URL (a page or a script's address could carry a link's query) replaced by
+ * `<url>`, control characters dropped, at most MAX_CRASH characters; null for none. The client sends no URL or stack
+ * already (the character viewer, on the agents/p2-161 branch); this holds the line if one slips through.
+ */
+export function cleanCrash(v) {
+  if (typeof v !== "string") return null;
+  const line = v
+    .split(/\r?\n/)[0]
+    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|blob:|data:|www\.)\S*/gi, "<url>")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim();
+  return line ? line.slice(0, MAX_CRASH) : null;
+}
+
+/**
+ * A viewer report: one visit to the character viewer (`page: "characters"`), sent when the page is hidden or closed,
+ * plus one at once when it crashes. Every count is a whole number from 0 to MAX_COUNT; unknown keys are dropped.
+ */
+export function sanitizeViewerReport(raw) {
+  if (!raw || typeof raw !== "object" || raw.page !== "characters") return null;
+  return drop({
+    page: "characters",
+    device: oneOf(raw.device, DEVICES) ?? "desktop",
+    secs: int(raw.secs, 7 * 86_400),
+    bg: counts(raw.bg, VIEWER_BGS),
+    ownUploads: int(raw.ownUploads, MAX_COUNT) ?? 0,
+    fails: counts(raw.fails, VIEWER_FAILS),
+    crash: cleanCrash(raw.crash),
+  });
+}
+
+const viewerFailed = (r) => Object.values(r.fails).some((n) => n > 0);
+
 const REPORTS = {
   "load-report": {
     sanitize: sanitizeLoadReport,
@@ -148,6 +191,15 @@ const REPORTS = {
   "read-report": {
     sanitize: sanitizeReadReport,
     message: (r) => `read-report ${r.part} ${r.max}/${r.lines} lines, ${r.secs ?? "?"} s`,
+  },
+  "viewer-report": {
+    sanitize: sanitizeViewerReport,
+    message: (r) => {
+      const fails = Object.entries(r.fails).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(", ");
+      return `viewer-report ${r.device} ${r.secs ?? "?"} s${fails ? `, failed: ${fails}` : ""}${r.crash ? `, crash: ${r.crash}` : ""}`;
+    },
+    // a failure or a crash shows on the Events tab (WARNING and up) too
+    severity: (r) => (r.crash || viewerFailed(r) ? "WARNING" : "INFO"),
   },
 };
 
@@ -204,7 +256,7 @@ export function createReportHandler({
   allow = createReportLimit(maxPerMin, clock),
   cors = {},
 }) {
-  const { sanitize, message, split = (r) => ({ report: r, extra: [] }) } = REPORTS[event];
+  const { sanitize, message, severity = () => "INFO", split = (r) => ({ report: r, extra: [] }) } = REPORTS[event];
   const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   return async function handleReport(req, res) {
@@ -229,7 +281,7 @@ export function createReportHandler({
     if (!allow()) return done(204);
     const { report: main, extra } = split(report);
     log({
-      severity: "INFO",
+      severity: severity(main),
       message: message(main),
       event,
       site: host,
@@ -242,3 +294,4 @@ export function createReportHandler({
 
 export const createLoadReportHandler = (opts) => createReportHandler({ ...opts, event: "load-report" });
 export const createReadReportHandler = (opts) => createReportHandler({ ...opts, event: "read-report" });
+export const createViewerReportHandler = (opts) => createReportHandler({ ...opts, event: "viewer-report" });
