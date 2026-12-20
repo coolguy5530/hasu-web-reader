@@ -109,5 +109,9 @@ checkout's store): `icon/` (13 MB), `card-voice/`
 (Opus 48 kb/s since the evening of 2026-12-19, about 475 MB: 24 kb/s, the first pick from samples at 48 / 32 / 24 / 16, kept 1.1 dB SNR above 5 kHz against the HCA decode, so the user moved it up), `ur-training/` (787 MB), `og/` (66 MB). The signer's `PUBLIC_PREFIXES` (`gacha/og/`) is live since revision
 `hasu-asset-signer-00013-8dt` (`docs/asset-server.md`).
 
-Not done: the after-training middle-vertical art for the list (only the first card's is exported), and the card's
-special appeal cut-in (`special_appeal_effect_<card id>`, a Timeline).
+Left out on purpose: the card's special appeal cut-in (the user's call, 2026-12-19). The game plays it only in the School
+Idol Stage, when a special appeal is used (`QuestLiveController.OnCallbackUseSpecialSkill` is the one caller of
+`QuestLiveSkillCutIn.PlaySpecialSkill`, 0x431EDE0), and it's no movie: `special_appeal_effect_<card id>` (1,034 prefabs)
+is a Timeline of particles, sprites and a Spine SD chibi (Spine 4.2.43; 531 chibis, 797 MB raw, an estimated 300–500 MB
+for the web), so it would take a Spine port for a card-page extra. The light graphics mode's shared version
+(`special_appeal_effect_lightweighting` with the card's half art) was the cheap alternative, also skipped.
