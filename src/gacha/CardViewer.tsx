@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
@@ -107,9 +107,11 @@ const homeMovie = (id: number) => `/assets/gacha/ur-home/${id}.mp4`;
  */
 export const isVertical = (card: CardEntry) => card.r === "BR" || card.r === "mBR";
 
-/** A card's full art filling its box's width: landscape, or a vertical card turned upright in a portrait box. */
-function CardArt({ id, vertical, alt = "", className = "", onReady }: { id: number; vertical: boolean; alt?: string; className?: string; onReady?: () => void }) {
+/** A card's full art filling its box's width (`fit`: fitted inside its box): landscape, or a vertical card turned upright
+ * in a portrait box. `onReady` once it's decoded. */
+function CardArt({ id, vertical, alt = "", className = "", fit = false, onReady }: { id: number; vertical: boolean; alt?: string; className?: string; fit?: boolean; onReady?: () => void }) {
   const ready = useImageReady(onReady);
+  if (!vertical && fit) return <img ref={ready} src={assetUrl(fullArt(id))} alt={alt} className={`h-full w-full object-contain ${className}`} />;
   if (!vertical) return <img ref={ready} src={assetUrl(fullArt(id))} alt={alt} className={`block w-full object-cover ${className}`} style={{ aspectRatio: "1280 / 830" }} />;
   // the landscape image sized to the box turned on its side (its width the box's height), rotated about its centre
   return (
@@ -146,8 +148,9 @@ function Caption({ card, cards, lang }: { card: CardEntry; cards: CardsFile; lan
 // the viewer
 
 type View = { kind: "art"; after: boolean } | { kind: "home"; after: boolean } | { kind: "get" };
-/** what the viewer's picture shows: a full art, a home movie, or a part of the get movie */
-type Layer = { key: string; kind: "art" | "home"; id: number } | { key: string; kind: "get"; part: "in" | "loop" };
+/** what the viewer's picture shows: a full art, a home movie, or a part of the get movie, of one card (a layer kept on
+ * screen while ‹ › loads the next card draws its own card, not the new one) */
+type Layer = { key: string; series: number; vertical: boolean; name: string } & ({ kind: "art" | "home"; id: number } | { kind: "get"; part: "in" | "loop" });
 
 /** A ref for an <img> that calls `onReady` once it's decoded (or failed), so it can be shown without a blank frame. */
 function useImageReady(onReady?: () => void) {
@@ -166,46 +169,56 @@ function useImageReady(onReady?: () => void) {
 }
 
 /**
- * A movie in the viewer's box, `onReady` once it's playing with enough of it in to go on without stopping
- * (canplaythrough): a get movie opens on white, and one that started before it had buffered sat on that white frame
- * (1.5 s on the user's link, 2026-12-20). After 3 s it's shown anyway, and on an error.
+ * A movie in the viewer's box, `onReady` once it plays from its start with enough of it in to go on without stopping:
+ * a get movie opens on white, and one that started before it had buffered sat on that white frame (1.5 s on the user's
+ * link, 2026-12-20). So it starts playing (which is what makes Safari load it), and if it isn't buffered through yet it
+ * waits paused at its start until it is (canplaythrough), or 3 s. Where it can't play (autoplay refused: Low Power
+ * Mode), its first frame is shown paused. `onPlaying` once, when it starts on screen (the get movie's sound cue).
  */
 function ViewVideo({ src, loop, onReady, onEnded, onPlaying }: { src: string; loop: boolean; onReady: () => void; onEnded?: () => void; onPlaying?: () => void }) {
-  const ready = useRef({ playing: false, through: false });
-  const cb = useRef(onReady);
-  cb.current = onReady;
-  const check = () => ready.current.playing && ready.current.through && cb.current();
-  useEffect(() => {
-    const id = setTimeout(() => cb.current(), 3000);
-    return () => clearTimeout(id);
+  const el = useRef<HTMLVideoElement>(null);
+  const st = useRef({ shown: false, forced: false });
+  const cbs = useRef({ onReady, onPlaying });
+  cbs.current = { onReady, onPlaying };
+  const show = useCallback((playing: boolean) => {
+    if (st.current.shown) return;
+    st.current.shown = true;
+    cbs.current.onReady();
+    if (playing) cbs.current.onPlaying?.();
   }, []);
+  const play = useCallback(() => void el.current?.play().catch(() => show(false)), [show]);
+  useEffect(() => {
+    const id = setTimeout(() => {
+      st.current.forced = true;
+      if (el.current?.paused) play();
+    }, 3000);
+    return () => clearTimeout(id);
+  }, [play]);
   return (
     <video
+      ref={el}
       src={src}
       muted
       autoPlay
       loop={loop}
       playsInline
-      onPlaying={() => {
-        ready.current.playing = true;
-        check();
-        onPlaying?.();
+      preload="auto"
+      onPlaying={(e) => {
+        if (st.current.shown) return;
+        const v = e.currentTarget;
+        if (st.current.forced || v.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) return show(true);
+        // not buffered through: back to its start, paused, until it is
+        v.pause();
+        v.currentTime = 0;
       }}
-      onCanPlayThrough={() => {
-        ready.current.through = true;
-        check();
+      onCanPlayThrough={(e) => {
+        if (!st.current.shown && e.currentTarget.paused) play();
       }}
       onEnded={onEnded}
-      onError={() => cb.current()}
+      onError={() => show(false)}
       className="h-full w-full object-contain"
     />
   );
-}
-
-/** A landscape full art fitted in the viewer's box. */
-function ArtImage({ id, alt, onReady }: { id: number; alt: string; onReady: () => void }) {
-  const ready = useImageReady(onReady);
-  return <img ref={ready} src={assetUrl(fullArt(id))} alt={alt} className="h-full w-full object-contain" />;
 }
 
 /**
@@ -238,10 +251,14 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     loadCards().then(setCards, () => {});
     hideCardHover();
   }, []);
-  useEffect(() => {
+  // another card (‹ ›): its art, before training, from its first render (reset during render, so no render for the new
+  // card runs with the old card's view: its movie isn't fetched and its sound doesn't start)
+  const [viewSeries, setViewSeries] = useState(series);
+  if (viewSeries !== series) {
+    setViewSeries(series);
     setView({ kind: "art", after: false });
     setGetPart("in");
-  }, [series]);
+  }
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   // the get movie's sound: its BGM over the screen's (faded) and the card's get voice (sound.ts); ends when the view
   // changes or the viewer closes
@@ -266,22 +283,27 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     const fb = card.fb ?? [];
     return { fb, pool: (card.pool ?? []).filter((g) => !fb.includes(g)) };
   }, [card]);
-  if (!card || !cards) return null;
   const after = view.kind !== "get" && view.after;
-  const home = homeFor(card, after);
-  const hasAfter = card.art.length > 1;
-  const artId = after ? card.art[card.art.length - 1] : card.art[0];
-  const wanted: Layer =
-    view.kind === "get"
-      ? { key: `${series}:get:${getPart}`, kind: "get", part: getPart }
+  const home = card ? homeFor(card, after) : null;
+  const artId = card ? (after ? card.art[card.art.length - 1] : card.art[0]) : 0;
+  const base = card ? { series, vertical: isVertical(card), name: card.name } : null;
+  const wanted: Layer | null = !base
+    ? null
+    : view.kind === "get"
+      ? { ...base, key: `${series}:get:${getPart}`, kind: "get", part: getPart }
       : view.kind === "home" && home
-        ? { key: `${series}:home:${home}`, kind: "home", id: home }
-        : { key: `${series}:art:${artId}`, kind: "art", id: artId };
+        ? { ...base, key: `${series}:home:${home}`, kind: "home", id: home }
+        : { ...base, key: `${series}:art:${artId}`, kind: "art", id: artId };
+  // which layer a reveal may bring up: the committed render's wanted one
+  useLayoutEffect(() => {
+    wantedKey.current = wanted?.key ?? "";
+  });
+  if (!card || !cards || !wanted) return null;
+  const hasAfter = card.art.length > 1;
   // the one on screen, and the wanted one loading under it (invisible) until it has a frame
   const layers = shown && shown.key !== wanted.key ? [shown, wanted] : [wanted];
   const reveal = (l: Layer) => setShown((s) => (s?.key === l.key ? s : l.key === wantedKey.current ? l : s));
-  wantedKey.current = wanted.key;
-  const shownArt = shown?.kind === "art" ? shown.id : artId;
+  const shownArt = shown?.kind === "art" && shown.series === series ? shown.id : artId;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2 sm:p-4" onClick={onClose} lang={lang}>
@@ -297,30 +319,34 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
         {/* the picture: art (landscape) or a movie (portrait), over the art blurred. One box size for every view, so
             switching doesn't resize the popup, and the view on screen stays until the next one has its first frame (a
             movie that has started playing, a picture decoded), so a switch never shows an empty box */}
-        <div className="relative h-[min(56vh,110vw)] min-h-0 w-full shrink overflow-hidden bg-black md:h-[min(70vh,640px)] md:w-auto md:flex-1">
+        <div className="relative h-[min(56vh,110vw)] min-h-[min(56vw,60vh)] w-full shrink overflow-hidden bg-black md:h-[min(70vh,640px)] md:min-h-0 md:w-auto md:flex-1">
           <img src={assetUrl(fullArt(shownArt))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-          {layers.map((l) => (
-            <div key={l.key} className="absolute inset-0 flex items-center justify-center" style={l.key === shown?.key || !shown ? undefined : { opacity: 0.01 }}>
-              {l.kind === "art" &&
-                (isVertical(card) ? (
-                  <div className="relative h-full" style={{ aspectRatio: "830 / 1280" }}>
-                    <CardArt id={l.id} vertical alt={card.name} onReady={() => reveal(l)} />
-                  </div>
-                ) : (
-                  <ArtImage id={l.id} alt={card.name} onReady={() => reveal(l)} />
-                ))}
-              {l.kind === "home" && <ViewVideo src={assetUrl(homeMovie(l.id))} loop onReady={() => reveal(l)} />}
-              {l.kind === "get" && (
-                <ViewVideo
-                  src={assetUrl(getMovie(series, l.part))}
-                  loop={l.part === "loop"}
-                  onEnded={() => l.part === "in" && setGetPart("loop")}
-                  onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
-                  onReady={() => reveal(l)}
-                />
-              )}
-            </div>
-          ))}
+          {layers.map((l) => {
+            const hidden = !!shown && l.key !== shown.key;
+            return (
+              <div key={l.key} aria-hidden={hidden || undefined} className="absolute inset-0 flex items-center justify-center" style={hidden ? { opacity: 0.01 } : undefined}>
+                {l.kind === "art" &&
+                  (l.vertical ? (
+                    <div className="relative h-full" style={{ aspectRatio: "830 / 1280" }}>
+                      <CardArt id={l.id} vertical alt={l.name} onReady={() => reveal(l)} />
+                    </div>
+                  ) : (
+                    <CardArt id={l.id} vertical={false} fit alt={l.name} onReady={() => reveal(l)} />
+                  ))}
+                {l.kind === "home" && <ViewVideo src={assetUrl(homeMovie(l.id))} loop onReady={() => reveal(l)} />}
+                {l.kind === "get" && (
+                  <ViewVideo
+                    src={assetUrl(getMovie(l.series, l.part))}
+                    loop={l.part === "loop"}
+                    // the intro hands over to the loop only while it's the wanted one (not a previous card's, kept on screen)
+                    onEnded={() => l.part === "in" && l.key === wantedKey.current && setGetPart("loop")}
+                    onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
+                    onReady={() => reveal(l)}
+                  />
+                )}
+              </div>
+            );
+          })}
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
           </button>
