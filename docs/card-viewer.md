@@ -97,7 +97,7 @@ member row, the rarity chips, and the game's own card-list filter popup look (`G
 AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled. Sorts after the game's
 `CardSortModel.SortType`: rarity, each stat, AP, plus the first gacha; a sorted list shows the value under each card.
 
-Each card is drawn as the game's CardView: the art, its rarity frame and the top-left corner, the School Idol Stage
+Each card is drawn as the game's CardView: the art after training (`card/<series>_after.webp`), its rarity frame and the top-left corner, the School Idol Stage
 skill's AP in the mood's digits over its skill icon (`src/gacha/CardCorner.tsx`, cards.json `sk`, `ap`, `mo`; the
 last training stage's skill). The same corner is on the gacha result, the hover preview and the card page's strip
 (2026-12-19; until then only the result had it).

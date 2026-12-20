@@ -98,6 +98,10 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
 banners with `BgType` 1; 17.6 MB) and `card/<series>.webp` (`image_card_middle_vertical_<card id>`, 512 × 704, all 432
 cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`): most series start at evolution 0
 (series × 10), but 34 (BR, LR and a few URs, e.g. 1021901 → 10219011) start at 1 and have no art at 0.
+`card/<series>_after.webp` (`--set card-after`, 2026-12-19) is the same for the series' last card, after training: the
+card list, the card page's strip and the viewer's thumbnail show it, as the game's list shows a card at its training
+stage (and the corner's AP is the last stage's); the result, the top screen and the exchange keep the untrained art,
+which is what a pull gives. 549, 48 MB. A few are the game's own sideways crops of a landscape art (1011501).
 
 ## Shared links
 

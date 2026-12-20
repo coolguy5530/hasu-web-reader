@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
-import { jstDate } from "../live/format";
 import type { GachaBanner } from "./catalog";
 import type { HistoryEntry } from "./state";
 import type { Strings } from "./strings";
@@ -155,25 +154,45 @@ export function TopButton({ u, w = 214, onClick, disabled, children }: { u: numb
   );
 }
 
-/** GachaTimeBase: 495 × 56, the end time and 「まで」 (TextGachaTime, TextGachaTimeUnit). */
+/**
+ * GachaTimeBase: 495 × 56. GachaTopUI.SetGachaTimeText (0x4BDA2B4) writes TextGachaTime (430 × 36 at x 10, centred,
+ * Poppins Medium auto-sized 10–24) as `gacha_time_text`, 「{0} 〜 {1}」, the start and the end each in the device's
+ * local time as "yyyy/M/d H:mm"; TextGachaTimeUnit (44 wide at x 440, right-aligned) keeps its 「まで」.
+ */
 export function TimePill({ u, banner, t, width = 495 }: { u: number; banner: GachaBanner; t: Strings; width?: number }) {
-  const text = !banner.start ? t.noDates : banner.end ? jstEnd(banner.end) : t.open;
+  const text = !banner.start ? t.noDates : banner.end ? `${gameTime(banner.start)} 〜 ${gameTime(banner.end)}` : t.open;
+  const box = width - 65;
   return (
     <div className="relative shrink-0 opacity-90" style={{ ...sliced("ui_gacha_main_change_base", u), width: width * u, height: 56 * u }}>
-      <div className="absolute inset-y-0 flex items-center" style={{ left: -30 * u, right: -30 * u }}>
-        {/* TextGachaTime auto-sizes 10–24 */}
-        <span style={{ ...NUM, fontSize: Math.min(24, Math.max(10, (width - 65) / 9.5)) * u, lineHeight: 1, flex: 1, textAlign: "center", whiteSpace: "nowrap" }}>{text}</span>
-        {banner.end && <span style={{ ...JP, fontSize: 22 * u, lineHeight: 1 }}>{t.until}</span>}
-      </div>
+      <span
+        className="absolute top-1/2 -translate-y-1/2 text-center"
+        style={{ ...NUM, left: 10 * u, width: box * u, fontSize: fitSize(text, box, 10, 24) * u, lineHeight: 1, whiteSpace: "nowrap" }}
+      >
+        {text}
+      </span>
+      {banner.end && (
+        <span className="absolute top-1/2 -translate-y-1/2 text-right" style={{ ...JP, left: (box + 10) * u, width: 44 * u, fontSize: 22 * u, lineHeight: 1 }}>
+          {t.until}
+        </span>
+      )}
     </div>
   );
 }
 
-/** The end as the game wrote such times, Japan time: "2025/12/05 11:59". (TextGachaTime's format wasn't traced.) */
-function jstEnd(iso: string): string {
-  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${jstDate(iso).replace(/\./g, "/")} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+/** C#'s DateTime.ToLocalTime().ToString("yyyy/M/d H:mm"): no zero padding but the minutes. */
+function gameTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+let measure: CanvasRenderingContext2D | null = null;
+/** TextMeshPro's auto-size: the largest size from `min` to `max` at which one line fits `width` (Poppins Medium). */
+function fitSize(text: string, width: number, min: number, max: number): number {
+  measure ??= document.createElement("canvas").getContext("2d");
+  if (!measure) return max;
+  measure.font = '500 100px Poppins, "Poppins Fallback", sans-serif';
+  const w = measure.measureText(text).width / 100;
+  return w > 0 ? Math.max(min, Math.min(max, width / w)) : max;
 }
 
 /** GroupGuaranteePoints: 600 × 48, 「カード引き換えPt.」 and the points, with ButtonExchangeByPoint (371 × 92) beside it. */
