@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PillView, usePillShown, NOW_LOADING } from "./loading";
 
 /**
@@ -34,12 +34,18 @@ export function useHeldView<T extends { key: string }>(wanted: T | null) {
   const [shown, setShown] = useState<T | null>(null);
   const [progress, setProgress] = useState<{ key: string; p: number } | null>(null);
   const wantedKey = useRef("");
-  // the committed render's wanted layer, for reveals that come in later
+  const shownKey = useRef("");
+  // the committed render's wanted and shown layers, for reveals and reports that come in later
   useLayoutEffect(() => {
     wantedKey.current = wanted?.key ?? "";
+    shownKey.current = shown?.key ?? "";
   });
   const reveal = useCallback((l: T) => setShown((s) => (s?.key === l.key ? s : l.key === wantedKey.current ? l : s)), []);
-  const report = useCallback((l: T, p: number) => setProgress((x) => (x?.key === l.key && x.p === p ? x : { key: l.key, p })), []);
+  // progress matters only for the wanted layer still loading (the one on screen keeps buffering: no re-render for it)
+  const report = useCallback((l: T, p: number) => {
+    if (l.key !== wantedKey.current || l.key === shownKey.current) return;
+    setProgress((x) => (x?.key === l.key && Math.abs(x.p - p) < 0.01 ? x : { key: l.key, p }));
+  }, []);
   const layers = !wanted ? [] : shown && shown.key !== wanted.key ? [shown, wanted] : [wanted];
   const waiting = !!wanted && !!shown && shown.key !== wanted.key;
   return {
@@ -55,6 +61,29 @@ export function useHeldView<T extends { key: string }>(wanted: T | null) {
   };
 }
 
+/**
+ * The layers of a held view, each in a box filling the picture, the one not shown yet at 1 % opacity and hidden from
+ * screen readers; `render` draws a layer and gets its callbacks: `onReady` (it has a frame), `onProgress` (its download)
+ * and `isWanted` (whether it's still the one wanted, so a previous card's intro doesn't move the new one to its loop).
+ */
+export function HeldLayers<T extends { key: string }>({ held, render }: {
+  held: ReturnType<typeof useHeldView<T>>;
+  render: (l: T, cb: { onReady: () => void; onProgress: (p: number) => void; isWanted: () => boolean }) => ReactNode;
+}) {
+  return (
+    <>
+      {held.layers.map((l) => {
+        const hidden = held.hidden(l);
+        return (
+          <div key={l.key} aria-hidden={hidden || undefined} className="absolute inset-0 flex items-center justify-center" style={hidden ? { opacity: 0.01 } : undefined}>
+            {render(l, { onReady: () => held.reveal(l), onProgress: (p) => held.report(l, p), isWanted: () => held.isWanted(l.key) })}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 /** The loading pill in a corner of the picture while a switch waits (loading.tsx's look and timing). */
 export function CornerLoading({ waiting, progress, className = "bottom-3 right-3" }: { waiting: boolean; progress: number | null; className?: string }) {
   const shown = usePillShown(waiting);
@@ -65,10 +94,11 @@ export function CornerLoading({ waiting, progress, className = "bottom-3 right-3
 /**
  * A movie in the picture, `onReady` once it plays from its start with enough of it in to go on without stopping: a get
  * movie opens on white, and one that started before it had buffered sat on that white frame (1.5 s on the user's link,
- * 2026-12-20). So it starts playing (which is what makes Safari load it), and if it isn't buffered through yet it waits
- * paused at its start until it is (canplaythrough), or 3 s. Where it can't play (autoplay refused: Low Power Mode), its
- * first frame is shown paused. `onPlaying` once, when it starts on screen (the get movie's sound cue); `onProgress`, the
- * fraction downloaded, for the corner pill.
+ * 2026-12-20). It plays while hidden (a paused movie stops loading in Safari), and once it can play through
+ * (canplaythrough) it goes back to its start and is shown when that seek lands, so its picture and its sound cue start
+ * together. After 3 s it's shown from its start if it's playing at all; where it can't play (autoplay refused: Low Power
+ * Mode) its first frame is shown paused at once; and after 8 s, or on an error, it's shown whatever it has. `onPlaying`
+ * once, when it starts on screen (the get movie's sound cue); `onProgress`, the fraction downloaded, for the corner pill.
  */
 export function ViewVideo({ src, loop, className = "h-full w-full object-contain", onReady, onEnded, onPlaying, onProgress }: {
   src: string;
@@ -80,7 +110,7 @@ export function ViewVideo({ src, loop, className = "h-full w-full object-contain
   onProgress?: (fraction: number) => void;
 }) {
   const el = useRef<HTMLVideoElement>(null);
-  const st = useRef({ shown: false, forced: false });
+  const st = useRef({ shown: false, seeking: false });
   const cbs = useRef({ onReady, onPlaying });
   cbs.current = { onReady, onPlaying };
   const show = useCallback((playing: boolean) => {
@@ -89,14 +119,30 @@ export function ViewVideo({ src, loop, className = "h-full w-full object-contain
     cbs.current.onReady();
     if (playing) cbs.current.onPlaying?.();
   }, []);
-  const play = useCallback(() => void el.current?.play().catch(() => show(false)), [show]);
+  // ready to be seen: back to its start, shown when the seek lands (a movie at its start already shows at once)
+  const restart = useCallback(() => {
+    const v = el.current;
+    if (!v || st.current.shown || st.current.seeking) return;
+    if (v.currentTime < 0.05) return show(true);
+    st.current.seeking = true;
+    v.currentTime = 0;
+  }, [show]);
   useEffect(() => {
-    const id = setTimeout(() => {
-      st.current.forced = true;
-      if (el.current?.paused) play();
-    }, 3000);
-    return () => clearTimeout(id);
-  }, [play]);
+    const v = el.current;
+    // autoplay can be refused without an event: ask, and show its first frame where it's refused
+    v?.play().catch(() => {
+      if (v && !st.current.shown) {
+        v.pause();
+        show(false);
+      }
+    });
+    const soft = setTimeout(() => el.current && !el.current.paused && restart(), 3000);
+    const hard = setTimeout(() => show(!!el.current && !el.current.paused), 8000);
+    return () => {
+      clearTimeout(soft);
+      clearTimeout(hard);
+    };
+  }, [restart, show]);
   const progress = (v: HTMLVideoElement) => {
     if (!onProgress || !v.duration || !v.buffered.length) return;
     onProgress(v.buffered.end(v.buffered.length - 1) / v.duration);
@@ -113,15 +159,16 @@ export function ViewVideo({ src, loop, className = "h-full w-full object-contain
       onProgress={(e) => progress(e.currentTarget)}
       onLoadedMetadata={(e) => progress(e.currentTarget)}
       onPlaying={(e) => {
-        if (st.current.shown) return;
-        const v = e.currentTarget;
-        if (st.current.forced || v.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) return show(true);
-        // not buffered through: back to its start, paused, until it is
-        v.pause();
-        v.currentTime = 0;
+        if (!st.current.shown && e.currentTarget.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) restart();
       }}
       onCanPlayThrough={(e) => {
-        if (!st.current.shown && e.currentTarget.paused) play();
+        if (!e.currentTarget.paused) restart();
+      }}
+      onSeeked={() => {
+        if (st.current.seeking) {
+          st.current.seeking = false;
+          show(true);
+        }
       }}
       onEnded={onEnded}
       onError={() => show(false)}

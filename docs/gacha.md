@@ -324,7 +324,8 @@ whether it has a UR get movie, its home movies, and the banners that featured it
   movie. A click (a tap on a phone) opens the card viewer: as a popup in the gacha page, so a result stays behind it.
   Its picture is one box size for every view (min(56vh, 110vw) on a phone, min(70vh, 640 px) beside the details), and
   a switch keeps the view on screen until the next has a frame: a picture decoded, a movie playing with enough in to go on
-  (canplaythrough; shown anyway after 3 s), with the gacha's own loading pill (loading.tsx's look: 「Now Loading」 and the
+  (it plays hidden until it can play through, then goes back to its start and shows; after 3 s from its start if it's
+  playing at all, at once paused on its first frame where autoplay is refused, after 8 s whatever it has), with the gacha's own loading pill (loading.tsx's look: 「Now Loading」 and the
   movie's downloaded fraction, or the sliding bar for a picture) in the box's bottom-right corner while it waits, after
   200 ms and for at least 400 ms, so a tap on a slow link shows it was taken (the user's ask, 2026-12-20); the card page
   does the same (`src/gacha/cardMedia.tsx`). Until 2026-12-20 each switch remounted the media, so the box went empty

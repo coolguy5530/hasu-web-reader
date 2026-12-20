@@ -9,7 +9,7 @@ import { CardCorner } from "./CardCorner";
 import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
-import { CornerLoading, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
+import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import {
   apAt,
   englishAt,
@@ -425,7 +425,9 @@ function NavButton({ to, label, onOpen, children }: { to: number | null; label: 
 }
 
 /** what the stage shows: the art, the home movie, or a part of the get or training movie, of one card */
-type StageLayer = { key: string; series: number } & ({ kind: "art" | "home"; id: number } | { kind: "get" | "training"; part: "in" | "loop" });
+type StageLayer = { key: string; series: number; name: string; /** the art its backdrop blurs */ art: number } & (
+  { kind: "art"; id: number } | { kind: "home"; id: number } | { kind: "get"; part: "in" | "loop" } | { kind: "training"; part: "in" | "loop" }
+);
 
 /** The art filling the stage, `onReady` once decoded. */
 function StageArt({ id, alt, onReady }: { id: number; alt: string; onReady: () => void }) {
@@ -454,19 +456,23 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, childre
   // a movie starts at its intro whenever it's picked again or the card changes (reset during render: no render shows
   // the new choice at the old part)
   const [partsFor, setPartsFor] = useState(`${media}:${series}`);
+  // each pick of a movie is a new element, so it plays from its intro (a held, ended intro would be reused, frozen)
+  const [run, setRun] = useState(0);
   if (partsFor !== `${media}:${series}`) {
     setPartsFor(`${media}:${series}`);
     setGetPart("in");
     setTrainPart("in");
+    setRun((n) => n + 1);
   }
+  const base = { series, name: card.name, art: artId };
   const wanted: StageLayer =
     media === "get"
-      ? { key: `${series}:get:${getPart}`, series, kind: "get", part: getPart }
+      ? { ...base, key: `${series}:get:${run}:${getPart}`, kind: "get", part: getPart }
       : media === "training"
-        ? { key: `${series}:training:${trainPart}`, series, kind: "training", part: trainPart }
+        ? { ...base, key: `${series}:training:${run}:${trainPart}`, kind: "training", part: trainPart }
         : media === "home" && homeId
-          ? { key: `${series}:home:${homeId}`, series, kind: "home", id: homeId }
-          : { key: `${series}:art:${artId}`, series, kind: "art", id: artId };
+          ? { ...base, key: `${series}:home:${homeId}`, kind: "home", id: homeId }
+          : { ...base, key: `${series}:art:${artId}`, kind: "art", id: artId };
   const held = useHeldView(wanted);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const video = "h-full max-h-full w-auto max-w-full object-contain";
@@ -488,38 +494,40 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, childre
       }}
       onPointerCancel={() => (swipe.current = null)}
     >
-      <img src={assetUrl(fullArt(artId))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-      {held.layers.map((l) => {
-        const hidden = held.hidden(l);
-        return (
-          <div key={l.key} aria-hidden={hidden || undefined} className="absolute inset-0 flex items-center justify-center" style={hidden ? { opacity: 0.01 } : undefined}>
-            {l.kind === "art" && <StageArt id={l.id} alt={card.name} onReady={() => held.reveal(l)} />}
-            {l.kind === "home" && <ViewVideo src={assetUrl(homeMovie(l.id))} loop className={video} onReady={() => held.reveal(l)} onProgress={(p) => held.report(l, p)} />}
-            {l.kind === "get" && (
-              <ViewVideo
-                src={assetUrl(getMovie(l.series, l.part))}
-                loop={l.part === "loop"}
-                className={video}
-                // the card's get voice 5 s into the movie, as the pull plays it (gachaSound.movieStarted)
-                onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
-                onEnded={() => l.part === "in" && held.isWanted(l.key) && setGetPart("loop")}
-                onReady={() => held.reveal(l)}
-                onProgress={(p) => held.report(l, p)}
-              />
-            )}
-            {l.kind === "training" && (
-              <ViewVideo
-                src={assetUrl(trainingMovie(l.series, l.part))}
-                loop={l.part === "loop"}
-                className={video}
-                onEnded={() => l.part === "in" && held.isWanted(l.key) && setTrainPart("loop")}
-                onReady={() => held.reveal(l)}
-                onProgress={(p) => held.report(l, p)}
-              />
-            )}
-          </div>
-        );
-      })}
+      {/* the blurred art behind a movie (the art itself covers the stage), going with the picture on screen */}
+      {(held.shown ?? wanted).kind !== "art" || wanted.kind !== "art" ? (
+        <img src={assetUrl(fullArt((held.shown ?? wanted).art))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
+      ) : null}
+      <HeldLayers
+        held={held}
+        render={(l, { onReady, onProgress, isWanted }) =>
+          l.kind === "art" ? (
+            <StageArt id={l.id} alt={l.name} onReady={onReady} />
+          ) : l.kind === "home" ? (
+            <ViewVideo src={assetUrl(homeMovie(l.id))} loop className={video} onReady={onReady} onProgress={onProgress} />
+          ) : l.kind === "get" ? (
+            <ViewVideo
+              src={assetUrl(getMovie(l.series, l.part))}
+              loop={l.part === "loop"}
+              className={video}
+              // the card's get voice 5 s into the movie, as the pull plays it (gachaSound.movieStarted)
+              onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
+              onEnded={() => l.part === "in" && isWanted() && setGetPart("loop")}
+              onReady={onReady}
+              onProgress={onProgress}
+            />
+          ) : (
+            <ViewVideo
+              src={assetUrl(trainingMovie(l.series, l.part))}
+              loop={l.part === "loop"}
+              className={video}
+              onEnded={() => l.part === "in" && isWanted() && setTrainPart("loop")}
+              onReady={onReady}
+              onProgress={onProgress}
+            />
+          )
+        }
+      />
       <CornerLoading waiting={held.waiting} progress={held.progress} className="right-3 top-3" />
       {children}
     </div>
