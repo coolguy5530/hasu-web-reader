@@ -361,7 +361,7 @@ assert.equal((await invoke({ url: "/api/fixes", headers: session })).status, 503
   assert.equal((await call({ url: "/api/fixes" })).status, 401);
   const accepted = await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: write, body: { action: "accept", to: 1.25 } });
   assert.equal(accepted.json().status, "accepted");
-  assert.deepEqual(reviews[0], [report.id, { action: "accept", to: 1.25, by: "me@example.com" }]);
+  assert.deepEqual(reviews[0], [report.id, { action: "accept", to: 1.25, by: "me@example.com", group: null }]);
   assert.equal((await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: { ...write, origin: "https://evil.example.com" }, body: { action: "accept" } })).status, 403);
   assert.equal((await call({ method: "POST", url: "/api/fixes/nope", headers: write, body: { action: "reject" } })).status, 404);
 }

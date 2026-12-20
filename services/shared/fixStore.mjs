@@ -64,10 +64,12 @@ export function createFixStore(storage, { clock = () => Date.now() } = {}) {
 
     /**
      * The admin's verdict on a report: `accept` (with `to` to adjust a timing fix first), `reject`, or `reopen` (back to
-     * new; not once applied). Accepting merges the other new reports on the same line and of the same kind into it.
-     * Returns the report, null if there's none, or throws 409 for a change its status doesn't allow.
+     * new; not once applied). Accepting merges the other new reports on the same line and of the same kind into it
+     * (`group`: the ids the admin shows with it, each checked; else every report is looked through); reopening puts
+     * the ones it merged back to review. Returns the report, null if there's none, or throws 409 for a change its
+     * status doesn't allow and 400 for a time outside the line's bounds.
      */
-    async review(id, { action, to, by = "" }) {
+    async review(id, { action, to, by = "", group = null }) {
       const at = new Date(clock()).toISOString();
       const refuse = (msg) => Object.assign(new Error(msg), { status: 409 });
       const report = await update(id, (r) => {
@@ -79,15 +81,29 @@ export function createFixStore(storage, { clock = () => Date.now() } = {}) {
         if (action === "reject") return { ...r, status: "rejected", reviewedAt: at, reviewedBy: by };
         if (action !== "accept") throw Object.assign(new Error("Unknown action."), { status: 400 });
         const final = r.kind === "time" ? { to: Number.isFinite(to) ? Math.round(to * 100) / 100 : r.to } : { c: r.c };
-        if (r.kind === "time" && Math.abs(final.to - r.line.t0) > 3) throw Object.assign(new Error("That moves the line more than 3 s."), { status: 400 });
+        const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+        if (r.kind === "time") {
+          if (Math.abs(final.to - r.line.t0) > 3) throw bad("That moves the line more than 3 s.");
+          // the script won't move a line past the same words sung again (karaoke_fixes.py apply_fixes)
+          const { prevSame, nextSame } = r.line;
+          if ((prevSame != null && final.to <= prevSame) || (nextSame != null && final.to >= nextSame)) throw bad("That's where the same words are sung again.");
+        }
         return { ...r, status: "accepted", final, reviewedAt: at, reviewedBy: by };
       });
       if (report?.status === "accepted") {
         const key = lineKey(report);
-        const { reports } = await all();
-        for (const o of reports) {
-          if (o.id === id || o.status !== "new" || o.kind !== report.kind || lineKey(o) !== key) continue;
-          await update(o.id, (r) => (r.status === "new" ? { ...r, status: "merged", mergedInto: id, reviewedAt: at, reviewedBy: by } : r));
+        const others = Array.isArray(group) ? group.filter((g) => g !== id) : (await all()).reports.filter((o) => o.id !== id && o.status === "new").map((o) => o.id);
+        for (const other of others) {
+          await update(other, (r) => (r.status === "new" && r.kind === report.kind && lineKey(r) === key ? { ...r, status: "merged", mergedInto: id, reviewedAt: at, reviewedBy: by } : r));
+        }
+      } else if (report && action === "reopen") {
+        const others = Array.isArray(group) ? group.filter((g) => g !== id) : (await all()).reports.filter((o) => o.mergedInto === id).map((o) => o.id);
+        for (const other of others) {
+          await update(other, (r) => {
+            if (r.status !== "merged" || r.mergedInto !== id) return r;
+            const { mergedInto: _m, reviewedAt: _a, reviewedBy: _b, ...rest } = r;
+            return { ...rest, status: "new" };
+          });
         }
       }
       return report;

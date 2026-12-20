@@ -594,6 +594,8 @@ async function karaokeFixFromEnv(allowedHosts, env = process.env) {
   if (!fixes) return null;
   return createKaraokeFixHandler({
     allowedHosts,
+    // a local signer writing to a local folder takes local pages' fixes; the real one doesn't (karaokeFix.mjs)
+    ignoredHosts: local && env.FIXES_LOCAL_DIR ? [] : ["localhost", "127.0.0.1"],
     liveLines: createLiveLines(async (path) => (await assets.getJson(path))?.data ?? null),
     store: createFixStore(fixes),
     cors: CORS_HEADERS,

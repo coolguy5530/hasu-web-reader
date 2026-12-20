@@ -503,7 +503,7 @@ assert.equal(ok.status, 201, ok.body);
 const [stored] = [...fixBucket.objects.values()].map((o) => JSON.parse(o.body));
 assert.equal(stored.id, JSON.parse(ok.body).id);
 assert.equal(stored.status, "new");
-assert.deepEqual(stored.line, { s: 207.21, e: 214.31, t0: 207.61, c: [1021], text: "水の　", n: 0 });
+assert.deepEqual(stored.line, { s: 207.21, e: 214.31, t0: 207.61, c: [1021], text: "水の　", n: 0, prevSame: null, nextSame: null });
 assert.equal(stored.to, 207.31);
 assert.equal(stored.note, "starts before her voice", "control characters and runs of spaces cleaned");
 assert.equal(stored.ua, undefined, "unknown fields dropped");
@@ -520,6 +520,7 @@ const jdi = { ...timing, s: 217.5, text: "Just do it" };
 assert.equal((await postFix({ ...jdi, to: 217.0 })).status, 201);
 assert.equal([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).line.n, 1);
 assert.equal((await postFix({ ...jdi, to: 215.3 })).status, 400);
+assert.deepEqual([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).line.prevSame, 215.4, "the bounds go with the report");
 // timing: at most 3 s, and an actual change
 assert.equal((await postFix({ ...timing, to: 211 })).status, 400);
 assert.equal((await postFix({ ...timing, to: 207.62 })).status, 400);
@@ -532,6 +533,14 @@ assert.equal((await postFix({ ...timing, note: "x".repeat(201) })).status, 400);
 assert.equal((await postFix({ ...timing, note: "x".repeat(3000) })).status, 413);
 assert.equal((await postFix(timing, { origin: "https://evil.example" })).status, 403);
 assert.equal((await postFix(timing, {})).status, 403);
+// a local page talking to the real signer: refused, nothing stored (a local signer passes ignoredHosts: [])
+const storedBefore = fixBucket.objects.size;
+const localFix = createSignerHandler({
+  signUrl,
+  karaokeFix: createKaraokeFixHandler({ allowedHosts: ["localhost"], liveLines, store: createFixStore(fixBucket), allow: () => true, log: () => {} }),
+});
+assert.equal((await invoke(localFix, { method: "POST", url: "/karaoke-fix", headers: { origin: "http://localhost:5173" }, body: JSON.stringify(timing) })).status, 403);
+assert.equal(fixBucket.objects.size, storedBefore);
 limitOk = false;
 assert.equal((await postFix(timing)).status, 429);
 limitOk = true;
@@ -566,6 +575,12 @@ assert.equal(byId[b].mergedInto, a);
 assert.equal(byId[c].status, "new", "another kind stays to review");
 await assert.rejects(fixStore.review(c, { action: "accept", to: 9 }).then(() => fixStore.review(a, { action: "accept", to: 9 })), /more than 3 s/);
 assert.equal((await fixStore.review(a, { action: "reopen" })).status, "new");
+assert.equal((await fixStore.reports()).reports.find((r) => r.id === b).status, "new", "reopening puts what it merged back to review");
+// an adjusted time can't pass the same words sung again; the admin's group limits the merge to the ids it shows
+const d = await fixStore.add({ ...base, line: { ...base.line, nextSame: 1.6 }, kind: "time", to: 1.5 });
+await assert.rejects(fixStore.review(d, { action: "accept", to: 1.7 }), /same words/);
+await fixStore.review(a, { action: "accept", group: [a] });
+assert.equal((await fixStore.reports()).reports.find((r) => r.id === b).status, "new", "not in the group: left alone");
 assert.equal(await fixStore.review("nope", { action: "reject" }), null);
 
 console.log("All asset-signer tests passed.");

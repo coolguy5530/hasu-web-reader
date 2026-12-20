@@ -1052,6 +1052,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // being drafted in the fix sheet (KaraokeFixSheet.tsx), which nobody else sees until it's reviewed and applied
   const linkFixes = useMemo(() => (params.get("live") === liveId ? parseKfix(params.get("kfix")) : []), [params, liveId]);
   const [fixSheetAt, setFixSheetAt] = useState<number | null>(null);
+  const spanTimer = useRef(0);
   const [draftFix, setDraftFix] = useState<KaraokeFix | null>(null);
   const shownKaraoke = useMemo(
     () => karaoke && applyKaraokeFixes(karaoke, draftFix ? [...linkFixes, draftFix] : linkFixes),
@@ -1060,6 +1061,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   useEffect(() => {
     if (karaokeMode === "off") setFixSheetAt(null);
   }, [karaokeMode]);
+  // the sheet's Play pauses after its line only while the sheet is open
+  useEffect(() => {
+    if (fixSheetAt === null) window.clearInterval(spanTimer.current);
+  }, [fixSheetAt]);
 
   // subtitles or lyrics at the bottom of the picture: the motion-gap box goes up with the other notices
   const textAtBottom = (!!subs && subMode !== "off") || (!!karaoke && karaokeMode !== "off");
@@ -1519,7 +1524,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   // the karaoke fix sheet (KaraokeFixSheet.tsx): it opens paused on the line just sung, and its Play plays the line
   // and pauses after it (unless playback is moved away meanwhile)
-  const spanTimer = useRef(0);
   useEffect(() => () => window.clearInterval(spanTimer.current), []);
   const openFixSheet = () => {
     const clock = clockRef.current;

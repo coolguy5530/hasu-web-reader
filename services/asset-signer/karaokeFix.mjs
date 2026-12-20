@@ -13,6 +13,7 @@
  * changed since the page loaded), 413, 429 (limits), 503 (no store configured) or 502.
  */
 import { createHmac, randomBytes } from "node:crypto";
+import { originHost, readCappedBody } from "./loadReport.mjs";
 
 export const KARAOKE_FIX_PATH = "/karaoke-fix";
 const MAX_BODY = 2048;
@@ -119,6 +120,8 @@ export function createLiveLines(readJson, { clock = () => Date.now() } = {}) {
         seen.set(text, n + 1);
         lines.set(`${r2(l.s).toFixed(2)}|${text}`, {
           song, s: l.s, e: l.e, t0: firstMora(l), c: [...(l.c ?? [])].sort((a, b) => a - b), text, n,
+          // a mid-line hand-off (runs with their own singers): giving the whole line its own `c` is still a change
+          handoff: l.runs.some((r) => r.c),
           // the first mora of the same words sung just before and after (a timing fix mustn't swap them)
           prevSame: null, nextSame: null,
         });
@@ -151,6 +154,9 @@ export function createLiveLines(readJson, { clock = () => Date.now() } = {}) {
 
 export function createKaraokeFixHandler({
   allowedHosts,
+  // pages on these hosts are answered 403 and nothing is stored: a local dev server talks to the real signer (its
+  // .env.local), and its test sends mustn't fill the review queue. A local signer (FIXES_LOCAL_DIR) takes them.
+  ignoredHosts = ["localhost", "127.0.0.1"],
   liveLines,
   store, // createFixStore(...), or null: the route answers 503
   allow = createFixLimits(),
@@ -158,33 +164,22 @@ export function createKaraokeFixHandler({
   cors = {},
 }) {
   const hosts = new Set(allowedHosts.map((h) => h.toLowerCase()));
+  const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   return async function handleFix(req, res) {
     const send = (status, body) => {
       res.writeHead(status, { ...cors, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(body));
     };
-    let host = null;
-    try {
-      host = new URL(req.headers.origin).hostname.toLowerCase();
-    } catch {
-      // no Origin: not from a page
-    }
+    const host = originHost(req.headers);
     if (!host || !hosts.has(host)) return send(403, { error: "origin not allowed" });
-    let size = 0;
-    const chunks = [];
-    try {
-      for await (const c of req) {
-        size += c.length;
-        if (size > MAX_BODY) return send(413, { error: "too long" });
-        chunks.push(c);
-      }
-    } catch {
-      return; // the client went away mid-body
-    }
+    const body = await readCappedBody(req, MAX_BODY);
+    if (body === "too big") return send(413, { error: "too long" });
+    if (!body) return;
+    if (ignored.has(host)) return send(403, { error: "fixes from local pages aren't kept" });
     if (!store) return send(503, { error: "fixes aren't being taken right now" });
     let fix;
     try {
-      fix = parseFix(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      fix = parseFix(JSON.parse(body.toString("utf8")));
     } catch {
       fix = "not JSON";
     }
@@ -211,7 +206,7 @@ export function createKaraokeFixHandler({
       }
     } else {
       if (fix.c.some((id) => !(id in live.names))) return send(400, { error: "not in this live" });
-      if (fix.c.join() === line.c.join()) return send(400, { error: "that's who sings it now" });
+      if (fix.c.join() === line.c.join() && !line.handoff) return send(400, { error: "that's who sings it now" });
     }
 
     const ids = new Set([...line.c, ...(fix.kind === "singers" ? fix.c : [])]);
@@ -220,7 +215,9 @@ export function createKaraokeFixHandler({
       songId: line.song.songId ?? null,
       songStart: Math.round(line.song.start),
       title: line.song.titleEn || line.song.titleJa || "",
-      line: { s: line.s, e: line.e, t0: line.t0, c: line.c, text: line.text, n: line.n },
+      // prevSame / nextSame: where the same words start just before and after, the bounds of a timing fix (the admin's
+      // adjusted time is checked against them too)
+      line: { s: line.s, e: line.e, t0: line.t0, c: line.c, text: line.text, n: line.n, prevSame: line.prevSame, nextSame: line.nextSame },
       kind: fix.kind,
       ...(fix.kind === "time" ? { to: fix.to } : { c: fix.c }),
       t: fix.t,

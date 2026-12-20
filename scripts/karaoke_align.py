@@ -1355,8 +1355,8 @@ def main() -> None:
     }
     # viewers' reviewed fixes (scripts/karaoke_fixes.json) on top of the alignment, so a re-run doesn't undo them
     from karaoke_fixes import apply_fixes, load_log
-    for note in apply_fixes(karaoke_doc, load_log().get(args.live, [])):
-        print(f"  [fix]   {note}")
+    for res in apply_fixes(karaoke_doc, load_log().get(args.live, [])):
+        print(f"  [fix]   {res['note']}")
     out_path.write_text(json.dumps(karaoke_doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"\nWrote {out_path} ({len(all_songs)} song(s), {out_path.stat().st_size / 1024:.1f} KB)")
 
