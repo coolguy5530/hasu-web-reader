@@ -106,6 +106,24 @@ SONG_FIXES: dict[tuple[str, int, int], dict[str, Any]] = {
     # NPoTJp7UOFs shows them at 17-19 s, 82.5-84.5 s and 189.5-191.5 s, which this live sings at +2564.6 s (its parts
     # went to other members in the 105th version, so only its timing is used); the vocal stem has a quiet voice at
     # 2581.5-2583.0, 2647.3-2648.7 and 2754.0-2755.4 s, and the aligner hears "...joy sum..." in the first two.
+    # The B.G.P. version's spoken part isn't the original's, which is all the wiki has (its lines 32-36, 「これまで何を
+    # 捨てて…」 to 「今を生きよう」): the live speaks the seven lines ZuraMaru's Icy (B.G.P. Ver.) video yY2I8LHxNZY
+    # shows at 123.5-142.5 s (this live at +1400.5 s), in their words; the aligner's transcription of the live hears
+    # them ("…jibun no kokoro ni sunao ni", "…erabanakatta michi wa ano hi no jibun ga…", "jikan wa matte kurenai").
+    ("fes-20260330", 881, 1398): {
+        "lines": [*range(0, 32), *range(37, 48)],
+        "insert": {31: [
+            ("「何も捨てなくて良い。いつだって自分の心に、素直に。」",
+             "Nani mo sutenakute ii. Itsudatte jibun no kokoro ni, sunao ni.", (1523.7, 1528.3)),
+            ("「でも…　それで選んだ道が間違いなら？」", "Demo... sore de eranda michi ga machigai nara?", (1527.7, 1530.8)),
+            ("「ねぇ、その時、選ばなかった道は正解？」", "Nee, sono toki, erabanakatta michi wa seikai?", (1530.2, 1534.3)),
+            ("「違う。選ばなかった道は、あの日の自分が選べなかった道」",
+             "Chigau. Erabanakatta michi wa, ano hi no jibun ga erabenakatta michi", (1533.7, 1538.3)),
+            ("「悩んでも、きっと意味は無い」", "Nayande mo, kitto imi wa nai", (1537.7, 1539.8)),
+            ("「そう、意味は無い。行こう」", "Sou, imi wa nai. Ikou", (1539.2, 1541.8)),
+            ("「時間は待ってくれない」", "Jikan wa matte kurenai", (1541.2, 1543.4)),
+        ]},
+    },
     ("fes-20250829", 588, 2564): {
         "windows": {3: (2581.3, 2583.9), 19: (2646.8, 2649.4), 45: (2754.0, 2756.0)}, "spread": {3, 19, 45},
     },

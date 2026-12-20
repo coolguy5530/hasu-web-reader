@@ -50,9 +50,9 @@ Other sessions have these. Check before starting something that overlaps.
   fixed by `READING_FIXES`, 3 by kana fixes: デュ, a split りゃ, っ before a pause): On your mark's いこう/いく, which the
   wiki romanizes yukou/yuku (which is sung?); 〇 and ✕ with no reading (Pleasure Feather, WAWO!); the wiki's own slips
   (Retrofuture's 讃頌, Sparkly Spot's shifted romaji lines); and long vowels and っ that make no audible difference.
-  The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 21
+  The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 20
   performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
-  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii (no video),
+  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
   Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
 - **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
