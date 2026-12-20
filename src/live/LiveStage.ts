@@ -33,7 +33,7 @@ import {
 import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
-import { graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, type HeadGraft } from "../engine/headGraft";
+import { graftBodyScale, graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, scaleGraftedBody, type HeadGraft } from "../engine/headGraft";
 import { assetUrl } from "../remoteAssets";
 import {
   createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
@@ -1772,8 +1772,7 @@ export class LiveStage {
     const head = faceOf(key);
     if (head === outfitOf(key)) return 1;
     const headAv = await this.avatar(head).catch(() => null);
-    const s = headAv ? headAv.scale / av.scale : 1;
-    return Math.abs(s - 1) > 1e-3 ? s : 1;
+    return headAv ? graftBodyScale(av, headAv) : 1;
   }
 
   /**
@@ -1828,34 +1827,12 @@ export class LiveStage {
         graft = grafted.graft;
       }
     }
-    // A grafted head's body stands at the head's height (bodyScale; a head that doesn't graft leaves it as it is): the hips bone scales the outfit body (the recorded
-    // positions stay put: applyPose places the hips in the root's space and leaves their scale), the body's Head bone
-    // undoes it (the head and the hair hung from it at their own size), and so does each grafted hair bone hung from
-    // another scaled bone. The face rig (put at UpperChest at its own scale by the copier) takes the scaled neck and
-    // head lengths. The solver poses the same scaled body (scaleBody), and the cloth is built after, at each chain's
-    // world scale (cloth.ts).
+    // A grafted head's body stands at the head's height (bodyScale, scaleGraftedBody; a head that doesn't graft leaves
+    // it as it is): applyPose places the hips in the root's space and leaves their scale. The solver poses the same
+    // scaled body (scaleBody), and the cloth is built after, at each chain's scale (cloth.ts).
     if (s !== 1 && graft) {
       built.bodyScale = s;
-      const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
-      const hipsNode = byName(av.nodes[av.hips].name);
-      const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
-      const scaleBy = (n: THREE.Object3D, k: number) => {
-        n.scale.multiplyScalar(k);
-        n.userData.bodyScale = (n.userData.bodyScale ?? 1) * k; // the cloth's scale follows (cloth.ts)
-      };
-      if (hipsNode) scaleBy(hipsNode, s);
-      if (headNode) scaleBy(headNode, 1 / s);
-      for (const k of ["neck", "head"] as const) {
-        const face = built.facePairs?.[k] && model.getObjectByName(built.facePairs[k][0]);
-        if (face) face.position.multiplyScalar(s);
-      }
-      model.updateMatrixWorld(true);
-      for (const n of graft.hairTops) {
-        let ws = 1; // the scale this block gave the bone it hangs from
-        for (let p: THREE.Object3D | null = n.parent; p && p !== model; p = p.parent) ws *= p.userData.bodyScale ?? 1;
-        if (Math.abs(ws - 1) > 1e-3) scaleBy(n, 1 / ws);
-      }
-      model.updateMatrixWorld(true);
+      scaleGraftedBody(model, av, graft, s);
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth

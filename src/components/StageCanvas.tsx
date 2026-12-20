@@ -15,9 +15,10 @@ import { slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
-import { graftHead, isFaceRoot, isHairMesh, type GraftAvatar, type HeadGraft } from "../engine/headGraft";
+import { graftBodyScale, graftHead, isFaceRoot, isHairMesh, scaleGraftedBody, type GraftAvatar, type HeadGraft } from "../engine/headGraft";
 import { createSubBoneController } from "../engine/subBoneController";
 import {
+  bodyScaleAt,
   createCostumeCloth,
   fetchCostumeClothJson,
   tagGltfOrigNames,
@@ -666,6 +667,8 @@ function graftHeadOnce(
       });
       const graft = graftHead({ model: scene, av, donor: donorScene, donorAv, hair, drop });
       if (!graft) throw new Error("can't be grafted");
+      // she stands at the head's height, as in the choreo viewer: her motions' hips retarget by the scaled body's
+      scaleGraftedBody(scene, av, graft, graftBodyScale(av, donorAv));
       // what came over (the hair, the face rig) is the outfit's now; the rest of the donor goes
       const own = await gltfTextures(donorGltf);
       const textures = new Set<THREE.Texture>();
@@ -2799,6 +2802,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const bone = findItemParent(loaded.modelScene, item);
       return bone && (loaded.swap?.socket(bone) ?? bone);
     };
+    // its transform under the bone; on a body scaled to a grafted head's height (scaleGraftedBody), at its own size
+    const place = (group: THREE.Object3D, parent: THREE.Object3D, item: CharacterItemState) => {
+      setUnityLocalTransform(group, item.position, item.rotation, item.scale);
+      const k = bodyScaleAt(parent, loaded.modelScene);
+      if (k !== 1) {
+        group.position.divideScalar(k);
+        group.scale.divideScalar(k);
+      }
+    };
     for (const [key, held] of loaded.items) {
       if (items[key]?.id !== held.id) {
         held.group.removeFromParent();
@@ -2811,7 +2823,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // same prop under the same key: a later command can still move it
         const parent = itemParent(item);
         if (parent && held.group.parent !== parent) parent.add(held.group);
-        setUnityLocalTransform(held.group, item.position, item.rotation, item.scale);
+        place(held.group, held.group.parent ?? loaded.modelScene, item);
         continue;
       }
       const parent = itemParent(item);
@@ -2823,7 +2835,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const group = new THREE.Group();
       group.name = `item_${key}`;
       group.userData.charItem = true;
-      setUnityLocalTransform(group, item.position, item.rotation, item.scale);
+      place(group, parent, item);
       parent.add(group);
       loaded.items.set(key, { id: item.id, group });
       loads.push(

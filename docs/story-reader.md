@@ -1332,6 +1332,22 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   Ginko's head) and 103-ep15-part6 (Kaho crying under Kozue's head): blinks (2 in 16 s at ADV_Cool's 7 s interval), lip
   sync, expressions and the 向き指定 head turn on the grafted face (its head within 0.02° of the body's), the tears on it
   (0 mm from its head), the donor's hair bones swinging 5–17° with their cloth and the outfit's own hair bones still.
+- **She stands at the head's height** (2026-12-20, user's ask; the choreo viewer has since #280): `graftHeadOnce` runs
+  the choreo viewer's own `scaleGraftedBody` (`headGraft.ts`; docs/live-viewer.md "She stands at the head's height")
+  with s = head ÷ outfit humanScale (`graftBodyScale`), before the rest pose is taken again: the outfit's hips bone
+  scaled by s, the body's Head and the grafted hair runs back by 1/s, the face rig's neck and head offsets by s, each
+  tagged `userData.bodyScale` for the cloth. The story poses the body with its motion clips, not a solver: rotations
+  carry over unchanged, and the hips translation retargets by the costume's rest hips height (`retargetMotionClips`),
+  which `scaleGraftedBody` scales by s, so the shorter or longer legs reach the floor (the picker's preview retargets
+  the same way). Hand props (`syncCharacterItems`) hang from the scaled bones at their own size and grip offset
+  (`bodyScaleAt`), as in the game, where the bones carry no scale. A costume without a graft is untouched. Checked
+  2026-12-20 on 103-ep6-part3 line 1 (`?cast=1022:+101k1,1032:+207o1`), body Head bone above the floor: Ceras's head on
+  Tsuzuri's outfit 1.296 m (Ceras in her own uniform 1.308 m, before 1.457 m, Tsuzuri's own height), Hiromi's head on
+  Sayaka's 1.468 m (Hiromi's own costume 1.455 m, before 1.355 m); the ankles at the scaled body's ankle height (0.063 m
+  = 0.071 m × 0.89); face rig head on the body's 0 mm and 0.01° apart, as on an ungrafted costume; cloth finite, the
+  hair deviating 7 and 4 cm from its animated pose (8 and 4 cm unscaled). On 104-ep11-part4 line 55 the two mics keep
+  their world scale (0.9, 0.8, 0.9) and their 79 / 59 mm from the hand, as on the plain costumes. The 向き指定 head turn
+  and the stand-ins' contact IK work on the bones' world transforms, which are the scaled body's.
 - **Not yet:** the motion source (the story plays script motions, not a recording).
 
 ## What a part downloads before its first line (#196)
