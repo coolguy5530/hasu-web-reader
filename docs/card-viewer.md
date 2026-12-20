@@ -11,7 +11,8 @@ since 2026-12-19 (`beta` ed33cb19, the user's request; `docs/beta.md`).
 - `card/<series>.html`: one card, over the same list (the query keeps the list, so prev / next step through it as
   filtered). The build writes one per card (`vite.config.ts`, `sharePages`): the built `cards.html` with the card's
   name, rarity and member as its title and description and `gacha/og/<series>.jpg` as its link preview, so a link
-  pasted into a chat shows the card (the user's pick, 2026-12-19). The dev server answers these paths with
+  pasted into a chat shows the card (the user's pick, 2026-12-19). A vertical card's (BR, mBR: 17) is portrait,
+  830 × 1280, its art turned upright (asked for 2026-12-19). The dev server answers these paths with
   `cards.html`. `cards.html?c=<series>`, the first version's links, still opens the card.
 - The gacha's card popup (`CardViewer`, over a result) links to the card's page.
 

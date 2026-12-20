@@ -5,7 +5,7 @@ import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import type { GachaIndex } from "./src/gacha/catalog";
-import { bannerShareText, escapeAttr } from "./src/gacha/share";
+import { bannerShareText, escapeAttr, shareImageSize } from "./src/gacha/share";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 /** public/'s folders that ship when the assets are remote: the scenario data, and pjsk/'s redirect page for old links */
@@ -54,7 +54,7 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
         this.warn(`${folder} isn't in assetVersions.ts (not uploaded?) or has no absolute address: its pages keep the template's picture`);
         return null;
       };
-      const write = (dir: string, template: string, pages: { name: string; title: string; description: string; image: string | null }[]) => {
+      const write = (dir: string, template: string, pages: { name: string; title: string; description: string; image: string | null; size: [number, number] }[]) => {
         if (!existsSync(resolve(outDir, template))) return;
         const html = readFileSync(resolve(outDir, template), "utf8");
         mkdirSync(resolve(outDir, dir), { recursive: true });
@@ -75,7 +75,7 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
               .replace(
                 /(<meta property="og:image" content=")[^"]*"\s*\/>/,
                 (_m, a: string) =>
-                  `${a}${p.image}" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:image:alt" content="${title}" />`
+                  `${a}${p.image}" />\n    <meta property="og:image:width" content="${p.size[0]}" />\n    <meta property="og:image:height" content="${p.size[1]}" />\n    <meta property="og:image:alt" content="${title}" />`
               )
               .replace(/(<meta name="twitter:card" content=")[^"]*/, (_m, a: string) => `${a}summary_large_image`);
           }
@@ -95,6 +95,7 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
           title: `${c.name} (${c.r} ${who})`,
           description: `${c.r} ${who}「${c.name}」のイラスト、ステータス、スキル、ボイス`,
           image: cardPicture?.(`${series}.jpg`) ?? null,
+          size: shareImageSize([c.r]),
         };
       }));
 
@@ -104,6 +105,8 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
         name: String(b.id),
         ...bannerShareText(b, index),
         image: bannerPicture?.(`${b.id}.jpg`) ?? null,
+        // the featured cards the catalog has, as export_gacha_og.py counts them
+        size: shareImageSize(b.featured.filter((s) => index.cards[s]).map((s) => index.cards[s].r)),
       })));
     },
   };
