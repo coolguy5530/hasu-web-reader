@@ -5,7 +5,8 @@ import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
 import { bgmPath, gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
-import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
+import { animArt, CARD_FULL, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
+import { cardFocus } from "./cardFocus";
 import { GachaScene } from "./scene";
 import { MuteButton } from "../MuteButton";
 import { NOW_LOADING, useLoadingTask } from "../loading";
@@ -38,6 +39,10 @@ const PACK_SPLIT = Array.from({ length: 19 }, (_, i) => 414 + i);
 const CARD_SET_BACK = [458, 480, 502, 524, 546, 568, 590, 612, 634, 656];
 /** CardAnimationPlayer's renderers */
 const CARD_BACK = 99;
+/** CardFullFocusView3d: its SpriteMask (card_open_front), the black fill (BG) and the art (card_open_front_sprite, also
+ * the player's _cardFrontSpriteRenderer) */
+const CARD_FOCUS = 100;
+const CARD_FOCUS_BG = 101;
 const CARD_FRONT = 102;
 const UR_CUT_IN = 8;
 const UR_LOGO = 9;
@@ -211,6 +216,9 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           for (let i = from; i < cards.length; i++) if (plays(i)) return i;
           return -1;
         };
+        // card_open_front's rotation when Apply measures the bounds: every clip that turns it ends where it's stored,
+        // (0, 0, 5), the state the first card starts from
+        const focusEuler = data.nodes.find((n) => n.id === CARD_FOCUS)?.euler ?? [0, 0, 0];
         const art = (name: string) => {
           const [w, h, px, py, ppu] = artGeo[name] ?? [720, 990, 0.5, 0.5, 100];
           return { url: animArt(name), w, h, pivot: [px, py] as [number, number], ppu };
@@ -218,11 +226,17 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         /** Its sprites on the card player (PlayInternalAsync awaits them before the director plays) */
         const setupCard = (i: number): Promise<unknown> => {
           const c = index.cards[cards[i].series];
+          // PlayInternalAsync: the card back on the back, the full art on the front; SetMaskSprite(the card back) on
+          // CardFullFocusView3d (its mask and black fill), then SetFocus(the coordinates) or SetFocusDefault
+          const back = art("image_gacha_card_back");
+          const face = { url: cardFace(c.c), ...CARD_FULL };
+          const f = cardFocus(face, back, c.fc, focusEuler);
+          scene!.setTransform(CARD_FRONT, f.pos, f.scale);
           return Promise.all([
-            scene!.setSprite(CARD_BACK, art("image_gacha_card_back")),
-            // the card's face (the game crops its full art through a card-shaped mask: CardFullFocusView3d; here its
-            // middle-vertical art, the game's own portrait crop at the same aspect)
-            scene!.setSprite(CARD_FRONT, { url: cardFace(cards[i].series), w: 720, h: 990 }),
+            scene!.setSprite(CARD_BACK, back),
+            scene!.setMaskSprite(CARD_FOCUS, back),
+            scene!.setSprite(CARD_FOCUS_BG, back),
+            scene!.setSprite(CARD_FRONT, face),
             c.ebg ? scene!.setSprite(UR_CUT_IN, art(effectBgName(c.ebg))) : null,
             c.unit ? scene!.setSprite(UR_LOGO, art(`image_gacha_unit_logo_${c.unit}`)) : null,
           ]);

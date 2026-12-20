@@ -63,6 +63,13 @@ interface SpriteSlot {
   baseAlpha: number;
 }
 
+/** A SpriteMask: its sprite's shape written to the stencil buffer (where its alpha passes the cutoff), which the sprites
+ * whose maskInteraction is 1 (inside) or 2 (outside) are tested against, as Unity draws them. */
+interface MaskSlot {
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  geom: [number, number] | null;
+}
+
 export interface RuntimeSprite {
   url: string;
   w: number;
@@ -77,6 +84,8 @@ export class GachaScene {
   readonly camera: THREE.PerspectiveCamera;
   readonly objects = new Map<number, THREE.Object3D>();
   private sprites = new Map<number, SpriteSlot>();
+  private masks = new Map<number, MaskSlot>();
+  private transforms = new Map<number, { pos: [number, number, number]; scale: [number, number, number] }>();
   private byPath = new Map<string, number>();
   private particles: ParticlesJson | null = null;
   private playing = new Map<string, Playing>();
@@ -89,7 +98,8 @@ export class GachaScene {
     /** the subtrees to build (by path prefix): the pack or card player's */
     roots: string[],
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: false });
+    // stencil: the SpriteMasks (CardFullFocusView3d's card-shaped crop)
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: false, stencil: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     const cam = data.camera as SceneJson["camera"] & { fov?: number };
@@ -108,6 +118,7 @@ export class GachaScene {
       if (parent) parent.add(o);
       else if (keep(n) || above(n)) this.scene.add(o);
       if (keep(n) && (n as SceneNode & { blend?: string }).blend !== undefined) this.addSprite(n, o);
+      if (keep(n) && n.spriteMask?.enabled) this.addMask(n, o);
     }
     this.reset();
   }
@@ -126,6 +137,13 @@ export class GachaScene {
       color: 0xffffff,
       side: THREE.DoubleSide,
     });
+    // inside / outside the SpriteMasks: tested against what they wrote to the stencil (addMask)
+    if (n.maskInteraction === 1 || n.maskInteraction === 2) {
+      material.stencilWrite = true;
+      material.stencilRef = 1;
+      material.stencilFunc = n.maskInteraction === 1 ? THREE.EqualStencilFunc : THREE.NotEqualStencilFunc;
+      material.stencilFail = material.stencilZFail = material.stencilZPass = THREE.KeepStencilOp;
+    }
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
     mesh.visible = false;
     o.add(mesh);
@@ -135,6 +153,58 @@ export class GachaScene {
     if (n.sprite && this.data.sprites[n.sprite]) {
       const s = this.data.sprites[n.sprite];
       this.setSprite(n.id, { url: `${ANIM}/${s.file}`, w: s.w, h: s.h, pivot: s.pivot, ppu: s.ppu });
+    }
+  }
+
+  /** A SpriteMask: no colour, its sprite's pixels above the alpha cutoff set the stencil to 1. Drawn before every
+   * sprite (its range isn't custom, so it masks all of them), each frame's clear resetting it. */
+  private addMask(n: SceneNode, o: THREE.Object3D) {
+    const material = new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      colorWrite: false,
+      alphaTest: n.spriteMask!.alphaCutoff,
+      side: THREE.DoubleSide,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+    mesh.visible = false;
+    mesh.renderOrder = -1e9;
+    o.add(mesh);
+    this.masks.set(n.id, { mesh, geom: null });
+  }
+
+  /** SpriteMask.sprite = … (at its own size about its pivot, as setSprite). */
+  setMaskSprite(id: number, s: RuntimeSprite): Promise<void> {
+    const slot = this.masks.get(id);
+    if (!slot) return Promise.resolve();
+    const ppu = s.ppu ?? 100;
+    const [px, py] = s.pivot ?? [0.5, 0.5];
+    const [w, h] = [s.w / ppu, s.h / ppu];
+    slot.geom = [w, h];
+    slot.mesh.scale.set(w, h, 1);
+    slot.mesh.position.set((0.5 - px) * w, (0.5 - py) * h, 0);
+    return texture(s.url).then(
+      (t) => {
+        slot.mesh.material.map = t;
+        slot.mesh.material.needsUpdate = true;
+      },
+      () => loadFailed(s.url),
+    );
+  }
+
+  /** A transform the code sets (Transform.localPosition / localScale, in Unity's axes), held over the stored state
+   * until changed: the timeline doesn't animate it. */
+  setTransform(id: number, pos: [number, number, number], scale: [number, number, number]) {
+    this.transforms.set(id, { pos, scale });
+    const o = this.objects.get(id);
+    if (o) {
+      o.position.set(pos[0], pos[1], -pos[2]);
+      o.scale.set(scale[0], scale[1], scale[2]);
     }
   }
 
@@ -176,6 +246,11 @@ export class GachaScene {
       o.rotation.set(THREE.MathUtils.degToRad(-n.euler[0]), THREE.MathUtils.degToRad(-n.euler[1]), THREE.MathUtils.degToRad(n.euler[2]), "YXZ");
       o.scale.set(n.scale[0], n.scale[1], n.scale[2]);
       o.visible = n.active;
+      const set = this.transforms.get(n.id);
+      if (set) {
+        o.position.set(set.pos[0], set.pos[1], -set.pos[2]);
+        o.scale.set(set.scale[0], set.scale[1], set.scale[2]);
+      }
     }
     for (const slot of this.sprites.values()) {
       slot.mesh.material.color.copy(slot.baseColor);
@@ -226,6 +301,7 @@ export class GachaScene {
       }
     }
     for (const slot of this.sprites.values()) slot.mesh.visible = !!slot.mesh.material.map;
+    for (const slot of this.masks.values()) slot.mesh.visible = !!slot.mesh.material.map;
   }
 
   /** The scene's particle systems (particles.ts, drawn as the live viewer draws them: SystemDraw). */

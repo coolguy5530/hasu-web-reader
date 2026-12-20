@@ -55,7 +55,10 @@ export function loadPackGeo(bannerId: number): Promise<Geo | null> {
 }
 
 export const animArt = (name: string) => `/assets/gacha/anim-art/${name}.webp`;
-export const cardFace = (series: number) => `/assets/gacha/card/${series}.webp`;
+/** the card's face in the pull: its first card's full art (image_card_full, written 1280 × 830 of its 1728 × 1120), which
+ * CardFullFocusView3d crops (cardFocus.ts) */
+export const cardFace = (cardId: number) => `/assets/gacha/card-full/${cardId}.webp`;
+export const CARD_FULL = { w: 1728, h: 1120, ppu: 100 };
 export const effectBgName = (ebg: number) => `image_gacha_effect_bg_${String(ebg).padStart(5, "0")}`;
 export const cardInfoName = (chara: number, frame: string) => `image_gacha_cardinfo_${chara}_${frame.slice(0, 2)}`;
 export const urMovie = (series: number, part: "in" | "loop") => `/assets/gacha/ur-get/${series}_${part}.mp4`;
@@ -134,7 +137,7 @@ export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgres
   for (const c of new Set(cards.map((x) => x.series))) {
     const card = index.cards[c];
     if (!card) continue;
-    textures.add(cardFace(c));
+    textures.add(cardFace(card.c));
     images.add(animArt(cardInfoName(card.ch, card.f)));
     if (card.ebg === undefined) continue;
     if (card.ebg) textures.add(animArt(effectBgName(card.ebg)));

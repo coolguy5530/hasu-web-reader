@@ -34,6 +34,8 @@ export interface GachaCard {
   info?: number;
   /** the unit whose logo the UR cut-in shows (image_gacha_unit_logo_<unit:D3>) */
   unit?: number;
+  /** where the pull crops its full art: CardCoordinatesRecord XCoord, YCoord, Scale for the CardGetAnimation scene */
+  fc?: [number, number, number];
 }
 
 export type LimitedType = "spring" | "summer" | "autumn" | "winter" | "graduation" | "birthday" | "party" | "gp" | "collab";
