@@ -90,8 +90,11 @@ interface CardRun {
   ready: boolean;
 }
 
-export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDone }: {
+export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDone, cardOnly = false }: {
   bannerId: number;
+  /** the card's reveal alone, no pack (GetCardAnimationSceneController.PlayCardAnimation, 0x4BE16D8: the point
+   * exchange's ExchangeDirection plays it for the card taken) */
+  cardOnly?: boolean;
   cards: PulledCard[];
   index: GachaIndex;
   /** card series you had before this pull (the code's OwnedCardIds) */
@@ -178,7 +181,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         const gate: Promise<unknown>[] = [];
         gate.push(loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj)));
         // SetPackSprites: the banner's pack, at its sprites' sizes and pivots (pack/<id>/pack.json)
-        gate.push(
+        if (!cardOnly) gate.push(
           loadPackGeo(bannerId).then((geo) => {
             if (!geo || cancelled || !scene) return;
             const art = (k: string) => {
@@ -199,7 +202,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           const sp = data.sprites[`card_set_back_sprite_${name}`];
           return { url: `/assets/gacha/anim/${sp.file}`, w: sp.w, h: sp.h, pivot: sp.pivot, ppu: sp.ppu };
         };
-        CARD_SET_BACK.forEach((id, i) => gate.push(scene!.setSprite(id, back(i < cards.length ? index.cards[cards[i].series].r : "R"))));
+        if (!cardOnly) CARD_SET_BACK.forEach((id, i) => gate.push(scene!.setSprite(id, back(i < cards.length ? index.cards[cards[i].series].r : "R"))));
 
         // which cards play after a Skip: not ones you already had below UR (CardAnimationPlayer.PlayAsync)
         const plays = (i: number) => {
@@ -487,7 +490,12 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         void Promise.all(gate.map((g) => g.catch(() => {}))).then(() => {
           if (cancelled) return;
           setLoading(null);
-          setPhase({ kind: "pack" });
+          if (cardOnly) {
+            // PlayCardAnimation: straight to the card's own timeline
+            const i = nextCard(0);
+            if (i < 0) return finish();
+            run = startCard(i);
+          } else setPhase({ kind: "pack" });
           last = performance.now();
           raf = requestAnimationFrame(frame);
         });
